@@ -234,7 +234,7 @@ func TestDial_BlankPassword(t *testing.T) {
 				return []byte(tt.readTwo + "\n"), nil
 			}}
 
-			plan := redisdial.New().Plan(&bootstrap.Connection{Redis: conn}, segmentstore.Env{Secrets: opts})
+			plan := redisdial.New().Plan(&bootstrap.Connection{Redis: conn}, &segmentstore.Env{Secrets: opts})
 			_, err := plan.Dial(t.Context())
 
 			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)

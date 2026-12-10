@@ -187,30 +187,22 @@ type Raw struct {
 
 // Meta is what the writer recorded in the metadata item of a segment.
 type Meta struct {
-	// UpdatedAt is the time of the last change, UTC; zero when the item has none.
-	UpdatedAt time.Time
-	// Mode is "snapshot", "lookup" or empty.
-	Mode string
-	// Pending is the mark of an unannounced change, empty for none.
-	Pending string
-	// Version grows by one for each change; 0 for an item that has none.
-	Version int64
-	// Layout is "keys", "set" or empty.
-	Layout string
-	// Gen is the current generation.
-	Gen int64
-	// Members is the number of members; it counts only when HasMembers is true.
-	Members int64
-	// HasMembers says that the item has a count.
+	UpdatedAt  time.Time
+	Mode       string
+	Pending    string
+	Layout     string
+	Version    int64
+	Gen        int64
+	Members    int64
 	HasMembers bool
 }
 
 // HasVersion reports whether the writer announced a change: a hand-made item holds neither version nor time.
-func (m Meta) HasVersion() bool { return m.Version != 0 || !m.UpdatedAt.IsZero() }
+func (m *Meta) HasVersion() bool { return m.Version != 0 || !m.UpdatedAt.IsZero() }
 
 // Token is the version token of the segment that follows its metadata: the version and the time of the change as one
 // opaque string, so an item that is deleted and written again with the same counter is still a change.
-func (m Meta) Token() string {
+func (m *Meta) Token() string {
 	token := MetaVersionPrefix + strconv.FormatInt(m.Version, genBase)
 	if !m.UpdatedAt.IsZero() {
 		token += ":" + m.UpdatedAt.UTC().Format(time.RFC3339Nano)

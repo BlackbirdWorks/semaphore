@@ -50,13 +50,13 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []slot {
 
 // keyOfSlot is the key of the item that answers the lookup, in the generation that the entry holds.
 func keyOfSlot(each *slot, entry *metaEntry) itemKey {
-	pk := dynamoproto.MemberPK(each.name, entry.meta.Gen)
+	part := dynamoproto.MemberPK(each.name, entry.meta.Gen)
 
 	if each.cfg.layout == LayoutSet {
-		return itemKey{pk: pk, sk: dynamoproto.SKSet}
+		return itemKey{pk: part, sk: dynamoproto.SKSet}
 	}
 
-	return itemKey{pk: pk, sk: dynamoproto.SKMemberPrefix + each.id}
+	return itemKey{pk: part, sk: dynamoproto.SKMemberPrefix + each.id}
 }
 
 // namesOf returns the distinct segments of the slots, sorted.
@@ -143,7 +143,6 @@ func (p *Provider) readSlots(
 	now := clock.Mono()
 
 	var (
-		keys   []itemKey
 		piggy  []string
 		wanted = map[itemKey]struct{}{}
 	)
@@ -168,6 +167,7 @@ func (p *Provider) readSlots(
 		wanted[slots[i].key] = struct{}{}
 	}
 
+	keys := make([]itemKey, 0, len(wanted))
 	for key := range wanted {
 		keys = append(keys, key)
 	}
@@ -218,11 +218,13 @@ func (p *Provider) answer(
 			continue
 		}
 
-		lookups[each.idx].State = p.stateOf(each, res, entries[each.name])
+		planned := entries[each.name]
+		lookups[each.idx].State = p.stateOf(each, res, &planned)
 		obs.Answered++
 	}
 
 	obs.Unknown = len(lookups) - obs.Answered
+
 	if unanswered == 0 {
 		return nil
 	}
@@ -233,7 +235,7 @@ func (p *Provider) answer(
 }
 
 // stateOf is the answer for a lookup whose item was read (or found absent).
-func (p *Provider) stateOf(each *slot, res *fetched, planned metaEntry) segment.State {
+func (p *Provider) stateOf(each *slot, res *fetched, planned *metaEntry) segment.State {
 	if held, ok := res.items[each.key]; ok {
 		if each.cfg.layout == LayoutKeys || slices.Contains(held.ids, each.id) {
 			return segment.Member

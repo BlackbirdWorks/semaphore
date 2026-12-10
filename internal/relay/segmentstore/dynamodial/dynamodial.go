@@ -46,7 +46,7 @@ func (Kind) Capabilities() segment.StoreCapabilities { return dynamosegment.Capa
 // Plan implements [segmentstore.Kind]: the dialer takes the client of the connection from the factory. The client is
 // made without a connection to the service, so the dial cannot fail for an outage; the provider checks the table when
 // the first generation binds it.
-func (k Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (k Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Cloud.DynamoDB()
 	if cfg == nil || k.clients == nil {
 		return segmentstore.Plan{}
@@ -54,7 +54,7 @@ func (k Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstor
 
 	handle := &handle{
 		table:      cfg.Table,
-		consistent: cfg.SegmentsConsistentRead,
+		consistent: cfg.ConsistentRead,
 	}
 	if cfg.Timeouts != nil && cfg.Timeouts.Request != nil {
 		handle.timeout = time.Duration(*cfg.Timeouts.Request)

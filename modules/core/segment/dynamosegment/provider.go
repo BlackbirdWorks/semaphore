@@ -18,17 +18,16 @@ import (
 
 type segmentConfig struct {
 	versionKey  string
-	holdLimit   int
 	layout      Layout
+	holdLimit   int
 	metaVersion bool
 }
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
 type Provider struct {
-	// cancels are the cancel functions of the calls in flight, by number: Shutdown ends them when it runs out of time.
-	cancels      map[uint64]context.CancelFunc
 	client       Client
 	observer     Observer
+	cancels      map[uint64]context.CancelFunc
 	segs         map[string]*segmentConfig
 	failed       map[string]error
 	meta         map[string]metaEntry
@@ -40,12 +39,12 @@ type Provider struct {
 	timeout      time.Duration
 	metaInterval time.Duration
 	maxID        int
-	admitMu      sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
+	callSeq      uint64
+	admitMu      sync.Mutex
 	metaMu       sync.Mutex
 	statusMu     sync.Mutex
-	callSeq      uint64
-	lastFail     Class
 	closed       atomic.Bool
+	lastFail     Class
 	ready        bool
 	consistent   bool
 }
@@ -104,6 +103,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	prov.projection, prov.names = projection()
+
 	for name, seg := range opts.Segments {
 		layout := seg.Layout
 		if layout == "" {

@@ -109,10 +109,10 @@ func TestDecodeMeta(t *testing.T) {
 	updated := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name      string
 		raw       dynamoproto.Raw
-		want      dynamoproto.Meta
+		name      string
 		wantToken string
+		want      dynamoproto.Meta
 		wantErr   bool
 	}{
 		{name: "empty item", raw: dynamoproto.Raw{}, want: dynamoproto.Meta{}},

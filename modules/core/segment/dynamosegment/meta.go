@@ -49,7 +49,7 @@ func (p *Provider) entryOf(name string) metaEntry {
 // that failed keeps the entry and makes the version of the segment an error until a read works. An item that cannot be
 // decoded is read as absent and reported once, in the errors.
 func (p *Provider) applyMeta(names []string, res *fetched) []error {
-	at := clock.Mono()
+	readAt := clock.Mono()
 
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
@@ -71,7 +71,7 @@ func (p *Provider) applyMeta(names []string, res *fetched) []error {
 		delete(p.failed, name)
 
 		old := p.meta[name]
-		entry := metaEntry{at: at, read: true}
+		entry := metaEntry{at: readAt, read: true}
 
 		if held, ok := res.items[key]; ok {
 			meta, err := dynamoproto.DecodeMeta(held.raw)
@@ -81,7 +81,10 @@ func (p *Provider) applyMeta(names []string, res *fetched) []error {
 				entry.bad = true
 
 				if !old.bad {
-					errs = append(errs, fmt.Errorf("%w: segment %q: read as a segment with no metadata", ErrBadMeta, name))
+					errs = append(
+						errs,
+						fmt.Errorf("%w: segment %q: read as a segment with no metadata", ErrBadMeta, name),
+					)
 				}
 			default:
 				entry.found, entry.meta = true, meta
@@ -102,8 +105,9 @@ func (p *Provider) readMeta(call context.Context, classify classifier, names []s
 	}
 
 	res := p.fetchKeys(call, classify, keys, p.consistent)
+	errs := p.applyMeta(names, &res)
 
-	return res, p.applyMeta(names, &res)
+	return res, errs
 }
 
 // readAllMeta reads the metadata items of every segment of the provider in one call.
@@ -164,7 +168,8 @@ func (p *Provider) metaVersion(name string) (string, bool, error) {
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
-	if failure := p.failed[name]; failure != nil {
+	failure := p.failed[name]
+	if failure != nil {
 		return "", false, failure
 	}
 

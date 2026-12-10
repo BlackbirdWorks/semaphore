@@ -31,11 +31,11 @@ type BoundDefinition struct {
 	VersionKey string
 	// Layout is how the members are stored.
 	Layout segment.Layout
+	// Mode is how the segment is served; a store whose default layout depends on it (DynamoDB) reads it.
+	Mode segment.Mode
 	// HoldLimit is the most members that the resolver holds whole for the segment (its maxEntries), zero for a snapshot
 	// segment; a store that has no cheap count of a set stops counting past it.
 	HoldLimit int
-	// Mode is how the segment is served; a store whose default layout depends on it (DynamoDB) reads it.
-	Mode segment.Mode
 	// MetaVersion is true for a snapshot segment whose definition declares no version: a store that reads the metadata
 	// of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
 	MetaVersion bool

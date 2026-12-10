@@ -50,7 +50,7 @@ func redisLikeKinds() []redisLike {
 			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (
 				segmentstore.Handle, error,
 			) {
-				return redisdial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
+				return redisdial.New().Plan(conn, &segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
 		{
@@ -69,7 +69,7 @@ func redisLikeKinds() []redisLike {
 			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (
 				segmentstore.Handle, error,
 			) {
-				return valkeydial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
+				return valkeydial.New().Plan(conn, &segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
 	}

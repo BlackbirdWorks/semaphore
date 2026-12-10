@@ -40,7 +40,7 @@ func (Kind) Capabilities() segment.StoreCapabilities { return redissegment.Capab
 // Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.connect
 // ([dialkit.DefaultDialBound] when unset) plus, for the probe that follows the dial, timeouts.read
 // ([dialkit.DefaultReadBound] when unset).
-func (Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Redis
 	if cfg == nil {
 		return segmentstore.Plan{}

@@ -23,9 +23,11 @@ var (
 	// stayed unprocessed.
 	ErrUnavailable = errors.New("dynamodb segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer: the service refused the request (no permission, no table).
-	ErrServer = redisproto.AnsweredError("dynamodb segment: the store refused the request")
+	ErrServer = errServer
+
 	// ErrProtocol is wrapped by a LookupError of ClassProtocol: an item that is not what the table model says.
-	ErrProtocol = redisproto.AnsweredError("dynamodb segment: unexpected item")
+	ErrProtocol = errProtocol
+
 	// ErrInvalidOptions is wrapped by the error of New for options that cannot work.
 	ErrInvalidOptions = errors.New("dynamodb segment: invalid options")
 	// ErrClosed is returned by a call after Shutdown.
@@ -35,6 +37,16 @@ var (
 	// ErrBadMeta is the cause of a metadata item that cannot be read; it names the segment, never an item.
 	ErrBadMeta = errors.New("dynamodb segment: the segment metadata is malformed")
 )
+
+// The answered errors: the store works, it refused (see [segment.IsStoreAnswered]).
+var (
+	errServer   = answeredError{"dynamodb segment: the store refused the request"}
+	errProtocol = answeredError{"dynamodb segment: unexpected item"}
+)
+
+// answeredError is the class of a failure in which the store answered with an error: the store works (see
+// [segment.IsStoreAnswered]).
+type answeredError struct{ redisproto.AnsweredError }
 
 // LookupError is the error of a call that could not answer all its lookups. It holds the class and the counts only.
 type LookupError struct {
@@ -69,9 +81,9 @@ func sentinelOf(class Class, callerDeadline bool) error {
 	case ClassUnavailable:
 		return ErrUnavailable
 	case ClassServer:
-		return ErrServer
+		return errServer
 	case ClassProtocol:
-		return ErrProtocol
+		return errProtocol
 	case ClassNone:
 	}
 

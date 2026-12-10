@@ -19,7 +19,7 @@ type Kind interface {
 	Capabilities() segment.StoreCapabilities
 	// Plan says how to connect conn, a connection of this Type. It opens nothing: the dialer of the plan does, when
 	// the connection is first needed.
-	Plan(conn *bootstrap.Connection, env Env) Plan
+	Plan(conn *bootstrap.Connection, env *Env) Plan
 }
 
 // Env is what the process gives every kind to build its clients with.

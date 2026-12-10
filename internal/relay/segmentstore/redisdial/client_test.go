@@ -159,7 +159,7 @@ func TestNewClient_ClientSectionError(t *testing.T) {
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	require.ErrorContains(t, err, "client.bogus")
 
-	_, err = redisdial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+	_, err = redisdial.New().Plan(conn, &segmentstore.Env{}).Dial(t.Context())
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	assert.NotContains(t, err.Error(), "secret-host")
 }
@@ -211,7 +211,7 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 				conn := redisConn(t, `addresses: ["`+stub.Address()+`"], client: `+
 					clientSection(t, reflect.TypeFor[redis.UniversalOptions](), path, value))
 
-				handle, err := redisdial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+				handle, err := redisdial.New().Plan(conn, &segmentstore.Env{}).Dial(t.Context())
 				require.NoError(t, err)
 				require.NoError(t, handle.Close())
 			})

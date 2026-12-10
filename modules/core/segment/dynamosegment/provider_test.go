@@ -14,7 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
-func newProvider(t *testing.T, fake *fakeClient, opts *dynamosegment.Options) (*dynamosegment.Provider, *dynamosegment.Counters) {
+func newProvider(
+	t *testing.T,
+	fake *fakeClient,
+	opts *dynamosegment.Options,
+) (*dynamosegment.Provider, *dynamosegment.Counters) {
 	t.Helper()
 
 	counters := &dynamosegment.Counters{}
@@ -40,10 +44,10 @@ func TestProvider_Contains(t *testing.T) {
 
 	tests := []struct {
 		setup      func(f *fakeClient)
-		opts       dynamosegment.Options
 		name       string
 		lookups    []segment.Lookup
 		want       []segment.State
+		opts       dynamosegment.Options
 		wantTrips  uint64
 		wantErrCls dynamosegment.Class
 	}{
@@ -106,8 +110,11 @@ func TestProvider_Contains(t *testing.T) {
 			want:    []segment.State{segment.NotMember, segment.NotMember},
 		},
 		{
-			name:    "an id over the limit is unknown",
-			opts:    dynamosegment.Options{MaxIDBytes: 4, Segments: map[string]dynamosegment.SegmentOptions{"beta": {}}},
+			name: "an id over the limit is unknown",
+			opts: dynamosegment.Options{
+				MaxIDBytes: 4,
+				Segments:   map[string]dynamosegment.SegmentOptions{"beta": {}},
+			},
 			setup:   func(*fakeClient) {},
 			lookups: []segment.Lookup{{Segment: "beta", ID: "abcde"}},
 			want:    []segment.State{segment.Unknown},
@@ -213,7 +220,11 @@ func TestProvider_Contains_RoundTrips(t *testing.T) {
 
 			for i := range count {
 				name := "seg" + strconv.Itoa(i)
-				lookups = append(lookups, segment.Lookup{Segment: name, ID: "u1"}, segment.Lookup{Segment: name, ID: "u2"})
+				lookups = append(
+					lookups,
+					segment.Lookup{Segment: name, ID: "u1"},
+					segment.Lookup{Segment: name, ID: "u2"},
+				)
 
 				if i%2 == 0 {
 					segs[name] = dynamosegment.SegmentOptions{}
@@ -239,7 +250,7 @@ func TestProvider_Contains_RoundTrips(t *testing.T) {
 			assert.Equal(t, uint64(2), stats.Calls)
 			assert.Equal(t, uint64(2), stats.RoundTrips) // one for each evaluation
 			assert.Equal(t, uint64(2*2*count), stats.Answered)
-			assert.Equal(t, 1+2, len(fake.batches)) // the Init read and the two evaluations
+			assert.Len(t, fake.batches, 1+2) // the Init read and the two evaluations
 		})
 	}
 }
@@ -267,7 +278,11 @@ func TestProvider_Contains_Chunks(t *testing.T) {
 	require.NoError(t, prov.Contains(context.Background(), lookups))
 
 	assert.False(t, fake.sawTooBig.Load())
-	assert.Equal(t, uint64(3), counters.Snapshot().RoundTrips) // 250 distinct keys: 3 chunks, the one case of more than one
+	assert.Equal(
+		t,
+		uint64(3),
+		counters.Snapshot().RoundTrips,
+	) // 250 distinct keys: 3 chunks, the one case of more than one
 
 	for i := range 250 {
 		want := segment.NotMember
@@ -291,7 +306,12 @@ func TestProvider_Contains_Unprocessed(t *testing.T) {
 		wantErrCls dynamosegment.Class
 	}{
 		{name: "none", want: []segment.State{segment.Member, segment.Member}, wantTrips: 1},
-		{name: "asked again once", leave: []int{1}, want: []segment.State{segment.Member, segment.Member}, wantTrips: 2},
+		{
+			name:      "asked again once",
+			leave:     []int{1},
+			want:      []segment.State{segment.Member, segment.Member},
+			wantTrips: 2,
+		},
 		{
 			name: "asked again twice", leave: []int{1, 1},
 			want: []segment.State{segment.Member, segment.Member}, wantTrips: 3,
@@ -436,8 +456,8 @@ func TestNew(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		opts *dynamosegment.Options
+		name string
 		nilC bool
 	}{
 		{name: "nil client", nilC: true, opts: &dynamosegment.Options{Table: testTable}},
@@ -477,11 +497,11 @@ func TestCapabilities(t *testing.T) {
 
 	caps := dynamosegment.Capabilities()
 
-	assert.True(t, caps.Provider != nil)
-	assert.True(t, caps.Source != nil)
-	assert.True(t, caps.Versioner != nil)
-	assert.True(t, caps.Sizer != nil)
-	assert.True(t, caps.Meta != nil)
+	assert.NotEqual(t, caps.Provider, nil)
+	assert.NotEqual(t, caps.Source, nil)
+	assert.NotEqual(t, caps.Versioner, nil)
+	assert.NotEqual(t, caps.Sizer, nil)
+	assert.NotEqual(t, caps.Meta, nil)
 	assert.True(t, caps.RefusesKey)
 	assert.True(t, caps.HoldsKeys)
 	assert.NoError(t, segment.RequireMode("a", segment.ModeLookup, "dynamodb", &caps))

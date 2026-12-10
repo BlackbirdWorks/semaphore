@@ -83,7 +83,7 @@ func TestDialer_Plan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			plan := valkeydial.New().Plan(valkeyConn(t, tt.body), segmentstore.Env{})
+			plan := valkeydial.New().Plan(valkeyConn(t, tt.body), &segmentstore.Env{})
 
 			assert.Equal(t, tt.wantDialBound, plan.DialBound)
 		})
@@ -203,7 +203,7 @@ func TestHandle(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 	plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`),
-		segmentstore.Env{})
+		&segmentstore.Env{})
 
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
@@ -308,7 +308,7 @@ func TestHandleBindsTheMetadataReader(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 	plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`),
-		segmentstore.Env{})
+		&segmentstore.Env{})
 
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)

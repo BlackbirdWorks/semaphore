@@ -24,7 +24,7 @@ func plan(
 ) segmentstore.Plan {
 	t.Helper()
 
-	return suite.Kind.Plan(conn, segmentstore.Env{
+	return suite.Kind.Plan(conn, &segmentstore.Env{
 		Tracing: providers, Secrets: bootstrap.LoadOptions{LookupEnv: SecretEnv, ReadFile: CABundles(t)},
 	})
 }
@@ -308,7 +308,7 @@ func runTLS(t *testing.T, suite Suite) {
 				"password: {fromEnv: SEGPASS}, tls: {enable: true, caBundleFile: "+tt.caFile+"}",
 			)
 
-			handle, err := suite.Kind.Plan(conn, segmentstore.Env{Secrets: secrets}).Dial(t.Context())
+			handle, err := suite.Kind.Plan(conn, &segmentstore.Env{Secrets: secrets}).Dial(t.Context())
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, handle)

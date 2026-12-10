@@ -172,7 +172,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 
 		if k, ok := opts.Kinds[kind]; ok {
 			env.Connection = name
-			plan = k.Plan(&conn, env)
+			plan = k.Plan(&conn, &env)
 		}
 
 		dial := opts.Dialers[name]

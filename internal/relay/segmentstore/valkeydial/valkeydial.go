@@ -42,7 +42,7 @@ func (Kind) Capabilities() segment.StoreCapabilities { return valkeysegment.Capa
 
 // Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.connect
 // ([dialkit.DefaultDialBound] when unset).
-func (Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Valkey
 	if cfg == nil {
 		return segmentstore.Plan{}

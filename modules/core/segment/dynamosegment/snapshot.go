@@ -77,7 +77,11 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	p.record(res.class)
 
 	if _, failed := res.failed[key]; failed {
-		return "", fmt.Errorf("dynamodb segment: version of %q: %w", name, sentinelOf(max(res.class, ClassUnavailable), false))
+		return "", fmt.Errorf(
+			"dynamodb segment: version of %q: %w",
+			name,
+			sentinelOf(max(res.class, ClassUnavailable), false),
+		)
 	}
 
 	if held, ok := res.items[key]; ok {
@@ -204,8 +208,9 @@ func (p *Provider) queryPage(ctx context.Context, input *dynamodb.QueryInput) (*
 // Size implements [segment.Sizer], the size check of the resolver that holds a small lookup set whole. The count of the
 // writer in the metadata item answers it when there is one (it was read with the metadata of the connection). Without
 // it the set layout counts the ids of its one item (at most 400 KB), and the keys layout counts the member items with
-// a Query that selects only the count, a page (1 MB) at a time, stopped once the count is past the hold limit of the segment ([SegmentOptions.HoldLimit]): a
-// larger count is not exact, it only says "too large to hold". A segment with no member is 0.
+// a Query that selects only the count, a page (1 MB) at a time, stopped once the count is past the hold limit of the
+// segment ([SegmentOptions.HoldLimit]): a larger count is not exact, it only says "too large to hold". A segment with
+// no member is 0.
 func (p *Provider) Size(ctx context.Context, name string) (int, error) {
 	cfg, err := p.segmentConfigOf(name)
 	if err != nil {
@@ -305,14 +310,14 @@ func (p *Provider) queryKeys(
 		}
 
 		for _, attrs := range out.Items {
-			sk, ok := attrs[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
+			sortKey, ok := attrs[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
 			if !ok {
 				continue
 			}
 
 			seen = true
 
-			if id, isMember := dynamoproto.IDOf(sk.Value); isMember && !yield(id, nil) {
+			if id, isMember := dynamoproto.IDOf(sortKey.Value); isMember && !yield(id, nil) {
 				return seen, false
 			}
 		}

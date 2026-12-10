@@ -29,22 +29,24 @@ type itemKey struct{ pk, sk string }
 
 // item is what a read kept of an item: the ids of the set item, the attributes of a metadata item.
 type item struct {
-	ids []string
 	raw dynamoproto.Raw
-	// bad is true for an item of which a known attribute has a kind that the table model does not allow.
+	ids []string
 	bad bool
 }
 
 // The expression names of the projection: every attribute that a reader needs, so that one projection serves the
 // member items (which hold only their key), the set items and the metadata items of one BatchGetItem.
-var projected = []string{
-	dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrGen, dynamoproto.AttrVersion,
-	dynamoproto.AttrUpdatedAt, dynamoproto.AttrMembers, dynamoproto.AttrMode, dynamoproto.AttrLayout,
-	dynamoproto.AttrPending,
+func projectedAttrs() []string {
+	return []string{
+		dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs, dynamoproto.AttrGen, dynamoproto.AttrVersion,
+		dynamoproto.AttrUpdatedAt, dynamoproto.AttrMembers, dynamoproto.AttrMode, dynamoproto.AttrLayout,
+		dynamoproto.AttrPending,
+	}
 }
 
 // projection returns the ProjectionExpression and its attribute names.
 func projection() (string, map[string]string) {
+	projected := projectedAttrs()
 	names := make(map[string]string, len(projected))
 	text := ""
 
@@ -72,14 +74,14 @@ func keyAttrs(key itemKey) map[string]types.AttributeValue {
 
 // keyOf reads the key of an item of a response; false for an item without a string pk and sk.
 func keyOf(attrs map[string]types.AttributeValue) (itemKey, bool) {
-	pk, okPK := attrs[dynamoproto.AttrPK].(*types.AttributeValueMemberS)
-	sk, okSK := attrs[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
+	partition, okPart := attrs[dynamoproto.AttrPK].(*types.AttributeValueMemberS)
+	sortKey, okSort := attrs[dynamoproto.AttrSK].(*types.AttributeValueMemberS)
 
-	if !okPK || !okSK {
+	if !okPart || !okSort {
 		return itemKey{}, false
 	}
 
-	return itemKey{pk: pk.Value, sk: sk.Value}, true
+	return itemKey{pk: partition.Value, sk: sortKey.Value}, true
 }
 
 // itemOf reads an item of a response: the ids of its set, and its string and number attributes.
@@ -118,9 +120,7 @@ type fetched struct {
 }
 
 func (f *fetched) merge(other *fetched) {
-	for key, val := range other.items {
-		f.items[key] = val
-	}
+	maps.Copy(f.items, other.items)
 
 	for key := range other.failed {
 		f.failed[key] = struct{}{}
@@ -149,18 +149,14 @@ func (p *Provider) fetchKeys(
 		var wait sync.WaitGroup
 
 		for i := range chunks {
-			wait.Add(1)
-
-			go func() {
-				defer wait.Done()
-
+			wait.Go(func() {
 				err := panicguard.Call(call, "dynamodb segment read", func() {
 					results[i] = p.fetchChunk(call, classify, chunks[i], consistent)
 				})
 				if err != nil {
 					results[i] = lost(chunks[i], ClassUnavailable)
 				}
-			}()
+			})
 		}
 
 		wait.Wait()

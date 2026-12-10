@@ -40,12 +40,12 @@ func TestProvider_Members(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		setup   func(f *fakeClient)
 		name    string
 		segment string
 		layout  dynamosegment.Layout
 		wantIDs []string
-		wantErr error
 		wantCls dynamosegment.Class
 	}{
 		{
@@ -155,10 +155,10 @@ func TestProvider_Size(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		setup     func(f *fakeClient)
 		name      string
 		layout    dynamosegment.Layout
-		wantErr   error
 		holdLimit int
 		want      int
 	}{
@@ -233,12 +233,12 @@ func TestProvider_Version(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup     func(f *fakeClient)
-		opts      dynamosegment.SegmentOptions
-		name      string
-		refresh   bool
-		want      string
 		wantErr   error
+		setup     func(f *fakeClient)
+		name      string
+		want      string
+		opts      dynamosegment.SegmentOptions
+		refresh   bool
 		wantStale bool
 	}{
 		{
@@ -303,7 +303,11 @@ func TestProvider_Version(t *testing.T) {
 			fake := newFake()
 			tt.setup(fake)
 
-			prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{"v": tt.opts}})
+			prov, _ := newProvider(
+				t,
+				fake,
+				&dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{"v": tt.opts}},
+			)
 
 			if tt.refresh {
 				_ = prov.RefreshMeta(context.Background())

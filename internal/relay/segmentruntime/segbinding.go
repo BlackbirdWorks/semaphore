@@ -297,7 +297,12 @@ func (e *Env) bindObject(
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
-			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(), VersionKey: versionKey(def),
+			Name:        def.Name,
+			Key:         def.Key,
+			Layout:      segment.Layout(def.Layout),
+			Mode:        segment.Mode(def.Mode).Effective(),
+			HoldLimit:   e.holdLimit(def),
+			VersionKey:  versionKey(def),
 			MetaVersion: followsMeta(def),
 		})
 
@@ -321,7 +326,6 @@ func (e *Env) bindObject(
 		}
 
 		opts := e.tuning(def.LRU)
-		bounds[len(bounds)-1].HoldLimit = cmp.Or(opts.MaxEntries, resolver.DefaultMaxEntries)
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = versionKey(def) != "" && !opts.NoCache
@@ -330,11 +334,7 @@ func (e *Env) bindObject(
 		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
 		// the binding is known
 		if holdable(def, opts.NoCache) {
-			out.holds = append(out.holds, def.Name)
-
-			if segment.Layout(def.Layout) == segment.LayoutKeys {
-				out.keysHolds = append(out.keysHolds, def.Name)
-			}
+			out.noteHold(def)
 		}
 
 		segs[def.Name] = opts
@@ -386,6 +386,25 @@ func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Bin
 			b.sources[def.Name] = VersionFromSDK
 			b.meta = binding.Meta
 		}
+	}
+}
+
+// holdLimit is the most members that the resolver holds whole for a lookup definition, its maxEntries; zero for a
+// snapshot definition.
+func (e *Env) holdLimit(def *flagspec.SegmentDefinition) int {
+	if isSnapshot(def) {
+		return 0
+	}
+
+	return cmp.Or(e.tuning(def.LRU).MaxEntries, resolver.DefaultMaxEntries)
+}
+
+// noteHold records that the definition may hold its set whole.
+func (b *segBinding) noteHold(def *flagspec.SegmentDefinition) {
+	b.holds = append(b.holds, def.Name)
+
+	if segment.Layout(def.Layout) == segment.LayoutKeys {
+		b.keysHolds = append(b.keysHolds, def.Name)
 	}
 }
 

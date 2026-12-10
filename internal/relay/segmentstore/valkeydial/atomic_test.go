@@ -50,7 +50,7 @@ func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 
 			plan := valkeydial.New().Plan(
 				valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`+tt.atomic),
-				segmentstore.Env{},
+				&segmentstore.Env{},
 			)
 
 			handle, err := plan.Dial(t.Context())

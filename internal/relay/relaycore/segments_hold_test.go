@@ -26,7 +26,7 @@ func (sizedKind) Capabilities() segment.StoreCapabilities {
 	}
 }
 
-func (k sizedKind) Plan(*bootstrap.Connection, segmentstore.Env) segmentstore.Plan {
+func (k sizedKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
 	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return sizedHandle(k), nil }}
 }
 

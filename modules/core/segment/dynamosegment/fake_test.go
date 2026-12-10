@@ -3,6 +3,7 @@ package dynamosegment_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,21 +25,15 @@ type attrs = map[string]types.AttributeValue
 // fakeClient is a deterministic fake of the two calls that the provider makes: an in-memory table, with the limits of
 // the service that matter (100 keys for a BatchGetItem, a page size for Query) and faults a test arranges.
 type fakeClient struct {
-	table map[[2]string]attrs
-	// failBatch, when set, is returned by every BatchGetItem.
-	failBatch error
-	// failQueryAt is the number of the Query call (from 1) that fails; 0 for none.
+	failBatch   error
+	table       map[[2]string]attrs
+	leave       []int
+	batches     []int
 	failQueryAt int
-	// leave is how many keys of the first BatchGetItem calls the fake leaves unprocessed: one number for each call.
-	leave []int
-	// pageSize is the number of items of a page of Query; 0 means all.
-	pageSize int
-	// batches records the number of keys of each BatchGetItem.
-	batches []int
-	// sawTooBig is set when a BatchGetItem got more than 100 keys, which the service refuses.
-	sawTooBig atomic.Bool
-	queries   int
-	mu        sync.Mutex
+	pageSize    int
+	queries     int
+	mu          sync.Mutex
+	sawTooBig   atomic.Bool
 }
 
 func newFake() *fakeClient { return &fakeClient{table: map[[2]string]attrs{}} }
@@ -51,9 +46,7 @@ func (f *fakeClient) put(pk, sk string, more attrs) {
 		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: pk},
 		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sk},
 	}
-	for name, val := range more {
-		item[name] = val
-	}
+	maps.Copy(item, more)
 
 	f.table[[2]string{pk, sk}] = item
 }
@@ -135,6 +128,7 @@ func (f *fakeClient) Query(
 	}
 
 	pk := in.ExpressionAttributeValues[":pk"].(*types.AttributeValueMemberS).Value
+
 	var keys [][2]string
 
 	if want, ok := in.ExpressionAttributeValues[":sk"].(*types.AttributeValueMemberS); ok {
