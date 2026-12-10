@@ -64,3 +64,16 @@ func (s *Service) compiledLen() int {
 
 	return count
 }
+
+// KeepsQueryOf reports whether the compiled form of the query of rule is the one that the Service keeps for the flags
+// it validated: true for a rule that this Service resolved, false for a rule with no query, no compiled form, or a
+// compiled form made by another Service (a flag that was validated by one Service and served by another).
+func (s *Service) KeepsQueryOf(rule *Rule) bool {
+	if s == nil || rule == nil || rule.Query == nil || rule.Resolved == nil {
+		return false
+	}
+
+	kept, ok := s.queries.Load(*rule.Query)
+
+	return ok && kept == rule.Resolved
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -80,7 +79,7 @@ func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
 // RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
 // transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
-// the number of flags.
+// the number of flags. A refused marker, a resend and the reads of markers add calls.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
 
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
@@ -195,100 +194,100 @@ func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) 
 	return "", false, classifyErr(err)
 }
 
+// Exec sends one flag set's transaction as MULTI, the commands and EXEC in one plain pipeline on one connection, and
+// reads every reply of it. A TxPipeline would stop reading at the first reply when MULTI is refused (the commands that
+// follow then run on the server one by one, with their replies unread), so the adapter could only guess that they ran.
 func (c redisClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
-	pipe := c.client.TxPipeline()
+	var pipe redis.Pipeliner
+
+	// on a cluster the transaction goes to the primary of the slot of its keys, which share one
+	cluster, isCluster := c.client.(*redis.ClusterClient)
+	if isCluster && len(ops) > 0 {
+		primary, err := cluster.MasterForKey(ctx, ops[0].Key)
+		if err != nil {
+			return kvusage.TxResult{ExecErr: classifyErr(err)}
+		}
+
+		pipe = primary.Pipeline()
+	} else {
+		pipe = c.client.Pipeline()
+	}
+
+	multi := pipe.Do(ctx, "MULTI")
+	queued := make([]*redis.Cmd, len(ops))
+
 	for i := range ops {
-		queueOp(ctx, pipe, &ops[i])
+		queued[i] = pipe.Do(ctx, argsOf(&ops[i])...)
 	}
 
-	cmds, err := pipe.Exec(ctx)
-	if err == nil {
-		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	exec := pipe.Do(ctx, "EXEC")
+
+	// the reply of each command is on its own command: the error of the call is the first of them
+	_, _ = pipe.Exec(ctx)
+
+	out := kvusage.TxResult{MultiErr: classifyErr(multi.Err()), ExecErr: classifyErr(exec.Err())}
+	out.QueueErrs = make([]error, len(queued))
+
+	for i, cmd := range queued {
+		out.QueueErrs[i] = classifyErr(cmd.Err())
 	}
 
-	if redis.IsExecAbortError(err) || hasExecAbortCmd(cmds) {
-		return execQueueErrors(cmds, err)
+	if out.MultiErr != nil {
+		out.QueueReplies = make([]string, len(queued))
+
+		for i, cmd := range queued {
+			text, textErr := cmd.Text()
+			if textErr == nil {
+				out.QueueReplies[i] = text
+			}
+		}
+
+		return out
 	}
 
-	if reply, ok := errors.AsType[redis.Error](err); ok {
-		return execReplyResult(cmds, reply, err)
+	if out.ExecErr != nil {
+		return out
 	}
 
-	return kvusage.TxResult{ExecErr: classifyErr(err)}
-}
+	elems, sliceErr := exec.Slice()
+	if sliceErr != nil {
+		return kvusage.TxResult{}
+	}
 
-func execQueueErrors(cmds []redis.Cmder, err error) kvusage.TxResult {
-	qErrs := make([]error, len(cmds))
-	for i, cmd := range cmds {
-		ce := cmd.Err()
-		if ce != nil && !redis.IsExecAbortError(ce) {
-			qErrs[i] = classifyErr(ce)
+	out.ExecElems = make([]error, len(elems))
+
+	for i, elem := range elems {
+		elemErr, isErr := elem.(error)
+		if isErr {
+			out.ExecElems[i] = classifyErr(elemErr)
 		}
 	}
 
-	return kvusage.TxResult{QueueErrs: qErrs, ExecErr: classifyErr(err)}
+	return out
 }
 
-func execReplyResult(cmds []redis.Cmder, reply redis.Error, err error) kvusage.TxResult {
-	elemErrs := make([]error, len(cmds))
-	hasNil := false
-
-	for i, cmd := range cmds {
-		ce := cmd.Err()
-		if ce != nil {
-			elemErrs[i] = classifyErr(ce)
-		} else {
-			hasNil = true
-		}
-	}
-
-	if hasNil {
-		return kvusage.TxResult{ExecElems: elemErrs}
-	}
-
-	// go-redis aborts reading TxPipeline replies when MULTI itself is refused and stamps MULTI's error onto every
-	// command, even though Redis still executed the standalone commands. Mark QueueReplies empty (!= "QUEUED")
-	// so the engine never retries and double-counts them.
-	if strings.Contains(strings.ToLower(reply.Error()), "multi") {
-		return kvusage.TxResult{
-			MultiErr:     classifyErr(err),
-			QueueReplies: make([]string, len(cmds)),
-		}
-	}
-
-	return kvusage.TxResult{ExecErr: classifyErr(err)}
-}
-
-func hasExecAbortCmd(cmds []redis.Cmder) bool {
-	for _, cmd := range cmds {
-		ce := cmd.Err()
-		if ce != nil && redis.IsExecAbortError(ce) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func queueOp(ctx context.Context, pipe redis.Pipeliner, item *kvusage.Op) {
+// argsOf is the command of an operation, as the words that go on the wire.
+func argsOf(item *kvusage.Op) []any {
 	switch item.Kind {
 	case kvusage.OpHIncrBy:
-		pipe.HIncrBy(ctx, item.Key, item.Field, item.Increment)
+		return []any{"hincrby", item.Key, item.Field, item.Increment}
 	case kvusage.OpExpireAt:
-		pipe.ExpireAt(ctx, item.Key, time.Unix(item.Timestamp, 0))
+		return []any{"expireat", item.Key, item.Timestamp}
 	case kvusage.OpZAddGT:
-		members := make([]redis.Z, len(item.Members))
-		for i, m := range item.Members {
-			members[i] = redis.Z{Score: m.Score, Member: m.Member}
+		args := []any{"zadd", item.Key, "gt"}
+		for _, m := range item.Members {
+			args = append(args, m.Score, m.Member)
 		}
 
-		pipe.ZAddArgs(ctx, item.Key, redis.ZAddArgs{GT: true, Members: members})
+		return args
 	case kvusage.OpPersist:
-		pipe.Persist(ctx, item.Key)
+		return []any{"persist", item.Key}
 	case kvusage.OpZRemRangeByScore:
-		pipe.ZRemRangeByScore(ctx, item.Key, item.Min, item.Max)
+		return []any{"zremrangebyscore", item.Key, item.Min, item.Max}
 	case kvusage.OpSetEX:
-		pipe.Set(ctx, item.Key, item.Value, time.Duration(item.TTLSeconds)*time.Second)
+		return []any{"set", item.Key, item.Value, "ex", item.TTLSeconds}
+	default:
+		return []any{"ping"}
 	}
 }
 

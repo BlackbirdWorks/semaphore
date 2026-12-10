@@ -256,7 +256,18 @@ in the last column, from the bisect of the performance run of 2026-12-01 (the al
 
 A reload that changes little is one parse of the file (the validation; the build is handed its tree and the flags the
 check decoded) and the per-flag work of what changed. The table above was measured before the hand-over of the decoded
-flags.
+flags. The check validates copies of the rules, so nothing it compiled (the compiled queries) reaches a served flag: the
+build resolves the rules against its own service.
+
+`BenchmarkReloadChanged` before and after the hand-over (test binaries built once, `-cpu 2`, `-benchmem`, three runs; the
+allocations and bytes agree between runs within 0.1%):
+
+| Rows | Allocations | Bytes |
+| --- | --- | --- |
+| 1,000 flags, all changed | 234.0k to 205.2k (-12.3%) | 12.91 MB to 12.33 MB (-4.5%) |
+| 10,000 flags, all changed | 2.308M to 2.018M (-12.6%) | 124.7 MB to 118.3 MB (-5.1%) |
+| 1,000 flags, 1% changed | 71,383 to 71,099 (-0.4%) | 5.727 MB to 5.721 MB |
+| 10,000 flags, 1% changed | 701.5k to 698.7k (-0.4%) | 54.99 MB to 54.92 MB |
 
 ## Finding where a path allocates
 

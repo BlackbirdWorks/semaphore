@@ -57,7 +57,8 @@
 // fails.
 //
 // A flush makes one call for the probe of the transaction and one for each flag set, whatever the number of flags in
-// it; [Exporter.RoundTrips] counts the calls (a flush of 10,000 flags of one set is two calls).
+// it; [Exporter.RoundTrips] counts the calls (a flush of 10,000 flags of one set that the server takes at the first
+// try is two calls; a refused marker, a resend and the reads of markers add calls).
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
 // batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for

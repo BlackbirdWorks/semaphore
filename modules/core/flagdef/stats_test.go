@@ -384,3 +384,47 @@ func TestService_Stats_ExactAfterConcurrentClose(t *testing.T) {
 		})
 	}
 }
+
+// A Service keeps the compiled query of the rules that it validated, and of no other: a flag that another Service
+// validated holds a compiled query that this one does not keep.
+func TestService_KeepsQueryOf(t *testing.T) {
+	t.Parallel()
+
+	ownFlag := func(svc *flagdef.Service) *flagdef.InternalFlag {
+		flag := onOffFlag(queryRule("a", queryPlanPro))
+		require.NoError(t, flag.IsValid(svc))
+
+		return flag
+	}
+
+	validated := flagdef.NewService()
+	t.Cleanup(validated.Close)
+
+	flag := ownFlag(validated)
+	rule := flag.GetRules()[0]
+
+	unvalidated := onOffFlag(queryRule("a", queryPlanPro)).GetRules()[0]
+
+	tests := []struct {
+		svc  *flagdef.Service
+		rule *flagdef.Rule
+		name string
+		want bool
+	}{
+		{name: "the service that validated the rule", svc: validated, rule: &rule, want: true},
+		{name: "another service", svc: flagdef.NewService(), rule: &rule},
+		{name: "a rule that was not validated", svc: validated, rule: &unvalidated},
+		{name: "no rule", svc: validated},
+		{name: "no service", rule: &rule},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.svc.KeepsQueryOf(tt.rule))
+			// the service keeps a query for as long as the flag that holds its rules is reachable
+			runtime.KeepAlive(flag)
+		})
+	}
+}
