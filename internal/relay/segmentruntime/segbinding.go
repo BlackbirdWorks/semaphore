@@ -53,12 +53,16 @@ type segBinding struct {
 	probeErr       string
 	snapshots      []string
 	lookups        []string
+	holds          []string
+	holdErr        string
 	next           atomic.Int64
 	lookupInterval time.Duration
 	snapInterval   time.Duration
 	pullTimeout    time.Duration
 	snapNext       atomic.Int64
 	lookupNext     atomic.Int64
+	source         segment.SnapshotSource
+	sizer          segment.Sizer
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool
@@ -311,6 +315,14 @@ func (e *Env) bindObject(
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = versionKey(def) != "" && !opts.NoCache
+		opts.Missing = key.missing
+
+		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
+		// the binding is known
+		if holdable(def, opts.NoCache) {
+			out.holds = append(out.holds, def.Name)
+		}
+
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
 
@@ -332,9 +344,37 @@ func (e *Env) bindObject(
 	slices.Sort(out.lookups)
 	slices.Sort(out.snapshots)
 
+	out.arm(segs, binding)
+
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
+}
+
+// holdable reports whether a lookup definition may hold its set whole: the set layout (the keys layout has no cheap
+// count), a cache, and the cache setting that turns it on.
+func holdable(def *flagspec.SegmentDefinition, noCache bool) bool {
+	layout := segment.Layout(def.Layout)
+
+	return (layout == "" || layout == segment.LayoutSet) && !noCache && !def.LRU.HoldOff()
+}
+
+// arm turns on the holding of the sets that may be held when the store can count and list them: the others are
+// looked up one id at a time.
+func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Binding) {
+	if binding.Sizer == nil || binding.Source == nil {
+		b.holds = nil
+
+		return
+	}
+
+	b.sizer, b.source = binding.Sizer, binding.Source
+
+	for _, name := range b.holds {
+		opts := segs[name]
+		opts.Hold = true
+		segs[name] = opts
+	}
 }
 
 // buildCarry is what a binding takes over from the previous generation of its object.
@@ -464,7 +504,12 @@ func minInterval(cur, other time.Duration) time.Duration {
 func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInterval, b.snapInterval) }
 
 // polls reports whether the binding has anything to read off the request path.
-func (b *segBinding) polls() bool { return b.versioned || len(b.holders) > 0 || b.needsProbe() }
+func (b *segBinding) polls() bool {
+	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets()
+}
+
+// holdsSets reports whether the binding has a lookup segment that holds its set whole (the resolver reads them).
+func (b *segBinding) holdsSets() bool { return b.res != nil && len(b.holds) > 0 }
 
 // needsProbe reports whether the provider has an Init that has not worked yet.
 func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
@@ -638,10 +683,49 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 	}
 
+	errs = append(errs, b.refreshHeld(ctx, now, env)...)
+
 	next := b.nextWake(now)
 	b.next.Store(next)
 
 	return errs
+}
+
+// refreshHeld reads the sets that the resolver holds whole when one is due, under a root span of its own. A failure is
+// reported once while it lasts: the sets are tried again at each due time.
+func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEnv) []error {
+	if !b.holdsSets() {
+		return nil
+	}
+
+	wait, due := b.res.HeldWait(now)
+	if !due || wait > 0 {
+		return nil
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, holdOperation)
+	pass := span.SpanContext()
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	err := b.res.RefreshHeld(call, now, b.sizer, b.source)
+
+	cancel()
+	b.endSpan(ctx, span, err)
+
+	if err == nil {
+		b.holdErr = ""
+
+		return nil
+	}
+
+	if err.Error() == b.holdErr {
+		return nil
+	}
+
+	b.holdErr = err.Error()
+
+	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
 }
 
 // nextWake is the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded
@@ -654,6 +738,12 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 
 	if b.needsProbe() {
 		next = min(next, now.Add(firstPollSpread).UnixNano())
+	}
+
+	if b.holdsSets() {
+		if wait, ok := b.res.HeldWait(now); ok {
+			next = min(next, now.Add(max(wait, 0)).UnixNano())
+		}
 	}
 
 	if len(b.holders) > 0 {
@@ -673,6 +763,7 @@ const (
 	versionOperation  = "version check"
 	probeOperation    = "store check"
 	snapshotOperation = "snapshot refresh"
+	holdOperation     = "hold refresh"
 )
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets

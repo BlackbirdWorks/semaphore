@@ -481,7 +481,7 @@ func (h *valkeyHandle) Bind(
 		return nil, fmt.Errorf("valkey provider: %w", err)
 	}
 
-	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
+	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov, Sizer: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].

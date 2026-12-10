@@ -24,16 +24,20 @@ const (
 var (
 	_ segment.SnapshotSource = (*Provider)(nil)
 	_ segment.Versioner      = (*Provider)(nil)
+	_ segment.Sizer          = (*Provider)(nil)
 )
 
-// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN and GET. [Dial] never lets
+// commandSCard is the command of [Provider.Size]; it is not in package redisproto.
+const commandSCard = "SCARD"
+
+// isSnapshotCommand tells whether a command is one that only a snapshot read sends: SSCAN, SCARD and GET. [Dial] never lets
 // the client send them to a replica, because a scan cursor belongs to one node and a version must come from the node
 // that has the members.
 func isSnapshotCommand(cmd valkey.Completed) bool { return isSnapshotWords(cmd.Commands()) }
 
 // isSnapshotWords is isSnapshotCommand on the words of a command.
 func isSnapshotWords(words []string) bool {
-	return len(words) > 0 && (words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet)
+	return len(words) > 0 && (words[0] == redisproto.CommandSScan || words[0] == redisproto.CommandGet || words[0] == commandSCard)
 }
 
 // run sends one command under the timeout of the provider (a pinned read does not matter here: the client never sends
@@ -119,6 +123,35 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	}
 
 	return redisproto.VersionPrefix + token, nil
+}
+
+// Size implements [segment.Sizer] for the set layout: SCARD, one command, so the count and the existence of the set
+// are one instant (an empty set does not exist in the store, so 0 means the segment is missing). It goes to the node
+// that SSCAN goes to, never to a replica (see [Dial]). The keys layout is refused with [ErrSnapshotLayout]: it has no
+// cheap count.
+func (p *Provider) Size(ctx context.Context, name string) (int, error) {
+	cfg, err := p.segmentConfigOf(name)
+	if err != nil {
+		return 0, err
+	}
+
+	if cfg.layout != LayoutSet {
+		return 0, fmt.Errorf("%w: %q", ErrSnapshotLayout, name)
+	}
+
+	res, err := p.run(ctx, func(b valkey.Builder) valkey.Completed { return b.Scard().Key(cfg.key).Build() })
+	if err != nil {
+		return 0, err
+	}
+
+	size, err := res.AsInt64()
+	if err != nil || size < 0 {
+		p.record(ClassProtocol)
+
+		return 0, fmt.Errorf("%w: size of %q is not a count", ErrProtocol, name)
+	}
+
+	return int(size), nil
 }
 
 // Members implements [segment.SnapshotSource] for the set layout: SSCAN pages of ScanCount members, streamed as they
@@ -264,5 +297,6 @@ func Capabilities() segment.StoreCapabilities {
 		Provider:  (*Provider)(nil),
 		Source:    (*Provider)(nil),
 		Versioner: (*Provider)(nil),
+		Sizer:     (*Provider)(nil),
 	}
 }

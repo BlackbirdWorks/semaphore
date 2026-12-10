@@ -30,6 +30,7 @@ import (
 const (
 	cmdEXISTS     = "EXISTS"
 	cmdSMISMEMBER = "SMISMEMBER"
+	cmdSCARD      = "SCARD"
 	cmdEXEC       = "EXEC"
 	replyOneIn    = "*1\r\n:1\r\n"
 )

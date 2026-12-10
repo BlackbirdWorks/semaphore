@@ -84,6 +84,8 @@ type segState struct {
 	cache          *lrucache.Cache
 	brk            *breaker.Breaker
 	flights        map[string]*flight
+	held           atomic.Pointer[heldSet]
+	holdDue        time.Time // when the held set is read next, zero for now (under mu)
 	name           string
 	opts           SegmentOptions
 	mu             sync.Mutex
@@ -525,6 +527,7 @@ func (r *Resolver) Invalidate(name string) {
 	sst.epoch.Add(1)
 	sst.flights = make(map[string]*flight)
 	sst.notLoadedUntil = time.Time{}
+	sst.dropHeld()
 
 	if sst.cache != nil {
 		sst.cache.Clear()
@@ -552,6 +555,13 @@ type SegmentStatus struct {
 	Breaker BreakerState
 	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
 	CacheOff bool
+	// Held is true while the segment holds its whole set in memory and answers every lookup from it, with no call to
+	// the store. Entries is zero then.
+	Held bool
+	// HeldMembers is the number of members of the held set, zero when none is held.
+	HeldMembers int
+	// HeldAt is when the held set was read, in UTC; the zero time when none is held.
+	HeldAt time.Time
 }
 
 // Status is a snapshot of the resolver.
@@ -589,6 +599,10 @@ func (r *Resolver) Status() Status {
 		seg.CacheOff = sst.cache == nil
 		seg.TTL, seg.NegativeTTL = sst.opts.TTL, sst.opts.NegativeTTL
 		seg.MaxEntries, seg.Shards = sst.opts.MaxEntries, sst.opts.Shards
+
+		if held := sst.held.Load(); held != nil {
+			seg.Held, seg.HeldMembers, seg.HeldAt = true, held.members.Len(), held.at
+		}
 
 		if sst.cache != nil {
 			seg.Entries = sst.cache.Len()
@@ -1379,6 +1393,18 @@ func (r *Resolver) prepare(
 			obs.Oversized++
 
 			acc.mark(ReasonOversized)
+
+			continue
+		}
+
+		if held := sst.held.Load(); held != nil {
+			lookups[i].State = segment.NotMember
+			if held.members.Contains(key) {
+				lookups[i].State = segment.Member
+			}
+
+			obs.Hits++
+			acc.hits++
 
 			continue
 		}

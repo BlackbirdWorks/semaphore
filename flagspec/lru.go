@@ -23,10 +23,17 @@ type SegmentLRU struct {
 
 	// Enabled turns the cache of the segment on or off. Default true.
 	Enabled *bool `json:"enabled,omitempty" yaml:"enabled,omitempty"`
+	// Hold turns on holding the whole set in memory for a segment of the set layout whose members fit in maxEntries:
+	// every lookup is then answered from memory, and the set is read again every ttl (or negativeTtl, when shorter).
+	// Default true. `hold: false` keeps one lookup per id in the cache. The keys layout is never held.
+	Hold *bool `json:"hold,omitempty" yaml:"hold,omitempty"`
 }
 
 // Disabled reports whether the segment is never cached (`enabled: false`).
 func (l *SegmentLRU) Disabled() bool { return l != nil && l.Enabled != nil && !*l.Enabled }
+
+// HoldOff reports whether the segment never holds its set whole (`hold: false`).
+func (l *SegmentLRU) HoldOff() bool { return l != nil && l.Hold != nil && !*l.Hold }
 
 // The keys of [LRUSettings] that a [LRUProblem] names.
 const (

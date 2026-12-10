@@ -113,6 +113,7 @@ segments:
 | `maxEntries` | integer | `10000` | Most cached answers. 1 or more |
 | `shards` | integer | `16` | Number of locks. 1 or more |
 | `enabled` | bool | `true` | Only in a segment `lru`: `false` turns the cache off |
+| `hold` | bool | `true` | Only in a segment `lru`: `false` never holds the set whole, see [Sets and member keys together](#sets-and-member-keys-together) |
 
 ## Sets and member keys together
 
@@ -152,6 +153,14 @@ redis-cli SET semaphore:member:trial:alice 1
   `atomic: false` the relay never sends `MULTI`.
 - A cached answer lives for the `lru` time: `ttl` for a member and `negativeTtl` for a non-member, for both layouts and
   with no `version` key. After you change a member in place, the relay sees it at the latest after that time.
+- With `type: valkey`, a `set` segment whose members all fit in `maxEntries` is held in memory whole: the relay reads it
+  in the background and answers every lookup from memory, with no round trip, for a member and a non-member alike.
+  - Until the first read has finished, lookups go to Valkey one id at a time, as before.
+  - The relay reads the set again every `negativeTtl` or `ttl`, whichever is shorter, and after a `version` change. A
+    read that fails is dropped and lookups go to Valkey again. A set that grows past `maxEntries` is not held.
+  - The `keys` layout is never held: it has no cheap member count.
+  - `hold: false` in the `lru` of a segment turns this off. The relay status shows `held`, `heldMembers` and `heldAt`
+    (UTC) for each segment under `/info`.
 - On Valkey Cluster a transaction cannot span hash slots, so each set goes in a transaction for its slot, and the sets
   of different slots go out at the same time, at most 16 at a time. The ids of a `keys` segment are not in a
   transaction: they go in one batch that the client splits by node. Put the hash tag in the keys (`{beta}` above) to

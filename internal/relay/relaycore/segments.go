@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
@@ -48,6 +49,11 @@ type SegmentLookupState struct {
 	Failures int `json:"failures"`
 	// CacheOff is true for a segment without a cache.
 	CacheOff bool `json:"cacheOff,omitempty"`
+	// Held is true while the segment holds its whole set in memory and answers every lookup from it, with no call to
+	// the store; HeldMembers is the number of members and HeldAt is when the set was read, in UTC.
+	Held        bool      `json:"held,omitempty"`
+	HeldMembers int       `json:"heldMembers,omitempty"`
+	HeldAt      time.Time `json:"heldAt,omitzero"`
 }
 
 // segmentsStatus reads the live state: the connections, the views of the runtime that is served and the counters.
@@ -97,6 +103,7 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 		out[name] = SegmentLookupState{
 			VersionHash: versionHash(status.Version), Breaker: status.Breaker.String(), Entries: status.Entries,
 			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
+			Held: status.Held, HeldMembers: status.HeldMembers, HeldAt: status.HeldAt,
 		}
 	}
 

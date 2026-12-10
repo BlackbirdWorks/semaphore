@@ -113,6 +113,7 @@ func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
 func (l *LRUSettings) Problems() []LRUProblem
 func (l *SegmentLRU) Disabled() bool
+func (l *SegmentLRU) HoldOff() bool
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool)
 func (t *FlagsTree) Decode(out any) error
@@ -331,6 +332,8 @@ type SegmentLRU struct {
 	LRUSettings	`yaml:",inline"`
 
 	Enabled	*bool	`json:"enabled,omitempty" yaml:"enabled,omitempty"`
+
+	Hold	*bool	`json:"hold,omitempty" yaml:"hold,omitempty"`
 }
 type SegmentVersion struct {
 	Value	string	`json:"value,omitempty" yaml:"value,omitempty"`

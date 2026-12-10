@@ -75,6 +75,13 @@ type SegmentOptions struct {
 	// Versioned makes [Resolver.RefreshVersions] ask for the version of the segment. Without it the segment has no
 	// version and only the time-to-live applies.
 	Versioned bool
+	// Hold lets the segment hold its whole set in memory when it fits in MaxEntries, see [Resolver.RefreshHeld]. It
+	// needs the cache: a segment with NoCache never holds. The set is looked up by the resolver only after a step of
+	// RefreshHeld has read it; until then the lookups go to the store.
+	Hold bool
+	// Missing is what a set that does not exist in the store means, for a segment with Hold: a missing set is held as
+	// an empty one when it means NotMember, and not held when it means Unknown. Empty means MissingNotMember.
+	Missing segment.MissingKey
 }
 
 func (o *SegmentOptions) validate(name string) error {
