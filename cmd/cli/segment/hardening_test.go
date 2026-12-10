@@ -318,9 +318,9 @@ func TestRun_swapRecordsTheMetadata(t *testing.T) {
 }
 
 // assertSwapRecords runs the rows of TestRun_swapRecordsTheMetadata against the store of a connector.
+func assertSwapRecords(t *testing.T, connect connectFunc) {
 	t.Helper()
 
-	t.Helper()
 	big := "a\nb\nc\nd\ne\n"
 
 	statOf := func() string {
