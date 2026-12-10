@@ -26,8 +26,8 @@ const unmarkWant = "segment: the input holds no valid id: an empty import would 
 	"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n" +
 	"next: run the same command again, it announces the mark"
 
-func swapArgs(extra ...string) []string {
-	return append(append([]string{cmdImport, flagFrom, urlIDs}, extra...), s3Common(fileS3)...)
+func swapArgs() []string {
+	return append([]string{cmdImport, flagFrom, urlIDs}, s3Common(fileS3)...)
 }
 
 // TestRun_swapImportMarksUnderItsLock: the swap import sets its pending mark while it holds the lock of the segment,
@@ -134,13 +134,13 @@ func TestRun_swapImportRerunSignalsOnce(t *testing.T) {
 }
 
 func countOf(calls []string, prefix string) int {
-	n := 0
+	total := 0
 
 	for _, call := range calls {
 		if strings.HasPrefix(call, prefix) {
-			n++
+			total++
 		}
 	}
 
-	return n
+	return total
 }

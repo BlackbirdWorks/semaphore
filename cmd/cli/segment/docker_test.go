@@ -100,6 +100,7 @@ func TestDocker_swapRecordsTheMetadata(t *testing.T) {
 // has not recorded yet, which is when another writer can come in.
 type hookStore struct {
 	store.Store
+
 	between func()
 	armed   bool
 }
