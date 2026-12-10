@@ -619,8 +619,9 @@ func TestResolver_HeldWait_EarliestOfTheSegments(t *testing.T) {
 	res, err := resolver.New(store, &resolver.Options{
 		Now: clk.Now,
 		Segments: map[string]resolver.SegmentOptions{
-			"slow": {Hold: true, NegativeTTL: time.Minute, TTL: time.Minute},
-			"fast": {Hold: true, NegativeTTL: 10 * time.Second, TTL: time.Minute},
+			"slow":  {Hold: true, NegativeTTL: time.Minute, TTL: time.Minute},
+			"fast":  {Hold: true, NegativeTTL: 10 * time.Second, TTL: time.Minute},
+			"plain": {NegativeTTL: time.Second},
 		},
 	})
 	require.NoError(t, err)
