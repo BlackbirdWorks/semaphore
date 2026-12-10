@@ -134,6 +134,11 @@ func TestRefused(t *testing.T) {
 		{name: "a failure that may pass", err: mongo.CommandError{Code: 11600}},
 		{name: "another error", err: io.EOF},
 		{
+			name: "a handshake that the driver cancels",
+			err:  mongo.CommandError{Labels: []string{"NetworkError"}, Wrapped: context.Canceled},
+		},
+		{name: "a connection that closed during the handshake", err: mongo.CommandError{Wrapped: io.ErrUnexpectedEOF}},
+		{
 			name: "a failed login behind a cleared pool",
 			err:  poolClearedError{cause: `unable to authenticate using mechanism "PLAIN": Authentication failed.`},
 			want: true,
