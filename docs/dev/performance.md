@@ -358,6 +358,23 @@ the times are only comparable with each other. 100 flags, the median of ten. The
 | Collector, 10,000 events | 132.3 ms | 14.4 ms | 1,320,105 | 40,053 |
 | Collector, 100 events, four cores | 357 µs | 38.4 µs | 13,240 | 431 |
 | Refused key | 2.22 µs | 2.03 µs | 18 | 10 |
+
+## Single evaluation: what a request still allocates
+
+`BenchmarkHotPaths/ofrep-single-static/flags=1/200/serial` (whole chain, no network, `-pgo=off`) allocated 23 times
+and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared machine, about 3.4 µs).
+
+- Gone: the `Content-Type` slice (made once when the controller is built), the typed metadata of the answer (it
+  escaped with the value of the answer; the encoder takes it as a parameter now) and the request body struct (the
+  decoder returns it by value, only the general decoder needs a heap block).
+- Already done at reload: the metadata of every outcome, so an answer that adds no key shares it (`singleMetadata`).
+- Left, request data: the body buffer, the decoded context map and its boxed strings, the evaluation context, the
+  encoded answer. Left, the router and the chain: the standard multiplexer's path match, the request copy of the key
+  authentication and the value that carries the flag set in the context, the status writers of the panic recovery and of
+  the metrics (a pool for request data is not allowed).
+- Left, the logging library: the state of the request logger and the logger of the access log record are built by
+  `huma-middleware` for every request, also when the line is not written; a check of the level before the build
+  belongs in that library.
 | OFREP bulk, 304 | 3.81 µs | 3.62 µs | 29 | 22 |
 | Flag change, 304 | 3.05 µs | 2.88 µs | 29 | 22 |
 | OFREP single, static | 5.25 µs | 5.13 µs | 41 | 33 |
