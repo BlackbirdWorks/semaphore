@@ -784,3 +784,18 @@ func TestWriter_Add_pendingMarkUnreadable(t *testing.T) {
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
 }
+
+// TestWriter_Bump_pendingMarkUnreadable: a bump that cannot read the pending mark does not take it for "no mark": it
+// writes neither the version key nor the metadata, and says so.
+func TestWriter_Bump_pendingMarkUnreadable(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.FailFrom("META", 1)
+
+	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
+	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	assert.Equal(t, "", rep.Version)
+	assert.Equal(t, 0, countCalls(mem, 0, announceVIP))
+	assert.Equal(t, 0, countCalls(mem, 0, metaVIP))
+}

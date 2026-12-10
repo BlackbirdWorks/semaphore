@@ -658,16 +658,21 @@ func (r *run) dropPending(ctx context.Context) {
 }
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
-// one that it saw, so a newer one that a change sets meanwhile stays.
-func (r *run) seePending(ctx context.Context) {
+// one that it saw, so a newer one that a change sets meanwhile stays. A read that fails is an error and nothing is
+// written: it does not say that there is no mark, and a signal that went on would leave an older mark behind.
+func (r *run) seePending(ctx context.Context) error {
 	if r.pending != "" {
-		return
+		return nil
 	}
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
-	if err == nil {
-		r.pending = meta.Pending
+	if err != nil {
+		return fmt.Errorf("%w: read the pending mark: %w", ErrMetaNotWritten, err)
 	}
+
+	r.pending = meta.Pending
+
+	return nil
 }
 
 // settleRecord decides what a record ends. The mark of the call is cleared when it is still the one in the store. A
@@ -715,7 +720,10 @@ func (r *run) signal(ctx context.Context) error {
 			return err
 		}
 	} else {
-		r.seePending(fctx)
+		err := r.seePending(fctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	announceErr := r.announce(fctx)

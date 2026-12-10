@@ -718,3 +718,48 @@ func TestView_ACarriedSnapshotSurvivesABindingWithoutASource(t *testing.T) {
 	require.NoError(t, second.RefreshVersions(t.Context(), start.Add(5*time.Second)))
 	assert.Equal(t, 1, source.Calls(segmenttest.OpMembers), "the carried set is held and its source is the one it had")
 }
+
+// A generation that is built but never committed (it failed a check after its segment sources were built, or a newer
+// one replaced it) leaves the carried snapshot on the provider of the running generation: the holder is switched only
+// by the commit. The running view keeps pulling a change of the writer through its own provider, and the commit that
+// does come later moves the holder to the new provider.
+func TestView_AnUncommittedGenerationLeavesTheCarriedSnapshotOnTheOldProvider(t *testing.T) {
+	t.Parallel()
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	builder := viewBuilderWith(t, lifeEnv(&metaBinder{source: source, forks: true}))
+
+	keyed := func(key string) string {
+		return "  - name: " + metaKeyed + "\n    connection: audiences\n    mode: snapshot\n    version: {key: " + key + "}\n"
+	}
+
+	running := buildAndCommit(t, builder, viewContent(t, segHeader+snapDef("")+keyed("ver"))).
+		Runtime.FlagSets["a"].Segments.View
+
+	source.write(metaSnap, 1, memberAlice)
+	source.writeKeyed(metaKeyed, "1", memberAlice)
+	require.NoError(t, running.RefreshVersions(t.Context(), start))
+	require.Equal(t, 2, source.Calls(segmenttest.OpMembers), "both pulled once")
+
+	// the next generation is built and its segment sources are bound (its first pass), but it is never committed
+	candidate, err := builder.Build(t.Context(), revision(viewContent(t, segHeader+snapDef("")+keyed("other")), 2))
+	require.NoError(t, err)
+	require.NoError(t, candidate.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), start.Add(time.Second)))
+	require.Equal(t, 3, source.Calls(segmenttest.OpMembers), "the new key is pulled by the candidate")
+
+	source.write(metaSnap, 2, memberBob)
+	require.NoError(t, running.RefreshVersions(t.Context(), start.Add(10*time.Second)))
+
+	assert.Equal(t, 4, source.Calls(segmenttest.OpMembers),
+		"the running view pulls the change of the carried snapshot through its own provider")
+	assert.Equal(t, int64(2), running.SnapshotStatus()[metaSnap].SDK.Version,
+		"the status is the one of the provider that the running view polls")
+
+	builder.Commit(candidate)
+
+	source.write(metaSnap, 3, memberAlice)
+	require.NoError(t, candidate.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), start.Add(20*time.Second)))
+	assert.Equal(t, int64(3), candidate.Runtime.FlagSets["a"].Segments.View.SnapshotStatus()[metaSnap].SDK.Version,
+		"after the commit the carried snapshot follows the provider of the new generation")
+}

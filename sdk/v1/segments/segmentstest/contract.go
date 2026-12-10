@@ -503,6 +503,8 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 		}
 	}
 
+	runNoChange(t, newStore)
+
 	t.Run("the metadata counts its version and keeps the members", func(t *testing.T) {
 		t.Parallel()
 

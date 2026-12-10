@@ -25,7 +25,8 @@ const (
 const unmarkWant = "segment: the input holds no valid id: an empty import would wipe the segment " +
 	"(use --allow-empty)\n" +
 	"state: a pending mark is left on the segment, because clearing it failed: the next call announces it\n" +
-	"next: run the same command again, it announces the mark"
+	"next: run: semaphore-cli segment bump --config s3.yaml --segments segments.yaml --segment vip " +
+	"(it announces the mark; the same command again is refused as before)"
 
 func swapArgs() []string {
 	return append([]string{cmdImport, flagFrom, urlIDs}, s3Common(fileS3)...)

@@ -190,9 +190,21 @@ func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segm
 		return main
 	}
 
+	again := "next: run the same command again, it announces the mark"
+	bump := s.command("bump")
+	allowed := s.bumpAllowed(ctx) == nil // bump is named only where it will run: it refuses some states
+
+	switch {
+	case errors.Is(main, segmentadmin.ErrEmptyInput) && allowed:
+		// the same command fails the same way: only bump announces the mark
+		again = "next: run: " + bump + " (it announces the mark; the same command again is refused as before)"
+	case allowed:
+		again += "; or run: " + bump
+	}
+
 	lines := []string{
 		"state: a pending mark is left on the segment, because clearing it failed: the next call announces it",
-		"next: run the same command again, it announces the mark",
+		again,
 	}
 
 	if main == nil {
