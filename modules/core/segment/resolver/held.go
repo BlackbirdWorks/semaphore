@@ -21,10 +21,12 @@ type heldSet struct {
 	readAt time.Time
 }
 
-// holdPeriod is how often a held set is read again: the shorter of the two lifetimes of a cached answer, so that a
-// change reaches the lookups within the bound that a cached answer has (a member that was removed within TTL, one that
-// was added within NegativeTTL).
-func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL, o.NegativeTTL) }
+// holdPeriod is how often a held set is read again: the shorter of NegativeTTL (the lifetime of a cached non-member,
+// so that an added member is seen as soon as it would be through the cache) and half of TTL (so that a healthy poll
+// always reads the set again well before it is TTL old and stops answering). The poll loop wakes every 100 ms: with a
+// TTL under 200 ms the set can expire before the next step, and the lookups go to the store one id at a time, which is
+// slower and never wrong.
+func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL/2, o.NegativeTTL) }
 
 // answer is what the segment knows of a normalised id without the store: the held set while it is younger than the TTL,
 // else the cache.
@@ -99,8 +101,8 @@ func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 // ([SegmentOptions.MaxEntries]), reads them all with source and holds them. A set that does not fit is not held (a set
 // that grew past the capacity is dropped, so its lookups go to the store one id at a time again).
 //
-// The set is read again every [SegmentOptions.TTL] or [SegmentOptions.NegativeTTL], whichever is shorter, and after a
-// change of the version. A held set is never partial: a read that fails midway is discarded whole and the step
+// The set is read again every [SegmentOptions.NegativeTTL] or half of [SegmentOptions.TTL], whichever is shorter, and
+// after a change of the version. A held set is never partial: a read that fails midway is discarded whole and the step
 // reports the error and tries again at the next due time. The set that was held before keeps answering, as cached
 // answers do while the store is down, until it is [SegmentOptions.TTL] old; then the lookups go to the store again.
 // A held set older than [SegmentOptions.TTL] is not used even when no step runs (a step that is late or hangs): the

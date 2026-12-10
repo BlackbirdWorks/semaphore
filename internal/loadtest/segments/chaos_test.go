@@ -509,6 +509,11 @@ func (r *rig) awaitHeld(t *testing.T, held bool, msg string) {
 //
 // Rows: the held set answers a member and an id that was never asked, with no call to the store, until it is ttl old;
 // then the lookups follow the store (STORE_ERROR); with the store back the set is held again.
+//
+// The end of the held answers is a real wait by design: the rig is a real relay on real Valkey, with no clock seam, so
+// the set can only get ttl old by time passing. It is as short as the configuration allows (ttl 8 s, read again every
+// 2 s): the answers from the set right after the stop have 6 s or more of margin for the stop of the container, and
+// the wait for the STORE_ERROR cannot pass before the set is ttl old, because until then the set answers a non-member.
 func TestChaos_HeldSetThroughAnOutage(t *testing.T) {
 	t.Setenv(serialMarker, "1") // serial: time is the measure
 

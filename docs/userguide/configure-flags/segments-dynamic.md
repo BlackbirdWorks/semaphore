@@ -156,9 +156,10 @@ redis-cli SET semaphore:member:trial:alice 1
 - With `type: valkey`, a `set` segment whose members all fit in `maxEntries` is held in memory whole: the relay reads it
   in the background and answers every lookup from memory, with no round trip, for a member and a non-member alike.
   - Until the first read has finished, lookups go to Valkey one id at a time, as before.
-  - The relay reads the set again every `negativeTtl` or `ttl`, whichever is shorter, and after a `version` change. A
-    change is normally seen within one such period plus the time of the read; one that swaps a member for another
-    while a read is in progress can take two periods. A set that grows past `maxEntries` is not held.
+  - The relay reads the set again every `negativeTtl` or half of `ttl`, whichever is shorter, and after a `version`
+    change. A change is normally seen within one such period plus the time of the read; one that swaps a member for
+    another while a read is in progress can take two periods. The relay checks every 100 ms, so with a `ttl` under
+    200 ms the set can run out before the next read and lookups go to Valkey one id at a time. A set that grows past `maxEntries` is not held.
   - When Valkey cannot be read, or the relay cannot refresh the set in time, the held set keeps answering, for any id
     (also one that was never asked), until it is `ttl` old. After that it is not used: lookups go to Valkey one id at
     a time, and the relay holds the set again at the first read that works.
@@ -201,6 +202,6 @@ Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
   still load. The segment answers "not a member".
-- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SSCAN`/`GET` and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB).
+- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SCARD`/`SSCAN`/`GET` and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB).
 
 Next: [segment command](../tooling/segment.md) to load members.

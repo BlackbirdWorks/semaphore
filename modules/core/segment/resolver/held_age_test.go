@@ -3,6 +3,7 @@ package resolver_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -241,4 +242,124 @@ func TestResolver_Held_AgeIsOnTheClockOfTheResolver(t *testing.T) {
 	require.NoError(t, res.RefreshHeld(t.Context(), time.Unix(0, 0), store, store))
 	assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, askHeld(t, res, "a", "zzz"))
 	assert.Zero(t, store.counts()[0], "answered from the set")
+}
+
+// With a healthy store the set is read again before it is ttl old, so no lookup ever goes to the store: the period is
+// the shorter of the negative ttl and half of the ttl.
+func TestResolver_Held_HealthyStoreNeverExpires(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		ttl    time.Duration
+		negTTL time.Duration
+		period time.Duration
+	}{
+		{name: "ttl equal to the negative ttl", ttl: 10 * time.Second, negTTL: 10 * time.Second, period: 5 * time.Second},
+		{name: "ttl under the negative ttl", ttl: 6 * time.Second, negTTL: 10 * time.Second, period: 3 * time.Second},
+		{name: "ttl over the negative ttl", ttl: time.Minute, negTTL: 10 * time.Second, period: 10 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newHeldStore("a")
+			clk := newStepClock()
+			res := newHeldResolver(t, store, clk, func(o *resolver.SegmentOptions) {
+				o.TTL, o.NegativeTTL = tt.ttl, tt.negTTL
+			})
+
+			require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+
+			for i := range 6 {
+				// the poll wakes at the due time, not before
+				clk.Advance(tt.period - 1)
+				require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+				assert.Equal(t, 1+i, store.counts()[2], "not due yet: no read")
+
+				clk.Advance(1)
+				require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+
+				assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, askHeld(t, res, "a", "zzz"))
+				assert.Zero(t, store.counts()[0], "no lookup reached the store")
+				assert.True(t, res.Status().Segments[heldSeg].Held)
+				assert.Equal(t, 2+i, store.counts()[2], "one read at each due time")
+			}
+		})
+	}
+}
+
+// The status reports a set as held by the rule of the answer path: not when it is ttl old.
+func TestResolver_Held_StatusFollowsTheAge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		advance     time.Duration
+		wantMembers int
+		wantHeld    bool
+	}{
+		{name: "younger than the ttl", advance: heldTTL - 1, wantHeld: true, wantMembers: 1},
+		{name: "at the ttl", advance: heldTTL, wantHeld: false, wantMembers: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newHeldStore("a")
+			clk := newStepClock()
+			res := newHeldResolver(t, store, clk, nil)
+
+			require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+			clk.Advance(tt.advance)
+
+			status := res.Status().Segments[heldSeg]
+			assert.Equal(t, tt.wantHeld, status.Held)
+			assert.Equal(t, tt.wantMembers, status.HeldMembers)
+			assert.Equal(t, tt.wantHeld, !status.HeldAt.IsZero())
+		})
+	}
+}
+
+// Lookups that find the set aged drop it while a step installs a newer one: the newer set must survive. A plain store of
+// nil in place of the compare-and-swap loses it whenever a lookup loaded the aged set before the install; the rounds
+// repeat the race and the race detector watches it.
+func TestResolver_Held_AgedDropKeepsANewerSet(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rounds  = 300
+		askers  = 4
+		perPass = 20
+	)
+
+	store := newHeldStore("a")
+	clk := newStepClock()
+	res := newHeldResolver(t, store, clk, nil)
+
+	require.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store))
+
+	for range rounds {
+		clk.Advance(heldTTL) // the set is aged for every lookup of the round, and the step is due
+
+		var wg sync.WaitGroup
+
+		for range askers {
+			wg.Go(func() {
+				for range perPass {
+					lookups := []segment.Lookup{{Segment: heldSeg, ID: "a"}}
+					assert.NoError(t, res.Contains(t.Context(), lookups))
+					assert.Equal(t, segment.Member, lookups[0].State)
+				}
+			})
+		}
+
+		wg.Go(func() { assert.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store)) })
+		wg.Wait()
+
+		// whatever the order, the step installed a set read at this instant: it is not lost to a late drop
+		require.True(t, res.Status().Segments[heldSeg].Held)
+	}
 }

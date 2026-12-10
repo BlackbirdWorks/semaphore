@@ -601,7 +601,7 @@ func (r *Resolver) Status() Status {
 		seg.TTL, seg.NegativeTTL = sst.opts.TTL, sst.opts.NegativeTTL
 		seg.MaxEntries, seg.Shards = sst.opts.MaxEntries, sst.opts.Shards
 
-		if held := sst.held.Load(); held != nil {
+		if held := sst.held.Load(); held != nil && r.now().Sub(held.readAt) < sst.opts.TTL {
 			seg.Held, seg.HeldMembers, seg.HeldAt = true, held.members.Len(), held.at
 		}
 
