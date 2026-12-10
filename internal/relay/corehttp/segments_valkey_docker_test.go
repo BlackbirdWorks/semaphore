@@ -52,10 +52,10 @@ const (
 
 	valkeySegDoc = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" +
-		"    version: {key: aud-version, interval: 100ms}\n"
+		"    lru: {hold: false}\n    version: {key: aud-version, interval: 100ms}\n"
 	valkeySegDocMoved = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud-moved\n" +
-		"    version: {key: aud-version, interval: 100ms}\n"
+		"    lru: {hold: false}\n    version: {key: aud-version, interval: 100ms}\n"
 
 	// The clock of this package is frozen: no breaker (its cooldown is read from the clock) and cached answers that
 	// never expire, so only the version key can change an answer.

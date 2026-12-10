@@ -160,6 +160,8 @@ redis-cli SET semaphore:member:trial:alice 1
     read that fails is dropped and lookups go to Valkey again. A set that grows past `maxEntries` is not held.
   - When Valkey cannot be read, the held set keeps answering until it is `ttl` old, for any id (also one that was never
     asked), then lookups go to Valkey again.
+  - The user of the connection needs `+scard` and `+sscan` for this; without them the relay logs the failure once and
+    keeps looking ids up.
   - The `keys` layout is never held: it has no cheap member count.
   - `hold: false` in the `lru` of a segment turns this off. The relay status shows `held`, `heldMembers` and `heldAt`
     (UTC) for each segment under `/info`.
