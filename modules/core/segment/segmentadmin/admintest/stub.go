@@ -271,6 +271,10 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.scan(args)
 	case "SSCAN":
 		return s.sscan(args[1])
+	case "SMISMEMBER":
+		return s.smismember(args[1], args[2:])
+	case "EXISTS":
+		return s.existsCount(args[1:])
 	case "HGETALL":
 		return s.hgetall(args[1])
 	}
@@ -332,6 +336,38 @@ func (s *Stub) exists(key string) bool {
 	_, hash := s.hashes[key]
 
 	return set || str || hash
+}
+
+// smismember answers, for each member, whether it is in the set.
+func (s *Stub) smismember(key string, members []string) string {
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(members)) + "\r\n")
+
+	for _, member := range members {
+		_, _ = out.WriteString(integer(btoi(s.sets[key][member])))
+	}
+
+	return out.String()
+}
+
+// existsCount answers how many of the keys exist.
+func (s *Stub) existsCount(keys []string) string {
+	count := 0
+
+	for _, key := range keys {
+		count += btoi(s.exists(key))
+	}
+
+	return integer(count)
+}
+
+func btoi(on bool) int {
+	if on {
+		return 1
+	}
+
+	return 0
 }
 
 // sscan answers every member in one page.

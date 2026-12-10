@@ -1,0 +1,128 @@
+package segments
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// Mode is how the relay reads a segment, and so what a change must do.
+type Mode string
+
+const (
+	// ModeSnapshot is a segment that the relay pulls whole into memory. A change is announced.
+	ModeSnapshot Mode = flagspec.SegmentModeSnapshot
+	// ModeLookup is a segment that the relay asks the store for. A change is not announced: the cache of the relay
+	// expires.
+	ModeLookup Mode = flagspec.SegmentModeLookup
+)
+
+// Layout is how the members of a segment are stored.
+type Layout = store.Layout
+
+const (
+	// LayoutSet stores the members in one set.
+	LayoutSet = store.LayoutSet
+	// LayoutKeys stores one key per member (lookup only).
+	LayoutKeys = store.LayoutKeys
+)
+
+var (
+	// ErrBadDefinition is returned for a definition that cannot be written to.
+	ErrBadDefinition = errors.New("invalid segment definition")
+	// ErrUnknownSegment is returned for a name that no definition has.
+	ErrUnknownSegment = errors.New("unknown segment")
+)
+
+// Definition says how a segment is stored. It is the part of a segment definition of the relay that a writer needs.
+type Definition struct {
+	// Name is the name of the segment, 1 to 64 characters of a-z, 0-9, _ and -.
+	Name string
+	// Key is the key of the set (layout set) or the prefix of the member keys (layout keys). Empty means the default
+	// key that the relay uses ([redisproto.DefaultKey] with the prefix of [WithKeyPrefix]).
+	Key string
+	// VersionKey is the version key that the relays of a snapshot segment poll. Empty means none: the metadata is
+	// the only signal (see the user guide).
+	VersionKey string
+	// Mode is ModeSnapshot (the default) or ModeLookup.
+	Mode Mode
+	// Layout is LayoutSet (the default) or LayoutKeys, which needs ModeLookup.
+	Layout Layout
+}
+
+func (def *Definition) check() error {
+	if !validName(def.Name) {
+		return fmt.Errorf("%w: %q is not 1 to %d characters of a-z, 0-9, _ and -", ErrBadDefinition, def.Name,
+			flagspec.MaxSegmentNameLen)
+	}
+
+	switch def.Mode {
+	case "", ModeSnapshot, ModeLookup:
+	default:
+		return fmt.Errorf("%w: %s: mode must be snapshot or lookup", ErrBadDefinition, def.Name)
+	}
+
+	switch def.Layout {
+	case "", LayoutSet:
+	case LayoutKeys:
+		if def.Mode != ModeLookup {
+			return fmt.Errorf("%w: %s: the keys layout is for the lookup mode", ErrBadDefinition, def.Name)
+		}
+	default:
+		return fmt.Errorf("%w: %s: layout must be set or keys", ErrBadDefinition, def.Name)
+	}
+
+	return nil
+}
+
+func validName(name string) bool {
+	if name == "" || len(name) > flagspec.MaxSegmentNameLen {
+		return false
+	}
+
+	for _, char := range name {
+		switch {
+		case char >= 'a' && char <= 'z', char >= '0' && char <= '9', char == '_', char == '-':
+		default:
+			return false
+		}
+	}
+
+	return true
+}
+
+// DefinitionsOf reads the dynamic segments of a segments document of the relay (a segment with a connection); the
+// static ones have no store and are skipped. The document is validated first.
+func DefinitionsOf(doc *flagspec.SegmentsDocument) ([]Definition, error) {
+	err := flagspec.ValidateSegments(doc)
+	if err != nil {
+		return nil, fmt.Errorf("segments document: %w", err)
+	}
+
+	var out []Definition
+
+	for i := range doc.Segments {
+		seg := &doc.Segments[i]
+		if seg.Connection == "" {
+			continue
+		}
+
+		def := Definition{Name: seg.Name, Key: seg.Key, Mode: Mode(seg.Mode), Layout: Layout(seg.Layout)}
+		if seg.Version != nil {
+			def.VersionKey = seg.Version.Key
+		}
+
+		out = append(out, def)
+	}
+
+	return out, nil
+}
+
+// ErrBadReply is returned when a store answers with something that is not what was asked.
+var ErrBadReply = errors.New("the store gave an unexpected reply")
+
+// Record is one input line, see [segmentadmin.Record].
+type Record = segmentadmin.Record
