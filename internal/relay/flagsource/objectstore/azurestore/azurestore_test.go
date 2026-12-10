@@ -312,7 +312,7 @@ func TestNewAzureBlobStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret)
+			assert.NotContains(t, err.Error(), cloudSecret())
 		})
 	}
 }
@@ -327,7 +327,7 @@ func TestNewAzureBlobStore_AccountKey(t *testing.T) {
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	require.ErrorContains(t, err, "the account key is not valid")
-	assert.NotContains(t, err.Error(), cloudSecret)
+	assert.NotContains(t, err.Error(), cloudSecret())
 }
 
 // TestNewAzureBlobStore_AmbientCredentials: with no key the store is built on the ambient credentials of the

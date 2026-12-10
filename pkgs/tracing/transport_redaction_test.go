@@ -162,7 +162,7 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 				assert.Contains(t, rec.seen[i].traceparent, span.SpanContext().SpanID().String())
 
 				for _, text := range allText(span) {
-					assert.NotContains(t, text, secret)
+					assert.NotContains(t, text, secret())
 				}
 			}
 		})
@@ -223,11 +223,11 @@ func TestProviders_Transport_NoSecretInErrors(t *testing.T) {
 			assert.NotEmpty(t, status.Description)
 
 			for _, text := range allText(ended[0]) {
-				assert.NotContains(t, text, secret)
+				assert.NotContains(t, text, secret())
 			}
 
 			for _, text := range metricText(t, reader) {
-				assert.NotContains(t, text, secret)
+				assert.NotContains(t, text, secret())
 			}
 		})
 	}
@@ -344,7 +344,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		assert.Equal(t, server.URL, full)
 
 		for _, text := range allText(ended[0]) {
-			assert.NotContains(t, text, secret)
+			assert.NotContains(t, text, secret())
 		}
 	})
 
@@ -371,7 +371,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		assert.Contains(t, ended[0].Status().Description, "https://hooks.example.test")
 
 		for _, text := range allText(ended[0]) {
-			assert.NotContains(t, text, secret)
+			assert.NotContains(t, text, secret())
 		}
 	})
 }

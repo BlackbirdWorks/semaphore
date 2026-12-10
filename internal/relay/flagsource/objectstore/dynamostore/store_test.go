@@ -593,7 +593,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				assert.Equal(t, want, strings.Count(out.String(), text), text)
 			}
 
-			assert.NotContains(t, out.String(), secret)
+			assert.NotContains(t, out.String(), secret())
 			assert.NotContains(t, out.String(), "a-def")
 			assert.NotContains(t, out.String(), "AKIA")
 			assert.Equal(t, strings.Count(out.String(), "\n"), strings.Count(out.String(), `"component":"dynamostore"`))

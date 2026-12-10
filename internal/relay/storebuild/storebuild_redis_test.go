@@ -67,7 +67,7 @@ func TestRedis_StoreFailures(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, store)
 			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), redisPassword)
+			assert.NotContains(t, err.Error(), redisPassword())
 		})
 	}
 

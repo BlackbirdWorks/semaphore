@@ -113,7 +113,7 @@ func TestNewClient_PoolLogsInWithCurrentSecret(t *testing.T) {
 	require.NotEmpty(t, logins)
 
 	for _, login := range logins {
-		assert.Equal(t, newPassword, login)
+		assert.Equal(t, newPassword(), login)
 	}
 }
 
@@ -163,10 +163,10 @@ func TestNewClient_RereadFails(t *testing.T) {
 	err = client.Ping(t.Context()).Err()
 	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 	assert.Equal(t, "password: secret cannot be resolved", err.Error())
-	assert.NotContains(t, err.Error(), secretFile)
+	assert.NotContains(t, err.Error(), secretFile())
 	assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
-	assert.NotContains(t, err.Error(), oldPassword)
-	assert.NotContains(t, err.Error(), newPassword)
+	assert.NotContains(t, err.Error(), oldPassword())
+	assert.NotContains(t, err.Error(), newPassword())
 
 	src.set(newPassword(), false)
 
@@ -239,7 +239,7 @@ func TestDial_BlankPassword(t *testing.T) {
 
 			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 			require.NotErrorIs(t, err, redissegment.ErrUnavailable)
-			assert.NotContains(t, err.Error(), secretFile)
+			assert.NotContains(t, err.Error(), secretFile())
 			assert.NotContains(t, err.Error(), os.ErrNotExist.Error())
 			assert.Empty(t, srv.Passwords(), "no connection logs in with an empty or missing secret")
 		})

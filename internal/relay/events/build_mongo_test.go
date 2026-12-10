@@ -211,7 +211,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 	err = built[0].Config.Exporter.Export(t.Context(),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), mongoPassword)
+	assert.NotContains(t, err.Error(), mongoPassword())
 }
 
 // The client dials the URI that the identity was built from, not a second read of the secret: a URI that changes

@@ -840,7 +840,7 @@ type panicky struct {
 
 func (p panicky) Init(context.Context) error {
 	if p.panicIn == evInit {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return nil
@@ -851,7 +851,7 @@ func (p panicky) Exists(
 	names []string,
 ) ([]segment.State, error) {
 	if p.panicIn == evExists {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return make([]segment.State, len(names)), nil
@@ -859,7 +859,7 @@ func (p panicky) Exists(
 
 func (p panicky) Shutdown(context.Context) error {
 	if p.panicIn == evShutdown {
-		panic(secretID)
+		panic(secretID())
 	}
 
 	return nil

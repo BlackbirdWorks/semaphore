@@ -231,7 +231,7 @@ func TestE2E_RelayConfigMapSourceWatch(t *testing.T) {
 	require.Len(t, info.Config.KubernetesWatches, 1)
 	assert.Equal(t, connName, info.Config.KubernetesWatches[0].Connection)
 	assert.Equal(t, "watching", info.Config.KubernetesWatches[0].State)
-	assert.NotContains(t, body, kubeToken)
+	assert.NotContains(t, body, kubeToken())
 }
 
 func kubeToken() string {

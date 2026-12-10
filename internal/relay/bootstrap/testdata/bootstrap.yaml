@@ -112,7 +112,7 @@ notifiers:
     secret: {fromFile: /run/secrets/audit-signing}
 auth:
   adminKeys:
-    - key-admin-one
+    - <admin-key>
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
 flags:
   sources:

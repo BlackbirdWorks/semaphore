@@ -80,7 +80,7 @@ func TestCanaryNeverLeaks(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.NotContains(t, out, canaryCredential)
+			assert.NotContains(t, out, canaryCredential())
 			assert.NotContains(t, out, canaryAdminKey)
 		})
 	}

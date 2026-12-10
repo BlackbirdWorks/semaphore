@@ -252,7 +252,7 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 	cancel()
 	<-done
 	require.NoError(t, conns.Shutdown(t.Context()))
-	assert.NotContains(t, dialtest.StateOf(conns, "fast"), dialtest.Password)
+	assert.NotContains(t, dialtest.StateOf(conns, "fast"), dialtest.Password())
 }
 
 // The dial loop of the relay serves a valkey connection that answers: it is connected, and the lookups of a bound

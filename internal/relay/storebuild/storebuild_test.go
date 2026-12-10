@@ -191,7 +191,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 func TestCloudConnection_Stores(t *testing.T) {
 	t.Parallel()
 
-	good := azKeyBase64
+	good := azKeyBase64()
 	gcsLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files)
 
@@ -225,7 +225,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		wantContain string
 		wantPrint   string
 	}{
-		{name: "azure, a key", load: azLoad, env: envMap{envToken: good()}, wantPrint: "AzureBlobStore{control}"},
+		{name: "azure, a key", load: azLoad, env: envMap{envToken: good}, wantPrint: "AzureBlobStore{control}"},
 		{
 			name: "azure, a variable that is not set", load: azLoad, env: envMap{},
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,

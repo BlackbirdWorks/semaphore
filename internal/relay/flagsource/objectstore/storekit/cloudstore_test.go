@@ -81,7 +81,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 				fmt.Sprintf("%v", value), fmt.Sprintf("%+v", value), fmt.Sprintf("%#v", value), fmt.Sprintf("%s", value),
 				string(asJSON), string(asYAML), logged.String(),
 			} {
-				assert.NotContains(t, out, cloudSecret)
+				assert.NotContains(t, out, cloudSecret())
 			}
 		})
 	}

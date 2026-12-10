@@ -147,7 +147,7 @@ func TestE2E_RelayGitLabSourceUnchangedPollsCostNoBody(t *testing.T) {
 	assert.Equal(t, after.Requests-before.Requests, after.NotModified-before.NotModified, "every request was a 304")
 
 	for _, req := range fake.Requests() {
-		assert.Equal(t, gitlabToken, req.Token)
+		assert.Equal(t, gitlabToken(), req.Token)
 		assert.Equal(t, "main", req.Ref)
 		assert.Contains(t, req.URI, "/api/v4/projects/acme%2Fteam%2Fflags/repository/files/")
 		assert.Contains(t, req.URI, "%2Eyaml/raw?ref=main")
@@ -182,7 +182,7 @@ func TestE2E_RelayGitLabSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
 	assert.InDelta(t, 1, value, 0, "with the flags it had")
 	assert.Contains(t, rig.stderr.String(), "the pass failed")
-	assert.NotContains(t, rig.stderr.String(), gitlabToken)
+	assert.NotContains(t, rig.stderr.String(), gitlabToken())
 
 	fake.Throttle(time.Time{}, 0)
 

@@ -1071,7 +1071,7 @@ func TestNewErrors(t *testing.T) {
 			}
 
 			assert.NotContains(t, err.Error(), canaryKey)
-			assert.NotContains(t, err.Error(), canarySecret)
+			assert.NotContains(t, err.Error(), canarySecret())
 		})
 	}
 }

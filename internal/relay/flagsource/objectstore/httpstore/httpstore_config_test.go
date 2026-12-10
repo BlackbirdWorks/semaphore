@@ -89,7 +89,7 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 				require.ErrorIs(t, checkErr, objectstore.ErrInvalidConfig)
 				assert.Nil(t, store)
-				assert.NotContains(t, err.Error(), canaryURLSecret, "the message never repeats the URL")
+				assert.NotContains(t, err.Error(), canaryURLSecret(), "the message never repeats the URL")
 
 				return
 			}
@@ -462,7 +462,7 @@ func TestHTTPStore_Get_Tracing(t *testing.T) {
 	require.Len(t, seen, 1)
 	assert.Contains(t, seen[0].header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 	assert.Equal(t, "tenant=acme", seen[0].header.Get("Baggage"))
-	assert.Equal(t, secretHeader, seen[0].header.Get(headerAuth), "the request itself is not changed")
+	assert.Equal(t, secretHeader(), seen[0].header.Get(headerAuth), "the request itself is not changed")
 
 	var span sdktrace.ReadOnlySpan
 

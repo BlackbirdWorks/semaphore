@@ -634,14 +634,14 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 			// The tenant-b client receives the change of its flagset.
 			frame := changeFlagUntilFrame(t, tenantBFile, flagTenantB(), tenantBFrames)
-			assert.Contains(t, frame, flagTenantB)
+			assert.Contains(t, frame, flagTenantB())
 			assert.NotContains(t, frame, flagTenantA)
 
 			// The tenant-b change has been broadcast: if it had been sent to the tenant-a
 			// client, it would be the first frame read here, before the tenant-a change.
 			frame = changeFlagUntilFrame(t, tenantAFile, flagTenantA, tenantAFrames)
 			assert.Contains(t, frame, flagTenantA)
-			assert.NotContains(t, frame, flagTenantB)
+			assert.NotContains(t, frame, flagTenantB())
 		})
 	}
 

@@ -324,7 +324,7 @@ func scenarioWrongLogin(t *testing.T, server *realPostgres, _ string) {
 	} {
 		_, err := read(t.Context(), storeOn(t, uri, nil), "login.json", "")
 		assertDenied(t, err)
-		assert.NotContains(t, err.Error(), rootPassword, name)
+		assert.NotContains(t, err.Error(), rootPassword(), name)
 		assert.NotContains(t, err.Error(), server.host, name)
 	}
 }

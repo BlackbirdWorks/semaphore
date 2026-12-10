@@ -102,7 +102,7 @@ func TestPostgresStore_Security(t *testing.T) {
 			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
 		})
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), plantedUser)
 	})
 
@@ -115,7 +115,7 @@ func TestPostgresStore_Security(t *testing.T) {
 
 		_, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword)
+		assert.NotContains(t, err.Error(), plantedPassword())
 		assert.NotContains(t, err.Error(), plantedUser)
 		assert.NotContains(t, err.Error(), host)
 	})

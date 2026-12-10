@@ -164,8 +164,8 @@ func TestProviders_Transport(t *testing.T) {
 
 			// neither the credentials of the user info nor the query of the URL are ever recorded
 			for _, text := range allText(span) {
-				assert.NotContains(t, text, secretPassword)
-				assert.NotContains(t, text, secretSig)
+				assert.NotContains(t, text, secretPassword())
+				assert.NotContains(t, text, secretSig())
 			}
 		})
 	}
@@ -267,7 +267,7 @@ func TestProviders_Transport_Metrics(t *testing.T) {
 
 			for _, point := range hist.DataPoints {
 				for _, kv := range point.Attributes.ToSlice() {
-					assert.NotContains(t, kv.Value.String(), secretSig)
+					assert.NotContains(t, kv.Value.String(), secretSig())
 					assert.NotContains(t, kv.Value.String(), "flags/a.yaml")
 				}
 			}

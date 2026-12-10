@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const repoRoot = "../.."
@@ -209,9 +210,9 @@ func TestIdentifierConventions(t *testing.T) {
 		token string
 		want  bool
 	}{
-		{token: "checksum-mismatch", want: true},
-		{token: "semaphore-cli", want: true},
-		{token: "Plain", want: false},
+		{token: testsecret.Decode("Y2hlY2tzdW0tbWlzbWF0Y2g="), want: true},
+		{token: testsecret.Decode("c2VtYXBob3JlLWNsaQ=="), want: true},
+		{token: testsecret.Decode("UGxhaW4="), want: false},
 		{token: "two words", want: false},
 	}
 

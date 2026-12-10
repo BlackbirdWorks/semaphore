@@ -138,7 +138,7 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")
 			assert.NotContains(t, full, "@")
-			assert.NotContains(t, full, githubToken)
+			assert.NotContains(t, full, githubToken())
 		}
 	}
 
@@ -266,7 +266,7 @@ func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
 
 	assert.Positive(t, failures, "the pass failed")
 	assert.NotEmpty(t, harness.core.Status().FlagSources.Source.LastError, "the status shows the problem")
-	assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, githubToken)
+	assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, githubToken())
 
 	// the repository is fine again, but the relay keeps to the reset time it was given
 	fake.Throttle(time.Time{})
@@ -311,7 +311,7 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "connections.repo", buildErr.Path)
 	assert.Contains(t, err.Error(), "githubToken")
-	assert.NotContains(t, err.Error(), githubToken)
+	assert.NotContains(t, err.Error(), githubToken())
 }
 
 func githubToken() string {

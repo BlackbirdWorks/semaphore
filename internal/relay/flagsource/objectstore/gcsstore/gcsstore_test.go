@@ -336,7 +336,7 @@ func TestNewGCSStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret)
+			assert.NotContains(t, err.Error(), cloudSecret())
 		})
 	}
 }
