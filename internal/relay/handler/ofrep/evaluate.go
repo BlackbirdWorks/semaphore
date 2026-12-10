@@ -36,6 +36,9 @@ type EvaluateCtrl struct {
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo        *tagMemo
 	eventStream EventStream
+	// jsonType is the value of the Content-Type header of an answer, made once: the header map of a response takes the
+	// slice as it is (nothing writes into it), where Set would allocate one for each answer.
+	jsonType []string
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -81,6 +84,7 @@ func NewOFREPEvaluate(
 		metrics:        metrics,
 		eventStream:    eventStream,
 		memo:           newTagMemo(DefaultBulkTagMemo),
+		jsonType:       []string{protocol.MIMEApplicationJSON},
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -97,9 +101,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			"No key provided in the URL"))
 	}
 
-	var reqBody model.OFREPEvalFlagRequest
-
-	err := bindOFREPRequest(w, r, &reqBody)
+	reqBody, err := bindOFREPRequest(w, r)
 	if err != nil {
 		return writeJSON(
 			w,
@@ -181,7 +183,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) error {
 	var request model.OFREPEvalFlagRequest
 
-	err := bindOFREPRequest(w, r, &request)
+	request, err := bindOFREPRequest(w, r)
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
 	}
@@ -249,11 +251,16 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// relayAnswer is the block of one answer of a single evaluation with typed metadata: the response and the metadata it
-// points to are allocated together.
-type relayAnswer struct {
-	response model.OFREPEvaluateRelayResponse
-	metadata model.RelayMetadata
+// setJSONType sets the Content-Type of an answer to the preset value; a controller that was not made by
+// [NewOFREPEvaluate] has none and sets it the usual way.
+func (h *EvaluateCtrl) setJSONType(hdr http.Header) {
+	if h.jsonType == nil {
+		hdr.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+		return
+	}
+
+	hdr[protocol.HeaderContentType] = h.jsonType
 }
 
 // writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack:
@@ -261,20 +268,14 @@ type relayAnswer struct {
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
-	hdr := w.Header()
-	hdr.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	h.setJSONType(w.Header())
 	w.WriteHeader(http.StatusOK)
 
 	metadata, relay, typed := h.singleMetadata(flagValue)
 	if typed {
 		h.metrics.IncTypedMetadataAnswer()
 
-		answer := relayAnswer{metadata: relay}
-		answer.response = model.OFREPEvaluateRelayResponse{
-			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: &answer.metadata,
-		}
-
-		body, err := answer.response.MarshalWireLine()
+		body, err := model.MarshalRelayWireLine(flagKey, value, reason, flagValue.VariationType, &relay)
 		if err != nil {
 			return fmt.Errorf("writing the OFREP response: %w", err)
 		}
