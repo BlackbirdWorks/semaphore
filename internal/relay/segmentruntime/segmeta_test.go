@@ -98,7 +98,9 @@ func (m *metaSource) Version(_ context.Context, name string) (string, error) {
 }
 
 // writeKeyed is the writer of a segment that declares a version key: the members and the key change.
-func (m *metaSource) writeKeyed(name, token string, ids ...string) {
+func (m *metaSource) writeKeyed(token string, ids ...string) {
+	const name = metaKeyed
+
 	m.Set(name, ids)
 
 	m.mu.Lock()
@@ -450,7 +452,7 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 	}{
 		{
 			name: "loaded", wantPulls: 2, wantHealthy: 2,
-			act:  func() { source.write(metaSnap, 1, memberAlice); source.writeKeyed(metaKeyed, "1", memberAlice) },
+			act:  func() { source.write(metaSnap, 1, memberAlice); source.writeKeyed("1", memberAlice) },
 			want: want{state: segment.Member, status: segment.StatusHealthy},
 		},
 		{
@@ -468,7 +470,7 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 			name: "back, the writer changed the set meanwhile: pulled", wantPulls: 4, wantHealthy: 2,
 			act: func() {
 				source.write(metaSnap, 2, memberBob)
-				source.writeKeyed(metaKeyed, "2", memberBob)
+				source.writeKeyed("2", memberBob)
 				source.setOutage(false)
 			},
 			want: want{state: segment.NotMember, status: segment.StatusHealthy},
@@ -620,7 +622,7 @@ func TestView_ACarriedSnapshotFollowsTheMetadataOfTheNewBinding(t *testing.T) {
 		Runtime.FlagSets["a"].Segments.View
 
 	source.write(metaSnap, 1, memberAlice)
-	source.writeKeyed(metaKeyed, "1", memberAlice)
+	source.writeKeyed("1", memberAlice)
 	require.NoError(t, first.RefreshVersions(t.Context(), start))
 	require.Equal(t, 2, source.Calls(segmenttest.OpMembers), "both pulled once")
 
@@ -738,14 +740,16 @@ func TestView_AnUncommittedGenerationLeavesTheCarriedSnapshotOnTheOldProvider(t 
 		Runtime.FlagSets["a"].Segments.View
 
 	source.write(metaSnap, 1, memberAlice)
-	source.writeKeyed(metaKeyed, "1", memberAlice)
+	source.writeKeyed("1", memberAlice)
 	require.NoError(t, running.RefreshVersions(t.Context(), start))
 	require.Equal(t, 2, source.Calls(segmenttest.OpMembers), "both pulled once")
 
 	// the next generation is built and its segment sources are bound (its first pass), but it is never committed
 	candidate, err := builder.Build(t.Context(), revision(viewContent(t, segHeader+snapDef("")+keyed("other")), 2))
 	require.NoError(t, err)
-	require.NoError(t, candidate.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), start.Add(time.Second)))
+
+	next := candidate.Runtime.FlagSets["a"].Segments.View
+	require.NoError(t, next.RefreshVersions(t.Context(), start.Add(time.Second)))
 	require.Equal(t, 3, source.Calls(segmenttest.OpMembers), "the new key is pulled by the candidate")
 
 	source.write(metaSnap, 2, memberBob)
@@ -759,7 +763,7 @@ func TestView_AnUncommittedGenerationLeavesTheCarriedSnapshotOnTheOldProvider(t 
 	builder.Commit(candidate)
 
 	source.write(metaSnap, 3, memberAlice)
-	require.NoError(t, candidate.Runtime.FlagSets["a"].Segments.View.RefreshVersions(t.Context(), start.Add(20*time.Second)))
-	assert.Equal(t, int64(3), candidate.Runtime.FlagSets["a"].Segments.View.SnapshotStatus()[metaSnap].SDK.Version,
+	require.NoError(t, next.RefreshVersions(t.Context(), start.Add(20*time.Second)))
+	assert.Equal(t, int64(3), next.SnapshotStatus()[metaSnap].SDK.Version,
 		"after the commit the carried snapshot follows the provider of the new generation")
 }

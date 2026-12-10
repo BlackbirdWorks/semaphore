@@ -450,3 +450,53 @@ func TestRun_swapMark(t *testing.T) {
 		})
 	}
 }
+
+// TestRun_syncFingerprintFenced: another writer that changes the segment after the import recorded its change and
+// before the fingerprint is written leaves the fingerprint unwritten (it would describe members that are no longer
+// there): the error is the typed one, with the exit code of a conflict, and the same command does the round again.
+func TestRun_syncFingerprintFenced(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantVersion string
+		extra       []string
+	}{
+		{name: "swap", wantVersion: "2"},
+		{name: "diff", extra: []string{"--diff"}, wantVersion: "2"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+			client.put(keyList, "a\nb\n")
+
+			done := false
+
+			// the import has released the lock of the writer: another process bumps the segment before the fingerprint
+			mem.AfterCall("UNLOCK", func() {
+				if done {
+					return
+				}
+
+				done = true
+
+				bump := runShared(t, admin, mem, client, append([]string{cmdBump}, s3Common(fileS3)...)...)
+				assert.NoError(t, bump.err)
+			})
+
+			args := append([]string{cmdSync, flagFrom, urlIDs, flagOnce}, tt.extra...)
+
+			got := runShared(t, admin, mem, client, append(args, s3Common(fileS3)...)...)
+			require.ErrorIs(t, got.err, segment.ErrFingerprintSuperseded)
+			assert.Equal(t, helper.ExitConflict, helper.ExitCodeOf(got.err))
+			assert.Equal(t, tt.wantVersion, mem.Hash(vipMeta)["version"])
+
+			_, found, err := admin.Value(t.Context(), sourceKey)
+			require.NoError(t, err)
+			assert.False(t, found, "the fingerprint of the superseded run is not written")
+		})
+	}
+}

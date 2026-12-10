@@ -117,6 +117,8 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 | The version key was not written | The members were changed, relays were not told | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment` |
 | The metadata record was not written | The record is not up to date, and the members may be changed | Run the same command again: it records the change. The hint adds `semaphore-cli segment bump` only where `bump` runs (a swap import sets a pending mark before it swaps, so `bump` can repair it) |
 | The lock was not released | The members were changed | Nothing: the lock ends by its ttl (`stat` shows it) |
+| Another writer changed the segment before `sync` or `import` recorded the fingerprint of the source (exit `3`) | The members and the metadata are written, the fingerprint is not | Run the same command again: it does the round once more |
+| An empty `import` could not take its pending mark away | A mark is left on the segment | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment`: the same command is refused as empty again |
 
 ## Writer user ACL
 

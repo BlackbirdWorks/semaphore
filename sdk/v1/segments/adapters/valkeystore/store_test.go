@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -57,6 +58,21 @@ func TestStore_contract(t *testing.T) {
 			require.NoError(t, keysErr)
 			require.NoError(t, client.Do(ctx, client.B().Del().Key(keys.Lock).Build()).Error())
 		}
+	})
+}
+
+func TestStore_writerNoChange(t *testing.T) {
+	t.Parallel()
+
+	srv := admintest.StartStub(t, false)
+
+	segmenttest.RunNoChange(t, func(t *testing.T) store.Store {
+		t.Helper()
+
+		backend, err := valkeystore.New(clientOf(t, srv.Addr()))
+		require.NoError(t, err)
+
+		return backend
 	})
 }
 

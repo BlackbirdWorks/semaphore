@@ -2,6 +2,8 @@ package segment
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -10,6 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	// fenceTTL is the life of the lock that a fenced write holds: one metadata read and one write.
+	fenceTTL = time.Minute
+	// fenceTokenBytes is the size of the token of that lock.
+	fenceTokenBytes = 16
 )
 
 // ImportCmd makes the members of a segment the ids of the input.
@@ -166,7 +176,7 @@ func (s *session) swap(
 		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	_, err = writer.Record(ctx, s.target.Name, mark, segments.WithKeyWritten())
+	recorded, err := writer.Record(ctx, s.target.Name, mark, segments.WithKeyWritten())
 	if errors.Is(err, segments.ErrWriterRunning) {
 		err = &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: another writer holds the lock",
@@ -178,7 +188,8 @@ func (s *session) swap(
 		return rep, s.hint(ctx, err)
 	}
 
-	return rep, s.recordFingerprint(ctx, opts.Fingerprint)
+	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, true)
 }
 
 // unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
@@ -214,8 +225,13 @@ func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segm
 	return &hinted{err: main, lines: lines}
 }
 
-// recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it.
-func (s *session) recordFingerprint(ctx context.Context, fingerprint string) error {
+// recordFingerprint stores the fingerprint of the source next to the live set, where the next sync round reads it. It
+// is fenced: the import lock is held again for the write, and the fingerprint is written only when the version of the
+// metadata is still the one that this run recorded (a version of zero means nothing was recorded, which fences only
+// when strict is set). Another writer that changed the segment since describes the members, not this run, so a late
+// fingerprint of this run would be false: it is not written and the error is [ErrFingerprintSuperseded]; the next round
+// does its work again.
+func (s *session) recordFingerprint(ctx context.Context, fingerprint string, version int64, strict bool) error {
 	if fingerprint == "" {
 		return nil
 	}
@@ -225,18 +241,69 @@ func (s *session) recordFingerprint(ctx context.Context, fingerprint string) err
 		return fmt.Errorf("fingerprint key: %w", err)
 	}
 
-	err = s.store.SetValue(ctx, keys.Source, fingerprint)
+	err = s.fenced(ctx, version, strict, func() error { return s.store.SetValue(ctx, keys.Source, fingerprint) })
 	if err != nil {
-		return &hinted{
-			err: fmt.Errorf("record the fingerprint: %w", err),
-			lines: []string{
-				"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
-				"next: run the same command again, it does the round once more",
-			},
+		lines := []string{
+			"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
+			"next: run the same command again, it does the round once more",
 		}
+
+		return &hinted{err: fmt.Errorf("record the fingerprint: %w", err), lines: lines}
 	}
 
 	return nil
+}
+
+// fenced runs write while it holds the lock of the segment and the metadata still has the version that the caller
+// recorded.
+func (s *session) fenced(ctx context.Context, version int64, strict bool, write func() error) error {
+	if version == 0 && !strict {
+		return write() // nothing was recorded by this run: there is no version to compare
+	}
+
+	token, err := fenceToken()
+	if err != nil {
+		return err
+	}
+
+	ref := &store.Ref{Name: s.target.Name, Key: s.target.Key, Layout: store.Layout(s.target.Layout)}
+
+	held, err := s.seg.Lock(ctx, ref, token, fenceTTL)
+	if err != nil {
+		return fmt.Errorf("lock: %w", err)
+	}
+
+	if !held {
+		return ErrFingerprintSuperseded
+	}
+
+	defer func() {
+		// a lock that is not released ends by its ttl
+		_ = s.seg.Unlock(context.WithoutCancel(ctx), ref, token)
+	}()
+
+	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+	if err != nil {
+		return fmt.Errorf("metadata: %w", err)
+	}
+
+	if !found || meta.Version != version {
+		return ErrFingerprintSuperseded
+	}
+
+	return write()
+}
+
+// fenceToken is the token of the lock that a fenced write holds.
+func fenceToken() (string, error) {
+	raw := make([]byte, fenceTokenBytes)
+
+	_, err := rand.Read(raw)
+	if err != nil {
+		return "", fmt.Errorf("lock token: %w", err)
+	}
+
+	return hex.EncodeToString(raw), nil
 }
 
 // diffIn writes the difference between the store and src, as the writer decides.
@@ -312,7 +379,7 @@ func (s *session) diff(
 		return rep, nil
 	}
 
-	err = s.store.SetValue(ctx, keys.Source, fingerprint)
+	err = s.fenced(ctx, rep.MetaVersion, false, func() error { return s.store.SetValue(ctx, keys.Source, fingerprint) })
 	if err != nil {
 		return rep, fmt.Errorf("record the fingerprint: %w", err)
 	}

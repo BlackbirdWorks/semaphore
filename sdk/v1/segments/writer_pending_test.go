@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -795,7 +796,14 @@ func TestWriter_Bump_pendingMarkUnreadable(t *testing.T) {
 
 	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
-	assert.Equal(t, "", rep.Version)
+	assert.Empty(t, rep.Version)
 	assert.Equal(t, 0, countCalls(mem, 0, announceVIP))
 	assert.Equal(t, 0, countCalls(mem, 0, metaVIP))
+}
+
+// TestWriter_noChange: a call that changes nothing leaves no mark and raises no version, on the in-memory store.
+func TestWriter_noChange(t *testing.T) {
+	t.Parallel()
+
+	segmenttest.RunNoChange(t, func(*testing.T) store.Store { return segmentstest.NewMemory() })
 }

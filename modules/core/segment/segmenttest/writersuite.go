@@ -1,6 +1,8 @@
-package segmentstest
+package segmenttest
 
 import (
+	"fmt"
+	"hash/fnv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,10 +12,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// runNoChange pins that a writer call that changes nothing leaves no pending mark and raises neither the version of the
+// RunNoChange pins that a writer call that changes nothing leaves no pending mark and raises neither the version of the
 // metadata nor the version key, on the layout of the store: the mark is set before the first write of a call, so it
 // must be taken away again when the call found nothing to write.
-func runNoChange(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireFunc)) {
+func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 	t.Helper()
 
 	tests := []struct {
@@ -31,7 +33,7 @@ func runNoChange(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 		t.Run("a call that changes nothing leaves no mark: "+tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			backend, _ := newStore(t)
+			backend := newStore(t)
 			ctx := t.Context()
 			ref := refOf(t, tt.layout)
 
@@ -74,3 +76,13 @@ func runNoChange(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 	}
 }
 
+// refOf names a segment of its own for a row, so that rows share one server: the name is made of the name of the test.
+func refOf(t *testing.T, layout store.Layout) *store.Ref {
+	t.Helper()
+
+	sum := fnv.New64a()
+	_, err := sum.Write([]byte(t.Name()))
+	require.NoError(t, err)
+
+	return &store.Ref{Name: fmt.Sprintf("nochange-%x", sum.Sum64()), Layout: layout}
+}
