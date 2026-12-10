@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -131,8 +132,36 @@ func DecodeTree(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry) (*Decode
 	return &Decoded{flags: flags}, nil
 }
 
-// Check validates every flag as [Check] does after its decode: nil, or an *Error.
-func (d *Decoded) Check() error { return problemsOf(d.flags) }
+// Flags gives the decoded flags by key, for a reader that builds from them and does not decode the same nodes again.
+// They are the plain result of the decode: [Decoded.Check] validates copies of the rules (the validation writes the
+// compiled query and the hash of each rule into the rules it is given, bound to a service of its own), so no state of
+// the validation reaches a flag that a caller builds from these. The caller owns them as it takes them.
+func (d *Decoded) Flags() map[string]dto.DTO { return d.flags }
+
+// Check validates every flag as [Check] does after its decode: nil, or an *Error. It does not change the flags.
+func (d *Decoded) Check() error { return problemsOf(rulesCopied(d.flags)) }
+
+// rulesCopied gives flags whose rules are copies. The validation of a flag converts a shallow copy of its DTO and
+// writes what it derives (Rule.Resolved, Rule.QueryHash) into the rules that the copy shares, so it is given copies.
+func rulesCopied(flags map[string]dto.DTO) map[string]dto.DTO {
+	out := make(map[string]dto.DTO, len(flags))
+
+	for name, def := range flags {
+		if def.Rules != nil {
+			rules := slices.Clone(*def.Rules)
+			def.Rules = &rules
+		}
+
+		if def.DefaultRule != nil {
+			rule := *def.DefaultRule
+			def.DefaultRule = &rule
+		}
+
+		out[name] = def
+	}
+
+	return out
+}
 
 // problemsOf validates every flag with the engine and gathers what it rejects.
 func problemsOf(flags map[string]dto.DTO) error {

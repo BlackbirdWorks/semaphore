@@ -388,6 +388,7 @@ var ErrInvalidDuration = "errors".New("expected a positive duration such as \"30
 func (*CaseVariantKeyError) Is(target error) bool
 func (*Error) Is(target error) bool
 func (d *Decoded) Check() error
+func (d *Decoded) Flags() map[string]"github.com/blackbirdworks/semaphore/modules/core/dto".DTO
 func (e *CaseVariantKeyError) Error() string
 func (e *Error) Error() string
 func (p FlagProblem) Message() string

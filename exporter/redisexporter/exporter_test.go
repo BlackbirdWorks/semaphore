@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -351,17 +352,17 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	}
 }
 
-// countingClient counts the calls of Close of the client it wraps.
-type countingClient struct {
-	redis.UniversalClient
+// countingConn counts the closes of the connection it wraps: closing the client closes its connections.
+type countingConn struct {
+	net.Conn
 
 	closes *atomic.Int32
 }
 
-func (c countingClient) Close() error {
+func (c countingConn) Close() error {
 	c.closes.Add(1)
 
-	err := c.UniversalClient.Close()
+	err := c.Conn.Close()
 	if err != nil {
 		return fmt.Errorf("close: %w", err)
 	}
@@ -377,12 +378,18 @@ func TestExporter_Close(t *testing.T) {
 	var closes atomic.Int32
 
 	dial := func() (redis.UniversalClient, error) {
-		client, err := dialTo(fake)()
-		if err != nil {
-			return nil, err
-		}
+		return redis.NewClient(&redis.Options{
+			Addr: fake.Addr(), Protocol: 2, DisableIdentity: true, MaxRetries: -1, ContextTimeoutEnabled: true,
+			PoolSize: 1,
+			Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if err != nil {
+					return nil, fmt.Errorf("dial: %w", err)
+				}
 
-		return countingClient{UniversalClient: client, closes: &closes}, nil
+				return countingConn{Conn: conn, closes: &closes}, nil
+			},
+		}), nil
 	}
 
 	exp := &redisexporter.Exporter{Dial: dial, KeyPrefix: "p", HourlyRetention: time.Hour, Now: now}
@@ -396,7 +403,7 @@ func TestExporter_Close(t *testing.T) {
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 1, now().Add(-time.Minute))}))
 	require.NoError(t, exp.Close())
 	require.NoError(t, exp.Close(), "Close is safe to call twice")
-	assert.Equal(t, int32(1), closes.Load(), "the client that the exporter made is closed once")
+	assert.Equal(t, int32(1), closes.Load(), "the one connection of the client that the exporter made is closed once")
 }
 
 func TestExporter_IsBulk(t *testing.T) {

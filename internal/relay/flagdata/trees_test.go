@@ -37,6 +37,20 @@ func treesOf(content *flagruntime.Content) int {
 	return count
 }
 
+// decodedOf counts the flags objects of a content that come with the flags that the validation decoded.
+func decodedOf(content *flagruntime.Content) int {
+	count := 0
+
+	for name := range content.Objects {
+		obj := content.Objects[name]
+		if obj.Kind == flagruntime.KindFlags && obj.Decoded != nil {
+			count++
+		}
+	}
+
+	return count
+}
+
 // The consumer hands the builder the tree it read to validate a YAML or JSON flag file; a TOML file is read once, by
 // the builder, and has none.
 func TestConsumer_Submit_Trees(t *testing.T) {
@@ -47,31 +61,35 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 		name      string
 		held      int
 		wantTrees int
+		// wantDecoded is the number of objects that come with the decode of their flags: a file that is a plain mapping
+		wantDecoded int
 	}{
-		{name: "a YAML file", files: map[string]string{fileA: treeYAMLBody}, wantTrees: 1},
+		{name: "a YAML file", files: map[string]string{fileA: treeYAMLBody}, wantTrees: 1, wantDecoded: 1},
 		{name: "a YAML file that is not a plain mapping", files: map[string]string{fileA: treeMergeFile}, wantTrees: 1},
-		{name: "a JSON file", files: map[string]string{treeJSONFile: treeJSONBody}, wantTrees: 1},
+		{
+			name: "a JSON file", files: map[string]string{treeJSONFile: treeJSONBody}, wantTrees: 1, wantDecoded: 1,
+		},
 		{name: "a TOML file", files: map[string]string{treeTOMLFile: treeTOMLBody}},
 		{name: "a YAML file that is JSON text", files: map[string]string{fileA: treeJSONBody}, wantTrees: 1},
 		{
 			name:      "one of each format, the TOML file has no tree",
 			files:     map[string]string{fileA: treeYAMLBody, treeJSONFile: treeJSONBody, treeTOMLFile: treeTOMLBody},
-			wantTrees: 2,
+			wantTrees: 2, wantDecoded: 2,
 		},
 		{
 			name:      "two YAML files that hold the same bytes share the one tree",
 			files:     map[string]string{fileA: treeYAMLBody, fileB: treeYAMLBody},
-			wantTrees: 1,
+			wantTrees: 1, wantDecoded: 1,
 		},
 		{
 			name:      "two YAML files of other bytes",
 			files:     map[string]string{fileA: flagFile(1), fileB: flagFile(2)},
-			wantTrees: 2,
+			wantTrees: 2, wantDecoded: 2,
 		},
 		{name: "a bound that the file does not fit", files: map[string]string{fileA: treeYAMLBody}, held: 8},
 		{name: "a negative bound holds no tree", files: map[string]string{fileA: treeYAMLBody}, held: -1},
 		{name: "a bound that one file fits", files: map[string]string{fileA: flagFile(1), fileB: flagFile(2)},
-			held: len(flagFile(1)), wantTrees: 1},
+			held: len(flagFile(1)), wantTrees: 1, wantDecoded: 1},
 	}
 
 	for _, tt := range tests {
@@ -87,6 +105,7 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 			contents := rec.all()
 			require.Len(t, contents, 1)
 			assert.Equal(t, tt.wantTrees, treesOf(contents[0]))
+			assert.Equal(t, tt.wantDecoded, decodedOf(contents[0]))
 		})
 	}
 }

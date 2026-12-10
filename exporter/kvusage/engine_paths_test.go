@@ -1,0 +1,726 @@
+package kvusage_test
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/kvusage"
+)
+
+var errLost = errors.New("connection lost")
+
+func usageAt(now time.Time, flagSet, key string, count int64) *exporter.UsageEvent {
+	used := now.Add(-time.Minute)
+
+	return exporter.NewUsageEvent(flagSet, key, count, used, used, used)
+}
+
+func asEvents(records ...*exporter.UsageEvent) []exporter.ExportableEvent {
+	out := make([]exporter.ExportableEvent, len(records))
+	for i := range records {
+		out[i] = records[i]
+	}
+
+	return out
+}
+
+// hasMarker tells whether a transaction carries a delivery marker.
+func hasMarker(ops []kvusage.Op) bool {
+	return len(ops) > 0 && ops[len(ops)-1].Kind == kvusage.OpSetEX
+}
+
+func TestEngine_Export_Probe(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		probeErr error
+		wantErr  error
+		wantAlso error
+		name     string
+	}{
+		{name: "no permission for MULTI", probeErr: kvusage.NewServerError("NOPERM", "NOPERM"),
+			wantErr: errFakeBatch, wantAlso: errFakeTxRefused},
+		{name: "another reply", probeErr: kvusage.NewServerError("LOADING", "LOADING"), wantErr: errFakeBatch},
+		{name: "no reply at all", probeErr: errLost, wantErr: errFakeBatch},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+			client := newFakeClient()
+			client.probeFn = func() error { return tt.probeErr }
+			eng := kvusage.New()
+			cfg := testConfig(client, now)
+
+			err := eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1)))
+			require.ErrorIs(t, err, tt.wantErr)
+
+			if tt.wantAlso != nil {
+				require.ErrorIs(t, err, tt.wantAlso)
+			}
+
+			assert.Equal(t, int64(1), eng.RoundTrips(), "the probe is the only call")
+			assert.Empty(t, client.hashes)
+
+			// the store answers again: the same engine writes
+			client.probeFn = nil
+
+			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))))
+			assert.Equal(t, int64(3), eng.RoundTrips(), "a probe and one transaction more")
+		})
+	}
+}
+
+func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		flags int
+		sets  int
+		want  int64
+	}{
+		{name: "one flag", flags: 1, sets: 1, want: 2},
+		{name: "ten thousand flags in one set", flags: 10_000, sets: 1, want: 2},
+		{name: "ten thousand flags in four sets", flags: 10_000, sets: 4, want: 5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+			client := newFakeClient()
+
+			var maxOps atomic.Int64
+
+			client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+				maxOps.Store(max(maxOps.Load(), int64(len(ops))))
+				client.apply(ops)
+
+				return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+			}
+
+			records := make([]*exporter.UsageEvent, 0, tt.flags)
+			for i := range tt.flags {
+				records = append(records, usageAt(now, "set"+strconv.Itoa(i%tt.sets), "flag-"+strconv.Itoa(i), 2))
+			}
+
+			eng := kvusage.New()
+			require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(records...)))
+
+			assert.Equal(t, tt.want, eng.RoundTrips(), "one probe and one transaction for each flag set")
+			assert.GreaterOrEqual(t, maxOps.Load(), int64(tt.flags/tt.sets), "the flags of a set share one transaction")
+		})
+	}
+}
+
+func TestEngine_Export_MultiRefused(t *testing.T) {
+	t.Parallel()
+
+	noperm := kvusage.NewServerError("NOPERM", "NOPERM")
+
+	tests := []struct {
+		name        string
+		result      kvusage.TxResult
+		wantErr     bool
+		wantDropped int64
+	}{
+		{
+			name:    "nothing was queued: the set is sent again and the flush fails",
+			result:  kvusage.TxResult{MultiErr: kvusage.NewServerError("LOADING", "LOADING")},
+			wantErr: true,
+		},
+		{
+			name:    "no reply: the answer is unknown, the set is sent again",
+			result:  kvusage.TxResult{MultiErr: errLost},
+			wantErr: true,
+		},
+		{
+			name: "commands were taken outside the transaction: the refused ones are lost and counted",
+			result: kvusage.TxResult{
+				MultiErr:     noperm,
+				QueueErrs:    []error{noperm},
+				QueueReplies: []string{"", "OK", "OK", "OK", "OK"},
+			},
+			wantErr:     true,
+			wantDropped: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+			client := newFakeClient()
+			client.execFn = func([]kvusage.Op) kvusage.TxResult { return tt.result }
+			eng := kvusage.New()
+
+			err := eng.Export(t.Context(), testConfig(client, now), asEvents(usageAt(now, "s", "a", 3)))
+			if tt.wantErr {
+				require.ErrorIs(t, err, errFakeBatch)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantDropped, eng.Dropped())
+		})
+	}
+}
+
+func TestEngine_Export_QueueAndExecReplies(t *testing.T) {
+	t.Parallel()
+
+	abort := kvusage.NewServerError("EXECABORT", "EXECABORT Transaction discarded because of previous errors.")
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		result      func(ops []kvusage.Op) kvusage.TxResult
+		wantErr     error
+		name        string
+		wantDropped int64
+	}{
+		{
+			name: "a command that the server refuses for good while queuing: the set is lost and counted",
+			result: func(ops []kvusage.Op) kvusage.TxResult {
+				queue := make([]error, len(ops))
+				queue[0] = kvusage.NewServerError("ERR", "ERR unknown command")
+
+				return kvusage.TxResult{QueueErrs: queue, ExecErr: abort}
+			},
+			wantDropped: 6,
+		},
+		{
+			name: "a transient reply while queuing: sent again, the flush fails",
+			result: func(ops []kvusage.Op) kvusage.TxResult {
+				queue := make([]error, len(ops))
+				queue[1] = kvusage.NewServerError("LOADING", "LOADING")
+
+				return kvusage.TxResult{QueueErrs: queue, ExecErr: abort}
+			},
+			wantErr: errFakeBatch,
+		},
+		{
+			name: "an abort with no cause in the queue: sent again",
+			result: func(ops []kvusage.Op) kvusage.TxResult {
+				return kvusage.TxResult{QueueErrs: make([]error, len(ops)), ExecErr: abort}
+			},
+			wantErr: errFakeBatch,
+		},
+		{
+			name:    "fewer answers than commands: the outcome is unknown, sent again",
+			result:  func([]kvusage.Op) kvusage.TxResult { return kvusage.TxResult{ExecElems: []error{nil}} },
+			wantErr: errFakeBatch,
+		},
+		{
+			name: "the context ends in the answer",
+			result: func([]kvusage.Op) kvusage.TxResult {
+				return kvusage.TxResult{ExecErr: context.DeadlineExceeded}
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+		{
+			name: "a refused command inside EXEC that is no permission problem",
+			result: func(ops []kvusage.Op) kvusage.TxResult {
+				elems := make([]error, len(ops))
+				elems[0] = kvusage.NewServerError("NOPERM", "NOPERM")
+
+				return kvusage.TxResult{ExecElems: elems}
+			},
+			wantDropped: 6,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newFakeClient()
+			client.execFn = tt.result
+
+			eng := kvusage.New()
+
+			err := eng.Export(t.Context(), testConfig(client, now), asEvents(usageAt(now, "s", "a", 6)))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantDropped, eng.Dropped())
+		})
+	}
+}
+
+func TestEngine_Export_ResendOfWrittenRecords(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	client := newFakeClient()
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		if containsSet(ops, "bad") {
+			return kvusage.TxResult{ExecErr: kvusage.NewServerError("LOADING", "LOADING")}
+		}
+
+		client.apply(ops)
+
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	eng := kvusage.New()
+	cfg := testConfig(client, now)
+	good := usageAt(now, "good", "a", 5)
+
+	require.ErrorIs(t, eng.Export(t.Context(), cfg, asEvents(good, usageAt(now, "bad", "a", 7))), errFakeBatch)
+	assert.Equal(t, 1, eng.Remembered())
+
+	// the manager sends back only the record that was written: nothing is left to write, and the memory clears
+	trips := eng.RoundTrips()
+
+	require.NoError(t, eng.Export(t.Context(), cfg, asEvents(good)))
+	assert.Equal(t, trips, eng.RoundTrips(), "no call for a record that is written")
+	assert.Zero(t, eng.Remembered())
+
+	// a batch that is not the one that failed starts clean
+	require.ErrorIs(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "bad", "a", 1))), errFakeBatch)
+	require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "other", "b", 1))))
+	assert.Zero(t, eng.Remembered())
+}
+
+// A server that takes the commands of a set outside the transaction cannot be asked again without counting them twice:
+// the memory of such a set is released after three flushes in a row over the cap, and the flush then ends.
+func TestEngine_Export_AppliedOutsideTransactionReleasesMemory(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	client := newFakeClient()
+	client.execFn = func([]kvusage.Op) kvusage.TxResult {
+		return kvusage.TxResult{
+			MultiErr:     kvusage.NewServerError("LOADING", "LOADING"),
+			QueueReplies: []string{"", "OK", "OK", "OK", "OK"},
+		}
+	}
+
+	eng := kvusage.New()
+
+	records := append(make([]*exporter.UsageEvent, 0, 5), usageAt(now, "s", "a", 2), usageAt(now, "s", "b", 3))
+	results := make([]error, 0, 3)
+
+	// every flush brings one record more, so each one has something to send
+	for round := range 3 {
+		cfg := testConfig(client, now)
+		cfg.MaxRemembered = 1
+
+		results = append(results, eng.Export(t.Context(), cfg, asEvents(records...)))
+
+		records = append(records, usageAt(now, "s", "c"+strconv.Itoa(round), 1))
+	}
+
+	require.ErrorIs(t, results[0], errFakeBatch)
+	require.ErrorIs(t, results[1], errFakeBatch)
+	require.NoError(t, results[2], "the third flush over the cap ends the batch")
+	assert.Zero(t, eng.Remembered())
+}
+
+func TestEngine_Export_Markers(t *testing.T) {
+	t.Parallel()
+
+	noperm := kvusage.NewServerError("NOPERM", "NOPERM")
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	t.Run("the server refuses the marker in the queue: the set is sent without it", func(t *testing.T) {
+		t.Parallel()
+
+		client := newFakeClient()
+
+		var sent []bool
+
+		client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+			sent = append(sent, hasMarker(ops))
+
+			if hasMarker(ops) {
+				queue := make([]error, len(ops))
+				queue[len(ops)-1] = noperm
+
+				return kvusage.TxResult{
+					QueueErrs: queue,
+					ExecErr:   kvusage.NewServerError("EXECABORT", "EXECABORT NOPERM"),
+				}
+			}
+
+			client.apply(ops)
+
+			return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+		}
+
+		eng := kvusage.New()
+		cfg := testConfig(client, now)
+		events := asEvents(usageAt(now, "s", "a", 4))
+
+		require.NoError(t, eng.Export(t.Context(), cfg, events))
+		assert.Equal(t, []bool{true, false}, sent)
+		assert.True(t, eng.MarkerRefused())
+		assert.Zero(t, eng.Dropped())
+
+		// inside the retry window the marker is not tried
+		require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 4))))
+		assert.Equal(t, []bool{true, false, false}, sent)
+
+		// after the window it is tried again, and a store that takes it clears the refusal
+		client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+			sent = append(sent, hasMarker(ops))
+			client.apply(ops)
+
+			return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+		}
+		later := testConfig(client, now.Add(11*time.Minute))
+
+		require.NoError(t, eng.Export(t.Context(), later, asEvents(usageAt(now, "s", "a", 4))))
+		assert.Equal(t, []bool{true, false, false, true}, sent)
+		assert.False(t, eng.MarkerRefused())
+	})
+
+	t.Run("the server refuses the marker inside EXEC: the counts stay and the refusal is shown", func(t *testing.T) {
+		t.Parallel()
+
+		client := newFakeClient()
+		client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+			client.apply(ops)
+
+			elems := make([]error, len(ops))
+			if hasMarker(ops) {
+				elems[len(ops)-1] = noperm
+			}
+
+			return kvusage.TxResult{ExecElems: elems}
+		}
+
+		eng := kvusage.New()
+
+		require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(usageAt(now, "s", "a", 4))))
+		assert.True(t, eng.MarkerRefused())
+		assert.Zero(t, eng.Dropped(), "the marker is no usage count")
+	})
+}
+
+// lostAnswer is an Exec that applies the commands and loses the answer.
+func lostAnswer(client *fakeClient, applied bool) func([]kvusage.Op) kvusage.TxResult {
+	return func(ops []kvusage.Op) kvusage.TxResult {
+		if applied {
+			client.apply(ops)
+		}
+
+		return kvusage.TxResult{ExecErr: errLost}
+	}
+}
+
+// lostCase is a flush whose first transaction loses its answer.
+type lostCase struct {
+	getErr      error
+	wantErr     error
+	name        string
+	afterHours  int
+	wantCount   int64
+	wantDropped int64
+	wantExecs   int
+	applied     bool
+	markerKnown bool
+}
+
+// lostRig is a client whose first transaction loses its answer, with the number of transactions that it got, and the
+// configuration whose clock reads base the first time and base plus afterHours later.
+func lostRig(tt *lostCase, base time.Time) (*fakeClient, *atomic.Int64, *kvusage.Config) {
+	client := newFakeClient()
+
+	var execs, reads atomic.Int64
+
+	lost := lostAnswer(client, tt.applied)
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		if execs.Add(1) == 1 {
+			return lost(ops)
+		}
+
+		client.apply(ops)
+
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	switch {
+	case tt.getErr != nil:
+		client.getFn = func(string) (string, bool, error) { return "", false, tt.getErr }
+	case tt.markerKnown:
+		client.getFn = func(string) (string, bool, error) {
+			for _, value := range client.kvValues() {
+				return value, true, nil
+			}
+
+			return "", false, nil
+		}
+	}
+
+	cfg := testConfig(client, base)
+	cfg.Now = func() time.Time {
+		if reads.Add(1) == 1 {
+			return base
+		}
+
+		return base.Add(time.Duration(tt.afterHours) * time.Hour)
+	}
+
+	return client, &execs, cfg
+}
+
+func TestEngine_Export_LostAnswer(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	hour := "p:v1:{s}:h:" + base.Add(-time.Minute).Format("2006-01-02T15")
+
+	tests := []lostCase{
+		{
+			name:        "applied and the marker says so: counted once",
+			applied:     true,
+			markerKnown: true,
+			wantCount:   4,
+			wantExecs:   1,
+		},
+		{name: "not applied and no marker: sent again", wantCount: 4, wantExecs: 2},
+		{
+			name: "not applied, no marker and too old: lost and counted", afterHours: 3,
+			wantDropped: 4, wantExecs: 1,
+		},
+		{
+			name:   "the server refuses the marker read: sent again without a marker",
+			getErr: kvusage.NewServerError("NOPERM", "NOPERM"), wantCount: 4, wantExecs: 2,
+		},
+		{
+			name: "the marker read fails: the flush fails and the set stays", getErr: errLost,
+			wantErr: errFakeBatch, wantExecs: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client, execs, cfg := lostRig(&tt, base)
+			eng := kvusage.New()
+
+			err := eng.Export(t.Context(), cfg, asEvents(usageAt(base, "s", "a", 4)))
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, int64(tt.wantExecs), execs.Load())
+			assert.Equal(t, tt.wantDropped, eng.Dropped())
+			assert.Equal(t, tt.wantCount, client.hash(hour)["a"])
+		})
+	}
+}
+
+func TestEngine_Export_PartialFlushIsWrittenOnce(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	client := newFakeClient()
+
+	var failing atomic.Bool
+
+	failing.Store(true)
+
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		if failing.Load() && ops[0].Key != "" && containsSet(ops, "bad") {
+			return kvusage.TxResult{ExecErr: kvusage.NewServerError("LOADING", "LOADING")}
+		}
+
+		client.apply(ops)
+
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	eng := kvusage.New()
+	cfg := testConfig(client, now)
+
+	events := asEvents(usageAt(now, "good", "a", 5), usageAt(now, "bad", "a", 7))
+
+	require.ErrorIs(t, eng.Export(t.Context(), cfg, events), errFakeBatch)
+	assert.Equal(t, 1, eng.Remembered(), "the record of the set that was written is remembered")
+
+	failing.Store(false)
+
+	require.NoError(t, eng.Export(t.Context(), cfg, events))
+	assert.Zero(t, eng.Remembered())
+
+	hour := now.Add(-time.Minute).Format("2006-01-02T15")
+	assert.Equal(t, map[string]int64{"a": 5}, client.hash("p:v1:{good}:h:"+hour), "counted once")
+	assert.Equal(t, map[string]int64{"a": 7}, client.hash("p:v1:{bad}:h:"+hour))
+}
+
+func containsSet(ops []kvusage.Op, name string) bool {
+	for i := range ops {
+		if ops[i].Key != "" && ops[i].Key[:len("p:v1:{"+name+"}")] == "p:v1:{"+name+"}" {
+			return true
+		}
+	}
+
+	return false
+}
+
+func TestEngine_Export_PersistentFailureIsDropped(t *testing.T) {
+	t.Parallel()
+
+	base := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	client := newFakeClient()
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		if containsSet(ops, "bad") {
+			return kvusage.TxResult{ExecErr: kvusage.NewServerError("LOADING", "LOADING")}
+		}
+
+		client.apply(ops)
+
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	eng := kvusage.New()
+	events := asEvents(usageAt(base, "good", "a", 1), usageAt(base, "good", "b", 1), usageAt(base, "bad", "a", 9))
+
+	var last error
+
+	// one flush a minute: the third failure that is a minute old drops the set, because the memory is over its cap
+	for step := range 4 {
+		cfg := testConfig(client, base.Add(time.Duration(step)*2*time.Minute))
+		cfg.MaxRemembered = 1
+
+		last = eng.Export(t.Context(), cfg, events)
+		if last == nil {
+			break
+		}
+
+		require.ErrorIs(t, last, errFakeBatch)
+	}
+
+	require.NoError(t, last)
+	assert.Equal(t, int64(9), eng.Dropped())
+	assert.Zero(t, eng.Remembered())
+}
+
+func TestEngine_Export_Edges(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	t.Run("nothing to write", func(t *testing.T) {
+		t.Parallel()
+
+		eng := kvusage.New()
+		client := newFakeClient()
+
+		require.NoError(t, eng.Export(t.Context(), testConfig(client, now), nil))
+		assert.Zero(t, eng.RoundTrips())
+		require.NoError(t, eng.Close())
+	})
+
+	t.Run("a key prefix that the layout refuses", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := testConfig(newFakeClient(), now)
+		cfg.KeyPrefix = "{"
+
+		err := kvusage.New().Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1)))
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), cfg.ErrorPrefix)
+	})
+
+	t.Run("a store that cannot be reached", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := testConfig(newFakeClient(), now)
+		cfg.Dial = func() (kvusage.Client, error) { return nil, errLost }
+
+		eng := kvusage.New()
+
+		err := eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1)))
+		require.ErrorIs(t, err, errLost)
+		assert.Zero(t, eng.RoundTrips())
+	})
+
+	t.Run("the defaults of a configuration that sets no clock, timeout or cap", func(t *testing.T) {
+		t.Parallel()
+
+		client := newFakeClient()
+		cfg := testConfig(client, now)
+		cfg.Now = nil
+
+		used := time.Now().UTC().Add(-time.Minute)
+
+		require.NoError(t, kvusage.New().Export(t.Context(), cfg,
+			asEvents(exporter.NewUsageEvent("s", "a", 1, used, used, used))))
+		assert.NotEmpty(t, client.hashes)
+	})
+
+	t.Run("a flush that used up its deadline", func(t *testing.T) {
+		t.Parallel()
+
+		client := newFakeClient()
+		ctx, cancel := context.WithCancel(t.Context())
+
+		client.execFn = func([]kvusage.Op) kvusage.TxResult {
+			cancel()
+
+			return kvusage.TxResult{ExecErr: context.Canceled}
+		}
+
+		eng := kvusage.New()
+
+		err := eng.Export(ctx, testConfig(client, now), asEvents(usageAt(now, "s", "a", 1)))
+		require.ErrorIs(t, err, errFakeBatch)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.True(t, kvusage.IsContextErr(err))
+	})
+}
+
+func BenchmarkEngine_Export_TenThousandFlags(b *testing.B) {
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+	records := make([]*exporter.UsageEvent, 0, 10_000)
+
+	for i := range 10_000 {
+		records = append(records, usageAt(now, "set", "flag-"+strconv.Itoa(i), 1))
+	}
+
+	events := asEvents(records...)
+	client := newFakeClient()
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	cfg := testConfig(client, now)
+	eng := kvusage.New()
+
+	b.ReportAllocs()
+
+	var trips int64
+
+	for b.Loop() {
+		before := eng.RoundTrips()
+		err := eng.Export(b.Context(), cfg, events)
+		require.NoError(b, err)
+
+		trips = eng.RoundTrips() - before
+	}
+
+	// reported, not asserted by time: the calls of one flush of 10,000 flags in one set
+	b.ReportMetric(float64(trips), "roundtrips/flush")
+}
