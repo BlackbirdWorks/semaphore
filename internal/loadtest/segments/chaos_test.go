@@ -31,6 +31,18 @@ const (
 	lookupFlag   = "lk-flag"
 	snapFlag     = "sn-flag"
 	serialMarker = "SEMAPHORE_CHAOS_SERIAL"
+	heldFlag     = "held-flag"
+
+	heldFlags = heldFlag + `:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: held, query: 'targetingKey in segment("held")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+	// heldSegments: a lookup segment that holds its set whole (the default of a lookup segment): it is read again every
+	// negativeTtl (2 s) and a set that cannot be read again answers until it is ttl (8 s) old.
+	heldSegments = "  - {name: held, connection: audiences, mode: lookup, key: held, " +
+		"lru: {ttl: 8s, negativeTtl: 2s}, version: {key: held-version, interval: 100ms}}\n"
 
 	chaosFlags = lookupFlag + `:
   variations: {on: true, off: false}
@@ -465,5 +477,77 @@ func TestChaos_SnapshotSetDeletedOrBroken(t *testing.T) {
 
 	env.awaitAnswer(t, snapFlag, "alice", rowSnapBroken, isStale)
 	env.awaitAnswer(t, lookupFlag, "alice", rowSnapBroken+": the other segment is unaffected", isMember)
+	env.assertReady(t)
+}
+
+// heldState is the state that the relay reports of the held lookup segment.
+func (r *rig) heldState() SegmentHeldState {
+	for _, set := range r.Status().Segments.Sets {
+		if state, ok := set.Lookups["held"]; ok {
+			return SegmentHeldState{Held: state.Held, Members: state.HeldMembers}
+		}
+	}
+
+	return SegmentHeldState{}
+}
+
+// SegmentHeldState is what the tests read of the held segment.
+type SegmentHeldState struct {
+	Members int
+	Held    bool
+}
+
+func (r *rig) awaitHeld(t *testing.T, held bool, msg string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		assert.Equal(collect, held, r.heldState().Held, msg)
+	}, waitFor, tick, msg)
+}
+
+// TestChaos_HeldSetThroughAnOutage stops the store under a relay that holds a lookup set whole, and starts it again.
+//
+// Rows: the held set answers a member and an id that was never asked, with no call to the store, until it is ttl old;
+// then the lookups follow the store (STORE_ERROR); with the store back the set is held again.
+func TestChaos_HeldSetThroughAnOutage(t *testing.T) {
+	t.Setenv(serialMarker, "1") // serial: time is the measure
+
+	backend := startStore(t)
+	backend.add(t, "held", "alice", "bob")
+
+	proxy, err := testproxy.Start(backend.address)
+	require.NoError(t, err)
+	t.Cleanup(proxy.Close)
+
+	env := &chaos{store: backend, proxy: proxy}
+	env.rig = startRig(t, &rigOptions{
+		address: proxy.Addr(), resolver: chaosResolver(3), flags: heldFlags, segments: heldSegments,
+	})
+
+	env.awaitHeld(t, true, rowHealthy+": the set is held")
+	require.Equal(t, 2, env.heldState().Members)
+
+	backend.stop(t)
+
+	// an id that nobody asked before is answered by the set: no STORE_ERROR while the set is younger than the ttl
+	got, err := env.eval(heldFlag, env.key())
+	require.NoError(t, err)
+	assert.True(t, notMember(got), "%s: the held set answers a non-member through the outage: %+v", rowGoneCached, got)
+
+	got, err = env.eval(heldFlag, "alice")
+	require.NoError(t, err)
+	assert.True(t, isMember(got), "%s: the held set answers a member: %+v", rowGoneCached, got)
+
+	// the set that cannot be read again is not used once it is ttl old: the lookups follow the store
+	env.awaitAnswer(t, heldFlag, env.key(), rowGoneUncached+": the held set is ttl old", isStoreErr)
+	env.awaitHeld(t, false, rowGoneUncached+": the set is dropped")
+
+	backend.start(t)
+	proxy.SetTarget(backend.address)
+	backend.add(t, "held", "alice", "bob")
+
+	env.awaitHeld(t, true, rowStoreBack+": the set is held again")
+	env.awaitAnswer(t, heldFlag, env.key(), rowStoreBack+": a non-member from the set", notMember)
+	env.awaitAnswer(t, heldFlag, "bob", rowStoreBack+": a member from the set", isMember)
 	env.assertReady(t)
 }

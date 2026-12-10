@@ -157,9 +157,11 @@ redis-cli SET semaphore:member:trial:alice 1
   in the background and answers every lookup from memory, with no round trip, for a member and a non-member alike.
   - Until the first read has finished, lookups go to Valkey one id at a time, as before.
   - The relay reads the set again every `negativeTtl` or `ttl`, whichever is shorter, and after a `version` change. A
-    read that fails is dropped and lookups go to Valkey again. A set that grows past `maxEntries` is not held.
-  - When Valkey cannot be read, the held set keeps answering until it is `ttl` old, for any id (also one that was never
-    asked), then lookups go to Valkey again.
+    change is normally seen within one such period plus the time of the read; one that swaps a member for another
+    while a read is in progress can take two periods. A set that grows past `maxEntries` is not held.
+  - When Valkey cannot be read, or the relay cannot refresh the set in time, the held set keeps answering, for any id
+    (also one that was never asked), until it is `ttl` old. After that it is not used: lookups go to Valkey one id at
+    a time, and the relay holds the set again at the first read that works.
   - The user of the connection needs `+scard` and `+sscan` for this; without them the relay logs the failure once and
     keeps looking ids up.
   - The `keys` layout is never held: it has no cheap member count.

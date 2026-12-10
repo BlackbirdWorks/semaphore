@@ -17,7 +17,7 @@ type heldSet struct {
 	members *segment.MemberSet
 	// at is when the set was read, in UTC.
 	at time.Time
-	// readAt is when the set was read, on the time of the caller of RefreshHeld: the age of the set is counted from it.
+	// readAt is when the read of the set started, on the clock of the resolver: the age of the set is counted from it.
 	readAt time.Time
 }
 
@@ -26,14 +26,21 @@ type heldSet struct {
 // was added within NegativeTTL).
 func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL, o.NegativeTTL) }
 
-// answer is what the segment knows of a normalised id without the store: the held set, else the cache.
+// answer is what the segment knows of a normalised id without the store: the held set while it is younger than the TTL,
+// else the cache.
 func (s *segState) answer(key string, now time.Time) (segment.State, bool) {
 	if held := s.held.Load(); held != nil {
-		if held.members.Contains(key) {
-			return segment.Member, true
+		if now.Sub(held.readAt) < s.opts.TTL {
+			if held.members.Contains(key) {
+				return segment.Member, true
+			}
+
+			return segment.NotMember, true
 		}
 
-		return segment.NotMember, true
+		// older than the TTL, whether or not the background read runs or hangs: it is not used and its memory is freed;
+		// the next load that succeeds holds the set again (a newer set installed meanwhile stays)
+		s.held.CompareAndSwap(held, nil)
 	}
 
 	if s.cache == nil {
@@ -96,7 +103,10 @@ func (r *Resolver) HeldWait(now time.Time) (time.Duration, bool) {
 // change of the version. A held set is never partial: a read that fails midway is discarded whole and the step
 // reports the error and tries again at the next due time. The set that was held before keeps answering, as cached
 // answers do while the store is down, until it is [SegmentOptions.TTL] old; then the lookups go to the store again.
-// The cache of a segment that holds its set is emptied: the set and the cache never both hold a copy.
+// A held set older than [SegmentOptions.TTL] is not used even when no step runs (a step that is late or hangs): the
+// lookups go to the store one id at a time and the set is dropped. The cache of a segment that holds its set is
+// emptied: the set and the cache never both hold a copy. While a set is read again, the old and the new set both
+// exist in memory for a short time. A member longer than [Options.MaxIDBytes] can never be asked and is not kept.
 //
 // It is admitted like a lookup: after Shutdown it returns [ErrClosed], and Shutdown waits for a step in flight. The
 // errors of all segments are joined and the step goes on after one.
@@ -158,6 +168,10 @@ func (r *Resolver) refreshHeldOne(
 		return nil
 	}
 
+	// the age of the set is counted on the clock of the resolver, which the lookups read, from the start of the read; the
+	// time of the step is the clock of the caller and only schedules the next read
+	readAt := r.now()
+
 	members, err := r.readWhole(ctx, sst, sizer, source)
 
 	sst.mu.Lock()
@@ -172,7 +186,7 @@ func (r *Resolver) refreshHeldOne(
 	if err != nil {
 		// the store cannot be read: the set is served as long as a cached member would be (the TTL), as the cache does
 		// through an outage, and not after it
-		if held := sst.held.Load(); held != nil && now.Sub(held.readAt) >= sst.opts.TTL {
+		if held := sst.held.Load(); held != nil && r.now().Sub(held.readAt) >= sst.opts.TTL {
 			sst.held.Store(nil)
 		}
 
@@ -190,7 +204,8 @@ func (r *Resolver) refreshHeldOne(
 	sst.epoch.Add(1)
 	sst.flights = make(map[string]*flight)
 	sst.cache.Clear()
-	sst.held.Store(&heldSet{members: members, at: clock.Now(), readAt: now})
+	sst.notLoadedUntil = time.Time{}
+	sst.held.Store(&heldSet{members: members, at: clock.Now(), readAt: readAt})
 
 	return nil
 }
@@ -228,6 +243,10 @@ func (r *Resolver) readWhole(
 				return nil
 			case readErr != nil:
 				return wrapStore(readErr)
+			}
+
+			if len(id) > r.maxID {
+				continue // it can never be asked: a longer id is answered Oversized before any lookup
 			}
 
 			builder.Add(id)

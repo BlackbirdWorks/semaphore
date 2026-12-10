@@ -80,7 +80,8 @@ type SegmentOptions struct {
 	Versioned bool
 	// Hold lets the segment hold its whole set in memory when it fits in MaxEntries, see [Resolver.RefreshHeld]. It
 	// needs the cache: a segment with NoCache never holds. The resolver answers from the set only after a step of
-	// RefreshHeld has read it; until then the lookups go to the store.
+	// RefreshHeld has read it; until then the lookups go to the store. While a set is read again, the old and the new
+	// set are both in memory for a short time.
 	Hold bool
 }
 
