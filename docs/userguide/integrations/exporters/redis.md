@@ -99,6 +99,7 @@ func newReader(client redis.UniversalClient) (*usage.Client, error) {
   - After 65,536 written records are remembered across retries, flag sets that fail three flushes in a row over at least a minute are dropped and counted in `Dropped`.
 - Permanent per-command refusals (`NOPERM`, `WRONGTYPE`, `ERR`) drop only the refused command or flag set and increment `Dropped`.
 - A flush attempt the server does not answer ends at the attempt timeout (`30s` by default); the manager's retry budget and flush interval do not extend an individual attempt timeout.
+- The connection must not set `maxRetries` (leave it out, or set `-1`): the exporter never lets the client send a transaction again, because a repeat after a read timeout would count twice. A lost answer is settled by the delivery marker. A connection with `maxRetries` of `0` or more is refused when the relay builds the exporter, with the key `connection.maxRetries` in the message.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
 
 Next: [Notifiers](../notifiers/README.md).

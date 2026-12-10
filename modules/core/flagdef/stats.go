@@ -68,6 +68,12 @@ func (s *Service) compiledLen() int {
 // KeepsQueryOf reports whether the compiled form of the query of rule is the one that the Service keeps for the flags
 // it validated: true for a rule that this Service resolved, false for a rule with no query, no compiled form, or a
 // compiled form made by another Service (a flag that was validated by one Service and served by another).
+//
+// It is for a host that hands flags from the Service that validated them to another that serves them, and wants to know
+// that the served rules answer through the compiled queries of the serving Service (and so release them with it).
+// The counts of [Stats] cannot tell whose compiled query a rule holds; this compares the pointer. It only reads the
+// registry of the Service, so it is safe for concurrent use, with evaluations and loads. The Service keeps a query for
+// as long as the flag that holds its rules is reachable: keep the flag until the call returns.
 func (s *Service) KeepsQueryOf(rule *Rule) bool {
 	if s == nil || rule == nil || rule.Query == nil || rule.Resolved == nil {
 		return false

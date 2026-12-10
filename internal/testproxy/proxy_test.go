@@ -436,3 +436,108 @@ func TestProxy_RefuseDoesNotDialTheTarget(t *testing.T) {
 	require.Error(t, err, "the proxy closed the connection")
 	assert.Zero(t, dialled.Load(), "the target saw no connection")
 }
+
+// A held reply does not reach the client while the hold lasts, although the target got the request and answered it; it
+// arrives when the hold is released, and a second release is harmless.
+func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
+	t.Parallel()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+
+	received := make(chan string, 1)
+
+	go func() {
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			return
+		}
+
+		defer conn.Close()
+
+		line, readErr := bufio.NewReader(conn).ReadString('\n')
+		if readErr != nil {
+			return
+		}
+
+		received <- line
+
+		_, _ = conn.Write([]byte(line))
+	}()
+
+	proxy, err := testproxy.Start(listener.Addr().String())
+	require.NoError(t, err)
+	t.Cleanup(proxy.Close)
+
+	release := proxy.HoldReplies("")
+	conn := dial(t, proxy)
+
+	_, err = conn.Write([]byte("ping\n"))
+	require.NoError(t, err)
+
+	assert.Equal(t, "ping\n", <-received, "the target got the request while its answer is held")
+
+	answer := make(chan string, 1)
+
+	go func() {
+		got, readErr := bufio.NewReader(conn).ReadString('\n')
+		if readErr != nil {
+			got = readErr.Error()
+		}
+
+		answer <- got
+	}()
+
+	select {
+	case got := <-answer:
+		assert.Failf(t, "answer before the release", "%q", got)
+	default:
+	}
+
+	release()
+	release()
+
+	assert.Equal(t, "ping\n", <-answer)
+}
+
+// With a request text, the hold starts at that request and covers its connection only: the answers before it came, and
+// another connection is answered at once; the held answer comes when the hold is released.
+func TestProxy_HoldRepliesAfterARequest(t *testing.T) {
+	t.Parallel()
+
+	proxy := startProxy(t)
+	release := proxy.HoldReplies("EXEC")
+
+	first := dial(t, proxy)
+	reader := bufio.NewReader(first)
+
+	_, err := first.Write([]byte("one\n"))
+	require.NoError(t, err)
+
+	line, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", line, "the answer before the request is not held")
+
+	_, err = first.Write([]byte("EXEC\n"))
+	require.NoError(t, err)
+
+	other, err := roundTrip(dial(t, proxy), "two")
+	require.NoError(t, err)
+	assert.Equal(t, "two\n", other, "another connection is not held")
+
+	held := make(chan string, 1)
+
+	go func() {
+		got, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			got = readErr.Error()
+		}
+
+		held <- got
+	}()
+
+	release()
+
+	assert.Equal(t, "EXEC\n", <-held)
+}

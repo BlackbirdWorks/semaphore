@@ -64,6 +64,6 @@ func TestExporter_Export_RefusedMultiWaitsForTheCommandsThatRunAlone(t *testing.
 	err := <-returned
 	require.ErrorIs(t, err, redisexporter.ErrBatch)
 
-	hash, _ := fake.Hash(hourKey("p", "s", used))
+	hash, _ := fake.Hash(hourKey("s", used))
 	assert.Equal(t, int64(5), hash["a"], "the count is in the store when the export returns")
 }

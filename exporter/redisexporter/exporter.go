@@ -29,6 +29,15 @@ var (
 	// ErrTransactionsRefused is the class of a flush that the server stopped before any count was sent: the user may not
 	// run MULTI (a missing permission class, "transaction" commands). Nothing was sent, dropped or remembered.
 	ErrTransactionsRefused = errors.New("redisexporter: transactions refused (the user needs MULTI, EXEC and DISCARD)")
+	// ErrRetries is returned, from the first export, for a client that sends a command again after a failure (go-redis
+	// MaxRetries above 0: its default of 3 is what MaxRetries 0 means). A read that timed out after the transaction was
+	// written would then apply it twice and the exporter would be told that it was applied once. Set MaxRetries to -1:
+	// a lost answer is settled by the delivery marker, which is the retry of this exporter.
+	ErrRetries = errors.New("redisexporter: the client resends commands: set MaxRetries to -1")
+	// ErrUnsupportedClient is returned, from the first export, for a client that is not a *redis.Client (a single
+	// server, or the failover client of sentinels) or a *redis.ClusterClient: a ring cannot route MULTI and EXEC. The
+	// error names the type.
+	ErrUnsupportedClient = errors.New("redisexporter: unsupported client type")
 )
 
 // DefaultKeyPrefix is the key prefix of an entry that sets none.
@@ -126,6 +135,13 @@ func (e *Exporter) config() *kvusage.Config {
 				return nil, err
 			}
 
+			err = checkClient(client)
+			if err != nil {
+				_ = client.Close()
+
+				return nil, err
+			}
+
 			return redisClient{client: client}, nil
 		},
 		Now:                    e.Now,
@@ -142,6 +158,27 @@ func (e *Exporter) config() *kvusage.Config {
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
 	}
+}
+
+// checkClient refuses the clients that the transaction cannot run on safely: a type that cannot keep MULTI and EXEC on
+// one connection, and a client that resends. go-redis turns MaxRetries -1 into 0 and 0 into 3 when it makes the
+// client, so the options of a made client tell the truth. The node clients that a cluster client hands out take the
+// MaxRetries of its options; its redirects (MaxRedirects) are not followed by a pipeline of a node client.
+func checkClient(client redis.UniversalClient) error {
+	switch typed := client.(type) {
+	case *redis.Client:
+		if typed.Options().MaxRetries > 0 {
+			return ErrRetries
+		}
+	case *redis.ClusterClient:
+		if typed.Options().MaxRetries > 0 {
+			return ErrRetries
+		}
+	default:
+		return fmt.Errorf("%w: %T", ErrUnsupportedClient, client)
+	}
+
+	return nil
 }
 
 type redisClient struct{ client redis.UniversalClient }

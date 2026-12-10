@@ -3,6 +3,7 @@
 package testproxy
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -52,7 +53,10 @@ type Proxy struct {
 	clock    Clock
 	conns    map[net.Conn]struct{}
 	done     chan struct{}
+	hold     chan struct{}
+	armGate  chan struct{}
 	target   string
+	armOn    []byte
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	delay    atomic.Int64
@@ -93,6 +97,48 @@ func (p *Proxy) Addr() string { return p.listener.Addr().String() }
 // SetDelay adds d to every chunk that is forwarded, in both directions (zero: no delay). It applies to the open
 // connections too, from the next chunk.
 func (p *Proxy) SetDelay(d time.Duration) { p.delay.Store(int64(d)) }
+
+// HoldReplies keeps back the chunks that the target sends to a client until the returned function is called (it may be
+// called more than once). The requests still reach the target at once, so the target does its work and the client does
+// not hear of it: the shape of a lost answer. With an empty after, every connection is held, the open ones and the new
+// ones. With a non-empty after, the hold starts when a chunk of a request that holds that text passes, and only for the
+// connection of that request: the answers to the requests before it go through, and so does a connection that the
+// client opens afterwards (a client that gives up and sends the request again on a new connection gets its answer). The
+// target has the request before any answer can be held.
+func (p *Proxy) HoldReplies(after string) func() {
+	gate := make(chan struct{})
+
+	p.mu.Lock()
+	if after == "" {
+		p.hold = gate
+	} else {
+		p.armOn, p.armGate = []byte(after), gate
+	}
+	p.mu.Unlock()
+
+	var once sync.Once
+
+	return func() {
+		once.Do(func() {
+			p.mu.Lock()
+			if p.hold == gate {
+				p.hold = nil
+			}
+
+			if p.armGate == gate {
+				p.armOn, p.armGate = nil, nil
+			}
+			p.mu.Unlock()
+
+			close(gate)
+		})
+	}
+}
+
+// link is the state that the two directions of one proxied connection share.
+type link struct {
+	gate atomic.Pointer[chan struct{}]
+}
 
 // Cut closes every open connection. New connections are still accepted.
 func (p *Proxy) Cut() {
@@ -135,6 +181,33 @@ func (p *Proxy) Close() {
 
 	p.Cut()
 	p.wg.Wait()
+}
+
+// arm starts the hold that waits for a request, when the chunk is that request.
+func (p *Proxy) arm(chunk []byte, conn *link) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if p.armGate != nil && bytes.Contains(chunk, p.armOn) {
+		gate := p.armGate
+
+		conn.gate.Store(&gate)
+
+		p.armOn, p.armGate = nil, nil
+	}
+}
+
+// gate is the channel that a held reply of the connection waits for, or nil when no reply is held.
+func (p *Proxy) gate(conn *link) <-chan struct{} {
+	own := conn.gate.Load()
+	if own != nil {
+		return *own
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.hold
 }
 
 func (p *Proxy) currentTarget() string {
@@ -201,8 +274,10 @@ func (p *Proxy) accept() {
 			continue
 		}
 
-		p.wg.Go(func() { p.pump(upstream, client) })
-		p.wg.Go(func() { p.pump(client, upstream) })
+		conn := &link{}
+
+		p.wg.Go(func() { p.pump(upstream, client, conn, false) })
+		p.wg.Go(func() { p.pump(client, upstream, conn, true) })
 	}
 }
 
@@ -212,10 +287,11 @@ type held struct {
 	data []byte
 }
 
-// pump copies src to dst chunk by chunk, and closes both ends at the end. Each chunk is held for the delay that was
-// set when it was read, counted from the moment it was read: a chunk that arrives while another one waits is not
-// queued behind that wait, as it would not be on a real network, where a delay is latency and not a rate.
-func (p *Proxy) pump(dst, src net.Conn) {
+// pump copies src to dst chunk by chunk, and closes both ends at the end; replies is true when dst is a client. Each
+// chunk is held for the delay that was set when it was read, counted from the moment it was read: a chunk that arrives
+// while another one waits is not queued behind that wait, as it would not be on a real network, where a delay is
+// latency and not a rate.
+func (p *Proxy) pump(dst, src net.Conn, conn *link, replies bool) {
 	queue := make(chan held, queueDepth)
 	stopped := make(chan struct{})
 
@@ -229,7 +305,7 @@ func (p *Proxy) pump(dst, src net.Conn) {
 			p.untrack(dst, src)
 		}()
 
-		p.forward(dst, queue)
+		p.forward(dst, queue, conn, replies)
 	})
 
 	defer close(queue)
@@ -240,6 +316,10 @@ func (p *Proxy) pump(dst, src net.Conn) {
 		read, err := src.Read(buf)
 		if read > 0 {
 			chunk := held{data: slices.Clone(buf[:read])}
+			if !replies {
+				p.arm(chunk.data, conn)
+			}
+
 			if wait := time.Duration(p.delay.Load()); wait > 0 {
 				chunk.due = p.clock.Now().Add(wait)
 			}
@@ -260,8 +340,19 @@ func (p *Proxy) pump(dst, src net.Conn) {
 }
 
 // forward writes the chunks of the queue to dst, each one when it is due, until the queue is closed and empty.
-func (p *Proxy) forward(dst net.Conn, queue <-chan held) {
+func (p *Proxy) forward(dst net.Conn, queue <-chan held, conn *link, replies bool) {
 	for chunk := range queue {
+		if replies {
+			gate := p.gate(conn)
+			if gate != nil {
+				select {
+				case <-gate:
+				case <-p.done:
+					return
+				}
+			}
+		}
+
 		if wait := chunk.due.Sub(p.clock.Now()); !chunk.due.IsZero() && wait > 0 {
 			fired, stop := p.clock.After(wait)
 

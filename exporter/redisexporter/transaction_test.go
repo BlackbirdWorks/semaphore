@@ -15,8 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-func hourKey(prefix, set string, at time.Time) string {
-	return prefix + ":v1:{" + set + "}:h:" + at.Truncate(time.Hour).Format("2006-01-02T15")
+func hourKey(set string, at time.Time) string {
+	return "p:v1:{" + set + "}:h:" + at.Truncate(time.Hour).Format("2006-01-02T15")
 }
 
 // TestExporter_Export_PartialFailureIsolation verifies that committed sets are remembered across partial batch
@@ -185,11 +185,11 @@ func TestExporter_Export_PartialFailureIsolation(t *testing.T) {
 			assert.Equal(t, tt.wantDropped, exp.Dropped())
 			assert.Equal(t, tt.wantMarkerRefus, exp.MarkerRefused())
 
-			hashA, _ := fake.Hash(hourKey("p", "s", used))
+			hashA, _ := fake.Hash(hourKey("s", used))
 			assert.Equal(t, tt.wantCountsA, hashA["a"])
 
 			if tt.wantCountsB > 0 {
-				hashB, _ := fake.Hash(hourKey("p", "s2", used))
+				hashB, _ := fake.Hash(hourKey("s2", used))
 				assert.Equal(t, tt.wantCountsB, hashB["b"])
 			}
 
