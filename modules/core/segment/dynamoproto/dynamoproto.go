@@ -2,6 +2,7 @@ package dynamoproto
 
 import (
 	"errors"
+	"hash/fnv"
 	"fmt"
 	"strconv"
 	"strings"
@@ -27,6 +28,14 @@ const (
 	AttrMembers = "members"
 	// AttrMode is the mode the writer was told for the segment, "snapshot" or "lookup", a string.
 	AttrMode = "mode"
+	// AttrIDs is the String Set of the (normalised) member ids of a shard item of the set layout.
+	AttrIDs = "ids"
+	// AttrLayout is the layout the writer was told for the segment, "keys" or "set", a string.
+	AttrLayout = "layout"
+	// AttrShards is the number of shard items of the set layout in the current generation, a number; absent means 1.
+	AttrShards = "shards"
+	// AttrFingerprint is reserved for the writer: the attribute of the item at [SKFingerprint].
+	AttrFingerprint = "fingerprint"
 	// AttrGen is the current generation, a number; absent means 0.
 	AttrGen = "gen"
 	// AttrPending is the mark of a change the writer has begun and not announced, a string (the id of the change).
@@ -39,12 +48,21 @@ const (
 )
 
 const (
-	// Namespace is the first part of every partition key: the version of this table model.
+	// Namespace is the first part of every partition key: the version of this table model. The flags of the same table
+	// use "v1#<file>", so the two never meet.
 	Namespace = "s1"
-	// DefaultTable is the name of the table when the connection names none.
-	DefaultTable = "semaphore_segments"
 	// SKMeta is the sort key of the metadata item.
 	SKMeta = "meta"
+	// SKFingerprint is the sort key of the item that is reserved for the fingerprint of the writer (partition of the
+	// metadata item).
+	SKFingerprint = "fp"
+	// SKSetPrefix starts the sort key of a shard item of the set layout: "set#<shard>".
+	SKSetPrefix = "set#"
+	// TargetShardBytes is the size of the ids that a writer puts in one shard item: a lookup reads and bills the whole
+	// item. The limit of DynamoDB for an item is 400 KB.
+	TargetShardBytes = 32 << 10
+	// MaxShards is the most shard items of a segment in one generation.
+	MaxShards = 4096
 	// SKMemberPrefix starts the sort key of a member item.
 	SKMemberPrefix = "m#"
 	// VersionPrefix starts the version token of an explicit version item, see [ExplicitVersion].
@@ -145,6 +163,22 @@ func IDOf(sk string) (string, bool) {
 // GenerationTTL is the [AttrTTL] of an item of a generation that was replaced at now, in Unix seconds.
 func GenerationTTL(now time.Time) int64 { return now.Add(RetainGenerations).Unix() }
 
+// ShardSK is the sort key of the shard item with number shard.
+func ShardSK(shard int) string { return SKSetPrefix + strconv.Itoa(shard) }
+
+// Shard is the number of the shard item that holds id when the segment has shards shard items: the 32 bit FNV-1a hash
+// of the bytes of the id, modulo shards. A count below 1 is 1.
+func Shard(id string, shards int) int {
+	if shards <= 1 {
+		return 0
+	}
+
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(id))
+
+	return int(hash.Sum32() % uint32(min(shards, MaxShards)))
+}
+
 // Raw is the attributes of an item as text, by kind: the strings, and the numbers in the form DynamoDB gives them.
 type Raw struct {
 	// S holds the string attributes.
@@ -163,8 +197,12 @@ type Meta struct {
 	Pending string
 	// Version grows by one for each change; 0 for an item that has none.
 	Version int64
+	// Layout is "keys", "set" or empty.
+	Layout string
 	// Gen is the current generation.
 	Gen int64
+	// Shards is the number of shard items of the set layout; at least 1.
+	Shards int64
 	// Members is the number of members; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that the item has a count.
@@ -221,7 +259,13 @@ func DecodeMeta(raw Raw) (Meta, error) {
 		meta.UpdatedAt = time.UnixMilli(updated).UTC()
 	}
 
-	meta.Mode, meta.Pending = raw.S[AttrMode], raw.S[AttrPending]
+	shards, err := whole(raw, AttrShards)
+	if err != nil {
+		return Meta{}, err
+	}
+
+	meta.Shards = max(shards, 1)
+	meta.Mode, meta.Layout, meta.Pending = raw.S[AttrMode], raw.S[AttrLayout], raw.S[AttrPending]
 
 	return meta, nil
 }

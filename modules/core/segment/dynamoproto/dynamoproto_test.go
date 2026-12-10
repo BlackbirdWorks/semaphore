@@ -131,6 +131,14 @@ func TestDecodeMeta(t *testing.T) {
 			want: dynamoproto.Meta{Version: 2}, wantToken: "m:2"},
 		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{"members": "0"}},
 			want: dynamoproto.Meta{HasMembers: true}},
+		{
+			name: "set layout",
+			raw: dynamoproto.Raw{
+				N: map[string]string{"shards": "4"}, S: map[string]string{"layout": "set"},
+			},
+			want: dynamoproto.Meta{Shards: 4, Layout: "set"},
+		},
+		{name: "bad shards", raw: dynamoproto.Raw{N: map[string]string{"shards": "x"}}, wantErr: true},
 		{name: "version as string", raw: dynamoproto.Raw{S: map[string]string{"version": "7"}}, wantErr: true},
 		{name: "negative gen", raw: dynamoproto.Raw{N: map[string]string{"gen": "-1"}}, wantErr: true},
 		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{"version": "1.5"}}, wantErr: true},
@@ -150,7 +158,13 @@ func TestDecodeMeta(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+
+			want := tt.want
+			if want.Shards == 0 {
+				want.Shards = 1
+			}
+
+			assert.Equal(t, want, got)
 			assert.Equal(t, tt.want.Version != 0 || !tt.want.UpdatedAt.IsZero(), got.HasVersion())
 
 			if tt.wantToken != "" {
@@ -183,4 +197,31 @@ func TestExplicitVersion(t *testing.T) {
 			assert.Equal(t, tt.wantToken, token)
 		})
 	}
+}
+
+func TestShard(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "set#0", dynamoproto.ShardSK(0))
+	assert.Equal(t, "set#17", dynamoproto.ShardSK(17))
+
+	for _, shards := range []int{-1, 0, 1} {
+		assert.Equal(t, 0, dynamoproto.Shard("anyone", shards))
+	}
+
+	// the hash is part of the table model: a writer and a reader must agree on it
+	assert.Equal(t, 4, dynamoproto.Shard("user-1", 8))
+	assert.Equal(t, dynamoproto.Shard("user-1", 8), dynamoproto.Shard("user-1", 8))
+
+	seen := map[int]bool{}
+
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"} {
+		got := dynamoproto.Shard(id, 4)
+		assert.GreaterOrEqual(t, got, 0)
+		assert.Less(t, got, 4)
+
+		seen[got] = true
+	}
+
+	assert.Greater(t, len(seen), 1)
 }
