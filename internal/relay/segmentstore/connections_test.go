@@ -58,6 +58,8 @@ type fakeHandle struct {
 	binds       atomic.Int32
 	noVersioner bool
 	noSource    bool
+	noSizer     bool
+	failSize    bool
 }
 
 func (h *fakeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
@@ -76,7 +78,12 @@ func (h *fakeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) 
 		source = h.source
 	}
 
-	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: source}, nil
+	binding := &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: source}
+	if !h.noSizer {
+		binding.Sizer = h.source
+	}
+
+	return binding, nil
 }
 
 func (h *fakeHandle) Close() error {
@@ -185,6 +192,9 @@ func TestConnectionsRun(t *testing.T) {
 	assert.Equal(t, segment.Unknown, lookups[0].State)
 
 	_, err = binding.Versioner.Version(t.Context(), segAudience)
+	require.ErrorIs(t, err, segmentstore.ErrNotConnected)
+
+	_, err = binding.Sizer.Size(t.Context(), segAudience)
 	require.ErrorIs(t, err, segmentstore.ErrNotConnected)
 
 	reporter := binding.Provider.Capabilities().Health
@@ -396,6 +406,43 @@ func TestConnectionsBindingEdges(t *testing.T) {
 			},
 		},
 		{
+			name: "size of a set", handle: &fakeHandle{},
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
+				t.Helper()
+
+				size, err := binding.Sizer.Size(t.Context(), segAudience)
+				require.NoError(t, err)
+				assert.Equal(t, 1, size)
+			},
+		},
+		{
+			name: "size of a segment the store does not hold", handle: &fakeHandle{},
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
+				t.Helper()
+
+				_, err := binding.Sizer.Size(t.Context(), "nope")
+				require.NoError(t, err, "a segment the store does not hold has no member")
+			},
+		},
+		{
+			name: "size of a store that fails", handle: &fakeHandle{failSize: true},
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
+				t.Helper()
+
+				_, err := binding.Sizer.Size(t.Context(), segAudience)
+				require.ErrorIs(t, err, errDial)
+			},
+		},
+		{
+			name: "size of a store that cannot count", handle: &fakeHandle{noSizer: true},
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
+				t.Helper()
+
+				_, err := binding.Sizer.Size(t.Context(), segAudience)
+				require.ErrorIs(t, err, segmentstore.ErrCannotServe)
+			},
+		},
+		{
 			name: "members of a store that cannot list them", handle: &fakeHandle{noSource: true},
 			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
@@ -454,6 +501,10 @@ func TestConnectionsBindingEdges(t *testing.T) {
 			t.Parallel()
 
 			tt.handle.source = segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
+			if tt.handle.failSize {
+				tt.handle.source.Fail(segmenttest.OpSize, errDial)
+			}
+
 			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{

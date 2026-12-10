@@ -547,7 +547,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 	}{
 		{
 			name:      "wrong type",
-			reply:     "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n",
+			reply:     replyWrongType,
 			wantClass: snapshot.ClassSet,
 		},
 		{name: "loading", reply: "-LOADING Valkey is loading the dataset in memory\r\n", wantClass: snapshot.ClassRead},

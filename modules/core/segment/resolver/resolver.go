@@ -84,6 +84,8 @@ type segState struct {
 	cache          *lrucache.Cache
 	brk            *breaker.Breaker
 	flights        map[string]*flight
+	held           atomic.Pointer[heldSet]
+	holdDue        time.Time // when the held set is read next, zero for now (under mu)
 	name           string
 	opts           SegmentOptions
 	mu             sync.Mutex
@@ -525,6 +527,7 @@ func (r *Resolver) Invalidate(name string) {
 	sst.epoch.Add(1)
 	sst.flights = make(map[string]*flight)
 	sst.notLoadedUntil = time.Time{}
+	sst.dropHeld()
 
 	if sst.cache != nil {
 		sst.cache.Clear()
@@ -533,17 +536,22 @@ func (r *Resolver) Invalidate(name string) {
 
 // SegmentStatus is the state of one segment of the resolver.
 type SegmentStatus struct {
+	// HeldAt is when the held set was read, in UTC; the zero time when none is held.
+	HeldAt time.Time
 	// Version is the segment version that cached answers must match, empty when none was learned.
 	Version string
-	// TTL, NegativeTTL, MaxEntries and Shards are the settings of the cache that the segment runs with.
-	TTL         time.Duration
-	NegativeTTL time.Duration
-	MaxEntries  int
-	Shards      int
+	// MaxEntries and Shards are the settings of the cache that the segment runs with.
+	MaxEntries int
+	Shards     int
 	// Failures is the number of consecutive failed calls counted by a closed breaker.
 	Failures int
 	// Entries is the number of cached answers.
 	Entries int
+	// HeldMembers is the number of members of the held set, zero when none is held.
+	HeldMembers int
+	// TTL and NegativeTTL are the settings of the cache that the segment runs with.
+	TTL         time.Duration
+	NegativeTTL time.Duration
 	// Joined is the number of lookups that joined the call of another caller since the start.
 	Joined uint64
 	// NotLoaded is the number of lookups not asked because the segment was recently found not loaded.
@@ -552,6 +560,9 @@ type SegmentStatus struct {
 	Breaker BreakerState
 	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
 	CacheOff bool
+	// Held is true while the segment holds its whole set in memory and answers every lookup from it, with no call to
+	// the store. Entries is zero then.
+	Held bool
 }
 
 // Status is a snapshot of the resolver.
@@ -589,6 +600,10 @@ func (r *Resolver) Status() Status {
 		seg.CacheOff = sst.cache == nil
 		seg.TTL, seg.NegativeTTL = sst.opts.TTL, sst.opts.NegativeTTL
 		seg.MaxEntries, seg.Shards = sst.opts.MaxEntries, sst.opts.Shards
+
+		if held := sst.held.Load(); held != nil && r.now().Sub(held.readAt) < sst.opts.TTL {
+			seg.Held, seg.HeldMembers, seg.HeldAt = true, held.members.Len(), held.at
+		}
 
 		if sst.cache != nil {
 			seg.Entries = sst.cache.Len()
@@ -1383,15 +1398,13 @@ func (r *Resolver) prepare(
 			continue
 		}
 
-		if sst.cache != nil {
-			state, ok := sst.cache.Get(key, now)
-			if ok {
-				lookups[i].State = state
-				obs.Hits++
-				acc.hits++
+		state, answered := sst.answer(key, now)
+		if answered {
+			lookups[i].State = state
+			obs.Hits++
+			acc.hits++
 
-				continue
-			}
+			continue
 		}
 
 		pend = append(pend, pending{sst: sst, key: key, idx: i})

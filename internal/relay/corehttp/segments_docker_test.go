@@ -56,7 +56,7 @@ f-rejected:
   defaultRule: {name: default, variation: off}
 `
 	canarySegmentsYAML = segHeaderYAML +
-		"  - name: aset\n    connection: acl\n    mode: lookup\n    key: aud\n" +
+		"  - name: aset\n    connection: acl\n    mode: lookup\n    key: aud\n    lru: {hold: false}\n" +
 		"  - name: asnap\n    connection: acl\n    key: snap\n" +
 		"    version: {key: snap-version, interval: 100ms}\n" +
 		"  - name: arejected\n    connection: nowhere\n    mode: lookup\n"

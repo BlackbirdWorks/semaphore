@@ -85,6 +85,10 @@
                 "enabled": {
                     "type": "boolean",
                     "description": "Enabled turns the cache of the segment on or off. Default true."
+                },
+                "hold": {
+                    "type": "boolean",
+                    "description": "Hold turns on holding the whole set in memory for a segment of the set layout whose members fit in maxEntries:\nevery lookup is then answered from memory, and the set is read again every ttl (or negativeTtl, when shorter).\nDefault true. `hold: false` keeps one lookup per id in the cache. The keys layout is never held."
                 }
             },
             "additionalProperties": false,

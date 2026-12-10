@@ -441,7 +441,7 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 		}
 
 		return "+PONG\r\n", true
-	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET":
+	case cmdSMISMEMBER, cmdEXISTS, "SSCAN", "GET", cmdSCARD:
 		data := s.readData(name, args, garbage, only)
 
 		if between != nil {
@@ -502,7 +502,7 @@ func (s *stubServer) read(name string, args []string) string {
 	defer s.mu.Unlock()
 
 	if s.wrongType(args[0]) {
-		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+		return replyWrongType
 	}
 
 	set, isSet := s.sets[args[0]]
@@ -672,9 +672,23 @@ func (s *stubServer) readData(name string, args []string, garbage, only string) 
 		return s.get(args[1])
 	case name == "SSCAN":
 		return s.sscan(args[1:])
+	case name == cmdSCARD:
+		return s.scard(args[1])
 	default:
 		return s.read(name, args[1:])
 	}
+}
+
+// scard answers SCARD: the number of members, 0 for a key that does not exist.
+func (s *stubServer) scard(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.wrongType(key) {
+		return replyWrongType
+	}
+
+	return ":" + strconv.Itoa(len(s.sets[key])) + "\r\n"
 }
 
 // removeSet deletes a set, as an expiry does.

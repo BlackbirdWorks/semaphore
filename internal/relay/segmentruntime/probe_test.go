@@ -60,13 +60,16 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 		failures     int32
 		ticks        int
 		wantCalls    int32 // exact: the poll stops after the first success
-		moreCalls    bool  // the poll tries again at each tick: how many depends on when the binding is built
+		wantRetried  bool  // the poll tries again at each tick: Init is called once for each of them, 13 in all
 		wantReported int
 	}{
 		{name: "works at once: one call, nothing reported", ticks: 12, wantCalls: 1},
 		{name: "fails once, then works: two calls, one report", failures: 1, ticks: 12, wantCalls: 2, wantReported: 1},
 		{
-			name: "fails for ever: tried again at each poll, reported once", failures: 1000, ticks: 12, moreCalls: true,
+			name:         "fails for ever: tried again at each poll, reported once",
+			failures:     1000,
+			ticks:        12,
+			wantRetried:  true,
 			wantReported: 1,
 		},
 	}
@@ -90,10 +93,16 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 			member, _ := rig.answer(t)
 			assert.True(t, member)
 
-			rig.tick.tick(t, tt.ticks)
+			// one tick at a time, each joined with its pass: a tick that meets a pass still running skips the connection, so
+			// ticks given together would make the number of calls depend on the scheduling
+			for range tt.ticks {
+				rig.tick.joined(t, 1)
+			}
 
-			if tt.moreCalls {
-				assert.Greater(t, binder.calls.Load(), int32(2), "calls of Init")
+			rig.tick.joined(t, 1)
+
+			if tt.wantRetried {
+				assert.Equal(t, int32(tt.ticks+1), binder.calls.Load(), "calls of Init")
 			} else {
 				assert.Equal(t, tt.wantCalls, binder.calls.Load(), "calls of Init")
 			}
