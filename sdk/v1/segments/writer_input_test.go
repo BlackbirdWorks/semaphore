@@ -279,9 +279,6 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := writer.MarkPending(t.Context(), segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(t.Context(), segVIP, mark)
-		require.NoError(t, err)
-
 		mem.Fail("META", 1)
 
 		before := len(mem.Calls())
@@ -289,7 +286,17 @@ func TestWriter_Record(t *testing.T) {
 		require.ErrorIs(t, err, segments.ErrMetaNotWritten)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Zero(t, countCalls(mem, before, announceVIP))
-		assert.Equal(t, "1", mem.Hash(vipMeta)["version"], "the metadata version counted up once")
+		assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the mark stays in the store")
+
+		mem.Heal("META")
+
+		rep, err := writer.Record(t.Context(), segVIP, mark)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), rep.MetaVersion)
+		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
+		assert.Equal(t, 1, countCalls(mem, before, "WRITEMETA "+vipMeta))
+		assert.NotContains(t, mem.Hash(vipMeta), "pending")
+		assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
 	})
 
 	t.Run("the zero mark is refused", func(t *testing.T) {

@@ -19,6 +19,7 @@ const (
 	opLock        = "LOCK"
 	opSetPending  = "SETPENDING"
 	opClearMark   = "CLEARPENDING"
+	keySet        = "SET " + snapVers
 )
 
 const unmarkWant = "segment: the input holds no valid id: an empty import would wipe the segment " +
@@ -109,8 +110,17 @@ func TestRun_swapImportUnmarkFails(t *testing.T) {
 	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"])
 }
 
+// snapSwapArgs is the swap import of the snapshot segment that declares a version key.
+func snapSwapArgs() []string {
+	return append([]string{cmdImport, flagFrom, urlIDs}, snapS3Common()...)
+}
+
+func snapS3Common() []string {
+	return []string{flagConfig, fileS3, flagSegments, segmentsFile, flagSegment, segSnap}
+}
+
 // TestRun_swapImportRerunSignalsOnce: a swap whose record failed leaves its mark; the same command again replaces that
-// mark, and the version key of the rerun is written once, by the swap itself: the record does not write it again.
+// mark, and the version key of each run is written once, by the swap itself: the record never writes it again.
 func TestRun_swapImportRerunSignalsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -118,19 +128,37 @@ func TestRun_swapImportRerunSignalsOnce(t *testing.T) {
 	client.put(keyList, "a\nb\n")
 	mem.Fail(opWriteMeta, 1)
 
-	failed := runShared(t, admin, mem, client, swapArgs()...)
+	failed := runShared(t, admin, mem, client, snapSwapArgs()...)
 	require.ErrorIs(t, failed.err, segments.ErrMetaNotWritten)
-	assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the failed record leaves its mark")
+	assert.NotEmpty(t, mem.Hash(snapMeta)["pending"], "the failed record leaves its mark")
+	assert.Equal(t, 1, countOf(admin.Calls(), "SWAP"))
+	assert.Equal(t, 1, countOf(admin.Calls(), keySet), "the first swap writes the key once")
+	assert.Equal(t, 0, countOf(mem.Calls(), "ANNOUNCE"), "the record writes no key")
 
-	swaps, announces := countOf(admin.Calls(), "SWAP"), countOf(mem.Calls(), "ANNOUNCE")
-
-	again := runShared(t, admin, mem, client, swapArgs()...)
+	again := runShared(t, admin, mem, client, snapSwapArgs()...)
 	require.NoError(t, again.err)
 
-	assert.Equal(t, 1, countOf(admin.Calls(), "SWAP")-swaps, "the swap writes the version key once")
-	assert.Equal(t, announces, countOf(mem.Calls(), "ANNOUNCE"), "the record writes no second key")
-	assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
-	assert.NotContains(t, mem.Hash(vipMeta), "pending")
+	assert.Equal(t, 2, countOf(admin.Calls(), "SWAP"))
+	assert.Equal(t, 2, countOf(admin.Calls(), keySet), "one key write for each run that swaps")
+	assert.Equal(t, 0, countOf(mem.Calls(), "ANNOUNCE"), "the record writes no second key")
+	assert.Equal(t, "1", mem.Hash(snapMeta)["version"])
+	assert.NotContains(t, mem.Hash(snapMeta), "pending")
+}
+
+// TestRun_swapImportWritesKeyOnce: a plain successful swap import of a snapshot segment with a version key writes
+// that key once, in the swap, and the record writes none.
+func TestRun_swapImportWritesKeyOnce(t *testing.T) {
+	t.Parallel()
+
+	admin, mem, client := admintest.New(), segmentstest.NewMemory(), newFakeS3()
+	client.put(keyList, "a\nb\n")
+
+	got := runShared(t, admin, mem, client, snapSwapArgs()...)
+	require.NoError(t, got.err)
+
+	assert.Equal(t, 1, countOf(admin.Calls(), keySet))
+	assert.Equal(t, 0, countOf(mem.Calls(), "ANNOUNCE"))
+	assert.Equal(t, "1", mem.Hash(snapMeta)["version"])
 }
 
 func countOf(calls []string, prefix string) int {
