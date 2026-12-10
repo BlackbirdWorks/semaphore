@@ -8,14 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )

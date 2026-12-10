@@ -22,14 +22,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (

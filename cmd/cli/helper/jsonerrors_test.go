@@ -7,14 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/alecthomas/kong"
 	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (

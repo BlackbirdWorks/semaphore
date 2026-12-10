@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const repoRoot = "../.."

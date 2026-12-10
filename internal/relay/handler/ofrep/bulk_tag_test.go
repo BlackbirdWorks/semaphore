@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -435,8 +434,9 @@ func TestEvaluateCtrl_BulkEvaluate_Key(t *testing.T) {
 			asked: baseRequest().with(withBody(`{"context":{"targetingKey":"user-1","level":"vip"}}`)),
 		},
 		{
-			name: "values swapped between keys", answered: baseRequest().with(withBody(`{"context":{"a":"x","b":"y"}}`)),
-			asked: baseRequest().with(withBody(`{"context":{"a":"y","b":"x"}}`)),
+			name:     "values swapped between keys",
+			answered: baseRequest().with(withBody(`{"context":{"a":"x","b":"y"}}`)),
+			asked:    baseRequest().with(withBody(`{"context":{"a":"y","b":"x"}}`)),
 		},
 		{
 			name: "number", answered: baseRequest().with(withBody(sizeBody)),

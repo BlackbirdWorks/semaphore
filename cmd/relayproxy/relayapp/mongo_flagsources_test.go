@@ -5,12 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 

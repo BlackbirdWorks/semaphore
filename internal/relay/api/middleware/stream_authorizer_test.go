@@ -6,13 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // namedManager is a flag set manager that routes the keys of names to a flag set name.
@@ -53,12 +52,21 @@ func TestStreamAuthorizer(t *testing.T) {
 		{name: "valid apiKey", conf: authenticated(), query: queryValidKey(), wantStatus: http.StatusOK},
 		{name: "UUID shaped apiKey", conf: authenticated(), query: "?apiKey=" + uuidKey(), wantStatus: http.StatusOK},
 		{
-			name: "apiKey after other parameters", conf: authenticated(), query: "?a=1&b=%zz&apiKey=" + testsecret.Decode("dmFsaWQtYXBpLWtleQ=="),
+			name:       "apiKey after other parameters",
+			conf:       authenticated(),
+			query:      "?a=1&b=%zz&apiKey=" + testsecret.Decode("dmFsaWQtYXBpLWtleQ=="),
 			wantStatus: http.StatusOK,
 		},
 		{
-			name: "first apiKey wins", conf: authenticated(), query: "?apiKey=" + testsecret.Decode("bm9wZQ==") + "&apiKey=" + testsecret.Decode("dmFsaWQtYXBpLWtleQ=="),
-			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+			name: "first apiKey wins",
+			conf: authenticated(),
+			query: "?apiKey=" + testsecret.Decode(
+				"bm9wZQ==",
+			) + "&apiKey=" + testsecret.Decode(
+				"dmFsaWQtYXBpLWtleQ==",
+			),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
 		},
 		{
 			name: "64 KiB apiKey", conf: authenticated(), query: "?apiKey=" + strings.Repeat("k", 64<<10),
@@ -69,12 +77,19 @@ func TestStreamAuthorizer(t *testing.T) {
 			wantBody: messageUnauthorized + "\n",
 		},
 		{
-			name: "invalid apiKey", conf: authenticated(), query: "?apiKey=" + testsecret.Decode("bm9wZQ=="), wantStatus: http.StatusUnauthorized,
-			wantBody: messageUnauthorized + "\n",
+			name:       "invalid apiKey",
+			conf:       authenticated(),
+			query:      "?apiKey=" + testsecret.Decode("bm9wZQ=="),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
 		},
 		{
-			name: "invalid apiKey, debug", conf: authenticated(), query: "?apiKey=" + testsecret.Decode("bm9wZQ=="), exposeError: true,
-			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"Unauthorized","error":"Unauthorized"}` + "\n",
+			name:        "invalid apiKey, debug",
+			conf:        authenticated(),
+			query:       "?apiKey=" + testsecret.Decode("bm9wZQ=="),
+			exposeError: true,
+			wantStatus:  http.StatusUnauthorized,
+			wantBody:    `{"message":"Unauthorized","error":"Unauthorized"}` + "\n",
 		},
 		{
 			name:       "X-API-Key header, no key in the URL",
@@ -83,16 +98,22 @@ func TestStreamAuthorizer(t *testing.T) {
 			wantStatus: http.StatusOK,
 		},
 		{
-			name: "bearer token, no key in the URL", conf: authenticated(), authorization: "Bearer " + testsecret.Decode("dmFsaWQtYXBpLWtleQ=="),
-			wantStatus: http.StatusOK,
+			name:          "bearer token, no key in the URL",
+			conf:          authenticated(),
+			authorization: "Bearer " + testsecret.Decode("dmFsaWQtYXBpLWtleQ=="),
+			wantStatus:    http.StatusOK,
 		},
 		{
 			name: "plain string key in the header", conf: mock.Keys{Evaluation: []string{"plain-string-key"}},
 			xAPIKey: testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ=="), wantStatus: http.StatusOK,
 		},
 		{
-			name: "the header wins over a valid key in the query", conf: authenticated(), xAPIKey: testsecret.Decode("bm9wZQ=="),
-			query: queryValidKey(), wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
+			name:       "the header wins over a valid key in the query",
+			conf:       authenticated(),
+			xAPIKey:    testsecret.Decode("bm9wZQ=="),
+			query:      queryValidKey(),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
 		},
 		{
 			name: "an Authorization header that is not a bearer token is ignored", conf: authenticated(),
@@ -101,8 +122,11 @@ func TestStreamAuthorizer(t *testing.T) {
 			), query: queryValidKey(), wantStatus: http.StatusOK,
 		},
 		{
-			name: "invalid header key", conf: authenticated(), xAPIKey: testsecret.Decode("bm9wZQ=="), wantStatus: http.StatusUnauthorized,
-			wantBody: messageUnauthorized + "\n",
+			name:       "invalid header key",
+			conf:       authenticated(),
+			xAPIKey:    testsecret.Decode("bm9wZQ=="),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
 		},
 		{name: "authentication disabled", conf: mock.Keys{}, wantStatus: http.StatusOK},
 		{

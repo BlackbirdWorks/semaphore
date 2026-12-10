@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -29,13 +27,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-)
-
-const (
-	msgNoBucket   = "the bucket or container is required"
-	msgBadPrefix  = "the prefix is not a clean relative path"
-	msgBadTimeout = "the request timeout is out of bounds"
 )
 
 // TestCloudStore_NeverPrintsASecret: no way to print, encode or log the settings or the stores shows a credential.

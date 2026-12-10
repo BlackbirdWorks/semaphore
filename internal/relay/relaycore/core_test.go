@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (

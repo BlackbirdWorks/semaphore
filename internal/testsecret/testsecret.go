@@ -6,6 +6,8 @@ package testsecret
 import (
 	"encoding/base64"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 // Decode returns the value that encoded holds in standard base64. It panics
@@ -20,15 +22,13 @@ func Decode(encoded string) string {
 	return string(raw)
 }
 
-// Value is Decode for tests that hold a testing.TB: a bad fixture fails the
+// Value is [Decode] for tests that hold a [testing.TB]: a bad fixture fails the
 // test instead of panicking.
-func Value(t testing.TB, encoded string) string {
-	t.Helper()
+func Value(tb testing.TB, encoded string) string {
+	tb.Helper()
 
 	raw, err := base64.StdEncoding.DecodeString(encoded)
-	if err != nil {
-		t.Fatalf("testsecret: invalid base64 fixture: %v", err)
-	}
+	require.NoError(tb, err, "testsecret: invalid base64 fixture")
 
 	return string(raw)
 }

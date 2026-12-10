@@ -4,12 +4,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // A postgresql connection that cannot be built (a URI the driver refuses) stops the start and names the connection, and

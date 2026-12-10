@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
@@ -21,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -209,7 +208,9 @@ func TestLog(t *testing.T) {
 		{
 			name: "client error redacts the apiKey",
 			rec: requestlog.Record{
-				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
+				Status: http.StatusBadRequest,
+				Method: http.MethodGet,
+				URI:    "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
 			},
 			wantLevel: slog.LevelWarn, wantMessage: clientError,
 			wantContext: map[string]any{
@@ -226,7 +227,9 @@ func TestLog(t *testing.T) {
 		{
 			name: "a refused key is logged at the debug level, the apiKey redacted",
 			rec: requestlog.Record{
-				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
+				Status: http.StatusUnauthorized,
+				Method: http.MethodGet,
+				URI:    "/ws/v1/flag/change?apiKey=" + testsecret.Decode("czNjcjN0") + "&a=b",
 			},
 			wantLevel: slog.LevelDebug, wantMessage: clientError,
 			wantContext: map[string]any{

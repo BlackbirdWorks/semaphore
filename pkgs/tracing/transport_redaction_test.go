@@ -10,8 +10,6 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/baggage"
@@ -22,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -88,8 +87,15 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 		wantHops  []string // the paths of the client spans
 	}{
 		{
-			name: "an S3 pre-signed URL", path: "/bucket/object?X-Amz-Signature=" + testsecret.Decode("U0VDUkVU") + "&X-Amz-Credential=" + testsecret.Decode("U0VDUkVU") +
-				"&X-Amz-Security-Token=" + testsecret.Decode("U0VDUkVU"),
+			name: "an S3 pre-signed URL",
+			path: "/bucket/object?X-Amz-Signature=" + testsecret.Decode(
+				"U0VDUkVU",
+			) + "&X-Amz-Credential=" + testsecret.Decode(
+				"U0VDUkVU",
+			) +
+				"&X-Amz-Security-Token=" + testsecret.Decode(
+				"U0VDUkVU",
+			),
 			wantHops: []string{"/bucket/object"},
 			wantQuery: "X-Amz-Signature=" + testsecret.Decode(
 				"U0VDUkVU",
@@ -100,11 +106,15 @@ func TestProviders_Transport_NoSecretInSpans(t *testing.T) {
 			),
 		},
 		{
-			name: "an Azure SAS", path: "/container/blob?sv=2024&sig=" + testsecret.Decode("U0VDUkVU"), wantHops: []string{"/container/blob"},
+			name:      "an Azure SAS",
+			path:      "/container/blob?sv=2024&sig=" + testsecret.Decode("U0VDUkVU"),
+			wantHops:  []string{"/container/blob"},
 			wantQuery: "sv=2024&sig=" + testsecret.Decode("U0VDUkVU"),
 		},
 		{
-			name: "a private token", path: "/api/v4/files?private_token=" + testsecret.Decode("U0VDUkVU"), wantHops: []string{"/api/v4/files"},
+			name:      "a private token",
+			path:      "/api/v4/files?private_token=" + testsecret.Decode("U0VDUkVU"),
+			wantHops:  []string{"/api/v4/files"},
 			wantQuery: "private_token=SECRET",
 		},
 		{

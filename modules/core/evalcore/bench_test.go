@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"

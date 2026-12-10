@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -18,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
@@ -223,7 +222,9 @@ func TestServer_Query(t *testing.T) {
 			values: withLo(str("1")), wantErr: "begins_with, operand type: N",
 		},
 		{
-			name: "a number for a string key", expr: "pk = :pk", values: map[string]types.AttributeValue{valPK: num("1")},
+			name:    "a number for a string key",
+			expr:    "pk = :pk",
+			values:  map[string]types.AttributeValue{valPK: num("1")},
 			wantErr: errTypeMismatch,
 		},
 		{

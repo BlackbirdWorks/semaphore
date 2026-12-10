@@ -22,8 +22,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -36,6 +34,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -517,7 +516,9 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 	t.Parallel()
 
 	doc, err := jsonv2.Marshal(map[string]string{
-		keyType: serviceAccountType, "client_email": "a@b.example", "private_key": testsecret.Decode("Q0FOQVJZLUtFWQ=="),
+		keyType:        serviceAccountType,
+		"client_email": "a@b.example",
+		"private_key":  testsecret.Decode("Q0FOQVJZLUtFWQ=="),
 	}, jsonkit.Wire())
 	require.NoError(t, err)
 

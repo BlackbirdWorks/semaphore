@@ -7,12 +7,11 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -21,8 +20,8 @@ import (
 
 // settings is a configuration-like struct holding secrets, as the relay proxy configuration does.
 type settings struct {
-	Name    string         `json:"name"    yaml:"name"`
-	APIKey  slogkit.Secret `json:"apiKey"  yaml:"apiKey"`
+	Name    string         `json:"name"   yaml:"name"`
+	APIKey  slogkit.Secret `json:"apiKey" yaml:"apiKey"`
 	Backend struct {
 		URI slogkit.Secret `json:"uri" yaml:"uri"`
 	} `json:"backend" yaml:"backend"`

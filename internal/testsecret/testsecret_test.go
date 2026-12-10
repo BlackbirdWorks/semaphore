@@ -33,7 +33,9 @@ type failRecorder struct {
 
 func (failRecorder) Helper() {}
 
-func (failRecorder) Fatalf(string, ...any) { panic("fatal") }
+func (failRecorder) Errorf(string, ...any) {}
+
+func (failRecorder) FailNow() { panic("fatal") }
 
 func TestValueFailsTestOnInvalidInput(t *testing.T) {
 	t.Parallel()

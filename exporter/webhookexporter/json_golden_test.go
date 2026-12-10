@@ -6,12 +6,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -26,7 +25,9 @@ func TestExporter_Export_Golden(t *testing.T) {
 	sink := httpsink.New(t, http.StatusOK)
 
 	exp := &webhookexporter.Exporter{
-		EndpointURL: sink.URL, Secret: testsecret.Decode("czNjcmV0"), Meta: map[string]string{"hostname": "h<1>", "a": "&"},
+		EndpointURL: sink.URL,
+		Secret:      testsecret.Decode("czNjcmV0"),
+		Meta:        map[string]string{"hostname": "h<1>", "a": "&"},
 	}
 
 	events := []exporter.ExportableEvent{

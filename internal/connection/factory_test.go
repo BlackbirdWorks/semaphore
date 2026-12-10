@@ -19,14 +19,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 func other(mut func(*connection.S3Spec)) *connection.S3Spec {
@@ -1267,7 +1266,8 @@ func TestFactory_AWSConfigSharesOnlyWhatItShould(t *testing.T) {
 
 func assumeRoleXML() string {
 	return `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleResult>` +
-		`<Credentials><AccessKeyId>` + testsecret.Decode("QVNJQVJPTEU=") + `</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
+		`<Credentials><AccessKeyId>` + testsecret.Decode("QVNJQVJPTEU=") +
+		`</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
 		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
 		`</AssumeRoleResult></AssumeRoleResponse>`
 }

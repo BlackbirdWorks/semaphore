@@ -14,14 +14,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // challenge is what a hostile or compromised store answers to an authenticated request: the library of Azure would
@@ -48,7 +47,13 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"access_token":"` + testsecret.Decode("dGhlLXRva2Vu") + `","expires_on":"` + farFuture + `","token_type":"Bearer"}`))
+		_, _ = w.Write(
+			[]byte(
+				`{"access_token":"` + testsecret.Decode(
+					"dGhlLXRva2Vu",
+				) + `","expires_on":"` + farFuture + `","token_type":"Bearer"}`,
+			),
+		)
 	}))
 	t.Cleanup(identity.Close)
 

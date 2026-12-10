@@ -10,12 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
@@ -49,9 +48,9 @@ type document struct {
 
 	Timeouts *timeouts       `validate:"omitempty"                        yaml:"timeouts"`
 	Groups   map[string]node `validate:"dive"                             yaml:"groups"`
-	Secret   string          `                                            yaml:"secret"`
-	Plain    string          `                                            yaml:"-"`
-	Label    string          `validate:"max=3"                                            json:"label"`
+	Secret   string          `yaml:"secret"`
+	Plain    string          `yaml:"-"`
+	Label    string          `json:"label"                                validate:"max=3"`
 	Nodes    []node          `validate:"dive"                             yaml:"nodes"`
 	Hosts    []string        `validate:"dive,excludes=@,nospace,hostport" yaml:"hosts"`
 	Level    int             `validate:"min=1"                            yaml:"level"`

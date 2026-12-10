@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -183,7 +182,8 @@ func TestQueryValue_SameAsURLQuery(t *testing.T) {
 // repeated and empty parameters, pairs that do not parse.
 func FuzzQueryValue(f *testing.F) {
 	for _, seed := range []string{
-		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood, "x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
+		"apiKey=k", "apiKey=a%20b+c", "apiKey=&apiKey=k", badThenGood,
+		"x=1;apiKey=" + testsecret.Decode("YmFk") + "&apiKey=k",
 		"api%4Bey=k", "apiKey", "&&apiKey=k&&", "apiKey=a=b", "apiKey=%", "apiKey=%4", "a%zz=1&apiKey=k", "=apiKey",
 		"apiKey=k&apiKey=j", "apiKey==", "apiKey=%00%ff", "apiKey=\x00", "apiKey=é", "\xff=1&apiKey=k",
 	} {

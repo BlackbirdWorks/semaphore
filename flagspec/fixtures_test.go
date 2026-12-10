@@ -3,9 +3,8 @@ package flagspec_test
 import (
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (

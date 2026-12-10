@@ -808,8 +808,15 @@ func verdicts(t *testing.T, checker *schemaChecker, root schemaObject, doc strin
 // secretFields are the settings that are secrets: an empty value is not accepted for them.
 func secretFields() []string {
 	return []string{
-		endpointURLKey, tcSecret(), webhookURLKey, tcGooglecredentials, tcAccountkey, tcAccesskeyid, tcSecretaccesskey(),
-		tcSessiontoken(), tcExternalid,
+		endpointURLKey,
+		tcSecret(),
+		webhookURLKey,
+		tcGooglecredentials,
+		tcAccountkey,
+		tcAccesskeyid,
+		tcSecretaccesskey(),
+		tcSessiontoken(),
+		tcExternalid,
 	}
 }
 

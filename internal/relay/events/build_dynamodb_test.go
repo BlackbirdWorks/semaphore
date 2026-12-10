@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -264,7 +263,9 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.ErrorIs(t, err, store.ErrUnavailable)
 
-	for _, secret := range []string{unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage"} {
+	for _, secret := range []string{
+		unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage",
+	} {
 		assert.NotContains(t, err.Error(), secret)
 	}
 }

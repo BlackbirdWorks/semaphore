@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
 

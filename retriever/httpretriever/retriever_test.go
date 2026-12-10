@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -157,7 +156,7 @@ func (c statusClient) Do(_ *http.Request) (*http.Response, error) {
 func TestRetriever_ErrorDoesNotLeakCredentials(t *testing.T) {
 	t.Parallel()
 
-	h := httpretriever.Retriever{
+	retr := httpretriever.Retriever{
 		URL: "https://user:" + testsecret.Decode(
 			"U0VDUkVUTUFSS0VS",
 		) + "@flags.example.com/dir/flags.yaml?token=" + testsecret.Decode(
@@ -166,8 +165,8 @@ func TestRetriever_ErrorDoesNotLeakCredentials(t *testing.T) {
 			"U0VDUkVUTUFSS0VS",
 		),
 	}
-	h.SetHTTPClient(statusClient{code: http.StatusForbidden})
-	_, err := h.Retrieve(context.Background())
+	retr.SetHTTPClient(statusClient{code: http.StatusForbidden})
+	_, err := retr.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
 	assert.Contains(t, err.Error(), "https://flags.example.com/dir/flags.yaml failed")

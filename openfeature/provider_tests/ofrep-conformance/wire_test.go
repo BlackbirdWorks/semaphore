@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -147,8 +146,13 @@ func wireCases() []wireCase {
 			headers: map[string]string{headerXAPIKey(): adminToken()}, wantStatus: http.StatusForbidden,
 		},
 		{
-			name: "bulk: admin key", method: http.MethodPost, path: bulkFlagsPath, relay: relayAdmin, body: userOneCtxJSON,
-			headers: map[string]string{headerXAPIKey(): adminToken()}, wantStatus: http.StatusForbidden,
+			name:       "bulk: admin key",
+			method:     http.MethodPost,
+			path:       bulkFlagsPath,
+			relay:      relayAdmin,
+			body:       userOneCtxJSON,
+			headers:    map[string]string{headerXAPIKey(): adminToken()},
+			wantStatus: http.StatusForbidden,
 		},
 		{
 			name: "bulk: charset parameter on the content type", method: http.MethodPost, path: bulkFlagsPath,
@@ -201,8 +205,12 @@ func wireCases() []wireCase {
 			wantStatus: http.StatusNotFound,
 		},
 		{
-			name: "bulk: public flag set without a key", method: http.MethodPost, path: bulkFlagsPath, relay: relayPublic,
-			body: userOneCtxJSON, wantStatus: http.StatusOK,
+			name:       "bulk: public flag set without a key",
+			method:     http.MethodPost,
+			path:       bulkFlagsPath,
+			relay:      relayPublic,
+			body:       userOneCtxJSON,
+			wantStatus: http.StatusOK,
 		},
 		{
 			name:       "bulk: change notification query parameters, epoch seconds",

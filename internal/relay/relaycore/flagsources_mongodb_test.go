@@ -7,13 +7,12 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -49,7 +48,8 @@ func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
+		hookEnv:     hookURL,
+		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
 	})
 	deps, _ := newDeps(t, opts)
 
@@ -74,8 +74,9 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
-		"MONGO_OK": "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
+		hookEnv:     hookURL,
+		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
+		"MONGO_OK":  "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
 	})
 	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
@@ -113,7 +114,8 @@ func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
+		hookEnv:     hookURL,
+		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 	})
 	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)

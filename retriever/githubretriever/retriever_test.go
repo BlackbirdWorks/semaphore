@@ -7,11 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever/githubretriever"
@@ -333,7 +332,7 @@ func TestRateLimiting(t *testing.T) {
 func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
-	h := githubretriever.Retriever{
+	retr := githubretriever.Retriever{
 		BaseURL: "https://user:" + testsecret.Decode(
 			"U0VDUkVUTUFSS0VS",
 		) + "@github.example.com:bad/?token=" + testsecret.Decode(
@@ -342,7 +341,7 @@ func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 		FilePath:       "flags.yaml",
 		RepositorySlug: "org/repo",
 	}
-	_, err := h.Retrieve(context.Background())
+	_, err := retr.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), invalidBaseURL)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")

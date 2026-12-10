@@ -16,13 +16,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -217,11 +216,17 @@ func TestBadKey_UnreadBody(t *testing.T) {
 			wantClosed: true,
 		},
 		{
-			name: "wrong key, bulk", key: wrongKey, path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusUnauthorized,
+			name:       "wrong key, bulk",
+			key:        wrongKey,
+			path:       "/ofrep/v1/evaluate/flags",
+			wantStatus: http.StatusUnauthorized,
 			wantClosed: true,
 		},
 		{
-			name: "wrong key, collector", key: wrongKey, path: "/v1/data/collector", wantStatus: http.StatusUnauthorized,
+			name:       "wrong key, collector",
+			key:        wrongKey,
+			path:       "/v1/data/collector",
+			wantStatus: http.StatusUnauthorized,
 			wantClosed: true,
 		},
 		{

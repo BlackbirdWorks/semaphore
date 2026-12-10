@@ -24,11 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // errScriptExhausted is returned by a scripted transport that is asked for more requests than it has steps.

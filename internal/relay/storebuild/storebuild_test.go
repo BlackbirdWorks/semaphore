@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -234,8 +233,11 @@ func TestCloudConnection_Stores(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: tcAccountkey,
 		},
 		{
-			name: "azure, a key that is not base64", load: azLoad, env: envMap{envToken(): testsecret.Decode("Q0FOQVJZIQ==")},
-			wantErr: objectstore.ErrInvalidConfig, wantContain: "the account key is not valid",
+			name:        "azure, a key that is not base64",
+			load:        azLoad,
+			env:         envMap{envToken(): testsecret.Decode("Q0FOQVJZIQ==")},
+			wantErr:     objectstore.ErrInvalidConfig,
+			wantContain: "the account key is not valid",
 		},
 		{
 			name: "gcs, a variable that is not set", load: gcsLoad, env: envMap{},
@@ -246,8 +248,11 @@ func TestCloudConnection_Stores(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: keyCredsJSON,
 		},
 		{
-			name: "gcs, a key file that is no key file", load: gcsLoad, env: envMap{envToken(): testsecret.Decode("Q0FOQVJZ")},
-			wantErr: objectstore.ErrInvalidConfig, wantContain: "not a service account key file",
+			name:        "gcs, a key file that is no key file",
+			load:        gcsLoad,
+			env:         envMap{envToken(): testsecret.Decode("Q0FOQVJZ")},
+			wantErr:     objectstore.ErrInvalidConfig,
+			wantContain: "not a service account key file",
 		},
 	}
 

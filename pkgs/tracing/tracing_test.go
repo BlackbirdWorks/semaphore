@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -24,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	tracenoop "go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -454,8 +453,4 @@ func TestSpan_Methods(t *testing.T) {
 
 func secretPassword() string {
 	return testsecret.Decode("aHVudGVyMg==")
-}
-
-func secretToken() string {
-	return testsecret.Decode("QUtJQVRPS0VO")
 }

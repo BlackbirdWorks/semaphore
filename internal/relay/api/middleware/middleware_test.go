@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/prometheus/client_golang/prometheus"
@@ -20,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -192,8 +191,11 @@ func TestKeyAuth(t *testing.T) {
 		},
 		{name: "skipped", entry: fixtures.KindHTTP, skip: true, wantStatus: http.StatusOK},
 		{
-			name: "huma bearer", entry: humaName, headers: map[string]string{protocol.HeaderAuthorization: bearerGood()},
-			wantStatus: http.StatusOK, wantKey: good,
+			name:       "huma bearer",
+			entry:      humaName,
+			headers:    map[string]string{protocol.HeaderAuthorization: bearerGood()},
+			wantStatus: http.StatusOK,
+			wantKey:    good,
 		},
 		{
 			name: "huma x-api-key", entry: humaName, headers: map[string]string{xAPIKeyUpper: good},
@@ -929,7 +931,8 @@ func TestNoSniff(t *testing.T) {
 	}{
 		{name: "not found", handler: http.NotFoundHandler(), wantStatus: http.StatusNotFound},
 		{
-			name: "a handler that writes nothing", handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			name:       "a handler that writes nothing",
+			handler:    http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 			wantStatus: http.StatusOK,
 		},
 		{name: "a handler that writes a body", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

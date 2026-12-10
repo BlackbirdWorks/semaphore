@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -21,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
@@ -296,7 +295,8 @@ func TestConfigMapStore_Kubeconfig_ExecPlugin(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "credential.sh")
 	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
-echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"`+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu")+`"}}'
+echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential",`+
+		`"status":{"token":"`+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu")+`"}}'
 `), 0o700))
 
 	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf(

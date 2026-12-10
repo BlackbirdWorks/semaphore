@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -13,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
@@ -78,8 +77,10 @@ func TestPostgreSQL_StoreFailures(t *testing.T) {
 		{name: "the URI is not in the environment", env: envMap{}, wantContain: pgURIField},
 		{name: "the URI is empty", env: envMap{pgURIEnv: "  "}, wantContain: pgURIField},
 		{
-			name: "a URI the driver cannot parse", env: envMap{pgURIEnv: "postgres://u:" + testsecret.Decode("Q0FOQVJZ") + "@h:notaport/db"},
-			wantErr: postgresstore.ErrURI, wantContain: "postgresql store",
+			name:        "a URI the driver cannot parse",
+			env:         envMap{pgURIEnv: "postgres://u:" + testsecret.Decode("Q0FOQVJZ") + "@h:notaport/db"},
+			wantErr:     postgresstore.ErrURI,
+			wantContain: "postgresql store",
 		},
 		{
 			name:        "the bundle cannot be read",

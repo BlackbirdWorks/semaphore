@@ -8,11 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -161,7 +160,9 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 	shapes := []string{
 		"%[1]s://h.example/p?q=" + testsecret.Decode(
 			"JVsyXXM=",
-		), "%[1]s://u:" + testsecret.Decode("JVsyXXM=") + "@h.example/p", "%[1]s://h.example/p#" + testsecret.Decode("JVsyXXM="),
+		),
+		"%[1]s://u:" + testsecret.Decode("JVsyXXM=") + "@h.example/p",
+		"%[1]s://h.example/p#" + testsecret.Decode("JVsyXXM="),
 		"%[1]s://h.example/p?q=a'%[2]s", "%[1]s://u'x:%[2]s@h.example/p", "%[1]s://h.example/p#a'%[2]s",
 		"%[1]s://h.example/p?next=https://o.example/q?k=%[2]s", "%[1]s://h.example/p?next=https://o.example/%[2]s",
 		"%[1]s://h.example/p?next=https://%[2]s.example/x", "%[1]s://h.example/p#next=https://o.example/%[2]s",

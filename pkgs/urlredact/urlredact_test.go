@@ -9,11 +9,10 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -100,9 +99,9 @@ func TestRedactURLError(t *testing.T) {
 			name:        "a plain text error with a URL in a wrapped chain",
 			wantMessage: "calling: store failed for https://h.example/p: boom",
 			err: fmt.Errorf("calling: %w", fmt.Errorf(
-				"store failed for https://user:"+testsecret.Decode(
-					"U0VDUkVUTUFSS0VSLXB3",
-				)+"@h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSLWFiYw==")+"#SECRETMARKER-f: %w",
+				"store failed for %s: %w",
+				"https://user:"+testsecret.Decode("U0VDUkVUTUFSS0VSLXB3")+
+					"@h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSLWFiYw==")+"#SECRETMARKER-f",
 				errBoom,
 			)),
 		},
@@ -110,9 +109,9 @@ func TestRedactURLError(t *testing.T) {
 			name:        "a URL at the end of a sentence keeps its punctuation",
 			wantMessage: "bad url https://h.example/p.",
 			err: fmt.Errorf(
-				"%w url https://h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSJXM="),
+				"%w url %s",
 				errBadURL,
-				".",
+				"https://h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+".",
 			),
 		},
 		{
@@ -221,8 +220,10 @@ func TestRedactURL(t *testing.T) {
 			want: "http://localhost:8080/flags", wantHostOnly: "http://localhost:8080",
 		},
 		{
-			name: "unparsable value replaced", raw: "http://us:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@host:bad/x",
-			want: urlredact.RedactedURL, wantHostOnly: urlredact.RedactedURL,
+			name:         "unparsable value replaced",
+			raw:          "http://us:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@host:bad/x",
+			want:         urlredact.RedactedURL,
+			wantHostOnly: urlredact.RedactedURL,
 		},
 	}
 	for _, tt := range tests {
@@ -343,14 +344,8 @@ func TestWithoutSecrets(t *testing.T) {
 func TestRedactURLError_KeepsTheChain(t *testing.T) {
 	t.Parallel()
 
-	chain := fmt.Errorf(
-		"calling https://u:"+testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		)+"@h.example/p?q="+testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		)+": %w",
-		errBoom,
-	)
+	marker := testsecret.Decode("U0VDUkVUTUFSS0VS")
+	chain := fmt.Errorf("calling %s: %w", "https://u:"+marker+"@h.example/p?q="+marker, errBoom)
 	got := urlredact.RedactURLError(chain)
 
 	require.ErrorIs(t, got, errBoom)
@@ -370,7 +365,8 @@ func TestErrorText(t *testing.T) {
 		{
 			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
 			err: fmt.Errorf(
-				"the store failed: https://u:p@h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f: %w",
+				"the store failed: %s: %w",
+				"https://u:p@h.example/x?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS")+"#f",
 				errBoom,
 			),
 		},

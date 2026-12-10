@@ -3,11 +3,10 @@ package postgresqlretriever_test
 import (
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
 

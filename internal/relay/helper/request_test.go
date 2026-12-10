@@ -5,8 +5,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -44,7 +43,8 @@ func TestAPIKey(t *testing.T) {
 			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS0xMjM="),
 		},
 		{
-			name: "Bearer token with leading/trailing spaces", authorization: "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw==") + "  ",
+			name:           "Bearer token with leading/trailing spaces",
+			authorization:  "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw==") + "  ",
 			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
 		},
 		{name: "bearer prefix is case-insensitive", authorization: "bEaReR key", expectedAPIKey: fixtures.MetadataKey},
