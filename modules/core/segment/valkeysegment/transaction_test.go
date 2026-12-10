@@ -107,9 +107,12 @@ func TestInitProbesTheTransaction(t *testing.T) {
 	t.Parallel()
 
 	const (
-		noperm  = "-NOPERM User probe has no permissions to run the command\r\n"
-		loading = "-LOADING Valkey is loading the dataset in memory\r\n"
-		tryAgn  = "-TRYAGAIN Multiple keys request during rehashing of slot\r\n"
+		noperm    = "-NOPERM User probe has no permissions to run the command\r\n"
+		execAbort = "-EXECABORT Transaction discarded because of: NOPERM User probe has no permissions " +
+			"to run the 'exec' command\r\n"
+		prevErrs = "-EXECABORT Transaction discarded because of previous errors.\r\n"
+		loading  = "-LOADING Valkey is loading the dataset in memory\r\n"
+		tryAgn   = "-TRYAGAIN Multiple keys request during rehashing of slot\r\n"
 	)
 
 	tests := []struct {

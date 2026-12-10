@@ -945,8 +945,13 @@ func isDenied(err error) bool {
 	// valkey-go gives the text of an ERR reply without the ERR code
 	msg := strings.TrimPrefix(reply.Error(), "ERR ")
 
+	// EXEC refused by the ACL discards the transaction: the reply is an EXECABORT that names the NOPERM. An EXECABORT of
+	// "previous errors" is a command that failed at queue time: it says nothing of EXEC.
 	return strings.HasPrefix(msg, "NOPERM") || strings.HasPrefix(msg, "unknown command") ||
-		strings.HasPrefix(msg, "unknown subcommand")
+		strings.HasPrefix(
+			msg,
+			"unknown subcommand",
+		) || strings.HasPrefix(msg, "EXECABORT Transaction discarded because of: NOPERM")
 }
 
 // deniedIn tells whether a reply is a refusal of a command, see [isDenied].
