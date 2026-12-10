@@ -152,14 +152,21 @@ func metaKeyOf(name string) string {
 		return plainMeta
 	case segCats:
 		return catsMeta
+	case segBare:
+		return "semaphore:segment:{bare}:meta"
+	case segFree:
+		return "semaphore:segment:{free}:meta"
 	}
 
 	return vipMeta
 }
 
 func versionKeyOf(name string) string {
-	if name == segPlain {
+	switch name {
+	case segPlain:
 		return plainVers
+	case segBare, segFree:
+		return "semaphore:segment:" + name + ":version" // the segment declares none: nothing is ever written there
 	}
 
 	return vipVersion
@@ -188,9 +195,10 @@ func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
 	assert.NotContains(t, mem.Hash(vipMeta), "pending")
 }
 
-// TestWriter_Record: the metadata of a change made by another tool is written and the version key is not, when the
-// mark of the call is the one in the store. A mark that is not the call's own (no mark, or another writer's) makes
-// the call announce, and it ends that mark by its id.
+// TestWriter_Record: the metadata of a change made by other code is written, with the one signal that Set sends: the
+// version key of a snapshot segment that declares one, and never an automatic key write for a lookup segment. With
+// WithKeyWritten (the change wrote the key itself) the key is not written a second time. A mark that is not the call's
+// own (another writer's) makes the call announce whatever the option says, and it ends that mark by its id.
 func TestWriter_Record(t *testing.T) {
 	t.Parallel()
 
@@ -198,16 +206,29 @@ func TestWriter_Record(t *testing.T) {
 		name        string
 		segment     string
 		foreign     string
+		earlier     string
 		wantMembers string
-		wantVersion bool
+		keyWritten  bool
+		wantKey     bool
 	}{
-		{name: "a snapshot segment", segment: segVIP, wantMembers: "2"},
-		{name: "a lookup segment with a version key", segment: segPlain, wantMembers: "2"},
-		{name: "another writer's mark", segment: segVIP, foreign: "p1", wantMembers: "2", wantVersion: true},
+		{name: "snapshot with a key", segment: segVIP, wantMembers: "2", wantKey: true},
+		{name: "snapshot without a key", segment: segBare, wantMembers: "2"},
+		{name: "lookup with a key", segment: segPlain, wantMembers: "2"},
+		{name: "lookup without a key", segment: segFree, wantMembers: "2"},
+		{name: "snapshot with a key, written by the change", segment: segVIP, keyWritten: true, wantMembers: "2"},
 		{
-			name: "another writer's mark, lookup segment", segment: segPlain, foreign: "p1", wantMembers: "2",
-			wantVersion: false,
+			name: "another writer's mark, key written by the change", segment: segVIP, foreign: "p1",
+			keyWritten: true, wantMembers: "2", wantKey: true,
 		},
+		{
+			name: "an older mark that the mark replaced, key written by the change", segment: segVIP, earlier: "old1",
+			keyWritten: true, wantMembers: "2",
+		},
+		{
+			name: "an older mark that the mark replaced, key not written by the change", segment: segVIP,
+			earlier: "old1", wantMembers: "2", wantKey: true,
+		},
+		{name: "another writer's mark, lookup segment", segment: segPlain, foreign: "p1", wantMembers: "2"},
 	}
 
 	for _, tt := range tests {
@@ -218,6 +239,11 @@ func TestWriter_Record(t *testing.T) {
 			mem.Seed(refOf(tt.segment), "a", "b")
 
 			writer := newWriter(t, mem)
+
+			if tt.earlier != "" {
+				mem.Mark(metaKeyOf(tt.segment), tt.earlier)
+			}
+
 			mark, err := writer.MarkPending(t.Context(), tt.segment)
 			require.NoError(t, err)
 
@@ -225,18 +251,53 @@ func TestWriter_Record(t *testing.T) {
 				mem.Mark(metaKeyOf(tt.segment), tt.foreign)
 			}
 
-			rep, err := writer.Record(t.Context(), tt.segment, mark)
+			var opts []segments.RecordOption
+			if tt.keyWritten {
+				opts = append(opts, segments.WithKeyWritten())
+			}
+
+			rep, err := writer.Record(t.Context(), tt.segment, mark, opts...)
 			require.NoError(t, err)
 
 			assert.Equal(t, int64(1), rep.MetaVersion)
-			assert.Equal(t, tt.wantVersion, rep.Version != "")
-			assert.Equal(t, tt.wantVersion, mem.Version(versionKeyOf(tt.segment)) != "")
+			assert.Equal(t, tt.wantKey, rep.Version != "")
+			assert.Equal(t, tt.wantKey, mem.Version(versionKeyOf(tt.segment)) != "")
 
 			hash := mem.Hash(metaKeyOf(tt.segment))
 			assert.Equal(t, tt.wantMembers, hash["members"])
 			assert.NotContains(t, hash, "pending")
 		})
 	}
+
+	t.Run("a read that fails is an error and writes nothing", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a", "b")
+
+		writer := newWriter(t, mem)
+		mark, err := writer.MarkPending(t.Context(), segVIP)
+		require.NoError(t, err)
+
+		mem.Fail("META", 1)
+
+		before := len(mem.Calls())
+		_, err = writer.Record(t.Context(), segVIP, mark)
+		require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
+		assert.Zero(t, countCalls(mem, before, announceVIP))
+		assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the mark stays in the store")
+
+		mem.Heal("META")
+
+		rep, err := writer.Record(t.Context(), segVIP, mark)
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), rep.MetaVersion)
+		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
+		assert.Equal(t, 1, countCalls(mem, before, "WRITEMETA "+vipMeta))
+		assert.NotContains(t, mem.Hash(vipMeta), "pending")
+		assert.Equal(t, "1", mem.Hash(vipMeta)["version"])
+	})
 
 	t.Run("the zero mark is refused", func(t *testing.T) {
 		t.Parallel()

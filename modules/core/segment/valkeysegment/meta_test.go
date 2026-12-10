@@ -40,8 +40,21 @@ func writeMeta(srv *stubServer, name string, version int, extra ...string) {
 	srv.setHash(metaKeyOf(name), append(pairs, extra...)...)
 }
 
+// outageTimeout is the time of one command in the outage test: far above the default, which a slow runner (the race
+// detector, a busy host) can exceed for the first command after the server is back; the stub never hangs.
+const outageTimeout = 5 * time.Second
+
 // metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata.
 func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegment.Provider {
+	tb.Helper()
+
+	return metaProviderWithin(tb, srv, 0, names...)
+}
+
+// metaProviderWithin is metaProvider with the time that one command may take (zero is the default of the provider).
+func metaProviderWithin(
+	tb testing.TB, srv *stubServer, timeout time.Duration, names ...string,
+) *valkeysegment.Provider {
 	tb.Helper()
 
 	segs := map[string]valkeysegment.SegmentOptions{}
@@ -49,7 +62,10 @@ func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegmen
 		segs[name] = valkeysegment.SegmentOptions{Key: "seg:{" + name + "}", MetaVersion: true, Snapshot: true}
 	}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
+	prov, err := valkeysegment.Dial(
+		srv.clientOption(),
+		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: timeout},
+	)
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
@@ -605,7 +621,7 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, snapAlpha)
+	prov := metaProviderWithin(t, srv, outageTimeout, snapAlpha)
 	key := "seg:{" + snapAlpha + "}"
 
 	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
