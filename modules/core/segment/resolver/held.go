@@ -26,7 +26,10 @@ type heldSet struct {
 // always reads the set again well before it is TTL old and stops answering). The poll loop wakes every 100 ms: with a
 // TTL under 200 ms the set can expire before the next step, and the lookups go to the store one id at a time, which is
 // slower and never wrong.
-func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL/2, o.NegativeTTL) }
+func (o *SegmentOptions) holdPeriod() time.Duration { return min(o.TTL/readsPerTTL, o.NegativeTTL) }
+
+// readsPerTTL is how many times a held set is read within its TTL at the least.
+const readsPerTTL = 2
 
 // answer is what the segment knows of a normalised id without the store: the held set while it is younger than the TTL,
 // else the cache.

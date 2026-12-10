@@ -342,7 +342,10 @@ type gateClient struct {
 	reached  chan struct{}
 	release  chan struct{}
 	inflight atomic.Int32
-	peak     atomic.Int32
+	// held counts the calls that are held after their peak was recorded: a test that reads the peak waits on it and
+	// not on inflight, which a call raises before it records the peak.
+	held atomic.Int32
+	peak atomic.Int32
 	calls    atomic.Int32
 	once     sync.Once
 	openOnce sync.Once
@@ -360,6 +363,8 @@ func (g *gateClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []v
 			break
 		}
 	}
+
+	g.held.Add(1)
 
 	if now >= valkeysegment.MaxClusterConcurrency {
 		g.once.Do(func() { close(g.reached) })
@@ -437,7 +442,7 @@ func TestMaxClusterConcurrency(t *testing.T) {
 			} else {
 				require.Eventually(
 					t,
-					func() bool { return gate.inflight.Load() == tt.wantPeak },
+					func() bool { return gate.held.Load() == tt.wantPeak },
 					closeBound,
 					time.Millisecond,
 					"every set is in flight at once",

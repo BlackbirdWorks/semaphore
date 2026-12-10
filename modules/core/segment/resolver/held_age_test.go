@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,7 +256,10 @@ func TestResolver_Held_HealthyStoreNeverExpires(t *testing.T) {
 		negTTL time.Duration
 		period time.Duration
 	}{
-		{name: "ttl equal to the negative ttl", ttl: 10 * time.Second, negTTL: 10 * time.Second, period: 5 * time.Second},
+		{
+			name: "ttl equal to the negative ttl", ttl: 10 * time.Second, negTTL: 10 * time.Second,
+			period: 5 * time.Second,
+		},
 		{name: "ttl under the negative ttl", ttl: 6 * time.Second, negTTL: 10 * time.Second, period: 3 * time.Second},
 		{name: "ttl over the negative ttl", ttl: time.Minute, negTTL: 10 * time.Second, period: 10 * time.Second},
 	}
@@ -323,9 +327,9 @@ func TestResolver_Held_StatusFollowsTheAge(t *testing.T) {
 	}
 }
 
-// Lookups that find the set aged drop it while a step installs a newer one: the newer set must survive. A plain store of
-// nil in place of the compare-and-swap loses it whenever a lookup loaded the aged set before the install; the rounds
-// repeat the race and the race detector watches it.
+// Lookups that find the set aged drop it while a step installs a newer one: the newer set must survive. A plain store
+// of nil in place of the compare-and-swap loses it whenever a lookup loaded the aged set before the install; the
+// rounds repeat the race and the race detector watches it.
 func TestResolver_Held_AgedDropKeepsANewerSet(t *testing.T) {
 	t.Parallel()
 
@@ -344,20 +348,30 @@ func TestResolver_Held_AgedDropKeepsANewerSet(t *testing.T) {
 	for range rounds {
 		clk.Advance(heldTTL) // the set is aged for every lookup of the round, and the step is due
 
-		var wg sync.WaitGroup
+		var (
+			wg     sync.WaitGroup
+			failed atomic.Int64
+		)
 
 		for range askers {
 			wg.Go(func() {
 				for range perPass {
 					lookups := []segment.Lookup{{Segment: heldSeg, ID: "a"}}
-					assert.NoError(t, res.Contains(t.Context(), lookups))
-					assert.Equal(t, segment.Member, lookups[0].State)
+					if res.Contains(t.Context(), lookups) != nil || lookups[0].State != segment.Member {
+						failed.Add(1)
+					}
 				}
 			})
 		}
 
-		wg.Go(func() { assert.NoError(t, res.RefreshHeld(t.Context(), clk.Now(), store, store)) })
+		wg.Go(func() {
+			if res.RefreshHeld(t.Context(), clk.Now(), store, store) != nil {
+				failed.Add(1)
+			}
+		})
 		wg.Wait()
+
+		require.Zero(t, failed.Load(), "every lookup answered a member and the step worked")
 
 		// whatever the order, the step installed a set read at this instant: it is not lost to a late drop
 		require.True(t, res.Status().Segments[heldSeg].Held)
