@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
@@ -119,10 +118,7 @@ func TestDefinitionsPrintNoSecret(t *testing.T) {
   hook: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}
 notifiers:
   chat: {kind: slack, webhookUrl: {fromEnv: URL}}
-`, map[string]string{
-		envURL:      "https://hook.example/CANARY-URL-0001",
-		envSecret(): testsecret.Decode("Q0FOQVJZLVNFQ1JFVC0wMDAy"),
-	})
+`, map[string]string{envURL: "https://hook.example/CANARY-URL-0001", envSecret(): "CANARY-SECRET-0002"})
 
 	exporters, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
 	require.NoError(t, err)

@@ -259,7 +259,7 @@ func TestDialer_UnresolvedSecretAtLoginIsNotAnOutage(t *testing.T) {
 	}}
 
 	conn := valkeyConn(t,
-		"addresses: [\""+stub.Address()+"\"], "+suiteSettings+", password: {fromFile: "+secretFile()+"}")
+		"addresses: [\""+stub.Address()+"\"], "+suiteSettings+", password: {fromFile: "+secretFile+"}")
 
 	_, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
 	require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)

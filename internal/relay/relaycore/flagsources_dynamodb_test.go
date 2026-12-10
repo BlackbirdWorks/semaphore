@@ -43,7 +43,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 
 	requests := srv.Requests()
 	require.NotEmpty(t, requests)
-	assert.Equal(t, dynamoAccessKey(), requests[0].AccessKey)
+	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
 	assert.Equal(t, dynamoTable, requests[0].Table)
 
 	// the status shows how the file was read

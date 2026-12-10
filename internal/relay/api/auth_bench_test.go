@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -20,7 +19,7 @@ import (
 // handler of the server in flag set mode. It includes the evaluation of the endpoint, which the old benchmark of the
 // middleware alone did not; allocations per operation must not increase.
 func BenchmarkServer_FlagSetKeyAuth(b *testing.B) {
-	apiKey := testsecret.Decode("dGVuYW50LWtleQ==")
+	const apiKey = "tenant-key"
 
 	flags := mock.NewNamed(b, mock.Named{
 		Name: "tenant", APIKeys: []string{apiKey}, Config: mock.FileConfig(fixtures.FlagConfigYAMLParentPath),

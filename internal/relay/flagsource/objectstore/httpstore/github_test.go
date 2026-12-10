@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
@@ -99,8 +98,7 @@ func TestGitHubConfig_StoreConfig(t *testing.T) {
 		{
 			name: "a token that cannot be sent",
 			cfg: httpstore.GitHubConfig{
-				RepositorySlug: ghSlug,
-				Token:          storekit.NewSecret(testsecret.Decode("YQ0KWC1FdmlsOiA=") + ghPlanted),
+				RepositorySlug: ghSlug, Token: storekit.NewSecret("a\r\nX-Evil: " + ghPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},

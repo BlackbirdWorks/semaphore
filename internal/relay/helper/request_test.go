@@ -27,15 +27,15 @@ func TestAPIKey(t *testing.T) {
 		expectedAPIKey string
 	}{
 		{
-			name: "X-API-Key header takes precedence", xAPIKey: testsecret.Decode("eC1hcGkta2V5LXZhbHVl"),
+			name: "X-API-Key header takes precedence", xAPIKey: "x-api-key-value",
 			authorization: "Bearer " + testsecret.Decode(
 				"YXV0aC1oZWFkZXItdmFsdWU=",
-			), expectedAPIKey: testsecret.Decode("eC1hcGkta2V5LXZhbHVl"),
+			), expectedAPIKey: "x-api-key-value",
 		},
 		{
 			name:           "X-API-Key header only",
-			xAPIKey:        testsecret.Decode("eC1hcGkta2V5LW9ubHk="),
-			expectedAPIKey: testsecret.Decode("eC1hcGkta2V5LW9ubHk="),
+			xAPIKey:        "x-api-key-only",
+			expectedAPIKey: "x-api-key-only",
 		},
 		{
 			name:           "Bearer " + testsecret.Decode("dG9rZW4="),
@@ -45,13 +45,13 @@ func TestAPIKey(t *testing.T) {
 		{
 			name:           "Bearer token with leading/trailing spaces",
 			authorization:  "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw==") + "  ",
-			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
+			expectedAPIKey: "my-api-key-with-spaces",
 		},
 		{name: "bearer prefix is case-insensitive", authorization: "bEaReR key", expectedAPIKey: fixtures.MetadataKey},
 		{
 			name:           "raw Authorization value",
-			authorization:  testsecret.Decode("cmF3LWtleQ=="),
-			expectedAPIKey: testsecret.Decode("cmF3LWtleQ=="),
+			authorization:  "raw-key",
+			expectedAPIKey: "raw-key",
 		},
 		{name: "nothing", expectedAPIKey: ""},
 	}
@@ -96,8 +96,8 @@ func TestStreamAPIKey(t *testing.T) {
 		},
 		{
 			name:    "plain string key in the query",
-			url:     "/?apiKey=" + testsecret.Decode("cGxhaW4ta2V5"),
-			wantKey: testsecret.Decode("cGxhaW4ta2V5"),
+			url:     "/?apiKey=plain-key",
+			wantKey: "plain-key",
 		},
 		{
 			name: "X-API-Key wins over the bearer token and the query", url: queryKeyURL(),
@@ -198,5 +198,5 @@ func bearerHeader() string {
 }
 
 func queryKeyURL() string {
-	return "/?apiKey=" + testsecret.Decode("cXVlcnkta2V5")
+	return "/?apiKey=query-key"
 }

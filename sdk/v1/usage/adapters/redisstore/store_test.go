@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
@@ -216,7 +215,7 @@ func storeCalls(ctx context.Context) map[string]func(reader usage.Store) error {
 func TestStore_ServerErrors(t *testing.T) {
 	t.Parallel()
 
-	secretKey := testsecret.Decode("dGhlLXNlY3JldC1rZXk=")
+	const secretKey = "the-secret-key"
 
 	replies := map[string]struct {
 		text string

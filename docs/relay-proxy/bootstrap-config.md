@@ -1052,7 +1052,7 @@ notifiers:
     secret: {fromFile: /run/secrets/audit-signing}
 auth:
   adminKeys:
-    - 7d9f1e0c-6a43-4c2e-9d57-0f6b3f0f1a11
+    - <admin-key>
     - {fromEnv: SEMAPHORE_ADMIN_KEY}
 flags:
   sources:

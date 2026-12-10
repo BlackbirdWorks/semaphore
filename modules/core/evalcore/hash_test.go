@@ -54,7 +54,7 @@ func TestBuildHash(t *testing.T) {
 			name: "all fields",
 			args: args{
 				flagKey:       fixtures.FlagKeyMy,
-				bucketingKey:  userKeyUUID(),
+				bucketingKey:  userUUID,
 				maxPercentage: 100000,
 			},
 			want: 70272,
@@ -63,7 +63,7 @@ func TestBuildHash(t *testing.T) {
 			name: "empty flag key",
 			args: args{
 				flagKey:       "",
-				bucketingKey:  userKeyUUID(),
+				bucketingKey:  userUUID,
 				maxPercentage: 100000,
 			},
 			want: 74237,

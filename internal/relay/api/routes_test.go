@@ -451,7 +451,6 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 
 const (
 	flagTenantA = "flag-tenant-a"
-	flagTenantB = "flag-tenant-b"
 )
 
 func TestDeprecatedAliasHeaders(t *testing.T) {
@@ -571,7 +570,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	tenantBFile := filepath.Join(dir, "tenant-b.yaml")
 
 	writeFlagFile(t, tenantAFile, flagTenantA, "initial")
-	writeFlagFile(t, tenantBFile, flagTenantB, "initial")
+	writeFlagFile(t, tenantBFile, flagTenantB(), "initial")
 
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketBroker()
@@ -634,7 +633,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 			tenantBFrames := dial("tenant-B-api-key")
 
 			// The tenant-b client receives the change of its flagset.
-			frame := changeFlagUntilFrame(t, tenantBFile, flagTenantB, tenantBFrames)
+			frame := changeFlagUntilFrame(t, tenantBFile, flagTenantB(), tenantBFrames)
 			assert.Contains(t, frame, flagTenantB)
 			assert.NotContains(t, frame, flagTenantA)
 
@@ -651,12 +650,8 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		apiKey string
 		want   int
 	}{
-		{
-			name:   "key not associated to a flagset",
-			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
-			want:   http.StatusBadRequest,
-		},
-		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
+		{name: "key not associated to a flagset", apiKey: "admin-api-key", want: http.StatusBadRequest},
+		{name: "unknown key", apiKey: "unknown-api-key", want: http.StatusUnauthorized},
 	}
 	for _, endpoint := range endpoints {
 		for _, tt := range rejected {
@@ -1006,4 +1001,8 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 
 func apiKeyQuery() string {
 	return testsecret.Decode("P2FwaUtleT0=")
+}
+
+func flagTenantB() string {
+	return "flag-tenant-b"
 }

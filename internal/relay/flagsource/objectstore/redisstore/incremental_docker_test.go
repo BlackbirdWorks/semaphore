@@ -311,10 +311,8 @@ func TestDocker_RedisStore_IncrementalProbeRefused(t *testing.T) {
 
 		for _, refusedCmd := range probeCommands {
 			t.Run(refusedCmd, func(t *testing.T) {
-				args := []any{
-					aclCmd, aclSetUser, "no" + refusedCmd, "on", aclReaderPW, "~goff:*", aclNone,
-					aclGetRange, aclStrlen, aclExists, aclScan, "+multi", "+exec",
-				}
+				args := []any{aclCmd, aclSetUser, "no" + refusedCmd, "on", aclReaderPW, "~goff:*", aclNone,
+					aclGetRange, aclStrlen, aclExists, aclScan, "+multi", "+exec"}
 
 				for _, cmd := range probeCommands {
 					if cmd != refusedCmd {

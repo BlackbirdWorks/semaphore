@@ -13,11 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // passwordKey is the setting that an error about a password names.
+const passwordKey = "password"
 
 func valkeyDoc(address, extra string) string {
 	return "version: 2\nconnections:\n  v:\n    type: valkey\n    addresses: [\"" + address + "\"]\n" +
@@ -36,12 +36,12 @@ func TestValkey_StoreFailures(t *testing.T) {
 		opts        bootstrap.LoadOptions
 		wantContain string
 	}{
-		{name: "a password that is not set", opts: options(envMap{}, fileMap{}), wantContain: passwordKey()},
-		{name: "a password that is empty", opts: options(envMap{redisEnv: ""}, fileMap{}), wantContain: passwordKey()},
+		{name: "a password that is not set", opts: options(envMap{}, fileMap{}), wantContain: passwordKey},
+		{name: "a password that is empty", opts: options(envMap{redisEnv: ""}, fileMap{}), wantContain: passwordKey},
 		{
 			name:        "a password of white space",
 			opts:        options(envMap{redisEnv: " \n"}, fileMap{}),
-			wantContain: passwordKey(),
+			wantContain: passwordKey,
 		},
 		{
 			name: "a CA bundle that cannot be read", extra: tlsOn, opts: options(envMap{redisEnv: "x"}, fileMap{}),
@@ -66,7 +66,7 @@ func TestValkey_StoreFailures(t *testing.T) {
 			require.Error(t, err)
 			assert.Nil(t, store)
 			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), redisPassword())
+			assert.NotContains(t, err.Error(), redisPassword)
 		})
 	}
 }
@@ -140,8 +140,4 @@ func TestValkey_ConnectsAtTheFirstRead(t *testing.T) {
 	}
 
 	assert.Positive(t, hellos(), "the client connects at the first read")
-}
-
-func passwordKey() string {
-	return testsecret.Decode("cGFzc3dvcmQ=")
 }

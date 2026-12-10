@@ -87,7 +87,7 @@ func TestStartWithStore_ServesTheSegmentsOfTheDocument(t *testing.T) {
 
 	t.Cleanup(r.Close)
 
-	set, err := r.FlagSets.FlagSet(relay.APIKey())
+	set, err := r.FlagSets.FlagSet(relay.APIKey)
 	require.NoError(t, err)
 
 	for _, tt := range tests {

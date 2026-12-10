@@ -17,7 +17,6 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -35,7 +34,7 @@ func TestSecretResolve(t *testing.T) {
 	t.Parallel()
 
 	env := envMap{
-		"TOKEN": testsecret.Decode("ZnJvbS1lbnY="),
+		"TOKEN": "from-env",
 	}
 	files := fileMap{"/run/token": "from-file\n"}
 

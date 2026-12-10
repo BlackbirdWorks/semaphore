@@ -108,12 +108,12 @@ func TestRepository_Store(t *testing.T) {
 
 			fake := kind.newFake()
 			fake.Put("sets/a.yaml", []byte("name: a\n"))
-			fake.RequireToken(canaryToken())
+			fake.RequireToken(canaryToken)
 
 			srv := httptest.NewServer(fake)
 			t.Cleanup(srv.Close)
 
-			opts := options(envMap{envToken(): canaryToken()}, fileMap{caPath: pemText})
+			opts := options(envMap{envToken: canaryToken}, fileMap{caPath: pemText})
 			doc := kind.docHead + "    branch: release\n    endpoint: " + srv.URL + kind.endpoint + "\n" +
 				"    " + kind.token + ": {fromEnv: TOKEN}\n    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n" +
 				"    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}\n"
@@ -159,12 +159,12 @@ func TestRepository_StoreFailures(t *testing.T) {
 					wantErr: bootstrap.ErrSecretUnresolved, wantContain: kind.token,
 				},
 				{
-					name: rowBundleUnreadable, opts: options(envMap{envToken(): canaryToken()}, fileMap{}),
+					name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
 					wantContain: caBundleKey,
 				},
 				{
 					name:        "a slug the store refuses",
-					opts:        options(envMap{envToken(): canaryToken()}, fileMap{caPath: pemText}),
+					opts:        options(envMap{envToken: canaryToken}, fileMap{caPath: pemText}),
 					slug:        kind.badSlug,
 					wantContain: kind.name + " store",
 				},
@@ -177,7 +177,7 @@ func TestRepository_StoreFailures(t *testing.T) {
 					cfg, err := bootstrap.Parse(
 						[]byte(doc),
 						nil,
-						options(envMap{envToken(): "x"}, fileMap{caPath: pemText}),
+						options(envMap{envToken: "x"}, fileMap{caPath: pemText}),
 					)
 					require.NoError(t, err)
 

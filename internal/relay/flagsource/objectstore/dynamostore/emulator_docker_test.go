@@ -66,8 +66,8 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 			Region:       gopherstack.Region,
 			BaseEndpoint: aws.String(srv.Endpoint),
 			Credentials: credentials.NewStaticCredentialsProvider(
-				gopherstack.AccessKey(),
-				gopherstack.SecretKey(),
+				gopherstack.AccessKey,
+				gopherstack.SecretKey,
 				"",
 			),
 			HTTPClient:       &http.Client{Transport: spy},

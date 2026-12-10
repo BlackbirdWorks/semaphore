@@ -112,7 +112,7 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 	}{
 		{
 			name:    "locked",
-			prepare: func(mem *segmentstest.Memory) { mem.Hold(refOf(segVIP), otherToken()) },
+			prepare: func(mem *segmentstest.Memory) { mem.Hold(refOf(segVIP), otherToken) },
 			wantErr: segments.ErrWriterRunning,
 		},
 		{

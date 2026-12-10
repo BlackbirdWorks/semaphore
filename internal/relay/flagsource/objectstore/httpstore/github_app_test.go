@@ -979,7 +979,7 @@ func TestHTTPHeaders_LogValue(t *testing.T) {
 		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{headerAuth: "Bearer " + appTokenMarker()}),
 	)
 
-	assert.NotContains(t, logged.String(), appTokenMarker())
+	assert.NotContains(t, logged.String(), appTokenMarker)
 	assert.Contains(t, logged.String(), "headers")
 }
 
@@ -1020,7 +1020,7 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 		"verbs": fmt.Sprintf("%v %+v %#v %s", tokens, tokens, tokens, tokens),
 		"yaml":  string(asYAML), "log lines": logged.String(),
 	} {
-		assert.NotContains(t, out, appTokenMarker(), name)
+		assert.NotContains(t, out, appTokenMarker, name)
 		assert.NotContains(t, out, "PRIVATE KEY", name)
 
 		for marker := range secretMarkers(env) {

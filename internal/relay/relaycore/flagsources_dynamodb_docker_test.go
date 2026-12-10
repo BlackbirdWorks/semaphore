@@ -113,7 +113,7 @@ func TestE2E_FlagSourcesDynamoDBEmulator(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, "AK": gopherstack.AccessKey(), "SK": gopherstack.SecretKey(),
+		hookEnv: hookURL, "AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey,
 	})
 	// the retry raise: see BlackbirdWorks/gopherstack issue 2568
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +

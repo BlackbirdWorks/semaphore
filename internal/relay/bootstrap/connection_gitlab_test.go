@@ -132,7 +132,7 @@ func TestGitLabConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte(glDocHead+glSlug+"    gitlabToken: "+canaryToken()+"\n"), nil, options(nil, nil, true),
+		[]byte(glDocHead+glSlug+"    gitlabToken: "+canaryToken+"\n"), nil, options(nil, nil, true),
 	)
 	require.NoError(t, err)
 

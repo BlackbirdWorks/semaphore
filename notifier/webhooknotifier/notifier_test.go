@@ -374,7 +374,7 @@ func TestNotifier_Notify(t *testing.T) {
 				err: true, errorMsg: "connection refused", errHasNot: "SECRETMARKER",
 			},
 			args: webhookNotifierArgs{
-				url:  targetUnreachable + "/hook?token=" + testsecret.Decode("U0VDUkVUTUFSS0VSLXE="),
+				url:  targetUnreachable + "/hook?token=SECRETMARKER-q",
 				diff: notifier.DiffCache{},
 			},
 		},

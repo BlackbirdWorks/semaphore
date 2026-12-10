@@ -161,7 +161,7 @@ func TestKeyAuth(t *testing.T) {
 			name:  "x-api-key wins over bearer",
 			entry: fixtures.KindHTTP,
 			headers: map[string]string{
-				headerUpper:                  testsecret.Decode("YmFk"),
+				headerUpper:                  "bad",
 				protocol.HeaderAuthorization: bearerGood(),
 			},
 			wantStatus: http.StatusUnauthorized,
@@ -209,7 +209,7 @@ func TestKeyAuth(t *testing.T) {
 			wantBody: `{"message":"missing value in request header"}` + "\n",
 		},
 		{
-			name: "huma wrong key", entry: humaName, headers: map[string]string{headerUpper: testsecret.Decode("YmFk")},
+			name: "huma wrong key", entry: humaName, headers: map[string]string{headerUpper: "bad"},
 			wantStatus: http.StatusUnauthorized, wantBody: messageUnauthorized + "\n",
 		},
 		{name: "huma skipped", entry: humaName, skip: true, wantStatus: http.StatusOK},

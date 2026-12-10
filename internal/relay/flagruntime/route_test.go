@@ -350,7 +350,7 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 		"status": string(status), "round result": string(result), "route errors": routeErrors.String(),
 		"logs": handler.text(), "evaluation error": errText(evalErr),
 	} {
-		assert.NotContains(t, text, secretCanary(), name)
+		assert.NotContains(t, text, secretCanary, name)
 	}
 
 	assert.NotEmpty(t, status)

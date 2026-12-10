@@ -180,7 +180,7 @@ func e2eFingerprint(t *testing.T, back *backend) {
 	}
 
 	// the swap sent again (its reply was lost) is answered "already swapped" and does not touch the record
-	token := testsecret.Decode("ZnAtdG9rZW4=")
+	const token = "fp-token"
 
 	keys, err := segmentadmin.ImportKeys(segFP, token)
 	require.NoError(t, err)
@@ -627,7 +627,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		<-started
 
 		_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, stringsReader("loser\n")),
-			segmentadmin.ImportOptions{Token: testsecret.Decode("c2Vjb25k")})
+			segmentadmin.ImportOptions{Token: "second"})
 		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 		releaseWinner()
 		require.NoError(t, <-winner)

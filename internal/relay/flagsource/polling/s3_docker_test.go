@@ -35,8 +35,8 @@ func s3Spec(endpoint, bucket string) *connection.S3Spec {
 	return &connection.S3Spec{
 		Endpoint: endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
 		},
 	}
 }

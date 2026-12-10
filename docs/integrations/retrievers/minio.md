@@ -57,7 +57,7 @@ services:
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
     ports:
       - "9000:9000"
       - "9001:9001"
@@ -70,12 +70,14 @@ services:
     volumes:
       - ./bootstrap.yaml:/semaphore/bootstrap.yaml
     environment:
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY to the MinIO root user}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY to the MinIO root password}
       SEMAPHORE_ADMIN_KEY: change-me
     ports:
       - "1031:1031"
 ```
+
+Export `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` before `docker compose up`. The access key must equal the MinIO root user (`minioadmin` above) and the secret key its root password.
 
 Other settings of the connection (`caBundleFile`, `requestChecksumCalculation`, `responseChecksumValidation`, timeouts)
 are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md).

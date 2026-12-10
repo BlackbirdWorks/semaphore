@@ -50,6 +50,7 @@ const (
 	pathManifest  = "/openfeature/v0/manifest"
 	pathCollector = "/v1/data/collector"
 	pathRefresh   = "/admin/v1/retriever/refresh"
+	xAPIKey       = "X-Api-Key"
 	contentType   = "Content-Type"
 	authorization = "Authorization"
 )
@@ -63,7 +64,7 @@ type equivCase struct {
 }
 
 func keyHeader(key string) http.Header {
-	return http.Header{xAPIKey(): {key}, contentType: {applicationJSON}}
+	return http.Header{xAPIKey: {key}, contentType: {applicationJSON}}
 }
 
 func withJSON(h http.Header) http.Header {
@@ -175,11 +176,11 @@ func authCases() []equivCase {
 		request(
 			"auth-X-API-Key-wins-over-authorization.txt",
 			withJSON(
-				http.Header{xAPIKey(): {tenantKey}, authorization: {"Bearer " + testsecret.Decode("dW5rbm93bi1rZXk=")}},
+				http.Header{xAPIKey: {tenantKey}, authorization: {"Bearer " + testsecret.Decode("dW5rbm93bi1rZXk=")}},
 			),
 		),
 		request("auth-bad-X-API-Key-wins-over-authorization.txt",
-			withJSON(http.Header{xAPIKey(): {"unknown-key"}, authorization: {"Bearer " + tenantKey}})),
+			withJSON(http.Header{xAPIKey: {"unknown-key"}, authorization: {"Bearer " + tenantKey}})),
 		request("auth-no-key.txt", withJSON(http.Header{})),
 		request("auth-empty-key.txt", keyHeader("")),
 		request("auth-unknown-key.txt", keyHeader("unknown-key")),
@@ -311,14 +312,10 @@ func expectations() map[string]expectation {
 		"ofrep-bulk-no-targeting-key.txt":        {`"errorCode":"TARGETING_KEY_MISSING"`, ok},
 		"ofrep-bulk-flag-list.txt":               {`{"flags":[{"key":"bool-flag","value":false`, ok},
 		"ofrep-bulk-legacy-flag-list.txt":        {`{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC"`, ok},
-		"legacy-bool-vip.txt": {
-			`"variationType":"enabled","failed":false,"version":"","reason":"TARGETING_MATCH"`,
-			ok,
-		},
-		"legacy-bool-default.txt": {
-			`"variationType":"disabled","failed":false,"version":"","reason":"DEFAULT"`,
-			ok,
-		},
+		"legacy-bool-vip.txt": {`"variationType":"enabled","failed":false,"version":"","reason":"TARGETING_MATCH"`,
+			ok},
+		"legacy-bool-default.txt": {`"variationType":"disabled","failed":false,"version":"","reason":"DEFAULT"`,
+			ok},
 		"legacy-default-of-another-type.txt": {`"reason":"DEFAULT","errorCode":"","value":false`, ok},
 		"legacy-number.txt":                  {`"variationType":"high"`, ok},
 		"legacy-json.txt":                    {`"value":{"items":[1,2],"name":"on","nested":{"deep":true}}`, ok},
@@ -429,76 +426,44 @@ func bulkCases() []bulkCase {
 	}
 
 	return []bulkCase{
-		{
-			name: "bulk-all-flags.txt", body: bulkVIP,
-			wantStatus: ok, wantBody: bulkScheduled,
-		},
-		{
-			name: "bulk-all-flags-other-user.txt", body: `{"context":{"targetingKey":"v"}}`,
-			wantStatus: ok, wantBody: `"key":"bool-flag","value":false`,
-		},
-		{
-			name: "bulk-all-flags-no-targeting-key.txt", body: `{"context":{"tier":"vip"}}`,
-			wantStatus: ok, wantBody: bulkKeyMissing,
-		},
-		{
-			name: "bulk-empty-context.txt", body: `{"context":{}}`,
-			wantStatus: ok, wantBody: `"key":"string-flag","value":"alpha"`,
-		},
-		{
-			name: "bulk-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
-			wantStatus: ok, wantBody: bulkBoolEnabled,
-		},
-		{
-			name: "bulk-list-in-another-order.txt", body: list(`["string-flag","bool-flag"]`),
-			wantStatus: ok, wantBody: bulkBoolEnabled,
-		},
-		{
-			name: "bulk-list-with-a-duplicate.txt", body: list(`["string-flag","bool-flag","string-flag"]`),
-			wantStatus: ok, wantBody: bulkBoolEnabled,
-		},
-		{
-			name: "bulk-list-with-an-unknown-flag.txt", body: list(`["bool-flag","no-such-flag"]`),
-			wantStatus: ok, wantBody: bulkBoolEnabled,
-		},
-		{
-			name: "bulk-list-of-unknown-flags.txt", body: list(`["no-such-flag"]`),
-			wantStatus: ok, wantBody: `{"flags":[]}`,
-		},
-		{
-			name: "bulk-list-with-a-scheduled-flag.txt", body: list(`["bool-flag","scheduled-over-flag"]`),
-			wantStatus: ok, wantBody: bulkScheduled,
-		},
-		{
-			name: "bulk-list-of-a-bucket-flag.txt", body: list(`["bucket-flag"]`),
-			wantStatus: ok, wantBody: `"reason":"SPLIT"`,
-		},
-		{
-			name: "bulk-list-of-a-disabled-flag.txt", body: list(`["disabled-flag"]`),
-			wantStatus: ok, wantBody: `"reason":"DISABLED","variant":"SdkDefault"`,
-		},
-		{
-			name: "bulk-empty-list.txt", body: list(`[]`),
-			wantStatus: ok, wantBody: bulkScheduled,
-		},
+		{name: "bulk-all-flags.txt", body: bulkVIP,
+			wantStatus: ok, wantBody: bulkScheduled},
+		{name: "bulk-all-flags-other-user.txt", body: `{"context":{"targetingKey":"v"}}`,
+			wantStatus: ok, wantBody: `"key":"bool-flag","value":false`},
+		{name: "bulk-all-flags-no-targeting-key.txt", body: `{"context":{"tier":"vip"}}`,
+			wantStatus: ok, wantBody: bulkKeyMissing},
+		{name: "bulk-empty-context.txt", body: `{"context":{}}`,
+			wantStatus: ok, wantBody: `"key":"string-flag","value":"alpha"`},
+		{name: "bulk-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
+			wantStatus: ok, wantBody: bulkBoolEnabled},
+		{name: "bulk-list-in-another-order.txt", body: list(`["string-flag","bool-flag"]`),
+			wantStatus: ok, wantBody: bulkBoolEnabled},
+		{name: "bulk-list-with-a-duplicate.txt", body: list(`["string-flag","bool-flag","string-flag"]`),
+			wantStatus: ok, wantBody: bulkBoolEnabled},
+		{name: "bulk-list-with-an-unknown-flag.txt", body: list(`["bool-flag","no-such-flag"]`),
+			wantStatus: ok, wantBody: bulkBoolEnabled},
+		{name: "bulk-list-of-unknown-flags.txt", body: list(`["no-such-flag"]`),
+			wantStatus: ok, wantBody: `{"flags":[]}`},
+		{name: "bulk-list-with-a-scheduled-flag.txt", body: list(`["bool-flag","scheduled-over-flag"]`),
+			wantStatus: ok, wantBody: bulkScheduled},
+		{name: "bulk-list-of-a-bucket-flag.txt", body: list(`["bucket-flag"]`),
+			wantStatus: ok, wantBody: `"reason":"SPLIT"`},
+		{name: "bulk-list-of-a-disabled-flag.txt", body: list(`["disabled-flag"]`),
+			wantStatus: ok, wantBody: `"reason":"DISABLED","variant":"SdkDefault"`},
+		{name: "bulk-empty-list.txt", body: list(`[]`),
+			wantStatus: ok, wantBody: bulkScheduled},
 		{
 			name:       "bulk-legacy-list.txt",
 			body:       `{"context":{"targetingKey":"u","gofeatureflag":{"flagList":["json-flag"]}}}`,
 			wantStatus: ok,
 			wantBody:   `"nested":{"deep":true}`,
 		},
-		{
-			name: "bulk-number-integral.txt", body: `{"context":{"targetingKey":"u","size":11}}`,
-			wantStatus: ok, wantBody: `"key":"number-flag","value":42`,
-		},
-		{
-			name: "bulk-number-written-as-float.txt", body: `{"context":{"targetingKey":"u","size":11.0}}`,
-			wantStatus: ok, wantBody: `"key":"number-flag","value":42`,
-		},
-		{
-			name: "bulk-number-as-string.txt", body: `{"context":{"targetingKey":"u","size":"11"}}`,
-			wantStatus: ok, wantBody: `"key":"number-flag","value":1`,
-		},
+		{name: "bulk-number-integral.txt", body: `{"context":{"targetingKey":"u","size":11}}`,
+			wantStatus: ok, wantBody: `"key":"number-flag","value":42`},
+		{name: "bulk-number-written-as-float.txt", body: `{"context":{"targetingKey":"u","size":11.0}}`,
+			wantStatus: ok, wantBody: `"key":"number-flag","value":42`},
+		{name: "bulk-number-as-string.txt", body: `{"context":{"targetingKey":"u","size":"11"}}`,
+			wantStatus: ok, wantBody: `"key":"number-flag","value":1`},
 		{
 			name:       "bulk-nested-context.txt",
 			body:       `{"context":{"targetingKey":"u","org":{"b":[1,{"y":2,"x":1}],"a":true}}}`,
@@ -511,51 +476,29 @@ func bulkCases() []bulkCase {
 			wantStatus: ok,
 			wantBody:   `"key":"bool-flag","value":false`,
 		},
-		{
-			name: "bulk-no-context.txt", body: `{}`,
-			wantStatus: http.StatusBadRequest, wantBody: bulkInvalidCtx,
-		},
-		{
-			name: "bulk-invalid-json.txt", body: `{`,
-			wantStatus: http.StatusBadRequest, wantBody: bulkInvalidCtx,
-		},
-		{
-			name: "bulk-revalidate-all-flags.txt", body: bulkVIP,
-			ifNoneMatch: strongTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-revalidate-weak-all-flags.txt", body: bulkVIP,
-			ifNoneMatch: weakTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-revalidate-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
-			ifNoneMatch: strongTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-revalidate-weak-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
-			ifNoneMatch: weakTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-revalidate-list-with-a-scheduled-flag.txt", body: list(`["bool-flag","scheduled-over-flag"]`),
-			ifNoneMatch: strongTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-revalidate-no-targeting-key.txt", body: `{"context":{"tier":"vip"}}`,
-			ifNoneMatch: strongTag, wantStatus: notModified,
-		},
-		{
-			name: "bulk-if-none-match-star.txt", body: list(`["bool-flag"]`),
-			ifNoneMatch: "*", wantStatus: notModified,
-		},
-		{
-			name: "bulk-if-none-match-another-tag.txt", body: list(`["bool-flag"]`),
-			ifNoneMatch: `"another"`, wantStatus: ok, wantBody: bulkBoolEnabled,
-		},
-		{
-			name: "bulk-if-none-match-list.txt", body: list(`["bool-flag"]`),
+		{name: "bulk-no-context.txt", body: `{}`,
+			wantStatus: http.StatusBadRequest, wantBody: bulkInvalidCtx},
+		{name: "bulk-invalid-json.txt", body: `{`,
+			wantStatus: http.StatusBadRequest, wantBody: bulkInvalidCtx},
+		{name: "bulk-revalidate-all-flags.txt", body: bulkVIP,
+			ifNoneMatch: strongTag, wantStatus: notModified},
+		{name: "bulk-revalidate-weak-all-flags.txt", body: bulkVIP,
+			ifNoneMatch: weakTag, wantStatus: notModified},
+		{name: "bulk-revalidate-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
+			ifNoneMatch: strongTag, wantStatus: notModified},
+		{name: "bulk-revalidate-weak-list-of-static-flags.txt", body: list(`["bool-flag","string-flag"]`),
+			ifNoneMatch: weakTag, wantStatus: notModified},
+		{name: "bulk-revalidate-list-with-a-scheduled-flag.txt", body: list(`["bool-flag","scheduled-over-flag"]`),
+			ifNoneMatch: strongTag, wantStatus: notModified},
+		{name: "bulk-revalidate-no-targeting-key.txt", body: `{"context":{"tier":"vip"}}`,
+			ifNoneMatch: strongTag, wantStatus: notModified},
+		{name: "bulk-if-none-match-star.txt", body: list(`["bool-flag"]`),
+			ifNoneMatch: "*", wantStatus: notModified},
+		{name: "bulk-if-none-match-another-tag.txt", body: list(`["bool-flag"]`),
+			ifNoneMatch: `"another"`, wantStatus: ok, wantBody: bulkBoolEnabled},
+		{name: "bulk-if-none-match-list.txt", body: list(`["bool-flag"]`),
 			ifNoneMatch: `"another", "and-another"`, wantStatus: ok,
-			wantBody: bulkBoolEnabled,
-		},
+			wantBody: bulkBoolEnabled},
 	}
 }
 
@@ -904,7 +847,7 @@ func readOnce(ctx context.Context, rig *v2, method, target, body string) (readAn
 		return readAnswer{}, err.Error(), false
 	}
 
-	req.Header.Set(xAPIKey(), tenantKey)
+	req.Header.Set(xAPIKey, tenantKey)
 	req.Header.Set(contentType, applicationJSON)
 
 	resp, err := rig.client.Do(req)
@@ -1076,8 +1019,4 @@ func TestE2E_ReadAnswersAreOfOneGenerationDuringSwaps(t *testing.T) {
 			assert.Positive(t, total, "the readers got answers during the swaps")
 		})
 	}
-}
-
-func xAPIKey() string {
-	return testsecret.Decode("WC1BcGktS2V5")
 }

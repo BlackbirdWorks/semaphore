@@ -241,17 +241,17 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	}
 
 	// the secret and the server change between the build and the first connection
-	current.Store(secondPassword())
+	current.Store(secondPassword)
 	export()
 
 	firstConns := srv.Passwords()
 	require.NotEmpty(t, firstConns, "the first connection logs in")
 
 	for _, got := range firstConns {
-		assert.Equal(t, secondPassword(), got, "every initial connection logs in with the current secret")
+		assert.Equal(t, secondPassword, got, "every initial connection logs in with the current secret")
 	}
 
-	current.Store(thirdPassword())
+	current.Store(thirdPassword)
 	srv.DropConnections()
 	export()
 
@@ -259,7 +259,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	require.NotEmpty(t, afterDrop, "reconnect dials with the rotated secret")
 
 	for _, got := range afterDrop {
-		assert.Equal(t, thirdPassword(), got, "a new connection reads the secret again")
+		assert.Equal(t, thirdPassword, got, "a new connection reads the secret again")
 	}
 
 	store, closer, err := built[0].Usage.Open(t.Context())

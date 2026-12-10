@@ -33,18 +33,15 @@ func TestRequest_Resolve(t *testing.T) {
 		{
 			name: "X-API-Key and content type",
 			headers: map[string]string{
-				helper.XAPIKeyHeader: testsecret.Decode(
-					"a2V5",
-				),
-				protocol.HeaderContentType: protocol.MIMEApplicationJSON,
+				helper.XAPIKeyHeader: "key", protocol.HeaderContentType: protocol.MIMEApplicationJSON,
 			},
-			wantAPIKey:      testsecret.Decode("a2V5"),
+			wantAPIKey:      "key",
 			wantContentType: protocol.MIMEApplicationJSON,
 		},
 		{
 			name:       "bearer " + testsecret.Decode("dG9rZW4="),
 			headers:    map[string]string{"Authorization": "Bearer " + testsecret.Decode("dG9rZW4ta2V5")},
-			wantAPIKey: testsecret.Decode("dG9rZW4ta2V5"),
+			wantAPIKey: "token-key",
 		},
 	}
 	for _, tt := range tests {

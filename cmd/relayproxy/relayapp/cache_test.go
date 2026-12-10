@@ -277,7 +277,7 @@ func (r *relayRig) awaitPassesHandled(apiKey string) {
 	r.store.t.Helper()
 
 	handled := func() bool {
-		status, body := get(r.store.t, r.opsURL+infoPath, http.Header{headerAPIKey(): {apiKey}})
+		status, body := get(r.store.t, r.opsURL+infoPath, http.Header{headerAPIKey: {apiKey}})
 		if status != http.StatusOK {
 			return false
 		}

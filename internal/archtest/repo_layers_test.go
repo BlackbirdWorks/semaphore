@@ -124,7 +124,6 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/archtest", Layer: layerTestSupport},
 		{Path: "internal/docstest", Layer: layerTestSupport},
 		{Path: "internal/fleet", Layer: layerTestSupport},
-		{Path: "internal/testsecret", Layer: layerTestSupport},
 		{Path: "internal/jsoncompat", Layer: layerTestSupport},
 		{Path: "internal/loadtest/...", Layer: layerTestSupport},
 		{Path: "internal/testproxy", Layer: layerTestSupport},

@@ -197,7 +197,7 @@ func TestGitHubConnection_Defaults(t *testing.T) {
 func TestGitHubConnection_DumpsShowReferencesOnly(t *testing.T) {
 	t.Parallel()
 
-	doc := ghDocHead + ghSlug + "    githubToken: " + canaryToken() + "\n"
+	doc := ghDocHead + ghSlug + "    githubToken: " + canaryToken + "\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
 	require.NoError(t, err)

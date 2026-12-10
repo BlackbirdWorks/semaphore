@@ -61,6 +61,7 @@ const flagBody = `test-flag:
 
 const (
 	testAppID          = int64(12345)
+	defaultTokenURL    = "https://api.github.com/app/installations/67890/access_tokens"
 	testInstallationID = int64(67890)
 )
 
@@ -222,7 +223,7 @@ func TestGitHubAppAuth_Success(t *testing.T) {
 		{
 			name:         "private key",
 			configure:    func(*testing.T, *githubretriever.Retriever) {},
-			wantTokenURL: defaultTokenURL(),
+			wantTokenURL: defaultTokenURL,
 		},
 		{
 			name: "private key file",
@@ -232,16 +233,14 @@ func TestGitHubAppAuth_Success(t *testing.T) {
 				require.NoError(t, os.WriteFile(r.PrivateKeyFile, []byte(r.PrivateKey), 0o600))
 				r.PrivateKey = ""
 			},
-			wantTokenURL: defaultTokenURL(),
+			wantTokenURL: defaultTokenURL,
 		},
 		{
 			name: "GitHub Enterprise base URL",
 			configure: func(_ *testing.T, r *githubretriever.Retriever) {
 				r.BaseURL = "https://github.enterprise.example.com/api/v3"
 			},
-			wantTokenURL: testsecret.Decode(
-				"aHR0cHM6Ly9naXRodWIuZW50ZXJwcmlzZS5leGFtcGxlLmNvbS9hcGkvdjMvYXBwL2luc3RhbGxhdGlvbnMvNjc4OTAvYWNjZXNzX3Rva2Vucw==",
-			),
+			wantTokenURL: "https://github.enterprise.example.com/api/v3/app/installations/67890/access_tokens",
 		},
 	}
 	for _, tt := range tests {
@@ -455,7 +454,7 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 		},
 		{
 			name:      "private key is not PEM",
-			configure: func(r *githubretriever.Retriever) { r.PrivateKey = testsecret.Decode("bm90LWEtcGVtLWtleQ==") },
+			configure: func(r *githubretriever.Retriever) { r.PrivateKey = "not-a-pem-key" },
 			wantErr:   "PEM",
 		},
 		{
@@ -472,7 +471,7 @@ func TestGitHubAppAuth_Errors(t *testing.T) {
 			name: "private key file missing",
 			configure: func(r *githubretriever.Retriever) {
 				r.PrivateKey = ""
-				r.PrivateKeyFile = testsecret.Decode("L25vbmV4aXN0ZW50L3BhdGgva2V5LnBlbQ==")
+				r.PrivateKeyFile = "/nonexistent/path/key.pem"
 			},
 			wantErr: "failed to read private key file",
 		},
@@ -547,7 +546,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 			retriever: &githubretriever.Retriever{
 				AppID:          testAppID,
 				InstallationID: testInstallationID,
-				PrivateKey:     testsecret.Decode("bm90LWEtcGVtLWtleQ=="),
+				PrivateKey:     "not-a-pem-key",
 			},
 			wantErr: "PEM",
 		},
@@ -579,8 +578,4 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 
 func ghpToken() string {
 	return testsecret.Decode("Z2hwX3Rva2Vu")
-}
-
-func defaultTokenURL() string {
-	return testsecret.Decode("aHR0cHM6Ly9hcGkuZ2l0aHViLmNvbS9hcHAvaW5zdGFsbGF0aW9ucy82Nzg5MC9hY2Nlc3NfdG9rZW5z")
 }

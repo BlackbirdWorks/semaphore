@@ -202,7 +202,7 @@ func TestExporter_Export(t *testing.T) {
 				EndpointURL: httpValidComWebhook,
 				statusCode:  200,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
-				Secret:      fixtures.SecretValue(),
+				Secret:      fixtures.SecretValue,
 			},
 			args: webhookExportArgs{
 				logger: logger,
@@ -247,7 +247,7 @@ func TestExporter_Export(t *testing.T) {
 				EndpointURL: httpValidComWebhook,
 				statusCode:  400,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
-				Secret:      fixtures.SecretValue(),
+				Secret:      fixtures.SecretValue,
 			},
 			args: webhookExportArgs{
 				logger: logger,
@@ -289,7 +289,7 @@ func TestExporter_Export(t *testing.T) {
 				statusCode:  200,
 				unreachable: true,
 				Meta:        map[string]string{hostnameKey: hostnameKey},
-				Secret:      fixtures.SecretValue(),
+				Secret:      fixtures.SecretValue,
 			},
 			args: webhookExportArgs{
 				logger: logger,

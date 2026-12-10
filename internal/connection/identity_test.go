@@ -26,7 +26,7 @@ func assumeBase(spec *connection.S3Spec) {
 func webBase(spec *connection.S3Spec) {
 	spec.Credentials = connection.Credentials{
 		Type: connection.CredentialsWebIdentity, RoleARN: "arn:base", SessionName: "s",
-		TokenFile: testsecret.Decode("L3Rvay1iYXNl"), STSEndpoint: "http://sts.base",
+		TokenFile: "/tok-base", STSEndpoint: "http://sts.base",
 	}
 }
 
@@ -222,7 +222,7 @@ func TestIdentity_Stability(t *testing.T) {
 			a:    other(assumeBase),
 			b: other(func(spec *connection.S3Spec) {
 				assumeBase(spec)
-				spec.Credentials.TokenFile = testsecret.Decode("L2xlZnQ=")
+				spec.Credentials.TokenFile = "/left"
 			}),
 			want: true,
 		},

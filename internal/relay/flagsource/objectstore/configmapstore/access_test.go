@@ -17,12 +17,13 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
 const (
+	tokenOld = "token-of-the-first-hour"
+	tokenNew = "token-of-the-next-hour"
 	filePerm = 0o600
 )
 
@@ -58,9 +59,9 @@ func TestConfigMapStore_Get_Token(t *testing.T) {
 
 	api, srv := startAPI(t)
 	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
-	api.RequireToken(tokenOld())
+	api.RequireToken(tokenOld)
 
-	tokenFile := writeFile(t, t.TempDir(), "token", tokenOld()+"\n")
+	tokenFile := writeFile(t, t.TempDir(), "token", tokenOld+"\n")
 	store := storeOn(t, srv.URL, func(c *configmapstore.Config) { c.TokenFile = tokenFile })
 
 	_, err := read(t.Context(), store, keyFlags, "")
@@ -68,17 +69,17 @@ func TestConfigMapStore_Get_Token(t *testing.T) {
 
 	seen := api.Requests()
 	require.Len(t, seen, 1)
-	assert.Equal(t, "Bearer "+tokenOld(), seen[0].Authorization, "the token of the file, newline trimmed")
+	assert.Equal(t, "Bearer "+tokenOld, seen[0].Authorization, "the token of the file, newline trimmed")
 
 	// the token is rotated: the file holds the new one and the server wants it
-	api.RequireToken(tokenNew())
-	require.NoError(t, os.WriteFile(tokenFile, []byte(tokenNew()), filePerm))
+	api.RequireToken(tokenNew)
+	require.NoError(t, os.WriteFile(tokenFile, []byte(tokenNew), filePerm))
 
 	_, err = read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err, "the rotated token is picked up by the next request")
 
 	last := api.Requests()[len(api.Requests())-1]
-	assert.Equal(t, "Bearer "+tokenNew(), last.Authorization)
+	assert.Equal(t, "Bearer "+tokenNew, last.Authorization)
 }
 
 func TestConfigMapStore_Get_TLS(t *testing.T) {
@@ -177,11 +178,11 @@ func TestNewConfigMapStore_InCluster(t *testing.T) {
 		noCA      bool
 		noEnv     bool
 	}{
-		{name: "a pod", token: tokenOld() + "\n", wantToken: "Bearer " + tokenOld()},
+		{name: "a pod", token: tokenOld + "\n", wantToken: "Bearer " + tokenOld},
 		{name: "no token file", wantErr: configmapstore.ErrServiceAccount},
 		{name: "an empty token file", token: " \n", wantErr: configmapstore.ErrServiceAccount},
-		{name: "no CA file", token: tokenOld(), noCA: true, wantErr: configmapstore.ErrServiceAccount},
-		{name: "no service address", token: tokenOld(), noEnv: true, wantErr: configmapstore.ErrNotInCluster},
+		{name: "no CA file", token: tokenOld, noCA: true, wantErr: configmapstore.ErrServiceAccount},
+		{name: "no service address", token: tokenOld, noEnv: true, wantErr: configmapstore.ErrNotInCluster},
 	}
 
 	for _, tt := range tests {
@@ -231,7 +232,7 @@ func TestNewConfigMapStore_InClusterWrongCA(t *testing.T) {
 
 	store, err := configmapstore.New(&configmapstore.Config{
 		Namespace: nsName, ConfigMap: cmName, LookupEnv: envOf(t, srv),
-		ServiceAccountDir: serviceAccount(t, tokenOld(), string(tlstest.NewPair(t, 8).CertPEM)),
+		ServiceAccountDir: serviceAccount(t, tokenOld, string(tlstest.NewPair(t, 8).CertPEM)),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
@@ -258,7 +259,7 @@ func TestConfigMapStore_Get_Redirect(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	store := storeOn(t, srv.URL, func(c *configmapstore.Config) {
-		c.TokenFile = writeFile(t, t.TempDir(), "token", tokenOld())
+		c.TokenFile = writeFile(t, t.TempDir(), "token", tokenOld)
 	})
 
 	_, err := read(t.Context(), store, keyFlags, "")
@@ -276,7 +277,7 @@ func TestConfigMapStore_Get_TokenFileGone(t *testing.T) {
 	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
 	dir := t.TempDir()
-	tokenFile := writeFile(t, dir, "token", tokenOld())
+	tokenFile := writeFile(t, dir, "token", tokenOld)
 	store := storeOn(t, srv.URL, func(c *configmapstore.Config) { c.TokenFile = tokenFile })
 
 	require.NoError(t, os.Remove(tokenFile))
@@ -291,12 +292,4 @@ func TestConfigMapStore_Get_TokenFileGone(t *testing.T) {
 
 	_, err = read(t.Context(), store, keyFlags, "")
 	require.ErrorIs(t, err, configmapstore.ErrTokenFile, "an empty file is no token")
-}
-
-func tokenOld() string {
-	return testsecret.Decode("dG9rZW4tb2YtdGhlLWZpcnN0LWhvdXI=")
-}
-
-func tokenNew() string {
-	return testsecret.Decode("dG9rZW4tb2YtdGhlLW5leHQtaG91cg==")
 }

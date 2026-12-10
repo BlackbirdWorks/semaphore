@@ -871,7 +871,7 @@ func TestCore_UnknownFieldsLoggedOnChange(t *testing.T) {
 	deps, harness := newDeps(t, opts)
 	deps.Logger = slog.New(slog.NewTextHandler(logs, nil))
 
-	secretValue := testsecret.Decode("bmV2ZXItbG9nLXRoaXMtc2VjcmV0")
+	const secretValue = "never-log-this-secret"
 
 	var extraA, extraB strings.Builder
 
@@ -1071,7 +1071,7 @@ func TestNewErrors(t *testing.T) {
 			}
 
 			assert.NotContains(t, err.Error(), canaryKey)
-			assert.NotContains(t, err.Error(), canarySecret())
+			assert.NotContains(t, err.Error(), canarySecret)
 		})
 	}
 }

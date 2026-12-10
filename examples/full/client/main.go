@@ -23,7 +23,7 @@ const (
 
 func main() {
 	url := flag.String("url", "http://127.0.0.1:1031", "client address of the relay")
-	key := flag.String("key", "<your-api-key>", "API key of the flag set")
+	key := flag.String("key", "example-api-key-change-me", "API key of the flag set")
 
 	flag.Parse()
 

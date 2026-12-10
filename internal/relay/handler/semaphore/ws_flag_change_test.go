@@ -20,7 +20,6 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -33,6 +32,7 @@ const (
 	rightFlag                     = "right-flag"
 	websocketServiceCleanupFailed = "websocket service cleanup failed"
 	wrongFlag                     = "wrong-flag"
+	headerAPIKey                  = "X-Api-Key"
 	headerAuthorization           = "Authorization"
 )
 
@@ -465,12 +465,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			testServer := httptest.NewServer(e)
 			defer testServer.Close()
 
-			url := "ws" + strings.TrimPrefix(
-				testServer.URL,
-				fixtures.KindHTTP,
-			) + "/ws?apiKey=" + testsecret.Decode(
-				"a2V5LWE=",
-			)
+			url := "ws" + strings.TrimPrefix(testServer.URL, fixtures.KindHTTP) + "/ws?apiKey=key-a"
 			wsConn, resp, err := websocket.DefaultDialer.DialContext(ctx, url, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
@@ -567,7 +562,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 		{
 			name:       "handler: apiKey not associated to a flagset",
 			handler:    func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
-			query:      "?apiKey=" + testsecret.Decode("dW5rbm93bg=="),
+			query:      "?apiKey=unknown",
 			wantStatus: http.StatusBadRequest,
 		},
 		{
@@ -582,7 +577,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 			handler: func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
 				return c.LegacyHandler
 			},
-			query:      "?apiKey=" + testsecret.Decode("dW5rbm93bg=="),
+			query:      "?apiKey=unknown",
 			wantStatus: http.StatusBadRequest,
 		},
 	}
@@ -649,7 +644,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 		return conn
 	}
 
-	anonymous, keyed := dial(""), dial("?apiKey="+testsecret.Decode("a2V5LWE="))
+	anonymous, keyed := dial(""), dial("?apiKey=key-a")
 
 	require.Eventually(t, func() bool { return websocketService.Connections() == 2 }, bound, time.Millisecond,
 		"both clients are registered")
@@ -694,7 +689,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "key in X-API-Key", header: http.Header{headerAPIKey(): {knownKey}},
+			name: "key in X-API-Key", header: http.Header{headerAPIKey: {knownKey}},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
@@ -704,17 +699,17 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		{name: "key in the query", query: "?apiKey=" + knownKey, wantStatus: http.StatusSwitchingProtocols},
 		{
 			name:       "the header beats the query",
-			header:     http.Header{headerAPIKey(): {knownKey}},
-			query:      "?apiKey=" + testsecret.Decode("b3RoZXIta2V5"),
+			header:     http.Header{headerAPIKey: {knownKey}},
+			query:      "?apiKey=other-key",
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
-			name: "a wrong key is refused", header: http.Header{headerAPIKey(): {"other-key"}},
+			name: "a wrong key is refused", header: http.Header{headerAPIKey: {"other-key"}},
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:   "a wrong header key is refused although the query key is right",
-			header: http.Header{headerAPIKey(): {"other-key"}}, query: "?apiKey=" + knownKey,
+			header: http.Header{headerAPIKey: {"other-key"}}, query: "?apiKey=" + knownKey,
 			wantStatus: http.StatusBadRequest,
 		},
 	}
@@ -995,8 +990,4 @@ func cleanupContext(tb testing.TB) context.Context {
 	tb.Cleanup(cancel)
 
 	return ctx
-}
-
-func headerAPIKey() string {
-	return testsecret.Decode("WC1BcGktS2V5")
 }

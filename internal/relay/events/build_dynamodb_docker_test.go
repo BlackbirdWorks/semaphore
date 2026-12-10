@@ -90,7 +90,7 @@ connections:
 exporters:
   e: {kind: dynamodb, connection: ddb, eventType: usage, tableName: %s}
 `, gopherstack.Region, srv.Endpoint, table),
-		map[string]string{"AK": gopherstack.AccessKey(), "SK": gopherstack.SecretKey()})
+		map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 
 	fac := connectionFactory(t, cfg, opts, connection.WithTracing(tracing.New(provider, nil, nil)))
 

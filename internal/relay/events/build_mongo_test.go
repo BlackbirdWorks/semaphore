@@ -117,34 +117,20 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 		wantErr error
 		exp     bootstrap.Exporter
 	}{
-		{
-			name: "feature event type", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature }),
-		},
-		{
-			name: "unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" }),
-		},
-		{
-			name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" }),
-		},
-		{
-			name: "mongodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) }),
-		},
-		{
-			name: "a key prefix that is too long", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = strings.Repeat("x", 184) }),
-		},
-		{
-			name: "a key prefix with a dot", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = "a.b" }),
-		},
-		{
-			name: "a database that is no name", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Database = "a b" }),
-		},
+		{name: "feature event type", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
+		{name: "unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "absent" })},
+		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "valkeyconn" })},
+		{name: "mongodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
+		{name: "a key prefix that is too long", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = strings.Repeat("x", 184) })},
+		{name: "a key prefix with a dot", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.KeyPrefix = "a.b" })},
+		{name: "a database that is no name", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Database = "a b" })},
 	}
 
 	for _, tt := range tests {
@@ -225,7 +211,7 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 	err = built[0].Config.Exporter.Export(t.Context(),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.Error(t, err)
-	assert.NotContains(t, err.Error(), mongoPassword())
+	assert.NotContains(t, err.Error(), mongoPassword)
 }
 
 // The client dials the URI that the identity was built from, not a second read of the secret: a URI that changes

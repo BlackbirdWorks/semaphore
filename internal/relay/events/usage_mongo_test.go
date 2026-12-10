@@ -65,5 +65,5 @@ func TestUsageSource_MongoBadURI(t *testing.T) {
 	_, closer, err := openMongoSource(t, "mongodb://"+mongoUser+":"+mongoPassword()+"@h:notaport/").Open(t.Context())
 	require.Error(t, err)
 	assert.Nil(t, closer)
-	assert.NotContains(t, err.Error(), mongoPassword())
+	assert.NotContains(t, err.Error(), mongoPassword)
 }

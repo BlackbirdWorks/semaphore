@@ -142,12 +142,12 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 		},
 		{
 			name: "apiKey only",
-			uri:  "/stream/v1/sse/flag/change?apiKey=" + testsecret.Decode("c2VjcmV0"),
+			uri:  "/stream/v1/sse/flag/change?apiKey=secret",
 			want: "GET /stream/v1/sse/flag/change?apiKey=REDACTED",
 		},
 		{
 			name: "apiKey among other params",
-			uri:  "/stream/v1/ws/flag/change?a=1&apiKey=" + testsecret.Decode("c2VjcmV0") + "&b=2",
+			uri:  "/stream/v1/ws/flag/change?a=1&apiKey=secret&b=2",
 			want: "GET /stream/v1/ws/flag/change?a=1&apiKey=REDACTED&b=2",
 		},
 		{
@@ -157,7 +157,7 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 		},
 		{
 			name: "percent-encoded apiKey name",
-			uri:  "/ws/v1/flag/change?api%4Bey=" + testsecret.Decode("c2VjcmV0"),
+			uri:  "/ws/v1/flag/change?api%4Bey=secret",
 			want: "GET /ws/v1/flag/change?api%4Bey=REDACTED",
 		},
 	}
@@ -402,10 +402,8 @@ func TestRequestLoggerRequestID(t *testing.T) {
 	}{
 		{name: "from the request", requestHeader: fromRequest, wantRequestID: fromRequest},
 		{name: "from the response", responseHeader: fromResponse, wantRequestID: fromResponse},
-		{
-			name: "the request wins", requestHeader: fromRequest, responseHeader: fromResponse,
-			wantRequestID: fromRequest,
-		},
+		{name: "the request wins", requestHeader: fromRequest, responseHeader: fromResponse,
+			wantRequestID: fromRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -465,14 +463,12 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			requestlog.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)
 		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelDebug, wantMessage: clientError, wantErr: true},
-		{
-			name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
-				requestlog.RecordError(r.Context(), errBoom)
-				w.WriteHeader(http.StatusInternalServerError)
-			},
-			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
-			wantMessage: "Server error", wantErr: true,
+		{name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
+			requestlog.RecordError(r.Context(), errBoom)
+			w.WriteHeader(http.StatusInternalServerError)
 		},
+			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
+			wantMessage: "Server error", wantErr: true},
 		{
 			name:        "no status is a 200",
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },

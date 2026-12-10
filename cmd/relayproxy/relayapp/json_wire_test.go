@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -154,14 +155,14 @@ func wirePost(name, path, body string, hdr http.Header, ops bool) wireRequest {
 
 func wireRequests() []wireRequest {
 	keyed := func(extra ...string) http.Header {
-		h := http.Header{headerAPIKey(): {tenantKey}, headerContentType: {mimeJSON}}
+		h := http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}}
 		for i := 0; i+1 < len(extra); i += 2 {
 			h.Set(extra[i], extra[i+1])
 		}
 
 		return h
 	}
-	admin := http.Header{headerAPIKey(): {adminKey}, headerContentType: {mimeJSON}}
+	admin := http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}}
 	ctx := `{"context":{"targetingKey":"u1","team":"t","beta":"true","k":"a&b<c>"}}`
 	collectorEvents := `{"meta":{"app":"x"},"events":[` +
 		`{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1,"key":"bool-flag",` +
@@ -171,7 +172,7 @@ func wireRequests() []wireRequest {
 	collectorCase := `{"Meta":{"app":"x"},"Events":[{"Kind":"feature","ContextKind":"user","UserKey":"u",` +
 		`"CreationDate":1,"Key":"bool-flag","Variation":"on","Value":true,"Default":false}]}`
 	badKey := http.Header{
-		headerAPIKey():    {"33333333-3333-4333-8333-333333333333"},
+		headerAPIKey:      {testsecret.Decode("MzMzMzMzMzMtMzMzMy00MzMzLTgzMzMtMzMzMzMzMzMzMzMz")},
 		headerContentType: {mimeJSON},
 	}
 
@@ -596,7 +597,7 @@ func TestWireGolden_Numbers(t *testing.T) {
 
 	etags := map[string]string{}
 	ctx := `{"context":{"targetingKey":"u1"}}`
-	keyed := http.Header{headerAPIKey(): {tenantKey}, headerContentType: {mimeJSON}}
+	keyed := http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}}
 
 	reqs := []wireRequest{
 		{name: "bulk", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: ctx, headers: keyed},
@@ -641,7 +642,7 @@ func TestWireGolden_Numbers(t *testing.T) {
 		reqs = append(reqs, wireRequest{
 			name: "validate_" + lit.name, method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
 			body:    `{"f":{"variations":{"v":` + lit.text + `},"defaultRule":{"variation":"v"}}}`,
-			headers: http.Header{headerAPIKey(): {adminKey}, headerContentType: {mimeJSON}},
+			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
 		})
 	}
 

@@ -38,7 +38,7 @@ func opsDynamoUsageTable(tb testing.TB) (string, string) {
 	client := dynamodb.New(dynamodb.Options{
 		Region: gopherstack.Region, BaseEndpoint: aws.String(srv.Endpoint), RetryMaxAttempts: 10,
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{AccessKeyID: gopherstack.AccessKey(), SecretAccessKey: gopherstack.SecretKey()}, nil
+			return aws.Credentials{AccessKeyID: gopherstack.AccessKey, SecretAccessKey: gopherstack.SecretKey}, nil
 		}),
 	})
 
@@ -96,7 +96,7 @@ func TestUsageOps_DynamoDBExporter(t *testing.T) {
 	t.Parallel()
 
 	endpoint, table := opsDynamoUsageTable(t)
-	rig := opsDynamoUsageRig(t, endpoint, gopherstack.Region, gopherstack.AccessKey(), gopherstack.SecretKey(), table)
+	rig := opsDynamoUsageRig(t, endpoint, gopherstack.Region, gopherstack.AccessKey, gopherstack.SecretKey, table)
 
 	tests := []struct {
 		name string

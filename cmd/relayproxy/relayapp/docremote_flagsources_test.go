@@ -289,7 +289,7 @@ func TestE2E_RelayDocSourceNeverShowsThePassword(t *testing.T) {
 			outputs = append(outputs, rig.stderr.String(), rig.stdout.String())
 
 			for _, path := range []string{infoPath, readyPath, promMetricsPath} {
-				_, body := get(t, rig.opsURL+path, http.Header{headerAPIKey(): {adminKey}})
+				_, body := get(t, rig.opsURL+path, http.Header{headerAPIKey: {adminKey}})
 				outputs = append(outputs, body)
 			}
 

@@ -14,6 +14,9 @@ import (
 )
 
 const (
+	validToken = "authorized_token"
+
+	headerXAPIKey      = "X-API-Key"
 	headerAuth         = "Authorization"
 	headerIfNoneMatch  = "If-None-Match"
 	jsonKeyField       = "key"
@@ -280,7 +283,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			name:       "authenticated valid X-API-Key",
 			targetURL:  authURL,
 			flagKey:    flagBoolMatch,
-			headers:    map[string]string{headerXAPIKey(): validToken()},
+			headers:    map[string]string{headerXAPIKey: validToken},
 			body:       defaultCtxJSON,
 			wantStatus: http.StatusOK,
 			wantFields: map[string]any{jsonKeyField: flagBoolMatch, jsonValueField: true},
@@ -289,7 +292,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			name:       "authenticated valid Bearer token",
 			targetURL:  authURL,
 			flagKey:    flagBoolMatch,
-			headers:    map[string]string{headerAuth: "Bearer " + validToken()},
+			headers:    map[string]string{headerAuth: "Bearer " + validToken},
 			body:       defaultCtxJSON,
 			wantStatus: http.StatusOK,
 			wantFields: map[string]any{jsonKeyField: flagBoolMatch, jsonValueField: true},
@@ -305,7 +308,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			name:       "authenticated invalid X-API-Key 401",
 			targetURL:  authURL,
 			flagKey:    flagBoolMatch,
-			headers:    map[string]string{headerXAPIKey(): testsecret.Decode("d3Jvbmc=")},
+			headers:    map[string]string{headerXAPIKey: "wrong"},
 			body:       defaultCtxJSON,
 			wantStatus: http.StatusUnauthorized,
 		},
@@ -331,7 +334,7 @@ func runSingleFlagCase(
 
 	headers := testCase.headers
 	if headers == nil && testCase.targetURL == baseURL {
-		headers = map[string]string{headerXAPIKey(): validToken()}
+		headers = map[string]string{headerXAPIKey: validToken}
 	}
 
 	res := hns.post(
@@ -500,7 +503,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 	t.Run("active flags ETag and If-None-Match 304", func(t *testing.T) {
 		t.Parallel()
 
-		authHdr := map[string]string{headerXAPIKey(): validToken()}
+		authHdr := map[string]string{headerXAPIKey: validToken}
 		res := hns.post(t, baseURL+bulkFlagsPath, authHdr, activeFlagListCtx)
 		res.wantStatus(t, http.StatusOK)
 		require.NoError(t, spec.ValidateResponse(bulkFlagsPath, http.MethodPost, res.status, res.header, res.body))
@@ -512,7 +515,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 
 		notModified := hns.postRaw(
 			t, baseURL+bulkFlagsPath,
-			map[string]string{headerXAPIKey(): validToken(), headerIfNoneMatch: etag}, activeFlagListCtx,
+			map[string]string{headerXAPIKey: validToken, headerIfNoneMatch: etag}, activeFlagListCtx,
 		)
 		notModified.wantStatus(t, http.StatusNotModified)
 		assert.Empty(t, notModified.body)
@@ -522,14 +525,14 @@ func conformanceBulk(t *testing.T, hns *harness) {
 
 		weak := hns.postRaw(
 			t, baseURL+bulkFlagsPath,
-			map[string]string{headerXAPIKey(): validToken(), headerIfNoneMatch: "W/" + etag}, activeFlagListCtx,
+			map[string]string{headerXAPIKey: validToken, headerIfNoneMatch: "W/" + etag}, activeFlagListCtx,
 		)
 		weak.wantStatus(t, http.StatusNotModified)
 		assert.Empty(t, weak.body)
 
 		stale := hns.post(
 			t, baseURL+bulkFlagsPath,
-			map[string]string{headerXAPIKey(): validToken(), headerIfNoneMatch: `"stale"`}, activeFlagListCtx,
+			map[string]string{headerXAPIKey: validToken, headerIfNoneMatch: `"stale"`}, activeFlagListCtx,
 		)
 		stale.wantStatus(t, http.StatusOK)
 		assertActiveBulkFlags(t, stale.body)
@@ -593,7 +596,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 		{
 			name:         "authenticated valid X-API-Key",
 			targetURL:    authURL,
-			headers:      map[string]string{headerXAPIKey(): validToken()},
+			headers:      map[string]string{headerXAPIKey: validToken},
 			body:         activeFlagListCtx,
 			wantStatus:   http.StatusOK,
 			wantFlagKeys: activeFlagKeys,
@@ -601,7 +604,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 		{
 			name:         "authenticated valid Bearer",
 			targetURL:    authURL,
-			headers:      map[string]string{headerAuth: "Bearer " + validToken()},
+			headers:      map[string]string{headerAuth: "Bearer " + validToken},
 			body:         activeFlagListCtx,
 			wantStatus:   http.StatusOK,
 			wantFlagKeys: activeFlagKeys,
@@ -615,7 +618,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 		{
 			name:       "authenticated invalid key 401",
 			targetURL:  authURL,
-			headers:    map[string]string{headerXAPIKey(): testsecret.Decode("d3Jvbmc=")},
+			headers:    map[string]string{headerXAPIKey: "wrong"},
 			body:       activeFlagListCtx,
 			wantStatus: http.StatusUnauthorized,
 		},
@@ -629,7 +632,7 @@ func conformanceBulk(t *testing.T, hns *harness) {
 
 			headers := tt.headers
 			if headers == nil && tt.targetURL == baseURL {
-				headers = map[string]string{headerXAPIKey(): validToken()}
+				headers = map[string]string{headerXAPIKey: validToken}
 			}
 
 			res := hns.post(t, tt.targetURL+bulkFlagsPath, headers, tt.body)
@@ -699,7 +702,7 @@ disabled_flag:
 	spec := hns.spec
 
 	baseURL := startRelayWithFlags(t, reasonFlagsYAML)
-	hdrs := map[string]string{headerXAPIKey(): validToken()}
+	hdrs := map[string]string{headerXAPIKey: validToken}
 
 	tests := []struct {
 		name           string
@@ -823,12 +826,4 @@ disabled_flag:
 			}
 		})
 	}
-}
-
-func validToken() string {
-	return testsecret.Decode("YXV0aG9yaXplZF90b2tlbg==")
-}
-
-func headerXAPIKey() string {
-	return testsecret.Decode("WC1BUEktS2V5")
 }

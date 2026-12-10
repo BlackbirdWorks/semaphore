@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
@@ -143,7 +142,7 @@ func TestAzureStore_List(t *testing.T) {
 		},
 		{
 			name: "a token that comes back is a failed listing", status: http.StatusOK,
-			req:     objectstore.ListRequest{Prefix: listPrefix, Token: testsecret.Decode("bmV4dA==")},
+			req:     objectstore.ListRequest{Prefix: listPrefix, Token: "next"},
 			body:    strings.Replace(listXML, "%s", "sets/x.yaml", 1),
 			wantErr: storekit.ErrListLoop,
 		},

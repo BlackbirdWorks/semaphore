@@ -40,7 +40,7 @@ const (
 
 // awsEnv is the secrets of the connections that point at the emulator, as the bootstrap file names them.
 func awsEnv() map[string]string {
-	return map[string]string{"FLEET_AK": gopherstack.AccessKey(), "FLEET_SK": gopherstack.SecretKey()}
+	return map[string]string{"FLEET_AK": gopherstack.AccessKey, "FLEET_SK": gopherstack.SecretKey}
 }
 
 // awsConnection is the connection entry that points a queue exporter at the emulator, as one YAML flow line.

@@ -12,7 +12,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -53,12 +52,7 @@ func TestServer_PanicRecovery(t *testing.T) {
 			conf.settings.MonitoringPort = 1
 			srv := newTestServer(t, conf, &service.Services{MonitoringService: tt.monitoring, Metrics: metrics}, logger)
 
-			req := httptest.NewRequestWithContext(
-				t.Context(),
-				http.MethodGet,
-				healthPath+"?token="+testsecret.Decode("U0VDUkVULU1BUktFUg=="),
-				nil,
-			)
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?token=SECRET-MARKER", nil)
 			req.Header.Set("X-Api-Key", "KEY-MARKER")
 
 			rec := httptest.NewRecorder()

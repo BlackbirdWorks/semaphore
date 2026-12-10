@@ -156,17 +156,12 @@ func (c statusClient) Do(_ *http.Request) (*http.Response, error) {
 func TestRetriever_ErrorDoesNotLeakCredentials(t *testing.T) {
 	t.Parallel()
 
-	retr := httpretriever.Retriever{
-		URL: "https://user:" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		) + "@flags.example.com/dir/flags.yaml?token=" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		) + "#" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		),
-	}
-	retr.SetHTTPClient(statusClient{code: http.StatusForbidden})
-	_, err := retr.Retrieve(context.Background())
+	target := "https://user:" + testsecret.Decode(
+		"U0VDUkVUTUFSS0VS",
+	) + "@flags.example.com/dir/flags.yaml?token=SECRETMARKER#SECRETMARKER"
+	h := httpretriever.Retriever{URL: target}
+	h.SetHTTPClient(statusClient{code: http.StatusForbidden})
+	_, err := h.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
 	assert.Contains(t, err.Error(), "https://flags.example.com/dir/flags.yaml failed")

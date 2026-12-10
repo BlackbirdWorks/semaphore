@@ -19,13 +19,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 const (
 	adminOnlyFlag = "flag-only-for-admin"
 	boolFlag      = "bool-flag"
+	adminAPIKey   = "admin"
+	unknownAPIKey = "unknown"
 	caseEveryFlag = "every flag"
 )
 
@@ -213,15 +214,15 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "single, admin key", path: ofrepEvaluatePrefix + numberFlag, apiKey: adminAPIKey(),
+			name: "single, admin key", path: ofrepEvaluatePrefix + numberFlag, apiKey: adminAPIKey,
 			wantStatus: http.StatusForbidden,
 		},
-		{name: "bulk, admin key", path: bulkPath, apiKey: adminAPIKey(), wantStatus: http.StatusForbidden},
+		{name: "bulk, admin key", path: bulkPath, apiKey: adminAPIKey, wantStatus: http.StatusForbidden},
 		{
-			name: "single, unknown key", path: ofrepEvaluatePrefix + numberFlag, apiKey: unknownAPIKey(),
+			name: "single, unknown key", path: ofrepEvaluatePrefix + numberFlag, apiKey: unknownAPIKey,
 			wantStatus: http.StatusBadRequest,
 		},
-		{name: "bulk, unknown key", path: bulkPath, apiKey: unknownAPIKey(), wantStatus: http.StatusBadRequest},
+		{name: "bulk, unknown key", path: bulkPath, apiKey: unknownAPIKey, wantStatus: http.StatusBadRequest},
 		{name: "single, no key", path: ofrepEvaluatePrefix + numberFlag, wantStatus: http.StatusBadRequest},
 		{
 			name: "single, flag set key", path: ofrepEvaluatePrefix + numberFlag, apiKey: setKey,
@@ -244,7 +245,7 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 
 			manager := mock.NewNamed(t, mock.Named{
 				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithAdminKeys(adminAPIKey()).WithWrap(func(engine mock.Engine) service.FlagSet {
+			}).WithAdminKeys(adminAPIKey).WithWrap(func(engine mock.Engine) service.FlagSet {
 				mu.Lock()
 				defer mu.Unlock()
 
@@ -285,12 +286,4 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 			assert.Equal(t, tt.wantUsage, made.Usage())
 		})
 	}
-}
-
-func adminAPIKey() string {
-	return testsecret.Decode("YWRtaW4=")
-}
-
-func unknownAPIKey() string {
-	return testsecret.Decode("dW5rbm93bg==")
 }

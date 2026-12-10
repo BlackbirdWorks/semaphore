@@ -17,30 +17,8 @@ import (
 )
 
 const (
-	canaryCredential = "CANARY-credential-6f1c"
-	canaryAdminKey   = "CANARY-admin-key-9b2e"
+	canaryAdminKey = "CANARY-admin-key-9b2e"
 )
-
-func canaryDoc() string {
-	return `version: 2
-connections:
-  dev:
-    type: s3
-    region: us-east-1
-    bucket: dev
-    credentials:
-      type: static
-      accessKeyId: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
-      secretAccessKey: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
-notifiers:
-  n:
-    kind: webhook
-    endpointUrl: CANARY-credential-6f1c
-    headers: {Authorization: CANARY-credential-6f1c}
-auth:
-  adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]
-`
-}
 
 // TestCanaryNeverLeaks checks that a sentinel credential and a sentinel admin key appear in no error, no
 // formatted value, no encoding, no effective print and no log line.
@@ -362,4 +340,29 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 
 func canaryStorePassword() string {
 	return testsecret.Decode("Q0FOQVJZLXN0b3JlLXBhc3N3b3JkLTNhN2Q=")
+}
+
+func canaryCredential() string {
+	return testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==")
+}
+
+func canaryDoc() string {
+	return `version: 2
+connections:
+  dev:
+    type: s3
+    region: us-east-1
+    bucket: dev
+    credentials:
+      type: static
+      accessKeyId: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
+      secretAccessKey: ` + testsecret.Decode("Q0FOQVJZLWNyZWRlbnRpYWwtNmYxYw==") + `
+notifiers:
+  n:
+    kind: webhook
+    endpointUrl: CANARY-credential-6f1c
+    headers: {Authorization: CANARY-credential-6f1c}
+auth:
+  adminKeys: [CANARY-admin-key-9b2e, CANARY-admin-key-9b2e]
+`
 }

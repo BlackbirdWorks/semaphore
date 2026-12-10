@@ -35,10 +35,10 @@ func TestSerializableRedisOptions_ToRedisOptions(t *testing.T) {
 			name: "basic configuration with addr and password",
 			input: &retrieverconf.SerializableRedisOptions{
 				Addr:     localhost6379,
-				Password: fixtures.SecretValue(),
+				Password: fixtures.SecretValue,
 				DB:       1,
 			},
-			want: &redis.Options{Addr: localhost6379, Password: fixtures.SecretValue(), DB: 1},
+			want: &redis.Options{Addr: localhost6379, Password: fixtures.SecretValue, DB: 1},
 		},
 		{
 			name: "full configuration",
@@ -121,7 +121,7 @@ func TestSerializableRedisOptions_JSONSerialization(t *testing.T) {
 
 	basic := &retrieverconf.SerializableRedisOptions{
 		Addr:     localhost6379,
-		Password: fixtures.SecretValue(),
+		Password: fixtures.SecretValue,
 		DB:       1,
 	}
 	full := &retrieverconf.SerializableRedisOptions{
@@ -196,7 +196,7 @@ func TestSerializableRedisOptions_JSONStructure(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, localhost6379, opts.Addr)
-	assert.Equal(t, fixtures.SecretValue(), opts.Password)
+	assert.Equal(t, fixtures.SecretValue, opts.Password)
 	assert.Equal(t, 1, opts.DB)
 	assert.Equal(t, fixtures.UserAdmin, opts.Username)
 	assert.Equal(t, 3, opts.MaxRetries)

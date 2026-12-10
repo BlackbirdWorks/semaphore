@@ -115,7 +115,7 @@ func TestDialWithin_PanicIsAnOpenError(t *testing.T) {
 	got := events.DialWithin(t.Context(), func() (fakeClient, error) { panic(errSecret) })
 
 	require.ErrorIs(t, got.Err, events.ErrUsageOpenPanic)
-	assert.NotContains(t, got.Err.Error(), openSecret())
+	assert.NotContains(t, got.Err.Error(), openSecret)
 }
 
 func TestDialWithin_ResultAndContext(t *testing.T) {
@@ -184,7 +184,7 @@ func TestRuntime_UsageReader_DialPanicIsRetried(t *testing.T) {
 	_, _, err := runtime.UsageReader(t.Context(), "u")
 	require.ErrorIs(t, err, usage.ErrStore)
 	require.ErrorIs(t, err, events.ErrUsageOpenPanic)
-	assert.NotContains(t, err.Error(), openSecret())
+	assert.NotContains(t, err.Error(), openSecret)
 
 	reader, _, err := runtime.UsageReader(t.Context(), "u")
 	require.NoError(t, err)

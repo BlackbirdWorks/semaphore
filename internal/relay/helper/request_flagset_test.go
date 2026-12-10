@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -141,13 +140,8 @@ func TestRequestFlagSetName(t *testing.T) {
 			wantName:   tenant,
 			wantLogged: []any{tenant},
 		},
-		{name: "a key without flag set is an error", apiKey: testsecret.Decode("b3RoZXI="), wantErr: true},
-		{
-			name:         "a key without flag set is not authenticated",
-			apiKey:       testsecret.Decode("b3RoZXI="),
-			authenticate: true,
-			wantErr:      true,
-		},
+		{name: "a key without flag set is an error", apiKey: "other", wantErr: true},
+		{name: "a key without flag set is not authenticated", apiKey: "other", authenticate: true, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

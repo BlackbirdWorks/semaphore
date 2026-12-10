@@ -99,7 +99,7 @@ func TestMongoStore_Security(t *testing.T) {
 			Database: database,
 		})
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword())
+		assert.NotContains(t, err.Error(), plantedPassword)
 		assert.NotContains(t, err.Error(), plantedUser)
 	})
 
@@ -118,7 +118,7 @@ func TestMongoStore_Security(t *testing.T) {
 
 		_, err := read(t.Context(), store, keyFlags, "")
 		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword())
+		assert.NotContains(t, err.Error(), plantedPassword)
 		assert.NotContains(t, err.Error(), host)
 	})
 }

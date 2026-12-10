@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -19,6 +18,7 @@ import (
 )
 
 const (
+	userUUID   = "96ac59e6-7492-436b-b15a-ba1d797d2423"
 	keyEqAbc   = "key eq \"abc\""
 	userkey    = "userkey"
 	variationE = "variation_E"
@@ -307,7 +307,7 @@ func TestRuleEvaluate(t *testing.T) {
 				},
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID()),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -324,7 +324,7 @@ func TestRuleEvaluate(t *testing.T) {
 				Query: new("key eq \"96ac59e6-7492-436b-b15a-ba1d797d2423\""),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID()),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -672,7 +672,7 @@ func TestRuleEvaluate_JsonLogicAndSemver(t *testing.T) {
 				),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID()),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.NoError,
 			want:    variationB,
@@ -691,7 +691,7 @@ func TestRuleEvaluate_JsonLogicAndSemver(t *testing.T) {
 				),
 			},
 			args: ruleEvaluateArgs{
-				user: ffcontext.NewEvaluationContext(userKeyUUID()),
+				user: ffcontext.NewEvaluationContext(userUUID),
 			},
 			wantErr: assert.Error,
 		},
@@ -1239,8 +1239,4 @@ func TestRule_EvaluateProgressiveRollout(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func userKeyUUID() string {
-	return testsecret.Decode("OTZhYzU5ZTYtNzQ5Mi00MzZiLWIxNWEtYmExZDc5N2QyNDIz")
 }

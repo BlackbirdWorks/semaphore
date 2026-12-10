@@ -28,8 +28,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
-
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const (
@@ -50,6 +48,10 @@ const (
 
 	// Region is the region used by the tests.
 	Region = "us-east-1"
+	// AccessKey is the (not validated) access key id used by the tests.
+	AccessKey = "test"
+	// SecretKey is the (not validated) secret access key used by the tests.
+	SecretKey = "test"
 
 	// EnvEndpoint is the env var to reuse a running instance.
 	EnvEndpoint = "GOPHERSTACK_ENDPOINT"
@@ -181,7 +183,7 @@ func (s *Server) Terminate() error {
 func (s *Server) AwsConfig(ctx context.Context) (aws.Config, error) {
 	cfg, err := config.LoadDefaultConfig(ctx,
 		config.WithRegion(Region),
-		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(AccessKey(), SecretKey(), "")),
+		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(AccessKey, SecretKey, "")),
 		config.WithBaseEndpoint(s.Endpoint),
 	)
 	if err != nil {
@@ -293,14 +295,4 @@ func UniqueName(tb testing.TB, prefix string) string {
 	suffix := fmt.Sprintf("%08x", randUint32())
 
 	return strings.Trim(prefix+"-"+base, "-") + "-" + suffix
-}
-
-// AccessKey returns the (not validated) access key id used by the tests.
-func AccessKey() string {
-	return testsecret.Decode("dGVzdA==")
-}
-
-// SecretKey returns the (not validated) secret access key used by the tests.
-func SecretKey() string {
-	return testsecret.Decode("dGVzdA==")
 }

@@ -126,11 +126,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	t.Parallel()
 
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(
-			w,
-			`{"access_token":%q,"token_type":"`+testsecret.Decode("QmVhcmVy")+`","expires_in":3600}`,
-			plantedToken(),
-		)
+		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken())
 	}))
 	t.Cleanup(token.Close)
 

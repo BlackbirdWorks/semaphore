@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
@@ -92,8 +91,8 @@ func TestRetriever_Init_defaultClients(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("AWS_REGION", usWestTwo)
-			t.Setenv("AWS_ACCESS_KEY_ID", testsecret.Decode("dGVzdA=="))
-			t.Setenv("AWS_SECRET_ACCESS_KEY", testsecret.Decode("dGVzdA=="))
+			t.Setenv("AWS_ACCESS_KEY_ID", "test")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", "test")
 
 			for k, v := range tt.env {
 				t.Setenv(k, v)

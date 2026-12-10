@@ -109,7 +109,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			assert.Equal(t, "/c/new", seen[1].uri)
 			assert.Equal(
 				t,
-				secretAuth(),
+				secretAuth,
 				seen[1].header.Get(headerAuth),
 				"the header goes along with a same host redirect",
 			)
@@ -739,7 +739,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 			}
 
 			for _, seen := range log.all() {
-				assert.Equal(t, secretAuth(), seen.header.Get(headerAuth), "the header is sent")
+				assert.Equal(t, secretAuth, seen.header.Get(headerAuth), "the header is sent")
 				assert.Equal(
 					t,
 					"key-CANARY",

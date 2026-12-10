@@ -195,7 +195,7 @@ func TestDecode_AllErrorsNoValues(t *testing.T) {
 	err := optyaml.Decode(
 		&got,
 		map[string]any{
-			"db":       testsecret.Decode("aHVudGVyMg=="),
+			"db":       "hunter2",
 			"password": testsecret.Decode("aHVudGVyMg=="),
 			"zzz":      1,
 		},
@@ -329,14 +329,10 @@ func TestDecode_Bounds(t *testing.T) {
 		wantErr string
 		want    options
 	}{
-		{
-			name: "minimum", raw: map[string]any{keyCount: 1, keySize: 2, keyDelay: "1s"},
-			want: options{Count: 1, Size: 2, Delay: time.Second},
-		},
-		{
-			name: "maximum", raw: map[string]any{keyCount: 10, keySize: 4, keyDelay: "1m"},
-			want: options{Count: 10, Size: 4, Delay: time.Minute},
-		},
+		{name: "minimum", raw: map[string]any{keyCount: 1, keySize: 2, keyDelay: "1s"},
+			want: options{Count: 1, Size: 2, Delay: time.Second}},
+		{name: "maximum", raw: map[string]any{keyCount: 10, keySize: 4, keyDelay: "1m"},
+			want: options{Count: 10, Size: 4, Delay: time.Minute}},
 		{
 			name:    "integer below",
 			raw:     map[string]any{keyCount: 0},

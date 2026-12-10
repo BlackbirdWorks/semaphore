@@ -5,17 +5,20 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+const (
+	userUUID = "e56f628e-9817-498f-ae38-4961e9c2bb21"
 )
 
 // FuzzBuildHash checks that the allocation-free hash matches Hash(flag+key)
 // for every input, including the zero maxPercentage short-circuit, and that a
 // non-zero maxPercentage always yields a bucket in range.
 func FuzzBuildHash(f *testing.F) {
-	f.Add(fixtures.FlagKeyMy, userKeyUUID(), uint32(100000))
-	f.Add("", userKeyUUID(), uint32(100000))
+	f.Add(fixtures.FlagKeyMy, userUUID, uint32(100000))
+	f.Add("", userUUID, uint32(100000))
 	f.Add("", "", uint32(100000))
 	f.Add("", "", uint32(0))
 	f.Add("flàg", "ключ", uint32(1000))
@@ -31,8 +34,4 @@ func FuzzBuildHash(f *testing.F) {
 		assert.Equal(t, evalcore.Hash(flagKey+bucketingKey)%maxPercentage, got)
 		assert.Less(t, got, maxPercentage)
 	})
-}
-
-func userKeyUUID() string {
-	return testsecret.Decode("ZTU2ZjYyOGUtOTgxNy00OThmLWFlMzgtNDk2MWU5YzJiYjIx")
 }

@@ -99,7 +99,7 @@ func TestRedactURLError(t *testing.T) {
 			wantMessage: "calling: store failed for https://h.example/p: boom",
 			err: fmt.Errorf("calling: %w", fmt.Errorf(
 				"store failed for %s: %w",
-				"https://user:"+testsecret.Decode("U0VDUkVUTUFSS0VSLXB3")+
+				"https://user:SECRETMARKER-pw"+
 					"@h.example/p?sig="+testsecret.Decode("U0VDUkVUTUFSS0VSLWFiYw==")+"#SECRETMARKER-f",
 				errBoom,
 			)),

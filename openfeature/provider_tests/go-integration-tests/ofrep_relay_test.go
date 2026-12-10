@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	ofrepAPIKey       = "authorized_token"
 	ofrepReadyTimeout = 20 * time.Second
 	ofrepReadyTick    = 50 * time.Millisecond
 	ofrepStopTimeout  = 10 * time.Second
@@ -53,7 +54,7 @@ func writeOFREPStore(t *testing.T, flagsYAML string) string {
 
 	put("flags/integration.yaml", flagsYAML)
 	put("flagsets/integration.yaml",
-		"name: integration\napiKeys: ["+ofrepAPIKey()+"]\nflags:\n  - {key: flags/integration.yaml}\n")
+		"name: integration\napiKeys: ["+ofrepAPIKey+"]\nflags:\n  - {key: flags/integration.yaml}\n")
 
 	return dir
 }
@@ -221,8 +222,4 @@ func (l *ofrepLog) String() string {
 	defer l.mu.Unlock()
 
 	return l.text.String()
-}
-
-func ofrepAPIKey() string {
-	return decode("YXV0aG9yaXplZF90b2tlbg==")
 }

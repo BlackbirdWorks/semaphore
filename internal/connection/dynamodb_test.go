@@ -103,5 +103,5 @@ func TestWithTracing_DynamoDB(t *testing.T) {
 	assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 	assert.Equal(t, "DynamoDB", attributesOf(span)["rpc.service"])
 	assertNotPropagated(t, transport)
-	assertNoSecret(t, sink, secretKeyID(), secretKey())
+	assertNoSecret(t, sink, secretKeyID, secretKey)
 }

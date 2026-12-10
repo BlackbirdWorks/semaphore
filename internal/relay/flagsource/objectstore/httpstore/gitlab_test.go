@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/gitlabfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
@@ -97,8 +96,7 @@ func TestGitLabConfig_StoreConfig(t *testing.T) {
 		{
 			name: "a token that cannot be sent",
 			cfg: httpstore.GitLabConfig{
-				RepositorySlug: glSlug,
-				Token:          storekit.NewSecret(testsecret.Decode("YQ0KWC1FdmlsOiA=") + glPlanted),
+				RepositorySlug: glSlug, Token: storekit.NewSecret("a\r\nX-Evil: " + glPlanted),
 			},
 			wantErr: storekit.ErrHTTPHeader,
 		},

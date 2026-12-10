@@ -312,7 +312,7 @@ func TestNewAzureBlobStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret())
+			assert.NotContains(t, err.Error(), cloudSecret)
 		})
 	}
 }
@@ -322,14 +322,12 @@ func TestNewAzureBlobStore_AccountKey(t *testing.T) {
 	t.Parallel()
 
 	_, err := azurestore.New(&azurestore.Config{
-		AccountName: azAccount,
-		Container:   azContainer,
-		AccountKey:  storekit.NewSecret(testsecret.Decode("bm90IGJhc2U2NDog") + cloudSecret()),
+		AccountName: azAccount, Container: azContainer, AccountKey: storekit.NewSecret("not base64: " + cloudSecret()),
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	require.ErrorContains(t, err, "the account key is not valid")
-	assert.NotContains(t, err.Error(), cloudSecret())
+	assert.NotContains(t, err.Error(), cloudSecret)
 }
 
 // TestNewAzureBlobStore_AmbientCredentials: with no key the store is built on the ambient credentials of the

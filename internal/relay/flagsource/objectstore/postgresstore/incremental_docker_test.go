@@ -317,32 +317,24 @@ func scenarioTriggerChanges(t *testing.T, server *realPostgres, _ string) {
 		spoil   string
 		restore string
 	}{
-		{
-			"inc_replica", `ALTER TABLE inc_replica ENABLE REPLICA TRIGGER inc_replica_touch`,
-			`ALTER TABLE inc_replica ENABLE TRIGGER inc_replica_touch`,
-		},
-		{
-			"inc_dropped", `DROP TRIGGER inc_dropped_touch ON inc_dropped`,
+		{"inc_replica", `ALTER TABLE inc_replica ENABLE REPLICA TRIGGER inc_replica_touch`,
+			`ALTER TABLE inc_replica ENABLE TRIGGER inc_replica_touch`},
+		{"inc_dropped", `DROP TRIGGER inc_dropped_touch ON inc_dropped`,
 			`CREATE TRIGGER inc_dropped_touch BEFORE INSERT OR UPDATE ON inc_dropped FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_dropped()`,
-		},
-		{
-			"inc_columns", `DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
-				`BEFORE INSERT OR UPDATE OF config ON inc_columns FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_dropped()`},
+		{"inc_columns", `DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
+			`BEFORE INSERT OR UPDATE OF config ON inc_columns FOR EACH ROW ` +
+			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
 			`DROP TRIGGER inc_columns_touch ON inc_columns; CREATE TRIGGER inc_columns_touch ` +
 				`BEFORE INSERT OR UPDATE ON inc_columns FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`,
-		},
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_columns()`},
 		// a WHEN condition is not accepted: the probe asks for tgqual IS NULL
-		{
-			"inc_when", `DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
-				`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW WHEN (NEW.config IS NOT NULL) ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
+		{"inc_when", `DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
+			`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW WHEN (NEW.config IS NOT NULL) ` +
+			`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
 			`DROP TRIGGER inc_when_touch ON inc_when; CREATE TRIGGER inc_when_touch ` +
 				`BEFORE INSERT OR UPDATE ON inc_when FOR EACH ROW ` +
-				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`,
-		},
+				`EXECUTE FUNCTION semaphore_touch_updated_at_inc_when()`},
 	}
 
 	for _, tcase := range tests {

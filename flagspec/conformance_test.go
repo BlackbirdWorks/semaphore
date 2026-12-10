@@ -573,7 +573,7 @@ func wantFlagSetV1() *flagspec.FlagSetFile {
 			{
 				Name:    frozenSetCheckout,
 				Sources: []string{frozenSource},
-				APIKeys: []string{"6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"},
+				APIKeys: []string{"key-checkout-one"},
 			},
 			{Name: frozenSetEmpty, Sources: []string{frozenSource}},
 		},

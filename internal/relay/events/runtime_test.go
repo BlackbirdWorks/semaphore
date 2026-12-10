@@ -139,7 +139,7 @@ func TestRuntime_ErrorsNeverCarrySecrets(t *testing.T) {
 	_, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
 	require.ErrorIs(t, err, events.ErrUnresolvedSecret)
 	assert.NotContains(t, err.Error(), canaryURL)
-	assert.NotContains(t, err.Error(), canarySecret())
+	assert.NotContains(t, err.Error(), canarySecret)
 	assert.Contains(t, err.Error(), fmt.Sprintf("exporters[0] %q", nameBad))
 }
 

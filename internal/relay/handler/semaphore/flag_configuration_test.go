@@ -32,6 +32,7 @@ import (
 const (
 	configurationFlagsYaml    = "/configuration_flags.yaml"
 	impossibleToCreateFlagset = "impossible to create flagset manager"
+	invalidAPIKey             = "invalid-api-key"
 	requestsEmptyJSON         = "requests/empty.json"
 	requestsFilterFlagsJSON   = "requests/filter-flags.json"
 	requestsInvalidJSONJSON   = "requests/invalid-json.json"
@@ -174,7 +175,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 		{
 			name:        "API key not linked to a flagset",
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:      invalidAPIKey(),
+			apiKey:      invalidAPIKey,
 			want: want{
 				statusCode: http.StatusBadRequest,
 			},
@@ -212,7 +213,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				RawBody: requestBody,
 			})
 
-			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey() {
+			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey {
 				require.Error(t, err, "handler should return an error for invalid API key")
 
 				he := &helper.HTTPError{}
@@ -281,7 +282,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			name:           "API key not linked to a flagset",
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsEmptyJSON,
-			apiKey:         invalidAPIKey(),
+			apiKey:         invalidAPIKey,
 			wantStatusCode: http.StatusBadRequest,
 		},
 		{
@@ -700,8 +701,4 @@ func statusOf(metadata map[string]any) string {
 
 func flagset1ApiKey() string {
 	return testsecret.Decode("ZmxhZ3NldDEtYXBpLWtleQ==")
-}
-
-func invalidAPIKey() string {
-	return testsecret.Decode("aW52YWxpZC1hcGkta2V5")
 }

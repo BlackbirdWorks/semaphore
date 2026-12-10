@@ -139,7 +139,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			_, err = member("alice")
 			require.Error(t, err, "no master, no answer: the lookup fails")
 			assert.NotContains(t, err.Error(), sentinelData)
-			assert.NotContains(t, err.Error(), sentinelPassword())
+			assert.NotContains(t, err.Error(), sentinelPassword)
 
 			current, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)

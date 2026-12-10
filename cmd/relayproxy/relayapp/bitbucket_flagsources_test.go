@@ -183,7 +183,7 @@ func TestE2E_RelayBitbucketSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
 	assert.InDelta(t, 1, value, 0, "with the flags it had")
 	assert.Contains(t, rig.stderr.String(), "the pass failed")
-	assert.NotContains(t, rig.stderr.String(), bitbucketToken())
+	assert.NotContains(t, rig.stderr.String(), bitbucketToken)
 
 	fake.Throttle(time.Time{}, 0)
 

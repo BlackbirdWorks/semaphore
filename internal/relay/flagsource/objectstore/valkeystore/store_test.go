@@ -155,14 +155,9 @@ func TestValkeyStore_Wire(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
 
 	want := [][]string{
-		{cmdStrlen, keyFlagsA},
-		{cmdGetRange, keyFlagsA, "0", "1048576"},
-		{cmdStrlen, keyFlagsB},
-		{cmdGetRange, keyFlagsB, "0", "1048576"},
-		{"exists", keyFlagsB},
-		{cmdStrlen, keyMissing},
-		{cmdGetRange, keyMissing, "0", "1048576"},
-		{"exists", keyMissing},
+		{cmdStrlen, keyFlagsA}, {cmdGetRange, keyFlagsA, "0", "1048576"},
+		{cmdStrlen, keyFlagsB}, {cmdGetRange, keyFlagsB, "0", "1048576"}, {"exists", keyFlagsB},
+		{cmdStrlen, keyMissing}, {cmdGetRange, keyMissing, "0", "1048576"}, {"exists", keyMissing},
 	}
 
 	assert.Equal(t, want, lower(dataCommands(stub)))

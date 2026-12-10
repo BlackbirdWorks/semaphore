@@ -67,8 +67,8 @@ func TestS3Store_RequestBudget_Emulator(t *testing.T) {
 	require.NoError(t, fac.Set(s3Conn, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey()),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
+			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
 		},
 	}))
 

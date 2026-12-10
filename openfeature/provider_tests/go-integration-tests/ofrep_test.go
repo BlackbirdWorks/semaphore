@@ -194,7 +194,7 @@ func TestOFREPProviderScenarios(t *testing.T) {
 
 	baseURL := startOFREPRelay(t, string(flags))
 	provider := ofrep.NewProvider(baseURL, ofrep.WithHeaderProvider(func() (string, string) {
-		return "X-API-Key", ofrepAPIKey()
+		return "X-API-Key", ofrepAPIKey
 	}))
 
 	require.NoError(t, of.SetNamedProviderAndWait(ofrepDomain, provider))

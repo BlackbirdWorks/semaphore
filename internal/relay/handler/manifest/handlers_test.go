@@ -90,7 +90,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 		{
 			name:   "API key not linked to a flagset",
-			apiKey: testsecret.Decode("aW52YWxpZC1hcGkta2V5"),
+			apiKey: "invalid-api-key",
 			want: want{
 				handlerErr:       true,
 				errorCode:        http.StatusBadRequest,

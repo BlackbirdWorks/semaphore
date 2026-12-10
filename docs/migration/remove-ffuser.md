@@ -15,7 +15,7 @@ The long-deprecated user model has been removed.
 ```json
 {
   "evaluationContext": {
-    "key": "a20b1cd5-7165-4e02-a279-c0c8b90a8912",
+    "key": "<user-key>",
     "custom": {
       "anonymous": false,
       "email": "john.doe@example.com"

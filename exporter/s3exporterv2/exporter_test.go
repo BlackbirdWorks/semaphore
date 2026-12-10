@@ -21,7 +21,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/s3exporterv2"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -363,11 +362,8 @@ func TestExporter_Export_Environment(t *testing.T) {
 		{
 			name: "the default chain is loaded again at the next call after a failure", noConfig: true,
 			env: map[string]string{
-				"AWS_REGION":            chainRegion,
-				"AWS_ACCESS_KEY_ID":     chainKeyID,
-				"AWS_SECRET_ACCESS_KEY": testsecret.Decode("c2VjcmV0"),
-				"AWS_ENDPOINT_URL":      "{url}",
-				envProfile:              "profile-that-does-not-exist",
+				"AWS_REGION": chainRegion, "AWS_ACCESS_KEY_ID": chainKeyID, "AWS_SECRET_ACCESS_KEY": "secret",
+				"AWS_ENDPOINT_URL": "{url}", envProfile: "profile-that-does-not-exist",
 			},
 			thenEnv: map[string]string{envProfile: ""}, wantErr: "impossible to init S3 exporter",
 			wantUploads: 1, wantKeyID: chainKeyID, wantRegion: chainRegion,

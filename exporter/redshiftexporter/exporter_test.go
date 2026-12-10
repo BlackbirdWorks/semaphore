@@ -785,7 +785,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 				assert.Contains(t, logs.String(), want)
 			}
 
-			assert.NotContains(t, logs.String(), secretUser())
+			assert.NotContains(t, logs.String(), secretUser)
 		})
 	}
 }

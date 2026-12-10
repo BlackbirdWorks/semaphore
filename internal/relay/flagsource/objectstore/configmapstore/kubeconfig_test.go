@@ -190,7 +190,7 @@ func TestNewConfigMapStore_Kubeconfig_Errors(t *testing.T) {
 		},
 		{
 			name: "with a token file", path: good, wantErr: configmapstore.ErrKubeconfigMode,
-			mod: func(c *configmapstore.Config) { c.TokenFile = testsecret.Decode("L3Rva2Vu") },
+			mod: func(c *configmapstore.Config) { c.TokenFile = "/token" },
 		},
 		{
 			name: "with a CA bundle", path: good, wantErr: configmapstore.ErrKubeconfigMode,
@@ -295,8 +295,7 @@ func TestConfigMapStore_Kubeconfig_ExecPlugin(t *testing.T) {
 	dir := t.TempDir()
 	script := filepath.Join(dir, "credential.sh")
 	require.NoError(t, os.WriteFile(script, []byte(`#!/bin/sh
-echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential",`+
-		`"status":{"token":"`+testsecret.Decode("ZnJvbS10aGUtcGx1Z2lu")+`"}}'
+echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"from-the-plugin"}}'
 `), 0o700))
 
 	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf(

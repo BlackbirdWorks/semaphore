@@ -255,7 +255,7 @@ func newRefusalRequest(tb testing.TB, endpoint *refusalEndpoint, tt *refusalCase
 	case tt.header != "":
 		req.Header[tt.header] = []string{tt.value}
 	case key != "":
-		req.Header.Set(xAPIKey(), key)
+		req.Header.Set(xAPIKey, key)
 	}
 
 	return req, body
@@ -301,7 +301,7 @@ func (bulkRoute) request(tb testing.TB, ifNoneMatch string) *http.Request {
 	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags",
 		strings.NewReader(benchBulkBody))
 	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey(), tenantKey)
+	req.Header.Set(xAPIKey, tenantKey)
 
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
@@ -374,7 +374,7 @@ func (r etagRoute) request(tb testing.TB, ifNoneMatch string) *http.Request {
 
 	req := httptest.NewRequestWithContext(tb.Context(), r.method, r.path, strings.NewReader(r.body))
 	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey(), tenantKey)
+	req.Header.Set(xAPIKey, tenantKey)
 
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)
@@ -508,7 +508,7 @@ func newLeanRequest(tb testing.TB, method, path, body, ifNoneMatch string) *lean
 	require.NoError(tb, err)
 
 	req.Header.Set(contentType, "application/json")
-	req.Header.Set(xAPIKey(), tenantKey)
+	req.Header.Set(xAPIKey, tenantKey)
 
 	if ifNoneMatch != "" {
 		req.Header.Set("If-None-Match", ifNoneMatch)

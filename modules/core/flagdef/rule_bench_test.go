@@ -10,7 +10,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -219,7 +218,7 @@ func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
 func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 	svc := flagdef.NewService()
 
-	key := testsecret.Decode("M2YxYzFhNTItOGE1ZS00YzFlLTlkMGEtMmI3ZjZjMmU5YTEw")
+	const member = "3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10"
 
 	tests := []struct {
 		percentages map[string]float64
@@ -236,7 +235,7 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			},
 		},
 	}
-	ctx := ffcontext.NewEvaluationContext(key)
+	ctx := ffcontext.NewEvaluationContext(member)
 
 	for _, tt := range tests {
 		rule := flagdef.Rule{Percentages: &tt.percentages}
@@ -244,7 +243,7 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = rule.Evaluate(svc, key, ctx, fixtures.FlagKeyMy, true)
+				_, _ = rule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
 			}
 		})
 	}

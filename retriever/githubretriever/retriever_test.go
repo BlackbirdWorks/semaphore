@@ -332,16 +332,13 @@ func TestRateLimiting(t *testing.T) {
 func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
-	retr := githubretriever.Retriever{
-		BaseURL: "https://user:" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		) + "@github.example.com:bad/?token=" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		),
+	baseURL := "https://user:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@github.example.com:bad/?token=SECRETMARKER"
+	h := githubretriever.Retriever{
+		BaseURL:        baseURL,
 		FilePath:       "flags.yaml",
 		RepositorySlug: "org/repo",
 	}
-	_, err := retr.Retrieve(context.Background())
+	_, err := h.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), invalidBaseURL)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")

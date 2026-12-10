@@ -189,7 +189,7 @@ func TestPollingPageStatesTheDefaultsOfTheCode(t *testing.T) {
 const (
 	migrationPage       = docsRoot + "/migration/from-go-feature-flag.md"
 	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
-	guidePlaceholderKey = "<your-api-key>"
+	guidePlaceholderKey = "example-api-key-change-me"
 )
 
 // The flag file and the flag set file of the migration page are what the relay reads from the bucket: the flag file is

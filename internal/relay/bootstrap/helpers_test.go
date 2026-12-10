@@ -108,7 +108,7 @@ const (
 	tcKafka       = "kafka"
 	tcConnections = "connections"
 	tcAdminkeys   = "adminKeys"
-	tcKeyID       = "accessKeyId"
+	tcAccesskeyid = "accessKeyId"
 	tcExporters   = "exporters"
 	tcAccountkey  = "accountKey"
 	tcHeaders     = "headers"

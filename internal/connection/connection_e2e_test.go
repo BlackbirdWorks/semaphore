@@ -88,7 +88,7 @@ func s3Conn(endpoint, bucket, keyID string) *connection.S3Spec {
 		Region:   gopherstack.Region,
 		Credentials: connection.Credentials{
 			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(keyID),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey()),
+			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
 		},
 		Bucket:    bucket,
 		PathStyle: true,
@@ -176,7 +176,7 @@ func TestE2E_ParallelConnectionsOnOneEmulator(t *testing.T) {
 			endpoint = localhostEndpoint(t, srv.Endpoint)
 		}
 
-		specs[names[i]] = s3Conn(endpoint, buckets[i], gopherstack.AccessKey())
+		specs[names[i]] = s3Conn(endpoint, buckets[i], gopherstack.AccessKey)
 	}
 
 	require.NoError(t, fac.Replace(specs))
@@ -212,7 +212,7 @@ func TestE2E_ConditionalGetIsNotModified(t *testing.T) {
 	transport := newCounting(t)
 	fac := connection.New(connection.WithObserver(rec), connection.WithRoundTripper(transport))
 	bucket := gopherstack.UniqueName(t, connCond)
-	require.NoError(t, fac.Set(connCond, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey())))
+	require.NoError(t, fac.Set(connCond, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey)))
 
 	cli, err := fac.S3(t.Context(), connCond)
 	require.NoError(t, err)
@@ -308,7 +308,7 @@ func TestE2E_RequestsEqualObservations(t *testing.T) {
 	transport := newCounting(t)
 	fac := connection.New(connection.WithObserver(rec), connection.WithRoundTripper(transport))
 	bucket := gopherstack.UniqueName(t, connCount)
-	require.NoError(t, fac.Set(connCount, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey())))
+	require.NoError(t, fac.Set(connCount, s3Conn(srv.Endpoint, bucket, gopherstack.AccessKey)))
 
 	cli, err := fac.S3(t.Context(), connCount)
 	require.NoError(t, err)

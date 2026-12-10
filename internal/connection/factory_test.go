@@ -618,7 +618,7 @@ func TestFactory_Credentials(t *testing.T) {
 			wantAccessID: "ASIAWEB",
 			wantSTSForm: map[string]string{
 				formAction: "AssumeRoleWithWebIdentity", formRoleArn: "arn:aws:iam::1:role/web",
-				"RoleSessionName": "websess", "WebIdentityToken": testsecret.Decode("and0LXRva2Vu"),
+				"RoleSessionName": "websess", "WebIdentityToken": "jwt-token",
 			},
 			wantSTSHost:  hostSTS,
 			wantSTSCalls: 1,
@@ -703,7 +703,7 @@ func TestFactory_CredentialsProviderNeverPrints(t *testing.T) {
 			SecretAccessKey: connection.NewSecret(sentinel),
 		}},
 		{name: nameWebIdentity, creds: connection.Credentials{
-			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: testsecret.Decode("L3Rva2Vu"),
+			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: "/token",
 		}},
 	}
 

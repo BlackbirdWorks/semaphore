@@ -97,8 +97,8 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 
 	// every failure on the way holds neither password
 	for _, failure := range failures {
-		assert.NotContains(t, failure, oldPassword())
-		assert.NotContains(t, failure, newPassword())
+		assert.NotContains(t, failure, oldPassword)
+		assert.NotContains(t, failure, newPassword)
 	}
 }
 

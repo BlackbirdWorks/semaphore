@@ -167,7 +167,7 @@ func TestStore_Get_Unreadable(t *testing.T) {
 	require.NoError(t, fifth.err)
 	assert.Equal(t, "a-fixed", fifth.flags["a"])
 	assert.Equal(t, 1, strings.Count(out.String(), "can be read again"))
-	assert.NotContains(t, out.String(), secret())
+	assert.NotContains(t, out.String(), secret)
 }
 
 // A full read that finds no item at all is an empty file, and says so once; it says so again when items appear.

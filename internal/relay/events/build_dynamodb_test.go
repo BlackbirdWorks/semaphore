@@ -160,34 +160,20 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 		exp       bootstrap.Exporter
 		noFactory bool
 	}{
-		{
-			name: "feature event type", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature }),
-		},
-		{
-			name: "unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "no-such-connection" }),
-		},
-		{
-			name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "kvconn" }),
-		},
-		{
-			name: "dynamodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) }),
-		},
-		{
-			name: "a table name that is too short", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "ab" }),
-		},
-		{
-			name: "a table name with a colon", wantErr: events.ErrInvalidSettings,
-			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "a:b" }),
-		},
-		{
-			name: "no connection factory", wantErr: events.ErrConnectionClient, noFactory: true,
-			exp: usageExp(func(*bootstrap.Exporter) {}),
-		},
+		{name: "feature event type", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.EventType = events.EventTypeFeature })},
+		{name: "unknown connection", wantErr: events.ErrUnknownConnection,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "no-such-connection" })},
+		{name: "connection of another type", wantErr: events.ErrWrongConnectionKind,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.Connection = "kvconn" })},
+		{name: "dynamodb both bucket kinds off", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.HourlyBuckets, e.DailyBuckets = new(false), new(false) })},
+		{name: "a table name that is too short", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "ab" })},
+		{name: "a table name with a colon", wantErr: events.ErrInvalidSettings,
+			exp: usageExp(func(e *bootstrap.Exporter) { e.TableName = "a:b" })},
+		{name: "no connection factory", wantErr: events.ErrConnectionClient, noFactory: true,
+			exp: usageExp(func(*bootstrap.Exporter) {})},
 	}
 
 	for _, tt := range tests {

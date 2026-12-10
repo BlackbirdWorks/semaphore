@@ -37,7 +37,6 @@ func sampleText() string {
     variation: false_var
 `
 }
-
 func Test_gitlab_Retrieve(t *testing.T) {
 	t.Parallel()
 
@@ -292,16 +291,13 @@ func Test_gitlab_RetrievePathEscaping(t *testing.T) {
 func Test_gitlab_RetrieveInvalidBaseURLDoesNotLeak(t *testing.T) {
 	t.Parallel()
 
-	retr := gitlabretriever.Retriever{
-		BaseURL: "https://user:" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		) + "@gitlab.example.com:bad/?token=" + testsecret.Decode(
-			"U0VDUkVUTUFSS0VS",
-		),
+	baseURL := "https://user:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@gitlab.example.com:bad/?token=SECRETMARKER"
+	h := gitlabretriever.Retriever{
+		BaseURL:        baseURL,
 		FilePath:       flagsYaml,
 		RepositorySlug: "team/config",
 	}
-	_, err := retr.Retrieve(context.Background())
+	_, err := h.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
 }

@@ -131,7 +131,7 @@ func TestInternalFlag_Value_RecycledQueryMapDoesNotLeak(t *testing.T) {
 	}{
 		{
 			name: "context with the attribute matches", want: "a",
-			ctx: ffcontext.NewEvaluationContextBuilder("u1").AddCustom(fixtures.SecretValue(), "x").Build(),
+			ctx: ffcontext.NewEvaluationContextBuilder("u1").AddCustom(fixtures.SecretValue, "x").Build(),
 		},
 		{
 			name: "context without the attribute does not match", want: "b",
@@ -139,7 +139,7 @@ func TestInternalFlag_Value_RecycledQueryMapDoesNotLeak(t *testing.T) {
 		},
 		{
 			name: "attribute with another value does not match", want: "b",
-			ctx: ffcontext.NewEvaluationContextBuilder("u3").AddCustom(fixtures.SecretValue(), "y").Build(),
+			ctx: ffcontext.NewEvaluationContextBuilder("u3").AddCustom(fixtures.SecretValue, "y").Build(),
 		},
 	}
 	for _, tt := range tests {
@@ -149,7 +149,7 @@ func TestInternalFlag_Value_RecycledQueryMapDoesNotLeak(t *testing.T) {
 				// interleave with a matching context to recycle a map holding the attribute
 				_, _ = flg.Value(
 					fixtures.FlagKeyBare,
-					ffcontext.NewEvaluationContextBuilder("m").AddCustom(fixtures.SecretValue(), "x").Build(),
+					ffcontext.NewEvaluationContextBuilder("m").AddCustom(fixtures.SecretValue, "x").Build(),
 					flagdef.Context{Service: svc},
 				)
 				v, _ := flg.Value(fixtures.FlagKeyBare, tt.ctx, flagdef.Context{Service: svc})

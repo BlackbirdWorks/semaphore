@@ -154,7 +154,7 @@ func newExtrasProvider(t *testing.T, env extrasEnv, evalType gofeatureflag.Evalu
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
 		Endpoint:                     env.url,
-		APIKey:                       decode("ZXh0cmFzLQ==") + env.set,
+		APIKey:                       "extras-" + env.set,
 		EvaluationType:               evalType,
 		FlagChangePollingInterval:    extrasChangeEach,
 		DataCollectorCollectInterval: extrasFlushEvery,

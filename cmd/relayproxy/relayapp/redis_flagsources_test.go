@@ -272,7 +272,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.InDelta(t, 1, value, 0)
 
 	status, body := doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, body, `"value":5`)
 
@@ -305,7 +305,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.InDelta(t, 2, value, 0)
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":5`)
 
 	// a value that is not JSON is one unreadable flag, not a failed file: the flag keeps the definition held, a flag
@@ -331,11 +331,11 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.InDelta(t, 2, value, 0, "the readable flag is served")
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":5`, "the broken flag keeps its last good definition")
 
 	status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/n", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusNotFound, status, "a flag that was never held is absent")
 
 	// repaired, and a new flag key: both served after the next poll
@@ -349,11 +349,11 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.Zero(t, rig.infoUnreadable(t), "repaired and deleted: nothing is unreadable")
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":7`)
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":6`, "the repaired flag is served")
 
 	// a flag key that is deleted is a flag that is gone
@@ -363,7 +363,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	rig.pollNext(rig.store.gen)
 
 	status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusNotFound, status)
 
 	// every flag key deleted is the newest state too: the flags are gone, not kept for ever
@@ -375,7 +375,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 
 	for _, name := range []string{"f", "g"} {
 		status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/"+name, ofrepBody,
-			http.Header{headerContentType: {mimeJSON}, headerAPIKey(): {tenantKey}})
+			http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 		assert.Equal(t, http.StatusNotFound, status, name)
 	}
 }

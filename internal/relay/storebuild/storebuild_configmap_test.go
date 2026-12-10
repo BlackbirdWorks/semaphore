@@ -33,13 +33,13 @@ func TestConfigMap_Store(t *testing.T) {
 
 	api := kubefake.New()
 	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: a\n"})
-	api.RequireToken(canaryToken())
+	api.RequireToken(canaryToken)
 
 	srv := httptest.NewTLSServer(api)
 	t.Cleanup(srv.Close)
 
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	require.NoError(t, os.WriteFile(tokenFile, []byte(canaryToken()), 0o600))
+	require.NoError(t, os.WriteFile(tokenFile, []byte(canaryToken), 0o600))
 
 	bundle := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	opts := options(nil, fileMap{caPath: bundle})
@@ -102,7 +102,7 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 
 	api := kubefake.New()
 	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: kube\n"})
-	api.RequireToken(canaryToken())
+	api.RequireToken(canaryToken)
 
 	srv := httptest.NewTLSServer(api)
 	t.Cleanup(srv.Close)
@@ -112,7 +112,7 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 	}))
 	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
 	text := "apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster: {server: " + srv.URL +
-		", certificate-authority-data: " + authority + "}\nusers:\n- name: u\n  user: {token: " + canaryToken() + "}\n" +
+		", certificate-authority-data: " + authority + "}\nusers:\n- name: u\n  user: {token: " + canaryToken + "}\n" +
 		"contexts:\n- name: chosen\n  context: {cluster: c, user: u}\n"
 	require.NoError(t, os.WriteFile(kubeconfig, []byte(text), 0o600))
 

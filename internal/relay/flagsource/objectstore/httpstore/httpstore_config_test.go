@@ -89,7 +89,7 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 				require.ErrorIs(t, checkErr, objectstore.ErrInvalidConfig)
 				assert.Nil(t, store)
-				assert.NotContains(t, err.Error(), canaryURLSecret(), "the message never repeats the URL")
+				assert.NotContains(t, err.Error(), canaryURLSecret, "the message never repeats the URL")
 
 				return
 			}
@@ -111,7 +111,7 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 	}{
 		{name: "none", headers: nil},
 		{name: "an authorization header", headers: map[string]string{"Authorization": canaryHeaderSecret()}},
-		{name: "a custom header, any case", headers: map[string]string{"x-api-token": testsecret.Decode("YWJj")}},
+		{name: "a custom header, any case", headers: map[string]string{"x-api-token": "abc"}},
 		{name: "a name that is not a token", headers: map[string]string{"Bad Name": "v"}, wantErr: msgNotToken},
 		{name: "an empty name", headers: map[string]string{"": "v"}, wantErr: msgNotToken},
 		{name: "a colon in the name", headers: map[string]string{"A:B": "v"}, wantErr: msgNotToken},
@@ -462,7 +462,7 @@ func TestHTTPStore_Get_Tracing(t *testing.T) {
 	require.Len(t, seen, 1)
 	assert.Contains(t, seen[0].header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 	assert.Equal(t, "tenant=acme", seen[0].header.Get("Baggage"))
-	assert.Equal(t, secretHeader(), seen[0].header.Get(headerAuth), "the request itself is not changed")
+	assert.Equal(t, secretHeader, seen[0].header.Get(headerAuth), "the request itself is not changed")
 
 	var span sdktrace.ReadOnlySpan
 

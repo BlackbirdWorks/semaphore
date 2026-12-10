@@ -175,7 +175,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	slowProblem := slowProblemOf()
 	require.NotNil(t, slowProblem)
 	assert.Equal(t, flagdata.ProblemUnreadable, slowProblem.Kind, "the cut request is an unreadable file")
-	assert.NotContains(t, slowProblem.Reason, httpToken())
+	assert.NotContains(t, slowProblem.Reason, httpToken)
 	assert.Empty(t, statusOf().Incomplete, "the source is complete: only the file is a problem")
 	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 

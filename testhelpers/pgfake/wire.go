@@ -33,7 +33,7 @@ const (
 	stateUndefinedCol  = "42703"
 	statePrivilege     = "42501"
 	stateAdminShutdown = "57P01"
-	stateBadAuth       = "28P01"
+	statePassword      = "28P01"
 	stateFeature       = "0A000"
 )
 
@@ -323,7 +323,7 @@ func (s *Server) login(backend *pgproto3.Backend, conn net.Conn, user string) bo
 		given, isPassword := msg.(*pgproto3.PasswordMessage)
 		if !isPassword || user != want || given.Password != password {
 			text := "password authentication failed for user " + strconv.Quote(user)
-			backend.Send(failure("FATAL", stateBadAuth, text))
+			backend.Send(failure("FATAL", statePassword, text))
 
 			return backend.Flush() == nil
 		}

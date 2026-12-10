@@ -306,7 +306,7 @@ func (r *rig) eval(flag, key string) (answer, error) {
 	}
 
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Api-Key", relay.APIKey())
+	req.Header.Set("X-Api-Key", relay.APIKey)
 
 	resp, err := r.client.Do(req)
 	if err != nil {

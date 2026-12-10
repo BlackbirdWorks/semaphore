@@ -336,7 +336,7 @@ func TestNewGCSStore(t *testing.T) {
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Contains(t, err.Error(), tt.want)
-			assert.NotContains(t, err.Error(), cloudSecret())
+			assert.NotContains(t, err.Error(), cloudSecret)
 		})
 	}
 }
@@ -370,13 +370,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(
-				[]byte(
-					`{"access_token":"` + testsecret.Decode(
-						"dGhlLXRva2Vu",
-					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
-				),
-			)
+			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
 
 			return
 		}
@@ -445,27 +439,27 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 	}{
 		{
 			name:     "google token endpoint",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly9vYXV0aDIuZ29vZ2xlYXBpcy5jb20vdG9rZW4="),
+			tokenURI: "https://oauth2.googleapis.com/token",
 		},
 		{
 			name:     "legacy accounts host",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly9hY2NvdW50cy5nb29nbGUuY29tL28vb2F1dGgyL3Rva2Vu"),
+			tokenURI: "https://accounts.google.com/o/oauth2/token",
 		},
 		{
 			name:     "legacy www host",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly93d3cuZ29vZ2xlYXBpcy5jb20vb2F1dGgyL3Y0L3Rva2Vu"),
+			tokenURI: "https://www.googleapis.com/oauth2/v4/token",
 		},
 		{name: "absent", tokenURI: ""},
-		{name: "loopback emulator", tokenURI: testsecret.Decode("aHR0cDovLzEyNy4wLjAuMTo5L3Rva2Vu")},
-		{name: "another host", tokenURI: testsecret.Decode("aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL3Rva2Vu"), refused: true},
+		{name: "loopback emulator", tokenURI: "http://127.0.0.1:9/token"},
+		{name: "another host", tokenURI: "https://attacker.example/token", refused: true},
 		{
 			name:     "google name in the path",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL29hdXRoMi5nb29nbGVhcGlzLmNvbQ=="),
+			tokenURI: "https://attacker.example/oauth2.googleapis.com",
 			refused:  true,
 		},
 		{
 			name:     "google name as a prefix",
-			tokenURI: testsecret.Decode("aHR0cHM6Ly9ldmlsZ29vZ2xlYXBpcy5jb20vdG9rZW4="),
+			tokenURI: "https://evilgoogleapis.com/token",
 			refused:  true,
 		},
 		{
@@ -475,18 +469,18 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 		},
 		{
 			name:     "cleartext google",
-			tokenURI: testsecret.Decode("aHR0cDovL29hdXRoMi5nb29nbGVhcGlzLmNvbS90b2tlbg=="),
+			tokenURI: "http://oauth2.googleapis.com/token",
 			refused:  true,
 		},
 		{
 			name:     "cleartext other host",
-			tokenURI: testsecret.Decode("aHR0cDovL2F0dGFja2VyLmV4YW1wbGUvdG9rZW4="),
+			tokenURI: "http://attacker.example/token",
 			refused:  true,
 		},
-		{name: "localhost by name", tokenURI: testsecret.Decode("aHR0cDovL2xvY2FsaG9zdC90b2tlbg=="), refused: true},
+		{name: "localhost by name", tokenURI: "http://localhost/token", refused: true},
 		{
 			name:     "another scheme",
-			tokenURI: testsecret.Decode("ZnRwOi8vb2F1dGgyLmdvb2dsZWFwaXMuY29tL3Rva2Vu"),
+			tokenURI: "ftp://oauth2.googleapis.com/token",
 			refused:  true,
 		},
 	}
@@ -520,15 +514,11 @@ func TestNewGCSStore_KeyErrorsQuoteNothing(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]string{
-		"malformed json": `{"type": "service_account", "private_key": "` + testsecret.Decode(
-			"Q0FOQVJZLUtFWQ==",
-		) + `",`,
-		"not json":         "CANARY-KEY",
-		"empty object":     `{}`,
-		"type as a number": `{"type": 1, "private_key": "` + testsecret.Decode("Q0FOQVJZLUtFWQ==") + `"}`,
-		"token uri not google": `{"type":"service_account","token_uri":"` + testsecret.Decode(
-			"aHR0cHM6Ly9hdHRhY2tlci5leGFtcGxlL0NBTkFSWS1LRVk=",
-		) + `"}`,
+		"malformed json":       `{"type": "service_account", "private_key": "CANARY-KEY",`,
+		"not json":             "CANARY-KEY",
+		"empty object":         `{}`,
+		"type as a number":     `{"type": 1, "private_key": "CANARY-KEY"}`,
+		"token uri not google": `{"type":"service_account","token_uri":"https://attacker.example/CANARY-KEY"}`,
 	}
 
 	for name, doc := range tests {
@@ -551,9 +541,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 	t.Parallel()
 
 	doc, err := jsonv2.Marshal(map[string]string{
-		keyType:        serviceAccountType,
-		"client_email": "a@b.example",
-		"private_key":  testsecret.Decode("Q0FOQVJZLUtFWQ=="),
+		keyType: serviceAccountType, "client_email": "a@b.example", "private_key": "CANARY-KEY",
 	}, jsonkit.Wire())
 	require.NoError(t, err)
 
@@ -784,13 +772,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(
-				[]byte(
-					`{"access_token":"` + testsecret.Decode(
-						"dGhlLXRva2Vu",
-					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
-				),
-			)
+			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
 
 			return
 		}
@@ -966,13 +948,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/token") {
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write(
-						[]byte(
-							`{"access_token":"` + testsecret.Decode(
-								"dGhlLXRva2Vu",
-							) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
-						),
-					)
+					_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
 
 					return
 				}
@@ -1045,13 +1021,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			_, _ = w.Write(
-				[]byte(
-					`{"access_token":"` + testsecret.Decode(
-						"dGhlLXRva2Vu",
-					) + `","token_type":"` + testsecret.Decode("QmVhcmVy") + `","expires_in":3600}`,
-				),
-			)
+			_, _ = w.Write([]byte(`{"access_token":"the-token","token_type":"Bearer","expires_in":3600}`))
 
 			return
 		}
@@ -1169,11 +1139,9 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 		) + `","client_secret":"` + testsecret.Decode(
 			"Q0FOQVJZ",
 		) + `",` +
-			`"refresh_token":"` + testsecret.Decode(
-			"Q0FOQVJZ",
-		) + `"}`,
+			`"refresh_token":"` + "CANARY" + `"}`,
 		"external account": `{"type":"external_account","audience":"CANARY","subject_token_type":"x",` +
-			`"token_url":"` + testsecret.Decode("aHR0cDovLzEyNy4wLjAuMToxL3Q=") +
+			`"token_url":"` + "http://127.0.0.1:1/t" +
 			`","credential_source":{"file":"/etc/passwd"}}`,
 	}
 

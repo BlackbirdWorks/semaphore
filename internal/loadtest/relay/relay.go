@@ -28,7 +28,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
@@ -39,13 +38,16 @@ const (
 	readyPollInterval = 20 * time.Millisecond
 	// roundsBuffer is the number of rounds of the engine that wait for Start to read them.
 	roundsBuffer = 16
-	connName     = "control"
-	flagsKey     = "flags/flags.yaml"
-	setKey       = "flagsets/loadtest.yaml"
-	segmentsKey  = "segments/segments.yaml"
-	setName      = "loadtest"
-	storeDir     = "store"
-	sinkEnv      = "LOADTEST_SINK_URL"
+	// APIKey is the key of the flag set that the requests of the harness carry.
+	APIKey = "loadtest-key"
+
+	connName    = "control"
+	flagsKey    = "flags/flags.yaml"
+	setKey      = "flagsets/loadtest.yaml"
+	segmentsKey = "segments/segments.yaml"
+	setName     = "loadtest"
+	storeDir    = "store"
+	sinkEnv     = "LOADTEST_SINK_URL"
 )
 
 var (
@@ -441,7 +443,7 @@ func (r *Relay) publish(flagsYAML string) error {
 
 	files := map[string][]byte{flagsKey: []byte(flagsYAML)}
 
-	setFile := "name: " + setName + "\napiKeys: [" + APIKey() + "]\nflags:\n  - {key: " + flagsKey + "}\n"
+	setFile := "name: " + setName + "\napiKeys: [" + APIKey + "]\nflags:\n  - {key: " + flagsKey + "}\n"
 
 	if r.store != nil && r.store.SegmentsDoc != "" {
 		files[segmentsKey] = []byte(r.store.SegmentsDoc)
@@ -531,7 +533,7 @@ func (r *Relay) storeConnections() string {
 // checkServed evaluates a flag of the flag set: a corrupted object degrades its flag set only (the generation is
 // applied without it), and a set that is routed but pending serves no flag.
 func (r *Relay) checkServed(ctx context.Context) error {
-	flagSet, err := r.FlagSets.FlagSet(APIKey())
+	flagSet, err := r.FlagSets.FlagSet(APIKey)
 	if err != nil {
 		return fmt.Errorf("%w: the flag set is not served: %w", errNotReady, err)
 	}
@@ -635,9 +637,4 @@ func waitHealthy(baseURL string) error {
 
 		time.Sleep(readyPollInterval)
 	}
-}
-
-// APIKey is the key of the flag set that the requests of the harness carry.
-func APIKey() string {
-	return testsecret.Decode("bG9hZHRlc3Qta2V5")
 }

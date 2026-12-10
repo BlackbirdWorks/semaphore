@@ -63,8 +63,8 @@ func TestBadKey(t *testing.T) {
 		wantBody   string
 		wantStatus int
 	}{
-		{name: "plain string key", header: xAPIKey(), value: tenantKey, wantStatus: http.StatusOK},
-		{name: "UUID shaped key", header: xAPIKey(), value: badKeyUUID(), wantStatus: http.StatusOK},
+		{name: "plain string key", header: xAPIKey, value: tenantKey, wantStatus: http.StatusOK},
+		{name: "UUID shaped key", header: xAPIKey, value: badKeyUUID(), wantStatus: http.StatusOK},
 		{
 			name: "plain string key as a bearer", header: authzHeader, value: "Bearer " + tenantKey,
 			wantStatus: http.StatusOK,
@@ -75,27 +75,27 @@ func TestBadKey(t *testing.T) {
 		},
 		{name: "no key reaches the public flags", wantStatus: http.StatusOK},
 		{
-			name: "wrong plain key is refused beside public flags", header: xAPIKey(), value: "wrong-key",
+			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: "wrong-key",
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
-			name: "wrong UUID shaped key is refused", header: xAPIKey(), value: "1b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
+			name: "wrong UUID shaped key is refused", header: xAPIKey, value: "1b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
-			name: "UUID with its last byte changed", header: xAPIKey(), value: badKeyUUID()[:35] + "5",
+			name: "UUID with its last byte changed", header: xAPIKey, value: badKeyUUID()[:35] + "5",
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
-			name: "prefix of a key", header: xAPIKey(), value: tenantKey[:5],
+			name: "prefix of a key", header: xAPIKey, value: tenantKey[:5],
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
-			name: "extended key", header: xAPIKey(), value: tenantKey + "0",
+			name: "extended key", header: xAPIKey, value: tenantKey + "0",
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
-			name: "64 KiB key", header: xAPIKey(), value: strings.Repeat("k", 64<<10),
+			name: "64 KiB key", header: xAPIKey, value: strings.Repeat("k", 64<<10),
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{
@@ -231,7 +231,7 @@ func TestBadKey_UnreadBody(t *testing.T) {
 		},
 		{
 			name:       "wrong UUID key, eval",
-			key:        testsecret.Decode("OWIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0"),
+			key:        "9b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44",
 			path:       evalPath,
 			wantStatus: http.StatusUnauthorized,
 			wantClosed: true,
@@ -306,7 +306,7 @@ func sendRefused(
 	if endpoint.keyInQuery {
 		req.URL.RawQuery = "apiKey=" + key
 	} else {
-		req.Header.Set(xAPIKey(), key)
+		req.Header.Set(xAPIKey, key)
 	}
 
 	if endpoint.method == http.MethodPost {

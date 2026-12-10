@@ -56,7 +56,7 @@ func repositoryKinds() []repositoryKind {
 	return []repositoryKind{
 		{
 			name:     "bitbucket",
-			tokenEnv: testsecret.Decode("QkJfVE9LRU4="),
+			tokenEnv: "BB_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return bitbucketfake.New("/bb", "acme/flags", branch, httpfake.ETag)
@@ -65,14 +65,14 @@ func repositoryKinds() []repositoryKind {
 				return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + address + "/bb\n" +
 					"    bitbucketToken: {fromEnv: BB_TOKEN}\n"
 			},
-			tokenSetting: testsecret.Decode("Yml0YnVja2V0VG9rZW4="),
+			tokenSetting: "bitbucketToken",
 			selfURL:      "https://bitbucket.example.com",
 			urlPrefix:    "/bb/2.0/repositories/acme/flags/src/main/",
 			urlSuffix:    ".yaml",
 		},
 		{
 			name:     "gitlab",
-			tokenEnv: testsecret.Decode("R0xfVE9LRU4="),
+			tokenEnv: "GL_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
 				return gitlabfake.New("/gitlab", "acme/team/flags", branch, httpfake.ETag)
@@ -81,7 +81,7 @@ func repositoryKinds() []repositoryKind {
 				return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + address + "/gitlab\n" +
 					"    gitlabToken: {fromEnv: GL_TOKEN}\n"
 			},
-			tokenSetting: testsecret.Decode("Z2l0bGFiVG9rZW4="),
+			tokenSetting: "gitlabToken",
 			selfURL:      "https://gitlab.example.com",
 			urlPrefix:    "/gitlab/api/v4/projects/acme%2Fteam%2Fflags/repository/files/",
 			urlSuffix:    "%2Eyaml/raw",
