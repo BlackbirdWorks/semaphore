@@ -780,7 +780,11 @@ func fingerprintPath(ctx context.Context, back *backend, target *segmentadmin.Ta
 	_, err = back.store.WriteMeta(
 		ctx,
 		meta,
-		&segmentadmin.MetaWrite{UpdatedAt: "2026-01-01T00:00:00Z", Layout: "set", Mode: sdkSwap},
+		&segmentadmin.MetaWrite{
+			UpdatedAt: "2026-01-01T00:00:00Z",
+			Layout:    string(redissegment.LayoutSet),
+			Mode:      sdkSwap,
+		},
 	)
 	if err != nil {
 		return wrapStep("fingerprint meta", err)
@@ -814,7 +818,11 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 	version, err := back.store.WriteMeta(
 		ctx,
 		meta,
-		&segmentadmin.MetaWrite{UpdatedAt: "2026-01-01T00:00:00Z", Layout: "set", Mode: sdkSwap},
+		&segmentadmin.MetaWrite{
+			UpdatedAt: "2026-01-01T00:00:00Z",
+			Layout:    string(redissegment.LayoutSet),
+			Mode:      sdkSwap,
+		},
 	)
 	if err != nil {
 		return wrapStep("repair", err)
