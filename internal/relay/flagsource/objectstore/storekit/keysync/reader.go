@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // AllScores asks [Source.Probe] for every member of the set.
@@ -67,6 +70,8 @@ type Reader struct {
 	why      map[string]setState
 	denied   map[string]time.Duration
 	noMember map[string]bool
+	// lasting is the difference between keys and members that the last full read of a file ended with.
+	lasting  map[string]difference
 	elapsed  func() time.Duration
 	name     string
 	overlap  time.Duration
@@ -94,6 +99,7 @@ func NewReader(name string, src Source, timing deltaset.Config) (*Reader, error)
 		src: src, group: group, name: name, overlap: timing.Overlap, backstop: timing.BackstopEvery,
 		elapsed: timing.Elapsed, cache: map[string]assembled{},
 		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]bool{},
+		lasting: map[string]difference{},
 	}, nil
 }
 
@@ -116,6 +122,7 @@ func (r *Reader) Retain(files []string) {
 	r.why = keepFiles(r.why, files)
 	r.denied = keepFiles(r.denied, files)
 	r.noMember = keepFiles(r.noMember, files)
+	r.lasting = keepFiles(r.lasting, files)
 }
 
 // keepFiles is the entries of held for the files given.
@@ -236,12 +243,170 @@ func (r *Reader) items(
 // only gives the update times (a key with no member has none) and the count. A set that is absent, refused or of
 // another kind leaves the file read in full at every pass. The count of a set is trusted only when the set is the
 // same before the keys are read and after: a writer between the two would make the count of this read wrong.
+//
+// A read whose keys differ from the members of a set that did not change is read again (up to [maxFullAttempts]): a
+// flag that lived and died between the two reads of the set shows as a key with no member. A difference that the next
+// read shows again, or that the read of the pass before ended with, is the state of the store and no race: it is not
+// read again, and the read goes to the set as [deltaset.Read.Inconsistent], so that its offset is recorded for the
+// deltas but never taken for a change of the store.
 func (r *Reader) fullRead(
 	ctx context.Context, set *deltaset.Set, file, prefix string, limit int64,
 ) (deltaset.Result, error) {
+	var got fullAttempt
+
+	last := r.lastingDifference(file)
+	attempts := 0
+
+	var diff difference
+
+	for range maxFullAttempts {
+		var err error
+
+		got, err = r.attempt(ctx, file, prefix, limit)
+		if err != nil {
+			return deltaset.Result{}, err
+		}
+
+		attempts++
+
+		if !got.counted {
+			diff = difference{}
+
+			break
+		}
+
+		diff = got.difference()
+		if diff == (difference{}) || diff == last {
+			break
+		}
+
+		last = diff
+	}
+
+	inconsistent := got.counted && diff != difference{}
+	r.rememberDifference(file, got.counted, diff)
+
+	if attempts > 1 {
+		r.reportRereads(ctx, file, diff, attempts)
+	}
+
+	read := got.snap.read(got.items, got.counted)
+	read.Attempts, read.Inconsistent = attempts, inconsistent
+
+	res := set.Full(read)
+	r.logState(ctx, file, res.Transitions)
+	r.reportUnreadable(ctx, file, set)
+
+	if got.counted || !got.usable {
+		r.reportMembers(ctx, file, set, got.usable) // a read that a writer raced is no state of the store
+	}
+
+	if !got.usable {
+		r.unavailable(ctx, set, file, got.state)
+	}
+
+	return res, nil
+}
+
+// maxFullAttempts bounds the reads of one full read: a read whose keys differ from the members of a set that did not
+// change is read again, as a flag that lived and died between the two reads of the set shows as a key with no member.
+const maxFullAttempts = 3
+
+// difference identifies the keys and the members that disagree in one read: how many, and a hash of their names (a
+// name is never kept or logged). Two reads with the same difference show the state of the store, not a race.
+type difference struct {
+	hash  uint64
+	count int
+}
+
+// fullAttempt is one read of every key under a prefix, with the set read before it.
+type fullAttempt struct {
+	items  []deltaset.Item
+	prefix string
+	snap   Snapshot
+	state  setState
+	// usable tells that the set is there; counted that it was the same after the keys were read.
+	usable  bool
+	counted bool
+}
+
+// difference is the keys with no member and the members with no key of the read.
+func (a *fullAttempt) difference() difference {
+	scores := a.snap.scores(a.prefix)
+	keys := make(map[string]struct{}, len(a.items))
+	names := make([]string, 0)
+
+	for _, item := range a.items {
+		keys[item.Key] = struct{}{}
+
+		if _, member := scores[item.Key]; !member {
+			names = append(names, "k:"+item.Key)
+		}
+	}
+
+	for member := range scores {
+		if _, has := keys[member]; !has {
+			names = append(names, "m:"+member)
+		}
+	}
+
+	if len(names) == 0 {
+		return difference{}
+	}
+
+	slices.Sort(names)
+
+	sum := fnv.New64a()
+
+	for _, name := range names {
+		_, _ = sum.Write([]byte(name))
+		_, _ = sum.Write([]byte{0})
+	}
+
+	return difference{count: len(names), hash: sum.Sum64()}
+}
+
+// lastingDifference is the difference the last full read of a file ended with, zero when it agreed.
+func (r *Reader) lastingDifference(file string) difference {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.lasting[file]
+}
+
+// rememberDifference keeps the difference a full read ended with, or forgets it when the read agreed. A read that a
+// writer raced (not counted) says nothing of the store: what was remembered stays.
+func (r *Reader) rememberDifference(file string, counted bool, diff difference) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	switch {
+	case !counted:
+	case diff == difference{}:
+		delete(r.lasting, file)
+	default:
+		r.lasting[file] = diff
+	}
+}
+
+// reportRereads logs at debug level that a full read went over the file again, and how many keys and members
+// disagreed in the last read; never their names.
+func (r *Reader) reportRereads(ctx context.Context, file string, diff difference, attempts int) {
+	logger := logctx.From(ctx)
+	if !logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelDebug, msgReread,
+		slog.String("store", r.name), slog.String("file", file),
+		slog.Int("attempts", attempts), slog.Int("disagreeing", diff.count))
+}
+
+// attempt reads the set, the keys and the set again.
+func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) (fullAttempt, error) {
 	snap, state, err := r.probeAll(ctx, file, prefix)
 	if err != nil {
-		return deltaset.Result{}, err
+		return fullAttempt{}, err
 	}
 
 	usable := state == setFound && snap.present()
@@ -251,7 +416,7 @@ func (r *Reader) fullRead(
 
 	keys, err := r.src.Scan(ctx, prefix)
 	if err != nil {
-		return deltaset.Result{}, fmt.Errorf("scan: %w", err)
+		return fullAttempt{}, fmt.Errorf("scan: %w", err)
 	}
 
 	setKey := SetKey(prefix)
@@ -266,30 +431,18 @@ func (r *Reader) fullRead(
 		func(key string) int64 { return scores[strings.TrimPrefix(key, prefix)] },
 	)
 	if err != nil {
-		return deltaset.Result{}, err
+		return fullAttempt{}, err
 	}
 
 	counted := usable
 	if usable {
 		counted, err = r.unchanged(ctx, prefix, snap)
 		if err != nil {
-			return deltaset.Result{}, err
+			return fullAttempt{}, err
 		}
 	}
 
-	res := set.Full(snap.read(items, counted))
-	r.logState(ctx, file, res.Transitions)
-	r.reportUnreadable(ctx, file, set)
-
-	if counted || !usable {
-		r.reportMembers(ctx, file, set, usable) // a read that a writer raced is no state of the store
-	}
-
-	if !usable {
-		r.unavailable(ctx, set, file, state)
-	}
-
-	return res, nil
+	return fullAttempt{snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted}, nil
 }
 
 // probeAll is the probe of a full read. A server that refused the probe is not asked again before the backstop

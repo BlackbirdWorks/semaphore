@@ -87,6 +87,13 @@ type Read struct {
 	// again. Nothing but [Stats].StoreNowSupplied being false shows it. A store with no clock at all is the only
 	// excuse, and the adapter says so in its documentation.
 	StoreNow int64
+	// Attempts is the number of times the adapter read the whole file for this full read (zero or one: once). A read
+	// again is a [Stats].FullRereads.
+	Attempts int
+	// Inconsistent says that the items of a full read disagree with the members the count was taken from, and
+	// stayed so over every read the adapter made: the offset is recorded (deltas keep it) but is not trusted as the
+	// state of the store, so a transient disagreement that ends is no change of the offset, and no flap.
+	Inconsistent bool
 	// HasCount says that Count is supplied.
 	HasCount bool
 	// HasStoreNow says that StoreNow is supplied.
@@ -177,6 +184,8 @@ type Stats struct {
 	// FullPasses and DeltaPasses count committed passes.
 	FullPasses  int
 	DeltaPasses int
+	// FullRereads counts the reads of the whole file that an adapter made again within a full read ([Read.Attempts]).
+	FullRereads int
 	// ItemsApplied counts items that changed the held state; TombstonesApplied counts the tombstones among them.
 	ItemsApplied      int
 	TombstonesApplied int
