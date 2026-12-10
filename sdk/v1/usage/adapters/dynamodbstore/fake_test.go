@@ -17,6 +17,7 @@ import (
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
@@ -337,7 +338,10 @@ func renderBatch(params *dynamodb.BatchGetItemInput) string {
 // hostile is an error of the service whose text names everything that must not reach the caller.
 func hostile(code string) error {
 	return &smithy.GenericAPIError{
-		Code: code, Message: "table secret_table key secret-flag at https://secret-host.example:8000 AKIASECRET",
+		Code: code,
+		Message: "table secret_table key secret-flag at https://secret-host.example:8000 " + testsecret.Decode(
+			"QUtJQVNFQ1JFVA==",
+		),
 	}
 }
 

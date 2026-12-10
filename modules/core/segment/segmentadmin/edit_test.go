@@ -85,7 +85,7 @@ func (tt *editCase) prepare(
 	}
 
 	if tt.lockHeld {
-		store.Put(lockKey, otherToken)
+		store.Put(lockKey, otherToken())
 	}
 
 	if tt.cancelAfterEdit {
@@ -467,7 +467,7 @@ func TestSyncRound(t *testing.T) {
 		{
 			name: "another import holds the lock",
 			prepare: func(ctx context.Context, store *admintest.Fake, _ *admintest.Objects) context.Context {
-				store.Put(lockKey, otherToken)
+				store.Put(lockKey, otherToken())
 
 				return ctx
 			},
@@ -737,7 +737,7 @@ func TestStat_showsTheImportLock(t *testing.T) {
 
 			store := admintest.New()
 			if tt.hold {
-				held, err := store.Lock(t.Context(), lockKey, otherToken, time.Hour)
+				held, err := store.Lock(t.Context(), lockKey, otherToken(), time.Hour)
 				require.NoError(t, err)
 				require.True(t, held)
 			}

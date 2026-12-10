@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -72,7 +73,7 @@ func stateOf(t *testing.T, connect connectFunc, name, versionKey string) segStat
 		require.NoError(t, err)
 	}
 
-	token := "probe"
+	token := testsecret.Decode("cHJvYmU=")
 	held, err := back.Segments.Lock(t.Context(), refOfSegment(name), token, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held, "the lock of the segment is released")

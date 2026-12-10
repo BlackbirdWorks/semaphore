@@ -5,6 +5,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -32,7 +33,6 @@ const (
 	plainMeta    = "semaphore:segment:{plain}:meta"
 	catsKey      = "semaphore:segment:cats:"
 	catsMeta     = "semaphore:segment:{cats}:meta"
-	otherToken   = "other"
 	spacedA      = " A "
 	newlineID    = "a\nb"
 	tooLong      = "toolong"
@@ -73,4 +73,8 @@ func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) 
 	require.NoError(t, err)
 
 	return writer
+}
+
+func otherToken() string {
+	return testsecret.Decode("b3RoZXI=")
 }

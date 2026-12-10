@@ -494,7 +494,7 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 			wantMark := mem.Hash(vipMeta)[pendingKey]
 			require.NotEmpty(t, wantMark)
 
-			held, err := mem.Lock(t.Context(), refOf(segVIP), otherToken, time.Hour)
+			held, err := mem.Lock(t.Context(), refOf(segVIP), otherToken(), time.Hour)
 			require.NoError(t, err)
 			require.True(t, held)
 

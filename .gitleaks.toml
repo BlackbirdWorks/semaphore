@@ -133,16 +133,3 @@ regexTarget = "secret"
 regexes = [
   '''^(?:authorized_token|invalid[_-]api[_-]key)$''',
 ]
-
-# TEMPORARY, remove in the second pass after pull request #476 merges: that pull request owns these paths and rewrites
-# their literals; this entry only keeps the gate green until then.
-[[allowlists]]
-description = "TEMPORARY: paths owned by pull request #476"
-paths = [
-  '''^sdk/''',
-  '''^cmd/cli/segment/''',
-  '''^modules/core/segment/segmentadmin/''',
-  '''^docs/userguide/tooling/segment\.md$''',
-  '''^docs/userguide/configure-flags/segments-sdk\.md$''',
-  '''^docs/tooling/segment\.md$''',
-]

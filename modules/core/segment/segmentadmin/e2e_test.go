@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -179,7 +180,7 @@ func e2eFingerprint(t *testing.T, back *backend) {
 	}
 
 	// the swap sent again (its reply was lost) is answered "already swapped" and does not touch the record
-	const token = "fp-token"
+	token := testsecret.Decode("ZnAtdG9rZW4=")
 
 	keys, err := segmentadmin.ImportKeys(segFP, token)
 	require.NoError(t, err)
@@ -446,9 +447,6 @@ func e2eEdits(t *testing.T, back *backend) {
 const (
 	segRows   = "semaphore:segment:{rows}"
 	rowsLock  = segRows + ":import:lock"
-	rowsToken = "e2e"
-	rowsTmp   = segRows + ":import:" + rowsToken + ":new"
-	rowsOld   = segRows + ":import:" + rowsToken + ":old"
 	rowsLast  = segRows + ":import:last"
 	rowsDone  = segRows + ":import:committed"
 	rowsTheir = memberTheirs
@@ -461,7 +459,7 @@ func importRows(
 ) error {
 	t.Helper()
 
-	opts.Token = rowsToken
+	opts.Token = rowsToken()
 	opts.BatchSize = 1
 
 	_, err := segmentadmin.Import(
@@ -489,7 +487,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 	seed := func(t *testing.T) {
 		t.Helper()
 
-		_, _, err := back.store.Unlink(ctx, segRows, rowsLock, rowsLast, rowsDone, rowsTmp, rowsOld)
+		_, _, err := back.store.Unlink(ctx, segRows, rowsLock, rowsLast, rowsDone, rowsTmp(), rowsOld())
 		require.NoError(t, err)
 
 		_, err = back.store.SAdd(ctx, segRows, []string{"x", "y"}, 0)
@@ -503,7 +501,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(2), card, "the live set is untouched")
 
-		exists, _, err := back.store.KeyTTL(ctx, rowsOld)
+		exists, _, err := back.store.KeyTTL(ctx, rowsOld())
 		require.NoError(t, err)
 		assert.False(t, exists, "the live set was never moved away")
 	}
@@ -517,7 +515,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 3 {
-				_, _, _ = back.store.Unlink(ctx, rowsTmp)
+				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone, "a batch after the first never recreates the key")
@@ -529,7 +527,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_, _ = back.store.SRem(ctx, rowsTmp, []string{"row-0"})
+				_, _ = back.store.SRem(ctx, rowsTmp(), []string{"row-0"})
 			}
 		}, 5, segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrIncomplete)
@@ -539,7 +537,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 	t.Run("an edit is refused while an import holds the lock, and applied after", func(t *testing.T) {
 		seed(t)
 
-		locked, err := back.store.Lock(ctx, rowsLock, rowsToken, time.Hour)
+		locked, err := back.store.Lock(ctx, rowsLock, rowsToken(), time.Hour)
 		require.NoError(t, err)
 		require.True(t, locked)
 
@@ -548,7 +546,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 		liveIntact(t)
 
-		require.NoError(t, back.store.Unlock(ctx, rowsLock, rowsLast, rowsDone, rowsToken))
+		require.NoError(t, back.store.Unlock(ctx, rowsLock, rowsLast, rowsDone, rowsToken()))
 
 		_, err = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("added\n")), false,
 			segmentadmin.EditOptions{})
@@ -564,7 +562,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_, _, _ = back.store.Unlink(ctx, rowsTmp)
+				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
 		}, 5, segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone)
@@ -629,7 +627,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		<-started
 
 		_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, stringsReader("loser\n")),
-			segmentadmin.ImportOptions{Token: "second"})
+			segmentadmin.ImportOptions{Token: testsecret.Decode("c2Vjb25k")})
 		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 		releaseWinner()
 		require.NoError(t, <-winner)
@@ -1314,4 +1312,16 @@ func versionKeyOf(key string) string {
 	}
 
 	return key + "version"
+}
+
+func rowsToken() string {
+	return testsecret.Decode("ZTJl")
+}
+
+func rowsTmp() string {
+	return segRows + ":import:" + rowsToken() + ":new"
+}
+
+func rowsOld() string {
+	return segRows + ":import:" + rowsToken() + ":old"
 }

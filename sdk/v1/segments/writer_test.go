@@ -262,14 +262,14 @@ func setCases3() []setCase {
 	return []setCase{
 		{
 			name: "another writer holds the lock", segment: segVIP, seed: []string{"a"}, input: []string{"b"},
-			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Hold(refOf(segVIP), otherToken) },
+			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Hold(refOf(segVIP), otherToken()) },
 			wantErr: segments.ErrWriterRunning, wantMembers: []string{"a"}, wantLocked: true,
 		},
 		{
 			name: "a lock that is lost ends the call and the relays are told", segment: segVIP, seed: []string{"a"},
 			input: []string{"b", "c"}, opts: inPlace(),
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
-				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
+				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken()) })
 			},
 			wantErr: segments.ErrLockLost, wantMembers: []string{"a", "b", "c"}, wantLocked: true,
 			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
@@ -335,7 +335,7 @@ func setCases3() []setCase {
 			seed: []string{"a"}, input: []string{"b"}, wantMembers: []string{"a"}, wantLocked: true,
 			wantErr: segmentstest.ErrNoLock,
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
-				mem.AfterCall("LOCK", func() { mem.Hold(refOf(segVIP), otherToken) })
+				mem.AfterCall("LOCK", func() { mem.Hold(refOf(segVIP), otherToken()) })
 			},
 			wantWrites: []string{replaceVIP}, want: segments.Report{Read: 1, Accepted: 1},
 		},

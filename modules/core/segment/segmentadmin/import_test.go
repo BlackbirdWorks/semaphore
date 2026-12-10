@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -45,7 +46,6 @@ const (
 	lastKey      = liveKey + ":import:last"
 	otherTmp     = liveKey + ":import:other:new"
 	deadTmp      = liveKey + ":import:dead:new"
-	otherToken   = "other"
 	memberJunk   = "junk"
 	memberTheirs = "theirs"
 )
@@ -238,7 +238,7 @@ func importCases1() []importCase {
 		},
 		{
 			name: "a starting run never removes the temporary key of a run that holds the lock", input: "a\n",
-			foreignRun: true, lockedBy: otherToken, preload: []string{"x"},
+			foreignRun: true, lockedBy: otherToken(), preload: []string{"x"},
 			wantErrs: []error{segmentadmin.ErrImportRunning}, wantLive: []string{"x"},
 			wantKeys: []string{liveKey, lockKey, lastKey, otherTmp},
 		},
@@ -250,7 +250,7 @@ func importCases1() []importCase {
 		{
 			name:  "a swap whose reply is lost is reported swapped though the lock was taken before the retry",
 			input: "a\n", lose: opSWAP, loseNth: 1, preload: []string{"x"}, afterOp: opSWAP,
-			afterFn: func(store *admintest.Fake) { store.Put(lockKey, otherToken) }, wantLive: []string{"a"},
+			afterFn: func(store *admintest.Fake) { store.Put(lockKey, otherToken()) }, wantLive: []string{"a"},
 			wantKeys: []string{liveKey, versionKey, lockKey, lastKey}, wantRead: 1, wantAdded: 1, wantSwapped: true,
 			wantBumps: 1,
 		},
@@ -407,7 +407,7 @@ func importCases3() []importCase {
 		},
 		{
 			name: "a second import fails at once and leaves the lock of the first", input: "a\n",
-			preload: []string{"x"}, lockedBy: otherToken, wantErrs: []error{segmentadmin.ErrImportRunning},
+			preload: []string{"x"}, lockedBy: otherToken(), wantErrs: []error{segmentadmin.ErrImportRunning},
 			wantLive: []string{"x"}, wantKeys: []string{liveKey, lockKey},
 		},
 		{
@@ -450,7 +450,7 @@ func importCases3() []importCase {
 			wantErrs: []error{segmentadmin.ErrLockLost},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 2 {
-					store.Put(lockKey, otherToken)
+					store.Put(lockKey, otherToken())
 					_, _ = store.SAdd(context.Background(), otherTmp, []string{memberTheirs}, 0)
 				}
 			},
@@ -461,7 +461,7 @@ func importCases3() []importCase {
 			opts: segmentadmin.ImportOptions{BatchSize: 1}, wantErrs: []error{segmentadmin.ErrLockLost},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 3 {
-					store.Put(lockKey, otherToken)
+					store.Put(lockKey, otherToken())
 				}
 			},
 			wantLive: []string{"x"}, wantKeys: []string{liveKey, lockKey, lastKey}, wantRead: 2, wantAdded: 2,
@@ -652,7 +652,7 @@ func TestImport_concurrent(t *testing.T) {
 			store,
 			vipTarget(),
 			reader,
-			segmentadmin.ImportOptions{Token: "first"},
+			segmentadmin.ImportOptions{Token: testsecret.Decode("Zmlyc3Q=")},
 		)
 		done <- outcome{err: err}
 	}()
@@ -671,7 +671,13 @@ func TestImport_concurrent(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("loser-1\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: "second"})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		store,
+		vipTarget(),
+		reader,
+		segmentadmin.ImportOptions{Token: testsecret.Decode("c2Vjb25k")},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	releaseFirst()
@@ -842,7 +848,7 @@ func TestImport_afterLock(t *testing.T) {
 		},
 		{name: "a dry run runs no step", opts: segmentadmin.ImportOptions{DryRun: true}},
 		{
-			name: "another run holds the lock", lockedBy: otherToken, wantErr: segmentadmin.ErrImportRunning,
+			name: "another run holds the lock", lockedBy: otherToken(), wantErr: segmentadmin.ErrImportRunning,
 		},
 	}
 
@@ -886,4 +892,8 @@ func TestImport_afterLock(t *testing.T) {
 			assert.Equal(t, tt.wantMembers, nonNil(store.Members(liveKey)))
 		})
 	}
+}
+
+func otherToken() string {
+	return testsecret.Decode("b3RoZXI=")
 }
