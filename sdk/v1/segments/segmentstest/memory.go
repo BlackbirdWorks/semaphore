@@ -1,0 +1,625 @@
+// Package segmentstest has an in-memory [store.Store] with failure injection, for tests of code that uses the segment
+// writer without a server, and a contract suite ([RunContract]) that every adapter must pass.
+package segmentstest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+var (
+	// ErrInjected is the failure that [Memory.Fail] and [Memory.FailFrom] return.
+	ErrInjected = errors.New("injected failure")
+	// ErrEmpty is returned by a replacement without a member that was not allowed to be empty.
+	ErrEmpty = errors.New("empty replacement")
+	// ErrNoLock is returned by a replacement whose token does not hold the lock.
+	ErrNoLock = errors.New("the lock does not hold the token")
+	// ErrUnsupported is returned by a replacement of the keys layout.
+	ErrUnsupported = errors.New("the keys layout cannot be replaced whole")
+)
+
+// defaultPage is the size of a page of a scan.
+const defaultPage = 1000
+
+// Memory is an in-memory store. It is safe for concurrent use. It records every call as "<OP> <name>" (never a
+// member).
+type Memory struct {
+	members  map[string]map[string]struct{}
+	locks    map[string]string
+	values   map[string]string
+	metas    map[string]store.Meta
+	lost     map[string]int
+	failures map[string]int
+	failFrom map[string]int
+	seen     map[string]int
+	after    map[string]func()
+	calls    []string
+	shapes   [][]int
+	pageSize int
+	mu       sync.Mutex
+	twice    bool
+}
+
+var _ store.Store = (*Memory)(nil)
+
+// NewMemory returns an empty store.
+func NewMemory() *Memory {
+	return &Memory{
+		members: map[string]map[string]struct{}{}, locks: map[string]string{}, values: map[string]string{},
+		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
+		seen: map[string]int{}, after: map[string]func(){},
+	}
+}
+
+// Fail makes the nth next call of an operation ("LOCK", "SCAN", "APPLY", "REPLACE", "ANNOUNCE", "WRITEMETA" ...) fail
+// with [ErrInjected]; n is 1 for the next call. The operation "RELEASE" fails the release of the lock at the end of a
+// REPLACE that swapped, with an error that wraps [store.ErrNotReleased].
+func (m *Memory) Fail(op string, nth int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.failures[op] = nth
+}
+
+// FailFrom makes every call of an operation from the nth next one on fail, as a store that stays down does.
+func (m *Memory) FailFrom(op string, nth int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.failFrom[op] = m.seen[op] + nth
+}
+
+// AfterCall runs fn once a call of an operation has been applied, without the lock of the store held: it may use the
+// store or cancel a context.
+func (m *Memory) AfterCall(op string, fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.after[op] = fn
+}
+
+// WithPageSize makes a scan answer at most n ids a page, and with twice every page a second time, as a SCAN may do.
+func (m *Memory) WithPageSize(n int, twice bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.pageSize, m.twice = n, twice
+}
+
+// Heal ends the failures that [Memory.Fail], [Memory.FailFrom] and [Memory.LoseReply] set for an operation.
+func (m *Memory) Heal(operation string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.failures, operation)
+	delete(m.failFrom, operation)
+	delete(m.lost, operation)
+}
+
+// Shapes returns, for each call of Apply so far, the number of ids in each of its batches: how the writer cut and
+// pipelined the ids (never an id).
+func (m *Memory) Shapes() [][]int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	out := make([][]int, len(m.shapes))
+	for i, shape := range m.shapes {
+		out[i] = slices.Clone(shape)
+	}
+
+	return out
+}
+
+// Calls returns the calls so far, in order.
+func (m *Memory) Calls() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return slices.Clone(m.calls)
+}
+
+// Members returns the sorted members of a segment.
+func (m *Memory) Members(ref *store.Ref) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.sorted(ref)
+}
+
+// Seed puts members in a segment without a call.
+func (m *Memory) Seed(ref *store.Ref, ids ...string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	set := m.set(ref)
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+}
+
+// Hold makes a token the holder of the lock of a segment, without a call: another writer.
+func (m *Memory) Hold(ref *store.Ref, token string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.locks[ref.Key] = token
+}
+
+// Held tells whether the lock of the segment is held.
+func (m *Memory) Held(ref *store.Ref) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	_, held := m.locks[ref.Key]
+
+	return held
+}
+
+// Version reads a version key without a call.
+func (m *Memory) Version(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.values[key]
+}
+
+// Hash reads a metadata record without a call, as the hash that a Valkey adapter keeps (names and values).
+func (m *Memory) Hash(key string) map[string]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	meta := m.metas[key]
+	out := map[string]string{}
+
+	if meta.Version > 0 {
+		out["version"] = strconv.FormatInt(meta.Version, 10)
+		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
+		out["layout"], out["mode"] = string(meta.Layout), meta.Mode
+	}
+
+	if meta.HasMembers {
+		out["members"] = strconv.FormatInt(meta.Members, 10)
+	}
+
+	if meta.Pending != "" {
+		out["pending"] = meta.Pending
+	}
+
+	return out
+}
+
+// Expire ends the life of the lock of a segment, as its ttl does when it has passed.
+func (m *Memory) Expire(ref *store.Ref) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.locks, ref.Key)
+}
+
+// LoseReply makes the nth next call of an operation ("APPLY", "REPLACE") take effect and then fail with
+// [ErrInjected], as a call does whose reply was lost. A lost REPLACE wraps [store.ErrMaybeChanged].
+func (m *Memory) LoseReply(op string, nth int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.lost[op] = nth
+}
+
+// Lock implements [store.Store].
+func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.Duration) (bool, error) {
+	defer m.runAfter("LOCK")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "LOCK", ref.Name)
+	if err != nil {
+		return false, err
+	}
+
+	holder, held := m.locks[ref.Key]
+	if held && holder != token {
+		return false, nil
+	}
+
+	m.locks[ref.Key] = token
+
+	return true, nil
+}
+
+// Unlock implements [store.Store].
+func (m *Memory) Unlock(ctx context.Context, ref *store.Ref, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "UNLOCK", ref.Name)
+	if err != nil {
+		return err
+	}
+
+	if m.locks[ref.Key] == token {
+		delete(m.locks, ref.Key)
+	}
+
+	return nil
+}
+
+// Scan implements [store.Store].
+func (m *Memory) Scan(ctx context.Context, ref *store.Ref, page func(ids []string) error) error {
+	m.mu.Lock()
+
+	err := m.enter(ctx, "SCAN", ref.Name)
+	if err != nil {
+		m.mu.Unlock()
+
+		return err
+	}
+
+	ids := m.sorted(ref)
+	size := m.pageSize
+
+	if size <= 0 {
+		size = defaultPage
+	}
+
+	twice := m.twice
+
+	m.mu.Unlock()
+
+	for chunk := range slices.Chunk(ids, size) {
+		for range 1 + btoi(twice) {
+			err = page(slices.Clone(chunk))
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func btoi(on bool) int {
+	if on {
+		return 1
+	}
+
+	return 0
+}
+
+// Contains implements [store.Store].
+func (m *Memory) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "CONTAINS", ref.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]bool, len(ids))
+
+	for i, id := range ids {
+		_, out[i] = m.members[ref.Key][id]
+	}
+
+	return out, nil
+}
+
+// Apply implements [store.Store]: every batch is one step, and a lock that is not the token's ends it.
+func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	defer m.runAfter("APPLY")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var (
+		changed int64
+		held    = true
+		shape   = make([]int, len(change.Batches))
+	)
+
+	for i, batch := range change.Batches {
+		shape[i] = len(batch)
+	}
+
+	m.shapes = append(m.shapes, shape)
+
+	for _, batch := range change.Batches {
+		err := m.enter(ctx, "APPLY", ref.Name)
+		if err != nil {
+			return changed, held, err
+		}
+
+		if m.locks[ref.Key] != change.Token {
+			held = false
+
+			continue
+		}
+
+		set := m.set(ref)
+
+		for _, id := range batch {
+			_, present := set[id]
+
+			switch {
+			case change.Remove && present:
+				delete(set, id)
+
+				changed++
+			case !change.Remove && !present:
+				set[id] = struct{}{}
+
+				changed++
+			}
+		}
+	}
+
+	return changed, held, m.takeLost("APPLY")
+}
+
+// Replace implements [store.Store], as the Valkey adapter does: the keys layout cannot be replaced; a lock that
+// another token holds refuses the swap; a free lock (it expired) is taken for the token; the lock is released when the
+// swap is done.
+func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
+	defer m.runAfter("REPLACE")
+
+	next := map[string]struct{}{}
+
+	for id := range rep.IDs {
+		next[id] = struct{}{}
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "REPLACE", ref.Name)
+	if err != nil {
+		return 0, err
+	}
+
+	if ref.Layout == store.LayoutKeys {
+		return 0, ErrUnsupported
+	}
+
+	holder, held := m.locks[ref.Key]
+
+	switch {
+	case held && holder != rep.Token:
+		return 0, ErrNoLock
+	case len(next) == 0 && !rep.AllowEmpty:
+		return 0, ErrEmpty
+	}
+
+	m.members[ref.Key] = next
+	delete(m.locks, ref.Key) // the swap takes a free lock for the token, as Lock does, and gives it back when done
+
+	writes := int64((len(next)+rep.BatchSize-1)/rep.BatchSize) + 1
+
+	if left := m.failures["RELEASE"]; left > 0 { // the swap happened and the release of the lock failed
+		m.failures["RELEASE"] = left - 1
+
+		if left == 1 {
+			m.locks[ref.Key] = rep.Token
+
+			return writes, fmt.Errorf("memory store: RELEASE: %w: %w", store.ErrNotReleased, ErrInjected)
+		}
+	}
+
+	return writes, m.takeLost("REPLACE")
+}
+
+// Count implements [store.Store].
+func (m *Memory) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "COUNT", ref.Name)
+	if err != nil {
+		return 0, false, err
+	}
+
+	count := len(m.members[ref.Key])
+	if ref.Layout == store.LayoutKeys && count > limit {
+		return int64(limit), true, nil
+	}
+
+	return int64(count), false, nil
+}
+
+// Announce implements [store.Store].
+func (m *Memory) Announce(ctx context.Context, key, value string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "ANNOUNCE", key)
+	if err != nil {
+		return err
+	}
+
+	m.values[key] = value
+
+	return nil
+}
+
+// Value implements [store.Store].
+func (m *Memory) Value(ctx context.Context, key string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "VALUE", key)
+	if err != nil {
+		return "", false, err
+	}
+
+	value, ok := m.values[key]
+
+	return value, ok, nil
+}
+
+// WriteMeta implements [store.Store].
+func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "WRITEMETA", key)
+	if err != nil {
+		return 0, err
+	}
+
+	rec := m.metas[key]
+	rec.Version++
+	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
+	rec.Members, rec.HasMembers = 0, meta.HasMembers
+
+	switch {
+	case meta.CountSet != nil: // counted at the write, as the server does in its script
+		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
+	case meta.HasMembers:
+		rec.Members = meta.Members
+	}
+
+	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+		rec.Pending = ""
+	}
+
+	m.metas[key] = rec
+
+	return rec.Version, nil
+}
+
+// SetPending implements [store.Store].
+func (m *Memory) SetPending(ctx context.Context, key, id string) error {
+	defer m.runAfter("SETPENDING")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "SETPENDING", key)
+	if err != nil {
+		return err
+	}
+
+	rec := m.metas[key]
+	rec.Pending = id
+	m.metas[key] = rec
+
+	return nil
+}
+
+// ClearPending implements [store.Store].
+func (m *Memory) ClearPending(ctx context.Context, key, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "CLEARPENDING", key)
+	if err != nil {
+		return err
+	}
+
+	rec := m.metas[key]
+	if rec.Pending == id {
+		rec.Pending = ""
+		m.metas[key] = rec
+	}
+
+	return nil
+}
+
+// Meta implements [store.Store].
+func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
+	defer m.runAfter("META")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "META", key)
+	if err != nil {
+		return store.Meta{}, false, err
+	}
+
+	meta := m.metas[key]
+
+	return meta, meta.Version > 0, nil
+}
+
+// takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.
+func (m *Memory) takeLost(operation string) error {
+	left := m.lost[operation]
+	if left == 0 {
+		return nil
+	}
+
+	m.lost[operation] = left - 1
+	if left > 1 {
+		return nil
+	}
+
+	if operation == "REPLACE" {
+		return fmt.Errorf("memory store: %s: %w: %w", operation, store.ErrMaybeChanged, ErrInjected)
+	}
+
+	return fmt.Errorf("memory store: %s: %w", operation, ErrInjected)
+}
+
+func (m *Memory) sorted(ref *store.Ref) []string {
+	out := make([]string, 0, len(m.members[ref.Key]))
+	for id := range m.members[ref.Key] {
+		out = append(out, id)
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+func (m *Memory) set(ref *store.Ref) map[string]struct{} {
+	set := m.members[ref.Key]
+	if set == nil {
+		set = map[string]struct{}{}
+		m.members[ref.Key] = set
+	}
+
+	return set
+}
+
+// enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
+func (m *Memory) enter(ctx context.Context, opName, name string) error {
+	m.calls = append(m.calls, opName+" "+name)
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("memory store: %w", err)
+	}
+
+	m.seen[opName]++
+
+	if from := m.failFrom[opName]; from > 0 && m.seen[opName] >= from {
+		return fmt.Errorf("memory store: %s: %w", opName, ErrInjected)
+	}
+
+	if left := m.failures[opName]; left > 0 {
+		m.failures[opName] = left - 1
+		if left == 1 {
+			return fmt.Errorf("memory store: %s: %w", opName, ErrInjected)
+		}
+	}
+
+	return nil
+}
+
+func (m *Memory) runAfter(op string) {
+	m.mu.Lock()
+	fn := m.after[op]
+	m.mu.Unlock()
+
+	if fn != nil {
+		fn()
+	}
+}

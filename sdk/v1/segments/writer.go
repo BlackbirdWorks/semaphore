@@ -1,0 +1,404 @@
+package segments
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+var (
+	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
+	// expires by itself.
+	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
+	// ErrLockNotReleased is returned, with the result of the call, when the members were changed by a swap and the lock
+	// of the segment could not be released afterwards: it ends by its ttl, and a writer is refused until then.
+	ErrLockNotReleased = errors.New("the members were changed, but the lock of the segment was not released")
+	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
+	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
+	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
+	// would empty the segment.
+	ErrEmptyInput = segmentadmin.ErrEmptyInput
+	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
+	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
+	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work.
+	ErrPartial = segmentadmin.ErrPartial
+	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
+	// [Writer.Bump].
+	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
+	// ErrMetaNotWritten is returned when the metadata was not written, before the members were changed or after: the
+	// same call again applies what is missing and records it; [Writer.Bump] records a change that was applied.
+	ErrMetaNotWritten = errors.New(
+		"the metadata was not written: repeat the call, or call Bump if the change was applied")
+	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
+	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
+	// ErrBadOptions is returned for an option out of its bounds.
+	ErrBadOptions = segmentadmin.ErrBadOptions
+)
+
+// The bounds of a writer.
+const (
+	// DefaultBatchSize is the members of one command.
+	DefaultBatchSize = 1000
+	// MaxBatchSize is the most members of one command.
+	MaxBatchSize = 100_000
+	// DefaultPipeline is how many commands go out in one round trip.
+	DefaultPipeline = 16
+	// MaxPipeline is the most commands of one round trip.
+	MaxPipeline = 1024
+	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
+	DefaultSwapShare = 0.5
+	// DefaultLockTTL is the life of the lock of a writer.
+	DefaultLockTTL = time.Hour
+
+	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
+	finishTimeout = 10 * time.Second
+	tries         = 3
+	retryDelay    = 100 * time.Millisecond
+	tokenBytes    = 16
+	versionBytes  = 8
+)
+
+// Report is what a change did. It holds counts only, never a member.
+type Report struct {
+	Version     string
+	Rejected    segmentadmin.Rejections
+	Read        int64
+	Accepted    int64
+	Added       int64
+	Removed     int64
+	Unchanged   int64
+	Duplicates  int64
+	Writes      int64
+	MetaVersion int64
+	Swapped     bool
+	DryRun      bool
+}
+
+// config is what the options of [New] set.
+type config struct {
+	wait      func(ctx context.Context, delay time.Duration) error
+	prefix    string
+	normalize resolver.Normalization
+	maxID     int
+	batch     int
+	pipeline  int
+	lockTTL   time.Duration
+	swapShare float64
+}
+
+// Option changes a [Writer].
+type Option func(*config)
+
+// WithKeyPrefix sets the key prefix of the connection of the relay (the default is the one of the relay), from which
+// the default key and the metadata key of a segment are made.
+func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
+
+// WithNormalize sets how ids are normalised before they are written and looked up: the same as the resolver of the
+// relay, because the relay looks an id up as it normalises it. The default is none.
+func WithNormalize(norm resolver.Normalization) Option { return func(c *config) { c.normalize = norm } }
+
+// WithMaxIDBytes sets the longest id: a longer one is rejected, as the relay would not look it up. Zero means no
+// bound.
+func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit } }
+
+// WithBatchSize sets the members of one command (default [DefaultBatchSize]).
+func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
+
+// WithPipeline sets how many commands go out in one round trip (default [DefaultPipeline]).
+func WithPipeline(commands int) Option { return func(c *config) { c.pipeline = commands } }
+
+// WithLockTTL sets the life of the lock of a writer, refreshed by every batch (default [DefaultLockTTL]). A writer
+// that dies holds the segment this long.
+func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL = ttl } }
+
+// WithSwapShare sets the share of changed ids from which a snapshot set is replaced whole, 0 to 1; zero never
+// replaces (default [DefaultSwapShare]). The share is the ids to add and to remove, of every id of the store and of
+// the list.
+func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare = share } }
+
+// WithWait sets the pause between the tries of a step whose reply may have been lost (default a timer). A test passes
+// one that returns at once.
+func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
+	return func(c *config) { c.wait = wait }
+}
+
+// CallOption changes one call of a [Writer].
+type CallOption func(*callConfig)
+
+type callConfig struct {
+	allowEmpty bool
+	dryRun     bool
+}
+
+// WithAllowEmpty lets an empty list empty the segment.
+func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = true } }
+
+// WithDryRun reads, plans and writes nothing: the report says what would change.
+func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
+
+// segment is a definition with what is derived from it.
+type segment struct {
+	metaKey    string
+	versionKey string
+	mode       Mode
+	runKeys    segmentadmin.RunKeys
+	used       []usedKey
+	ref        store.Ref
+}
+
+// kindImport names the import keys of a segment in an error.
+const kindImport = "import key"
+
+// usedKey is a key that a segment uses, with what it is for.
+type usedKey struct {
+	kind   string
+	key    string
+	prefix bool
+}
+
+// Writer reads and writes the members of the segments it was made with. It is safe for concurrent use: two writes to
+// one segment are two writers, and the second one is refused while the first runs.
+type Writer struct {
+	store    Store
+	segments map[string]*segment
+	cfg      config
+}
+
+// New returns a writer of the segments, over a store adapter.
+func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
+	cfg := config{
+		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,
+		wait: ctxwait.Sleep,
+	}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	err := cfg.check()
+	if err != nil {
+		return nil, err
+	}
+
+	writer := &Writer{
+		store:    backend,
+		cfg:      cfg,
+		segments: make(map[string]*segment, len(defs)),
+	}
+
+	for i := range defs {
+		def := defs[i]
+
+		err = def.check()
+		if err != nil {
+			return nil, err
+		}
+
+		if _, dup := writer.segments[def.Name]; dup {
+			return nil, fmt.Errorf("%w: %s is defined twice", ErrBadDefinition, def.Name)
+		}
+
+		var seg *segment
+
+		seg, err = writer.segmentOf(&def)
+		if err != nil {
+			return nil, err
+		}
+
+		err = writer.checkOverlap(seg)
+		if err != nil {
+			return nil, err
+		}
+
+		writer.segments[def.Name] = seg
+	}
+
+	return writer, nil
+}
+
+func (cfg *config) check() error {
+	switch {
+	case cfg.batch < 1 || cfg.batch > MaxBatchSize:
+		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, MaxBatchSize)
+	case cfg.pipeline < 1 || cfg.pipeline > MaxPipeline:
+		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, MaxPipeline)
+	case cfg.swapShare < 0 || cfg.swapShare > 1:
+		return fmt.Errorf("%w: swap share must be 0 to 1", ErrBadOptions)
+	case cfg.lockTTL < time.Second:
+		return fmt.Errorf("%w: lock ttl must be a second or more", ErrBadOptions)
+	case cfg.maxID < 0:
+		return fmt.Errorf("%w: max id bytes must not be negative", ErrBadOptions)
+	}
+
+	switch cfg.normalize {
+	case "", resolver.NormalizeNone, resolver.NormalizeTrimLower:
+	default:
+		return fmt.Errorf("%w: normalize must be none or trimLower", ErrBadOptions)
+	}
+
+	return nil
+}
+
+// NewFromDocument returns a writer of the dynamic segments of a segments document that are on a connection (see
+// [DefinitionsOf]): connection is the name of the connection that the store belongs to. A call for a segment of another
+// connection is [ErrUnknownSegment]. The connection may be empty when the document uses only one.
+func NewFromDocument(
+	backend Store, doc *flagspec.SegmentsDocument, connection string, opts ...Option,
+) (*Writer, error) {
+	defs, err := DefinitionsOf(doc, connection)
+	if err != nil {
+		return nil, err
+	}
+
+	return New(backend, defs, opts...)
+}
+
+func (w *Writer) segmentOf(def *Definition) (*segment, error) {
+	layout := def.Layout
+	if layout == "" {
+		layout = LayoutSet
+	}
+
+	mode := def.Mode
+	if mode == "" {
+		mode = ModeSnapshot
+	}
+
+	key := def.Key
+	if key == "" {
+		key = redisproto.DefaultKey(w.cfg.prefix, def.Name, redisproto.Layout(layout))
+	}
+
+	metaKey := redisproto.MetaKey(w.cfg.prefix, def.Name)
+
+	keys, err := segmentadmin.ImportKeys(key, "")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", ErrBadDefinition, def.Name, err)
+	}
+
+	reserved := []string{metaKey, keys.Lock, keys.Last, keys.Committed, keys.Source}
+	if def.VersionKey != "" {
+		reserved = append(reserved, def.VersionKey)
+	}
+
+	memberKind := "member key"
+	if layout == LayoutKeys {
+		memberKind = "member key prefix"
+	}
+
+	used := []usedKey{
+		{kind: memberKind, key: key, prefix: layout == LayoutKeys},
+		{kind: "lock key", key: keys.Lock}, {kind: kindImport, key: keys.Last},
+		{kind: kindImport, key: keys.Committed}, {kind: kindImport, key: keys.Source},
+		{kind: "metadata key", key: metaKey},
+	}
+	if def.VersionKey != "" {
+		used = append(used, usedKey{kind: "version key", key: def.VersionKey})
+	}
+
+	return &segment{
+		ref:     store.Ref{Name: def.Name, Key: key, Layout: layout, Reserved: reserved},
+		metaKey: metaKey, versionKey: def.VersionKey, mode: mode, runKeys: keys, used: used,
+	}, nil
+}
+
+// checkOverlap refuses a segment that uses a key that another segment uses (or the same segment twice): its member key
+// or prefix, its lock, import, metadata or version key. A key under the member key prefix of a keys layout segment
+// counts as used by that prefix, but the control keys of the segment itself may lie under its own prefix: they are
+// reserved. The error names the two segments and the kinds of key, never a member.
+func (w *Writer) checkOverlap(seg *segment) error {
+	for i, one := range seg.used {
+		for _, two := range seg.used[i+1:] {
+			if one.key == two.key {
+				return overlap(seg, &one, seg, &two)
+			}
+		}
+	}
+
+	for _, other := range w.segments {
+		for _, one := range seg.used {
+			for _, two := range other.used {
+				if one.key == two.key || one.prefix && strings.HasPrefix(two.key, one.key) ||
+					two.prefix && strings.HasPrefix(one.key, two.key) {
+					return overlap(seg, &one, other, &two)
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func overlap(first *segment, one *usedKey, second *segment, two *usedKey) error {
+	return fmt.Errorf("%w: the %s of segment %s meets the %s of segment %s",
+		ErrKeyOverlap, one.kind, first.ref.Name, two.kind, second.ref.Name)
+}
+
+// reservedMember tells whether a member of a keys layout segment would be one of the keys that the writer keeps next
+// to the members (the lock, the import keys, the metadata, the version key).
+func (seg *segment) reservedMember(id string) bool {
+	if seg.ref.Layout != LayoutKeys {
+		return false
+	}
+
+	key := seg.ref.Key + id
+
+	return slices.Contains(seg.ref.Reserved, key) || seg.runKeys.Owns(key)
+}
+
+func (w *Writer) segment(name string) (*segment, error) {
+	seg, ok := w.segments[name]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownSegment, name)
+	}
+
+	return seg, nil
+}
+
+// newToken is a random value for the lock.
+func newToken(size int) (string, error) {
+	raw := make([]byte, size)
+
+	_, err := rand.Read(raw)
+	if err != nil {
+		return "", fmt.Errorf("make a random value: %w", err)
+	}
+
+	return hex.EncodeToString(raw), nil
+}
+
+// retry runs a step whose reply may be lost up to three times, with a pause between the tries.
+func (w *Writer) retry(ctx context.Context, step func() error) error {
+	var err error
+
+	for try := range tries {
+		err = step()
+		if err == nil || ctx.Err() != nil || try == tries-1 {
+			return err
+		}
+
+		if w.cfg.wait(ctx, retryDelay<<try) != nil {
+			return err
+		}
+	}
+
+	return err
+}
+
+// stamp is the time of a change, for the version key.
+func stamp() string { return clock.Now().UTC().Format(time.RFC3339Nano) }

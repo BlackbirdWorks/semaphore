@@ -1,0 +1,179 @@
+// Package store is the port of the segment writer: the few operations that a store of segment members must offer. An
+// adapter (package adapters/valkeystore) implements [Store] over one client library; the writer in the package above
+// keeps all the logic (the diff, the choice between an in-place change and a swap, the version, the metadata), so a
+// new adapter needs nothing but this interface. Package segmentstest has an in-memory store and a contract suite that
+// every adapter must pass.
+package store
+
+import (
+	"context"
+	"errors"
+	"iter"
+	"time"
+)
+
+// ErrMaybeChanged is wrapped by an error of [Writer.Replace] that does not say whether the swap happened (the reply
+// was lost, or a step after the swap failed): the writer then tells the relays, as for a partial change.
+var ErrMaybeChanged = errors.New("the store may have changed")
+
+// ErrNotReleased is wrapped by an error of [Writer.Replace] that swapped the members and then could not release the
+// lock: the change happened, and the lock ends by its ttl. The writer tries to release it again and reports it when
+// that fails too.
+var ErrNotReleased = errors.New("the swap happened, but the lock was not released")
+
+// Layout is how the members of a segment are stored.
+type Layout string
+
+const (
+	// LayoutSet stores the members in one set.
+	LayoutSet Layout = "set"
+	// LayoutKeys stores one key for each member under a prefix.
+	LayoutKeys Layout = "keys"
+)
+
+// Ref names the segment that a call is about.
+type Ref struct {
+	// Name is the name of the segment.
+	Name string
+	// Key is the key of the set, or the prefix of the member keys.
+	Key string
+	// Layout is how the members are stored.
+	Layout Layout
+	// Reserved are keys under the prefix of a keys layout segment that are not members (the metadata key, the version
+	// key, the lock key and the other import keys). A scan and a lookup leave them out. The writer never puts an empty
+	// entry in it.
+	Reserved []string
+}
+
+// Change is a run of batches that a writer that holds the lock sends to the members of a segment.
+type Change struct {
+	// Token is the token that the lock of the segment must hold: otherwise nothing is written.
+	Token string
+	// Batches are the member ids, one command each; an adapter may send them in one pipeline.
+	Batches [][]string
+	// TTL is the new life of the lock.
+	TTL time.Duration
+	// Remove takes the members out instead of adding them.
+	Remove bool
+}
+
+// Replacement is the whole new member list of a segment, swapped in at once.
+type Replacement struct {
+	// IDs are the members. A member may not be given twice.
+	IDs iter.Seq[string]
+	// Token is the token that the lock of the segment holds.
+	Token string
+	// BatchSize is how many ids an adapter writes in one command.
+	BatchSize int
+	// TTL is the life of the lock and of whatever the adapter stages.
+	TTL time.Duration
+	// AllowEmpty lets a list without a member empty the segment.
+	AllowEmpty bool
+}
+
+// MetaWrite is what [Store.WriteMeta] records. The store counts the version.
+type MetaWrite struct {
+	// UpdatedAt is the time of the change, in UTC.
+	UpdatedAt time.Time
+	// Layout is how the members are stored.
+	Layout Layout
+	// Mode is "snapshot" or "lookup".
+	Mode string
+	// CountSet is the set that the store counts in the same step as the record, for the count (Members and HasMembers
+	// are then not used): the count is true at the moment of the write, whoever wrote last. The set must lie in the slot
+	// of the metadata key. Nil counts nothing.
+	CountSet *Ref
+	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
+	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
+	ClearPending string
+	// Members is the number of members after the change; it counts only when HasMembers is true.
+	Members int64
+	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
+	// than none.
+	HasMembers bool
+}
+
+// Meta is the record of a segment that the writer keeps in the store.
+type Meta struct {
+	// UpdatedAt is the time of the last change, in UTC.
+	UpdatedAt time.Time
+	// Layout is how the members are stored.
+	Layout Layout
+	// Mode is "snapshot" or "lookup".
+	Mode string
+	// Pending is the id of a change that was begun and not yet announced (see [Writer.SetPending]); empty when none.
+	Pending string
+	// Version grows by one for each recorded change.
+	Version int64
+	// Members is the number of members after the last change; it counts only when HasMembers is true.
+	Members int64
+	// HasMembers says that Members is known.
+	HasMembers bool
+}
+
+// Locker is the lock that lets one writer of a segment at a time work.
+type Locker interface {
+	// Lock takes the lock of the segment for the token, for ttl, and tells whether it is the token's: a second call
+	// with the same token is answered true (a call whose reply was lost can be sent again), another token false. A lock
+	// that has lived its ttl is free.
+	Lock(ctx context.Context, ref *Ref, token string, ttl time.Duration) (held bool, err error)
+	// Unlock releases the lock if, and only if, it holds the token.
+	Unlock(ctx context.Context, ref *Ref, token string) error
+}
+
+// Reader is the reads of a segment.
+type Reader interface {
+	// Scan reads the member ids a page at a time, with a cursor (never the whole set in one reply), and hands each page
+	// to page. An id may come more than once. page returning an error stops the scan with that error.
+	Scan(ctx context.Context, ref *Ref, page func(ids []string) error) error
+	// Contains tells for each id whether it is a member, in one round trip.
+	Contains(ctx context.Context, ref *Ref, ids []string) ([]bool, error)
+	// Count counts the members. It may stop at limit: more is true when it did, and count is then at least limit;
+	// otherwise count is exact. A missing segment has none.
+	Count(ctx context.Context, ref *Ref, limit int) (count int64, more bool, err error)
+	// Value reads the version key; ok is false when it does not exist.
+	Value(ctx context.Context, key string) (value string, ok bool, err error)
+	// Meta reads the record of a change at key; ok is false when no change was recorded by [Writer.WriteMeta]. A pending
+	// mark that was set before the first record is still returned in meta.Pending, with ok false.
+	Meta(ctx context.Context, key string) (meta Meta, ok bool, err error)
+}
+
+// Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer.
+type Writer interface {
+	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
+	// not (it expired, or another writer took it), and nothing is written by the batch that found out. changed counts
+	// the ids that were new (or removed). The guarantee has two strengths. A set layout checks the lock in the same step
+	// as each batch. The keys layout cannot: its member keys lie in other cluster slots than the lock key, so no single
+	// step covers both. An adapter checks the lock, and refreshes its life, with its own command before the writes of
+	// each call (one pipeline of batches), which is not atomic with them: a lock lost after the check lets the writes of
+	// that call through, and the next call finds out.
+	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
+	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
+	// It runs under the lock of the token: a lock that another token holds is an error and nothing changes; a free
+	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done;
+	// a swap that happened and whose release failed is an error that wraps [ErrNotReleased].
+	// A layout that cannot be swapped is an error. writes counts the commands it sent. Another writer may take the lock
+	// once it is released and before the first writer records its change: the count that [Writer.WriteMeta] records is
+	// taken at the write, so it stays true, but the order of the two records is not guaranteed.
+	Replace(ctx context.Context, ref *Ref, rep *Replacement) (writes int64, err error)
+	// Announce writes a value to the version key that the relays watch.
+	Announce(ctx context.Context, key, value string) error
+	// WriteMeta records a change in one step: the version grows by one and the other fields are set. It returns the
+	// new version.
+	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// SetPending records, durably in the store, that a change under way is not yet announced: the id replaces any
+	// earlier one and the version is not touched. A writer sets it before the first write of a changing call, and a
+	// successful announcement clears it (see [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark
+	// for the next call to find.
+	SetPending(ctx context.Context, key, id string) error
+	// ClearPending removes the pending mark if, and only if, it holds the id.
+	ClearPending(ctx context.Context, key, id string) error
+}
+
+// Store is what a store of segment members offers to the writer. Every method takes the context of the call. An error
+// of an adapter names the command and never its arguments or a member id.
+type Store interface {
+	Locker
+	Reader
+	Writer
+}

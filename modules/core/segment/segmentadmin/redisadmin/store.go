@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -24,6 +27,9 @@ type Store struct {
 	edit   *redis.Script
 	lock   *redis.Script
 	claim  *redis.Script
+	apply  *redis.Script
+	meta   *redis.Script
+	unpend *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -38,6 +44,9 @@ func New(client redis.UniversalClient) *Store {
 		edit:   redis.NewScript(segmentadmin.EditScript),
 		lock:   redis.NewScript(segmentadmin.LockScript),
 		claim:  redis.NewScript(segmentadmin.ClaimScript),
+		apply:  redis.NewScript(segmentadmin.ApplyScript),
+		meta:   redis.NewScript(segmentadmin.MetaScript),
+		unpend: redis.NewScript(segmentadmin.ClearPendingScript),
 	}
 }
 
@@ -208,26 +217,60 @@ func isUnknownCommand(err error) bool {
 
 // Unlink implements [segmentadmin.Store].
 func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
+	removed, err := deleteKeys(ctx, s.client, keys, false)
+	if !isUnknownCommand(err) {
+		return removed, false, err
+	}
+
+	removed, err = deleteKeys(ctx, s.client, keys, true)
+
+	return removed, true, err
+}
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+// deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
+// each key (they lie in different slots).
+func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string, del bool) (int64, error) {
+	size := unlinkBatch
+	if _, cluster := client.(*redis.ClusterClient); cluster {
+		size = 1
+	}
+
+	pipe := client.Pipeline()
+	cmds := make([]*redis.IntCmd, 0, len(keys)/size+1)
+
+	for batch := range slices.Chunk(keys, size) {
+		if del {
+			cmds = append(cmds, pipe.Del(ctx, batch...))
+		} else {
+			cmds = append(cmds, pipe.Unlink(ctx, batch...))
+		}
+	}
+
+	_, _ = pipe.Exec(ctx) // each command has its own result
+
 	var (
-		removed int64
-		fell    bool
+		removed  int64
+		firstErr error
 	)
 
-	for _, key := range keys {
-		count, err := s.client.Unlink(ctx, key).Result()
-		if isUnknownCommand(err) {
-			fell = true
-			count, err = s.client.Del(ctx, key).Result()
-		}
-
+	// every reply is read: the keys of a command that worked are gone even when another command failed
+	for _, cmd := range cmds {
+		count, err := cmd.Result()
 		if err != nil {
-			return removed, fell, storeErr("UNLINK", err)
+			if firstErr == nil {
+				firstErr = storeErr("UNLINK", err)
+			}
+
+			continue
 		}
 
 		removed += count
 	}
 
-	return removed, fell, nil
+	return removed, firstErr
 }
 
 // SetValue implements [segmentadmin.Store].
@@ -285,57 +328,238 @@ func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, er
 
 // CountKeys implements [segmentadmin.Store].
 func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
-	var (
-		mu      sync.Mutex
-		counter = segmentadmin.NewKeyCounter(limit)
-	)
+	counter := segmentadmin.NewKeyCounter(limit)
 
-	count := func(ctx context.Context, node *redis.Client) error {
-		return scanRedis(ctx, node, prefix, counter, &mu)
+	err := s.EachKey(ctx, prefix, func(keys []string) error {
+		if counter.Add(keys) {
+			return errCounted
+		}
+
+		return nil
+	})
+	if err != nil && !errors.Is(err, errCounted) {
+		return counter.Count(), counter.More(), err
+	}
+
+	return counter.Count(), counter.More(), nil
+}
+
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// EachKey implements [segmentadmin.Store].
+func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
+	var mu sync.Mutex
+
+	each := func(ctx context.Context, node *redis.Client) error {
+		return scanRedis(ctx, node, prefix, func(keys []string) error {
+			mu.Lock()
+			defer mu.Unlock()
+
+			return visit(keys)
+		})
 	}
 
 	var err error
 
 	switch client := s.client.(type) {
 	case *redis.ClusterClient:
-		err = client.ForEachMaster(ctx, count)
+		err = client.ForEachMaster(ctx, each)
 	case *redis.Client:
-		err = count(ctx, client)
+		err = each(ctx, client)
 	default:
 		err = fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
 	}
 
-	if err != nil {
-		return counter.Count(), counter.More(), storeErr("SCAN", err)
-	}
-
-	return counter.Count(), counter.More(), nil
+	return err
 }
 
-// scanRedis counts the keys of one node.
-func scanRedis(
-	ctx context.Context,
-	node *redis.Client,
-	prefix string,
-	counter *segmentadmin.KeyCounter,
-	mu *sync.Mutex,
-) error {
+// scanRedis reads the keys of one node.
+func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit func(keys []string) error) error {
 	var cursor uint64
 
 	for {
 		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.ScanCount).Result()
 		if err != nil {
-			return fmt.Errorf("scan: %w", err)
+			return storeErr("SCAN", err)
 		}
 
-		mu.Lock()
-		full := counter.Add(keys)
-		mu.Unlock()
+		err = visit(keys)
+		if err != nil {
+			return err
+		}
 
-		if full || next == 0 {
+		if next == 0 {
 			return nil
 		}
 
 		cursor = next
 	}
+}
+
+// EachMember implements [segmentadmin.Store].
+func (s *Store) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
+	var cursor uint64
+
+	for {
+		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.ScanCount).Result()
+		if err != nil {
+			return storeErr("SSCAN", err)
+		}
+
+		if len(members) > 0 { // a missing set has no page
+			err = visit(members)
+			if err != nil {
+				return err
+			}
+		}
+
+		if next == 0 {
+			return nil
+		}
+
+		cursor = next
+	}
+}
+
+// Fields implements [segmentadmin.Store].
+func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bool, error) {
+	all, err := s.client.HGetAll(ctx, key).Result()
+	if err != nil {
+		return nil, false, storeErr("HGETALL", err)
+	}
+
+	out := make([]segmentadmin.Field, 0, len(all))
+	for name, value := range all {
+		out = append(out, segmentadmin.Field{Name: name, Value: value})
+	}
+
+	slices.SortFunc(out, func(a, b segmentadmin.Field) int { return strings.Compare(a.Name, b.Name) })
+
+	return out, len(out) > 0, nil
+}
+
+// ApplySet implements [segmentadmin.Store]: the batches go out in one pipeline of EVALSHA, and a script that the
+// server does not know yet is sent whole (NOSCRIPT means the command did not run), which also makes the server keep it.
+func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
+	keys := []string{apply.Lock, apply.Key}
+	args := make([][]any, len(apply.Batches))
+
+	for i, batch := range apply.Batches {
+		args[i] = append(
+			[]any{apply.Token, apply.TTL.Milliseconds(), segmentadmin.ScriptVerb(apply.Remove)}, toAny(batch)...)
+	}
+
+	pending := make([]int, len(args))
+	for i := range pending {
+		pending[i] = i
+	}
+
+	total := &applyTotals{held: true}
+
+	for attempt := range 2 {
+		var err error
+
+		pending, err = s.applyPipe(ctx, keys, args, pending, total, attempt == 0)
+		if err != nil || len(pending) == 0 {
+			return total.changed, total.held, err
+		}
+	}
+
+	return total.changed, total.held, storeErr("EVALSHA", errNoScript)
+}
+
+// applyTotals is what the batches of one ApplySet changed so far.
+type applyTotals struct {
+	changed int64
+	held    bool
+}
+
+// errNoScript is the NOSCRIPT that stayed after the script was sent whole.
+var errNoScript = errors.New("NOSCRIPT after EVAL")
+
+// applyScriptText is the apply script, sent whole for the batches that EVALSHA could not run.
+const applyScriptText = segmentadmin.ApplyScript
+
+// WriteMeta implements [segmentadmin.Store].
+func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+	keys := []string{key}
+	if meta.CountKey != "" {
+		keys = append(keys, meta.CountKey)
+	}
+
+	version, err := s.meta.Run(ctx, s.client, keys, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
+		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending).Int64()
+	if err != nil {
+		return 0, storeErr("EVAL", err)
+	}
+
+	return version, nil
+}
+
+// SetPending implements [segmentadmin.Store].
+func (s *Store) SetPending(ctx context.Context, key, id string) error {
+	err := s.client.HSet(ctx, key, redisproto.MetaFieldPending, id).Err()
+	if err != nil {
+		return storeErr("HSET", err)
+	}
+
+	return nil
+}
+
+// ClearPending implements [segmentadmin.Store].
+func (s *Store) ClearPending(ctx context.Context, key, id string) error {
+	err := s.unpend.Run(ctx, s.client, []string{key}, id).Err()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	return nil
+}
+
+// applyPipe sends the pending batches in one pipeline and adds up what each one changed, also of the batches that
+// ran before one failed. It returns the batches that the server did not run for want of the script.
+func (s *Store) applyPipe(
+	ctx context.Context, keys []string, args [][]any, pending []int, total *applyTotals, first bool,
+) ([]int, error) {
+	pipe := s.client.Pipeline()
+	cmds := make([]*redis.Cmd, len(pending))
+
+	for i, at := range pending {
+		if first {
+			cmds[i] = pipe.EvalSha(ctx, s.apply.Hash(), keys, args[at]...)
+		} else {
+			cmds[i] = pipe.Eval(ctx, applyScriptText, keys, args[at]...) // the server keeps the script from here on
+		}
+	}
+
+	_, _ = pipe.Exec(ctx) // each command has its own result
+
+	var (
+		missing  []int
+		firstErr error
+	)
+
+	for i, cmd := range cmds {
+		count, err := cmd.Int64()
+
+		switch {
+		case redis.HasErrorPrefix(err, "NOSCRIPT"):
+			missing = append(missing, pending[i])
+		case err != nil:
+			if firstErr == nil {
+				firstErr = storeErr("EVALSHA", err)
+			}
+		case count < 0:
+			total.held = false
+		default:
+			total.changed += count
+		}
+	}
+
+	if firstErr != nil {
+		return nil, firstErr
+	}
+
+	return missing, nil
 }

@@ -105,6 +105,8 @@ const (
 	// states the provider's own capabilities and error classes.
 	unitRedisSegment  = "redis-segment"
 	unitValkeySegment = "valkey-segment"
+	// The admin store over valkey-go and the public writer adapter that is built on it are one adapter.
+	unitValkeyAdmin = "valkey-segmentadmin"
 )
 
 func repositoryRules() []archtest.LayerRule {
@@ -147,6 +149,11 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/relay/flagsource", Layer: layerPort},
 		{Path: pkgObjStore, Layer: layerPort},
 
+		// the public segment writer is core code over its own store port (sdk/v1/segments/store); its adapter is built
+		// on the admin store
+		{Path: "sdk/v1/segments", Layer: layerCore},
+		{Path: "sdk/v1/segments/adapters/valkeystore", Layer: layerAdapter, Unit: unitValkeyAdmin},
+
 		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
 		// ops API use it
 		{Path: "sdk/...", Layer: layerSupport},
@@ -168,7 +175,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: pkgValkey, Layer: layerAdapter, Unit: unitValkeySegment},
 		{Path: pkgSegStore + "/valkeydial", Layer: layerAdapter, Unit: unitValkeySegment},
 		{Path: pkgRedisAdm, Layer: layerAdapter},
-		{Path: pkgValkeyAdm, Layer: layerAdapter},
+		{Path: pkgValkeyAdm, Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
 		{Path: "internal/connection/...", Layer: layerAdapter},
 		{Path: "internal/statedir", Layer: layerAdapter},

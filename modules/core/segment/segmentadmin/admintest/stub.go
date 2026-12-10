@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,6 +31,8 @@ const (
 	opSET    = "SET"
 	opGET    = "GET"
 	opUnlink = "UNLINK"
+
+	scriptLoadArgs = 3
 )
 
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
@@ -38,11 +42,17 @@ type Stub struct {
 	writeCounts  map[string]int
 	sets         map[string]map[string]bool
 	strs         map[string]string
+	hashes       map[string]map[string]string
+	scripts      map[string]string
+	commands     map[string]int
 	ttl          map[string]string
 	conns        map[net.Conn]struct{}
 	accepting    sync.WaitGroup
 	wg           sync.WaitGroup
 	dropAt       int
+	refuseAt     int
+	refuseNth    int
+	unlinks      int
 	evals        int
 	mu           sync.Mutex
 	dropped      bool
@@ -59,8 +69,16 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	require.NoError(t, err)
 
 	srv := &Stub{
-		ln: lis, sets: map[string]map[string]bool{}, strs: map[string]string{}, ttl: map[string]string{},
-		conns: map[net.Conn]struct{}{}, noUnlink: noUnlink, writeCounts: map[string]int{},
+		ln:          lis,
+		sets:        map[string]map[string]bool{},
+		strs:        map[string]string{},
+		hashes:      map[string]map[string]string{},
+		scripts:     map[string]string{},
+		commands:    map[string]int{},
+		ttl:         map[string]string{},
+		conns:       map[net.Conn]struct{}{},
+		noUnlink:    noUnlink,
+		writeCounts: map[string]int{},
 	}
 
 	srv.accepting.Add(1)
@@ -93,8 +111,24 @@ func (s *Stub) RefuseUnlink() {
 	s.refuseUnlink = true
 }
 
+// RefuseUnlinkAt makes the server answer the nth UNLINK with an error of its own and run the others.
+func (s *Stub) RefuseUnlinkAt(nth int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.refuseNth = nth
+}
+
 // Addr is the address that a client connects to.
 func (s *Stub) Addr() string { return s.ln.Addr().String() }
+
+// RefuseEval makes the server answer the nth EVAL with an error, without running it.
+func (s *Stub) RefuseEval(nth int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.refuseAt = nth
+}
 
 // DropReplyOfEval makes the server apply the nth EVAL and then close the connection without answering.
 func (s *Stub) DropReplyOfEval(nth int) {
@@ -102,6 +136,23 @@ func (s *Stub) DropReplyOfEval(nth int) {
 	defer s.mu.Unlock()
 
 	s.dropAt = nth
+}
+
+// SeedHash puts a hash in the keyspace, as a writer of another version or a person could.
+func (s *Stub) SeedHash(key string, fields map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hashes[key] = maps.Clone(fields)
+}
+
+// Commands is how many commands of a name the server has run (UNLINK, EVALSHA ...): a pipeline of many commands
+// counts them all, so a test can tell one command for many keys from one command for each key.
+func (s *Stub) Commands(name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.commands[name]
 }
 
 // Writes is how many times SET wrote a key.
@@ -231,6 +282,8 @@ func (s *Stub) run(name string, args []string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.commands[name]++
+
 	switch name {
 	case "HELLO":
 		return "%1\r\n+server\r\n+valkey\r\n"
@@ -256,10 +309,12 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.set(args)
 	case "RENAME":
 		return s.rename(args[1], args[2])
+	case "HSET":
+		return s.hset(args)
 	case opGET, "PEXPIRE", "PERSIST":
 		return s.runKey(name, args)
-	case "EVALSHA":
-		return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+	case "SCRIPT", "EVALSHA":
+		return s.runScript(name, args)
 	case "EVAL":
 		return s.eval(args)
 	case "SCARD":
@@ -268,6 +323,8 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
+	case "SSCAN", "SMISMEMBER", "EXISTS", "HGETALL":
+		return s.runRead(name, args)
 	}
 
 	return s.runDelete(name, args)
@@ -297,13 +354,29 @@ func (s *Stub) runKey(name string, args []string) string {
 }
 
 func (s *Stub) runDelete(name string, args []string) string {
+	if name == opUnlink {
+		s.unlinks++
+	}
+
 	switch {
+	case name == opUnlink && s.refuseNth > 0 && s.unlinks == s.refuseNth:
+		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.refuseUnlink:
 		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.noUnlink:
 		return unknownCommand("UNLINK", args[1:])
 	case name == opUnlink, name == "DEL":
-		return s.del(args[1])
+		removed := 0
+
+		for _, key := range args[1:] {
+			if s.exists(key) {
+				removed++
+			}
+
+			s.del(key)
+		}
+
+		return integer(removed)
 	}
 
 	return "-ERR unknown command '" + name + "'\r\n"
@@ -324,8 +397,107 @@ func unknownCommand(name string, args []string) string {
 func (s *Stub) exists(key string) bool {
 	_, set := s.sets[key]
 	_, str := s.strs[key]
+	_, hash := s.hashes[key]
 
-	return set || str
+	return set || str || hash
+}
+
+// runRead runs the commands that read a set, keys or a hash.
+func (s *Stub) runRead(name string, args []string) string {
+	switch name {
+	case "SSCAN":
+		return s.sscan(args[1], args[2])
+	case "SMISMEMBER":
+		return s.smismember(args[1], args[2:])
+	case "EXISTS":
+		return s.existsCount(args[1:])
+	}
+
+	return s.hgetall(args[1])
+}
+
+// smismember answers, for each member, whether it is in the set.
+func (s *Stub) smismember(key string, members []string) string {
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(members)) + "\r\n")
+
+	for _, member := range members {
+		_, _ = out.WriteString(integer(btoi(s.sets[key][member])))
+	}
+
+	return out.String()
+}
+
+// existsCount answers how many of the keys exist.
+func (s *Stub) existsCount(keys []string) string {
+	count := 0
+
+	for _, key := range keys {
+		count += btoi(s.exists(key))
+	}
+
+	return integer(count)
+}
+
+func btoi(on bool) int {
+	if on {
+		return 1
+	}
+
+	return 0
+}
+
+// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
+const stubPage = 2
+
+// sscan answers the members a page at a time, in order; the cursor is the index of the next member.
+func (s *Stub) sscan(key, cursor string) string {
+	members := make([]string, 0, len(s.sets[key]))
+	for member := range s.sets[key] {
+		members = append(members, member)
+	}
+
+	slices.Sort(members)
+
+	from, _ := strconv.Atoi(cursor)
+	from = min(from, len(members))
+	end := min(from+stubPage, len(members))
+	next := end
+
+	if end == len(members) {
+		next = 0
+	}
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(end-from) + "\r\n")
+
+	for _, member := range members[from:end] {
+		_, _ = out.WriteString(bulk(member))
+	}
+
+	return out.String()
+}
+
+// hgetall answers a hash as a RESP3 map.
+func (s *Stub) hgetall(key string) string {
+	names := make([]string, 0, len(s.hashes[key]))
+	for name := range s.hashes[key] {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("%" + strconv.Itoa(len(names)) + "\r\n")
+
+	for _, name := range names {
+		_, _ = out.WriteString(bulk(name) + bulk(s.hashes[key][name]))
+	}
+
+	return out.String()
 }
 
 func (s *Stub) sadd(args []string, remove bool) string {
@@ -391,17 +563,11 @@ func (s *Stub) rename(from, dest string) string {
 	return "-ERR no such key\r\n"
 }
 
-func (s *Stub) del(key string) string {
-	existed := 0
-	if s.exists(key) {
-		existed = 1
-	}
-
+func (s *Stub) del(key string) {
 	delete(s.sets, key)
 	delete(s.strs, key)
+	delete(s.hashes, key)
 	delete(s.ttl, key)
-
-	return integer(existed)
 }
 
 func (s *Stub) pttl(key string) string {
@@ -419,23 +585,41 @@ func (s *Stub) pttl(key string) string {
 
 // scan answers every matching key in one page: the pattern is a prefix, then *.
 func (s *Stub) scan(args []string) string {
-	prefix := ""
+	pattern := "*"
 
 	for i := 2; i+1 < len(args); i++ {
 		if strings.EqualFold(args[i], "MATCH") {
-			prefix = strings.TrimSuffix(args[i+1], "*")
+			pattern = args[i+1]
 		}
 	}
 
-	var keys []string
+	seen := map[string]bool{}
 
-	for key := range s.strs {
-		if strings.HasPrefix(key, prefix) {
-			keys = append(keys, key)
-		}
+	for _, group := range []func(func(string)){
+		func(add func(string)) {
+			for key := range s.strs {
+				add(key)
+			}
+		},
+		func(add func(string)) {
+			for key := range s.sets {
+				add(key)
+			}
+		},
+		func(add func(string)) {
+			for key := range s.hashes {
+				add(key)
+			}
+		},
+	} {
+		group(func(key string) {
+			if ok, _ := path.Match(pattern, key); ok { // the same wildcards and escapes as a server's MATCH
+				seen[key] = true
+			}
+		})
 	}
 
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(seen)) // a scan covers keys of every type
 
 	out := "*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(keys)) + "\r\n"
 
@@ -451,6 +635,12 @@ func (s *Stub) scan(args []string) string {
 
 // eval runs, natively, the scripts of the write side: they are told apart by what they call.
 func (s *Stub) eval(args []string) string {
+	if s.refuseAt > 0 && s.evals+1 == s.refuseAt {
+		s.evals++
+
+		return "-ERR refused\r\n"
+	}
+
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -461,6 +651,12 @@ func (s *Stub) eval(args []string) string {
 		reply = s.evalLock(keys, argv)
 	case strings.HasPrefix(args[1], "-- claim"):
 		reply = s.evalClaim(keys, argv)
+	case strings.HasPrefix(args[1], "-- apply"):
+		reply = s.evalApply(keys, argv)
+	case strings.HasPrefix(args[1], "-- clear pending"):
+		reply = s.evalClearPending(keys, argv)
+	case strings.HasPrefix(args[1], "-- meta"):
+		reply = s.evalMeta(keys, argv)
 	case strings.Contains(args[1], opSREM):
 		reply = s.evalEdit(keys, argv)
 	case strings.Contains(args[1], "UNLINK"):
@@ -493,6 +689,98 @@ func (s *Stub) evalLock(keys, argv []string) string {
 	}
 
 	return integer(0)
+}
+
+func (s *Stub) evalApply(keys, argv []string) string {
+	if s.strs[keys[0]] != argv[0] {
+		return integer(-1)
+	}
+
+	verb := opSADD
+	if argv[2] == "rem" {
+		verb = opSREM
+	}
+
+	s.ttl[keys[0]] = argv[1]
+
+	return s.sadd(append([]string{verb, keys[1]}, argv[3:]...), verb == opSREM)
+}
+
+// runScript answers SCRIPT LOAD and EVALSHA: a script that was loaded runs as EVAL does.
+func (s *Stub) runScript(name string, args []string) string {
+	if name == "SCRIPT" {
+		return s.scriptLoad(args)
+	}
+
+	script, ok := s.scripts[args[1]]
+	if !ok {
+		return "-NOSCRIPT No matching script. Please use EVAL.\r\n"
+	}
+
+	return s.eval(append([]string{"EVAL", script}, args[2:]...))
+}
+
+// scriptLoad answers SCRIPT LOAD with an id that EVALSHA takes.
+func (s *Stub) scriptLoad(args []string) string {
+	if len(args) != scriptLoadArgs || !strings.EqualFold(args[1], "LOAD") {
+		return "-ERR unknown subcommand\r\n"
+	}
+
+	sha := "stub-script-" + strconv.Itoa(len(s.scripts)) // a client that asks for the id takes it from the reply
+	s.scripts[sha] = args[2]
+
+	return bulk(sha)
+}
+
+func (s *Stub) evalMeta(keys, argv []string) string {
+	hash := s.hashes[keys[0]]
+	if hash == nil {
+		hash = map[string]string{}
+		s.hashes[keys[0]] = hash
+	}
+
+	version, _ := strconv.Atoi(hash["version"])
+	version++
+	hash["version"] = strconv.Itoa(version)
+	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
+
+	switch {
+	case len(keys) > 1:
+		hash["members"] = strconv.Itoa(len(s.sets[keys[1]]))
+	case argv[4] == "1":
+		hash["members"] = argv[3]
+	default:
+		delete(hash, "members")
+	}
+
+	if len(argv) > 5 && argv[5] != "" && hash["pending"] == argv[5] {
+		delete(hash, "pending")
+	}
+
+	return integer(version)
+}
+
+// hset sets one field of a hash: HSET key field value.
+func (s *Stub) hset(args []string) string {
+	if s.hashes[args[1]] == nil {
+		s.hashes[args[1]] = map[string]string{}
+	}
+
+	_, had := s.hashes[args[1]][args[2]]
+	s.hashes[args[1]][args[2]] = args[3]
+
+	return integer(1 - btoi(had))
+}
+
+// evalClearPending removes the pending field of a hash when it holds the id.
+func (s *Stub) evalClearPending(keys, argv []string) string {
+	if s.hashes[keys[0]]["pending"] != argv[0] {
+		return integer(0)
+	}
+
+	delete(s.hashes[keys[0]], "pending")
+
+	return integer(1)
 }
 
 func (s *Stub) evalClaim(keys, argv []string) string {

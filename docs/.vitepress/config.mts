@@ -195,6 +195,7 @@ export default withMermaid({
           { text: 'Segments', link: '/configure-flags/segments' },
           { text: 'Static segments', link: '/configure-flags/segments-static' },
           { text: 'Dynamic segments', link: '/configure-flags/segments-dynamic' },
+          { text: 'Write segments from Go', link: '/configure-flags/segments-sdk' },
           { text: 'Custom bucketing', link: '/configure-flags/custom-bucketing' },
         ],
       },

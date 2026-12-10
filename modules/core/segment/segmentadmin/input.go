@@ -31,7 +31,8 @@ const (
 	ReasonEmpty Reason = "empty"
 	// ReasonTooLong is a line longer than the limit, or an id longer than the longest id that the relay looks up.
 	ReasonTooLong Reason = "tooLong"
-	// ReasonInvalid is an id that is not valid UTF-8 under a normalising segment.
+	// ReasonInvalid is an id that is not valid UTF-8 under a normalising segment, has a control character, or would be a
+	// control key of the segment (lock, import, metadata or version key).
 	ReasonInvalid Reason = "invalid"
 	// ReasonColumn is a CSV record with no such column, or that is not valid CSV.
 	ReasonColumn Reason = "column"
