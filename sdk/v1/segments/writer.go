@@ -108,6 +108,10 @@ type Report struct {
 	ObservedVersion int64
 	Swapped         bool
 	DryRun          bool
+	// Adopted tells that a record ([Writer.Record]) found the pending mark of another writer in place of its own, and
+	// ended it: the members that the record covers may then include that writer's change, so a caller that stamps a
+	// source fingerprint on the record must not.
+	Adopted bool
 }
 
 // config is what the options of [New] set.

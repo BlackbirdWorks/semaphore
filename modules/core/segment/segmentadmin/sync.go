@@ -53,7 +53,9 @@ type SyncOptions struct {
 	// Wait pauses between rounds. Nil means a timer; a test injects one that returns at once.
 	Wait func(ctx context.Context, delay time.Duration) error
 	// Apply, when set, takes the place of [Import] for a changed source: it makes the segment the ids of src and
-	// records the fingerprint with it, and its report and error are the round's. Nil runs [Import] with Import.
+	// records the fingerprint with it (with a [Target.MetaKey], as [FingerprintStamp] of the version of its own
+	// record; a callback that forwards the fingerprint to [ImportOptions.Fingerprint] has no metadata key and stores
+	// it as it is), and its report and error are the round's. Nil runs [Import] with Import.
 	Apply func(ctx context.Context, src Source, fingerprint string) (*Report, error)
 	// Reader sets how the objects are read.
 	Reader ReaderOptions
@@ -122,6 +124,10 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 	// The stamp is read before the import: a change after it moves the version, so the record that follows is stale
 	// and the next round does its work again.
 	stamp, trusted, err := currentStamp(ctx, store, target, fingerprint)
+	if errors.Is(err, ErrWrongType) && opts.Apply != nil {
+		stamp, trusted, err = "", false, nil // not a hash: the callback's import reports it, with its own text
+	}
+
 	if err != nil {
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
@@ -272,14 +278,10 @@ func currentStamp(
 	ctx context.Context, store Store, target *Target, fingerprint string,
 ) (string, bool, error) {
 	if target.MetaKey == "" {
-		return FingerprintStamp(0, fingerprint), true, nil
+		return fingerprint, true, nil // no metadata, no version: the fingerprint stands alone, as the library stores it
 	}
 
 	fields, found, err := store.Fields(ctx, target.MetaKey)
-	if errors.Is(err, ErrWrongType) {
-		return "", false, nil // not a hash: the import that follows reports it, with its own text
-	}
-
 	if err != nil {
 		return "", false, fmt.Errorf("read the metadata: %w", err)
 	}

@@ -627,6 +627,10 @@ func (f *Fake) Fields(ctx context.Context, key string) ([]segmentadmin.Field, bo
 		return nil, false, err
 	}
 
+	if _, isString := f.strs[key]; isString {
+		return nil, false, fmt.Errorf("%w: HGETALL: %w", segmentadmin.ErrStore, segmentadmin.ErrWrongType)
+	}
+
 	hash := f.hashes[key]
 	if f.metaOf != nil {
 		hash = f.metaOf(key)

@@ -151,3 +151,37 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 		}
 	}
 }
+
+// TestRun_syncFingerprintAdopted: the swap has released its lock and another writer adds an id, whose own record fails
+// and leaves its pending mark. The record of the swap then ends that mark, so the version it returns covers the other
+// writer's change as well: the fingerprint of the source is not stored, and the next sync does its work again.
+func TestRun_syncFingerprintAdopted(t *testing.T) {
+	t.Parallel()
+
+	row := &fpRow{
+		t: t, admin: admintest.New(), mem: segmentstest.NewMemory(), client: newFakeS3(),
+		shape: fpShape{segment: segSnap},
+	}
+	row.client.put(keyList, "a\nb\n")
+
+	done := false
+
+	row.admin.AfterCall("SWAP", func() {
+		if done {
+			return
+		}
+
+		done = true
+
+		row.mem.Fail(opWriteMeta, 1)
+		assert.Error(t, row.run(cmdAdd, "zz").err)
+	})
+
+	first := row.syncX()
+	require.NoError(t, first.err)
+	assert.Contains(t, first.stderr, "outcome=changed")
+
+	again := row.syncX()
+	require.NoError(t, again.err)
+	assert.Contains(t, again.stderr, "outcome=changed", "the source is not claimed for members that include zz")
+}

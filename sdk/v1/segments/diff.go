@@ -725,6 +725,7 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 	case meta.Pending == "":
 		return true, nil
 	case meta.Pending != own:
+		r.rep.Adopted = true
 		r.pending = meta.Pending
 		r.record, r.keyDone = false, false
 	case r.replaced:

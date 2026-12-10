@@ -178,9 +178,14 @@ func (s *session) swap(
 	}
 
 	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
-	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, recorded.MetaVersion != 0,
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, exclusive(recorded),
 		"it replaces the members once more and signals the relays once more")
 }
+
+// exclusive tells whether the record of a swap is this run's alone. It is not when another writer's record ended the
+// mark (version zero) or this record ended an unannounced change of another writer (adopted): the set may then hold
+// more than the source.
+func exclusive(rep *segments.Report) bool { return rep.MetaVersion != 0 && !rep.Adopted }
 
 // recordHint adds the state and the next step to the failure of the record that follows a swap that is done: the
 // members and the version key are written.

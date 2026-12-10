@@ -445,7 +445,7 @@ func TestSyncRound(t *testing.T) {
 					return ctx
 				}
 
-				store.Put(sourceKey, segmentadmin.FingerprintStamp(0, fp))
+				store.Put(sourceKey, fp)
 
 				return ctx
 			},
@@ -991,6 +991,49 @@ func TestSyncRound_stamp(t *testing.T) {
 			round := segmentadmin.SyncRound(t.Context(), store, target, syncSource(objs), opts)
 			require.NoError(t, round.Err)
 			assert.Equal(t, tt.wantOutcome, round.Outcome)
+		})
+	}
+}
+
+// TestSyncRound_metaKeyOfAnotherType: a metadata key that holds a string stops the default round (no import runs, the
+// error is the round's) and leaves the round of a callback to the callback, which reports it with its own text.
+func TestSyncRound_metaKeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	const metaKey = "semaphore:segment:{vip}:meta"
+
+	tests := []struct {
+		name        string
+		wantOutcome segmentadmin.Outcome
+		withApply   bool
+		wantWrong   bool
+	}{
+		{name: "the default import", wantOutcome: segmentadmin.OutcomeFailed, wantWrong: true},
+		{name: "a callback", withApply: true, wantOutcome: segmentadmin.OutcomeChanged},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			objs.Put(keyA, []byte("a1\n"), false)
+			store.Put(metaKey, "not a hash")
+
+			target := vipTarget()
+			target.MetaKey = metaKey
+
+			opts := &segmentadmin.SyncOptions{}
+			if tt.withApply {
+				opts.Apply = func(context.Context, segmentadmin.Source, string) (*segmentadmin.Report, error) {
+					return &segmentadmin.Report{}, nil
+				}
+			}
+
+			round := segmentadmin.SyncRound(t.Context(), store, target, syncSource(objs), opts)
+			assert.Equal(t, tt.wantOutcome, round.Outcome)
+			assert.Equal(t, tt.wantWrong, errors.Is(round.Err, segmentadmin.ErrWrongType))
+			assert.Empty(t, store.Members(liveKey), "no import ran")
 		})
 	}
 }
