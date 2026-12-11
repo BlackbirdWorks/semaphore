@@ -148,6 +148,11 @@ func TestProvider_AcceleratorLogsTheCause(t *testing.T) {
 			wantCause: dynamosegment.CauseInvalidRequest,
 		},
 		{name: "response timeout", failure: apiError("ResponseTimeout", text), wantCause: dynamosegment.CauseTimeout},
+		{
+			name:      "a closed connection, named Unknown by the library",
+			failure:   apiError("Unknown", text),
+			wantCause: dynamosegment.CauseNetwork,
+		},
 		{name: "another code", failure: apiError("SomethingNew", text), wantCause: dynamosegment.CauseAPIError},
 		{
 			name:      "unknown host",

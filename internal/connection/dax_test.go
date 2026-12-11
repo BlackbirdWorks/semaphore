@@ -220,6 +220,7 @@ func TestDAXClient_Tracing(t *testing.T) {
 		assert.Equal(t, "DynamoDB", attrs["rpc.service"])
 		assert.Equal(t, method, attrs["rpc.method"])
 		assert.Equal(t, "true", attrs["dax.accelerated"])
+		assert.Equal(t, "1", attrs["dax.attempts"], "an error that is not Unknown is not retried")
 		assert.Equal(t, codes.Error, span.Status().Code)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,19 +19,21 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
 const (
-	daxConn         = "ddb"
-	daxStartBound   = 2 * time.Minute
-	daxEmulatorTTL  = 1500 * time.Millisecond
+	daxConn       = "ddb"
+	daxStartBound = 2 * time.Minute
+	// daxEmulatorTTL is the item TTL of the emulator: long enough that the steps that must finish inside it have room on
+	// a slow runner, short enough to be the one real wait of the suite.
+	daxEmulatorTTL  = 5 * time.Second
 	daxEmulatorMeta = time.Second
-	// daxStalePool bounds the lookups that meet a connection of the library that an outage closed.
-	daxStalePool = 8
-	// daxExpiryMargin is added to the wait for the item TTL of the emulator, for the granularity of its clock.
-	daxExpiryMargin = 100 * time.Millisecond
+	// daxPollTick is the interval of the poll for the end of the item TTL.
+	daxPollTick = 100 * time.Millisecond
+	// daxPollBound bounds that poll: the entry was cached at most daxEmulatorTTL before the poll starts, so it expires
+	// within the TTL; the rest is room for a late clock of the emulator and a slow runner.
+	daxPollBound = daxEmulatorTTL + 10*time.Second
 )
 
 // daxEmulator is an emulator with a DAX data plane, the table of the segments on it, and a provider whose lookups go
@@ -283,33 +286,17 @@ func TestEmulatorDAX_ClusterDownAndRecovery(t *testing.T) {
 		"no fallback to the table, which holds the member",
 	)
 
-	// The library reports a connection that the cluster closed as an API error of code Unknown ("EOF"), which the
-	// provider counts with the errors the cluster answered (class server), not with an unreachable cluster. The class
-	// is not pinned here: the state and the count are.
+	// A cluster that closes the connection comes back from the library as an API error with the code Unknown: the
+	// provider classes it by that code as an unavailable cluster, not as an answer of the cluster.
 	status := env.prov.AcceleratorStatus()
 	assert.Equal(t, segment.AcceleratorFailing, status.State)
-	assert.NotEmpty(t, status.LastFailure)
-	assert.Equal(t, uint64(1), sumOf(status.Failures))
+	assert.Equal(t, dynamosegment.ClassUnavailable.String(), status.LastFailure)
+	assert.Equal(t, map[string]uint64{dynamosegment.ClassUnavailable.String(): 1}, status.Failures)
 
-	require.NoError(t, env.srv.StartDAXAgain(t.Context()))
+	env.srv.StartDAXAgain()
 
-	// The library keeps pooled connections and finds one that the outage closed only when it uses it, and it does not
-	// retry that error: a lookup meets at most one such connection for each one in the pool (the library opens a
-	// handful), and each of those answers Unknown, never a wrong state. The bound is the pool, not time.
-	var recovered []segment.State
-
-	for range daxStalePool {
-		again := []segment.Lookup{{Segment: segHand, ID: memAlice}}
-		if env.prov.Contains(t.Context(), again) == nil {
-			recovered = states(again)
-
-			break
-		}
-
-		assert.Equal(t, []segment.State{segment.Unknown}, states(again), "a connection of the outage: no state")
-	}
-
-	assert.Equal(t, []segment.State{segment.Member}, recovered, "the cluster answers again")
+	// the pooled connections that the outage closed are retried by the client: the first lookup answers
+	assert.Equal(t, []segment.State{segment.Member}, env.ask(t, memAlice, segHand), "the cluster answers again")
 	assert.Equal(t, segment.AcceleratorOK, env.prov.AcceleratorStatus().State)
 }
 
@@ -319,9 +306,10 @@ func TestEmulatorDAX_ClusterDownAndRecovery(t *testing.T) {
 // documented limit); after the window the segment with the signal is back on DAX and gets the fresh item, because the
 // window is longer than the item TTL.
 //
-// The item cache of the emulator runs on real time, and the emulator has no way to advance or flush it: the test waits
-// once for the item TTL to pass (daxEmulatorTTL, minus the time that went by since the item was cached). The clock of
-// the provider, and with it the window, is injected.
+// The item cache of the emulator runs on real time, and the emulator has no way to advance or flush it. The item TTL is
+// 5 s, so the steps that must finish inside it have room on a slow runner, and the one real wait is a bounded poll for
+// the end of it: the total wait is about the TTL (less the time the steps took). The clock of the provider, and with it
+// the window, is injected.
 func TestEmulatorDAX_ItemCacheAndTheWindow(t *testing.T) {
 	t.Parallel()
 
@@ -335,38 +323,36 @@ func TestEmulatorDAX_ItemCacheAndTheWindow(t *testing.T) {
 	// the cluster caches the absence of alice in both segments
 	assert.Equal(t, []segment.State{segment.NotMember, segment.NotMember}, env.ask(t, memAlice, segVIP, segHand))
 
-	cached := time.Now()
-
 	// the writer: the member items first, then the version
 	env.putMember(t, memAlice)
 	env.putMemberOf(t, segHand, memAlice)
 	env.raiseVersion(t, 1_796_000_000_002)
 	require.NoError(t, env.prov.RefreshMeta(t.Context()))
 
-	assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, env.ask(t, memAlice, segVIP, segHand),
-		"the segment with a version reads the table in its window; the segment with none still has the cached absence")
-	assert.Less(t, time.Since(cached), daxEmulatorTTL, "the premise: the cached entries have not expired yet")
+	// the premise of the rest: the cached absence is still there. When it is gone, more than the item TTL passed since
+	// the warm-up, which only a runner that stalled for that long explains.
+	require.Equal(t, []segment.State{segment.Member, segment.NotMember}, env.ask(t, memAlice, segVIP, segHand),
+		"the segment with a version reads the table in its window and the segment with none still has the cached "+
+			"absence: when the second is Member, the item TTL passed before this check, so the runner was too slow")
 
 	// the window of segVIP ends on the clock of the provider; the entries of the cluster end with real time
 	env.clock.advance(dynamosegment.AcceleratedWindow(daxEmulatorMeta, daxEmulatorTTL))
 
-	require.NoError(t, ctxwait.Sleep(t.Context(), daxEmulatorTTL-time.Since(cached)+daxExpiryMargin))
+	// the cached absence of segHand ends within the item TTL: ask until segHand turns Member through DAX
+	assert.Eventually(t, func() bool {
+		lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}, {Segment: segHand, ID: memAlice}}
 
-	requestsBefore, _ := env.viaDAX()
+		return env.prov.Contains(t.Context(), lookups) == nil &&
+			slices.Equal(states(lookups), []segment.State{segment.Member, segment.Member})
+	}, daxPollBound, daxPollTick, "the cached absence of the unversioned segment ends with the item TTL")
 
-	assert.Equal(t, []segment.State{segment.Member, segment.Member}, env.ask(t, memAlice, segVIP, segHand),
-		"after the window both are read through DAX, and the cached absence has expired")
+	// after the window segVIP is read through DAX again, not the table: asked alone, its lookup is a request to DAX and
+	// no bypass
+	requestsBefore, bypassedBefore := env.viaDAX()
 
-	requestsAfter, _ := env.viaDAX()
-	assert.Equal(t, requestsBefore+1, requestsAfter, "through DAX, not the table")
-}
+	assert.Equal(t, []segment.State{segment.Member}, env.ask(t, memAlice, segVIP))
 
-// sumOf adds the counts of a map.
-func sumOf(counts map[string]uint64) uint64 {
-	var total uint64
-	for _, n := range counts {
-		total += n
-	}
-
-	return total
+	requestsAfter, bypassedAfter := env.viaDAX()
+	assert.Equal(t, requestsBefore+1, requestsAfter, "the versioned segment went through DAX")
+	assert.Equal(t, bypassedBefore, bypassedAfter, "and did not read the table")
 }

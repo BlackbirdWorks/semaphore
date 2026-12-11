@@ -183,7 +183,7 @@ func (s *Server) Terminate() error {
 	}
 
 	if s.dax != nil {
-		s.dax.stop()
+		s.dax.close()
 	}
 
 	err := testcontainers.TerminateContainer(s.container)

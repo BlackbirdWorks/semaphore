@@ -11,11 +11,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/smithy-go"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/retryread"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -68,12 +70,14 @@ type DAXClient struct {
 	ready    chan struct{}
 	gone     chan struct{}
 	tracing  reltracing.Providers
-	mu       sync.RWMutex
-	closed   bool
+	// retries is the number of extra attempts of a read that failed with a closed connection (see [daxUnknown]).
+	retries int
+	mu      sync.RWMutex
+	closed  bool
 }
 
-func newDAXClient(tracing reltracing.Providers) *DAXClient {
-	return &DAXClient{ready: make(chan struct{}), gone: make(chan struct{}), tracing: tracing}
+func newDAXClient(tracing reltracing.Providers, retries int) *DAXClient {
+	return &DAXClient{ready: make(chan struct{}), gone: make(chan struct{}), tracing: tracing, retries: retries}
 }
 
 // Close stops the background refresh of the cluster members and closes the connections, after the calls in flight
@@ -105,61 +109,91 @@ func (c *DAXClient) Close() error {
 func (c *DAXClient) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
-	ctx, span := c.start(ctx, "BatchGetItem")
-	defer span.End()
+	var out *dynamodb.BatchGetItemOutput
 
-	err := c.waitReady(ctx)
-	if err != nil {
-		endSpan(span, err)
+	err := c.read(ctx, "BatchGetItem", func(ctx context.Context) error {
+		var callErr error
 
-		return nil, wrapDAX("BatchGetItem", err)
-	}
+		out, callErr = c.inner.BatchGetItem(ctx, input, opts...)
 
-	// the read lock keeps Close from closing the library client under the call
-	c.mu.RLock()
-	defer c.mu.RUnlock()
+		return wrapDAX("BatchGetItem", callErr)
+	})
 
-	err = c.usable()
-	if err != nil {
-		endSpan(span, err)
-
-		return nil, wrapDAX("BatchGetItem", err)
-	}
-
-	out, err := c.inner.BatchGetItem(ctx, input, opts...)
-	endSpan(span, err)
-
-	return out, wrapDAX("BatchGetItem", err)
+	return out, err
 }
 
 // Query reads through the cluster.
 func (c *DAXClient) Query(
 	ctx context.Context, input *dynamodb.QueryInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
-	ctx, span := c.start(ctx, "Query")
+	var out *dynamodb.QueryOutput
+
+	err := c.read(ctx, "Query", func(ctx context.Context) error {
+		var callErr error
+
+		out, callErr = c.inner.Query(ctx, input, opts...)
+
+		return wrapDAX("Query", callErr)
+	})
+
+	return out, err
+}
+
+// read makes one call of the library as one span: it waits for the build, holds the read lock (Close waits for the
+// call), checks the client before each attempt and retries a closed connection (see [DAXClient.policy]).
+func (c *DAXClient) read(ctx context.Context, method string, call func(ctx context.Context) error) error {
+	ctx, span := c.start(ctx, method)
 	defer span.End()
 
 	err := c.waitReady(ctx)
 	if err != nil {
 		endSpan(span, err)
 
-		return nil, wrapDAX("Query", err)
+		return wrapDAX(method, err)
 	}
 
+	// the read lock keeps Close from closing the library client under the call
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	err = c.usable()
-	if err != nil {
-		endSpan(span, err)
+	attempts, err := retryread.Run(ctx, c.policy(span, method), call)
+	endSpan(span, err)
+	span.SetAttributes(attribute.Int("dax.attempts", attempts))
 
-		return nil, wrapDAX("Query", err)
+	if err != nil {
+		return fmt.Errorf("%w", err) // the attempts name the operation already
 	}
 
-	out, err := c.inner.Query(ctx, input, opts...)
-	endSpan(span, err)
+	return nil
+}
 
-	return out, wrapDAX("Query", err)
+// daxUnknown is the code that the library gives to an error it cannot name. A connection that the cluster closed (a
+// pooled connection after an outage or a failover) comes back as "unknown error: EOF" with this code: the cause is
+// flattened to text, so the code is the only signal. The library retries throttles and its own codes only, so a closed
+// pooled connection would fail one call each.
+const daxUnknown = "Unknown"
+
+// policy is the retry of a read: an API error with the code [daxUnknown] is tried again, up to the retries of the
+// configuration, with no wait, within the context of the call. The client is re-checked before each attempt, and each
+// failed attempt is an event of the span of the call, so a retried call does not hide the failed attempt.
+func (c *DAXClient) policy(span reltracing.Span, method string) retryread.Policy {
+	retryable := func(err error) bool {
+		api, ok := errors.AsType[smithy.APIError](err)
+
+		return ok && api.ErrorCode() == daxUnknown
+	}
+
+	return retryread.Policy{
+		Retries:   c.retries,
+		Retryable: retryable,
+		Before:    func() error { return wrapDAX(method, c.usable()) },
+		Failed: func(attempt int, err error) {
+			// an attempt that is tried again is an event of the span; the last one is recorded when the span ends
+			if attempt <= c.retries && retryable(err) {
+				span.RecordError(err)
+			}
+		},
+	}
 }
 
 // attach gives the client the result of its build. A client that was closed meanwhile closes the library client at
@@ -284,7 +318,7 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 	conf.WriteRetries = 0 // the relay only reads
 	conf.ReadRetries = max(cmp.Or(spec.Retry.MaxAttempts, retry.DefaultMaxAttempts)-1, 0)
 
-	client := newDAXClient(f.tracing)
+	client := newDAXClient(f.tracing, conf.ReadRetries)
 
 	background := context.WithoutCancel(ctx)
 

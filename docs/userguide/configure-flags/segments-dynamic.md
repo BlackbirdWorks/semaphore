@@ -304,9 +304,6 @@ WARN DAX requests are failing: the lookups sent to DAX are unknown class=server 
 - A failing cluster does not make the relay unready: the flags still serve, and only the lookups sent to DAX are unknown.
 - If the cluster is not reachable at the start the relay starts anyway. The lookups that need DAX are unknown until the
   client finds the cluster members, which it retries on its own every few seconds: no restart is needed.
-- After an outage that closed the connections, a few lookups can fail once more (at most one for each connection of the
-  client): the library finds a closed connection only when it uses it, and does not retry that call. Those lookups are
-  unknown, never a wrong answer; then the lookups work again.
 
 If the cluster does not answer (unreachable, a timeout, throttled), the lookups of that evaluation are unknown and the
 rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the

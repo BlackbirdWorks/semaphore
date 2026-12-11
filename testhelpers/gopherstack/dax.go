@@ -76,59 +76,100 @@ func StartDAX(ctx context.Context) (*Server, error) {
 	}
 
 	srv.DAXEndpoint = advertised
-	srv.dax = &forwarder{listenAddr: advertised, target: mapped}
+	srv.dax = &forwarder{target: mapped}
 	srv.dax.begin(ctx, lis)
 
 	return srv, nil
 }
 
-// forwarder copies the connections of one address of this machine to the DAX port that Docker mapped.
+// forwarder copies the connections of one address of this machine to the DAX port that Docker mapped. Its listener is
+// open from the start to [forwarder.close]: the port is never released, so nothing else can take it while the cluster
+// is stopped. A stopped cluster accepts a connection and closes it at once, which is what a client sees of a cluster
+// that is down behind a proxy.
 type forwarder struct {
-	lis        net.Listener
-	target     string
-	listenAddr string
-	conns      []net.Conn
-	group      sync.WaitGroup
-	mu         sync.Mutex
+	lis   net.Listener
+	conns map[net.Conn]struct{}
+	// accepted is closed when the accept loop ends, which only [forwarder.close] causes.
+	accepted chan struct{}
+	target   string
+	pipes    sync.WaitGroup
+	mu       sync.Mutex
+	stopped  bool
+	closed   bool
 }
 
-// start listens on the address again (the port is free after [forwarder.stop]) and forwards.
-func (f *forwarder) start(ctx context.Context) error {
-	lis, err := (&net.ListenConfig{}).Listen(ctx, "tcp", f.listenAddr)
-	if err != nil {
-		return fmt.Errorf("listen for DAX on %s: %w", f.listenAddr, err)
-	}
-
-	f.begin(ctx, lis)
-
-	return nil
-}
-
-// begin forwards the connections of lis. The forwarding does not end with ctx: only [forwarder.stop] ends it.
+// begin forwards the connections of lis. The forwarding does not end with ctx: only [forwarder.close] ends it.
 func (f *forwarder) begin(ctx context.Context, lis net.Listener) {
 	ctx = context.WithoutCancel(ctx)
 
 	f.mu.Lock()
 	f.lis = lis
+	f.conns = map[net.Conn]struct{}{}
+	f.accepted = make(chan struct{})
 	f.mu.Unlock()
 
-	f.group.Go(func() {
+	go func() {
+		defer close(f.accepted)
+
 		for {
 			inbound, err := lis.Accept()
 			if err != nil {
 				return
 			}
 
-			f.track(inbound)
-			f.group.Go(func() { f.pipe(ctx, inbound) })
+			// the connection is tracked in the same critical section that decides whether it is let through
+			if f.admit(inbound) {
+				go func() {
+					defer f.pipes.Done()
+
+					f.pipe(ctx, inbound)
+				}()
+			}
 		}
-	})
+	}()
 }
 
-func (f *forwarder) track(conn net.Conn) {
+// admit tracks an accepted connection and counts its pipe; it closes the connection and returns false while the
+// cluster is stopped or the forwarder is closed.
+func (f *forwarder) admit(conn net.Conn) bool {
 	f.mu.Lock()
-	f.conns = append(f.conns, conn)
+	defer f.mu.Unlock()
+
+	if f.stopped || f.closed {
+		_ = conn.Close()
+
+		return false
+	}
+
+	f.conns[conn] = struct{}{}
+	f.pipes.Add(1)
+
+	return true
+}
+
+// track adds the connection to the set; false (and the connection closed) while the cluster is stopped.
+func (f *forwarder) track(conn net.Conn) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.stopped || f.closed {
+		_ = conn.Close()
+
+		return false
+	}
+
+	f.conns[conn] = struct{}{}
+
+	return true
+}
+
+// release closes a connection that ended and drops it from the set.
+func (f *forwarder) release(conn net.Conn) {
+	f.mu.Lock()
+	delete(f.conns, conn)
 	f.mu.Unlock()
+
+	_ = conn.Close()
 }
 
 // relayBuffer is the size of the buffer of a copy.
@@ -139,14 +180,18 @@ const pipeEnds = 2
 
 // pipe connects inbound to the target and copies both ways until both directions ended.
 func (f *forwarder) pipe(ctx context.Context, inbound net.Conn) {
+	defer f.release(inbound)
+
 	outbound, err := (&net.Dialer{Timeout: probeTimeout}).DialContext(ctx, "tcp", f.target)
 	if err != nil {
-		_ = inbound.Close()
-
 		return
 	}
 
-	f.track(outbound)
+	if !f.track(outbound) {
+		return
+	}
+
+	defer f.release(outbound)
 
 	done := make(chan struct{}, pipeEnds)
 	copyTo := func(dst, src net.Conn) {
@@ -184,30 +229,58 @@ func relay(dst, src net.Conn) {
 	}
 }
 
-// stop closes the listener and every connection that went through it, and waits for the copies to end.
+// stop makes the cluster down: every connection that went through the forwarder is closed, the ones that arrive later
+// are closed as they are accepted, and the pipes are waited for. The listener stays open.
 func (f *forwarder) stop() {
 	f.mu.Lock()
+	f.stopped = true
+	f.closeConnsLocked()
+	f.mu.Unlock()
 
-	if f.lis != nil {
-		_ = f.lis.Close()
+	f.pipes.Wait()
+}
+
+// resume lets the connections through again.
+func (f *forwarder) resume() {
+	f.mu.Lock()
+	f.stopped = false
+	f.mu.Unlock()
+}
+
+// close ends the forwarding for good: it releases the port and waits for the accept loop and the pipes.
+func (f *forwarder) close() {
+	f.mu.Lock()
+
+	if f.closed {
+		f.mu.Unlock()
+
+		return
 	}
 
-	for _, conn := range f.conns {
+	f.closed = true
+	_ = f.lis.Close()
+	f.closeConnsLocked()
+	f.mu.Unlock()
+
+	<-f.accepted
+	f.pipes.Wait()
+}
+
+func (f *forwarder) closeConnsLocked() {
+	for conn := range f.conns {
 		_ = conn.Close()
 	}
 
-	f.conns = nil
-	f.mu.Unlock()
-
-	f.group.Wait()
+	clear(f.conns)
 }
 
-// StopDAX makes the DAX endpoint unreachable, as a cluster that is down: the connections of the clients are closed and
-// new ones are refused. [Server.StartDAXAgain] undoes it. The emulator and its DynamoDB endpoint keep running.
+// StopDAX makes the DAX endpoint answer as a cluster that is down: the connections of the clients are closed and the
+// ones that arrive are closed at once. The port stays bound to the helper, so nothing else can take it.
+// [Server.StartDAXAgain] undoes it. The emulator and its DynamoDB endpoint keep running.
 func (s *Server) StopDAX() { s.dax.stop() }
 
-// StartDAXAgain makes the DAX endpoint reachable again, on the same address.
-func (s *Server) StartDAXAgain(ctx context.Context) error { return s.dax.start(ctx) }
+// StartDAXAgain makes the DAX endpoint forward again, on the same address.
+func (s *Server) StartDAXAgain() { s.dax.resume() }
 
 // EnableDAXItemCache makes the DAX data plane keep an item cache with the given item TTL (the emulator has none by
 // default): it makes a cluster on a parameter group whose record-ttl-millis is set. The TTL is in milliseconds, so it
