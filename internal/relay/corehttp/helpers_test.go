@@ -620,6 +620,10 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			pc.Concurrency = 1
 
 			for name, backend := range pc.Backends {
+				if backend.Lister == nil {
+					continue // a store that cannot list (DynamoDB) has no first look to hold
+				}
+
 				backend.Lister = &heldLister{Lister: backend.Lister, open: firstLook}
 				pc.Backends[name] = backend
 			}
