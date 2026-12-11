@@ -44,6 +44,15 @@ func metaOf(members, layout, mode string) map[string]string {
 	}
 }
 
+// metaLost is the record that a writer that lost the lock leaves on a segment that had no record: the version moved,
+// the layout and mode are the writer's (the record must decode), and no count is set.
+func metaLost() map[string]string {
+	meta := metaOf("", layoutSet, "snapshot")
+	delete(meta, "members")
+
+	return meta
+}
+
 func inPlace() []segments.Option { return []segments.Option{segments.WithSwapShare(0)} }
 
 func setCases1() []setCase {
@@ -78,7 +87,7 @@ func setCases1() []setCase {
 			name: "a record of another count is corrected and announced", segment: segVIP, seed: []string{"a", "b"},
 			input: []string{"b", "a"}, opts: inPlace(), wantMembers: []string{"a", "b"},
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
-				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: clock.Now().
 						UTC(),
 					Layout:     store.LayoutSet,
@@ -267,15 +276,24 @@ func setCases3() []setCase {
 			wantErr: segments.ErrWriterRunning, wantMembers: []string{"a"}, wantLocked: true,
 		},
 		{
-			name: "a lock that is lost ends the call and the relays are told", segment: segVIP, seed: []string{"a"},
-			input: []string{"b", "c"}, opts: inPlace(),
+			name:    "a lock that is lost ends the call, with no write of any kind after it",
+			segment: segVIP,
+			seed:    []string{"a"},
+			input:   []string{"b", "c"},
+			opts:    inPlace(), // the removes go first: "a" is gone when the lock is lost
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
-			wantErr: segments.ErrLockLost, wantMembers: []string{"a", "b", "c"}, wantLocked: true,
-			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
-			wantMeta: metaOf("3", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 2, MetaVersion: 1},
+			wantErr:     segments.ErrLockLost,
+			wantMembers: []string(nil),
+			wantLocked:  true,
+			wantWrites: []string{
+				applyVIP,
+				applyVIP,
+			}, // the new holder signals: no announcement, no record, no clear
+			wantMeta:    map[string]string{},
+			wantPending: true, // the mark stays for the next writer or a bump
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2},
 		},
 		{
 			name:    "a stopped context leaves the lock released",
@@ -284,14 +302,14 @@ func setCases3() []setCase {
 			input:   []string{"b"},
 			opts:    inPlace(),
 			prepare: func(mem *segmentstest.Memory, cancel context.CancelFunc) {
-				mem.AfterCall("APPLY", cancel)
+				mem.AfterCall("APPLY", cancel) // the removes go first
 			},
 			wantErr:       context.Canceled,
-			wantMembers:   []string{"a", "b"},
+			wantMembers:   []string(nil),
 			wantWrites:    []string{applyVIP, announceVIP, metaVIP},
 			wantAnnounced: true,
-			wantMeta:      metaOf("2", layoutSet, "snapshot"),
-			want:          segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
+			wantMeta:      metaOf("0", layoutSet, "snapshot"),
+			want:          segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name: "a failed batch is partial, announced and recorded with the real count", segment: segVIP,
@@ -299,8 +317,9 @@ func setCases3() []setCase {
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("APPLY", 1) },
 			wantErr: segments.ErrPartial, wantMembers: []string{"a"},
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
-			wantMeta: metaOf("1", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
+			// no answer about the write: the call cannot prove what it did, so it records the version only and leaves its mark
+			wantMeta: metaLost(), wantPending: true,
+			want: segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name:    "a failed swap leaves the set and the lock released",
@@ -334,11 +353,11 @@ func setCases3() []setCase {
 		{
 			name: "a lock that another writer took before the swap leaves the set and tells nobody", segment: segVIP,
 			seed: []string{"a"}, input: []string{"b"}, wantMembers: []string{"a"}, wantLocked: true,
-			wantErr: segmentstest.ErrNoLock,
+			wantErr: segments.ErrLockLost,
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("LOCK", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
-			wantWrites: []string{replaceVIP}, want: segments.Report{Read: 1, Accepted: 1},
+			wantWrites: []string{}, want: segments.Report{Read: 1, Accepted: 1},
 		},
 		{
 			name: "the store cannot be read", segment: segVIP, input: []string{"a"},
@@ -377,11 +396,10 @@ func TestWriter_Set(t *testing.T) {
 			mem.Seed(ref, tt.seed...)
 
 			if tt.seedMeta {
-				_, err := mem.WriteMeta(ctx, vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: clock.Now().UTC(), Layout: store.LayoutSet, Mode: modeSnapshot,
 					Members: int64(len(tt.seed)), HasMembers: true,
 				})
-				require.NoError(t, err)
 			}
 
 			if tt.prepare != nil {

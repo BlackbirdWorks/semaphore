@@ -107,7 +107,7 @@ type wrongTypeAll struct {
 	wrongTypeMeta
 }
 
-func (wrongTypeAll) SetPending(context.Context, string, string) (string, error) {
+func (wrongTypeAll) SetPending(context.Context, *store.Lease, string, string) (string, error) {
 	return "", fmt.Errorf("set pending: %w: EVAL: %w: WRONGTYPE", segmentadmin.ErrStore, segmentadmin.ErrWrongType)
 }
 

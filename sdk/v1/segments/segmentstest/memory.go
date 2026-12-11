@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -33,6 +35,7 @@ const defaultPage = 1000
 type Memory struct {
 	members  map[string]map[string]struct{}
 	locks    map[string]string
+	lockExp  map[string]time.Time
 	values   map[string]string
 	metas    map[string]store.Meta
 	lost     map[string]int
@@ -40,11 +43,13 @@ type Memory struct {
 	failFrom map[string]int
 	seen     map[string]int
 	after    map[string]func()
+	linked   func(ref *store.Ref) (string, bool)
 	calls    []string
 	shapes   [][]int
 	pageSize int
 	mu       sync.Mutex
 	twice    bool
+	expiry   bool
 }
 
 var _ store.Store = (*Memory)(nil)
@@ -52,15 +57,15 @@ var _ store.Store = (*Memory)(nil)
 // NewMemory returns an empty store.
 func NewMemory() *Memory {
 	return &Memory{
-		members: map[string]map[string]struct{}{}, locks: map[string]string{}, values: map[string]string{},
-		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
+		members: map[string]map[string]struct{}{}, locks: map[string]string{}, lockExp: map[string]time.Time{},
+		values: map[string]string{},
+		metas:  map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
 		seen: map[string]int{}, after: map[string]func(){},
 	}
 }
 
 // Fail makes the nth next call of an operation ("LOCK", "SCAN", "APPLY", "REPLACE", "ANNOUNCE", "WRITEMETA" ...) fail
-// with [ErrInjected]; n is 1 for the next call. The operation "RELEASE" fails the release of the lock at the end of a
-// REPLACE that swapped, with an error that wraps [store.ErrNotReleased].
+// with [ErrInjected]; n is 1 for the next call.
 func (m *Memory) Fail(op string, nth int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -91,6 +96,28 @@ func (m *Memory) WithPageSize(n int, twice bool) {
 	defer m.mu.Unlock()
 
 	m.pageSize, m.twice = n, twice
+}
+
+// WithLockExpiry makes the locks of the store live by the elapsed reading of modules/core/clock (which a test drives
+// with clocktest), as a server does: a lock taken or renewed for a ttl is free once that time has passed, and a call
+// that carries a ttl (Lock, Apply) pushes the end forward when the token holds the lock. Without it a lock never ends
+// by itself (only [Memory.Expire] ends it), which is what most tests want. A lock set by [Memory.Hold] has no end.
+func (m *Memory) WithLockExpiry() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.expiry = true
+}
+
+// LinkLock makes the store ask another source who holds the lock of a segment when no call of this store does: the
+// commands store of a command line tool that holds the lock of its import on the same server as the writer, where a
+// real server has one keyspace and the double of the tests has two. A lock that the source reports is another writer's:
+// [Memory.Lock] refuses it, and a guarded write with another token is refused.
+func (m *Memory) LinkLock(holder func(ref *store.Ref) (token string, held bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.linked = holder
 }
 
 // Heal ends the failures that [Memory.Fail], [Memory.FailFrom] and [Memory.LoseReply] set for an operation.
@@ -150,6 +177,7 @@ func (m *Memory) Hold(ref *store.Ref, token string) {
 	defer m.mu.Unlock()
 
 	m.locks[ref.Key] = token
+	delete(m.lockExp, ref.Key)
 }
 
 // Held tells whether the lock of the segment is held.
@@ -157,7 +185,7 @@ func (m *Memory) Held(ref *store.Ref) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	_, held := m.locks[ref.Key]
+	_, held := m.holder(ref)
 
 	return held
 }
@@ -195,12 +223,30 @@ func (m *Memory) Hash(key string) map[string]string {
 	return out
 }
 
+// PlantMeta writes a metadata record without a call and without a lock, as the record of an earlier writer: a test sets
+// up state with it. It returns the new version.
+func (m *Memory) PlantMeta(key string, meta *store.MetaWrite) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.writeMetaLocked(key, meta)
+}
+
+// PlantValue sets a version key without a call and without a lock.
+func (m *Memory) PlantValue(key, value string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.values[key] = value
+}
+
 // Expire ends the life of the lock of a segment, as its ttl does when it has passed.
 func (m *Memory) Expire(ref *store.Ref) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	delete(m.locks, ref.Key)
+	delete(m.lockExp, ref.Key)
 }
 
 // LoseReply makes the nth next call of an operation ("APPLY", "REPLACE") take effect and then fail with
@@ -213,7 +259,7 @@ func (m *Memory) LoseReply(op string, nth int) {
 }
 
 // Lock implements [store.Store].
-func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.Duration) (bool, error) {
+func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
 	defer m.runAfter("LOCK")
 
 	m.mu.Lock()
@@ -224,14 +270,43 @@ func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.
 		return false, err
 	}
 
-	holder, held := m.locks[ref.Key]
+	holder, held := m.holder(ref)
 	if held && holder != token {
 		return false, nil
 	}
 
 	m.locks[ref.Key] = token
+	delete(m.lockExp, ref.Key)
+	m.push(ref, ttl)
 
 	return true, nil
+}
+
+// Renew implements [store.Store]: strict, the token must hold a lock that has not lived its ttl.
+func (m *Memory) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
+	defer m.runAfter("RENEW")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "RENEW", ref.Name)
+	if err != nil {
+		return err
+	}
+
+	holder, held := m.holder(ref)
+	if !held || holder != token {
+		return fmt.Errorf("renew: %w", store.ErrLockNotHeld)
+	}
+
+	if m.expiry && ttl > 0 { // never shortens the life of the lock
+		end := clock.Mono().Add(ttl)
+		if old, has := m.lockExp[ref.Key]; !has || end.After(old) {
+			m.lockExp[ref.Key] = end
+		}
+	}
+
+	return nil
 }
 
 // Unlock implements [store.Store].
@@ -248,6 +323,7 @@ func (m *Memory) Unlock(ctx context.Context, ref *store.Ref, token string) error
 
 	if m.locks[ref.Key] == token {
 		delete(m.locks, ref.Key)
+		delete(m.lockExp, ref.Key)
 	}
 
 	return nil
@@ -318,6 +394,10 @@ func (m *Memory) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]
 func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
 	defer m.runAfter("APPLY")
 
+	if change.Token == "" {
+		return 0, false, fmt.Errorf("%w: apply needs a token", store.ErrBadOptions)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -339,11 +419,13 @@ func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change
 			return changed, held, err
 		}
 
-		if m.locks[ref.Key] != change.Token {
+		if holder, is := m.holder(ref); !is || holder != change.Token {
 			held = false
 
 			continue
 		}
+
+		m.push(ref, change.TTL)
 
 		set := m.set(ref)
 
@@ -367,10 +449,13 @@ func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change
 }
 
 // Replace implements [store.Store], as the Valkey adapter does: the keys layout cannot be replaced; a lock that
-// another token holds refuses the swap; a free lock (it expired) is taken for the token; the lock is released when the
-// swap is done.
+// another token holds, or that has ended, refuses the swap (it never takes a lock); the lock stays with the token.
 func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	defer m.runAfter("REPLACE")
+
+	if rep.Token == "" {
+		return 0, fmt.Errorf("%w: replace needs a token", store.ErrBadOptions)
+	}
 
 	next := map[string]struct{}{}
 
@@ -390,29 +475,19 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 		return 0, ErrUnsupported
 	}
 
-	holder, held := m.locks[ref.Key]
+	holder, held := m.holder(ref)
 
 	switch {
-	case held && holder != rep.Token:
-		return 0, ErrNoLock
+	case !held || holder != rep.Token: // strict, as Renew: a lock that ended is never taken again for the swap
+		return 0, fmt.Errorf("%w: %w", store.ErrLockNotHeld, ErrNoLock)
 	case len(next) == 0 && !rep.AllowEmpty:
 		return 0, ErrEmpty
 	}
 
 	m.members[ref.Key] = next
-	delete(m.locks, ref.Key) // the swap takes a free lock for the token, as Lock does, and gives it back when done
+	m.push(ref, rep.TTL) // the lock stays with the token: the writer records the change under it, then releases it
 
 	writes := int64((len(next)+rep.BatchSize-1)/rep.BatchSize) + 1
-
-	if left := m.failures["RELEASE"]; left > 0 { // the swap happened and the release of the lock failed
-		m.failures["RELEASE"] = left - 1
-
-		if left == 1 {
-			m.locks[ref.Key] = rep.Token
-
-			return writes, fmt.Errorf("memory store: RELEASE: %w: %w", store.ErrNotReleased, ErrInjected)
-		}
-	}
 
 	return writes, m.takeLost("REPLACE")
 }
@@ -436,11 +511,16 @@ func (m *Memory) Count(ctx context.Context, ref *store.Ref, limit int) (int64, b
 }
 
 // Announce implements [store.Store].
-func (m *Memory) Announce(ctx context.Context, key, value string) error {
+func (m *Memory) Announce(ctx context.Context, lease *store.Lease, key, value string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	err := m.enter(ctx, "ANNOUNCE", key)
+	if err != nil {
+		return err
+	}
+
+	err = m.guard(lease)
 	if err != nil {
 		return err
 	}
@@ -466,7 +546,7 @@ func (m *Memory) Value(ctx context.Context, key string) (string, bool, error) {
 }
 
 // WriteMeta implements [store.Store].
-func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
+func (m *Memory) WriteMeta(ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -475,29 +555,16 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 		return 0, err
 	}
 
-	rec := m.metas[key]
-	rec.Version++
-	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
-	rec.Members, rec.HasMembers = 0, meta.HasMembers
-
-	switch {
-	case meta.CountSet != nil: // counted at the write, as the server does in its script
-		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
-	case meta.HasMembers:
-		rec.Members = meta.Members
+	err = m.guard(lease)
+	if err != nil {
+		return 0, err
 	}
 
-	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
-		rec.Pending = ""
-	}
-
-	m.metas[key] = rec
-
-	return rec.Version, nil
+	return m.writeMetaLocked(key, meta), nil
 }
 
 // SetPending implements [store.Store].
-func (m *Memory) SetPending(ctx context.Context, key, id string) (string, error) {
+func (m *Memory) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {
 	defer m.runAfter("SETPENDING")
 
 	m.mu.Lock()
@@ -508,12 +575,22 @@ func (m *Memory) SetPending(ctx context.Context, key, id string) (string, error)
 		return "", err
 	}
 
+	err = m.guard(lease)
+	if err != nil {
+		return "", err
+	}
+
 	rec := m.metas[key]
 	previous := rec.Pending
 	rec.Pending = id
 	m.metas[key] = rec
 
 	return previous, nil
+}
+
+// Check implements [store.Store]: the memory store holds any list.
+func (*Memory) Check(context.Context, *store.Ref, iter.Seq[string], iter.Seq[string]) error {
+	return nil
 }
 
 // Mark sets the pending mark of a metadata key as another writer would, without a context and without failure
@@ -528,11 +605,16 @@ func (m *Memory) Mark(key, id string) {
 }
 
 // ClearPending implements [store.Store].
-func (m *Memory) ClearPending(ctx context.Context, key, id string) error {
+func (m *Memory) ClearPending(ctx context.Context, lease *store.Lease, key, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	err := m.enter(ctx, "CLEARPENDING", key)
+	if err != nil {
+		return err
+	}
+
+	err = m.guard(lease)
 	if err != nil {
 		return err
 	}
@@ -636,4 +718,92 @@ func (m *Memory) runAfter(op string) {
 	if fn != nil {
 		fn()
 	}
+}
+
+// guard is the check of every mutating call, made in the same critical section as the write: the lease must be valid
+// and its token must hold a lock that has not ended. The caller holds the mutex.
+func (m *Memory) guard(lease *store.Lease) error {
+	err := lease.Check()
+	if err != nil {
+		return fmt.Errorf("memory store: %w", err)
+	}
+
+	holder, held := m.holder(lease.Ref)
+	if !held || holder != lease.Token {
+		return fmt.Errorf("memory store: %w", store.ErrLockNotHeld)
+	}
+
+	return nil
+}
+
+// holder returns the token that holds the lock of the segment; an expired lock is free. The caller holds the mutex.
+func (m *Memory) holder(ref *store.Ref) (string, bool) {
+	token, held := m.locks[ref.Key]
+	if !held {
+		if m.linked != nil {
+			return m.linked(ref)
+		}
+
+		return "", false
+	}
+
+	if end, ends := m.lockExp[ref.Key]; m.expiry && ends && !clock.Mono().Before(end) {
+		delete(m.locks, ref.Key)
+		delete(m.lockExp, ref.Key)
+
+		return "", false
+	}
+
+	return token, true
+}
+
+// push moves the end of the lock of the segment to ttl from now. The caller holds the mutex.
+func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
+	if m.expiry && ttl > 0 {
+		m.lockExp[ref.Key] = clock.Mono().Add(ttl)
+	}
+}
+
+// writeMetaLocked is the write of a record; the caller holds the mutex.
+func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
+	rec := m.metas[key]
+	rec.Version++
+
+	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
+		rec.UpdatedAt = meta.UpdatedAt.UTC()
+
+		if rec.Layout == "" { // a record that has none yet is given the writer's layout and mode: it must decode
+			rec.Layout = meta.Layout
+		}
+
+		if rec.Mode == "" {
+			rec.Mode = meta.Mode
+		}
+
+		if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+			rec.Pending = ""
+		}
+
+		m.metas[key] = rec
+
+		return rec.Version
+	}
+
+	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
+	rec.Members, rec.HasMembers = 0, meta.HasMembers
+
+	switch {
+	case meta.CountSet != nil: // counted at the write, as the server does in its script
+		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
+	case meta.HasMembers:
+		rec.Members = meta.Members
+	}
+
+	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+		rec.Pending = ""
+	}
+
+	m.metas[key] = rec
+
+	return rec.Version
 }

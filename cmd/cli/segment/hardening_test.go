@@ -396,7 +396,7 @@ func TestRun_dryRunWritesNothing(t *testing.T) {
 
 			writers := regexp.MustCompile(`^(LOCK|UNLOCK|APPLY|REPLACE|ANNOUNCE|WRITEMETA|SETPENDING|CLEARPENDING) `)
 			admin := regexp.MustCompile(
-				`^(SADD|SREM|SETKEYS|SWAP|LOCK|UNLOCK|CLAIM|STAGEADD|EDITSET|COMMIT|UNLINK|SET|DEL|PUT)\b`,
+				`^(SADD|SREM|SETKEYS|SWAP|LOCK|UNLOCK|CLAIM|STAGEADD|COMMIT|UNLINK|SET|DEL|PUT)\b`,
 			)
 
 			for _, call := range mem.Calls() {
@@ -462,27 +462,6 @@ func TestRun_hints(t *testing.T) {
 				"next: run the same command again, it finishes the work",
 			},
 		},
-		{
-			name:   "a lock that was not released, and a metadata record that was not written",
-			inject: map[string]int{"RELEASE": 1, "UNLOCK": 1, opWriteMeta: 1},
-			args:   cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff), seed: []string{"q"},
-			wantCode: helper.ExitConflict,
-			wantLines: []string{
-				"run: segment: set the members: the metadata was not written: repeat the call, or " +
-					"call Bump to record a change that was applied: memory store: WRITEMETA: injected " +
-					"failure",
-				"the members were changed, but the lock of the segment was not released: unlock: " +
-					"memory store: UNLOCK: injected failure",
-				"state: the metadata record of the segment is not up to date, and the members may " +
-					"be changed",
-				"next: run the same command again; if the members were changed, run: " +
-					"semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment snap",
-				"state: the members were changed, but the lock of the segment was not released: " +
-					"it ends by its ttl",
-				"next: nothing to repair; another writer is refused until the lock ends " +
-					"(semaphore-cli segment stat --config relay.yaml --segments segments.yaml --segment snap shows it)",
-			},
-		},
 	}
 
 	for _, tt := range tests {
@@ -495,12 +474,6 @@ func TestRun_hints(t *testing.T) {
 			mem.Seed(refOfSegment(segSnap), tt.seed...)
 
 			for operation, nth := range tt.inject {
-				if operation == "RELEASE" { // one failure of the release that follows a swap
-					mem.Fail(operation, nth)
-
-					continue
-				}
-
 				mem.FailFrom(operation, nth) // every call from the nth: the retries fail too
 			}
 

@@ -42,7 +42,7 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		if err != nil {
 			return wrapErr(err)
 		}
-		defer sess.store.Close()
+		defer sess.close()
 
 		stream, err := cmd.openObjects(ctx, sess, deps, opts)
 		if err != nil {
@@ -63,14 +63,15 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
 	return cmd.load(ctx, sess, src, "")
 }
 
-// load imports src. The keys layout has no swap, so it is always the diff.
+// load imports src. The keys layout has no swap, so it is always the diff; so is a store with no admin port (the
+// writer replaces a set in one write there).
 func (cmd *ImportCmd) load(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
-	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys || sess.plain != nil {
 		return cmd.diffIn(ctx, sess, src, fingerprint)
 	}
 
@@ -97,11 +98,12 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 // segment (the lock of the writer is the same key, so no other writer works meanwhile) when the mark is set: the order
 // is lock, mark, swap, release, record. A mark that is set before the lock could be ended by a bump of another process
 // that comes in before the lock is taken, and the swap would then run with no mark of its own. The mark is set through
-// the writer's own call, which takes no lock, so the two locks are never held in opposite orders: the import lock is
-// released before the record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a
-// repeat of the command, or a bump, repairs; the record (the version counts up, the members are the true count)
-// clears that mark through the code that the writer's own calls use, so that stat and a later diff import never see a
-// record that the swap made false. The swap has written the version key; the record does not write it again. A dry run
+// the writer's own call under the token of the import lock (the store checks it in the step of the write; the call
+// takes no lock of its own, so the two locks are never held in opposite orders): the import lock is released before
+// the record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a repeat of the
+// command, or a bump, repairs; the record (the version counts up, the members are the true count) clears that mark
+// through the code that the writer's own calls use, so that stat and a later diff import never see a record that the
+// swap made false. The swap has written the version key; the record does not write it again. A dry run
 // sets no mark. A swap that provably changed nothing (refused, or failed before the swap) takes its mark away again,
 // and says so when that fails; one whose result is unknown leaves it, and the next call announces.
 //
@@ -124,15 +126,15 @@ func (s *session) swap(
 	if !opts.DryRun {
 		var err error
 
-		writer, err = s.writer(0)
+		writer, err = s.swapWriter(opts.TempTTL)
 		if err != nil {
 			return nil, err
 		}
 
-		swapOpts.AfterLock = func(ctx context.Context) error {
+		swapOpts.AfterLock = func(ctx context.Context, token string) error {
 			var setErr error
 
-			mark, setErr = writer.MarkPending(ctx, s.target.Name)
+			mark, setErr = writer.MarkPending(ctx, s.target.Name, token)
 			if setErr != nil {
 				markErr = setErr
 
@@ -210,7 +212,7 @@ func (s *session) recordHint(err error) error {
 	case errors.Is(err, segments.ErrMetaUnreadable):
 		return &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: it could not be read",
-			"next: run: " + s.command("bump") + " (it records the change and signals the relays once)",
+			"next: run: " + s.bumpCommand() + " (it records the change and signals the relays once)",
 		}}
 	}
 
@@ -227,7 +229,7 @@ func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segm
 	}
 
 	again := "next: run the same command again, it announces the mark"
-	bump := s.command("bump")
+	bump := s.bumpCommand()
 	allowed := s.bumpAllowed(ctx) == nil // bump is named only where it will run: it refuses some states
 
 	switch {
@@ -269,16 +271,11 @@ func (s *session) recordFingerprint(
 		return nil
 	}
 
-	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
-	if err != nil {
-		return fmt.Errorf("fingerprint key: %w", err)
-	}
-
 	if !known {
 		return s.warnUnrecorded()
 	}
 
-	err = s.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp(version, fingerprint))
+	err := s.putFingerprint(ctx, segmentadmin.FingerprintStamp(version, fingerprint))
 	if err != nil {
 		lines := []string{
 			"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
@@ -342,16 +339,11 @@ func (s *session) diff(
 		return nil, err
 	}
 
-	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
-	if err != nil {
-		return nil, fmt.Errorf("fingerprint: %w", err)
-	}
-
 	var calls []segments.CallOption
 
 	// under the lock, once the whole input is read: an input that cannot be read leaves the fingerprint as it was
 	calls = append(calls, segments.WithBeforeWrite(func(ctx context.Context) error {
-		_, _, unlinkErr := s.store.Unlink(ctx, keys.Source)
+		unlinkErr := s.forgetFingerprint(ctx)
 		if unlinkErr != nil {
 			return fmt.Errorf("forget the fingerprint: %w", unlinkErr)
 		}
@@ -399,4 +391,14 @@ func (cmd *ImportCmd) openObjects(
 	}
 
 	return stream, nil
+}
+
+// swapWriter is the writer that sets the mark of a swap under the token of the import lock. That lock lives as long as
+// --temp-ttl, so the lease of the writer carries that life and the guard of the write never shortens the lock.
+func (s *session) swapWriter(tempTTL time.Duration) (*segments.Writer, error) {
+	if tempTTL <= 0 {
+		return s.writer(0)
+	}
+
+	return s.writer(0, segments.WithLockTTL(tempTTL))
 }

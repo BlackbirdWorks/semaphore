@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 const segBare = "bare"
@@ -31,6 +32,14 @@ const segBare = "bare"
 // where to read it (the version and the pending mark that a fingerprint is checked against).
 func backendOf(admin *admintest.Fake, mem *segmentstest.Memory) *segment.Backend {
 	admin.LinkMeta(mem.Hash)
+	mem.LinkLock(func(ref *store.Ref) (string, bool) { // the import lock and the writer lock are one key on a server
+		keys, err := segmentadmin.ImportKeys(ref.Key, "")
+		if err != nil {
+			return "", false
+		}
+
+		return admin.Holder(keys.Lock)
+	})
 
 	return &segment.Backend{Admin: admin, Segments: mem}
 }
@@ -98,12 +107,9 @@ func TestRun_syncSwapRecordFails(t *testing.T) {
 			heal: func(mem *segmentstest.Memory) {
 				_ = mem.Unlock(context.Background(), refOfSegment(segVIP), "other")
 			},
-			wantErr: segments.ErrWriterRunning,
-			wantLines: []string{
-				"state: the members and the version key are written, the metadata record is not: another writer " +
-					"holds the lock",
-				"next: run the same command again when the other writer has ended, it does the round once more",
-			},
+			// the lock is found out before anything is written: no member, no version key
+			wantErr:   segments.ErrLockLost,
+			wantLines: []string{"next: run the same command again"},
 		},
 	}
 
@@ -420,7 +426,7 @@ func TestRun_swapMark(t *testing.T) {
 			metaKey := liveKey + ":meta"
 
 			admin, mem := admintest.New(), segmentstest.NewMemory()
-			_, err := admin.SAdd(t.Context(), liveKey, []string{memberOld}, 0)
+			_, err := admin.Seed(t.Context(), liveKey, []string{memberOld}, 0)
 			require.NoError(t, err)
 
 			if tt.prepare != nil {

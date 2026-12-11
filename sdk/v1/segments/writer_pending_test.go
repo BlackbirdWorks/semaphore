@@ -2,7 +2,6 @@ package segments_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -25,10 +24,9 @@ const (
 func seedMeta(t *testing.T, mem *segmentstest.Memory, members int64) {
 	t.Helper()
 
-	_, err := mem.WriteMeta(t.Context(), vipMeta, &store.MetaWrite{
+	mem.PlantMeta(vipMeta, &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: store.LayoutSet, Mode: modeSnapshot, Members: members, HasMembers: true,
 	})
-	require.NoError(t, err)
 }
 
 func countCalls(mem *segmentstest.Memory, from int, call string) int {
@@ -343,10 +341,9 @@ func TestWriter_reservedMembers(t *testing.T) {
 	}
 }
 
-// TestWriter_Set_swapCountIsTrueAtWrite pins that the count that a swap records is the one of the store at the moment
-// of the write: a second writer that adds a member after the swap, before the first records, is not overwritten with a
-// stale count.
-func TestWriter_Set_swapCountIsTrueAtWrite(t *testing.T) {
+// TestWriter_Set_swapLeavesNoGap: a swap keeps the lock with its writer until the change is recorded, so another writer
+// that comes in right after the swap is refused: the record of the first writer counts the members that it swapped in.
+func TestWriter_Set_swapLeavesNoGap(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
@@ -359,7 +356,7 @@ func TestWriter_Set_swapCountIsTrueAtWrite(t *testing.T) {
 
 	var addErr error
 
-	hook := func() { // the first writer has swapped and released the lock: the second adds a member
+	hook := func() { // the first writer has swapped and still holds the lock: the second is refused
 		mem.AfterCall("REPLACE", nil)
 		mem.AfterCall("COUNT", nil)
 
@@ -371,53 +368,10 @@ func TestWriter_Set_swapCountIsTrueAtWrite(t *testing.T) {
 
 	rep, err := first.Set(t.Context(), segVIP, []string{"c", "d"})
 	require.NoError(t, err)
-	require.NoError(t, addErr)
+	require.ErrorIs(t, addErr, segments.ErrWriterRunning)
 	assert.True(t, rep.Swapped)
-	assert.Equal(t, []string{"c", "d", "e"}, mem.Members(ref))
-	assert.Equal(t, "3", mem.Hash(vipMeta)["members"])
-}
-
-// TestWriter_Set_swapReleaseFails pins that a swap that happened and whose lock could not be released is reported, and
-// that a release that works on the second try is not.
-func TestWriter_Set_swapReleaseFails(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		unlockFails bool
-		wantErr     bool
-		wantHeld    bool
-	}{
-		{name: "the second release fails too", unlockFails: true, wantErr: true, wantHeld: true},
-		{name: "the second release works"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mem := segmentstest.NewMemory()
-			ref := refOf(segVIP)
-			mem.Seed(ref, "a", "b")
-			mem.Fail("RELEASE", 1)
-
-			if tt.unlockFails {
-				mem.FailFrom("UNLOCK", 1)
-			}
-
-			rep, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
-			assert.Equal(t, tt.wantErr, errors.Is(err, segments.ErrLockNotReleased))
-
-			if !tt.wantErr {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, []string{"c", "d"}, mem.Members(ref))
-			assert.True(t, rep.Swapped)
-			assert.NotEmpty(t, rep.Version) // the relays were told
-			assert.Equal(t, tt.wantHeld, mem.Held(ref))
-		})
-	}
+	assert.Equal(t, []string{"c", "d"}, mem.Members(ref))
+	assert.Equal(t, "2", mem.Hash(vipMeta)["members"])
 }
 
 // TestWriter_Set_panickingSource pins that the lock is released when the source of the members panics.
@@ -490,7 +444,7 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 			mem.Seed(refOf(segVIP), "a", "b")
 
 			writer := newWriter(t, mem)
-			mark, err := writer.MarkPending(t.Context(), segVIP)
+			mark, err := markUnderLock(t, mem, writer, segVIP)
 			require.NoError(t, err)
 
 			wantMark := mem.Hash(vipMeta)[pendingKey]
@@ -513,39 +467,6 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 			assert.Empty(t, mem.Version(vipVersion))
 		})
 	}
-}
-
-// TestWriter_Set_pendingMarkIsOwn: a swap releases the lock before it announces. A second writer that changes members
-// in that gap owns a mark that the first writer's announcement cannot clear: when its own announcement fails, the mark
-// stays, and a repeat of its call tells the relays.
-func TestWriter_Set_pendingMarkIsOwn(t *testing.T) {
-	t.Parallel()
-
-	mem := segmentstest.NewMemory()
-	ref := refOf(segVIP)
-	mem.Seed(ref, "a", "b")
-
-	var inner error
-
-	mem.AfterCall("REPLACE", func() { // the swap is done and the lock is free: not yet recorded
-		mem.AfterCall("REPLACE", nil)
-		mem.FailFrom("ANNOUNCE", 1) // the store refuses every announcement of the second writer, retries included
-
-		_, inner = newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
-
-		mem.Heal("ANNOUNCE")
-	})
-
-	_, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
-	require.NoError(t, err)
-	require.ErrorIs(t, inner, segments.ErrNotAnnounced)
-	assert.Equal(t, []string{"c", "d", "e"}, mem.Members(ref))
-	assert.Contains(t, mem.Hash(vipMeta), "pending", "the change of the second writer is not announced")
-
-	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
-	require.NoError(t, err)
-	assert.NotEmpty(t, rep.Version, "the repeat announces the change that was left")
-	assert.NotContains(t, mem.Hash(vipMeta), "pending")
 }
 
 // TestWriter_MarkPending: the call sets a fresh mark of its own whatever was there, reports every failure without a
@@ -584,7 +505,7 @@ func TestWriter_MarkPending(t *testing.T) {
 				tt.setup(mem)
 			}
 
-			_, err := newWriter(t, mem).MarkPending(t.Context(), tt.segment)
+			_, err := markUnderLock(t, mem, newWriter(t, mem), tt.segment)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -631,7 +552,7 @@ func TestWriter_MarkPending_noGap(t *testing.T) {
 
 	writer := newWriter(t, mem)
 
-	mark, err := writer.MarkPending(t.Context(), segVIP)
+	mark, err := markUnderLock(t, mem, writer, segVIP)
 	require.NoError(t, err)
 
 	if !ran {
@@ -647,48 +568,6 @@ func TestWriter_MarkPending_noGap(t *testing.T) {
 	assert.NotEmpty(t, rep.Version, "the repeat tells the relays")
 }
 
-// TestWriter_Record_foreignMarkInTheGap: writer B swaps and releases the lock before it announces. In that gap a
-// record of another change (its own mark replaced the one of B) announces for both and clears only its own id; B's
-// announcement then fails. The change of B is told by that record: the version key holds a value, and no mark is left
-// that nobody can end.
-func TestWriter_Record_foreignMarkInTheGap(t *testing.T) {
-	t.Parallel()
-
-	mem := segmentstest.NewMemory()
-	ref := refOf(segVIP)
-	mem.Seed(ref, "a", "b")
-
-	var (
-		inner    error
-		innerRep *segments.Report
-	)
-
-	mem.AfterCall("REPLACE", func() { // the swap of B is done and the lock is free: B has not announced
-		mem.AfterCall("REPLACE", nil)
-
-		other := newWriter(t, mem)
-
-		mark, err := other.MarkPending(t.Context(), segVIP) // replaces the mark of B
-		if err != nil {
-			inner = err
-
-			return
-		}
-
-		innerRep, inner = other.Record(t.Context(), segVIP, mark)
-
-		mem.FailFrom("ANNOUNCE", 1) // now the announcement of B fails
-	})
-
-	_, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"c", "d"})
-	require.ErrorIs(t, err, segments.ErrNotAnnounced)
-	require.NoError(t, inner)
-	require.NotNil(t, innerRep)
-	assert.NotEmpty(t, innerRep.Version, "the record found a mark that was not its own: it announced")
-	assert.NotEmpty(t, mem.Version(vipVersion), "the change of B is told")
-	assert.NotContains(t, mem.Hash(vipMeta), "pending", "no mark is left that no call can end")
-}
-
 // TestWriter_Record_laterMarkStays: a mark that another writer sets after the record read the store is never cleared
 // by the record: the clear compares ids.
 func TestWriter_Record_laterMarkStays(t *testing.T) {
@@ -698,7 +577,7 @@ func TestWriter_Record_laterMarkStays(t *testing.T) {
 	mem.Seed(refOf(segVIP), "a", "b")
 
 	writer := newWriter(t, mem)
-	mark, err := writer.MarkPending(t.Context(), segVIP)
+	mark, err := markUnderLock(t, mem, writer, segVIP)
 	require.NoError(t, err)
 
 	mem.AfterCall("META", func() { // the record has read its mark: another writer marks a new change
@@ -737,7 +616,7 @@ func TestWriter_Unmark(t *testing.T) {
 			}
 
 			writer := newWriter(t, mem)
-			mark, err := writer.MarkPending(t.Context(), segVIP)
+			mark, err := markUnderLock(t, mem, writer, segVIP)
 			require.NoError(t, err)
 
 			if tt.takeOver != "" {
@@ -756,7 +635,7 @@ func TestWriter_Unmark(t *testing.T) {
 
 		mem := segmentstest.NewMemory()
 		writer := newWriter(t, mem)
-		mark, err := writer.MarkPending(t.Context(), segVIP)
+		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
 		mem.FailFrom("CLEARPENDING", 1)
@@ -766,8 +645,9 @@ func TestWriter_Unmark(t *testing.T) {
 	t.Run("zero mark and unknown segment", func(t *testing.T) {
 		t.Parallel()
 
-		writer := newWriter(t, segmentstest.NewMemory())
-		mark, err := writer.MarkPending(t.Context(), segVIP)
+		mem := segmentstest.NewMemory()
+		writer := newWriter(t, mem)
+		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
 		require.ErrorIs(t, writer.Unmark(t.Context(), segVIP, segments.PendingMark{}), segments.ErrNoPendingMark)

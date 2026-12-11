@@ -40,21 +40,12 @@ func writeMeta(srv *stubServer, name string, version int, extra ...string) {
 	srv.setHash(metaKeyOf(name), append(pairs, extra...)...)
 }
 
-// outageTimeout is the time of one command in the outage test: far above the default, which a slow runner (the race
-// detector, a busy host) can exceed for the first command after the server is back; the stub never hangs.
-const outageTimeout = 5 * time.Second
-
-// metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata.
+// metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata. Every command
+// gets the generous callTimeout, not the 100 ms default of the provider: no row here tests the timeout, and under CPU
+// starvation (the race detector, a busy host) the stub's first command after Heal has to open the connection again
+// (dial, handshake, command) and can take longer than the default. The stub never hangs, so the long timeout costs
+// nothing. A row that asserts timeout behaviour builds its provider with a short Timeout of its own.
 func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegment.Provider {
-	tb.Helper()
-
-	return metaProviderWithin(tb, srv, 0, names...)
-}
-
-// metaProviderWithin is metaProvider with the time that one command may take (zero is the default of the provider).
-func metaProviderWithin(
-	tb testing.TB, srv *stubServer, timeout time.Duration, names ...string,
-) *valkeysegment.Provider {
 	tb.Helper()
 
 	segs := map[string]valkeysegment.SegmentOptions{}
@@ -64,7 +55,7 @@ func metaProviderWithin(
 
 	prov, err := valkeysegment.Dial(
 		srv.clientOption(),
-		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: timeout},
+		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout},
 	)
 	require.NoError(tb, err)
 
@@ -621,7 +612,7 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProviderWithin(t, srv, outageTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 	key := "seg:{" + snapAlpha + "}"
 
 	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})

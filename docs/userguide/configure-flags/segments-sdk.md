@@ -133,7 +133,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
-| `MarkPending(ctx, name)` | Sets a mark of your own, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
+| `MarkPending(ctx, name, token)` | Sets a mark of your own under the token of a lock that you hold, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
 | `Record(ctx, name, mark, opts...)` | Counts the metadata up with the true member count and clears your mark (only that id). Sends the one signal that `Set` sends: it writes the version key of a snapshot segment that declares one (a lookup segment gets no automatic key write: use `Bump`), and the metadata version is the signal of every segment. Pass `segments.WithKeyWritten()` when your change wrote the version key itself (the CLI swap does), so that it is not written twice. When the store holds a mark that is not yours, it always announces. The zero mark is refused (`ErrNoPendingMark`); a second call with the same mark writes nothing; a read that fails is an error and writes nothing |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
@@ -163,17 +163,54 @@ metadata is in the slot of the default key of a set.
 ## Safety
 
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
-  uses, and it expires after one hour (`segments.WithLockTTL`) if a writer dies.
-  - A writer that crashed holds every other writer of that segment off for up to that hour (they get `ErrWriterRunning`). Pass a shorter
-    `segments.WithLockTTL` (one second or more; every batch renews it) to bound that. The `semaphore-cli segment` commands use the one-hour default and have no flag for it.
-  - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
-    so a lock lost in between is noticed by the next one.
+  uses, it lives one minute (`segments.WithLockTTL`, one second or more), and it is advisory: code that does not use
+  the SDK is not stopped by it.
+  - A call takes the lock once, at its start, and renews it while it reads and writes. The renewal is strict: it
+    succeeds only while the lock still holds this writer's token and has not ended by the store's own reckoning. A lock
+    that has ended is not taken again, not even when nobody came in between (the writer cannot tell, and what it read
+    while it was away may be stale). A renewal never shortens a lock: asked for a life shorter than what is left, it
+    leaves the longer one.
+  - Every write of the call carries the token, and a write whose token does not hold a live lock is refused and changes
+    nothing, so a writer that stalled past its life cannot overwrite what the new holder wrote (not its members, not its
+    mark, not its record). How the check sits next to the write depends on the store and the layout:
+    - Checked in the same step as the write, one script or one transaction:
+      - On Valkey and Redis, the members of a `set` segment, and its pending mark and record when the metadata key
+        shares a hash slot with the lock (the default key of a `set` segment does).
+      - On Valkey and Redis, the swap of a whole `set` (the swap and its committed mark are one script).
+      - On DynamoDB, the members of a `set` segment, the pending mark, the record and the version key (a transaction
+        or an update on the metadata item that holds the lock).
+    - Checked by a strict renewal of the lock right before the write, as a command of its own: on Valkey and Redis,
+      the pending mark and the record of a `keys` segment (its metadata key `{<name>}` lies in another slot than the
+      lock), of a segment with a custom `key`, and the version key (`version.key`) of every segment. A lock lost
+      between the renewal and the write lets that one write through: the window is one request.
+  - A lock that is lost is a known loss: the call returns `ErrLockLost` (inside `ErrPartial` when members were
+    already written) and writes nothing more, not even a signal. The mark that it set stays; the new holder, or a
+    `Bump`, tells the relays.
+  - A write or a renewal that gets no answer (the network, a timeout, a cancelled context) leaves the call unable to
+    prove that it still holds the lock. The call sends no more members, makes one attempt to raise the metadata version
+    (so relays read again; that attempt is checked against the lock like every write and only lands if the lock is
+    still this writer's), leaves its pending mark for the next writer or `Bump`, releases the lock by its token, and
+    returns the original error (inside `ErrPartial` when something was written).
+  - A swap of a whole `set` (`Set` with many changes) needs the lock inside the swap and never takes one that has
+    ended. If the lock ended, the call stops with `ErrLockLost`, the old list and any member another writer added stay,
+    and nobody is told. The lock stays with the writer after the swap until the call has recorded it.
+  - Some writes cannot be checked in the step of the write: the member keys of the `keys` layout lie in other slots
+    (Valkey, Redis) or other items (DynamoDB) than the lock. There the adapter renews the lock, strictly, right before
+    every request it sends (on DynamoDB also before each resend of unprocessed items), and sends bounded requests (500
+    keys on Valkey and Redis, 25 items on DynamoDB). A lock lost after that renewal lets through that one request and
+    no more.
+  - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
+  - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
+  - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
 - `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
   changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
   `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
   returns `ErrPartial` with what was applied.
+- `Add` with a list in memory is judged once, before its first write, like `Set` (see the size rule of
+  [DynamoDB](#dynamodb)): a list that would not fit is refused whole. Only the streaming `AddFrom` can end in part.
+  `Remove` and `RemoveFrom` cannot make a segment larger and are not judged.
 - `segments.WithBeforeWrite(step)` is for `Set` and `SetFrom` only (`Add`, `Remove` and their `From` forms ignore it).
   It runs a step of yours once, under the lock, after the list was read and before the first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
   about to happen.
@@ -191,14 +228,16 @@ metadata is in the slot of the default key of a set.
 - `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.ObservedVersion`
   (zero when the segment has no record). A call that wrote nothing has no `MetaVersion` of its own; a caller that stores
   something about the state it looked at conditions its write on this version.
-- A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
-  the lock ends by its ttl).
 - `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
   return `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
   each with `errors.Is`. Call again with the same list to finish.
+  - A change made in place sends the removes first and then the adds, on every store. A call that fails between the two
+    (on Valkey and Redis too) has removed members and not yet added the new ones; running the same call again
+    completes it, and the pending mark in the metadata shows that a change is unfinished. For an allow list this means a
+    gap until the call is repeated.
 - Before its first write, a changing call marks the segment as pending in the metadata hash (field `pending`). The
   successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
   the next call of any writer sends it, even when that call finds nothing to change.
@@ -206,7 +245,8 @@ metadata is in the slot of the default key of a set.
   announcement (or a later call that announces for it) clears it. To change members with your own code:
 
   ```go
-  mark, err := writer.MarkPending(ctx, "vip") // the mark is set before your write
+  // token holds the lock of the segment: take it with the store's Lock first
+  mark, err := writer.MarkPending(ctx, "vip", token) // the mark is set before your write, if the lock is live
   if err != nil {
       return err // nothing was written
   }
@@ -220,6 +260,140 @@ metadata is in the slot of the default key of a set.
   ```
 
 - Reports, errors and logs hold counts only, never an id.
+
+## DynamoDB
+
+The same writer works on the table of a [DynamoDB connection](segments-dynamic.md). You build the DynamoDB client; the
+adapter takes it and builds nothing, so your credentials, region, retries and tracing are yours.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+)
+
+func main() {
+	ctx := context.Background()
+
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	store, err := dynamostore.New(dynamodb.NewFromConfig(cfg), "<table>")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	writer, err := segments.New(store, []segments.Definition{
+		{Name: "beta-testers", Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: "vip", Mode: segments.ModeSnapshot},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = writer.Set(ctx, "vip", []string{"ada", "linus"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = writer.Add(ctx, "beta-testers", []string{"grace"})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`Set`, `Add`, `Remove` and `Bump` work as above. Each call that changes something raises the metadata version once, and
+a call that changes nothing raises nothing. A relay reads the version within one metadata interval and drops its cached
+answers, so there is no step on the relay side.
+
+- The lock is per segment, so writers of different segments never wait for each other. It lasts one minute and is
+  renewed while the call writes and while it reads its input.
+  - The lock is advisory: it serialises the writers of a segment, and it ends by time.
+  - The end of the lock is judged with the clock of the writer (DynamoDB offers no server time in a condition), so the
+    clocks of the writers must agree well within the life of the lock. A writer whose clock is behind writes an end that
+    the other writers see as already near or past, and so keeps the lock for less time than it thinks. A writer whose
+    clock is ahead by more than the life that is left on a live lock takes that lock from its holder. The default life
+    of one minute tolerates a skew of a few seconds. Valkey and Redis use the time of the server and have no skew.
+  - A renewal is strict and a lock that has ended is lost even when no one took it: the call stops with `ErrLockLost`.
+  - A `set` segment is written by one transaction of two items: the metadata item (updated only while the token holds a
+    live lock) and the set item. The pending mark, the record and the version key are written with the same condition
+    on the metadata item. The check and the write are one atomic step.
+  - A `keys` segment is renewed by a conditional update before every write request (25 members, and before each
+    resend of unprocessed items), and a lost lock stops the call before the next one.
+  - Cost: a `set` write, a swap and a version announcement are transactions of two items, which DynamoDB bills at twice
+    the write units of a plain write. A `keys` segment pays one small extra update for each 25 members.
+    When the lock lives longer than the lease of the call (for example a CLI import that holds a long lock), each
+    guarded DynamoDB transaction is sent twice: the first is cancelled by the never-shorten condition, and a second one
+    proves the lock and writes. A `keys` renewal costs one extra update in the same case. A cancelled transaction still
+    consumes write capacity. Only the tests against the in-process fake of DynamoDB cover this cost.
+  - Residual window, only for the member items of a `keys` segment: a write request that was already sent when the
+    lock was lost can still land, and so can one sent within the life of the lock by a writer whose clock runs
+    behind. The next request finds out.
+- A `set` segment is one item of the table, so it holds about 400 KB of ids. The estimate is
+  `(409600 - 1024 - 13 - length of the segment name) / average id bytes`. Two examples for a segment named `vip`:
+  - ids of 36 bytes (a UUID): at most 11,348 ids.
+  - ids of 20 bytes: at most 20,428 ids.
+- The size is judged once for a whole call, on the final list (the members now, less the removes, plus the adds), before
+  the first write. A `Set` that does not fit writes nothing and fails with `dynamoproto.ErrSetTooLarge`: use
+  `layout: keys`, which has one item for each member.
+  - A `Set` that replaces members of a nearly full set is accepted when the final list fits.
+  - `Add` with a list in memory is judged like `Set`: refused whole, nothing written, no version raised.
+  - `AddFrom` cannot know its final size: it checks before each write of up to 16,000 ids, stops before the one that
+    would not fit and returns `ErrSetTooLarge` inside `ErrPartial`, with what was added.
+  - Ids of a `keys` segment are at most 1024 bytes (the id is the sort key of the index); a `set` segment takes up to
+    1980 bytes.
+- The table needs the index `members_idx` (partition key `seg`, sort key `mid`, keys only) for `keys` segments: the
+  writer lists the members through it. The relay does not use it.
+- What is atomic: a `Set` of a `set` segment in `snapshot` mode that changes a large share of the members replaces the
+  item in one transaction (readers see the old list or the new one). Every other change of members is made in place,
+  in steps of up to 16,000 ids: removes first, then adds. Each step is atomic for its item, the call is not.
+
+The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamostore.RequiredActions()` lists
+them):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:BatchGetItem",
+        "dynamodb:Query",
+        "dynamodb:UpdateItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:TransactWriteItems"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:<region>:<account>:table/<table>",
+        "arn:aws:dynamodb:<region>:<account>:table/<table>/index/members_idx"
+      ]
+    }
+  ]
+}
+```
+
+A call that is refused before its first write, a dry run and a call with nothing to change leave the table as it was:
+the lock is a pair of attributes in the metadata item, and the release deletes the item when nothing else is in it.
+
+Checked against an emulator, and against a fake table. Not checked against the AWS service. In particular the 400 KB
+check is an estimate of ours, and the wording of the error that the service returns for an item that is too large is not
+confirmed: if the service words it differently, a call that fills the item between the check and the write fails with a
+plain error instead of `ErrSetTooLarge`.
 
 ## Memory
 

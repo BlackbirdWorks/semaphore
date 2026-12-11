@@ -65,7 +65,7 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "swaps and keeps the old set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.SAdd(ctx, live, []string{"a"}, 0)
+				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 				_, _, _ = store.StageAdd(ctx, lock, tmp, token, []string{"b", "c"}, time.Hour, true)
 			},
@@ -74,7 +74,7 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses a lock that is not the run's",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.SAdd(ctx, live, []string{"a"}, 0)
+				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, "other", time.Hour)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.LockLost, wantLive: []string{"a"},
@@ -82,7 +82,7 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses a missing temporary key",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.SAdd(ctx, live, []string{"a"}, 0)
+				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.TempGone, wantLive: []string{"a"},
@@ -90,7 +90,7 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "refuses another cardinality",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.SAdd(ctx, live, []string{"a"}, 0)
+				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 				_, _, _ = store.StageAdd(ctx, lock, tmp, token, []string{"b"}, time.Hour, true)
 			},
@@ -99,7 +99,7 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "an empty import removes the live set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.SAdd(ctx, live, []string{"a"}, 0)
+				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
 			},
 			commit: commitEmpty(),
@@ -192,10 +192,10 @@ func TestFake_commands(t *testing.T) {
 
 	require.NoError(t, store.Ping(ctx))
 
-	added, err := store.SAdd(ctx, live, []string{"a", "b", "c"}, time.Hour)
+	added, err := store.Seed(ctx, live, []string{"a", "b", "c"}, time.Hour)
 	require.NoError(t, err)
 
-	removed, err := store.SRem(ctx, live, []string{"a", "zz"})
+	removed, err := store.Unseed(ctx, live, []string{"a", "zz"})
 	require.NoError(t, err)
 
 	created, err := store.SetKeys(ctx, []string{member1, member2, member1})
@@ -229,10 +229,10 @@ func TestFake_failures(t *testing.T) {
 	store := admintest.New()
 	store.Fail("SADD", 2)
 
-	_, err := store.SAdd(t.Context(), live, []string{"a"}, 0)
+	_, err := store.Seed(t.Context(), live, []string{"a"}, 0)
 	require.NoError(t, err)
 
-	_, err = store.SAdd(t.Context(), live, []string{"b"}, 0)
+	_, err = store.Seed(t.Context(), live, []string{"b"}, 0)
 	require.ErrorIs(t, err, admintest.ErrInjected)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
@@ -259,7 +259,7 @@ func TestFake_readAndWriteCases(t *testing.T) {
 		t.Run(tt.Name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.Want, tt.Run(t.Context(), t, admintest.New()))
+			assert.Equal(t, tt.Want, tt.Run(t.Context(), t, admintest.New().Subject()))
 		})
 	}
 }
@@ -280,7 +280,7 @@ func TestFake_scans(t *testing.T) {
 	fake := admintest.New()
 	fake.WithPageSize(2, true)
 
-	_, err := fake.SAdd(t.Context(), live, []string{"a", "b", "c"}, 0)
+	_, err := fake.Seed(t.Context(), live, []string{"a", "b", "c"}, 0)
 	require.NoError(t, err)
 
 	_, err = fake.SetKeys(t.Context(), []string{memberKey1, memberKey2, memberKey3, "q:1"})
@@ -317,11 +317,11 @@ func TestFake_scans(t *testing.T) {
 	require.ErrorIs(t, fake.EachKey(t.Context(), "p:", func([]string) error { return nil }), admintest.ErrInjected)
 
 	fake.Fail("HSET", 1)
-	_, pendErr := fake.SetPending(t.Context(), live, "x")
+	_, pendErr := fake.SetPending(t.Context(), admintest.Unguarded(), live, "x")
 	require.ErrorIs(t, pendErr, admintest.ErrInjected)
 
 	fake.Fail("UNPEND", 1)
-	require.ErrorIs(t, fake.ClearPending(t.Context(), live, "x"), admintest.ErrInjected)
+	require.ErrorIs(t, fake.ClearPending(t.Context(), admintest.Unguarded(), live, "x"), admintest.ErrInjected)
 
 	fake.Fail("HGETALL", 1)
 

@@ -43,11 +43,7 @@ func TestStub(t *testing.T) {
 			t.Run("cases", func(t *testing.T) {
 				t.Parallel()
 
-				admintest.RunStoreCases(t, func(t *testing.T) segmentadmin.Store {
-					t.Helper()
-
-					return tt.newStore(t, admintest.StartStub(t, false).Addr())
-				})
+				admintest.RunStoreCases(t, tt.newStore)
 			})
 			t.Run("unlink fallback", func(t *testing.T) {
 				t.Parallel()

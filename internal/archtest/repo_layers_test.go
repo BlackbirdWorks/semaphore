@@ -108,6 +108,7 @@ const (
 	unitRedisSegment  = "redis-segment"
 	unitValkeySegment = "valkey-segment"
 	unitDynamoSegment = "dynamodb-segment"
+	unitDynamoWriter  = "dynamodb-segment-writer"
 	// The admin store over valkey-go and the public writer adapter that is built on it are one adapter.
 	unitValkeyAdmin = "valkey-segmentadmin"
 	// The same for go-redis.
@@ -160,6 +161,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "sdk/v1/segments", Layer: layerCore},
 		{Path: "sdk/v1/segments/adapters/valkeystore", Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: "sdk/v1/segments/adapters/redisstore", Layer: layerAdapter, Unit: unitRedisAdmin},
+		{Path: "sdk/v1/segments/adapters/dynamostore", Layer: layerAdapter, Unit: unitDynamoWriter},
 
 		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
 		// ops API use it

@@ -1,7 +1,7 @@
 # Segment
 
 `semaphore-cli segment` loads and edits the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in its
-Valkey or Redis store. The relay only reads membership; this is the write side.
+Valkey, Redis or DynamoDB store. The relay only reads membership; this is the write side.
 
 - The segment is named by its definition (`--segments` and `--segment`): the key, the layout, the connection
   and the version key come from it. Nothing that the definition says is typed again.
@@ -191,6 +191,14 @@ semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segmen
 ```
 
 Writes a new version to the version key of the definition and counts the metadata up (three tries). Use it when an import or an edit reports that the version was not bumped. A snapshot segment without `version.key` is bumped through the metadata version, which relays that follow it read. A lookup segment without `version.key` has no key to write: it is refused, except when its metadata needs repair (a pending mark or no record), then only the metadata is written. A lookup segment with a `version.key` is bumped: relays drop their cached answers at once.
+
+## DynamoDB
+
+A segment on a `dynamodb` connection takes the same commands, through the writer. The client is built from the
+connection like the relay's, and the table is the connection's `table`. `import` always writes the difference (no
+temporary key, so `--temp-ttl` does not apply), `--dry-run` writes nothing, `sync` keeps the fingerprint in the
+segment's own item of the table, and a `set` segment that does not fit in one item fails with exit code `2` and the hint
+to use `layout: keys`. The IAM policy is in the user guide page on writing segments from Go.
 
 ## Output and exit codes
 

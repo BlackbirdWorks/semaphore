@@ -166,7 +166,7 @@ func TestRun_syncFingerprintAdopted(t *testing.T) {
 
 	done := false
 
-	row.admin.AfterCall("SWAP", func() {
+	row.mem.AfterCall("UNLOCK", func() { // the import has recorded and released the lock of the writer
 		if done {
 			return
 		}

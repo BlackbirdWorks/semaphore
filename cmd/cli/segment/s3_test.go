@@ -334,7 +334,7 @@ func TestRun_s3Source(t *testing.T) {
 			t.Parallel()
 
 			store, client := admintest.New(), newFakeS3()
-			_, err := store.SAdd(t.Context(), liveKey, []string{memberOld}, 0)
+			_, err := store.Seed(t.Context(), liveKey, []string{memberOld}, 0)
 			require.NoError(t, err)
 
 			client.put(keyList, "a\nb\n")

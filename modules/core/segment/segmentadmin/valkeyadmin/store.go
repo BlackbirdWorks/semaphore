@@ -19,17 +19,18 @@ const scriptArgs = 3
 
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
-	client  valkey.Client
-	stage   *valkey.Lua
-	commit  *valkey.Lua
-	unlock  *valkey.Lua
-	edit    *valkey.Lua
-	lock    *valkey.Lua
-	claim   *valkey.Lua
-	meta    *valkey.Lua
-	unpend  *valkey.Lua
-	setpend *valkey.Lua
-	apply   *valkey.Lua
+	client   valkey.Client
+	stage    *valkey.Lua
+	commit   *valkey.Lua
+	renew    *valkey.Lua
+	unlock   *valkey.Lua
+	lock     *valkey.Lua
+	claim    *valkey.Lua
+	meta     *valkey.Lua
+	unpend   *valkey.Lua
+	setpend  *valkey.Lua
+	announce *valkey.Lua
+	apply    *valkey.Lua
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -37,19 +38,26 @@ var _ segmentadmin.Store = (*Store)(nil)
 // New returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
 func New(client valkey.Client) *Store {
 	return &Store{
-		client:  client,
-		stage:   valkey.NewLuaScript(segmentadmin.StageScript),
-		commit:  valkey.NewLuaScript(segmentadmin.CommitScript),
-		unlock:  valkey.NewLuaScript(segmentadmin.UnlockScript),
-		edit:    valkey.NewLuaScript(segmentadmin.EditScript),
-		lock:    valkey.NewLuaScript(segmentadmin.LockScript),
-		claim:   valkey.NewLuaScript(segmentadmin.ClaimScript),
-		meta:    valkey.NewLuaScript(segmentadmin.MetaScript),
-		unpend:  valkey.NewLuaScript(segmentadmin.ClearPendingScript),
-		setpend: valkey.NewLuaScript(segmentadmin.SetPendingScript),
-		apply:   valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
+		client:   client,
+		stage:    valkey.NewLuaScript(segmentadmin.StageScript),
+		commit:   valkey.NewLuaScript(segmentadmin.CommitScript),
+		unlock:   valkey.NewLuaScript(segmentadmin.UnlockScript),
+		lock:     valkey.NewLuaScript(segmentadmin.LockScript),
+		renew:    valkey.NewLuaScript(segmentadmin.RenewScript),
+		claim:    valkey.NewLuaScript(segmentadmin.ClaimScript),
+		meta:     valkey.NewLuaScript(segmentadmin.MetaScript),
+		unpend:   valkey.NewLuaScript(segmentadmin.ClearPendingScript),
+		setpend:  valkey.NewLuaScript(segmentadmin.SetPendingScript),
+		announce: valkey.NewLuaScript(segmentadmin.AnnounceScript),
+		apply:    valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
+
+// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
+const pairLen = 2
+
+// errBadReply is a reply that is not the shape of the script.
+var errBadReply = errors.New("unexpected reply")
 
 func storeErr(op string, err error) error {
 	if strings.Contains(err.Error(), "WRONGTYPE") {
@@ -70,39 +78,6 @@ func (s *Store) Ping(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// SAdd implements [segmentadmin.Store].
-func (s *Store) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
-	cmds := valkey.Commands{s.client.B().Sadd().Key(key).Member(members...).Build()}
-	if ttl > 0 {
-		cmds = append(cmds, s.client.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build())
-	}
-
-	res := s.client.DoMulti(ctx, cmds...)
-	for _, one := range res {
-		err := one.Error()
-		if err != nil {
-			return 0, storeErr("SADD", err)
-		}
-	}
-
-	added, err := res[0].AsInt64()
-	if err != nil {
-		return 0, storeErr("SADD", err)
-	}
-
-	return added, nil
-}
-
-// SRem implements [segmentadmin.Store].
-func (s *Store) SRem(ctx context.Context, key string, members []string) (int64, error) {
-	removed, err := s.client.Do(ctx, s.client.B().Srem().Key(key).Member(members...).Build()).AsInt64()
-	if err != nil {
-		return 0, storeErr("SREM", err)
-	}
-
-	return removed, nil
 }
 
 // SetKeys implements [segmentadmin.Store].
@@ -133,6 +108,18 @@ func (s *Store) Lock(ctx context.Context, key, token string, ttl time.Duration) 
 	args := []string{token, strconv.FormatInt(ttl.Milliseconds(), 10)}
 
 	held, err := s.lock.Exec(ctx, s.client, []string{key}, args).AsInt64()
+	if err != nil {
+		return false, storeErr("EVAL", err)
+	}
+
+	return held == 1, nil
+}
+
+// Renew implements [segmentadmin.Store].
+func (s *Store) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	args := []string{token, strconv.FormatInt(ttl.Milliseconds(), 10)}
+
+	held, err := s.renew.Exec(ctx, s.client, []string{key}, args).AsInt64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
 	}
@@ -181,20 +168,6 @@ func (s *Store) StageAdd(
 	adds, result := segmentadmin.StageOf(added)
 
 	return adds, result, nil
-}
-
-// EditSet implements [segmentadmin.Store].
-func (s *Store) EditSet(
-	ctx context.Context, lock, key string, members []string, remove bool,
-) (int64, bool, error) {
-	args := append([]string{segmentadmin.ScriptVerb(remove)}, members...)
-
-	changed, err := s.edit.Exec(ctx, s.client, []string{lock, key}, args).AsInt64()
-	if err != nil {
-		return 0, false, storeErr("EVAL", err)
-	}
-
-	return max(changed, 0), changed < 0, nil
 }
 
 // Commit implements [segmentadmin.Store].
@@ -483,18 +456,27 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 	return changed, held, firstErr
 }
 
-// WriteMeta implements [segmentadmin.Store].
-func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+// WriteMeta implements [segmentadmin.Store]: the lock is checked in the script of the write.
+func (s *Store) WriteMeta(
+	ctx context.Context, guard *segmentadmin.Guard, key string, meta *segmentadmin.MetaWrite,
+) (int64, error) {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return 0, fmt.Errorf("write the metadata: %w", err)
+	}
+
 	args := []string{
+		token,
 		meta.UpdatedAt,
 		meta.Layout,
 		meta.Mode,
 		strconv.FormatInt(meta.Members, 10),
 		segmentadmin.ScriptFlag(meta.HasMembers),
 		meta.ClearPending,
+		segmentadmin.ScriptFlag(meta.VersionOnly),
 	}
 
-	keys := []string{key}
+	keys := []string{lock, key}
 	if meta.CountKey != "" {
 		keys = append(keys, meta.CountKey)
 	}
@@ -504,12 +486,39 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 		return 0, storeErr("EVAL", err)
 	}
 
+	if version < 0 {
+		return 0, segmentadmin.ErrNotHeld
+	}
+
 	return version, nil
 }
 
 // SetPending implements [segmentadmin.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
-	previous, err := s.setpend.Exec(ctx, s.client, []string{key}, []string{id}).ToString()
+func (s *Store) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) (string, error) {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return "", fmt.Errorf("mark pending: %w", err)
+	}
+
+	reply, err := s.setpend.Exec(ctx, s.client, []string{lock, key}, []string{token, id}).ToArray()
+	if err != nil {
+		return "", storeErr("EVAL", err)
+	}
+
+	if len(reply) != pairLen {
+		return "", storeErr("EVAL", errBadReply)
+	}
+
+	ok, err := reply[0].AsInt64()
+	if err != nil {
+		return "", storeErr("EVAL", err)
+	}
+
+	if ok != 1 {
+		return "", segmentadmin.ErrNotHeld
+	}
+
+	previous, err := reply[1].ToString()
 	if err != nil {
 		return "", storeErr("EVAL", err)
 	}
@@ -518,10 +527,38 @@ func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) 
 }
 
 // ClearPending implements [segmentadmin.Store].
-func (s *Store) ClearPending(ctx context.Context, key, id string) error {
-	err := s.unpend.Exec(ctx, s.client, []string{key}, []string{id}).Error()
+func (s *Store) ClearPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) error {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return fmt.Errorf("clear pending: %w", err)
+	}
+
+	cleared, err := s.unpend.Exec(ctx, s.client, []string{lock, key}, []string{token, id}).AsInt64()
 	if err != nil {
 		return storeErr("EVAL", err)
+	}
+
+	if cleared < 0 {
+		return segmentadmin.ErrNotHeld
+	}
+
+	return nil
+}
+
+// Announce implements [segmentadmin.Store].
+func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, value string) error {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return fmt.Errorf("announce: %w", err)
+	}
+
+	done, err := s.announce.Exec(ctx, s.client, []string{lock, key}, []string{token, value}).AsInt64()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	if done < 0 {
+		return segmentadmin.ErrNotHeld
 	}
 
 	return nil

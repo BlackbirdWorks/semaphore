@@ -49,7 +49,7 @@ func edit(
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
 	writer, err := sess.writer(0)
 	if err != nil {

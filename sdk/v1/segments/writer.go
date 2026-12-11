@@ -23,9 +23,6 @@ var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
 	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
-	// ErrLockNotReleased is returned, with the result of the call, when the members were changed by a swap and the lock
-	// of the segment could not be released afterwards: it ends by its ttl, and a writer is refused until then.
-	ErrLockNotReleased = errors.New("the members were changed, but the lock of the segment was not released")
 	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
 	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
@@ -78,10 +75,15 @@ const (
 	MaxPipeline = 1024
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
 	DefaultSwapShare = 0.5
-	// DefaultLockTTL is the life of the lock of a writer.
-	DefaultLockTTL = time.Hour
+	// DefaultLockTTL is the life of the lock of a writer: one minute. A healthy writer renews it as it works (every
+	// batch, and during the long reads of the store and of the input), so the life only bounds how long a writer that
+	// died holds the segment.
+	DefaultLockTTL = time.Minute
 
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
+	// lockRenewDivisor is the share of the life of the lock after which a long read renews it: a third.
+	lockRenewDivisor = 3
+
 	finishTimeout = 10 * time.Second
 	tries         = 3
 	retryDelay    = 100 * time.Millisecond
@@ -147,8 +149,9 @@ func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } 
 // WithPipeline sets how many commands go out in one round trip (default [DefaultPipeline]).
 func WithPipeline(commands int) Option { return func(c *config) { c.pipeline = commands } }
 
-// WithLockTTL sets the life of the lock of a writer, refreshed by every batch (default [DefaultLockTTL]). A writer
-// that dies holds the segment this long.
+// WithLockTTL sets the life of the lock of a writer, renewed by every batch and during long reads (default
+// [DefaultLockTTL], one minute). A writer that dies holds the segment this long. With a store that has no server time
+// (DynamoDB) the writers of a segment need clocks that agree within a few seconds.
 func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL = ttl } }
 
 // WithSwapShare sets the share of changed ids from which a snapshot set is replaced whole, 0 to 1; zero never
@@ -451,8 +454,8 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 
 	for try := range tries {
 		err = step()
-		if err == nil || ctx.Err() != nil || try == tries-1 {
-			return err
+		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, store.ErrLockNotHeld) {
+			return err // a refusal by the lock is an answer, not a lost reply: sending it again changes nothing
 		}
 
 		if w.cfg.wait(ctx, retryDelay<<try) != nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -39,7 +40,9 @@ func TestMemory_helpers(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
 	assert.True(t, mem.Held(ref))
 
-	_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{
+	lease := &store.Lease{Ref: ref, Token: "someone", TTL: time.Minute}
+
+	_, err := mem.WriteMeta(ctx, lease, "m", &store.MetaWrite{
 		UpdatedAt: stamp, Layout: store.LayoutSet, Mode: "lookup", Members: 2, HasMembers: true,
 	})
 	require.NoError(t, err)
@@ -55,7 +58,7 @@ func TestMemory_helpers(t *testing.T) {
 		mem.Hash("m"),
 	)
 
-	require.NoError(t, mem.Announce(ctx, "v", "x"))
+	require.NoError(t, mem.Announce(ctx, lease, "v", "x"))
 	assert.Equal(t, "x", mem.Version("v"))
 	require.NoError(t, mem.Unlock(ctx, ref, "someone"))
 	assert.Equal(t, []string{"WRITEMETA m", "ANNOUNCE v", "UNLOCK vip"}, mem.Calls())
@@ -65,6 +68,7 @@ func TestMemory_injection(t *testing.T) {
 	t.Parallel()
 
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+	lease := &store.Lease{Ref: ref, Token: "t", TTL: time.Minute}
 	ops := map[string]func(ctx context.Context, mem *segmentstest.Memory) error{
 		"LOCK": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.Lock(ctx, ref, "t", time.Minute)
@@ -99,14 +103,14 @@ func TestMemory_injection(t *testing.T) {
 
 			return wrapped("count", err)
 		},
-		"ANNOUNCE": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Announce(ctx, "v", "x") },
+		"ANNOUNCE": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Announce(ctx, lease, "v", "x") },
 		"VALUE": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Value(ctx, "v")
 
 			return wrapped("value", err)
 		},
 		"WRITEMETA": func(ctx context.Context, mem *segmentstest.Memory) error {
-			_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{})
+			_, err := mem.WriteMeta(ctx, lease, "m", &store.MetaWrite{})
 
 			return wrapped("writemeta", err)
 		},
@@ -157,25 +161,28 @@ func wrapped(call string, err error) error {
 	return fmt.Errorf("%s: %w", call, err)
 }
 
-func TestMemory_Replace_releaseFails(t *testing.T) {
+// TestMemory_Replace_keepsTheLock: a swap leaves the lock with its token, so the writer can record the change under it.
+func TestMemory_Replace_keepsTheLock(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	mem := segmentstest.NewMemory()
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 
-	mem.Fail("RELEASE", 1)
+	held, err := mem.Lock(ctx, ref, "t", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
 
-	_, err := mem.Replace(ctx, ref, &store.Replacement{
-		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10,
+	_, err = mem.Replace(ctx, ref, &store.Replacement{
+		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10, TTL: time.Minute,
 	})
-	require.ErrorIs(t, err, store.ErrNotReleased)
-	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the swap happened
-	assert.True(t, mem.Held(ref))                         // and the lock stayed
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
+	assert.True(t, mem.Held(ref))
 
-	_, err = mem.WriteMeta(
-		ctx, "m", &store.MetaWrite{UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref},
-	)
+	_, err = mem.WriteMeta(ctx, &store.Lease{Ref: ref, Token: "t", TTL: time.Minute}, "m", &store.MetaWrite{
+		UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "2", mem.Hash("m")["members"]) // counted at the write
 }
@@ -186,10 +193,105 @@ func TestMemory_Mark(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
 	mem.Mark("m", "theirs")
 	assert.Equal(t, "theirs", mem.Hash("m")["pending"])
 
-	previous, err := mem.SetPending(t.Context(), "m", "mine")
+	held, err := mem.Lock(t.Context(), ref, "mine", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	previous, err := mem.SetPending(t.Context(), &store.Lease{Ref: ref, Token: "mine", TTL: time.Minute}, "m", "mine")
 	require.NoError(t, err)
 	assert.Equal(t, "theirs", previous)
+}
+
+// TestMemory_renewNeverShortens: a renewal with a shorter ttl leaves the longer life, and one with a longer ttl extends
+// it, by the elapsed clock that the test drives (one clock for the rows, so they run in turn in an isolated process).
+func TestMemory_renewNeverShortens(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		renew time.Duration
+	}{
+		{name: "a shorter renewal leaves the longer life", renew: 10 * time.Second},
+		{name: "a longer renewal extends it", renew: 5 * time.Minute},
+	}
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			ctx := t.Context()
+			mem := segmentstest.NewMemory()
+			ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
+			mem.WithLockExpiry()
+
+			held, err := mem.Lock(ctx, ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			require.NoError(t, mem.Renew(ctx, ref, "a", tt.renew), tt.name)
+			ctl.StepElapsed(30 * time.Second) // past the shorter renewal, within the first minute
+
+			other, err := mem.Lock(ctx, ref, "b", time.Minute)
+			require.NoError(t, err, tt.name)
+			assert.False(t, other, tt.name+": the lock of the first writer is still its own")
+		}
+	})
+}
+
+// TestMemory_lockEndsAtItsInstant: a lock is live while its end is after now. At the exact instant it is over, as a key
+// with no time left is on Valkey (the same rule as the DynamoDB adapter), and one millisecond before it is live.
+func TestMemory_lockEndsAtItsInstant(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		step      time.Duration
+		wantTaken bool // another writer takes the lock
+		wantRenew bool // the owner renews it
+	}{
+		{
+			name: "one millisecond before the end", step: time.Minute - time.Millisecond,
+			wantTaken: false, wantRenew: true,
+		},
+		{name: "at the end", step: time.Minute, wantTaken: true, wantRenew: false},
+		{name: "after the end", step: time.Minute + time.Millisecond, wantTaken: true, wantRenew: false},
+	}
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
+			take := segmentstest.NewMemory()
+			take.WithLockExpiry()
+
+			held, err := take.Lock(t.Context(), ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			renew := segmentstest.NewMemory()
+			renew.WithLockExpiry()
+
+			held, err = renew.Lock(t.Context(), ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			ctl.StepElapsed(tt.step)
+
+			taken, err := take.Lock(t.Context(), ref, "b", time.Minute)
+			require.NoError(t, err, tt.name)
+			assert.Equal(t, tt.wantTaken, taken, tt.name+": another writer takes the lock")
+			assert.Equal(t, tt.wantRenew, renew.Renew(t.Context(), ref, "a", time.Minute) == nil,
+				tt.name+": the owner renews the lock")
+
+			ctl.StepElapsed(-tt.step)
+		}
+	})
 }

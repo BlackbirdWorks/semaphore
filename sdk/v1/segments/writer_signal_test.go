@@ -170,10 +170,9 @@ func TestWriter_Set_lostSignal(t *testing.T) {
 	ref := refOf(segVIP)
 	mem.Seed(ref, "a", "b", "c", "d")
 
-	_, err := mem.WriteMeta(t.Context(), vipMeta, &store.MetaWrite{
+	mem.PlantMeta(vipMeta, &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: store.LayoutSet, Mode: modeSnapshot, Members: 4, HasMembers: true,
 	})
-	require.NoError(t, err)
 
 	mem.LoseReply("REPLACE", 1)
 	mem.FailFrom("ANNOUNCE", 1)
@@ -218,7 +217,13 @@ func TestWriter_Set_swapSignal(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrMaybeChanged)
 	assert.NotEmpty(t, rep.Version)
 	assert.Equal(t, int64(1), rep.MetaVersion)
-	assert.Equal(t, metaOf("4", layoutSet, "snapshot"), mem.Hash(vipMeta))
+
+	// the reply was lost: the call cannot prove what it did, so the signal is the version alone, through the guarded
+	// calls, and the mark stays for the next call to settle
+	hash := mem.Hash(vipMeta)
+	assert.Contains(t, hash, "pending")
+	delete(hash, "pending")
+	assert.Equal(t, metaLost(), hash)
 	assert.False(t, mem.Held(refOf(segVIP)))
 }
 

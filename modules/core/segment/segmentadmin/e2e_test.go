@@ -35,6 +35,7 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 const (
@@ -128,9 +129,9 @@ func TestE2E(t *testing.T) {
 				t.Parallel()
 				e2eFingerprint(t, back)
 			})
-			t.Run("add, remove and stat", func(t *testing.T) {
+			t.Run("stat counts both layouts", func(t *testing.T) {
 				t.Parallel()
-				e2eEdits(t, back)
+				e2eStat(t, back)
 			})
 		})
 	}
@@ -247,7 +248,7 @@ func e2eEncoding(t *testing.T, back *backend) {
 
 // pingUntil pings the store until stop is closed or a ping fails, and records the longest wait of a ping.
 func pingUntil(
-	ctx context.Context, store segmentadmin.Store, stop <-chan struct{},
+	ctx context.Context, admin segmentadmin.Store, stop <-chan struct{},
 	pings, slowest *atomic.Int64, failed *firstError,
 ) {
 	for {
@@ -259,7 +260,7 @@ func pingUntil(
 
 		begin := time.Now()
 
-		pingErr := store.Ping(ctx)
+		pingErr := admin.Ping(ctx)
 		if pingErr != nil {
 			failed.set(pingErr)
 
@@ -391,55 +392,35 @@ func e2eInterrupted(t *testing.T, back *backend) {
 	assert.False(t, exists, "the temporary key is removed")
 }
 
-func e2eEdits(t *testing.T, back *backend) {
+func e2eStat(t *testing.T, back *backend) {
 	t.Helper()
 
 	ctx := t.Context()
 	set := e2eTarget(segEdit, redissegment.LayoutSet)
 	keys := e2eTarget(segFlags, redissegment.LayoutKeys)
 
+	_, err := back.seed(ctx, set.Key, []string{"ann", "ben"}, 0)
+	require.NoError(t, err)
+
+	_, err = back.store.SetKeys(ctx, []string{segFlags + "ann", segFlags + "ben"})
+	require.NoError(t, err)
+
 	for _, target := range []*segmentadmin.Target{set, keys} {
-		rep, err := segmentadmin.Edit(
-			ctx,
-			back.store,
-			target,
-			newReader(t, stringsReader("Ann\nBen\nann\n")),
-			false,
-			segmentadmin.EditOptions{},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, int64(2), rep.Added)
-		assert.NotEmpty(t, rep.Version)
+		stat, statErr := segmentadmin.Stat(ctx, back.store, target, 100)
+		require.NoError(t, statErr)
+		assert.Equal(t, int64(2), stat.Count)
+		assert.True(t, stat.Exists)
 	}
 
-	name := map[*segmentadmin.Target]string{set: "edit", keys: "flags"}
+	_, err = back.unseed(ctx, set.Key, []string{"ann"})
+	require.NoError(t, err)
+
+	_, _, err = back.store.Unlink(ctx, segFlags+"ann")
+	require.NoError(t, err)
 
 	for _, target := range []*segmentadmin.Target{set, keys} {
-		got, err := states(ctx, back.provider, name[target], "ann", "BEN", "cat")
-		require.NoError(t, err)
-		assert.Equal(t, []segment.State{segment.Member, segment.Member, segment.NotMember}, got)
-
-		stat, err := segmentadmin.Stat(ctx, back.store, target, 100)
-		require.NoError(t, err)
-		assert.Equal(t, int64(2), stat.Count)
-
-		rep, err := segmentadmin.Edit(
-			ctx,
-			back.store,
-			target,
-			newReader(t, stringsReader("ann\nzed\n")),
-			true,
-			segmentadmin.EditOptions{},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, int64(1), rep.Removed)
-
-		got, err = states(ctx, back.relay, name[target], "ann", "ben")
-		require.NoError(t, err)
-		assert.Equal(t, []segment.State{segment.NotMember, segment.Member}, got)
-
-		stat, err = segmentadmin.Stat(ctx, back.store, target, 1)
-		require.NoError(t, err)
+		stat, statErr := segmentadmin.Stat(ctx, back.store, target, 1)
+		require.NoError(t, statErr)
 		assert.Equal(t, int64(1), stat.Count)
 	}
 }
@@ -454,7 +435,7 @@ const (
 
 // importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
 func importRows(
-	t *testing.T, store segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
+	t *testing.T, admin segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
 	opts segmentadmin.ImportOptions,
 ) error {
 	t.Helper()
@@ -464,7 +445,7 @@ func importRows(
 
 	_, err := segmentadmin.Import(
 		t.Context(),
-		store,
+		admin,
 		target,
 		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
 		opts,
@@ -490,7 +471,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		_, _, err := back.store.Unlink(ctx, segRows, rowsLock, rowsLast, rowsDone, rowsTmp(), rowsOld())
 		require.NoError(t, err)
 
-		_, err = back.store.SAdd(ctx, segRows, []string{"x", "y"}, 0)
+		_, err = back.seed(ctx, segRows, []string{"x", "y"}, 0)
 		require.NoError(t, err)
 	}
 
@@ -527,34 +508,11 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_, _ = back.store.SRem(ctx, rowsTmp(), []string{"row-0"})
+				_, _ = back.unseed(ctx, rowsTmp(), []string{"row-0"})
 			}
 		}, 5, segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrIncomplete)
 		liveIntact(t)
-	})
-
-	t.Run("an edit is refused while an import holds the lock, and applied after", func(t *testing.T) {
-		seed(t)
-
-		locked, err := back.store.Lock(ctx, rowsLock, rowsToken(), time.Hour)
-		require.NoError(t, err)
-		require.True(t, locked)
-
-		_, err = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("added\n")), false,
-			segmentadmin.EditOptions{})
-		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
-		liveIntact(t)
-
-		require.NoError(t, back.store.Unlock(ctx, rowsLock, rowsLast, rowsDone, rowsToken()))
-
-		_, err = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("added\n")), false,
-			segmentadmin.EditOptions{})
-		require.NoError(t, err)
-
-		card, err := back.store.SCard(ctx, segRows)
-		require.NoError(t, err)
-		assert.Equal(t, int64(3), card)
 	})
 
 	t.Run("a temporary key deleted before the swap is not swapped in", func(t *testing.T) {
@@ -572,7 +530,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 	t.Run("a run that lost its lock does not swap and leaves the other run's keys", func(t *testing.T) {
 		seed(t)
 
-		_, err := back.store.SAdd(ctx, segRows+":import:"+rowsTheir+":new", []string{memberTheirs}, time.Hour)
+		_, err := back.seed(ctx, segRows+":import:"+rowsTheir+":new", []string{memberTheirs}, time.Hour)
 		require.NoError(t, err)
 
 		err = run(func(line int) {
@@ -643,7 +601,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		seed(t)
 
 		dead := segRows + ":import:dead:new"
-		_, err := back.store.SAdd(ctx, dead, []string{memberJunk}, time.Hour)
+		_, err := back.seed(ctx, dead, []string{memberJunk}, time.Hour)
 		require.NoError(t, err)
 		require.NoError(t, back.store.SetValue(ctx, rowsLast, dead))
 
@@ -705,8 +663,8 @@ func sdkDefinitions() []segments.Definition {
 	}
 }
 
-// writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import and the
-// edit of the admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
+// writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import of the
+// admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
 // diff in place and by swap, an add, a remove, a dry run, a bump, a record, the metadata read, and a keys layout).
 func writerPaths(ctx context.Context, back *backend) error {
 	set := e2eTarget(segEdit, redissegment.LayoutSet)
@@ -729,16 +687,6 @@ func writerPaths(ctx context.Context, back *backend) error {
 
 	for _, target := range []*segmentadmin.Target{set, keys} {
 		steps = append(steps, func() error {
-			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\ntwo\n")), false,
-				segmentadmin.EditOptions{})
-
-			return wrapStep("add", err)
-		}, func() error {
-			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\n")), true,
-				segmentadmin.EditOptions{})
-
-			return wrapStep("remove", err)
-		}, func() error {
 			_, err := segmentadmin.Stat(ctx, back.store, target, 100)
 
 			return wrapStep("stat", err)
@@ -751,11 +699,12 @@ func writerPaths(ctx context.Context, back *backend) error {
 		func() error { return fingerprintPath(ctx, back, set) },
 	)
 
-	if back.sdk != nil {
-		// the damage is written through a command on one node: a single node only, like the SDK paths
+	if !back.cluster {
+		// the damage is written through a command on one node: a single node only (a cluster has no one node to ask)
 		steps = append(steps, func() error { return damagedVersionPath(ctx, back, set) })
-		steps = append(steps, sdkPaths(ctx, back.sdk)...)
 	}
+
+	steps = append(steps, sdkPaths(ctx, back.sdk)...)
 
 	for i, step := range steps {
 		err := step()
@@ -779,7 +728,7 @@ func fingerprintPath(ctx context.Context, back *backend, target *segmentadmin.Ta
 
 	_, err = back.store.WriteMeta(
 		ctx,
-		meta,
+		admintest.Unguarded(), meta,
 		&segmentadmin.MetaWrite{
 			UpdatedAt: "2026-01-01T00:00:00Z",
 			Layout:    string(redissegment.LayoutSet),
@@ -817,7 +766,7 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 
 	version, err := back.store.WriteMeta(
 		ctx,
-		meta,
+		admintest.Unguarded(), meta,
 		&segmentadmin.MetaWrite{
 			UpdatedAt: "2026-01-01T00:00:00Z",
 			Layout:    string(redissegment.LayoutSet),
@@ -836,6 +785,39 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 }
 
 var errBadRepair = errors.New("the damaged version was not repaired")
+
+// markUnderLock sets a pending mark under the token of a lock that the caller holds, as the import of the CLI does.
+func markUnderLock(
+	ctx context.Context, backend segments.Store, writer *segments.Writer, name string,
+) (segments.PendingMark, error) {
+	const owner = "e2e-mark-owner"
+
+	ref := &store.Ref{Name: name, Layout: store.LayoutSet}
+
+	for _, def := range sdkDefinitions() {
+		if def.Name == name {
+			ref.Key = def.Key
+
+			if def.Layout != "" {
+				ref.Layout = def.Layout
+			}
+		}
+	}
+
+	held, err := backend.Lock(ctx, ref, owner, time.Minute)
+	if err != nil || !held {
+		return segments.PendingMark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
+	}
+
+	defer func() { _ = backend.Unlock(ctx, ref, owner) }()
+
+	mark, err := writer.MarkPending(ctx, name, owner)
+	if err != nil {
+		return mark, fmt.Errorf("mark: %w", err)
+	}
+
+	return mark, nil
+}
 
 // sdkPaths are the calls of the SDK writer.
 func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
@@ -882,7 +864,7 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 			}),
 			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
 			call(func() (*segments.Report, error) {
-				mark, markErr := writer.MarkPending(ctx, name)
+				mark, markErr := markUnderLock(ctx, backend, writer, name)
 				if markErr != nil {
 					return nil, fmt.Errorf("mark: %w", markErr)
 				}
@@ -984,21 +966,16 @@ func TestE2EWriterACL(t *testing.T) {
 	}
 }
 
-// notNeeded are the commands of the line that no path of this store needs. The SDK paths run on a single node only (a
-// cluster was not verified), so on a cluster the commands that only they send are not needed; and +script|load is what
-// valkey-go sends to load a script on a single node, where go-redis sends EVAL again.
+// notNeeded are the commands of the line that no path of this store needs: +script|load is what valkey-go sends to load
+// a script on a single node, where go-redis sends EVAL again and a cluster client sends EVAL. The SDK paths run on a
+// cluster too (the damaged-version path alone needs one node), so every other command of the writer line is needed
+// there as well, +srem included: the apply script of the writer sends it.
 func notNeeded(maker string, srv *segmenttest.Server) []string {
-	var none []string
-
-	if srv.Cluster {
-		none = append(none, "+hset", "+hget", "+hdel", "+hgetall", "+sscan", "+smismember")
-	}
-
 	if srv.Cluster || strings.HasPrefix(maker, "go-redis") {
-		none = append(none, "+script|load")
+		return []string{"+script|load"}
 	}
 
-	return none
+	return nil
 }
 
 // e2eContract runs the cases that every store must pass (the ones of the unit tests, against the stub) on the real
@@ -1026,7 +1003,7 @@ func e2eContract(t *testing.T, back *backend) {
 		_, _, err := back.store.Unlink(ctx, keys...)
 		require.NoError(t, err)
 
-		assert.Equal(t, tt.Want, tt.Run(ctx, t, back.store), tt.Name)
+		assert.Equal(t, tt.Want, tt.Run(ctx, t, admintest.NewSubject(back.store, back.seed, back.unseed)), tt.Name)
 	}
 
 	_, _, err := back.store.Unlink(ctx, keys...)
@@ -1044,8 +1021,13 @@ type backend struct {
 	info     func(ctx context.Context, field string) (int64, error)
 	// admin runs a command (ACL SETUSER ...) on every node of the store.
 	admin func(ctx context.Context, args ...string) error
-	// sdk is the store of the SDK writer over the same client library; nil for a cluster, which it was not verified on.
+	// sdk is the store of the SDK writer over the same client library, on a cluster too.
 	sdk segments.Store
+	// seed and unseed put test data in a set through the client, as the store has no such write.
+	seed   admintest.SeedFunc
+	unseed admintest.UnseedFunc
+	// cluster is true for a cluster: the one path that needs a single node (the damaged version) does not run.
+	cluster bool
 }
 
 // credentials is the user that a backend connects as. Nil means the default user.
@@ -1118,16 +1100,13 @@ func makers() []backendMaker {
 		adminStore := valkeyadmin.New(client)
 		tb.Cleanup(adminStore.Close)
 
-		var sdk segments.Store
-
-		if !srv.Cluster {
-			sdk, err = valkeystore.New(client)
-			require.NoError(tb, err)
-		}
+		sdk, err := valkeystore.New(client)
+		require.NoError(tb, err)
 
 		return &backend{
 			store: adminStore, relay: prov, provider: wrap(tb, prov), info: valkeyInfo(client),
-			admin: valkeyAdmin(client), sdk: sdk,
+			admin: valkeyAdmin(client), sdk: sdk, cluster: srv.Cluster,
+			seed: valkeySeed(client), unseed: valkeyUnseed(client),
 		}
 	}
 
@@ -1147,23 +1126,20 @@ func makers() []backendMaker {
 		adminStore := redisadmin.New(client)
 		tb.Cleanup(adminStore.Close)
 
-		var sdk segments.Store
+		noRetry := *opts
+		noRetry.MaxRetries = -1
 
-		if !srv.Cluster {
-			noRetry := *opts
-			noRetry.MaxRetries = -1
+		sdkClient := redis.NewUniversalClient(&noRetry)
 
-			sdkClient := redis.NewUniversalClient(&noRetry)
+		tb.Cleanup(func() { _ = sdkClient.Close() })
 
-			tb.Cleanup(func() { _ = sdkClient.Close() })
-
-			sdk, err = redisstore.New(sdkClient)
-			require.NoError(tb, err)
-		}
+		sdk, err := redisstore.New(sdkClient)
+		require.NoError(tb, err)
 
 		return &backend{
 			store: adminStore, relay: prov, provider: wrap(tb, prov), info: redisInfo(client),
-			admin: redisAdmin(client), sdk: sdk,
+			admin: redisAdmin(client), sdk: sdk, cluster: srv.Cluster,
+			seed: redisSeed(client), unseed: redisUnseed(client),
 		}
 	}
 
@@ -1184,6 +1160,74 @@ func makers() []backendMaker {
 		{name: "go-redis on Valkey", start: valkeyStart, build: redisBuild},
 		{name: "go-redis on a Valkey cluster", start: segmenttest.StartCluster, build: redisBuild},
 		{name: "go-redis on Redis", start: redisStart, build: redisBuild},
+	}
+}
+
+// valkeySeed puts members in a set through the client, with an expiry when ttl is above zero.
+func valkeySeed(client valkey.Client) admintest.SeedFunc {
+	return func(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+		cmds := valkey.Commands{client.B().Sadd().Key(key).Member(members...).Build()}
+		if ttl > 0 {
+			cmds = append(cmds, client.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build())
+		}
+
+		res := client.DoMulti(ctx, cmds...)
+		for _, one := range res {
+			err := one.Error()
+			if err != nil {
+				return 0, fmt.Errorf("seed: %w", err)
+			}
+		}
+
+		added, err := res[0].AsInt64()
+		if err != nil {
+			return 0, fmt.Errorf("seed: %w", err)
+		}
+
+		return added, nil
+	}
+}
+
+// valkeyUnseed takes members out of a set through the client.
+func valkeyUnseed(client valkey.Client) admintest.UnseedFunc {
+	return func(ctx context.Context, key string, members []string) (int64, error) {
+		removed, err := client.Do(ctx, client.B().Srem().Key(key).Member(members...).Build()).AsInt64()
+		if err != nil {
+			return 0, fmt.Errorf("unseed: %w", err)
+		}
+
+		return removed, nil
+	}
+}
+
+// redisSeed puts members in a set through the client, with an expiry when ttl is above zero.
+func redisSeed(client redis.UniversalClient) admintest.SeedFunc {
+	return func(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+		pipe := client.Pipeline()
+		add := pipe.SAdd(ctx, key, toAnyArgs(members)...)
+
+		if ttl > 0 {
+			pipe.PExpire(ctx, key, ttl)
+		}
+
+		_, err := pipe.Exec(ctx)
+		if err != nil {
+			return 0, fmt.Errorf("seed: %w", err)
+		}
+
+		return add.Val(), nil
+	}
+}
+
+// redisUnseed takes members out of a set through the client.
+func redisUnseed(client redis.UniversalClient) admintest.UnseedFunc {
+	return func(ctx context.Context, key string, members []string) (int64, error) {
+		removed, err := client.SRem(ctx, key, toAnyArgs(members)...).Result()
+		if err != nil {
+			return 0, fmt.Errorf("unseed: %w", err)
+		}
+
+		return removed, nil
 	}
 }
 

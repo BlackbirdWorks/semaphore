@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
@@ -22,15 +23,15 @@ func (h *hinted) Error() string { return h.err.Error() + "\n" + strings.Join(h.l
 
 func (h *hinted) Unwrap() error { return h.err }
 
-// command is a command of this tool for this segment, with the flags that this run was given (the segments file is
-// always one of them).
-func (s *session) command(verb string) string {
+// bumpCommand is the command of this tool that bumps this segment, with the flags that this run was given (the
+// segments file is always one of them).
+func (s *session) bumpCommand() string {
 	config := ""
 	if s.com.Config != "" {
 		config = " --config " + shellQuote(s.com.Config)
 	}
 
-	return "semaphore-cli segment " + verb + config + " --segments " + shellQuote(s.com.Segments) +
+	return "semaphore-cli segment bump" + config + " --segments " + shellQuote(s.com.Segments) +
 		" --segment " + shellQuote(s.target.Name)
 }
 
@@ -61,7 +62,7 @@ func (s *session) unreadableLines(ctx context.Context, err error) []string {
 	if errors.Is(err, segments.ErrBadMeta) && s.bumpAllowed(ctx) == nil {
 		return []string{
 			"state: the metadata record of the segment is damaged: this call wrote nothing after reading it",
-			"next: run: " + s.command("bump") + " (it rewrites the record and signals the relays once)",
+			"next: run: " + s.bumpCommand() + " (it rewrites the record and signals the relays once)",
 		}
 	}
 
@@ -69,6 +70,26 @@ func (s *session) unreadableLines(ctx context.Context, err error) []string {
 		"state: the metadata record of the segment could not be read: this call wrote nothing after the failed read",
 		nextAgain,
 	}
+}
+
+// partialLines are the state and next step of a change that was applied in part. A set that filled up half way is not
+// cured by running the command again.
+func partialLines(partial, tooLarge bool) []string {
+	switch {
+	case partial && tooLarge:
+		return []string{
+			"state: the set does not fit in one item of the table, and the change was applied in part: the ids that " +
+				"fit before the limit were written (the counts are above)",
+			"next: use layout: keys for this segment in the segments file, then run the command again",
+		}
+	case partial:
+		return []string{
+			"state: the change was applied in part, or may have been: the segment may hold some of the ids",
+			"next: run the same command again, it finishes the work",
+		}
+	}
+
+	return nil
 }
 
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are
@@ -79,17 +100,14 @@ func (s *session) hint(ctx context.Context, err error) error {
 		return nil
 	}
 
-	bump := s.command("bump")
-	stat := s.command("stat")
+	bump := s.bumpCommand()
 	again := nextAgain
 
 	var lines []string
 
-	if errors.Is(err, segments.ErrPartial) {
-		lines = append(lines,
-			"state: the change was applied in part, or may have been: the segment may hold some of the ids",
-			"next: run the same command again, it finishes the work")
-	}
+	tooLarge := errors.Is(err, dynamoproto.ErrSetTooLarge)
+	partial := errors.Is(err, segments.ErrPartial)
+	lines = append(lines, partialLines(partial, tooLarge)...)
 
 	if errors.Is(err, segments.ErrNotAnnounced) {
 		lines = append(lines,
@@ -117,10 +135,12 @@ func (s *session) hint(ctx context.Context, err error) error {
 			"state: the metadata record of the segment is not up to date, and the members may be changed", next)
 	}
 
-	if errors.Is(err, segments.ErrLockNotReleased) {
-		lines = append(lines,
-			"state: the members were changed, but the lock of the segment was not released: it ends by its ttl",
-			"next: nothing to repair; another writer is refused until the lock ends ("+stat+" shows it)")
+	if tooLarge && !partial {
+		lines = append(
+			lines,
+			"state: nothing was written: the set does not fit in one item of the table",
+			"next: use layout: keys for this segment in the segments file (one item for each member), then import again",
+		)
 	}
 
 	if len(lines) == 0 {

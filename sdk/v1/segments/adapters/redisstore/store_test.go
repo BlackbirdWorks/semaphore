@@ -206,23 +206,24 @@ func TestStore_stopped(t *testing.T) {
 
 	set := &store.Ref{Name: "n", Key: keyN, Layout: store.LayoutSet}
 	rep := &store.Replacement{IDs: slices.Values([]string{"a"}), Token: "t"}
+	lease := &store.Lease{Ref: set, Token: "t", TTL: time.Minute}
 
 	_, err = backend.Replace(ctx, set, rep)
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorIs(t, backend.Announce(ctx, "v", "x"), context.Canceled)
+	require.ErrorIs(t, backend.Announce(ctx, lease, "v", "x"), context.Canceled)
 
 	_, _, err = backend.Value(ctx, "v")
 	require.ErrorIs(t, err, context.Canceled)
 
-	_, err = backend.WriteMeta(ctx, "m", &store.MetaWrite{})
+	_, err = backend.WriteMeta(ctx, lease, "m", &store.MetaWrite{})
 	require.ErrorIs(t, err, context.Canceled)
 
 	_, _, err = backend.Meta(ctx, "m")
 	require.ErrorIs(t, err, context.Canceled)
 
-	_, err = backend.SetPending(ctx, "m", "x")
+	_, err = backend.SetPending(ctx, lease, "m", "x")
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorIs(t, backend.ClearPending(ctx, "m", "x"), context.Canceled)
+	require.ErrorIs(t, backend.ClearPending(ctx, lease, "m", "x"), context.Canceled)
 }
 
 func TestStore_Meta_pendingOnly(t *testing.T) {
@@ -248,7 +249,7 @@ func TestStore_Replace_keys(t *testing.T) {
 	_, err = backend.Replace(
 		t.Context(),
 		&store.Ref{Name: "n", Key: "k:", Layout: store.LayoutKeys},
-		&store.Replacement{},
+		&store.Replacement{Token: "t"},
 	)
 	require.ErrorIs(t, err, redisstore.ErrUnsupported)
 }
@@ -305,46 +306,10 @@ func TestStore_pipelines(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(members), true}, [2]any{changed, held})
 
-	// 2500 member keys go out in 3 UNLINK commands, not 2500; the lock is one script run to take it and one to check it
-	// before each of the two writes
-	assert.Equal(t, 3, srv.Commands("UNLINK"))
-	assert.Equal(t, 3, srv.Commands("EVAL"))
-}
-
-// releaseEval is the number of the script run that releases the lock of a swap in the stub.
-const releaseEval = 6
-
-func TestStore_Replace_releaseFails(t *testing.T) {
-	t.Parallel()
-
-	srv := admintest.StartStub(t, false)
-
-	backend, err := redisstore.New(clientOf(t, srv.Addr()))
-	require.NoError(t, err)
-
-	ref := &store.Ref{Name: "n", Key: keyN, Layout: store.LayoutSet}
-
-	held, err := backend.Lock(t.Context(), ref, "t", time.Minute)
-	require.NoError(t, err)
-	require.True(t, held)
-
-	// the stub counts every script run: the sixth since the lock is the release of the lock at the end of the swap
-	srv.RefuseEval(releaseEval)
-
-	writes, err := backend.Replace(t.Context(), ref, &store.Replacement{
-		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10, TTL: time.Minute,
-	})
-	require.ErrorIs(t, err, store.ErrNotReleased)
-	assert.Positive(t, writes)
-
-	members := 0
-
-	require.NoError(t, backend.Scan(t.Context(), ref, func(ids []string) error {
-		members += len(ids)
-
-		return nil
-	}))
-	assert.Equal(t, 2, members) // the swap happened
+	// 2500 member keys go out in 5 UNLINK commands of 500, not 2500; the lock is one script run to take it and one to
+	// check it before each of the ten requests (five chunks to add, five to remove)
+	assert.Equal(t, 5, srv.Commands("UNLINK"))
+	assert.Equal(t, 11, srv.Commands("EVAL"))
 }
 
 // TestStore_unshareableKey pins that a key whose hash tag a lock key cannot share is refused by every call that needs
