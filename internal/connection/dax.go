@@ -156,7 +156,7 @@ func (c *DAXClient) read(ctx context.Context, method string, call func(ctx conte
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	attempts, err := retryread.Run(ctx, c.policy(span, method), call)
+	attempts, err := retryread.Run(ctx, c.policy(ctx, span, method), call)
 	endSpan(span, err)
 	span.SetAttributes(attribute.Int("dax.attempts", attempts))
 
@@ -176,7 +176,7 @@ const daxUnknown = "Unknown"
 // policy is the retry of a read: an API error with the code [daxUnknown] is tried again, up to the retries of the
 // configuration, with no wait, within the context of the call. The client is re-checked before each attempt, and each
 // failed attempt is an event of the span of the call, so a retried call does not hide the failed attempt.
-func (c *DAXClient) policy(span reltracing.Span, method string) retryread.Policy {
+func (c *DAXClient) policy(ctx context.Context, span reltracing.Span, method string) retryread.Policy {
 	retryable := func(err error) bool {
 		api, ok := errors.AsType[smithy.APIError](err)
 
@@ -188,8 +188,9 @@ func (c *DAXClient) policy(span reltracing.Span, method string) retryread.Policy
 		Retryable: retryable,
 		Before:    func() error { return wrapDAX(method, c.usable()) },
 		Failed: func(attempt int, err error) {
-			// an attempt that is tried again is an event of the span; the last one is recorded when the span ends
-			if attempt <= c.retries && retryable(err) {
+			// an attempt that is followed by another is an event of the span; the last one is recorded once, when the
+			// span ends
+			if attempt <= c.retries && retryable(err) && ctx.Err() == nil {
 				span.RecordError(err)
 			}
 		},
