@@ -74,6 +74,11 @@ func TestStub(t *testing.T) {
 
 				admintest.RunUnlinkPipelined(t, tt.newStore)
 			})
+			t.Run("wrong type", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunWrongType(t, tt.newStore)
+			})
 			t.Run("server down", func(t *testing.T) {
 				t.Parallel()
 

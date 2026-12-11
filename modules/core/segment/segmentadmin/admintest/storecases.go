@@ -912,6 +912,46 @@ func RunUnlinkPipelined(t *testing.T, newStore func(t *testing.T, addr string) s
 	assert.Equal(t, unlinkCommands, srv.Commands("UNLINK"))
 }
 
+// RunWrongType checks that a command on a key that holds a string, where it needs a hash, fails with
+// [segmentadmin.ErrWrongType] (and [segmentadmin.ErrStore]), writes nothing, and leaves the value as it was.
+func RunWrongType(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	const (
+		key    = liveKey + ":wrong-type"
+		target = liveKey + ":wrong-type-target"
+	)
+
+	require.NoError(t, store.SetValue(t.Context(), key, "a string"))
+
+	_, _, err := store.Fields(t.Context(), key)
+	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.WriteMeta(
+		t.Context(),
+		key,
+		&segmentadmin.MetaWrite{UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup},
+	)
+	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
+
+	_, err = store.SetPending(t.Context(), key, "id")
+	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
+
+	value, found, err := store.Value(t.Context(), key)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, "a string", value)
+
+	_, found, err = store.Value(t.Context(), target)
+	require.NoError(t, err)
+	require.False(t, found, "nothing was written")
+}
+
 // RunServerDown checks that every command of a store, called with a canceled context, fails with
 // [segmentadmin.ErrStore], while the store works with a live one.
 func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {

@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -178,7 +179,8 @@ func TestWriter_Set_markFails(t *testing.T) {
 	mem.FailFrom("SETPENDING", 1)
 
 	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "b"})
-	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.ErrorIs(t, err, segments.ErrNotMarked)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Equal(t, []string{"a"}, mem.Members(ref)) // nothing was written without the mark
 }
 
@@ -781,6 +783,53 @@ func TestWriter_Add_pendingMarkUnreadable(t *testing.T) {
 	mem.FailFrom("META", 1)
 
 	_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
-	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
+}
+
+// TestWriter_Bump_pendingMarkUnreadable: a bump that cannot read the pending mark does not take it for "no mark": it
+// writes neither the version key nor the metadata, and says so.
+func TestWriter_Bump_pendingMarkUnreadable(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.FailFrom("META", 1)
+
+	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
+	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
+	assert.Empty(t, rep.Version)
+	assert.Equal(t, 0, countCalls(mem, 0, announceVIP))
+	assert.Equal(t, 0, countCalls(mem, 0, metaVIP))
+}
+
+// TestWriter_noChange: a call that changes nothing leaves no mark and raises no version, on the in-memory store.
+func TestWriter_noChange(t *testing.T) {
+	t.Parallel()
+
+	segmenttest.RunNoChange(t, func(*testing.T) store.Store { return segmentstest.NewMemory() })
+}
+
+// badMetaStore is a store whose metadata record cannot be decoded.
+type badMetaStore struct{ *segmentstest.Memory }
+
+func (badMetaStore) Meta(context.Context, string) (store.Meta, bool, error) {
+	return store.Meta{}, false, segments.ErrBadMeta
+}
+
+// TestWriter_Bump_repairsUndecodableMeta: a record that cannot be decoded is what bump rewrites, so the read error is
+// not a stop (it is for a store that fails).
+func TestWriter_Bump_repairsUndecodableMeta(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer, err := segments.New(badMetaStore{Memory: mem}, definitions(), segments.WithWait(instant))
+	require.NoError(t, err)
+
+	rep, err := writer.Bump(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.NotEmpty(t, rep.Version)
+	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.Equal(t, 1, countCalls(mem, 0, metaVIP))
 }

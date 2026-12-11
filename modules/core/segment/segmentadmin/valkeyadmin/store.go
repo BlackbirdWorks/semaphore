@@ -52,6 +52,10 @@ func New(client valkey.Client) *Store {
 }
 
 func storeErr(op string, err error) error {
+	if strings.Contains(err.Error(), "WRONGTYPE") {
+		return fmt.Errorf("%w: %s: %w: %w", segmentadmin.ErrStore, op, segmentadmin.ErrWrongType, err)
+	}
+
 	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
 }
 

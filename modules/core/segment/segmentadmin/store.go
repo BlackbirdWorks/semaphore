@@ -45,6 +45,9 @@ var (
 	ErrBadOptions = errors.New("invalid options")
 	// ErrSwapped is returned when the swap worked and a later step did not: the segment is the new one.
 	ErrSwapped = errors.New("the change is in the store, but a later step failed")
+	// ErrWrongType is wrapped by the error of a store command that the server refused because the key holds a value of
+	// another type (WRONGTYPE). The command is not repaired by a repeat: the key must be fixed by hand.
+	ErrWrongType = errors.New("the key holds a value of another type")
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )

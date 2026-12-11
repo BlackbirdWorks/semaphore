@@ -7,6 +7,7 @@ import (
 	"iter"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
 // errStopped ends a scan whose reader stopped.
@@ -140,9 +141,13 @@ func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 		}
 	}
 
-	meta, found, err := ReadMeta(ctx, w.store, seg.metaKey)
+	meta, found, err := w.store.Meta(ctx, seg.metaKey)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, segmentadmin.ErrWrongType) {
+			return nil, seg.unreadable("stat", err)
+		}
+
+		return nil, fmt.Errorf("stat: %w", err) // the store names the read once
 	}
 
 	if found {

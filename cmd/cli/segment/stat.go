@@ -80,6 +80,9 @@ func (s *session) metaLines(ctx context.Context, lines []string) ([]string, erro
 	switch {
 	case errors.Is(err, segments.ErrBadMeta):
 		return append(lines, "meta: unreadable"), nil
+	case errors.Is(err, segmentadmin.ErrWrongType):
+		return nil, s.hint(ctx, fmt.Errorf("%w: %s: %w", segments.ErrMetaKeyType,
+			segments.MetaKey(s.res.prefix, s.target.Name), err))
 	case err != nil:
 		return nil, fmt.Errorf("metadata: %w", err)
 	case found:

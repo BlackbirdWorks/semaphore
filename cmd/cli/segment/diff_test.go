@@ -68,7 +68,7 @@ func TestRun_syncDiff(t *testing.T) {
 			t.Parallel()
 
 			mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 			ref := refOfSegment(tt.segment)
 			args := syncArgs(tt.segment, tt.extra...)
 
@@ -101,7 +101,7 @@ func TestRun_syncDiff_lock(t *testing.T) {
 	t.Parallel()
 
 	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 	ref := refOfSegment(segVIP)
 
 	client.put(keyList, "a\n")
@@ -119,7 +119,7 @@ func TestRun_importDiff_fromS3(t *testing.T) {
 	t.Parallel()
 
 	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 	ref := refOfSegment(segVIP)
 
 	client.put(keyList, idsAB)
@@ -151,7 +151,7 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 	streams := &helper.Streams{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
-	connect := connectTo(&segment.Backend{Admin: fake, Segments: mem})
+	connect := connectTo(backendOf(fake, mem))
 
 	err = runWith(t.Context(), connect, strings.NewReader("keep\nnew\n"), files(), streams,
 		cmdArgs(cmdImport, segSnap, flagFrom, "-"))
@@ -215,7 +215,7 @@ func TestRun_stat(t *testing.T) {
 			t.Parallel()
 
 			mem, fake := segmentstest.NewMemory(), admintest.New()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			for _, one := range tt.steps {
 				require.NoError(t, runOn(t, connect, one.stdin, one.args...).err)
@@ -271,7 +271,7 @@ func TestRun_writeFailures(t *testing.T) {
 
 			got := runOn(
 				t,
-				func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} },
+				func() *segment.Backend { return backendOf(fake, mem) },
 				"",
 				tt.args...)
 
@@ -293,7 +293,7 @@ func TestRun_noMemberIdInOutput_writer(t *testing.T) {
 		{name: "import diff", args: cmdArgs(cmdImport, segFlags, flagFrom, "-", flagDebug)},
 		{
 			name: "import diff with a failing write",
-			op:   "APPLY",
+			op:   opApply,
 			args: cmdArgs(cmdImport, segFlags, flagFrom, "-", flagDebug),
 		},
 		{name: "import dry run", args: cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff, flagDry, flagDebug)},
@@ -316,7 +316,7 @@ func TestRun_noMemberIdInOutput_writer(t *testing.T) {
 
 			got := runOn(
 				t,
-				func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} },
+				func() *segment.Backend { return backendOf(fake, mem) },
 				canary+"\n",
 				tt.args...)
 
@@ -381,7 +381,7 @@ func TestRun_writerCommandsFail(t *testing.T) {
 
 			var backend *segment.Backend
 			if !tt.noStore {
-				backend = &segment.Backend{Admin: fake, Segments: mem}
+				backend = backendOf(fake, mem)
 			}
 
 			streams := &helper.Streams{Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}}
@@ -402,7 +402,7 @@ func TestRun_importDiff_fingerprintNotRecorded(t *testing.T) {
 	t.Parallel()
 
 	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 	client.put(keyList, "a\n")
 	fake.Fail("SET", 1)
@@ -458,7 +458,7 @@ func TestRun_statKeysLayoutLimit(t *testing.T) {
 	require.NoError(t, err)
 
 	got := runOn(t, func() *segment.Backend {
-		return &segment.Backend{Admin: fake, Segments: segmentstest.NewMemory()}
+		return backendOf(fake, segmentstest.NewMemory())
 	}, "", cmdArgs(cmdStat, segFlags, "--scan-limit", "2")...)
 
 	require.NoError(t, got.err)
@@ -471,7 +471,7 @@ func TestRun_importDiff_forgetsTheFingerprint(t *testing.T) {
 	t.Parallel()
 
 	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 	ref := refOfSegment(segVIP)
 
 	client.put(keyList, "a\nb\n")
@@ -488,12 +488,12 @@ func TestRun_importDiff_forgetsTheFingerprint(t *testing.T) {
 	assert.Contains(t, again.stderr, "outcome=changed")
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
 
-	mem.FailFrom("APPLY", 1)
+	mem.FailFrom(opApply, 1)
 
 	failed := runOn(t, connect, "q\n", cmdArgs(cmdImport, segVIP, flagFrom, "-", flagDiff)...)
 	require.Error(t, failed.err)
 
-	mem.Heal("APPLY")
+	mem.Heal(opApply)
 
 	repaired := runS3On(t, connect, client, args...)
 	require.NoError(t, repaired.err)
@@ -506,7 +506,7 @@ func TestRun_diffRefusesANegativeBatchSize(t *testing.T) {
 	t.Parallel()
 
 	mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-	connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+	connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 	client.put(keyList, "a\n")
 
@@ -540,7 +540,7 @@ func TestRun_importDiff_unchangedKeepsFingerprint(t *testing.T) {
 			t.Parallel()
 
 			mem, fake, client := segmentstest.NewMemory(), admintest.New(), newFakeS3()
-			connect := func() *segment.Backend { return &segment.Backend{Admin: fake, Segments: mem} }
+			connect := func() *segment.Backend { return backendOf(fake, mem) }
 
 			client.put(keyList, idsAB)
 			require.NoError(t, runS3On(t, connect, client, syncArgs(segVIP, flagDiff)...).err)

@@ -681,6 +681,7 @@ const (
 	cmdExec       = "+exec"
 	cmdSmismember = "+smismember"
 	cmdSscan      = "+sscan"
+	cmdScard      = "+scard"
 	flagUnknown   = "f-unknown"
 	flagSnap      = "f-snap"
 	flagMeta      = "f-meta"
@@ -738,7 +739,7 @@ func aclCases() []aclCase {
 	return []aclCase{
 		{
 			kind: kindValkey,
-			line: []string{"+hello", cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdHmget, cmdMulti, cmdExec},
+			line: []string{"+hello", cmdSmismember, cmdExists, cmdSscan, cmdGet, cmdScard, cmdHmget, cmdMulti, cmdExec},
 			needed: map[string][]string{
 				// not needed: without HELLO the client opens the connection with AUTH (RESP2) and every feature works
 				"+hello":      {},
@@ -746,6 +747,10 @@ func aclCases() []aclCase {
 				cmdExists:     {flagKeys, flagUnknown},
 				cmdSscan:      {flagSnap},
 				cmdGet:        {flagSnap},
+				// not needed: without it the relay cannot count a set to hold it (the `lru` hold), logs the failure (again
+				// when the errors of two held segments alternate) and looks ids up one at a time: every answer is the
+				// same
+				cmdScard: {},
 				// not needed: without it the relay follows no SDK metadata, logs one warning, and every snapshot set is
 				// read as it was before the feature (checked in the test)
 				cmdHmget: {},

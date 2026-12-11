@@ -236,6 +236,8 @@ func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.
 
 // Unlock implements [store.Store].
 func (m *Memory) Unlock(ctx context.Context, ref *store.Ref, token string) error {
+	defer m.runAfter("UNLOCK")
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

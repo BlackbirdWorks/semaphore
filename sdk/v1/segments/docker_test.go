@@ -72,6 +72,42 @@ func TestDocker_contract(t *testing.T) {
 	}
 }
 
+// TestDocker_writerSuites runs the suites of the writer (a call that changes nothing, a damaged metadata record)
+// against a real Valkey node. A cluster is not covered: the keys that the suites touch are not placed for one.
+func TestDocker_writerSuites(t *testing.T) {
+	t.Parallel()
+
+	client := valkeyOf(t)
+
+	segmenttest.RunNoChange(t, func(t *testing.T) store.Store {
+		t.Helper()
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend
+	})
+
+	segmenttest.RunDamagedMeta(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewValkeyRaw(client)
+	})
+
+	// the lock always expires, on the clock of a real server (one row waits about a second)
+	segmenttest.RunLockExpiry(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewValkeyRaw(client)
+	}, true)
+}
+
 func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
 	t.Helper()
 

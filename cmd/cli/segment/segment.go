@@ -96,6 +96,7 @@ type session struct {
 	com    *Common
 	log    *slog.Logger
 	out    io.Writer
+	warn   io.Writer
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {
@@ -132,6 +133,7 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		com:    com,
 		log:    logger,
 		out:    streams.Stdout,
+		warn:   streams.Stderr,
 	}, nil
 }
 
@@ -183,6 +185,8 @@ func wrapErr(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, segments.ErrMetaKeyType):
+		return err // a key that holds the wrong type is not cured by a repeat, and a real store wraps ErrStore too: exit 1
 	case errors.Is(err, segmentadmin.ErrEmptyInput), errors.Is(err, segmentadmin.ErrKeysLayout),
 		errors.Is(err, segmentadmin.ErrBadOptions), errors.Is(err, segmentadmin.ErrKeyOverlap),
 		errors.Is(err, segmentadmin.ErrObjectURL), errors.Is(err, segmentadmin.ErrTooManyObjects),
@@ -198,7 +202,8 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
-		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrNotMarked),
+		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrMetaUnreadable),
+		errors.Is(err, segments.ErrNotMarked),
 		errors.Is(err, segments.ErrPartial):
 		code = helper.ExitTransport
 	default:

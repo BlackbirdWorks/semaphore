@@ -333,3 +333,30 @@ func TestFake_scans(t *testing.T) {
 
 // errStopScan is what a page callback returns to end a scan.
 var errStopScan = errors.New("stop")
+
+// TestFake_lockTTL: the lock of the fake records the ttl that it is taken with, a refresh by the stage step records the
+// new one, and another holder is refused: no lock of the fake lives for ever.
+func TestFake_lockTTL(t *testing.T) {
+	t.Parallel()
+
+	const key, token, other = "p:{s}:import:lock", "run-a", "run-b"
+
+	fake := admintest.New()
+
+	held, err := fake.Lock(t.Context(), key, token, time.Minute)
+	require.NoError(t, err)
+	assert.True(t, held)
+
+	exists, ttl, err := fake.KeyTTL(t.Context(), key)
+	require.NoError(t, err)
+	assert.True(t, exists)
+	assert.Equal(t, time.Minute, ttl)
+
+	held, err = fake.Lock(t.Context(), key, other, time.Hour)
+	require.NoError(t, err)
+	assert.False(t, held, "a lock that another run holds is refused")
+
+	_, ttl, err = fake.KeyTTL(t.Context(), key)
+	require.NoError(t, err)
+	assert.Equal(t, time.Minute, ttl, "the refused call changed nothing")
+}

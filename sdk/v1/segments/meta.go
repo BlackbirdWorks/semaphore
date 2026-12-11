@@ -29,7 +29,7 @@ func MetaKey(prefix, name string) string { return redisproto.MetaKey(prefix, nam
 func ReadMeta(ctx context.Context, backend Store, key string) (Meta, bool, error) {
 	meta, ok, err := backend.Meta(ctx, key)
 	if err != nil {
-		return Meta{}, ok, fmt.Errorf("read the metadata: %w", err)
+		return Meta{}, ok, fmt.Errorf("record at %s: %w", key, err)
 	}
 
 	return meta, ok, nil

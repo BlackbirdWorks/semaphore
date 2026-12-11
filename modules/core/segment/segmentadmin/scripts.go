@@ -119,10 +119,15 @@ return changed
 	// MetaScript: KEYS meta, and optionally set (a set in the slot of the metadata). ARGV updatedAt, layout, mode,
 	// members, known ("1" when members is the count; else the field is removed), clear (a pending id, or empty). Grows
 	// the version by one, sets the fields, removes the pending field when it holds the clear id, and returns the
-	// version. With a set key the members are counted (SCARD) in the same step and the given count is not used.
+	// version. A version field that is not a plain non-negative integer of at most 15 digits (a damaged record; a
+	// longer number is not exact in a Lua double) counts as zero and is overwritten, so one write leaves a valid record.
+	// A key of another type than a hash is an error of the server, and nothing is written.
+	// With a set key the members are counted (SCARD) in the same step and the given count is not used.
 	MetaScript = `-- meta
-local version = redis.call('HINCRBY', KEYS[1], 'version', 1)
-redis.call('HSET', KEYS[1], 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
+local raw = redis.call('HGET', KEYS[1], 'version')
+local version = 1
+if raw and string.match(raw, '^%d+$') and #raw <= 15 then version = tonumber(raw) + 1 end
+redis.call('HSET', KEYS[1], 'version', version, 'updatedAt', ARGV[1], 'layout', ARGV[2], 'mode', ARGV[3])
 if KEYS[2] then
   redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
 elseif ARGV[5] == '1' then
