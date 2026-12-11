@@ -263,7 +263,9 @@ func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	t.Helper()
 
 	backend, raw := newStore(t)
-	writer, ref, lockKey := lockWriter(t, backend, time.Second, segments.ModeSnapshot, store.LayoutSet)
+	// the writer's own life is long: the row waits for the dropped lock (one second), and a stall of the host between
+	// the writer's lock and its first write must not end the writer's own lock too
+	writer, ref, lockKey := lockWriter(t, backend, time.Minute, segments.ModeSnapshot, store.LayoutSet)
 	ctx := t.Context()
 
 	held, err := backend.Lock(ctx, ref, ref.Name+"-dropped", time.Second) // taken, never released: the writer is gone
