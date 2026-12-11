@@ -186,7 +186,11 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
-			name: "keys remove", segment: segCats, seed: []string{"a", "b"}, input: []string{spacedA, "a"}, remove: true,
+			name:        "keys remove",
+			segment:     segCats,
+			seed:        []string{"a", "b"},
+			input:       []string{spacedA, "a"},
+			remove:      true,
 			wantMembers: []string{"b"},
 			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
 		},
