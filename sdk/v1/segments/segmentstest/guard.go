@@ -6,7 +6,6 @@ import (
 	"iter"
 	"reflect"
 	"slices"
-	"sort"
 	"testing"
 	"time"
 
@@ -39,20 +38,22 @@ func guardedMethods(t *testing.T) {
 
 	var have []string
 
-	port := reflect.TypeFor[store.Store]()
-	for i := range port.NumMethod() {
-		have = append(have, port.Method(i).Name)
+	for method := range reflect.TypeFor[store.Store]().Methods() {
+		have = append(have, method.Name)
 	}
 
 	want := slices.Concat(mutatingMethods(), lockFreeMethods())
 
-	sort.Strings(have)
-	sort.Strings(want)
+	slices.Sort(have)
+	slices.Sort(want)
 
 	assert.Equal(t, want, have,
 		"a method of the port is on neither list: a method that changes a segment needs a row of the guard table "+
 			"and a token; one that does not is named in lockFreeMethods")
 }
+
+// seeded is the number of members that the guard table seeds a segment with.
+const seeded = 2
 
 // guardRow is one mutating method: call sends it with a token and says what the store answered, as an error that wraps
 // [store.ErrLockNotHeld] for a refusal.
@@ -62,10 +63,8 @@ type guardRow struct {
 	skipFor store.Layout
 }
 
-// Key names of a segment under test: the version key and the metadata key.
-func guardKeys(ref *store.Ref) (version, meta string) {
-	return "contract:" + ref.Name + ":version", metaKeyOf(ref)
-}
+// guardVersionKey is the version key of a segment under test.
+func guardVersionKey(ref *store.Ref) string { return "contract:" + ref.Name + ":version" }
 
 func guardRows() []guardRow {
 	write := func(token string) *store.MetaWrite {
@@ -84,38 +83,48 @@ func guardRows() []guardRow {
 				return fmt.Errorf("apply: %w", store.ErrLockNotHeld)
 			}
 
-			return err
+			return wrapStep("apply", err)
 		}},
 		{name: "Replace", skipFor: store.LayoutKeys, call: func(
 			ctx context.Context, backend store.Store, ref *store.Ref, token string,
 		) error {
 			_, err := backend.Replace(ctx, ref, replacement(token, false, "replaced"))
 
-			return err
+			return wrapStep("replace", err)
 		}},
 		{name: "Announce", call: func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error {
-			version, _ := guardKeys(ref)
-
-			return backend.Announce(ctx, leaseOf(ref, token), version, "v-new")
+			return wrapStep("announce", backend.Announce(ctx, leaseOf(ref, token), guardVersionKey(ref), "v-new"))
 		}},
 		{name: "WriteMeta", call: func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error {
-			_, meta := guardKeys(ref)
+			meta := metaKeyOf(ref)
 			_, err := backend.WriteMeta(ctx, leaseOf(ref, token), meta, write("seed-mark"))
 
-			return err
+			return wrapStep("write meta", err)
 		}},
 		{name: "SetPending", call: func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error {
-			_, meta := guardKeys(ref)
+			meta := metaKeyOf(ref)
 			_, err := backend.SetPending(ctx, leaseOf(ref, token), meta, "new-mark")
 
-			return err
+			return wrapStep("set pending", err)
 		}},
-		{name: "ClearPending", call: func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error {
-			_, meta := guardKeys(ref)
+		{
+			name: "ClearPending",
+			call: func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error {
+				meta := metaKeyOf(ref)
 
-			return backend.ClearPending(ctx, leaseOf(ref, token), meta, "seed-mark")
-		}},
+				return wrapStep("clear pending", backend.ClearPending(ctx, leaseOf(ref, token), meta, "seed-mark"))
+			},
+		},
 	}
+}
+
+// wrapStep names the step of a row in its error, and keeps nil as nil.
+func wrapStep(step string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", step, err)
 }
 
 // segmentDump is everything of a segment that a port can read.
@@ -130,7 +139,7 @@ type segmentDump struct {
 func dumpOf(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) segmentDump {
 	t.Helper()
 
-	version, meta := guardKeys(ref)
+	version, meta := guardVersionKey(ref), metaKeyOf(ref)
 
 	record, found, err := backend.Meta(ctx, meta)
 	require.NoError(t, err)
@@ -148,7 +157,7 @@ func dumpOf(ctx context.Context, t *testing.T, backend store.Store, ref *store.R
 func seedGuarded(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
 
-	version, meta := guardKeys(ref)
+	version, meta := guardVersionKey(ref), metaKeyOf(ref)
 
 	add(ctx, t, backend, ref, "seed-1", "seed-2")
 
@@ -156,7 +165,7 @@ func seedGuarded(ctx context.Context, t *testing.T, backend store.Store, ref *st
 
 	_, err := backend.WriteMeta(ctx, lease, meta, &store.MetaWrite{
 		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: ref.Layout, Mode: modeSnapshot,
-		Members: 2, HasMembers: true,
+		Members: seeded, HasMembers: true,
 	})
 	require.NoError(t, err)
 
@@ -167,7 +176,7 @@ func seedGuarded(ctx context.Context, t *testing.T, backend store.Store, ref *st
 
 // reservedFor is a reference whose control keys are not members, as the writer builds it.
 func reservedFor(ref *store.Ref) *store.Ref {
-	version, meta := guardKeys(ref)
+	version, meta := guardVersionKey(ref), metaKeyOf(ref)
 	out := *ref
 	out.Reserved = []string{version, meta}
 
@@ -199,7 +208,7 @@ func runGuardTable(t *testing.T, newStore func(t *testing.T) (store.Store, Expir
 			rows = append(rows, row.name)
 		}
 
-		sort.Strings(rows)
+		slices.Sort(rows)
 		assert.Equal(t, mutatingMethods(), rows, "every mutating method has a row")
 	})
 
@@ -291,7 +300,7 @@ func guardTakenOver(ctx context.Context, t *testing.T, env *guardEnv) {
 
 	// the new holder's state: members, record, pending mark and version key, all of its own
 	other := leaseOf(env.ref, lockerB)
-	version, meta := guardKeys(env.ref)
+	version, meta := guardVersionKey(env.ref), metaKeyOf(env.ref)
 
 	held, err := env.backend.Lock(ctx, env.ref, lockerB, lockTTL)
 	require.NoError(t, err)
@@ -305,7 +314,7 @@ func guardTakenOver(ctx context.Context, t *testing.T, env *guardEnv) {
 
 	_, err = env.backend.WriteMeta(ctx, other, meta, &store.MetaWrite{
 		UpdatedAt: time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC), Layout: env.ref.Layout, Mode: modeLookup,
-		Members: 3, HasMembers: true,
+		Members: seeded + 1, HasMembers: true,
 	})
 	require.NoError(t, err)
 

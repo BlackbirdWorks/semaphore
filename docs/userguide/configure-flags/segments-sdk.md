@@ -133,7 +133,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
-| `MarkPending(ctx, name)` | Sets a mark of your own, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
+| `MarkPending(ctx, name, token)` | Sets a mark of your own under the token of a lock that you hold, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
 | `Record(ctx, name, mark, opts...)` | Counts the metadata up with the true member count and clears your mark (only that id). Sends the one signal that `Set` sends: it writes the version key of a snapshot segment that declares one (a lookup segment gets no automatic key write: use `Bump`), and the metadata version is the signal of every segment. Pass `segments.WithKeyWritten()` when your change wrote the version key itself (the CLI swap does), so that it is not written twice. When the store holds a mark that is not yours, it always announces. The zero mark is refused (`ErrNoPendingMark`); a second call with the same mark writes nothing; a read that fails is an error and writes nothing |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
@@ -163,23 +163,35 @@ metadata is in the slot of the default key of a set.
 ## Safety
 
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
-  uses, and it lives one minute (`segments.WithLockTTL`, one second or more).
-  - A healthy writer renews the lock as it works: with every batch, and during the long reads of the store and of the input.
-  - The renewal is strict. It succeeds only while the lock still holds this writer's token and has not ended by the
-    store's own reckoning. A lock that has ended is not taken again, not even when nobody came in between (the writer
-    cannot tell, and what it read while it was away may be stale): the call stops with `ErrLockLost` before it writes
-    anything more. The first take of the lock, and a request that the client sends again after a lost reply, are the only
-    places where a lock that holds the same token is answered as held.
-  - A swap of a whole `set` (`Set` with many changes) renews the lock first and then needs it again inside the swap: it
-    never takes a lock that has ended. If the lock ended meanwhile, the call stops with `ErrLockLost`, the old list and
-    any member another writer added stay, and nobody is told.
-  - A renewal that gets no answer (the network) leaves the call unable to prove that it still holds the lock. If a
-    batch was already sent, the call raises the metadata version only (so relays read again), leaves its pending mark
-    for the next writer or `Bump`, and returns the error inside `ErrPartial`.
+  uses, it lives one minute (`segments.WithLockTTL`, one second or more), and it is advisory: code that does not use
+  the SDK is not stopped by it.
+  - A call takes the lock once, at its start, and renews it while it reads and writes. The renewal is strict: it
+    succeeds only while the lock still holds this writer's token and has not ended by the store's own reckoning. A lock
+    that has ended is not taken again, not even when nobody came in between (the writer cannot tell, and what it read
+    while it was away may be stale).
+  - Every write of the call carries the token and the store checks it in the same step as the write: the members, the
+    pending mark, the record, the version key. A write whose token does not hold a live lock is refused and changes
+    nothing, so a writer that stalled past its life cannot overwrite what the new holder wrote (not its members, not its
+    mark, not its record).
+  - A lock that is lost is a known loss: the call returns `ErrLockLost` (inside `ErrPartial` when members were
+    already written) and writes nothing more, not even a signal. The mark that it set stays; the new holder, or a
+    `Bump`, tells the relays.
+  - A write or a renewal that gets no answer (the network, a timeout, a cancelled context) leaves the call unable to
+    prove that it still holds the lock. The call sends no more members, makes one attempt to raise the metadata version
+    (so relays read again; that attempt is checked against the lock like every write and only lands if the lock is
+    still this writer's), leaves its pending mark for the next writer or `Bump`, releases the lock by its token, and
+    returns the original error (inside `ErrPartial` when something was written).
+  - A swap of a whole `set` (`Set` with many changes) needs the lock inside the swap and never takes one that has
+    ended. If the lock ended, the call stops with `ErrLockLost`, the old list and any member another writer added stay,
+    and nobody is told. The lock stays with the writer after the swap until the call has recorded it.
+  - Some writes cannot be checked in the step of the write: the member keys of the `keys` layout lie in other slots
+    (Valkey, Redis) or other items (DynamoDB) than the lock. There the adapter renews the lock, strictly, right before
+    every request it sends (on DynamoDB also before each resend of unprocessed items), and sends bounded requests (500
+    keys on Valkey and Redis, 25 items on DynamoDB). A lock lost after that renewal lets through that one request and
+    no more.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
   - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
-  - On Valkey and Redis every batch is one script that checks the lock, so a lock lost in between is noticed by the next one.
-  - On DynamoDB see [the lock](#dynamodb) below: the lock is advisory, and a request already sent can still land.
+  - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
 - `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
@@ -206,8 +218,6 @@ metadata is in the slot of the default key of a set.
 - `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.ObservedVersion`
   (zero when the segment has no record). A call that wrote nothing has no `MetaVersion` of its own; a caller that stores
   something about the state it looked at conditions its write on this version.
-- A lock that stays after a swap that worked comes back as `ErrLockNotReleased` (the change was made and announced;
-  the lock ends by its ttl).
 - `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
   return `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
@@ -225,7 +235,8 @@ metadata is in the slot of the default key of a set.
   announcement (or a later call that announces for it) clears it. To change members with your own code:
 
   ```go
-  mark, err := writer.MarkPending(ctx, "vip") // the mark is set before your write
+  // token holds the lock of the segment: take it with the store's Lock first
+  mark, err := writer.MarkPending(ctx, "vip", token) // the mark is set before your write, if the lock is live
   if err != nil {
       return err // nothing was written
   }
@@ -305,10 +316,14 @@ answers, so there is no step on the relay side.
     clock is ahead by more than the life that is left on a live lock takes that lock from its holder. The default life
     of one minute tolerates a skew of a few seconds. Valkey and Redis use the time of the server and have no skew.
   - A renewal is strict and a lock that has ended is lost even when no one took it: the call stops with `ErrLockLost`.
-  - A `keys` segment is renewed by a conditional update before every write request (25 members), and a lost lock
-    stops the call before the next one.
-  - Residual window: a write request that was already sent when the lock was lost can still land, and so can one
-    sent within the life of the lock by a writer whose clock runs behind. The next request finds out.
+  - A `set` segment is written by one transaction of two items: the metadata item (updated only while the token holds a
+    live lock) and the set item. The pending mark, the record and the version key are written with the same condition
+    on the metadata item. The check and the write are one atomic step.
+  - A `keys` segment is renewed by a conditional update before every write request (25 members, and before each
+    resend of unprocessed items), and a lost lock stops the call before the next one.
+  - Residual window, only for the member items of a `keys` segment: a write request that was already sent when the
+    lock was lost can still land, and so can one sent within the life of the lock by a writer whose clock runs
+    behind. The next request finds out.
 - A `set` segment is one item of the table, so it holds about 400 KB of ids. The estimate is
   `(409600 - 1024 - 13 - length of the segment name) / average id bytes`. Two examples for a segment named `vip`:
   - ids of 36 bytes (a UUID): at most 11,348 ids.

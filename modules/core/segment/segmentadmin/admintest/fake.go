@@ -499,21 +499,6 @@ func (f *Fake) Unlink(ctx context.Context, keys ...string) (int64, bool, error) 
 	return removed, f.noUnlink, nil
 }
 
-// checkGuard is the check of the lock that the scripts of a server make in the step of the write; the caller holds the
-// lock of the double.
-func (f *Fake) checkGuard(guard *segmentadmin.Guard) error {
-	_, token, err := guard.Script("")
-	if err != nil {
-		return fmt.Errorf("guard: %w", err)
-	}
-
-	if token != "" && f.strs[guard.Lock] != token {
-		return segmentadmin.ErrNotHeld
-	}
-
-	return nil
-}
-
 // Announce implements [segmentadmin.Store].
 func (f *Fake) Announce(ctx context.Context, guard *segmentadmin.Guard, key, value string) error {
 	f.mu.Lock()
@@ -1059,4 +1044,19 @@ func nextVersion(raw string) int64 {
 	}
 
 	return n + 1
+}
+
+// checkGuard is the check of the lock that the scripts of a server make in the step of the write; the caller holds the
+// lock of the double.
+func (f *Fake) checkGuard(guard *segmentadmin.Guard) error {
+	_, token, err := guard.Script("")
+	if err != nil {
+		return fmt.Errorf("guard: %w", err)
+	}
+
+	if token != "" && f.strs[guard.Lock] != token {
+		return segmentadmin.ErrNotHeld
+	}
+
+	return nil
 }

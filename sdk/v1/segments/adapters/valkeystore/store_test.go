@@ -242,7 +242,8 @@ func TestStore_pipelines(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(members), true}, [2]any{changed, held})
 
-	// 2500 member keys go out in 5 UNLINK commands of 500 (not 2500), each after a check of the lock by a script that is sent once, whole
+	// 2500 member keys go out in 5 UNLINK commands of 500 (not 2500), each after a check of the lock by a script
+	// that is sent once, whole
 	// (the lock), and then by its digest (EVALSHA)
 	assert.Equal(t, 5, srv.Commands("UNLINK"))
 	assert.Equal(t, 1, srv.Commands("EVAL"))

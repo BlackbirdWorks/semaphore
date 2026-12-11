@@ -289,7 +289,7 @@ type Store interface {
 // Script gives the lock key and the token that a guarded script takes as its first key and first argument. A guard that
 // has no token is [ErrBadOptions]. An unchecked guard names the key of the write itself and an empty token, which the
 // scripts read as "no check": the lock was renewed by a command of its own.
-func (g *Guard) Script(key string) (lock, token string, err error) {
+func (g *Guard) Script(key string) (string, string, error) {
 	if g == nil || g.Token == "" || g.Lock == "" {
 		return "", "", fmt.Errorf("%w: a guarded write needs the lock key and the token", ErrBadOptions)
 	}

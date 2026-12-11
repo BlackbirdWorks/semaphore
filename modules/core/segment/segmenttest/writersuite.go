@@ -273,7 +273,12 @@ func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Re
 	require.NoError(t, err)
 	require.True(t, held)
 
-	_, err = backend.WriteMeta(ctx, &store.Lease{Ref: ref, Token: token, TTL: life}, segments.MetaKey("", ref.Name), write)
+	_, err = backend.WriteMeta(
+		ctx,
+		&store.Lease{Ref: ref, Token: token, TTL: life},
+		segments.MetaKey("", ref.Name),
+		write,
+	)
 	require.NoError(t, err)
 	require.NoError(t, backend.Unlock(ctx, ref, token))
 }

@@ -110,8 +110,8 @@ func (m *Memory) WithLockExpiry() {
 }
 
 // LinkLock makes the store ask another source who holds the lock of a segment when no call of this store does: the
-// commands store of a command line tool that holds the lock of its import on the same server as the writer, where a real
-// server has one keyspace and the double of the tests has two. A lock that the source reports is another writer's:
+// commands store of a command line tool that holds the lock of its import on the same server as the writer, where a
+// real server has one keyspace and the double of the tests has two. A lock that the source reports is another writer's:
 // [Memory.Lock] refuses it, and a guarded write with another token is refused.
 func (m *Memory) LinkLock(holder func(ref *store.Ref) (token string, held bool)) {
 	m.mu.Lock()
@@ -558,50 +558,6 @@ func (m *Memory) WriteMeta(ctx context.Context, lease *store.Lease, key string, 
 	return m.writeMetaLocked(key, meta), nil
 }
 
-// writeMetaLocked is the write of a record; the caller holds the mutex.
-func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
-	rec := m.metas[key]
-	rec.Version++
-
-	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
-		rec.UpdatedAt = meta.UpdatedAt.UTC()
-
-		if rec.Layout == "" { // a record that has none yet is given the writer's layout and mode: it must decode
-			rec.Layout = meta.Layout
-		}
-
-		if rec.Mode == "" {
-			rec.Mode = meta.Mode
-		}
-
-		if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
-			rec.Pending = ""
-		}
-
-		m.metas[key] = rec
-
-		return rec.Version
-	}
-
-	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
-	rec.Members, rec.HasMembers = 0, meta.HasMembers
-
-	switch {
-	case meta.CountSet != nil: // counted at the write, as the server does in its script
-		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
-	case meta.HasMembers:
-		rec.Members = meta.Members
-	}
-
-	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
-		rec.Pending = ""
-	}
-
-	m.metas[key] = rec
-
-	return rec.Version
-}
-
 // SetPending implements [store.Store].
 func (m *Memory) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {
 	defer m.runAfter("SETPENDING")
@@ -764,7 +720,7 @@ func (m *Memory) runAfter(op string) {
 func (m *Memory) guard(lease *store.Lease) error {
 	err := lease.Check()
 	if err != nil {
-		return err
+		return fmt.Errorf("memory store: %w", err)
 	}
 
 	holder, held := m.holder(lease.Ref)
@@ -801,4 +757,48 @@ func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
 	if m.expiry && ttl > 0 {
 		m.lockExp[ref.Key] = clock.Mono().Add(ttl)
 	}
+}
+
+// writeMetaLocked is the write of a record; the caller holds the mutex.
+func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
+	rec := m.metas[key]
+	rec.Version++
+
+	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
+		rec.UpdatedAt = meta.UpdatedAt.UTC()
+
+		if rec.Layout == "" { // a record that has none yet is given the writer's layout and mode: it must decode
+			rec.Layout = meta.Layout
+		}
+
+		if rec.Mode == "" {
+			rec.Mode = meta.Mode
+		}
+
+		if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+			rec.Pending = ""
+		}
+
+		m.metas[key] = rec
+
+		return rec.Version
+	}
+
+	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
+	rec.Members, rec.HasMembers = 0, meta.HasMembers
+
+	switch {
+	case meta.CountSet != nil: // counted at the write, as the server does in its script
+		rec.Members, rec.HasMembers = int64(len(m.members[meta.CountSet.Key])), true
+	case meta.HasMembers:
+		rec.Members = meta.Members
+	}
+
+	if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+		rec.Pending = ""
+	}
+
+	m.metas[key] = rec
+
+	return rec.Version
 }

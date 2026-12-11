@@ -77,8 +77,8 @@ func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) 
 	return writer
 }
 
-// markUnderLock sets a pending mark as the CLI import does: under the token of a lock that the caller holds (the lock is
-// taken here and given back after the mark), not through a lock of the writer's own.
+// markUnderLock sets a pending mark as the CLI import does: under the token of a lock that the caller holds (the
+// lock is taken here and given back after the mark), not through a lock of the writer's own.
 func markUnderLock(
 	t *testing.T, backend store.Store, writer *segments.Writer, name string,
 ) (segments.PendingMark, error) {

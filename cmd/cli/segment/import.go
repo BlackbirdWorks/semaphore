@@ -98,12 +98,12 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 // segment (the lock of the writer is the same key, so no other writer works meanwhile) when the mark is set: the order
 // is lock, mark, swap, release, record. A mark that is set before the lock could be ended by a bump of another process
 // that comes in before the lock is taken, and the swap would then run with no mark of its own. The mark is set through
-// the writer's own call under the token of the import lock (the store checks it in the step of the write; the call takes
-// no lock of its own, so the two locks are never held in opposite orders): the import lock is released before the
-// record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a
-// repeat of the command, or a bump, repairs; the record (the version counts up, the members are the true count)
-// clears that mark through the code that the writer's own calls use, so that stat and a later diff import never see a
-// record that the swap made false. The swap has written the version key; the record does not write it again. A dry run
+// the writer's own call under the token of the import lock (the store checks it in the step of the write; the call
+// takes no lock of its own, so the two locks are never held in opposite orders): the import lock is released before
+// the record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a repeat of the
+// command, or a bump, repairs; the record (the version counts up, the members are the true count) clears that mark
+// through the code that the writer's own calls use, so that stat and a later diff import never see a record that the
+// swap made false. The swap has written the version key; the record does not write it again. A dry run
 // sets no mark. A swap that provably changed nothing (refused, or failed before the swap) takes its mark away again,
 // and says so when that fails; one whose result is unknown leaves it, and the next call announces.
 //
@@ -212,7 +212,7 @@ func (s *session) recordHint(err error) error {
 	case errors.Is(err, segments.ErrMetaUnreadable):
 		return &hinted{err: err, lines: []string{
 			"state: the members and the version key are written, the metadata record is not: it could not be read",
-			"next: run: " + s.command("bump") + " (it records the change and signals the relays once)",
+			"next: run: " + s.bumpCommand() + " (it records the change and signals the relays once)",
 		}}
 	}
 
@@ -229,7 +229,7 @@ func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segm
 	}
 
 	again := "next: run the same command again, it announces the mark"
-	bump := s.command("bump")
+	bump := s.bumpCommand()
 	allowed := s.bumpAllowed(ctx) == nil // bump is named only where it will run: it refuses some states
 
 	switch {

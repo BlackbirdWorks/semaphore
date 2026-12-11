@@ -33,9 +33,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 const (
@@ -248,7 +248,7 @@ func e2eEncoding(t *testing.T, back *backend) {
 
 // pingUntil pings the store until stop is closed or a ping fails, and records the longest wait of a ping.
 func pingUntil(
-	ctx context.Context, store segmentadmin.Store, stop <-chan struct{},
+	ctx context.Context, admin segmentadmin.Store, stop <-chan struct{},
 	pings, slowest *atomic.Int64, failed *firstError,
 ) {
 	for {
@@ -260,7 +260,7 @@ func pingUntil(
 
 		begin := time.Now()
 
-		pingErr := store.Ping(ctx)
+		pingErr := admin.Ping(ctx)
 		if pingErr != nil {
 			failed.set(pingErr)
 
@@ -455,7 +455,7 @@ const (
 
 // importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
 func importRows(
-	t *testing.T, store segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
+	t *testing.T, admin segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
 	opts segmentadmin.ImportOptions,
 ) error {
 	t.Helper()
@@ -465,7 +465,7 @@ func importRows(
 
 	_, err := segmentadmin.Import(
 		t.Context(),
-		store,
+		admin,
 		target,
 		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
 		opts,

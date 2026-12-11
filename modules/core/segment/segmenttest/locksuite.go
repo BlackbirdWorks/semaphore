@@ -23,6 +23,13 @@ const (
 	// expiryBound is how long the row of the dropped lock waits for the server's clock; poll is the pause between asks.
 	expiryBound = 10 * time.Second
 	poll        = 100 * time.Millisecond
+	// clockSlack is what a reading of the life of a key may exceed the life that was set. A server reckons the life of a
+	// key against its own wall clock, which a host can step: a Redis in a container on a WSL2 host answered 9084 ms for
+	// a key set for 1000 ms, and the same 8084 ms too much for every key of every parallel row, which is one step of the
+	// clock between a SET and its PTTL, not a lock that lives longer. The property that the rows pin is that a lock
+	// has an expiry of the order of its ttl (not none, and not the hour of an earlier default), so the upper bound
+	// tolerates a step of that size and still refuses a lock that never ends or lasts an hour.
+	clockSlack = 30 * time.Second
 )
 
 // lockWriter is a writer of one segment under a key of its own, and the key of its lock.
@@ -111,7 +118,12 @@ func lifeOf(ctx context.Context, tb testing.TB, raw Raw, key string, limit time.
 	millis, err := raw.PTTL(ctx, key)
 	require.NoError(tb, err)
 	assert.Positive(tb, millis, what+": the key exists and expires")
-	assert.LessOrEqual(tb, millis, limit.Milliseconds(), what+": no longer than the ttl")
+	assert.LessOrEqual(
+		tb,
+		millis,
+		(limit + clockSlack).Milliseconds(),
+		what+": no longer than the ttl (and the clock slack)",
+	)
 }
 
 // lifeSource gives the ids that it holds and, when the call first reads it (under the lock), checks the life of the
@@ -254,24 +266,28 @@ func runLockRenewed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	millis, err := raw.PTTL(ctx, lockKey)
 	require.NoError(t, err)
 	assert.Greater(t, millis, shortTTL.Milliseconds(), "the batch renewed the life to the configured ttl")
-	assert.LessOrEqual(t, millis, lockTTL.Milliseconds())
+	assert.LessOrEqual(t, millis, (lockTTL + clockSlack).Milliseconds())
 
 	require.NoError(t, backend.Unlock(ctx, ref, owner))
 }
 
+// runLockDropped: a lock that its writer dropped blocks the next writer, and a lock ends by its ttl. The two halves
+// take different locks, so that no assertion depends on the speed of the host: the blocking lock lives a minute (the
+// refusal is asked while it is certainly there, with nothing to wait for), and the lock that must end is taken for a
+// second and only polled for the success of a writer, with a bound of many ttls and no claim about how long it lives.
 func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), realTime bool) {
 	t.Helper()
 
 	backend, raw := newStore(t)
-	// the writer's own life is long: the row waits for the dropped lock (one second), and a stall of the host between
-	// the writer's lock and its first write must not end the writer's own lock too
 	writer, ref, lockKey := lockWriter(t, backend, time.Minute, segments.ModeSnapshot, store.LayoutSet)
 	ctx := t.Context()
 
-	held, err := backend.Lock(ctx, ref, ref.Name+"-dropped", time.Second) // taken, never released: the writer is gone
+	dropped := ref.Name + "-dropped"
+
+	held, err := backend.Lock(ctx, ref, dropped, time.Minute) // taken, never released: the writer is gone
 	require.NoError(t, err)
 	require.True(t, held)
-	lifeOf(ctx, t, raw, lockKey, time.Second, "dropped")
+	lifeOf(ctx, t, raw, lockKey, time.Minute, "dropped")
 
 	_, err = writer.Add(ctx, ref.Name, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrWriterRunning, "refused at once, not waited for")
@@ -280,7 +296,14 @@ func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		return // the emulated server has no clock that moves: only a real one ends a lock by its ttl
 	}
 
-	// real time, on the clock of the server: the lock must end by itself within a bound of a few ttls
+	require.NoError(t, backend.Unlock(ctx, ref, dropped))
+
+	held, err = backend.Lock(ctx, ref, dropped, time.Second) // the lock that must end by itself
+	require.NoError(t, err)
+	require.True(t, held)
+
+	// real time, on the clock of the server: the lock ends by itself within a bound of many ttls. A stall of the host
+	// only ends it sooner, and the check of the deadline comes after the try
 	deadline := time.Now().Add(expiryBound)
 
 	for {

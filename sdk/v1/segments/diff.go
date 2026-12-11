@@ -1018,7 +1018,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	}
 
 	switch {
-	case r.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder: only the version moves
+	case r.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder alone
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:
@@ -1200,7 +1200,7 @@ func (w *Writer) MarkPending(ctx context.Context, name, token string) (PendingMa
 	}
 
 	if token == "" {
-		return PendingMark{}, fmt.Errorf("%w: a pending mark needs the token of the lock that the caller holds", ErrBadOptions)
+		return PendingMark{}, fmt.Errorf("%w: a pending mark needs the token of the caller's lock", ErrBadOptions)
 	}
 
 	r.token = token // the lock of the caller: the store checks it in the step that writes the mark

@@ -276,15 +276,24 @@ func setCases3() []setCase {
 			wantErr: segments.ErrWriterRunning, wantMembers: []string{"a"}, wantLocked: true,
 		},
 		{
-			name: "a lock that is lost ends the call, with no write of any kind after it", segment: segVIP, seed: []string{"a"},
-			input: []string{"b", "c"}, opts: inPlace(), // the removes go first: "a" is gone when the lock is lost
+			name:    "a lock that is lost ends the call, with no write of any kind after it",
+			segment: segVIP,
+			seed:    []string{"a"},
+			input:   []string{"b", "c"},
+			opts:    inPlace(), // the removes go first: "a" is gone when the lock is lost
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
-			wantErr: segments.ErrLockLost, wantMembers: []string(nil), wantLocked: true,
-			wantWrites: []string{applyVIP, applyVIP}, // the new holder signals: no announcement, no record, no clear
-			wantMeta:   map[string]string{}, wantPending: true, // the mark stays for the next writer or a bump
-			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2},
+			wantErr:     segments.ErrLockLost,
+			wantMembers: []string(nil),
+			wantLocked:  true,
+			wantWrites: []string{
+				applyVIP,
+				applyVIP,
+			}, // the new holder signals: no announcement, no record, no clear
+			wantMeta:    map[string]string{},
+			wantPending: true, // the mark stays for the next writer or a bump
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2},
 		},
 		{
 			name:    "a stopped context leaves the lock released",

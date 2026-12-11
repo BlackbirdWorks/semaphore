@@ -341,7 +341,8 @@ func (s *Store) writeChunk(
 
 // Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the guard of
 // the lock (the metadata item is updated only while the token holds a live lock). So a reader sees the old list or the
-// new one, and a swap never takes a lock. The lock stays with the token. The list is checked (empty, too large) before anything is written.
+// new one, and a swap never takes a lock. The lock stays with the token. The list is checked (empty, too large)
+// before anything is written.
 func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	name, err := refName(ref)
 	if err != nil {

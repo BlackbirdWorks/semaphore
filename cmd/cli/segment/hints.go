@@ -23,15 +23,15 @@ func (h *hinted) Error() string { return h.err.Error() + "\n" + strings.Join(h.l
 
 func (h *hinted) Unwrap() error { return h.err }
 
-// command is a command of this tool for this segment, with the flags that this run was given (the segments file is
-// always one of them).
-func (s *session) command(verb string) string {
+// bumpCommand is the command of this tool that bumps this segment, with the flags that this run was given (the
+// segments file is always one of them).
+func (s *session) bumpCommand() string {
 	config := ""
 	if s.com.Config != "" {
 		config = " --config " + shellQuote(s.com.Config)
 	}
 
-	return "semaphore-cli segment " + verb + config + " --segments " + shellQuote(s.com.Segments) +
+	return "semaphore-cli segment bump" + config + " --segments " + shellQuote(s.com.Segments) +
 		" --segment " + shellQuote(s.target.Name)
 }
 
@@ -62,7 +62,7 @@ func (s *session) unreadableLines(ctx context.Context, err error) []string {
 	if errors.Is(err, segments.ErrBadMeta) && s.bumpAllowed(ctx) == nil {
 		return []string{
 			"state: the metadata record of the segment is damaged: this call wrote nothing after reading it",
-			"next: run: " + s.command("bump") + " (it rewrites the record and signals the relays once)",
+			"next: run: " + s.bumpCommand() + " (it rewrites the record and signals the relays once)",
 		}
 	}
 
@@ -100,7 +100,7 @@ func (s *session) hint(ctx context.Context, err error) error {
 		return nil
 	}
 
-	bump := s.command("bump")
+	bump := s.bumpCommand()
 	again := nextAgain
 
 	var lines []string

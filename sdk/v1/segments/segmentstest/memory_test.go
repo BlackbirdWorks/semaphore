@@ -193,6 +193,7 @@ func TestMemory_Mark(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
 	mem.Mark("m", "theirs")
 	assert.Equal(t, "theirs", mem.Hash("m")["pending"])
 

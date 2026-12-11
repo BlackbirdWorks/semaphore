@@ -8,7 +8,6 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"iter"
 	"time"
 
@@ -32,29 +31,6 @@ var ErrRefused = errors.New("the store refused the change before writing")
 // token does not hold a live lock (it expired, or was taken over): nothing was written, and the writer reports its
 // lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
-
-// Lease is what every mutating call of a writer carries: the segment and the token of the lock that the call holds.
-// The store decides, in the same step as the write wherever it can, whether the token holds a live lock of the segment.
-// There is no call that mutates a segment without one, and an empty token is refused with [ErrBadOptions]: a writer
-// cannot forget the lock, the compiler sees to it.
-type Lease struct {
-	// Ref is the segment that the lock belongs to.
-	Ref *Ref
-	// Token is the token that the lock of the segment must hold, alive.
-	Token string
-	// TTL is the life of the lock. A store that cannot check the lock in the step of the write (the metadata key lies
-	// in another slot than the lock key) renews the lock to this life right before the write.
-	TTL time.Duration
-}
-
-// Check refuses a lease that names no segment or no token with [ErrBadOptions].
-func (l *Lease) Check() error {
-	if l == nil || l.Ref == nil || l.Token == "" || l.TTL <= 0 {
-		return fmt.Errorf("%w: a mutating call needs the segment, the token and the life of its lock", ErrBadOptions)
-	}
-
-	return nil
-}
 
 // Layout is how the members of a segment are stored.
 type Layout string
@@ -187,10 +163,10 @@ type Reader interface {
 //
 // THE LOCK RULE. One lock for each segment lives in the store: taken once at the start of a call ([Locker.Lock]),
 // about a minute long, renewed while the call writes ([Locker.Renew]), ended by time, advisory for everyone who does
-// not use the SDK. Every method below that changes anything that belongs to a segment (its members, its metadata record,
-// its pending mark, its version key) takes the token of the lock, and the store decides in the same step as the write,
-// wherever it can, that this token holds a lock that has not ended. A write whose token does not is refused with an
-// error that wraps [ErrLockNotHeld] (for [Writer.Apply] and [Writer.Replace] see their own comments), and nothing is
+// not use the SDK. Every method below that changes anything that belongs to a segment (its members, its metadata
+// record, its pending mark, its version key) takes the token of the lock, and the store decides in the same step as
+// the write, wherever it can, that this token holds a lock that has not ended. A write whose token does not is refused
+// with an error that wraps [ErrLockNotHeld] (for [Writer.Apply] and [Writer.Replace] see their own comments), and nothing is
 // changed. Where one step cannot cover the write (the member keys of the keys layout, which lie in other slots or
 // items than the lock) the adapter renews the lock strictly right before every request that it sends, so that the
 // window that is left is one request. A call with an empty token is refused with [ErrBadOptions]. Reads, [Locker.Lock]

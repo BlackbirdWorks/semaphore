@@ -347,36 +347,6 @@ func (s *Store) Announce(ctx context.Context, lease *store.Lease, key, value str
 	return nil
 }
 
-// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one slot
-// in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
-// segment whose set key and metadata key were given other hash tags) no script can span them: the lock is renewed
-// strictly with a command of its own right before the write, which leaves a window of that one command.
-func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*segmentadmin.Guard, error) {
-	err := lease.Check()
-	if err != nil {
-		return nil, fmt.Errorf("check the lease: %w", err)
-	}
-
-	keys, err := keysOf(lease.Ref, lease.Token)
-	if err != nil {
-		return nil, err
-	}
-
-	guard := &segmentadmin.Guard{Lock: keys.Lock, Token: lease.Token}
-	if segmentadmin.Slot(keys.Lock) == segmentadmin.Slot(target) {
-		return guard, nil
-	}
-
-	err = s.Renew(ctx, lease.Ref, lease.Token, lease.TTL)
-	if err != nil {
-		return nil, err
-	}
-
-	guard.Unchecked = true
-
-	return guard, nil
-}
-
 // lockErr maps the refusal of a guarded script to the port's [store.ErrLockNotHeld].
 func lockErr(err error) error {
 	if errors.Is(err, segmentadmin.ErrNotHeld) {
@@ -600,4 +570,34 @@ func (s *Store) writeKeys(ctx context.Context, keys []string, remove bool) (int6
 	}
 
 	return created, nil
+}
+
+// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one slot
+// in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
+// segment whose set key and metadata key were given other hash tags) no script can span them: the lock is renewed
+// strictly with a command of its own right before the write, which leaves a window of that one command.
+func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*segmentadmin.Guard, error) {
+	err := lease.Check()
+	if err != nil {
+		return nil, fmt.Errorf("check the lease: %w", err)
+	}
+
+	keys, err := keysOf(lease.Ref, lease.Token)
+	if err != nil {
+		return nil, err
+	}
+
+	guard := &segmentadmin.Guard{Lock: keys.Lock, Token: lease.Token}
+	if segmentadmin.Slot(keys.Lock) == segmentadmin.Slot(target) {
+		return guard, nil
+	}
+
+	err = s.Renew(ctx, lease.Ref, lease.Token, lease.TTL)
+	if err != nil {
+		return nil, err
+	}
+
+	guard.Unchecked = true
+
+	return guard, nil
 }
