@@ -480,6 +480,10 @@ func (l *lazyBinding) Init(ctx context.Context) error {
 		return err
 	}
 
+	if b.Provider == nil {
+		return nil // a store that serves snapshots only has no provider of lookups
+	}
+
 	init := b.Provider.Capabilities().Initializer
 	if init == nil {
 		return nil

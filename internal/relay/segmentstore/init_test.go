@@ -39,6 +39,8 @@ func (p *initingProvider) Init(context.Context) error {
 type initHandle struct {
 	inner *fakeHandle
 	prov  *initingProvider
+	// bare binds a store that serves snapshots only: it has no provider of lookups.
+	bare bool
 }
 
 func (h *initHandle) Close() error { return h.inner.Close() }
@@ -53,6 +55,10 @@ func (h *initHandle) Bind(
 
 	if h.prov != nil {
 		binding.Provider = h.prov
+	}
+
+	if h.bare {
+		binding.Provider = nil
 	}
 
 	return binding, nil
@@ -70,11 +76,13 @@ func TestConnectionsBind_Init(t *testing.T) {
 		name      string
 		wantCalls int32
 		plain     bool
+		bare      bool
 		notYet    bool
 	}{
 		{name: "the store checks itself", wantCalls: 1},
 		{name: "the check fails", initErr: errInit, wantErr: errInit, wantCalls: 1},
 		{name: "the store has no check", plain: true},
+		{name: "a store with no provider of lookups", bare: true},
 		{name: "not connected: no call", notYet: true, wantErr: segmentstore.ErrNotConnected},
 	}
 
@@ -85,6 +93,8 @@ func TestConnectionsBind_Init(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
 			prov := &initingProvider{MemorySource: source, err: tt.initErr}
 			handle := &initHandle{inner: &fakeHandle{source: source}}
+
+			handle.bare = tt.bare
 
 			if !tt.plain {
 				handle.prov = prov
