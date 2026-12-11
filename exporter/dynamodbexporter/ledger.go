@@ -444,7 +444,7 @@ func (l *ledger) planCounters(now time.Time, final bool) []*write {
 				writes = append(writes, &write{
 					key: key, part: index, counts: part.counts, version: part.version, expire: held.expire.Unix(),
 				})
-			case !final && key.generation == 0 && closed(key, now) && !part.sealed:
+			case !final && held.sealDue(key, now) && !part.sealed:
 				writes = append(writes, &write{
 					key:     key,
 					part:    index,
@@ -491,7 +491,7 @@ func (l *ledger) due(now time.Time) bool {
 				continue
 			}
 
-			if part.dirty || (key.generation == 0 && closed(key, now) && !part.sealed) {
+			if part.dirty || (held.sealDue(key, now) && !part.sealed) {
 				return true
 			}
 		}
@@ -527,7 +527,7 @@ func compareBool(a, b bool) int {
 
 // age drops the items that have dirty parts whose bucket closed, and which were held, for longer than [maxDirtyAge]; it
 // also forgets the items that need nothing more: a closed item whose parts are all sealed or dropped, and a late item
-// that is clean and was not changed for [lateIdle].
+// that is clean, was not changed for [lateIdle] and is sealed.
 func (l *ledger) age(now time.Time) {
 	for key, held := range l.items {
 		dirty := held.dirty()
@@ -548,13 +548,20 @@ func (l *ledger) age(now time.Time) {
 	}
 }
 
-// done reports whether a clean item needs nothing more from the ledger.
-func (p *packed) done(key itemKey, now time.Time) bool {
+// sealDue reports whether the clean parts of the item are to be sealed now: a closed bucket, and for a late item (its
+// bucket closed long ago) the end of its idle time. The seal is written with a later time than the last write, so it
+// wins over a total that a replica with a clock that runs ahead kept.
+func (p *packed) sealDue(key itemKey, now time.Time) bool {
 	if key.generation != 0 {
 		return now.Sub(p.touched) >= lateIdle
 	}
 
-	return closed(key, now) && p.allSealed()
+	return closed(key, now)
+}
+
+// done reports whether a clean item needs nothing more from the ledger: every part is sealed after its last change.
+func (p *packed) done(key itemKey, now time.Time) bool {
+	return p.sealDue(key, now) && p.allSealed()
 }
 
 // settleCounter takes the answer to one counter write. ok is true when the store holds the item (or a newer version of
@@ -612,7 +619,11 @@ func (l *ledger) settleLast(done lastWrite, ok bool, now time.Time) {
 		return
 	}
 
-	held.dirty = false
+	// a use that came in while this write was out is newer than what was written: it stays dirty
+	if held.at == done.at && held.expire.Equal(done.expire) {
+		held.dirty = false
+	}
+
 	held.everWritten = true
 	held.written = now
 }

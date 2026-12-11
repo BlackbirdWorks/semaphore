@@ -1,17 +1,21 @@
 package dynamodbexporter_test
 
 import (
+	"context"
 	"math/rand/v2"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -470,4 +474,83 @@ func TestGlobalTable_LegacyLongFlagIsRead(t *testing.T) {
 	w.converge()
 
 	w.both(t, flag, 7)
+}
+
+// Clocks that differ between the replicas also keep the smaller total of a late item (a record of a bucket that the
+// writer no longer holds); the late item is sealed when it has been idle, with a later time, so it is not forgotten
+// with the smaller total stored.
+func TestGlobalTable_ClockSkewIsHealedForLateItem(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	w.table.SetSkew(eastRegion, 10*time.Second)
+
+	route := &routing{region: eastRegion}
+	exp := w.writer(t, w.table.Routed(route.get))
+
+	// three hours later: the hour is over by more than the lateness, and this writer holds nothing of it
+	w.table.Advance(3 * time.Hour)
+	export(t, exp, usageEvent(globalSet, "f1", 5, start()))
+	w.table.Advance(time.Second)
+	route.set(westRegion)
+	export(t, exp, usageEvent(globalSet, "f1", 3, start()))
+	w.converge()
+
+	w.both(t, "f1", 5) // the east clock is ahead: its write looks later
+
+	// the late item is idle for an hour: the next flush seals it
+	w.table.Advance(2 * time.Hour)
+	export(t, exp, w.record("f9", 1))
+	w.converge()
+
+	w.both(t, "f1", 8)
+}
+
+// slowClient runs a hook inside the first last-use call of a flush.
+type slowClient struct {
+	client dynamodbexporter.Client
+	hook   func()
+	once   sync.Once
+}
+
+func (c *slowClient) UpdateItem(
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	if !strings.HasPrefix(attr(req.Key["pk"]), "u3#") {
+		c.once.Do(c.hook)
+	}
+
+	out, err := c.client.UpdateItem(ctx, req, opts...)
+
+	return out, wrapped(err)
+}
+
+// A use that comes in while an older last use is being written stays dirty: the flush that wrote the older one does
+// not clear the newer, and the close writes it.
+func TestGlobalTable_NewerLastUseSurvivesOlderWrite(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	slow := &slowClient{client: w.table.Region(eastRegion)}
+	exp := w.writer(t, slow)
+
+	newer := start().Add(time.Minute)
+	slow.hook = func() {
+		// the write phase is taken: the export counts its record and returns when its context has ended
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		assert.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent(globalSet, "f1", 1, newer)}))
+	}
+
+	export(t, exp, usageEvent(globalSet, "f1", 1, start()))
+	require.NoError(t, exp.Close())
+	w.converge()
+
+	reader, err := dynamodbstore.New(w.table.Region(westRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+	require.NoError(t, err)
+
+	got, err := reader.LastUsed(t.Context(), globalSet, []string{"f1"})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, newer.Unix(), got[0].At.Unix())
 }
