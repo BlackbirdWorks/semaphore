@@ -13,8 +13,17 @@ import (
 // store, and for each flag set the served segments by health. No store is called.
 func addSegmentInfo(info *model.ConfigInfo, segments *relaycore.SegmentsStatus) {
 	for _, store := range segments.Stores {
-		info.SegmentStores = append(info.SegmentStores,
-			model.SegmentStoreInfo{Name: store.Name, Kind: store.Kind, State: store.State})
+		entry := model.SegmentStoreInfo{Name: store.Name, Kind: store.Kind, State: store.State}
+
+		if store.Accelerator != nil && store.Accelerator.Configured {
+			entry.Accelerator = &model.SegmentAcceleratorInfo{
+				State: store.Accelerator.State, LastFailure: store.Accelerator.LastFailure,
+				LastFailureAt: store.Accelerator.FailedAt, Failures: store.Accelerator.Failures,
+				Requests: store.Accelerator.Requests, BypassedLookups: store.Accelerator.Bypassed,
+			}
+		}
+
+		info.SegmentStores = append(info.SegmentStores, entry)
 	}
 
 	if segments.Bindings.Live > 0 {

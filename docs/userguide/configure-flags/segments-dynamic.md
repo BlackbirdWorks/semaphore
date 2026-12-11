@@ -212,8 +212,133 @@ The relay only reads the table and not the index `members_idx`:
 }
 ```
 
+### DAX
+
+DAX (the DynamoDB Accelerator) is an in-memory cache in front of a table. With it the member lookups of a busy relay
+are answered by the cluster instead of the table. It is optional, and you can add it later:
+
+1. Make the table and point the relay at it, as above. Nothing else is needed.
+2. Later, create a DAX cluster for the table (the cluster is reachable only inside its VPC, so the relay must run there).
+3. Add one line to the connection and restart the relay:
+
+```yaml
+# bootstrap file
+connections:
+  segments-db:
+    type: dynamodb
+    region: eu-west-1
+    daxEndpoint: dax://my-cluster.abc123.dax-clusters.eu-west-1.amazonaws.com:8111
+    daxItemTtl: 5m   # the item TTL of the cluster, the default
+```
+
+`daxEndpoint` is the cluster endpoint (`daxs://` for a cluster with TLS). The relay uses the credentials and the region
+of the connection. `daxItemTtl` must be the item TTL of the cluster (its parameter group, 5 minutes by default), from
+`1s` to `24h`. The flags stay on the table: only the segment lookups use DAX. `daxEndpoint` with `consistentRead: true`
+is refused when the file is loaded, because DAX never answers a consistent read.
+
+What goes through DAX and what does not:
+
+- A member lookup of a segment goes through DAX (an eventually consistent read), unless the segment changed lately.
+- The metadata, the version, the size, the snapshot and the held set always read the table, consistently. DAX's query
+  cache is never used.
+- A segment whose version changed is read from the table for `daxItemTtl` plus a margin, then goes back to DAX.
+  - The window is the longer of `daxItemTtl` and the metadata interval (5 seconds), plus one metadata interval, plus 5
+    seconds: 5 minutes 10 seconds with the defaults. It is not configurable.
+  - Why: DAX may still hold the old item, or the answer "not found", for one item TTL.
+  - Why the margin: a cache fill reads the table eventually consistent, so a fill made just after the writer put the
+    members can still cache the old state, and keeps it for a full item TTL. The margin covers that replica lag (normally
+    under a second) and clocks that run apart.
+- After a start or a reload every segment that follows a version reads the table for the same window, once, for the same reason.
+  - The same holds after every change of the segment definitions: the relay starts the window again for the segments that follow a version.
+  - A rolling restart therefore puts the followed segments of each relay on the table for about `daxItemTtl` (5 minutes 10 seconds with the defaults): size the table for that load.
+- A segment with a fixed `version.value` follows nothing and goes to DAX from the start. For the first seconds after a start,
+  until the DAX client is connected, its lookups are unknown and `onError` applies. There is no fallback to the table.
+- An evaluation that asks for segments in both states sends two requests at the same time, one to each client. Without
+  DAX it is always one.
+
+How a change is picked up: the writer adds the member items and then raises the `version` (see above). The relay sees the
+new version within one metadata interval and reads that segment from the table from then on. When the window ends the
+cache entries from before the change have expired, and the segment is read through DAX again.
+
+Which segments follow a version, with DAX:
+
+- Every lookup segment that declares no `version` follows the metadata of its writer, with or without a relay cache
+  (`lru`). A segment with `lru` off joins the one metadata read of the interval that the other segments already make
+  (one extra read for each interval when no other segment follows).
+- A segment with `version.key` follows that item. A segment with a fixed `version.value` follows nothing.
+- Without `daxEndpoint` nothing changes: a lookup segment with no relay cache reads no metadata.
+- A segment that has no metadata item (written by hand) has no version that can change: after the first window it is
+  read through DAX all the time. After you edit it by hand without raising a version, an answer can stay old for the
+  item TTL of the cluster, plus the cache time of the relay (`lru`). Raise the `version` after a hand edit, or let the
+  writer SDK do it. The first metadata item that appears is a change and opens a window.
+
+`daxEndpoint` on a connection that no dynamic segment uses is accepted: the relay logs one warning that names the
+connection ("daxEndpoint is set but no dynamic segment uses this connection"), so that you can add segments later.
+
+Is DAX working? When a dynamic segment uses the connection, the relay reads one key that cannot exist through DAX at
+the start of that connection (a connection that no segment uses is not dialled and not checked). A wrong endpoint or a missing
+`dax:` permission shows in the log (one line for each failure class, see below) and never stops the start. Then:
+
+- `/info` shows, for the connection (`config.segmentStores[].accelerator`; there is none for a connection without
+  `daxEndpoint`): its `state`, the last failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent,
+  the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
+  - `idle`: no request was sent yet.
+  - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
+    becomes `failing`, class `timeout`. The state is checked at each metadata pass; a connection whose segments all have a
+    fixed `version.value` or a `version.key` has no such pass and changes state at its first lookup.
+  - `ok`: the last request worked.
+  - `failing`: the last request failed.
+- The log has one `WARN` line for each failure class since the last recovery, and one `INFO` line when DAX works again,
+  never one for each lookup. The line holds the class and a cause from a fixed list, never the text of the error (it can
+  hold the endpoint): the cause is one of `no-route`, `unknown-host`, `connection-refused`, `connection-reset`,
+  `network`, `timeout`, `access-denied`, `bad-credentials`, `table-not-found`, `throttled`, `server-error`,
+  `invalid-request`, `api-error`, `not-ready` or `other`.
+
+```text
+WARN DAX requests are failing: the lookups sent to DAX are unknown class=server cause=access-denied
+```
+
+  - A missing `dax:` permission is `access-denied`; a wrong endpoint is `no-route` or `unknown-host`.
+- The metrics `semaphore_segment_dax_requests_total`, `semaphore_segment_dax_failures_total` (by `class`) and
+  `semaphore_segment_dax_bypassed_lookups_total` count the same for each connection (see the probes page).
+- A failing cluster does not make the relay unready: the flags still serve, and only the lookups sent to DAX are unknown.
+- If the cluster is not reachable at the start the relay starts anyway. The lookups that need DAX are unknown until the
+  client finds the cluster members, which it retries on its own every few seconds: no restart is needed.
+
+If the cluster does not answer (unreachable, a timeout, throttled), the lookups of that evaluation are unknown and the
+rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the
+whole load to a table that you sized for a cache in front of it.
+
+Permissions: DAX has its own data-plane actions, and the cluster reads the table with its own service role. The relay
+sends only `BatchGetItem` to the cluster (the lookups and the start-up check), so that is the one action to allow.
+
+```json
+{
+  "Effect": "Allow",
+  "Action": ["dax:BatchGetItem"],
+  "Resource": "arn:aws:dax:eu-west-1:123456789012:cache/my-cluster"
+}
+```
+
+- Keep the `dynamodb:BatchGetItem` and `dynamodb:Query` policy above: the relay reads the table directly too.
+- The service role of the cluster (trusted by `dax.amazonaws.com`) needs `dynamodb:BatchGetItem`, `dynamodb:GetItem`,
+  `dynamodb:Query` and `dynamodb:DescribeTable` on the table. Whoever may use the cluster reads the table with that role.
+
+With global tables use one DAX cluster in each region, each with its relay. A change that you make in one region
+reaches the table of the other region after a short replication delay, and a cluster there can answer from before it.
+This is accepted for segment data: the relay adds no settling wait.
+
+The writer SDK and the command line write to the table with a plain DynamoDB client, never through DAX.
+
+Checked against what: the routing, the window (replica lag included) and the failure behaviour are tested with fakes of
+the table and of a cluster that caches with a TTL and reads the table a little behind. The emulator we test with does not serve a DAX data plane that sees the tables of its
+DynamoDB endpoint, so no row has run against a real or emulated DAX cluster.
+
 ### Limits and costs
 
+- With DAX a segment whose version changed reads the table for the whole window (about 5 minutes 10 seconds with the
+  defaults) instead of DAX: one strongly consistent read for each distinct id (a `keys` lookup: 1 read unit each) or for the whole set item (a `set` lookup: up to 100 read units for a 400 KB set). A writer that changes a segment
+  often keeps its lookups on the table.
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
 - An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`

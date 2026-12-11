@@ -116,7 +116,7 @@ func (p *Provider) noteTokenLocked(name, token string) {
 	p.tokens[name] = token
 
 	if !seen || old != token {
-		p.window[name] = p.now().Add(p.interval)
+		p.window[name] = p.now().Add(p.windowLen)
 	}
 }
 
@@ -242,6 +242,22 @@ func (p *Provider) probe(ctx context.Context) error {
 	return nil
 }
 
+// probeAccelerator reads a key that cannot exist through the DAX client, to tell whether the cluster can be reached and
+// the relay may read through it. The outcome only feeds the state of the accelerator (and its log line for a failure):
+// it never fails the start, the lookups report a failing cluster as unknown. A client that is still being built is no
+// outcome (see [Accelerator]).
+func (p *Provider) probeAccelerator(ctx context.Context) {
+	if p.accel == nil || len(p.segs) == 0 || ctx.Err() != nil {
+		return
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	res := p.fetchFrom(callCtx, p.accel, p.classifierFor(ctx, callCtx), []itemKey{probeKey()}, false)
+	p.accelStats.record(ctx, p.now(), res.trips, res.class, res.cause)
+}
+
 // RefreshMeta implements [segment.MetaWatcher]: the metadata items of every segment of the connection, one
 // BatchGetItem. A segment with no item is unmanaged, an item that cannot be decoded is read as absent and reported
 // once with [ErrBadMeta]. A failure is returned and keeps what was read before for [Provider.MetaOf], but the version
@@ -252,7 +268,16 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 	}
 	defer p.inflight.Done()
 
-	return p.readAllMeta(ctx)
+	err := p.readAllMeta(ctx)
+
+	// the check of the cluster is repeated at each pass while the last outcome is a client still being built or a
+	// failure: a client built after the start (or a cluster that works again) is seen without a lookup, and a client
+	// that never gets built becomes a failure after [AcceleratorConnectBound]
+	if p.accelStats != nil && p.accelStats.unsettled() {
+		p.probeAccelerator(ctx)
+	}
+
+	return err
 }
 
 // MetaOf implements [segment.MetaWatcher]: the metadata that the last read found for the segment, marked Stale while

@@ -176,7 +176,7 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name:       "a refused call leaves every lookup unknown",
 			opts:       dynamosegment.Options{Segments: keysOnly(segBeta)},
-			setup:      func(f *fakeClient) { f.failBatch = &smithy.GenericAPIError{Code: "AccessDeniedException"} },
+			setup:      func(f *fakeClient) { f.failBatch = &smithy.GenericAPIError{Code: codeDenied} },
 			lookups:    []segment.Lookup{{Segment: segBeta, ID: "a"}},
 			want:       []segment.State{segment.Unknown},
 			wantTrips:  1,

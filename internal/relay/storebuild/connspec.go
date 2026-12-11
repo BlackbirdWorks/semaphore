@@ -24,7 +24,12 @@ func ConnectionSpec(
 	case conn.SQS != nil:
 		return awsSpec(bootstrap.TypeSQS, &conn.SQS.AWS, opts)
 	case conn.Cloud.DynamoDB() != nil:
-		return awsSpec(bootstrap.TypeDynamoDB, &conn.Cloud.Dynamo.AWS, opts)
+		spec, err := awsSpec(bootstrap.TypeDynamoDB, &conn.Cloud.Dynamo.AWS, opts)
+		if err == nil {
+			spec.DAXEndpoint = conn.Cloud.Dynamo.DAXEndpoint
+		}
+
+		return spec, err
 	case conn.Redshift != nil:
 		return awsSpec(bootstrap.TypeRedshift, &conn.Redshift.AWS, opts)
 	}

@@ -499,6 +499,9 @@
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
                 },
+                "daxItemTtl": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -508,6 +511,9 @@
                 "table": {
                     "type": "string",
                     "default": "semaphore_flags"
+                },
+                "daxEndpoint": {
+                    "type": "string"
                 },
                 "consistentRead": {
                     "type": "boolean"

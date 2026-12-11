@@ -1,7 +1,6 @@
 package dynamosegment
 
 import (
-	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -81,30 +80,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.boundedContext(ctx, p.lookupWait)
 	defer cancel()
 
-	distinct := make(map[itemKey]struct{}, len(slots))
-	for i := range slots {
-		distinct[slots[i].key] = struct{}{}
-	}
-
-	keys := make([]itemKey, 0, len(distinct))
-	for key := range distinct {
-		keys = append(keys, key)
-	}
-
-	slices.SortFunc(keys, func(a, b itemKey) int {
-		return cmp.Or(cmp.Compare(a.pk, b.pk), cmp.Compare(a.sk, b.sk))
-	})
-
-	// a segment whose followed version changed lately reads consistently: when one call mixes segments in and out of
-	// their window, the whole call is consistent (BatchGetItem sets the read for the table, not for a key)
-	consistent := p.consistent || p.inWindow(namesOf(slots))
-
-	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), keys, consistent)
-	obs.RoundTrips = res.trips
-
-	if consistent && !p.consistent {
-		obs.ConsistentWindow = res.trips
-	}
+	res := p.fetchRouted(ctx, callCtx, slots, obs)
 
 	return p.answer(ctx, lookups, slots, &res, obs)
 }

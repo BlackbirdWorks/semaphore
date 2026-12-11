@@ -30,21 +30,26 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
-	usedName   = "used"
-	unusedName = "unused"
-	staleName  = "stale-obj"
-	kindFlags  = "flags"
-	fineName   = "fine"
-	sameSum    = "same"
-	outIgnore  = "ignored"
-	outApply   = "applied"
-	outReject  = "rejected"
+	kindDynamo     = "dynamodb"
+	storeConnected = "connected"
+	failureTimeout = "timeout"
+	usedName       = "used"
+	unusedName     = "unused"
+	staleName      = "stale-obj"
+	kindFlags      = "flags"
+	fineName       = "fine"
+	sameSum        = "same"
+	outIgnore      = "ignored"
+	outApply       = "applied"
+	outReject      = "rejected"
 
 	nameNoRuntime = "no runtime"
 	nameShared    = "shared"
@@ -461,6 +466,69 @@ func TestInfo_Incremental(t *testing.T) {
 
 			got := infoOfStatus(t, &relaycore.Status{Incremental: tt.stores})
 			assert.Equal(t, tt.want, got.Incremental)
+		})
+	}
+}
+
+// A connection without a DAX client has no accelerator object in /info; one with a client shows its state, counts and
+// the failure classes, never an endpoint or an error text.
+func TestInfo_SegmentStoreAccelerator(t *testing.T) {
+	t.Parallel()
+
+	failedAt := time.Date(2026, 12, 11, 8, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		wantAccelerator *model.SegmentAcceleratorInfo
+		name            string
+		store           segmentstore.ConnectionState
+	}{
+		{
+			name:  "a plain connection",
+			store: segmentstore.ConnectionState{Name: "db", Kind: kindDynamo, State: storeConnected},
+		},
+		{
+			name: "an accelerator that is not configured",
+			store: segmentstore.ConnectionState{
+				Name: "db", Kind: kindDynamo, State: storeConnected, Accelerator: &segment.AcceleratorStatus{},
+			},
+		},
+		{
+			name: "a connection with DAX",
+			store: segmentstore.ConnectionState{
+				Name: "db", Kind: kindDynamo, State: storeConnected, Accelerator: &segment.AcceleratorStatus{
+					Configured: true, State: segment.AcceleratorFailing, Requests: 5, Bypassed: 2,
+					LastFailure: failureTimeout, FailedAt: failedAt, Failures: map[string]uint64{failureTimeout: 3},
+				},
+			},
+			wantAccelerator: &model.SegmentAcceleratorInfo{
+				State: segment.AcceleratorFailing, Requests: 5, BypassedLookups: 2,
+				LastFailure: failureTimeout, LastFailureAt: failedAt, Failures: map[string]uint64{failureTimeout: 3},
+			},
+		},
+		{
+			name: "a client that is still being built",
+			store: segmentstore.ConnectionState{
+				Name: "db", Kind: kindDynamo, State: storeConnected,
+				Accelerator: &segment.AcceleratorStatus{Configured: true, State: segment.AcceleratorConnecting},
+			},
+			wantAccelerator: &model.SegmentAcceleratorInfo{State: segment.AcceleratorConnecting},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			raw := infoConfig(t, &relaycore.Status{Segments: relaycore.SegmentsStatus{
+				Stores: []segmentstore.ConnectionState{tt.store},
+			}})
+
+			var cfg model.ConfigInfo
+
+			require.NoError(t, jsonv2.Unmarshal(raw, &cfg, jsonkit.Lenient()))
+			require.Len(t, cfg.SegmentStores, 1)
+			assert.Equal(t, tt.wantAccelerator, cfg.SegmentStores[0].Accelerator)
+			assert.Equal(t, tt.wantAccelerator != nil, strings.Contains(string(raw), `"accelerator"`))
 		})
 	}
 }

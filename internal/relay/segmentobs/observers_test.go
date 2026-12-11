@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
@@ -301,6 +302,36 @@ func TestObservers_NamesFollowTheLiveCatalog(t *testing.T) {
 	assert.NotContains(t, got, key("b"))
 }
 
+// The series of the DAX clients: only the connections that have one, with their requests, bypassed lookups and failures
+// by class.
+func TestObservers_Accelerators(t *testing.T) {
+	t.Parallel()
+
+	obs := segmentobs.New(segmentobs.Options{})
+	assert.NotContains(t, gather(t, obs), "semaphore_segment_dax_requests_total{connection=ddb}", "none set yet")
+
+	obs.SetAccelerators(func() map[string]segment.AcceleratorStatus {
+		return map[string]segment.AcceleratorStatus{
+			"ddb": {
+				Configured: true, Requests: 7, Bypassed: 2,
+				Failures: map[string]uint64{"timeout": 3, "unavailable": 1},
+			},
+		}
+	})
+
+	got := gather(t, obs)
+
+	for key, want := range map[string]float64{
+		"semaphore_segment_dax_requests_total{connection=ddb}":                   7,
+		"semaphore_segment_dax_bypassed_lookups_total{connection=ddb}":           2,
+		"semaphore_segment_dax_failures_total{class=timeout,connection=ddb}":     3,
+		"semaphore_segment_dax_failures_total{class=unavailable,connection=ddb}": 1,
+	} {
+		require.Contains(t, got, key)
+		assert.InDelta(t, want, got[key], 0, key)
+	}
+}
+
 func TestObservers_Describe(t *testing.T) {
 	t.Parallel()
 
@@ -309,8 +340,8 @@ func TestObservers_Describe(t *testing.T) {
 		opts segmentobs.Options
 		want int
 	}{
-		{name: "default series", opts: segmentobs.Options{}, want: 3},
-		{name: "with per-segment series", opts: segmentobs.Options{PerSegment: true}, want: 6},
+		{name: "default series", opts: segmentobs.Options{}, want: 6},
+		{name: "with per-segment series", opts: segmentobs.Options{PerSegment: true}, want: 9},
 	}
 
 	for _, tt := range tests {

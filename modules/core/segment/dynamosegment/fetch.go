@@ -142,6 +142,8 @@ type fetched struct {
 	items map[itemKey]item
 	// failed are the keys that were asked and not answered: the call failed, or the service left them unprocessed.
 	failed map[itemKey]struct{}
+	// cause is the cause of the failure that set class, empty for none.
+	cause Cause
 	// class is the most severe class of the failures, ClassNone for none.
 	class Class
 	// trips is the number of BatchGetItem requests that were sent.
@@ -153,6 +155,10 @@ func (f *fetched) merge(other *fetched) {
 
 	for key := range other.failed {
 		f.failed[key] = struct{}{}
+	}
+
+	if other.class != ClassNone && (f.class == ClassNone || other.class < f.class) {
+		f.cause = other.cause
 	}
 
 	f.class = worse(f.class, other.class)
@@ -180,13 +186,20 @@ type classifier func(err error) Class
 func (p *Provider) fetchKeys(
 	call context.Context, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
+	return p.fetchFrom(call, p.client, classify, keys, consistent)
+}
+
+// fetchFrom is [Provider.fetchKeys] through the given client: the plain one or the accelerated one.
+func (p *Provider) fetchFrom(
+	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
+) fetched {
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 
 	chunks := slices.Collect(slices.Chunk(keys, dynamoproto.MaxBatchKeys))
 	results := make([]fetched, len(chunks))
 
 	if len(chunks) == 1 {
-		results[0] = p.fetchChunk(call, classify, chunks[0], consistent)
+		results[0] = p.fetchChunk(call, client, classify, chunks[0], consistent)
 	} else {
 		var (
 			wait sync.WaitGroup
@@ -202,7 +215,7 @@ func (p *Provider) fetchKeys(
 					}
 
 					err := panicguard.Call(call, "dynamodb segment read", func() {
-						results[i] = p.fetchChunk(call, classify, chunks[i], consistent)
+						results[i] = p.fetchChunk(call, client, classify, chunks[i], consistent)
 					})
 					if err != nil {
 						results[i] = lost(chunks[i], ClassUnavailable)
@@ -238,7 +251,7 @@ func lost(keys []itemKey, class Class) fetched {
 // item or an unprocessed entry whose key cannot be read fails every key of the chunk that has no item, as a protocol
 // failure.
 func (p *Provider) fetchChunk(
-	call context.Context, classify classifier, keys []itemKey, consistent bool,
+	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 	pending := keys
@@ -248,15 +261,15 @@ func (p *Provider) fetchChunk(
 		if round > 0 {
 			err := p.wait(call, p.backoff(round))
 			if err != nil {
-				return chunkLost(&out, keys, pending, malformed, classify(err))
+				return withCause(chunkLost(&out, keys, pending, malformed, classify(err)), err)
 			}
 		}
 
-		resp, err := p.client.BatchGetItem(call, p.batchInput(pending, consistent))
+		resp, err := client.BatchGetItem(call, p.batchInput(pending, consistent))
 		out.trips++
 
 		if err != nil {
-			return chunkLost(&out, keys, pending, malformed, classify(err))
+			return withCause(chunkLost(&out, keys, pending, malformed, classify(err)), err)
 		}
 
 		var bad bool
@@ -315,6 +328,13 @@ func (p *Provider) takeResponse(resp *dynamodb.BatchGetItemOutput, out *fetched)
 	}
 
 	return pending, malformed
+}
+
+// withCause tells what the error of the call was.
+func withCause(out fetched, err error) fetched {
+	out.cause = causeOf(err)
+
+	return out
 }
 
 // chunkLost is the outcome of a chunk whose call failed: the keys that are asked now are failed, the items that an

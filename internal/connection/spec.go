@@ -151,6 +151,9 @@ type AWSSpec struct {
 
 	// Type is the connection kind: [KindKinesis], [KindSQS], [KindRedshift] or [KindDynamoDB].
 	Type string `json:"type"`
+	// DAXEndpoint is the endpoint of the DAX cluster of a [KindDynamoDB] connection (dax://host:port, daxs://host:port or
+	// host:port); empty means no DAX. Only [Factory.DAX] reads it.
+	DAXEndpoint string `json:"daxEndpoint"`
 }
 
 // Kind implements [Spec].
@@ -199,6 +202,10 @@ func (s *AWSSpec) Validate() error {
 		}
 	}
 
+	if s.DAXEndpoint != "" && s.Type != KindDynamoDB {
+		return &SpecError{Field: "daxEndpoint", Reason: "is only for a dynamodb connection"}
+	}
+
 	return s.Common.validate(s.Type)
 }
 
@@ -226,6 +233,7 @@ func (s *AWSSpec) Identity() string {
 
 	fprint := newFingerprint(s.Type)
 	s.Common.fingerprint(fprint)
+	fprint.str("daxEndpoint", s.DAXEndpoint)
 
 	return fprint.sum()
 }

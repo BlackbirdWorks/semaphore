@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -17,7 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 )
 
-const testTable = "semaphore_flags"
+const (
+	testTable = "semaphore_flags"
+	// codeDenied is the code of the service for a request that the credentials do not allow.
+	codeDenied = "AccessDeniedException"
+)
 
 // attrs is the attributes of an item of the fake table.
 type attrs = map[string]types.AttributeValue
@@ -28,19 +33,31 @@ type fakeClient struct {
 	failBatch error
 	failSegs  map[string]bool
 	// failKeys fails a whole request that asks for the partition key, with the error.
-	failKeys    map[string]error
-	hold        chan struct{}
-	entered     chan struct{}
-	table       map[[2]string]attrs
-	leave       []int
-	consistents []bool
+	failKeys map[string]error
+	hold     chan struct{}
+	entered  chan struct{}
+	table    map[[2]string]attrs
+	// hook (optional) runs at the start of each call that can be held, before the lock.
+	hook func(ctx context.Context)
+	// stamp (optional) reads the time of the writes, which are then kept in history for [fakeClient.peekAt].
+	stamp       func() time.Time
+	history     map[[2]string][]written
 	extraItems  []attrs
+	consistents []bool
 	extraUnproc []attrs
 	batches     []int
+	leave       []int
 	failQueryAt int
 	queries     int
 	mu          sync.Mutex
 	sawTooBig   atomic.Bool
+}
+
+// written is one state of an item of the fake table: the item, or its absence, from a time on.
+type written struct {
+	at    time.Time
+	item  attrs
+	found bool
 }
 
 func newFake() *fakeClient {
@@ -220,6 +237,20 @@ func (f *fakeClient) put(partition, sortKey string, more attrs) {
 	maps.Copy(item, more)
 
 	f.table[[2]string{partition, sortKey}] = item
+	f.noteLocked([2]string{partition, sortKey}, item, true)
+}
+
+// noteLocked keeps the new state of an item with the time of the write. The caller holds the lock.
+func (f *fakeClient) noteLocked(id [2]string, item attrs, found bool) {
+	if f.stamp == nil {
+		return
+	}
+
+	if f.history == nil {
+		f.history = map[[2]string][]written{}
+	}
+
+	f.history[id] = append(f.history[id], written{at: f.stamp(), item: item, found: found})
 }
 
 // member writes a member item of the keys layout: the id is in the partition key.
@@ -253,6 +284,10 @@ func (f *fakeClient) segFails(partition string) bool {
 
 // waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
 func (f *fakeClient) waitIfHeld(ctx context.Context) error {
+	if f.hook != nil {
+		f.hook(ctx)
+	}
+
 	err := ctx.Err() // the SDK does not send a request for an ended context
 	if err != nil {
 		return fmt.Errorf("call: %w", err)
@@ -282,4 +317,5 @@ func (f *fakeClient) remove(partition, sortKey string) {
 	defer f.mu.Unlock()
 
 	delete(f.table, [2]string{partition, sortKey})
+	f.noteLocked([2]string{partition, sortKey}, nil, false)
 }

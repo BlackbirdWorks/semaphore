@@ -697,6 +697,8 @@ Extra keys per type:
 | `dynamodb` | `table` | string | `semaphore_flags` | the table that holds the flag files; a flag file is the key of a flag source, `<file>.json` |
 | `dynamodb` | `consistentRead` | boolean | `false` | strongly consistent reads of the dynamic segments in the table: twice the read units, never older than the last write |
 | `dynamodb` | `lookupTimeout` | duration | `100ms` | bounds the requests of the lookups of one evaluation to the dynamic segments; the metadata, version and snapshot reads use `timeouts.request` |
+| `dynamodb` | `daxEndpoint` | string | none | the DAX cluster endpoint (`dax://host:port`, `daxs://host:port` for TLS, or `host:port`): member lookups of the dynamic segments are served by its item cache; flags and every other read stay on DynamoDB; not with `consistentRead` |
+| `dynamodb` | `daxItemTtl` | duration | `5m` | with `daxEndpoint` only: must equal the item TTL of the cluster, from `1s` to `24h`; a segment that changed is read from the table for `max(daxItemTtl, metadata interval)` plus one metadata interval and 5 seconds |
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |

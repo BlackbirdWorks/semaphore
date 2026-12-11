@@ -36,6 +36,10 @@ type BoundDefinition struct {
 	// MetaVersion is true for a segment (snapshot, or lookup with a cache) whose definition declares no version: a store
 	// that reads the metadata of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
 	MetaVersion bool
+	// NoVersion is true when the definition declares no version at all (no key, no value): a store with a cache of its
+	// own (see [segment.StoreCapabilities.MetaForUncached]) follows the metadata for such a segment even with no cache
+	// of the relay.
+	NoVersion bool
 }
 
 // Binding is what a connection serves for a set of definitions: the same three behaviours that a kind states in

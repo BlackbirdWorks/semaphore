@@ -19,8 +19,12 @@ type Observation struct {
 	// answered NOSCRIPT and the script was sent again with its text.
 	RoundTrips int
 	// ConsistentWindow is the number of requests of the call that read consistently only because a followed version of a
-	// segment changed lately (the DynamoDB provider; zero elsewhere).
+	// segment changed lately (the DynamoDB provider; zero elsewhere). With a DAX client these are the requests to the
+	// table, so RoundTrips - ConsistentWindow is the number of requests to DAX.
 	ConsistentWindow int
+	// AcceleratorBypassed is the number of lookups that read the table although a DAX client exists, because their
+	// segment was in its consistent window (the DynamoDB provider; zero elsewhere).
+	AcceleratorBypassed int
 	// Duration is the time of the call, read from the clock package.
 	Duration time.Duration
 	// Failure is the class of the failure, ClassNone when the call returned no error.
@@ -47,6 +51,8 @@ type Stats struct {
 	// Oversized is the number of lookups left Unknown because the id was too long.
 	Oversized  uint64
 	RoundTrips uint64
+	// AcceleratorBypassed is the number of lookups that read the table although a DAX client exists.
+	AcceleratorBypassed uint64
 	// ConsistentWindow is the number of requests that read consistently because a followed version changed lately.
 	ConsistentWindow uint64
 	Duration         time.Duration
@@ -55,6 +61,7 @@ type Stats struct {
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
 	calls, lookups, answered, unknown, oversized, roundTrips, canceled, window atomic.Uint64
+	bypassed                                                                   atomic.Uint64
 	duration                                                                   atomic.Int64
 	failures                                                                   [numClasses]atomic.Uint64
 }
@@ -68,6 +75,7 @@ func (c *Counters) Observe(obs Observation) {
 	c.oversized.Add(uint64(max(obs.Oversized, 0)))
 	c.roundTrips.Add(uint64(max(obs.RoundTrips, 0)))
 	c.window.Add(uint64(max(obs.ConsistentWindow, 0)))
+	c.bypassed.Add(uint64(max(obs.AcceleratorBypassed, 0)))
 	c.duration.Add(int64(max(obs.Duration, 0)))
 
 	switch {
@@ -81,16 +89,17 @@ func (c *Counters) Observe(obs Observation) {
 // Snapshot returns the current counts.
 func (c *Counters) Snapshot() Stats {
 	stats := Stats{
-		Calls:            c.calls.Load(),
-		Canceled:         c.canceled.Load(),
-		Lookups:          c.lookups.Load(),
-		Answered:         c.answered.Load(),
-		Unknown:          c.unknown.Load(),
-		Oversized:        c.oversized.Load(),
-		RoundTrips:       c.roundTrips.Load(),
-		ConsistentWindow: c.window.Load(),
-		Duration:         time.Duration(c.duration.Load()),
-		Failures:         make(map[string]uint64),
+		Calls:               c.calls.Load(),
+		Canceled:            c.canceled.Load(),
+		Lookups:             c.lookups.Load(),
+		Answered:            c.answered.Load(),
+		Unknown:             c.unknown.Load(),
+		Oversized:           c.oversized.Load(),
+		RoundTrips:          c.roundTrips.Load(),
+		ConsistentWindow:    c.window.Load(),
+		AcceleratorBypassed: c.bypassed.Load(),
+		Duration:            time.Duration(c.duration.Load()),
+		Failures:            make(map[string]uint64),
 	}
 
 	for _, class := range Classes() {
