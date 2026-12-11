@@ -89,20 +89,22 @@ func servedAt(run *hangRun, begin time.Time, count int, want string, step, limit
 
 // Cold start is main's (nothing is served yet): the wait for the files is the time left to the start deadline. A store
 // whose reads take 30 s serves the flag set at 30 s with its flags, and no unusable flag set is sent before; a dead
-// connection (every request hangs until its deadline) sends its answer at the start deadline, as main does.
+// connection (every request hangs until its deadline) sends its answer at the start deadline, as main does, with the
+// reason timeout for its flag set, and the status names the connection as one that cannot be read.
 func TestSource_Run_ColdStartWaitsForTheStartDeadlineAsMainDoes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name       string
 		wantReason flagsource.Reason
+		wantErr    string
 		wantAt     time.Duration
 		wantKind   flagsource.Kind
 		dead       bool
 	}{
 		{name: "a slow healthy store", wantAt: 30 * time.Second, wantKind: flagsource.KindSet},
 		{name: "a dead connection", dead: true, wantAt: startBound, wantKind: flagsource.KindUnreadable,
-			wantReason: flagsource.ReasonUnavailable},
+			wantReason: flagsource.ReasonTimeout, wantErr: "cannot read the connection"},
 	}
 
 	for _, tt := range tests {
@@ -114,7 +116,7 @@ func TestSource_Run_ColdStartWaitsForTheStartDeadlineAsMainDoes(t *testing.T) {
 				store := newHangStore(hangFiles())
 
 				if tt.dead {
-					for _, key := range []string{fileA, fileB, fileC} {
+					for _, key := range []string{setsPrefix + "ab.yaml", setsPrefix + "c.yaml", fileA, fileB, fileC} {
 						store.hang(key, hangHonour, "")
 					}
 				} else {
@@ -140,6 +142,12 @@ func TestSource_Run_ColdStartWaitsForTheStartDeadlineAsMainDoes(t *testing.T) {
 
 				if !tt.dead {
 					assert.Equal(t, map[string]string{fileA: flagFile(1), fileB: flagFile(2)}, filesOf(set))
+				}
+
+				if tt.wantErr == "" {
+					assert.Empty(t, run.src.Stats().LastError)
+				} else {
+					assert.Contains(t, run.src.Stats().LastError, tt.wantErr)
 				}
 
 				run.stop(t)

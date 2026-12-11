@@ -174,6 +174,8 @@ type loadRun struct {
 	results  map[string]*entry
 	down     map[string]string
 	failures map[string]int
+	// tally is the count of answers and deadlines of the whole pass, shared by its two loads.
+	tally *tally
 	// panics are the connections that had an object whose read panicked, with the first such object (by name) of
 	// the pass. A panic is a problem of that object, not of the connection: it is not counted in failures.
 	panics   map[string]string
@@ -213,6 +215,61 @@ func (r *loadRun) markDown(connection, detail string) {
 	if _, ok := r.down[connection]; !ok {
 		r.down[connection] = detail
 	}
+}
+
+// tally counts, for each connection, the objects of one pass (its flag set files and its flag files) whose read
+// answered (a held answer of an object that needs no request included: its listing answered) and those whose read
+// reached a deadline (the bound of the pass, or the start deadline) without an answer. It lives for one pass: no
+// state survives it.
+type tally struct {
+	answered  map[string]int
+	deadlined map[string]int
+	mu        sync.Mutex
+}
+
+func newTally() *tally {
+	return &tally{answered: map[string]int{}, deadlined: map[string]int{}}
+}
+
+// answer records that the read of an object of the connection answered.
+func (t *tally) answer(connection string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.answered[connection]++
+}
+
+// deadline records that the read of an object of the connection reached a deadline without an answer. It does not mark
+// the connection down by itself: one slow object is a problem of that object (see [tally.silent]).
+func (t *tally) deadline(connection string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.deadlined[connection]++
+}
+
+// silent are the connections of which no read answered in the pass while some read reached a deadline, with the
+// words for the pass: a store that answers nothing is told apart from one slow object. A connection in any of downs
+// is down already and keeps its own words.
+func (t *tally) silent(downs ...map[string]string) map[string]string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	out := map[string]string{}
+
+	for connection, count := range t.deadlined {
+		if t.answered[connection] > 0 || slices.ContainsFunc(downs, func(down map[string]string) bool {
+			_, ok := down[connection]
+
+			return ok
+		}) {
+			continue
+		}
+
+		out[connection] = fmt.Sprintf("no read answered before its deadline (%d objects took too long)", count)
+	}
+
+	return out
 }
 
 // notePanic records that the read of an object panicked. It does not count toward [downAfter]: the next objects of the
@@ -292,6 +349,8 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 
 	ent, err := s.boundedRead(ctx, w, s.readBound(), run.isBusy())
 	if err == nil {
+		run.tally.answer(w.ref.Connection)
+
 		return ent, nil
 	}
 
@@ -306,6 +365,8 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 	}
 
 	if errors.Is(err, errReadBound) {
+		run.tally.deadline(w.ref.Connection)
+
 		return s.timedOut(), nil
 	}
 
@@ -318,6 +379,17 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 
 	if ctx.Err() != nil {
 		return nil, err
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) && s.startEnded() {
+		// the start deadline ended the read of an object that did not answer: the same cause, and the same reason, as the
+		// bound of the passes after the start (see timedOut), so that a hung file is not told twice with two reasons. The
+		// connection is not marked down for it alone: the object is slow, and the connection is down when no read of it
+		// answered in the pass (see [tally.silent]). A deadline of the store itself, before the start deadline or at a
+		// later pass, is a failed read as it was.
+		run.tally.deadline(w.ref.Connection)
+
+		return startTimedOut(), nil
 	}
 
 	detail := "the store could not be read now (" + describe(err) + ")"
@@ -503,15 +575,16 @@ func (s *lane) dropMarks() {
 // loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
 // pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
 // object (a failed read of a connection included) is in its entry, and the connections that failed are the second
-// result; a passed limit or a cancelled context is the error.
+// result; a passed limit or a cancelled context is the error. reads counts the answers and the deadlines of the pass.
 func (s *lane) loadAll(
 	ctx context.Context,
 	wants []want,
 	bud *budgets,
+	reads *tally,
 ) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
-		failures: map[string]int{}, panics: map[string]string{},
+		failures: map[string]int{}, panics: map[string]string{}, tally: reads,
 	}
 	queue := make(chan *want)
 

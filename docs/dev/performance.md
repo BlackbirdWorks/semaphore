@@ -240,24 +240,29 @@ What the validation does now:
   check decoded with the engine loader, so it does not parse the file again and does not decode those flags again; it
   decodes only a flag that the check did not (one that passed at an earlier read), and the rest is taken over per flag.
 
-Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
-`benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `internal/relay/corehttp`). The base
-is the revision before the change; the reload before the validation of #265 (`8575cf86c`, the pull request #262) is
-in the last column, from the bisect of the performance run of 2026-12-01 (the allocations are exact):
+All columns were measured in one session on one machine (Intel Core i7-7700K, 4.2 GHz, a shared workstation), with the
+same command: `BenchmarkReloadChanged` as test binaries built once for each revision (`-pgo=off`), pinned to two cores
+(`taskset -c 2,3`, `-test.cpu 2`, `-test.benchtime 5x`, `-test.benchmem`), six alternating rounds, the median of the six.
+"Before" is the revision before the pull request that made the reload validate a changed flag file once (`2f1c1b3ba`,
+the parent of `0bd745b25`; it already had the three whole-text readers of #265), "After #272" is `0bd745b25`, the
+commit of that pull request, and "Now" is the head of the pull request #493. The reload before the validation of #265
+(`8575cf86c`, the pull request #262) is in the last column, from the bisect of the performance run of 2026-12-01 (not
+measured in this session). This pull request does not change the reload path of a flag file that passes: the rows
+"After #272" and "Now" differ by the work of later pull requests, and the allocations of the rows are exact.
 
-| Row | Before | Now | Change | #262 |
-|---|---|---|---|---|
-| Reload, 1,000 flags, 0% changed | 62.7 ms, 410.0k allocations | 23.5 ms, 137.9k | -62.5% | 12.2 ms, 69.0k |
-| Reload, 1,000 flags, 1% changed | 62.8 ms, 410.9k | 23.4 ms, 139.8k | -62.8% | |
-| Reload, 1,000 flags, all changed | 72.5 ms, 491.4k | 44.7 ms, 325.0k | -38.4% | |
-| Reload, 10,000 flags, 0% changed | 1,645 ms, 4.088M | 239 ms, 1.368M | -85.4% | 125 ms |
-| Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 242 ms, 1.387M | -85.3% | |
-| Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 464 ms, 3.238M | -73.5% | |
+| Row | Before | After #272 | Now | Change, before to now | #262 |
+|---|---|---|---|---|---|
+| Reload, 1,000 flags, 0% changed | 62.6 ms, 410.0k allocations | 23.7 ms, 137.9k | 14.6 ms, 69.7k | -76.7% | 12.2 ms, 69.0k |
+| Reload, 1,000 flags, 1% changed | 62.8 ms, 410.9k | 23.7 ms, 139.8k | 14.5 ms, 71.1k | -76.9% | |
+| Reload, 1,000 flags, all changed | 72.6 ms, 491.4k | 45.0 ms, 325.0k | 29.9 ms, 204.5k | -58.8% | |
+| Reload, 10,000 flags, 0% changed | 1,648 ms, 4.088M | 239.6 ms, 1.368M | 144.9 ms, 685.0k | -91.2% | 125 ms |
+| Reload, 10,000 flags, 1% changed | 1,654 ms, 4.096M | 243.6 ms, 1.387M | 147.4 ms, 698.7k | -91.1% | |
+| Reload, 10,000 flags, all changed | 1,756 ms, 4.902M | 465.2 ms, 3.238M | 316.2 ms, 2.029M | -82.0% | |
 
 A reload that changes little is one parse of the file (the validation; the build is handed its tree and the flags the
-check decoded) and the per-flag work of what changed. The table above was measured before the hand-over of the decoded
-flags. The check validates copies of the rules, so nothing it compiled (the compiled queries) reaches a served flag: the
-build resolves the rules against its own service.
+check decoded) and the per-flag work of what changed. The table above includes the hand-over of the decoded flags (the
+next table is the step that made it). The check validates copies of the rules, so nothing it compiled (the compiled
+queries) reaches a served flag: the build resolves the rules against its own service.
 
 `BenchmarkReloadChanged` before and after the hand-over (test binaries built once, `-cpu 2`, `-benchmem`, three runs; the
 allocations and bytes agree between runs within 0.1%):

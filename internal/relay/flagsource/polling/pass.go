@@ -96,7 +96,9 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	bud := newBudgets(s.cfg.MaxObjects, s.cfg.MaxTotalBytes)
 
-	setEntries, setDown, err := s.loadAll(ctx, setWants, bud)
+	reads := newTally()
+
+	setEntries, setDown, err := s.loadAll(ctx, setWants, bud, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +117,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.noteTouched(setWants, fileWants)
 
-	fileEntries, fileDown, err := s.loadAll(ctx, fileWants, bud)
+	fileEntries, fileDown, err := s.loadAll(ctx, fileWants, bud, reads)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +144,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	return &passResult{
 		end: event, offers: offers, stamp: stamp,
-		trouble: troubleOf(incomplete, setDown, fileDown),
+		trouble: troubleOf(incomplete, setDown, fileDown, reads.silent(setDown, fileDown)),
 		listed:  lists.total(),
 	}, nil
 }

@@ -287,14 +287,14 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 
 	_, _, err := flagspec.ValidateObject(probe, file.Bytes)
 	if err != nil {
-		return &checked{err: redact(err)}
+		return &checked{err: redact(err, nil)}
 	}
 
 	if kind == flagspec.KindFlags && format == flagspec.FormatTOML {
 		// the format package does not read TOML: the keys of the file are read here, for the pair that one field has
 		err = flagcheck.CheckTOMLKeys(file.Bytes)
 		if err != nil {
-			return &checked{err: redact(err)}
+			return &checked{err: redact(err, nil)}
 		}
 	}
 
@@ -314,20 +314,24 @@ func validateFlagsFully(body []byte, format string) *checked {
 	}
 
 	if err != nil {
-		return &checked{err: redact(err)}
+		return &checked{err: redact(err, flags)}
 	}
 
 	return &checked{flags: len(flags), flagKeys: slices.Sorted(maps.Keys(flags)), tree: tree}
 }
 
 // redact turns the error of a decoder or of a validation into text that holds no value of the object: its class, the
-// counts and codes of the problems, and the line when the decoder gives one. Two narrow exceptions carry no value:
+// counts and codes of the problems, and the line when the decoder gives one. Three narrow exceptions carry no value:
 //   - a TOML flag file with two keys of one field that differ only in case repeats the flag key and the spellings of
 //     the field name (see [flagcheck.CaseVariantKeyError]);
-//   - a date that the decoder could not read repeats the field path, line number and expected timestamp format.
+//   - a date that the decoder could not read repeats the field path, line number and expected timestamp format;
+//   - the keys of a YAML or JSON flag file whose entry has the shape of a flag (see [flagShaped]) are named, up to
+//     [maxNamedFlags] of them, each on one line and cut at [maxFlagName] characters. The entries of the file that are
+//     not shaped like a flag (a file that is not a flag file at all) are counted in the problems and never named.
+//     read are the flags that the decoder read, nil when it read none.
 //
 // Nothing else from the object (no scalar value, targeting query, or API key) is named.
-func redact(err error) error {
+func redact(err error, read flagspec.Flags) error {
 	if decode, ok := errors.AsType[*flagspec.DecodeError](err); ok {
 		return redactDecode(decode)
 	}
@@ -338,7 +342,20 @@ func redact(err error) error {
 			first = ", first problem: " + string(valid.Problems[0].Code)
 		}
 
-		return problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
+		keys := make([]string, 0, len(valid.Problems))
+
+		for i := range valid.Problems {
+			if valid.Problems[i].Kind == flagspec.EntryFlag {
+				keys = append(keys, valid.Problems[i].Name)
+			}
+		}
+
+		return problemf(
+			"the object is not valid: %d problems%s%s",
+			len(valid.Problems),
+			first,
+			namedFlags(", in flags", keys, read),
+		)
 	}
 
 	if keys, ok := errors.AsType[*flagcheck.CaseVariantKeyError](err); ok {
@@ -347,9 +364,14 @@ func redact(err error) error {
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {
+		keys := make([]string, len(checkErr.Problems))
+		for i := range checkErr.Problems {
+			keys[i] = checkErr.Problems[i].Flag
+		}
+
 		return problemf(
-			"the object is not valid: %d flags do not pass the flag check",
-			len(checkErr.Problems),
+			"the object is not valid: %d flags do not pass the flag check%s",
+			len(checkErr.Problems), namedFlags(":", keys, read),
 		)
 	}
 
@@ -366,9 +388,60 @@ func redact(err error) error {
 }
 
 const (
+	maxNamedFlags        = 3
+	maxFlagName          = 80
 	maxRedactPath        = 200
 	timestampExpectation = "expected a timestamp:"
 )
+
+// namedFlags is the text that names the flags of a refusal: the first few keys, each on one line and cut, and how many
+// more there are, so that an operator knows which flags to look at. A key is named only when its own entry in read is
+// shaped like a flag (see [flagShaped]): the keys of a file that is not a flag file (a configuration pointed at by
+// mistake) are never named, they are only counted in the problems. Nothing is named when no key is. Repeated keys are
+// named once, in the order of the refusal.
+func namedFlags(lead string, keys []string, read flagspec.Flags) string {
+	seen := make(map[string]struct{}, len(keys))
+	named := make([]string, 0, maxNamedFlags)
+	total := 0
+
+	for _, key := range keys {
+		if !flagShaped(read, key) {
+			continue
+		}
+
+		if _, repeated := seen[key]; repeated {
+			continue
+		}
+
+		seen[key] = struct{}{}
+		total++
+
+		if len(named) < maxNamedFlags {
+			named = append(named, fmt.Sprintf("%q", stringsx.TruncateRunes(stringsx.SingleLine(key), maxFlagName)))
+		}
+	}
+
+	if total == 0 {
+		return ""
+	}
+
+	text := lead + " " + strings.Join(named, ", ")
+	if total > len(named) {
+		text += fmt.Sprintf(" and %d more", total-len(named))
+	}
+
+	return text
+}
+
+// flagShaped is whether the entry of key in read carries a field that every flag must have: the variations or the
+// default rule (see [flagspec.ValidateFlags], which reports both as required). An entry of a file that is not a flag
+// file has neither. A flag with a problem still has the field it was written with, so it is told from an entry that is
+// no flag by the presence of the field, whatever its value.
+func flagShaped(read flagspec.Flags, key string) bool {
+	flag, ok := read[key]
+
+	return ok && (flag.Variations != nil || flag.DefaultRule != nil)
+}
 
 func safePath(pathText string) string {
 	return stringsx.TruncateRunes(stringsx.SingleLine(pathText), maxRedactPath)
