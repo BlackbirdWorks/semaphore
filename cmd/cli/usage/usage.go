@@ -37,7 +37,7 @@ var (
 func HelpVars() kong.Vars {
 	return kong.Vars{
 		"helpUsage": "Work on the usage counters of a DynamoDB table",
-		"helpUsageRollup": "Fold closed usage buckets into one aggregate item for each flag (the relays do it by " +
+		"helpUsageRollup": "Fold closed usage buckets into one aggregate item for each shard (the relays do it by " +
 			"themselves unless rollUp is false in their exporter entry)",
 		"helpUsageConfig":     "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
 		"helpUsageConnection": "Name of the dynamodb connection of the bootstrap file",

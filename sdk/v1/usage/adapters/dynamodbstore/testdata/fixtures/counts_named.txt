@@ -1,7 +1,7 @@
 batch get
 consistent: true
-project: #pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #items
-names: [#at=at #c=c #confirmed=confirmed #exp=exp #final=final #gpk=gpk #gsk=gsk #items=items #n=n #pass=pass #pk=pk #sk=sk]
+project: #pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts
+names: [#at=at #c=c #confirmed=confirmed #exp=exp #final=final #gpk=gpk #gsk=gsk #n=n #parts=parts #pass=pass #pk=pk #sk=sk]
 keys: 4
   {pk="u1#h#2099-06-15T01#default" sk="a"}
   {pk="u1#h#2099-06-15T01#default" sk="b"}

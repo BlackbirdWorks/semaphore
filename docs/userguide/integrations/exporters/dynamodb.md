@@ -233,7 +233,7 @@ Next: [Notifiers](../notifiers/README.md).
 ## Roll-up
 
 A closed hour or day holds one packed item for each relay and shard, so reading the whole bucket costs a query for each of
-the 256 shards. The roll-up folds a closed bucket into one small item for each flag, and readers then read that.
+the 256 shards. The roll-up folds a closed bucket into one item for each shard (256 of them, about 1 KB each for 10,000 flags), and readers then read that.
 
 - The relays do it by themselves, in a background loop of their own. Nothing to deploy.
   - The loop is separate from the one that writes counts and seals buckets, so a long fold never delays the writes of the relay.
@@ -248,8 +248,13 @@ the 256 shards. The roll-up folds a closed bucket into one small item for each f
   - A marker read that is stale only delays the answer by a round, or costs one claim that finds the bucket folded.
   - The flag sets are the ones this relay has counted in since it started. A flag set that no relay serves after a
     restart is folded by the first relay that counts in it, or by the command line below.
-- The fold sums what the packed items hold and writes the totals. It deletes nothing, so a replay or a second region folding
-  the same bucket is harmless: the second one writes only what differs.
+- The fold sums what the packed items hold, takes for each flag the greater of that sum and the number already stored (a sum
+  never goes down: packed items expire, and a replica can lag), and writes a shard only when its totals changed. It deletes
+  nothing, so a replay or a second region folding the same bucket is harmless.
+- One item is one complete answer for its shard. Why: a global table replicates every item on its own and in any order, so
+  an answer spread over many items (one for each flag, and a marker) can arrive in pieces; one item cannot.
+- A shard whose totals do not fit one item (300 KB, the size budget of the counts) is cut into parts of one write
+  (`<shard>#<n>`); a reader uses it only when it holds every part of that one write.
 - A relay takes a claim item (`!c`, kept 10 minutes) before a fold, so that one relay of a region folds while the others
   wait. The claim saves work; it is not a lock.
 
@@ -273,26 +278,26 @@ The passes of a bucket (`end` is the end of the bucket):
 - A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
   exporter statistics): the final pass may have run.
 
-What a reader sees (it never depends on the order in which a global table replicates items). The marker of a bucket says
-which pass ran (`pass`), whether it is `final` or `confirmed`, how many flag items the aggregate partition held after the
-pass (`items`), and when the marker was written (`at`, for operators: no read depends on it).
+What a reader sees. No read looks at the marker: the marker is only the bookkeeping of the relays that fold (which pass
+ran, `final`, `confirmed`, and when it was written).
 
 | Time | Named flags | Whole set |
 |---|---|---|
-| Before the first pass, or no marker | The packed items of the flag | The packed items of the bucket (258 queries) |
-| A marker, not `confirmed` | The aggregate if its item is there, else the packed items of that flag (one query for its shard) | The aggregate partition if it holds at least `items` flag items, else the packed items of the bucket |
-| `confirmed` | The aggregate if its item is there, else zero | The same rule as above |
+| Before the first pass | The packed items of the flag | The packed items of the bucket (258 queries) |
+| After it, the shard item is there (and whole) | The number of the flag in the item (zero when the item does not list it) | The numbers of the item |
+| After it, the shard item is missing or not whole | The packed items of that flag (one query for its shard) | The packed items of that shard only; the other shards come from their items |
 
-- There is no age test on a marker: a read takes the aggregates as soon as it finds the marker. Aggregates only grow (a fold
-  writes a sum, nothing deletes one), so a number does not go down from one pass to the next.
-- Between passes an aggregate can miss a late count until the next pass: up to about 4 h 40 min after the first pass, and
-  until the final pass for a record after the second.
+- A shard item that has not reached a region yet costs a few packed reads there, never a wrong number.
+- A fold writes an item for every shard when the bucket has any count (an empty shard too, so that a whole-set read asks the
+  packed items for no shard); a bucket with no count at all has no shard item, and its reads cost what they did before.
 - Two cases remain, and nothing more:
-  - At the moment a bucket gets its first marker, a reader that had been reading the packed items can see a number drop by the late
-    records written between the read of the fold and that moment. They are back at the next pass.
-  - A flag that only late records counted is missing from a whole-set read until the next pass (a named read of it is
-    right at once, from its packed items).
-- The common case costs one request for each flag over all the buckets of a read (`BatchGetItem`) and one query for each bucket of a whole-set read.
+  - Between passes a shard item can miss counts that were written after its fold: up to about 4 h 40 min after the first
+    pass, and until the final pass for a record after the second.
+  - When a shard gets its first item, a reader that had been reading its packed items can see a number drop by the late
+    records written between the read of the fold and that moment, and a flag that only late records counted reads zero. They
+    are back at the next pass.
+- The common case costs one request for all the flags of a named read over all the buckets (`BatchGetItem`) and one query for each
+  bucket of a whole-set read.
 
 Turn it off in an entry (the CLI can then fold for you):
 
@@ -306,7 +311,7 @@ exporters:
 ```
 
 The relay then needs these permissions on the table, besides the ones above: `dynamodb:Query`, `dynamodb:BatchGetItem`,
-`dynamodb:BatchWriteItem` and `dynamodb:UpdateItem`. Without them a round fails with one log line (not one for each bucket)
+`dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` (the shard items and the marker). Without them a round fails with one log line (not one for each bucket)
 and reads stay right on the slower path.
 
 Fold by hand (for a table whose relays have the roll-up off, to catch up old buckets, or after a long replication outage):
@@ -324,25 +329,27 @@ so for each flag set about 4 to 8 marker keys an hour (4.2 an hour measured on t
 buckets that no relay has folded yet, which are asked about again each round until one does. That is eventually consistent
 reads (half a read unit for each key), a few hundred keys a day for each flag set and relay, not 50 keys every 5 minutes.
 
-A bucket with no counts at all is still folded (once for each pass), to a marker with `items` zero, because a marker saves
-every reader the packed read of 258 queries. The fold of an empty bucket costs about 259 reads and one write; four passes
-and 25 buckets a day make about 26,000 read units a day for a flag set that is idle, in each region that folds it. A flag
-set that no relay counted in since it started is not folded by the relays.
+A bucket with no counts at all is still visited (once for each pass) and gets a marker only, so the relays do not look at it
+again. The visit costs about 259 reads and one write; four passes and 25 buckets a day make about 26,000 read units a day
+for a flag set that is idle, in each region that folds it. A flag set that no relay counted in since it started is not
+folded by the relays.
 
 Cost for one hourly bucket of 10,000 flags written by 50 relays (the counts of the model of a global table, strongly
-consistent reads, an aggregate is one write unit):
+consistent reads, a shard item is about 600 bytes, so one write unit):
 
 | Step | Requests | Read units | Write units |
 |---|---|---|---|
-| Fold, pass 1 | 259 reads, 531 `BatchWriteItem` | 1,946 | 10,001 |
-| Each later pass (2, 3, 4): every shard is read again | 259 reads, writes only what differs and the marker | about 2,076 | 1 plus the changed flags |
-| All four passes of a bucket | | about 8,200 | about 10,004 plus the changes |
+| Fold, pass 1 | 259 reads, 11 `BatchWriteItem` (257 items), 1 `UpdateItem` | 1,946 | 257 |
+| Each later pass (2, 3, 4): every shard is read again | 259 reads, writes only the shards that changed and the marker | about 2,000 | 1 plus the changed shards |
 | Whole set, before | 258 queries | 1,946 | |
-| Whole set, after | 1 query | 130 | |
+| Whole set, after | 1 query (257 items) | 39 | |
 | One flag, before | 3 requests | 9 | |
-| One flag, after | 1 request | 2 | |
+| One flag, after | 1 request (1 item) | 1 | |
 
-The whole-set read is 15 times cheaper in units and 258 times fewer requests, and the gap grows with the number of relays:
+With the real 1 KB write unit a shard item of 10,000 flags of 24 bytes (about 1.4 KB) takes 2 units: about 500 for the
+fold, against 10,001 when every flag had its own item.
+
+The whole-set read is 50 times cheaper in units and 258 times fewer requests, and the gap grows with the number of relays:
 the aggregates do not. A fold costs about one whole-set read plus the writes, once for each pass and bucket, not for each reader.
 Tested on a model of a global table and, for the calls, on an emulator; not on AWS. CI runs the cost test at a tenth of
 the size (every CI job uses the race detector); the figures come from the full-size run:

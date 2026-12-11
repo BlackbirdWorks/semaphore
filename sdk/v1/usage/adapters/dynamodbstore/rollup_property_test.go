@@ -145,15 +145,36 @@ func (w *propWorld) fold(t *testing.T, region string) {
 	require.NoError(t, err)
 }
 
-func (w *propWorld) hasMarker(t *testing.T, region string) bool {
-	t.Helper()
+// aggItem is the totals of the aggregate item of the shard of the flag that the replica of the region holds now.
+func (w *propWorld) aggItem(region, flag string) (map[string]int64, bool) {
+	partition := dynamoschema.AggHourPK(rollSet, rollHour())
+	sortKey := dynamoschema.AggShardSK(dynamoschema.Shard(flag), 0)
 
-	got, err := w.rolls[region].Markers(t.Context(), []dynamodbstore.BucketRef{
-		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
-	})
-	require.NoError(t, err)
+	for _, held := range w.table.Items(region) {
+		pk, _ := held[dynamoschema.AttrPK].(*types.AttributeValueMemberS)
+		sk, _ := held[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
+		counts, ok := held[dynamoschema.AttrCounts].(*types.AttributeValueMemberM)
 
-	return got[0].Found
+		if !ok || pk == nil || sk == nil || pk.Value != partition || sk.Value != sortKey {
+			continue
+		}
+
+		out := map[string]int64{}
+
+		for name, total := range counts.Value {
+			var value int64
+
+			if held, isNum := total.(*types.AttributeValueMemberN); isNum {
+				_, _ = fmt.Sscan(held.Value, &value)
+			}
+
+			out[name] = value
+		}
+
+		return out, true
+	}
+
+	return nil, false
 }
 
 func (w *propWorld) count(t *testing.T, region string, keys ...string) map[string]int64 {
@@ -172,9 +193,9 @@ func (w *propWorld) count(t *testing.T, region string, keys ...string) map[strin
 
 // lastRead is what the previous named read of a flag in a region saw.
 type lastRead struct {
-	count  int64
-	marker bool
-	still  bool
+	count int64
+	item  bool
+	still bool
 }
 
 // propRun is one seed of the property test.
@@ -205,32 +226,69 @@ func (r *propRun) step(t *testing.T, capAt time.Time) {
 
 	r.check(t, region, flags[r.rng.IntN(len(flags))])
 
-	for name, count := range r.count(t, region) {
-		assert.LessOrEqual(t, count, r.truth[name], "(1) whole set, never more than written")
-	}
+	r.wholeSet(t, region)
 }
 
-// check reads a named flag in a region and asserts properties 1, 2 and 4.
+// check reads a named flag in a region and asserts properties 1, 2 and 4, and the whole set for 5.
 func (r *propRun) check(t *testing.T, region, flag string) {
 	t.Helper()
 
-	marker := r.hasMarker(t, region)
+	totals, item := r.aggItem(region, flag)
 	got := r.count(t, region, flag)[flag]
 	still := r.table.Pending() == 0
 	name := fmt.Sprintf("%s %s at +%s", region, flag, r.table.Now().Sub(rollEnd()).Round(time.Minute))
 
 	assert.LessOrEqual(t, got, r.truth[flag], "(1) never more than written: "+name)
 
-	if r.packedSum(region, flag) > 0 {
-		assert.Positive(t, got, "(2) a named read is not zero: "+name)
+	if r.packedSum(region, flag) > 0 && (!item || totals[flag] > 0) {
+		assert.Positive(t, got, "(2) a named read is not zero unless its shard item omits it: "+name)
+	}
+
+	if item {
+		assert.GreaterOrEqual(t, got, totals[flag], "(5) a named read is not below its shard item: "+name)
 	}
 
 	key := region + flag
 	if before, seen := r.last[key]; seen && before.still && still && got < before.count {
-		assert.True(t, !before.marker && marker, "(4) the only decrease is across the first marker: "+name)
+		assert.True(t, !before.item && item, "(4) the only decrease is across the first shard item: "+name)
 	}
 
-	r.last[key] = lastRead{count: got, marker: marker, still: still}
+	r.last[key] = lastRead{count: got, item: item, still: still}
+}
+
+// wholeSet reads the whole set in a region and asserts property 5: for every shard item that the region holds, the read
+// has every flag the item lists, at least as high as the item; and for every shard the region holds no item for, the
+// read is not below the packed items of the region (nothing to omit or under-report).
+func (r *propRun) wholeSet(t *testing.T, region string) {
+	t.Helper()
+
+	got := r.count(t, region)
+	name := fmt.Sprintf("%s at +%s", region, r.table.Now().Sub(rollEnd()).Round(time.Minute))
+
+	for _, flag := range propFlags() {
+		assert.LessOrEqual(t, got[flag], r.truth[flag], "(1) whole set, never more than written: "+name+" "+flag)
+
+		totals, item := r.aggItem(region, flag)
+		if item {
+			if listed, has := totals[flag]; has {
+				assert.GreaterOrEqual(
+					t,
+					got[flag],
+					listed,
+					"(5) whole set, a flag of a shard item is not omitted or lowered: "+name+" "+flag,
+				)
+			}
+
+			continue
+		}
+
+		assert.GreaterOrEqual(
+			t,
+			got[flag],
+			r.packedSum(region, flag),
+			"(5) whole set, a shard with no item is read from the packed items: "+name+" "+flag,
+		)
+	}
 }
 
 // confirm runs the confirm pass on a converged table, east and then west, and asserts property 3.
@@ -270,7 +328,9 @@ func (r *propRun) confirm(t *testing.T) {
 //  2. a named read is never zero for a flag that the packed items of its own region hold;
 //  3. after the confirm pass on a converged table every read equals what was written;
 //  4. between two reads of a named flag in a region, with nothing in flight, the number does not go down, except
-//     across the first marker of the bucket in that region (the case the documentation states).
+//     across the first aggregate item of its shard in that region (the case the documentation states);
+//  5. a whole-set read never omits or under-reports a flag that the shard item of its region lists (the item is one
+//     answer as of its fold), and reads a shard with no item at least as high as the packed items of the region.
 func TestStore_Counts_Property(t *testing.T) {
 	t.Parallel()
 

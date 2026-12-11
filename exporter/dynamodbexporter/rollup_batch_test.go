@@ -131,7 +131,7 @@ func TestRollUp_DayBucket(t *testing.T) {
 	})
 	require.NoError(t, wrapped(err))
 	assert.Equal(t, 1, report.BucketsFolded)
-	assert.Equal(t, len(want)+1, report.ItemsWritten)
+	assert.Equal(t, dynamoschema.Shards+1, report.ItemsWritten)
 
 	w.pastMargin()
 

@@ -98,15 +98,6 @@ func (w *world) seed(t *testing.T, flags int) map[string]int64 {
 	return want
 }
 
-func shardsOf(flags map[string]int64) map[string]int {
-	out := map[string]int{}
-	for flag := range flags {
-		out[dynamoschema.Shard(flag)]++
-	}
-
-	return out
-}
-
 // The fold of a converged bucket equals the packed read, for the whole set and for each flag; the reads after it are
 // one request, and the reads before it are the 258 of the packed layout (the aggregate partition has no marker yet).
 func TestRollUp_EqualsPackedRead(t *testing.T) {
@@ -130,10 +121,9 @@ func TestRollUp_EqualsPackedRead(t *testing.T) {
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
 
-	perShard := shardsOf(want)
-	assert.Equal(t, len(perShard), report.ShardsFolded)
-	assert.Equal(t, dynamoschema.Shards-len(perShard), report.ShardsSkipped)
-	assert.Equal(t, len(want)+1, report.ItemsWritten, "the flags and the marker")
+	assert.Equal(t, dynamoschema.Shards, report.ShardsFolded, "an item for each shard, empty ones too")
+	assert.Zero(t, report.ShardsSkipped)
+	assert.Equal(t, dynamoschema.Shards+1, report.ItemsWritten, "the shard items and the marker")
 	assert.Equal(t, 1, report.BucketsFolded)
 	assert.Zero(t, report.BucketsFinal)
 
@@ -146,13 +136,13 @@ func TestRollUp_EqualsPackedRead(t *testing.T) {
 	cost = w.table.Stats(westRegion)
 	assert.Equal(t, 1, cost.Queries-before.Queries, "one query of the aggregate partition")
 	assert.Zero(t, cost.Batches-before.Batches)
-	assert.Equal(t, len(want)+1, cost.Items-before.Items, "the flags and the marker")
+	assert.Equal(t, dynamoschema.Shards+1, cost.Items-before.Items, "the shard items and the marker")
 
 	before = w.table.Stats(westRegion)
 	assert.Equal(t, int64(10+3), w.read(t, westRegion, "flag-10"))
 
 	cost = w.table.Stats(westRegion)
-	assert.Equal(t, 1, cost.Batches-before.Batches, "the named read: marker and flag in one request")
+	assert.Equal(t, 1, cost.Batches-before.Batches, "the named read: the shard item in one request")
 	assert.Equal(t, 1, cost.Queries-before.Queries, "the whole-set read is one query")
 }
 
@@ -286,7 +276,7 @@ func TestRollUp_LegacyItemsAreFolded(t *testing.T) {
 	assert.Equal(t, int64(10), w.read(t, eastRegion, "mixed"))
 }
 
-// failingWrites refuses the writes of the aggregate of one flag.
+// failingWrites refuses the writes of the shard aggregate of one flag.
 type failingWrites struct {
 	*ddbglobal.Client
 
@@ -300,7 +290,8 @@ func (f *failingWrites) BatchWriteItem(
 	for _, requests := range input.RequestItems {
 		for _, request := range requests {
 			sortKey, _ := request.PutRequest.Item["sk"].(*types.AttributeValueMemberS)
-			if f.fail.Load() && sortKey != nil && sortKey.Value == dynamoschema.AggSK(f.flag) {
+			if f.fail.Load() && sortKey != nil &&
+				sortKey.Value == dynamoschema.AggShardSK(dynamoschema.Shard(f.flag), 0) {
 				return nil, &smithy.GenericAPIError{Code: "InternalServerError", Message: modelMessage}
 			}
 		}
@@ -378,7 +369,12 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 	}
 
 	put(dynamoschema.MarkerSK, map[string]types.AttributeValue{})
-	put(dynamoschema.AggSK(flagA), map[string]types.AttributeValue{"n": &types.AttributeValueMemberN{Value: "999"}})
+	put(dynamoschema.AggShardSK(dynamoschema.Shard(flagA), 0), map[string]types.AttributeValue{
+		"c": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
+			flagA: &types.AttributeValueMemberN{Value: "999"},
+		}},
+		"parts": &types.AttributeValueMemberN{Value: "1"},
+	})
 
 	assert.Equal(
 		t,
@@ -388,19 +384,14 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 	)
 
 	w.table.Advance(time.Hour)
-	assert.Equal(t, int64(999), w.read(t, eastRegion, flagA), "past the first pass the marker is believed")
+	assert.Equal(t, int64(999), w.read(t, eastRegion, flagA), "past the first pass the shard item is believed")
 }
 
-// No flag key makes the sort key of the marker, and a flag that looks like it keeps its own aggregate.
-func TestRollUp_MarkerKeyCannotBeAFlag(t *testing.T) {
+// A flag key never makes a key of the aggregate partition (the shard items are keyed by shard), whatever it looks like.
+func TestRollUp_FlagKeysThatLookLikeKeysKeepTheirTotals(t *testing.T) {
 	t.Parallel()
 
-	flags := []string{"!", "f", "f!", "\x00", "~", "a", "f#"}
-
-	for _, flag := range flags {
-		assert.NotEqual(t, dynamoschema.MarkerSK, dynamoschema.AggSK(flag), flag)
-		assert.Less(t, dynamoschema.MarkerSK, dynamoschema.AggSK(flag), flag)
-	}
+	flags := []string{"!", "f", "f!", "\x00", "~", "a", "f#", "!c", "0a", "0a#1"}
 
 	w := newWorld()
 	east := w.writer(t, w.table.Region(eastRegion))
@@ -558,30 +549,29 @@ func TestRollUp_Cost(t *testing.T) {
 	t.Logf("one flag before %+v after %+v", beforeOne, afterOne)
 	t.Logf("whole set before %+v after %+v", beforeWhole, afterWhole)
 
-	assert.Equal(t, flags+1, report.ItemsWritten, "the aggregates and the marker")
-	assert.Equal(t, report.ItemsWritten, fold.Writes, "an item of a few hundred bytes is one write unit")
-	assert.Equal(t, report.ItemsWritten, fold.WriteUnits)
+	assert.Equal(t, dynamoschema.Shards+1, report.ItemsWritten, "the shard items and the marker")
+	assert.Equal(t, report.ItemsWritten, fold.Writes)
 	assert.Equal(t, report.Writes, fold.BatchWrites)
 	assert.Equal(t, 1+1+dynamoschema.Shards+1, report.Reads, "marker, stored aggregates, legacy, 256 shards")
 	assert.Less(t, afterWhole.Queries, 12)
 
 	if !raceBuild {
 		// the figures of the table of the documentation (docs/userguide/integrations/exporters/dynamodb.md)
-		assert.Equal(t, 531, fold.BatchWrites, "fold: BatchWriteItem calls")
+		assert.Equal(t, 11, fold.BatchWrites, "fold: BatchWriteItem calls (257 items in chunks of 25)")
 		assert.Equal(t, 258, fold.Queries, "fold: queries (stored aggregates, legacy, 256 shards)")
 		assert.Equal(t, 12800, fold.Items, "fold: items read")
 		assert.InDelta(t, 1946, fold.ReadUnits, 0.5, "fold: read units")
-		assert.Equal(t, 10001, fold.WriteUnits, "fold: write units")
+		assert.Equal(t, 257, fold.WriteUnits, "fold: write units (an item of about 600 bytes is one)")
 		assert.Equal(t, 258, beforeWhole.Queries, "whole set before: queries")
 		assert.InDelta(t, 1946, beforeWhole.ReadUnits, 0.5, "whole set before: read units")
 		assert.Equal(t, 1, afterWhole.Queries, "whole set after: queries")
-		assert.Equal(t, 10001, afterWhole.Items, "whole set after: items")
-		assert.InDelta(t, 130, afterWhole.ReadUnits, 0.5, "whole set after: read units")
+		assert.Equal(t, 257, afterWhole.Items, "whole set after: items")
+		assert.InDelta(t, 39, afterWhole.ReadUnits, 0.5, "whole set after: read units")
 		assert.InDelta(t, 9, beforeOne.ReadUnits, 0.5, "one flag before: read units")
-		assert.InDelta(t, 2, afterOne.ReadUnits, 0.5, "one flag after: read units")
+		assert.InDelta(t, 1, afterOne.ReadUnits, 0.5, "one flag after: read units")
 	}
 
-	assert.Equal(t, 1, afterOne.Batches, "marker and flag in one request")
+	assert.Equal(t, 1, afterOne.Batches, "the one shard item in one request")
 	assert.Zero(t, afterOne.Queries)
 	assert.Less(t, afterWhole.ReadUnits, beforeWhole.ReadUnits)
 }

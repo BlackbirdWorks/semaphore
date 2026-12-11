@@ -3,6 +3,7 @@ package dynamodbstore_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,25 +18,18 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
 
-// beforeMarker runs a function just before the write that holds the marker, as another region or another writer
-// would act between the reads of a fold and the arrival of its marker.
-type beforeMarker struct {
+// beforeWrites runs a function just before the first write of the shard aggregates, as another region or another
+// writer would act between the reads of a fold and the arrival of its aggregates.
+type beforeWrites struct {
 	*ddbglobal.Client
 
 	act func()
 }
 
-func (b beforeMarker) BatchWriteItem(
+func (b beforeWrites) BatchWriteItem(
 	ctx context.Context, input *dynamodb.BatchWriteItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
-	for _, request := range input.RequestItems {
-		for _, put := range request {
-			sortKey, _ := put.PutRequest.Item[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
-			if sortKey != nil && sortKey.Value == dynamoschema.MarkerSK {
-				b.act()
-			}
-		}
-	}
+	b.act()
 
 	out, err := b.Client.BatchWriteItem(ctx, input, opts...)
 	if err != nil {
@@ -66,7 +60,7 @@ func (s slowWrites) BatchWriteItem(
 }
 
 var (
-	_ dynamodbstore.RollUpClient = beforeMarker{}
+	_ dynamodbstore.RollUpClient = beforeWrites{}
 	_ dynamodbstore.RollUpClient = slowWrites{}
 )
 
@@ -96,12 +90,11 @@ func TestRoller_RollUp_MarkerOutlivesThePackedItems(t *testing.T) {
 		wantFlags map[string]int64
 		name      string
 		retention time.Duration
-		wantItems int64
 	}{
-		{name: "an empty bucket", wantFlags: map[string]int64{}, wantItems: 0},
+		{name: "an empty bucket", wantFlags: map[string]int64{}},
 		{
 			name: "packed items that expired before the final pass", packed: map[string]int64{rollFlag: 3},
-			retention: 24 * time.Hour, wantFlags: map[string]int64{rollFlag: 3}, wantItems: 1,
+			retention: 24 * time.Hour, wantFlags: map[string]int64{rollFlag: 3},
 		},
 	}
 
@@ -125,7 +118,6 @@ func TestRoller_RollUp_MarkerOutlivesThePackedItems(t *testing.T) {
 
 			marker := markerOf(t, roller)
 			assert.True(t, marker.Found, "the marker is alive seconds after the fold")
-			assert.Equal(t, row.wantItems, marker.Items)
 
 			w.advanceTo(dynamoschema.ConfirmPassAt(rollEnd()).Add(time.Minute))
 
@@ -138,15 +130,14 @@ func TestRoller_RollUp_MarkerOutlivesThePackedItems(t *testing.T) {
 			marker = markerOf(t, roller)
 			assert.True(t, marker.Found, "the confirm marker is alive")
 			assert.True(t, marker.Confirmed)
-			assert.Equal(t, row.wantItems, marker.Items)
 			assert.Equal(t, row.wantFlags, w.counts(t))
 		})
 	}
 }
 
-// A marker has no age test: a read right after the fold takes the aggregates, and a record that arrived after the
-// fold shows only after the next pass, at any age of the marker (the number does not go down when the marker ages).
-func TestStore_Counts_LateRecordsAndAnAgingMarker(t *testing.T) {
+// A shard aggregate has no age test: a read right after the fold takes it, and a record that arrived after the fold
+// shows only after the next pass, at any age of the item (the number does not go down when it ages).
+func TestStore_Counts_LateRecordsAndAnAgingAggregate(t *testing.T) {
 	t.Parallel()
 
 	w := newRollWorld()
@@ -172,10 +163,13 @@ func TestStore_Counts_LateRecordsAndAnAgingMarker(t *testing.T) {
 		t,
 		[]map[string]int64{one, one, one, one, one, one, one, one},
 		got,
-		"the aggregate at every age of the marker, named and whole set (a late-only flag is missing from the whole set)",
+		"the aggregate at every age, named and whole set (a late-only flag is missing from the whole set)",
 	)
 
-	assert.Equal(t, int64(4), w.counts(t, rollLate)[rollLate], "a named flag with no aggregate reads its packed items")
+	assert.Equal(
+		t, int64(0), w.counts(t, rollLate)[rollLate],
+		"documented: the shard item lists every flag of its fold, so a flag counted by late records only reads zero",
+	)
 
 	w.advanceTo(dynamoschema.SecondPassAt(rollEnd()).Add(time.Minute))
 
@@ -185,28 +179,38 @@ func TestStore_Counts_LateRecordsAndAnAgingMarker(t *testing.T) {
 	assert.Equal(t, map[string]int64{rollFlag: 5, rollLate: 4}, w.counts(t), "the next pass brings them")
 }
 
-// The first marker of a bucket: a reader that was reading the packed items sees a late record that the fold did not
+// The first aggregate of a shard: a reader that was reading the packed items sees a late record that the fold did not
 // count disappear until the next pass. This is the documented case, pinned so that it cannot widen.
-func TestStore_Counts_FirstMarkerDropsLateRecordsUntilTheNextPass(t *testing.T) {
+func TestStore_Counts_FirstAggregateDropsLateRecordsUntilTheNextPass(t *testing.T) {
 	t.Parallel()
 
 	w := newRollWorld()
 	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3})
 	w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
 
-	var between map[string]int64
+	var (
+		between map[string]int64
+		once    sync.Once
+	)
 
-	roller := w.roller(t, beforeMarker{Client: w.client, act: func() {
-		w.packed(t, store.Hour, "w2", map[string]int64{rollFlag: 2})
+	roller := w.roller(t, beforeWrites{Client: w.client, act: func() {
+		once.Do(func() {
+			w.packed(t, store.Hour, "w2", map[string]int64{rollFlag: 2})
 
-		between = w.counts(t, rollFlag)
+			between = w.counts(t, rollFlag)
+		})
 	}})
 
 	_, err := roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
 
-	assert.Equal(t, map[string]int64{rollFlag: 5}, between, "no marker yet: the packed items, late record included")
-	assert.Equal(t, map[string]int64{rollFlag: 3}, w.counts(t, rollFlag), "the first marker: the aggregate, without it")
+	assert.Equal(t, map[string]int64{rollFlag: 5}, between, "no aggregate yet: the packed items, late record included")
+	assert.Equal(
+		t,
+		map[string]int64{rollFlag: 3},
+		w.counts(t, rollFlag),
+		"the first aggregate: its fold, without the late record",
+	)
 
 	w.advanceTo(dynamoschema.SecondPassAt(rollEnd()).Add(time.Minute))
 
@@ -227,15 +231,16 @@ func TestRoller_RollUp_MarkerTimeIsTheWrite(t *testing.T) {
 	started := w.table.Now()
 	roller := w.roller(t, slowWrites{Client: w.client, table: w.table})
 
-	_, err := roller.RollUp(t.Context(), w.window())
+	report, err := roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
 
-	assert.Equal(t, started.Add(7*time.Minute).Unix(), markerOf(t, roller).At.Unix())
+	assert.Equal(t, 11, report.Writes, "257 items in chunks of 25")
+	assert.Equal(t, started.Add(11*7*time.Minute).Unix(), markerOf(t, roller).At.Unix())
 }
 
-// A whole-set read takes the aggregates only when the partition holds as many flag items as the marker says: with one
-// missing (it has not reached this region) it reads the packed items and returns the true numbers.
-func TestStore_Counts_WholeSetFallsBackWhenAnAggregateIsMissing(t *testing.T) {
+// A whole-set read takes the shards that have an aggregate item from it and reads only the others from the packed
+// items: with the item of one shard missing (it has not reached this region) the numbers are still the true ones.
+func TestStore_Counts_WholeSetReadsAMissingShardFromPackedItems(t *testing.T) {
 	t.Parallel()
 
 	w := newRollWorld()
@@ -251,26 +256,25 @@ func TestStore_Counts_WholeSetFallsBackWhenAnAggregateIsMissing(t *testing.T) {
 
 	before := w.table.Stats(rollRegn).Queries
 	assert.Equal(t, want, w.counts(t))
-	assert.Equal(t, 1, w.table.Stats(rollRegn).Queries-before, "all aggregates there: one query")
+	assert.Equal(t, 1, w.table.Stats(rollRegn).Queries-before, "all shard items there: one query")
 
 	require.True(
 		t,
-		w.table.Delete(rollRegn, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.AggSK(rollFlagB)),
+		w.table.Delete(
+			rollRegn,
+			dynamoschema.AggHourPK(rollSet, rollHour()),
+			dynamoschema.AggShardSK(dynamoschema.Shard(rollFlagB), 0),
+		),
 	)
 
 	before = w.table.Stats(rollRegn).Queries
-	assert.Equal(t, want, w.counts(t), "one aggregate missing: the packed items give the true numbers")
-	assert.Greater(
-		t,
-		w.table.Stats(rollRegn).Queries-before,
-		dynamoschema.Shards,
-		"the packed read of the whole bucket",
-	)
-
+	assert.Equal(t, want, w.counts(t), "one shard item missing: the packed items of that shard give the true numbers")
 	assert.Equal(
 		t,
-		int64(1),
-		w.counts(t, rollFlagB)[rollFlagB],
-		"the named read of the missing flag reads its packed items",
+		3,
+		w.table.Stats(rollRegn).Queries-before,
+		"the aggregate partition, the shard, the shared partition",
 	)
+
+	assert.Equal(t, int64(1), w.counts(t, rollFlagB)[rollFlagB], "the named read of the missing shard: packed items")
 }

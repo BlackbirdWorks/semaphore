@@ -32,18 +32,16 @@ const (
 	writerBytes = 12
 	// hoursPerDay is the length of a daily bucket.
 	hoursPerDay = 24
-	// maxItemBytes is the size budget of one counter item: DynamoDB refuses an item over 400 KB, and the totals of a
-	// shard that would pass this go to a further item (part) of the same writer. The room up to the limit is for the
-	// growth of the totals themselves (a total grows by a few digits) and for the estimate of the sizes.
-	maxItemBytes = 300 * 1024
+	// maxItemBytes is the size budget of one counter item ([dynamoschema.MaxItemBytes], shared with the aggregates):
+	// the totals of a shard that would pass this go to a further item (part) of the same writer.
+	maxItemBytes = dynamoschema.MaxItemBytes
 	// writerBytesLen is the length of the writer part of a sort key (see [writerKey]), maxParts the most parts the
 	// estimate counts digits for, numberSize the size of a number attribute at most, mapOverhead the overhead of the map
-	// and entryOverhead the one of an entry of it.
+	// and the overhead of an entry of it is [dynamoschema.EntryOverhead].
 	writerBytesLen = 32
 	maxParts       = 99999
 	numberSize     = 21
 	mapOverhead    = 3
-	entryOverhead  = 3
 )
 
 // itemKey is one counter item of this writer: one shard of one bucket of one flag set. The flags of a shard share the
@@ -257,9 +255,7 @@ func baseSize(key itemKey) int {
 }
 
 // entrySize is the size of one flag in the map: its key, the digits of its total and the overhead of an entry.
-func entrySize(flag string, count int64) int {
-	return len(flag) + len(strconv.FormatInt(count, 10)) + entryOverhead
-}
+func entrySize(flag string, count int64) int { return dynamoschema.EntrySize(flag, count) }
 
 // add counts delta into the total of the flag, in the part the flag is in; a flag that is new goes to the first part
 // with room for it, and to a new part when there is none.

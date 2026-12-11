@@ -1,6 +1,8 @@
 package dynamoschema_test
 
 import (
+	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -234,15 +236,57 @@ func TestAggregateKeys(t *testing.T) {
 	assert.Equal(t, "u4#d#2026-12-09#web", dynamoschema.AggDayPK("web", hourOf()))
 	assert.Equal(t, "u4#h#2026-12-09T14#a%23b", dynamoschema.AggHourPK("a#b", hourOf()))
 
-	for _, flag := range []string{"x", "!", "f", "f!"} {
-		got, ok := dynamoschema.FlagOfAggSK(dynamoschema.AggSK(flag))
-		assert.True(t, ok, flag)
-		assert.Equal(t, flag, got)
+	rows := []struct {
+		name      string
+		sortKey   string
+		wantShard string
+		wantPart  int
+		wantOK    bool
+	}{
+		{name: "first part", sortKey: dynamoschema.AggShardSK("0a", 0), wantShard: "0a", wantPart: 0, wantOK: true},
+		{name: "third part", sortKey: dynamoschema.AggShardSK("ff", 2), wantShard: "ff", wantPart: 2, wantOK: true},
+		{name: "the marker is no shard", sortKey: dynamoschema.MarkerSK},
+		{name: "the claim is no shard", sortKey: dynamoschema.ClaimSK},
+		{name: "upper case", sortKey: "0A"},
+		{name: "part zero spelled out", sortKey: "0a#0"},
+		{name: "part with a sign", sortKey: "0a#+1"},
+		{name: "no part number", sortKey: "0a#"},
+		{name: "long shard", sortKey: "0a0"},
 	}
 
-	_, ok := dynamoschema.FlagOfAggSK(dynamoschema.MarkerSK)
-	assert.False(t, ok, "the marker is no flag")
+	for _, row := range rows {
+		shard, part, ok := dynamoschema.ParseAggShardSK(row.sortKey)
+		assert.Equal(t, row.wantOK, ok, row.name)
+		assert.Equal(t, row.wantShard, shard, row.name)
+		assert.Equal(t, row.wantPart, part, row.name)
+	}
 
-	_, ok = dynamoschema.FlagOfAggSK(dynamoschema.ClaimSK)
-	assert.False(t, ok, "the claim is no flag")
+	assert.Less(t, dynamoschema.ClaimSK, dynamoschema.AggShardSK("00", 0), "bookkeeping sorts first")
+}
+
+func TestSplitTotals(t *testing.T) {
+	t.Parallel()
+
+	small := map[string]int64{"b": 2, "a": 1}
+	assert.Equal(t, []map[string]int64{small}, dynamoschema.SplitTotals(small))
+	assert.Equal(t, []map[string]int64{{}}, dynamoschema.SplitTotals(nil))
+
+	big := map[string]int64{}
+	long := strings.Repeat("x", 900)
+
+	for i := range 400 {
+		big[fmt.Sprintf("%s%04d", long, i)] = int64(i)
+	}
+
+	parts := dynamoschema.SplitTotals(big)
+	assert.Len(t, parts, 2)
+
+	merged := map[string]int64{}
+
+	for _, part := range parts {
+		maps.Copy(merged, part)
+	}
+
+	assert.Equal(t, big, merged)
+	assert.Equal(t, parts, dynamoschema.SplitTotals(big), "deterministic")
 }

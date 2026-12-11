@@ -3,6 +3,7 @@ package dynamoschema
 import (
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,9 +23,9 @@ const (
 	AttrAt      = "at"
 	AttrExp     = "exp"
 	AttrPass    = "pass"
-	// AttrItems is the attribute of the marker that holds the number of flag items in the aggregate partition after the
-	// pass that wrote the marker.
-	AttrItems = "items"
+	// AttrParts is the attribute of a shard aggregate that holds the number of parts of the shard in the write that
+	// made it.
+	AttrParts = "parts"
 	AttrFinal = "final"
 	// AttrConfirmed is the attribute of the marker that says the confirm pass ran: nothing folds the bucket after it.
 	AttrConfirmed = "confirmed"
@@ -263,14 +264,10 @@ const RollUpSlack = 24 * time.Hour
 // RollUpHorizon is how long after its end a bucket stays in the rounds of the roll-up.
 const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
 
-// aggPrefix and markerSK make the sort keys of an aggregate partition. Every flag item has a sort key that starts
-// with [aggPrefix] and the marker's is [MarkerSK]: they differ in the first byte whatever the flag key is, and the
-// marker's byte sorts before the flag items'.
-const (
-	aggPrefix = "f"
-	// MarkerSK is the sort key of the marker of a folded bucket, the first item of its aggregate partition.
-	MarkerSK = "!"
-)
+// MarkerSK is the sort key of the marker of a folded bucket, the first item of its aggregate partition. A shard
+// aggregate has the sort key [AggShardSK] (two hexadecimal digits, then optionally a part), which never starts with
+// "!".
+const MarkerSK = "!"
 
 // ClaimSK is the sort key of the claim item of a bucket, in its aggregate partition: after the marker and before every
 // flag item (it starts with the byte of the marker, which no flag item does). A relay that is about to fold the bucket
@@ -283,7 +280,8 @@ const ClaimSK = "!c"
 const ClaimLife = 10 * time.Minute
 
 // AggHourPK is the partition key of the aggregates of the hour that starts at start in a flag set: one item for each
-// flag ([AggSK]) and the marker ([MarkerSK]).
+// shard ([AggShardSK], more than one when its totals do not fit one item), and the bookkeeping items of the roll-up
+// ([MarkerSK], [ClaimSK]).
 func AggHourPK(flagSet string, start time.Time) string {
 	return aggVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
 }
@@ -293,13 +291,79 @@ func AggDayPK(flagSet string, start time.Time) string {
 	return aggVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
 }
 
-// AggSK is the sort key of the aggregate of a flag: a prefix and the flag key, so that no flag key can equal
-// [MarkerSK].
-func AggSK(flag string) string { return aggPrefix + flag }
+// AggShardSK is the sort key of part of the aggregate of a shard: the shard for the first part, the shard, a separator
+// and the number of the part for the others. One item is a complete answer for its shard when the shard has one part;
+// with more, the answer is complete when every part up to the first part's [AttrParts] is there with the same
+// [AttrPass] and [AttrAt].
+func AggShardSK(shard string, part int) string {
+	if part <= 0 {
+		return shard
+	}
 
-// FlagOfAggSK is the flag key of an aggregate sort key; false for the marker or any key that is not one.
-func FlagOfAggSK(sortKey string) (string, bool) {
-	flag, ok := strings.CutPrefix(sortKey, aggPrefix)
+	return shard + sep + strconv.Itoa(part)
+}
 
-	return flag, ok
+// ParseAggShardSK is the shard and the part of a sort key made by [AggShardSK]; false for any other key (the marker,
+// the claim).
+func ParseAggShardSK(sortKey string) (string, int, bool) {
+	shard, rest, split := strings.Cut(sortKey, sep)
+	if len(shard) != shardWidth || strings.Trim(shard, "0123456789abcdef") != "" {
+		return "", 0, false
+	}
+
+	if !split {
+		return shard, 0, true
+	}
+
+	part, err := strconv.Atoi(rest)
+	if err != nil || part <= 0 || strconv.Itoa(part) != rest {
+		return "", 0, false
+	}
+
+	return shard, part, true
+}
+
+// MaxItemBytes is the size budget of one item with a map of flag totals: DynamoDB refuses an item over 400 KB, and what
+// would pass this budget goes to a further item. The room up to the limit is for the growth of the totals and for the
+// estimate of the sizes.
+const MaxItemBytes = 300 * 1024
+
+// EntryOverhead is the overhead of one entry of a map of totals in the estimate of its size.
+const EntryOverhead = 3
+
+// aggBase is the estimate of the size of an aggregate item with no flag: its keys and the fixed attributes.
+const aggBase = maxPartitionKey + 256
+
+// EntrySize is the size of one flag in a map of totals: its key, the digits of its total and the overhead of an entry.
+func EntrySize(flag string, count int64) int {
+	return len(flag) + len(strconv.FormatInt(count, 10)) + EntryOverhead
+}
+
+// SplitTotals cuts the totals of a shard into the maps of its parts: the flags in order, each map within
+// [MaxItemBytes]. It is a function of the totals only, so that a write is deterministic. There is always at least one
+// map (an empty one for no flags).
+func SplitTotals(totals map[string]int64) []map[string]int64 {
+	flags := make([]string, 0, len(totals))
+	for flag := range totals {
+		flags = append(flags, flag)
+	}
+
+	slices.Sort(flags)
+
+	parts := []map[string]int64{{}}
+	size := aggBase
+
+	for _, flag := range flags {
+		entry := EntrySize(flag, totals[flag])
+
+		if size+entry > MaxItemBytes && len(parts[len(parts)-1]) > 0 {
+			parts = append(parts, map[string]int64{})
+			size = aggBase
+		}
+
+		parts[len(parts)-1][flag] = totals[flag]
+		size += entry
+	}
+
+	return parts
 }

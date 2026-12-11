@@ -104,9 +104,9 @@ func TestRollUp_LateRecordAfterTheFirstPass(t *testing.T) {
 	assert.Equal(t, int64(5), w.named(t, eastRegion, flagA), "a flag with an aggregate waits for the next pass")
 	assert.Equal(
 		t,
-		int64(3),
+		int64(0),
 		w.named(t, eastRegion, "late-only"),
-		"a flag with no aggregate is read from its packed items",
+		"documented: counted by late records only, it is zero until the next pass",
 	)
 
 	w.table.Advance(6 * time.Hour)

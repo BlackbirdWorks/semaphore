@@ -285,7 +285,7 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 	report, err = roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.BucketsFolded)
-	assert.Equal(t, 4, report.ItemsWritten, "three aggregates and the marker")
+	assert.Equal(t, dynamoschema.Shards+1, report.ItemsWritten, "an item for each shard, and the marker")
 	assert.Zero(t, report.BucketsFinal)
 
 	assert.Equal(t, want, w.counts(t), "the aggregates, at once: the marker has no age test")
@@ -300,18 +300,21 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 
-	// a late record: the flag with an aggregate waits for the next pass, a flag without one is read at once
+	// a late record: it waits for the next pass, whether its flag was in the fold or not (documented)
 	w.packed(t, store.Hour, "w3", map[string]int64{rollFlag: 2, rollLate: 9})
 
 	assert.Equal(t, int64(7), w.counts(t, rollFlag)[rollFlag], "stale until the next pass")
-	assert.Equal(t, int64(9), w.counts(t, rollLate)[rollLate], "no aggregate: the packed items")
+	assert.Equal(t, int64(0), w.counts(t, rollLate)[rollLate], "its shard item does not list it yet")
 	assert.Equal(t, int64(0), w.counts(t, "never")["never"])
 
 	w.advanceTo(dynamoschema.SecondPassAt(rollEnd()).Add(time.Minute))
 
 	report, err = roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
-	assert.Equal(t, 3, report.ItemsWritten, "the changed aggregate, the new one, the marker")
+	assert.Equal(
+		t, len(map[string]bool{dynamoschema.Shard(rollFlag): true, dynamoschema.Shard(rollLate): true})+1,
+		report.ItemsWritten, "the changed shard items, the marker",
+	)
 
 	w.advanceTo(dynamoschema.FinalPassAt(rollEnd()).Add(time.Minute))
 

@@ -198,7 +198,6 @@ type Client interface {
 type Marker struct {
 	At		"time".Time
 	Pass		int64
-	Items		int64
 	Found		bool
 	Final		bool
 	Confirmed	bool
@@ -206,6 +205,9 @@ type Marker struct {
 type Option func(*config)
 type RollUpClient interface {
 	Client
+	UpdateItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemOutput, error)
 	BatchWriteItem(
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemOutput, error)
@@ -337,7 +339,7 @@ const (
 	AttrExp		= "exp"
 	AttrPass	= "pass"
 
-	AttrItems	= "items"
+	AttrParts	= "parts"
 	AttrFinal	= "final"
 
 	AttrConfirmed	= "confirmed"
@@ -359,9 +361,6 @@ const (
 	ReplicationMargin	= 15 * "time".Minute
 )
 const (
-	MarkerSK = "!"
-)
-const (
 	PassFirst	= 1
 	PassSecond	= 2
 	PassFinal	= 3
@@ -375,22 +374,25 @@ const (
 const ClaimLife = 10 * "time".Minute
 const ClaimSK = "!c"
 const DefaultTable = "semaphore_usage"
+const EntryOverhead = 3
 const FirstPassAge = Lateness + SealDelay + ReplicationMargin
 const LastIndex = "last-index"
+const MarkerSK = "!"
 const MaxFlagBytes = 1003
+const MaxItemBytes = 307200
 const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
 const RollUpSlack = 24 * "time".Hour
 const Shards = 256
 func AggDayPK(flagSet string, start "time".Time) string
 func AggHourPK(flagSet string, start "time".Time) string
-func AggSK(flag string) string
+func AggShardSK(shard string, part int) string
 func ConfirmPassAt(end "time".Time) "time".Time
 func CounterSK(writer string, part int) string
 func DayPK(flagSet string, start "time".Time, shard string) string
+func EntrySize(flag string, count int64) int
 func ErrorCode(err error) (string, bool)
 func FinalPassAt(end "time".Time) "time".Time
 func FirstPassAt(end "time".Time) "time".Time
-func FlagOfAggSK(sortKey string) (string, bool)
 func HoldableFlag(flag string) bool
 func HoldableSet(flagSet string) bool
 func HourPK(flagSet string, start "time".Time, shard string) string
@@ -398,11 +400,13 @@ func LastGSK(at int64, flag string) (string, bool)
 func LastPK(flagSet string) string
 func LegacyDayPK(flagSet string, start "time".Time) string
 func LegacyHourPK(flagSet string, start "time".Time) string
+func ParseAggShardSK(sortKey string) (string, int, bool)
 func PassDue(end, now "time".Time) int
 func Reduce(err error) error
 func SecondPassAt(end "time".Time) "time".Time
 func Shard(flag string) string
 func ShardNames() []string
+func SplitTotals(totals map[string]int64) []map[string]int64
 
 ## sdk/v1/usage/layout
 const DefaultPrefix = "semaphore:usage"

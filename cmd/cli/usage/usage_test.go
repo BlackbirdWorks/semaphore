@@ -101,7 +101,7 @@ func TestRollupCmd_Run(t *testing.T) {
 				Connection: connDDB, From: hour10, Until: hour11,
 				FlagSets: []string{flagSet}, Kinds: []string{kindHr},
 			},
-			wantLines: []string{oneBucketFolded, "items written: 3"},
+			wantLines: []string{oneBucketFolded, "items written: 257"},
 			wantAggs:  2,
 		},
 		{
@@ -110,7 +110,7 @@ func TestRollupCmd_Run(t *testing.T) {
 				Connection: connDDB, From: "2099-06-15T10:00:00", Until: "2099-06-15T11:00:00",
 				FlagSets: []string{flagSet}, Kinds: []string{kindHr},
 			},
-			wantLines: []string{oneBucketFolded, "items written: 3"},
+			wantLines: []string{oneBucketFolded, "items written: 257"},
 			wantAggs:  2,
 		},
 		{

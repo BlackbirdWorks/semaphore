@@ -2,6 +2,8 @@ package dynamodbstore
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,101 +26,200 @@ func aggregateOf(res store.Granularity, flagSet string, start time.Time) string 
 	return dynamoschema.AggHourPK(flagSet, start)
 }
 
-// bucketAggregate is what the reads found of the aggregates of one bucket: its marker, and the count of each flag.
-// Nothing is added to the answer until the marker is known: a bucket without a usable one is read from packed items.
-type bucketAggregate struct {
+// aggPart is one item of the aggregate of a shard: the totals it holds, the pass and the time of the write that
+// made it, and the number of parts that write had.
+type aggPart struct {
 	counts map[string]int64
-	marker Marker
+	pass   int64
+	at     int64
+	parts  int64
+	exp    int64
 }
 
-// aggregates collects what the parallel reads find of the aggregates, for each position of the answer.
-type aggregates struct {
-	byPos map[int]*bucketAggregate
-	mu    sync.Mutex
-}
+// shardParts are the items of the aggregate of one shard of one bucket that a read found, by part number.
+type shardParts map[int]aggPart
 
-func (a *aggregates) at(pos int) *bucketAggregate {
-	held, ok := a.byPos[pos]
-	if !ok {
-		held = &bucketAggregate{counts: map[string]int64{}}
-		a.byPos[pos] = held
+// complete is the totals of the shard when what was found is one whole answer: the first part is there and so is every
+// part that it counts, all of one write (the same pass and time, the same number of parts). Anything less is not an
+// answer (replication delivers items one by one, in any order), and the shard is read from the packed items.
+func (p shardParts) complete() (map[string]int64, bool) {
+	base, ok := p[0]
+	if !ok || base.parts < 1 || base.parts > int64(len(p)) {
+		return nil, false
 	}
 
-	return held
+	out := make(map[string]int64, len(base.counts))
+	maps.Copy(out, base.counts)
+
+	for part := 1; part < int(base.parts); part++ {
+		other, held := p[part]
+		if !held || other.pass != base.pass || other.at != base.at || other.parts != base.parts {
+			return nil, false
+		}
+
+		maps.Copy(out, other.counts)
+	}
+
+	return out, true
 }
 
-// take records one item of the aggregate partition of the bucket at pos: the marker, or the aggregate of a flag.
+// aggregates collects what the parallel reads find of the aggregates: the parts of each shard of each bucket, for each
+// position of the answer.
+type aggregates struct {
+	byPos       map[int]map[string]shardParts
+	partitions  map[int]string
+	positionsOf map[string]int
+	mu          sync.Mutex
+}
+
+func newAggregates() *aggregates {
+	return &aggregates{
+		byPos: map[int]map[string]shardParts{}, partitions: map[int]string{}, positionsOf: map[string]int{},
+	}
+}
+
+func (a *aggregates) track(pos int, partition string) {
+	a.partitions[pos] = partition
+	a.positionsOf[partition] = pos
+}
+
+// take records one item of the aggregate partition of the bucket at pos; an item that is no shard aggregate (the
+// marker, the claim) or is not live is left out.
 func (a *aggregates) take(pos int, partition string, held item, now int64) {
 	sortKey, ok := text(held, dynamoschema.AttrSK)
-	key, okPK := text(held, dynamoschema.AttrPK)
+	shard, part, okShard := dynamoschema.ParseAggShardSK(sortKey)
+	counts := readPacked(held, partition, now)
 
-	if !ok || !okPK || key != partition || !live(held, now) {
+	if !ok || !okShard || counts == nil {
 		return
 	}
+
+	pass, _ := number(held, dynamoschema.AttrPass)
+	wrote, _ := number(held, dynamoschema.AttrAt)
+	parts, _ := number(held, dynamoschema.AttrParts)
+	exp, _ := number(held, dynamoschema.AttrExp)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if sortKey == dynamoschema.MarkerSK {
-		a.at(pos).marker = markerOf(held)
-
-		return
+	shards := a.byPos[pos]
+	if shards == nil {
+		shards = map[string]shardParts{}
+		a.byPos[pos] = shards
 	}
 
-	flag, isFlag := dynamoschema.FlagOfAggSK(sortKey)
-	count, okN := number(held, dynamoschema.AttrN)
+	if shards[shard] == nil {
+		shards[shard] = shardParts{}
+	}
 
-	if isFlag && okN && count >= 0 && dynamoschema.HoldableFlag(flag) {
-		a.at(pos).counts[flag] = count
+	shards[shard][part] = aggPart{counts: counts, pass: pass, at: wrote, parts: parts, exp: exp}
+}
+
+// collect is the function that sorts each item that a read returns into the bucket it belongs to.
+func (a *aggregates) collect(now int64) func(item) {
+	return func(held item) {
+		partition, _ := text(held, dynamoschema.AttrPK)
+		if pos, ok := a.positionsOf[partition]; ok {
+			a.take(pos, partition, held, now)
+		}
 	}
 }
 
-// readAgain is what has to be read from the packed items after the aggregates were taken: whole buckets (no marker,
-// or a partition with fewer flag items than the marker says) and flags of the buckets that have one.
+// readAgain is what has to be read from the packed items after the aggregates were taken: for a whole set the shards
+// of each bucket that have no complete aggregate, for named flags the flags of such shards.
 type readAgain struct {
-	partial map[int][]string
-	missing []int
+	flags  map[int][]string
+	shards map[int][]string
 }
 
-// commit adds the aggregates of the buckets that have a marker to the answer, whatever its age (an aggregate only
-// grows: the sum of a fold never goes down, and nothing deletes one). It returns the positions of the buckets that have
-// to be read from the packed items: those with no marker, and for a whole set those whose partition holds fewer flag
-// items than the marker says (the aggregates have not all reached this region). For the named flags (keys) it returns
-// the flags of the other buckets that have no aggregate while the marker is not confirmed: the aggregate may not have
-// reached this region, or the flag may have been counted by late records only, so its packed items are read.
+// commit adds the shards that have a complete aggregate to the answer (a flag that the item does not list is zero:
+// the item lists every flag of its shard as of its fold) and returns what is left to read from the packed items.
 func (a *aggregates) commit(found *tally, positions []int, keys []string) readAgain {
-	again := readAgain{partial: map[int][]string{}}
-	named := namedKeys(keys, dynamoschema.HoldableFlag)
+	again := readAgain{flags: map[int][]string{}, shards: map[int][]string{}}
 
 	for _, pos := range positions {
-		held := a.byPos[pos]
-		if held == nil || !held.marker.Found || (len(keys) == 0 && int64(len(held.counts)) < held.marker.Items) {
-			again.missing = append(again.missing, pos)
-
-			continue
-		}
-
-		for flag, count := range held.counts {
-			found.add(flag, pos, count)
-		}
-
-		if held.marker.Confirmed {
-			continue
-		}
-
-		for _, key := range named {
-			if _, ok := held.counts[key]; !ok {
-				again.partial[pos] = append(again.partial[pos], key)
+		if len(keys) == 0 {
+			if absent := a.commitWhole(found, pos); len(absent) > 0 {
+				again.shards[pos] = absent
 			}
+		} else if missing := a.commitNamed(found, pos, keys); len(missing) > 0 {
+			again.flags[pos] = missing
 		}
 	}
 
 	return again
 }
 
+// commitWhole adds every shard of the bucket at pos that has a complete aggregate, and returns the shards that have
+// not.
+func (a *aggregates) commitWhole(found *tally, pos int) []string {
+	var absent []string
+
+	for _, shard := range dynamoschema.ShardNames() {
+		counts, ok := a.byPos[pos][shard].complete()
+		if !ok {
+			absent = append(absent, shard)
+
+			continue
+		}
+
+		for flag, count := range counts {
+			found.add(flag, pos, count)
+		}
+	}
+
+	return absent
+}
+
+// commitNamed adds the named flags of the bucket at pos whose shard has a complete aggregate, and returns the others.
+func (a *aggregates) commitNamed(found *tally, pos int, keys []string) []string {
+	var missing []string
+
+	for _, key := range namedKeys(keys, dynamoschema.HoldableFlag) {
+		counts, ok := a.byPos[pos][dynamoschema.Shard(key)].complete()
+		if !ok {
+			missing = append(missing, key)
+
+			continue
+		}
+
+		if count, held := counts[key]; held {
+			found.add(key, pos, count)
+		}
+	}
+
+	return missing
+}
+
+// followUps are the keys of the further parts of the shards whose first part says that there are more, for the named
+// read (which asks for the first part of each shard only).
+func (a *aggregates) followUps() []item {
+	var keys []item
+
+	for pos, shards := range a.byPos {
+		for shard, held := range shards {
+			base, ok := held[0]
+			if !ok {
+				continue
+			}
+
+			for part := 1; part < int(min(base.parts, maxParts)); part++ {
+				if _, have := held[part]; !have {
+					keys = append(keys, keyOf(a.partitions[pos], dynamoschema.AggShardSK(shard, part)))
+				}
+			}
+		}
+	}
+
+	return keys
+}
+
+// maxParts bounds the parts that a read follows up (an item that says more is not believed).
+const maxParts = 64
+
 // aggregateTasks are the reads of the aggregates of the buckets at the positions: for named flags one BatchGetItem
-// chain over the marker and the flag items of every bucket, for a whole set one Query of the aggregate partition of
-// each bucket (its marker is its first item).
+// chain over the first part of the shard of each flag in each bucket, for a whole set one Query of the aggregate
+// partition of each bucket.
 func (s *Store) aggregateTasks(
 	aggs *aggregates, flagSet string, res store.Granularity, starts []time.Time, positions []int, keys []string,
 	now int64,
@@ -127,15 +228,19 @@ func (s *Store) aggregateTasks(
 		return nil
 	}
 
+	each := aggs.collect(now)
+
+	for _, pos := range positions {
+		aggs.track(pos, aggregateOf(res, flagSet, starts[pos]))
+	}
+
 	if len(keys) == 0 {
 		tasks := make([]func(context.Context) error, 0, len(positions))
 
 		for _, pos := range positions {
-			partition := aggregateOf(res, flagSet, starts[pos])
-
 			tasks = append(tasks, func(ctx context.Context) error {
-				return s.queryAll(ctx, s.partitionQuery(partition, now), func(held item) bool {
-					aggs.take(pos, partition, held, now)
+				return s.queryAll(ctx, s.partitionQuery(aggs.partitions[pos], now), func(held item) bool {
+					each(held)
 
 					return true
 				})
@@ -145,25 +250,18 @@ func (s *Store) aggregateTasks(
 		return tasks
 	}
 
-	named := namedKeys(keys, dynamoschema.HoldableFlag)
-	byPartition := make(map[string]int, len(positions))
-	wanted := make([]item, 0, len(positions)*(len(named)+1))
+	shards := map[string]struct{}{}
+	for _, key := range namedKeys(keys, dynamoschema.HoldableFlag) {
+		shards[dynamoschema.Shard(key)] = struct{}{}
+	}
+
+	wanted := make([]item, 0, len(positions)*len(shards))
 
 	for _, pos := range positions {
-		partition := aggregateOf(res, flagSet, starts[pos])
-		byPartition[partition] = pos
-
-		wanted = append(wanted, keyOf(partition, dynamoschema.MarkerSK))
-
-		for _, key := range named {
-			wanted = append(wanted, keyOf(partition, dynamoschema.AggSK(key)))
+		for _, shard := range slices.Sorted(maps.Keys(shards)) {
+			wanted = append(wanted, keyOf(aggs.partitions[pos], dynamoschema.AggShardSK(shard, 0)))
 		}
 	}
 
-	return s.batchGet(wanted, func(held item) {
-		partition, _ := text(held, dynamoschema.AttrPK)
-		if pos, ok := byPartition[partition]; ok {
-			aggs.take(pos, partition, held, now)
-		}
-	})
+	return s.batchGet(wanted, each)
 }

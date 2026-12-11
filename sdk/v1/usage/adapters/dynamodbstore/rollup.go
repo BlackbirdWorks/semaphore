@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -30,10 +31,13 @@ var (
 	ErrNilRollUpClient = errors.New("usage: nil dynamodb client for the roll-up")
 )
 
-// RollUpClient is what the roll-up needs of the DynamoDB client: the reads of [Client] and BatchWriteItem.
-// [*dynamodb.Client] is one.
+// RollUpClient is what the roll-up needs of the DynamoDB client: the reads of [Client], BatchWriteItem (the shard
+// aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
 type RollUpClient interface {
 	Client
+	UpdateItem(
+		ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.UpdateItemOutput, error)
 	BatchWriteItem(
 		ctx context.Context, params *dynamodb.BatchWriteItemInput, optFns ...func(*dynamodb.Options),
 	) (*dynamodb.BatchWriteItemOutput, error)
@@ -65,7 +69,7 @@ type RollUpReport struct {
 	// ShardsFolded is the number of shards whose aggregates were written, ShardsSkipped those that needed nothing
 	// (the same packed items as the last fold saw, or no counts at all).
 	ShardsFolded, ShardsSkipped int
-	// ItemsWritten is the number of items written (aggregates, fold states and markers).
+	// ItemsWritten is the number of items written (shard aggregates and markers).
 	ItemsWritten int
 	// Reads is the number of Query and BatchGetItem calls, Writes the number of BatchWriteItem calls.
 	Reads, Writes int
@@ -153,13 +157,12 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 
 // Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass is the number
 // of the last pass that did ([dynamoschema.PassFirst] to [dynamoschema.PassConfirm]), Final that the final pass ran
-// and Confirmed that the confirm pass did (nothing folds the bucket after it). Items is the number of flag items that
-// the aggregate partition held after that pass: a reader that finds fewer has not received them all yet. At is when the
-// marker was written (for operators: no read depends on it).
+// and Confirmed that the confirm pass did (nothing folds the bucket after it). It is the bookkeeping of the relays that
+// run the roll-up, and no read of counts uses it: a reader trusts one shard aggregate at a time. At is when the marker
+// was written.
 type Marker struct {
 	At        time.Time
 	Pass      int64
-	Items     int64
 	Found     bool
 	Final     bool
 	Confirmed bool
@@ -228,10 +231,9 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 func markerOf(held item) Marker {
 	at, _ := number(held, dynamoschema.AttrAt)
 	pass, _ := number(held, dynamoschema.AttrPass)
-	items, _ := number(held, dynamoschema.AttrItems)
 
 	return Marker{
-		Found: true, Pass: pass, Items: items, At: time.Unix(at, 0).UTC(),
+		Found: true, Pass: pass, At: time.Unix(at, 0).UTC(),
 		Final:     boolean(held, dynamoschema.AttrFinal),
 		Confirmed: boolean(held, dynamoschema.AttrConfirmed),
 	}
@@ -325,35 +327,15 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 		return errLegacy
 	}
 
-	var (
-		newest  = fold.retainUntil()
-		flags   = map[string]struct{}{}
-		newestM sync.Mutex
-	)
-
-	for flag := range stored {
-		flags[flag] = struct{}{}
-	}
-
+	plans := make([]shardPlan, dynamoschema.Shards)
 	tasks := make([]func(context.Context) error, 0, dynamoschema.Shards)
 
-	for _, shard := range dynamoschema.ShardNames() {
+	for i, shard := range dynamoschema.ShardNames() {
 		tasks = append(tasks, func(ctx context.Context) error {
-			result, errShard := r.shard(ctx, run, fold, shard, stored, legacy[shard])
-			if errShard != nil {
-				return errShard
-			}
+			plan, errShard := r.shard(ctx, run, fold, shard, stored[shard], legacy[shard])
+			plans[i] = plan
 
-			newestM.Lock()
-			defer newestM.Unlock()
-
-			newest = max(newest, result.expire)
-
-			for _, flag := range result.flags {
-				flags[flag] = struct{}{}
-			}
-
-			return nil
+			return errShard
 		})
 	}
 
@@ -362,29 +344,31 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 		return err
 	}
 
-	return r.writeMarker(ctx, run, fold, pass, newest, len(flags))
+	newest, err := r.writePlans(ctx, run, fold, pass, plans)
+	if err != nil {
+		return err
+	}
+
+	return r.writeMarker(ctx, run, fold, pass, newest)
 }
 
-// readStored reads what each flag of the bucket has stored: one Query of the aggregate partition. Every pass compares
+// readStored reads what each shard of the bucket has stored: one Query of the aggregate partition. Every pass compares
 // its sums with it, so a pass is self-correcting whatever region or pass wrote the aggregates.
-func (r *Roller) readStored(ctx context.Context, run *counters, fold folding) (map[string]int64, error) {
-	stored := map[string]int64{}
+func (r *Roller) readStored(ctx context.Context, run *counters, fold folding) (map[string]shardParts, error) {
+	aggs := newAggregates()
+	partition := fold.aggregate()
 
+	aggs.track(0, partition)
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.queryAll(ctx, r.store.partitionQuery(fold.aggregate(), fold.now), func(held item) bool {
-		sortKey, _ := text(held, dynamoschema.AttrSK)
-		count, ok := number(held, dynamoschema.AttrN)
-		flag, isFlag := dynamoschema.FlagOfAggSK(sortKey)
-
-		if ok && isFlag {
-			stored[flag] = count
-		}
+	each := aggs.collect(fold.now)
+	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
+		each(held)
 
 		return true
 	})
 
-	return stored, err
+	return aggs.byPos[0], err
 }
 
 // legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
@@ -425,38 +409,42 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 	return out, err
 }
 
-// shardResult is what one shard of one pass did.
-type shardResult struct {
-	flags  []string
+// shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
+// and whether it has to be written (what is stored differs, is not a whole answer, or is missing).
+type shardPlan struct {
+	totals map[string]int64
+	shard  string
 	expire int64
+	write  bool
+	stored bool
 }
 
-// shard folds one shard: the packed items are read and summed (with the shared items of earlier versions), and the
-// aggregates of the flags whose stored count differs are written. Nothing is deleted: a flag whose packed items have
-// expired keeps its aggregate.
+// shard computes one shard: the packed items are read and summed (with the shared items of earlier versions) and
+// merged with what is stored: a flag takes the greater of the two (a sum never legitimately goes down: packed items
+// expire, and a replica may lag), and a flag that is stored and no longer computable stays. Nothing is deleted.
 func (r *Roller) shard(
-	ctx context.Context, run *counters, fold folding, shard string, stored map[string]int64, legacy *legacyShard,
-) (shardResult, error) {
+	ctx context.Context, run *counters, fold folding, shard string, held shardParts, legacy *legacyShard,
+) (shardPlan, error) {
 	partition := partitionOf(fold.res, fold.set, fold.start, shard)
 	sums := map[string]int64{}
 	expire := fold.retainUntil()
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
-		for flag, count := range readPacked(held, partition, fold.now) {
+	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(item item) bool {
+		for flag, count := range readPacked(item, partition, fold.now) {
 			sums[flag] += count
 		}
 
-		if _, ok := held[dynamoschema.AttrCounts]; ok {
-			expires, _ := number(held, dynamoschema.AttrExp)
+		if _, ok := item[dynamoschema.AttrCounts]; ok {
+			expires, _ := number(item, dynamoschema.AttrExp)
 			expire = max(expire, expires)
 		}
 
 		return true
 	})
 	if err != nil {
-		return shardResult{}, err
+		return shardPlan{}, err
 	}
 
 	if legacy != nil {
@@ -467,50 +455,91 @@ func (r *Roller) shard(
 		expire = max(expire, legacy.expire)
 	}
 
-	flags := slices.Collect(maps.Keys(sums))
+	totals := map[string]int64{}
 
-	puts := aggregatePuts(fold, sums, expire, stored)
-	if len(puts) == 0 {
-		run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
+	for _, part := range held {
+		for flag, count := range part.counts {
+			totals[flag] = max(totals[flag], count)
+		}
 
-		return shardResult{expire: expire, flags: flags}, nil
+		expire = max(expire, part.exp)
 	}
-
-	err = r.put(ctx, run, puts)
-	if err != nil {
-		return shardResult{}, err
-	}
-
-	run.add(func(rep *RollUpReport) { rep.ShardsFolded++ })
-
-	return shardResult{expire: expire, flags: flags}, nil
-}
-
-// aggregatePuts are the aggregate items of the flags of a shard whose stored count differs from the sum.
-func aggregatePuts(fold folding, sums map[string]int64, expire int64, stored map[string]int64) []item {
-	puts := make([]item, 0, len(sums))
-	partition := fold.aggregate()
 
 	for flag, sum := range sums {
-		if had, ok := stored[flag]; ok && had == sum {
+		totals[flag] = max(totals[flag], sum)
+	}
+
+	whole, complete := held.complete()
+
+	return shardPlan{
+		shard: shard, totals: totals, expire: expire, stored: len(held) > 0,
+		write: !complete || !maps.Equal(whole, totals),
+	}, nil
+}
+
+// writePlans writes the aggregate items of the shards that need it, in chunks of one BatchWriteItem each, and returns
+// the newest expiry. A bucket with no count at all has no aggregate item (its shards are empty, the reads of them are
+// cheap); one with any count has an item for every shard, even an empty one, so that a whole-set read asks the packed
+// items for no shard.
+func (r *Roller) writePlans(
+	ctx context.Context, run *counters, fold folding, pass int, plans []shardPlan,
+) (int64, error) {
+	hasData := slices.ContainsFunc(plans, func(plan shardPlan) bool { return len(plan.totals) > 0 })
+	newest := fold.retainUntil()
+
+	var puts []item
+
+	for _, plan := range plans {
+		newest = max(newest, plan.expire)
+
+		if !plan.write || (!hasData && !plan.stored) {
+			run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
+
 			continue
 		}
 
-		puts = append(puts, item{
-			dynamoschema.AttrPK: strAttr(partition), dynamoschema.AttrSK: strAttr(dynamoschema.AggSK(flag)),
-			dynamoschema.AttrN: numAttr(sum), dynamoschema.AttrExp: numAttr(expire),
-		})
+		puts = append(puts, r.shardItems(fold, pass, plan)...)
+
+		run.add(func(rep *RollUpReport) { rep.ShardsFolded++ })
 	}
 
-	return puts
+	return newest, r.put(ctx, run, puts)
 }
 
-// writeMarker writes the marker, last: its presence says that every shard of the bucket was folded by the pass. It is
-// written by every pass, so that the relays that look at the bucket after it see which passes ran. Its time is the time
-// of the write, and items is the number of flag items that the aggregate partition holds now.
-func (r *Roller) writeMarker(
-	ctx context.Context, run *counters, fold folding, pass int, expire int64, items int,
-) error {
+// shardItems are the items of one shard aggregate: one, or more when the totals do not fit the size budget; all of one
+// write carry the same pass, time and number of parts.
+func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
+	parts := dynamoschema.SplitTotals(plan.totals)
+	out := make([]item, len(parts))
+	wrote := r.store.instant()
+
+	for i, part := range parts {
+		totals := make(map[string]types.AttributeValue, len(part))
+		for flag, count := range part {
+			totals[flag] = numAttr(count)
+		}
+
+		out[i] = item{
+			dynamoschema.AttrPK: strAttr(
+				fold.aggregate(),
+			),
+			dynamoschema.AttrSK:     strAttr(dynamoschema.AggShardSK(plan.shard, i)),
+			dynamoschema.AttrCounts: &types.AttributeValueMemberM{Value: totals},
+			dynamoschema.AttrPass:   numAttr(int64(pass)),
+			dynamoschema.AttrAt:     numAttr(wrote),
+			dynamoschema.AttrParts:  numAttr(int64(len(parts))),
+			dynamoschema.AttrExp:    numAttr(plan.expire),
+		}
+	}
+
+	return out
+}
+
+// writeMarker writes the marker, last: it is the bookkeeping of the relays (which pass ran), and no read of counts
+// depends on it. The write is conditional on the replica it goes to: a marker never replaces one of a higher pass
+// there. Across regions the order of two markers is last writer wins, so a slow lower pass can still leave a lower
+// marker: that only costs a further fold.
+func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, pass int, expire int64) error {
 	run.add(func(rep *RollUpReport) {
 		rep.BucketsFolded++
 
@@ -519,14 +548,36 @@ func (r *Roller) writeMarker(
 		}
 	})
 
-	return r.put(ctx, run, []item{{
-		dynamoschema.AttrPK: strAttr(fold.aggregate()), dynamoschema.AttrSK: strAttr(dynamoschema.MarkerSK),
-		dynamoschema.AttrAt: numAttr(r.store.instant()), dynamoschema.AttrPass: numAttr(int64(pass)),
-		dynamoschema.AttrItems:     numAttr(int64(items)),
-		dynamoschema.AttrFinal:     &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassFinal},
-		dynamoschema.AttrConfirmed: &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassConfirm},
-		dynamoschema.AttrExp:       numAttr(max(expire, fold.retainUntil())),
-	}})
+	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(r.store.table),
+		Key:       keyOf(fold.aggregate(), dynamoschema.MarkerSK),
+		UpdateExpression: aws.String(
+			"SET #at = :at, #pass = :pass, #final = :final, #confirmed = :confirmed, #exp = :exp"),
+		ConditionExpression: aws.String("attribute_not_exists(#pass) OR #pass <= :pass"),
+		ExpressionAttributeNames: map[string]string{
+			"#at": dynamoschema.AttrAt, "#pass": dynamoschema.AttrPass, "#final": dynamoschema.AttrFinal,
+			"#confirmed": dynamoschema.AttrConfirmed, "#exp": dynamoschema.AttrExp,
+		},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":at": numAttr(r.store.instant()), ":pass": numAttr(int64(pass)),
+			":final":     &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassFinal},
+			":confirmed": &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassConfirm},
+			":exp":       numAttr(max(expire, fold.retainUntil())),
+		},
+	})
+
+	var refused *types.ConditionalCheckFailedException
+	if err == nil || errors.As(err, &refused) {
+		run.add(func(rep *RollUpReport) {
+			if err == nil {
+				rep.ItemsWritten++
+			}
+		})
+
+		return nil
+	}
+
+	return reduced(err)
 }
 
 // put writes the items in chunks of [putChunk]; the ones that the service leaves unprocessed are sent again, at most

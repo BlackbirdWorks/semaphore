@@ -50,25 +50,22 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 		Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 3, report.ItemsWritten, "two aggregates and the marker")
+	assert.Equal(t, dynamoschema.Shards+1, report.ItemsWritten, "an item for each shard, and the marker")
 
 	marker := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.MarkerSK)
 	require.NotNil(t, marker)
 	assert.EqualValues(t, dynamoschema.PassDue(rollHour().Add(time.Hour), readNow()), intOf(t, marker, "pass"))
 
-	flag := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.AggSK(flagA))
-	require.NotNil(t, flag)
-	assert.EqualValues(t, 7, intOf(t, flag, "n"))
+	shardA := dynamoschema.AggShardSK(dynamoschema.Shard(flagA), 0)
+	item := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), shardA)
+	require.NotNil(t, item)
+	assert.EqualValues(t, 1, intOf(t, item, "parts"))
 
-	series, err := reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
-	require.NoError(t, err)
+	counts, okC := item["c"].(*types.AttributeValueMemberM)
+	require.True(t, okC)
+	assert.Equal(t, numAttr(7), counts.Value[flagA])
 
-	got := map[string]int64{}
-	for _, one := range series {
-		got[one.Key] = one.Buckets[0].Count
-	}
-
-	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, got)
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader))
 
 	// a second pass over the unchanged bucket writes nothing
 	again, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
@@ -78,56 +75,121 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, again.ItemsWritten)
 
-	// the aggregate path: a number written into an aggregate directly is the number the reads return, named (the
-	// BatchGetItem of the marker and the flag items, with the projection of the reader) and whole (the Query of the
-	// aggregate partition), so the answer cannot come from the packed items
-	tbl.put(t, map[string]types.AttributeValue{
-		"pk": strAttr(dynamoschema.AggHourPK(rollSet, rollHour())), "sk": strAttr(dynamoschema.AggSK(flagA)),
-		dynamoschema.AttrN: numAttr(99), dynamoschema.AttrExp: numAttr(readNow().Add(24 * time.Hour).Unix()),
-	})
+	require.NotEqual(t, dynamoschema.Shard(flagA), dynamoschema.Shard(flagB))
+
+	// the aggregate path: a number written into a shard item directly is the number the reads return, named (the
+	// BatchGetItem of the first part, with the projection of the reader) and whole (the Query of the aggregate
+	// partition), so the answer cannot come from the packed items
+	poison := func(part int, pass, wrote, parts int64, totals map[string]int64) {
+		held := map[string]types.AttributeValue{}
+		for flag, total := range totals {
+			held[flag] = numAttr(total)
+		}
+
+		tbl.put(t, map[string]types.AttributeValue{
+			"pk":                    strAttr(dynamoschema.AggHourPK(rollSet, rollHour())),
+			"sk":                    strAttr(dynamoschema.AggShardSK(dynamoschema.Shard(flagA), part)),
+			dynamoschema.AttrCounts: &types.AttributeValueMemberM{Value: held},
+			dynamoschema.AttrPass: numAttr(
+				pass,
+			),
+			dynamoschema.AttrAt:    numAttr(wrote),
+			dynamoschema.AttrParts: numAttr(parts),
+			dynamoschema.AttrExp:   numAttr(readNow().Add(24 * time.Hour).Unix()),
+		})
+	}
+
+	poison(0, 1, 100, 1, map[string]int64{flagA: 99})
 
 	named, err := reader.Counts(
 		t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), []string{flagA, flagB},
 	)
 	require.NoError(t, err)
-	require.Len(t, named, 2)
-	assert.Equal(t, int64(99), named[0].Buckets[0].Count, "named read: the aggregate, not the packed 7")
-	assert.Equal(t, int64(5), named[1].Buckets[0].Count)
+	assert.Equal(
+		t,
+		map[string]int64{flagA: 99, flagB: 5},
+		countsOf(named),
+		"named read: the shard items, not the packed 7",
+	)
+	assert.Equal(t, map[string]int64{flagA: 99, flagB: 5}, wholeCounts(t, reader), "whole set: the aggregate partition")
 
-	whole, err := reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
-	require.NoError(t, err)
-	assert.Equal(t, map[string]int64{flagA: 99, flagB: 5}, countsOf(whole), "whole set: the aggregate partition")
+	// a shard of two parts of one write is one answer (the projection carries parts, pass and at)
+	poison(0, 1, 100, 2, map[string]int64{flagA: 99})
+	poison(1, 1, 100, 2, map[string]int64{poisonedFlag: 3})
+	assert.Equal(
+		t, map[string]int64{flagA: 99, flagB: 5, poisonedFlag: 3}, wholeCounts(t, reader), "both parts of one write",
+	)
 
-	// a flag item that is missing while the marker says two: the whole set falls back to the packed items and returns
-	// the true numbers; the named read of the flag does too
+	// parts of two writes are no answer: the shard is read from the packed items (a dropped pass or at would match)
+	poison(1, 2, 100, 2, map[string]int64{poisonedFlag: 3})
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "another pass: packed")
+	poison(1, 1, 101, 2, map[string]int64{poisonedFlag: 3})
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "another time: packed")
+
+	// a shard item that is missing: that shard is read from the packed items, the others from their items
+	poison(0, 1, 100, 1, map[string]int64{flagA: 99})
+
 	_, err = tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{
 		TableName: aws.String(tbl.name),
 		Key: map[string]types.AttributeValue{
-			"pk": strAttr(dynamoschema.AggHourPK(rollSet, rollHour())), "sk": strAttr(dynamoschema.AggSK(flagB)),
+			"pk": strAttr(dynamoschema.AggHourPK(rollSet, rollHour())),
+			"sk": strAttr(dynamoschema.AggShardSK(dynamoschema.Shard(flagB), 0)),
 		},
 	})
 	require.NoError(t, err)
 
-	whole, err = reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
-	require.NoError(t, err)
-	assert.Equal(
-		t,
-		map[string]int64{flagA: 7, flagB: 5},
-		countsOf(whole),
-		"the packed items: fewer flags than the marker says",
-	)
+	assert.Equal(t, map[string]int64{flagA: 99, flagB: 5}, wholeCounts(t, reader), "only the missing shard falls back")
 
 	named, err = reader.Counts(
-		t.Context(),
-		rollSet,
-		store.Hour,
-		rollHour(),
-		rollHour().Add(time.Hour),
-		[]string{flagB},
+		t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), []string{flagB},
 	)
 	require.NoError(t, err)
-	assert.Equal(t, int64(5), named[0].Buckets[0].Count, "a flag with no aggregate: its packed items")
+	assert.Equal(t, int64(5), named[0].Buckets[0].Count, "a flag with no shard item: its packed items")
+
+	// the confirm pass, and the projection of the marker: every attribute the code reads comes back
+	later, err := dynamodbstore.NewRoller(
+		tbl.client, tbl.name, dynamodbstore.WithNow(func() time.Time {
+			return dynamoschema.ConfirmPassAt(rollHour().Add(time.Hour)).Add(time.Minute)
+		}),
+	)
+	require.NoError(t, err)
+
+	_, err = later.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
+		Kinds: []store.Granularity{store.Hour}, Force: true,
+	})
+	require.NoError(t, err)
+
+	for _, consistent := range []bool{true, false} {
+		read := later.Markers
+		if !consistent {
+			read = later.PeekMarkers
+		}
+
+		markers, errRead := read(t.Context(), []dynamodbstore.BucketRef{
+			{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
+		})
+		require.NoError(t, errRead)
+		require.Len(t, markers, 1)
+		assert.True(t, markers[0].Found)
+		assert.EqualValues(t, dynamoschema.PassConfirm, markers[0].Pass, "pass is projected")
+		assert.True(t, markers[0].Final, "final is projected")
+		assert.True(t, markers[0].Confirmed, "confirmed is projected")
+		assert.False(t, markers[0].At.IsZero(), "at is projected")
+	}
 }
+
+func wholeCounts(t *testing.T, reader *dynamodbstore.Store) map[string]int64 {
+	t.Helper()
+
+	series, err := reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
+	require.NoError(t, err)
+
+	return countsOf(series)
+}
+
+// poisonedFlag is a flag that no packed item holds: it can only come from a shard item.
+const poisonedFlag = "poisoned-x"
 
 func countsOf(series []store.KeySeries) map[string]int64 {
 	out := map[string]int64{}
