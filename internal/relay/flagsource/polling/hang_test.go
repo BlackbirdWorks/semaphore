@@ -49,6 +49,8 @@ const (
 	hangSlow
 	// hangSlowHonour answers what the store holds when the read began, after its delay, unless its context ends first.
 	hangSlowHonour
+	// hangDeadline answers at once with the deadline error of the store's own request timeout.
+	hangDeadline
 )
 
 // hangStore is a store whose reads of chosen keys hang.
@@ -65,6 +67,8 @@ type hangStore struct {
 	most      map[string]int
 	total     int
 	mostTotal int
+	// listDelay is the time a listing takes, on the clock of the test.
+	listDelay time.Duration
 	hmu       sync.Mutex
 }
 
@@ -108,6 +112,8 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 		case <-ctx.Done():
 			return objectstore.Object{}, fmt.Errorf("get: %w", context.Cause(ctx))
 		}
+	case hangDeadline:
+		return objectstore.Object{}, fmt.Errorf("get: %w", context.DeadlineExceeded)
 	case hangHonour:
 		h.memStore.gets.Add(1)
 		h.memStore.mu.Lock()
@@ -129,6 +135,13 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	}
 
 	return h.memStore.Get(ctx, req)
+}
+
+// List is the listing of the memory store, after listDelay.
+func (h *hangStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	time.Sleep(h.listDelay)
+
+	return h.memStore.List(ctx, req)
 }
 
 // slow makes the reads of the flag file b take delay each: the store ignores the cancellation.
@@ -351,12 +364,243 @@ func TestSource_Run_ColdStartAHangingFileHoldsThePassUntilTheStartDeadline(t *te
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(both))
 		require.Len(t, both.Failed, 1)
 		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
-		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
+		assert.Equal(t, flagsource.ReasonTimeout, both.Failed[0].Reason)
 		assert.Equal(t, map[string]string{fileC: flagFile(3)}, filesOf(other))
 		assert.Empty(t, other.Failed)
 
 		run.stop(t)
 	})
+}
+
+// A flag file that hangs for ever at a cold start is told as a timeout at the start deadline and as a timeout at the
+// passes after it: one cause, one reason, so that an operator is not sent first to the store and then to the file.
+func TestSource_Run_ColdStartAHungFileHasOneReasonAtEveryPass(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.hang(fileB, hangHonour, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		var told []flagsource.Reason
+
+		for range 8 {
+			time.Sleep(startBound / 2)
+			synctest.Wait()
+
+			for _, event := range run.drain() {
+				for _, failed := range event.Failed {
+					assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, failed.Ref)
+
+					told = append(told, failed.Reason)
+				}
+			}
+		}
+
+		require.NotEmpty(t, told, "the hung file is told")
+
+		for _, reason := range told {
+			assert.Equal(t, flagsource.ReasonTimeout, reason)
+		}
+
+		run.stop(t)
+	})
+}
+
+// A request timeout of the store itself is a failed read of the store (unavailable), at the start and after it, and
+// never the timeout of the start deadline: only a read that the start deadline ended is that.
+func TestSource_Run_AStoreDeadlineBeforeTheStartDeadlineIsAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.hang(fileB, hangDeadline, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		synctest.Wait()
+
+		events := run.drain()
+		both := setOf(events, "ab.yaml")
+		require.NotNil(t, both)
+		require.Len(t, both.Failed, 1)
+		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
+		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
+		assert.Contains(t, both.Failed[0].Detail, "the store could not be read now")
+
+		run.stop(t)
+	})
+}
+
+// Which store trouble an operator sees at a cold start, as the status of the source shows it (the last error names the
+// connection) and as the flag set shows it (the reason of the failed file or flag set): a dead store is told as a
+// connection that cannot be read, with the reason timeout for its files; one hung file among healthy ones is the
+// timeout of that file alone and the connection is not in trouble; a healthy store whose listing is slow serves
+// everything and shows nothing.
+func TestSource_Run_ColdStartWhatTheOperatorSeesOfASlowStore(t *testing.T) {
+	t.Parallel()
+
+	const trouble = "cannot read the connection"
+
+	tests := []struct {
+		// setup shapes the store before the run
+		setup func(store *hangStore)
+		name  string
+		// wantTrouble is the text that the last error holds, empty when there is no error
+		wantTrouble string
+		// wantReasons is the reason of each failed file of the flag set ab.yaml, wantKind its kind
+		wantReasons []flagsource.Reason
+		wantAt      time.Duration
+		wantKind    flagsource.Kind
+	}{
+		{
+			name: "a dead store at start-up",
+			setup: func(store *hangStore) {
+				for _, key := range []string{setsPrefix + "ab.yaml", setsPrefix + "c.yaml", fileA, fileB, fileC} {
+					store.hang(key, hangHonour, "")
+				}
+			},
+			wantKind:    flagsource.KindUnreadable,
+			wantTrouble: trouble,
+			wantAt:      startBound,
+		},
+		{
+			name:        "one hung file among healthy ones",
+			setup:       func(store *hangStore) { store.hang(fileB, hangHonour, "") },
+			wantKind:    flagsource.KindSet,
+			wantReasons: []flagsource.Reason{flagsource.ReasonTimeout},
+			wantAt:      startBound,
+		},
+		{
+			name:     "a healthy store whose first listing is slow (two listings of 15 s)",
+			setup:    func(store *hangStore) { store.listDelay = 15 * time.Second },
+			wantKind: flagsource.KindSet,
+			wantAt:   30 * time.Second,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				begin := time.Now()
+				store := newHangStore(hangFiles())
+				tt.setup(store)
+
+				run := runHang(t, store, begin.Add(startBound))
+
+				time.Sleep(tt.wantAt - time.Nanosecond)
+				synctest.Wait()
+				assert.Empty(t, run.drain(), "nothing is sent before")
+
+				time.Sleep(time.Nanosecond)
+				synctest.Wait()
+
+				set := setOf(run.drain(), "ab.yaml")
+				require.NotNil(t, set)
+				assert.Equal(t, tt.wantKind, set.Kind)
+
+				reasons := make([]flagsource.Reason, 0, len(set.Failed))
+				for _, failed := range set.Failed {
+					reasons = append(reasons, failed.Reason)
+				}
+
+				if tt.wantReasons == nil {
+					assert.Empty(t, reasons)
+				} else {
+					assert.Equal(t, tt.wantReasons, reasons)
+				}
+
+				last := run.src.Stats().LastError
+				if tt.wantTrouble == "" {
+					assert.Empty(t, last, "the status shows no trouble")
+				} else {
+					assert.Contains(t, last, tt.wantTrouble)
+					assert.NotEmpty(t, run.logs.lines(tt.wantTrouble), "the log names the connection")
+				}
+
+				run.stop(t)
+			})
+		})
+	}
+}
+
+// After the start the same holds, pass after pass: a store that answers none of the reads of a pass (every object of
+// the connection changed and hangs) is the trouble of the connection, in the status and in the log; the reads of one
+// object that hangs, among objects that answer or that need no request, are the timeout of that object only.
+func TestSource_Run_AfterTheStartOnlyAStoreThatAnswersNothingIsTroubleOfTheConnection(t *testing.T) {
+	t.Parallel()
+
+	const trouble = "cannot read the connection"
+
+	tests := []struct {
+		name string
+		// changed are the numbers of the flag files that change and, of these, hung the ones that then hang; the flag
+		// set file changes and hangs when allHang is set (then no flag file is asked for)
+		changed     []int
+		hung        []int
+		allHang     bool
+		wantTrouble bool
+		wantSlow    int
+	}{
+		{name: "the flag set file changes and hangs", allHang: true, wantTrouble: true, wantSlow: 1},
+		{name: "every file changes and one hangs", changed: []int{0, 1, 2}, hung: []int{1}, wantSlow: 1},
+		{
+			name:     "one file changes and hangs, the others need no request",
+			changed:  []int{1},
+			hung:     []int{1},
+			wantSlow: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store, names := bigStore(3)
+				run := runHangWith(t, store, time.Time{}, fastPoll, 4)
+
+				time.Sleep(fastBound + time.Second)
+				synctest.Wait()
+				require.Len(t, filesOf(setOf(run.drain(), "x.yaml")), 3, "every file is served first")
+				require.Empty(t, run.src.Stats().LastError)
+
+				if tt.allHang {
+					store.put(setsPrefix+"x.yaml", setOfFiles("key-x", names...)+"# changed\n")
+					store.hang(setsPrefix+"x.yaml", hangHonour, "")
+				}
+
+				for _, i := range tt.changed {
+					store.put("flags/"+names[i]+".yaml", flagFile(2))
+				}
+
+				for _, i := range tt.hung {
+					store.hang("flags/"+names[i]+".yaml", hangHonour, "")
+				}
+
+				time.Sleep(3 * fastBound)
+				synctest.Wait()
+
+				assert.Equal(t, tt.wantSlow, run.src.Stats().SlowReads, "the hung reads were made")
+
+				last := run.src.Stats().LastError
+				if tt.wantTrouble {
+					assert.Contains(t, last, trouble)
+					assert.NotEmpty(t, run.logs.lines(trouble), "the log names the connection")
+				} else {
+					assert.Empty(t, last, "the connection is not in trouble")
+					assert.Empty(t, run.logs.lines(trouble))
+				}
+
+				run.stop(t)
+			})
+		})
+	}
 }
 
 // versionOf is the number v of the flag file served for the object in the event: "{v: N}".
@@ -837,7 +1081,7 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(event))
 		require.Len(t, event.Failed, 1)
 		assert.Equal(t, flagsource.FileSegments, event.Failed[0].Kind)
-		assert.Equal(t, flagsource.ReasonUnavailable, event.Failed[0].Reason)
+		assert.Equal(t, flagsource.ReasonTimeout, event.Failed[0].Reason)
 
 		run.stop(t)
 	})

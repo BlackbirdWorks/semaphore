@@ -414,6 +414,22 @@ func (s *lane) timedOut() *entry {
 	}
 }
 
+// startEnded tells that the first pass of the lane runs and the start deadline has passed: a deadline error of a read
+// is the one of [lane.request] then.
+func (s *lane) startEnded() bool {
+	return s.starting.Load() && !time.Now().Before(s.cfg.StartDeadline)
+}
+
+// startTimedOut is the entry of an object whose read the start deadline ended: the same failed file, with the same
+// reason, as [lane.timedOut] gives at the passes after the start. Whoever acts on it sees one reason, whether the pass
+// that told it ran before or after the start.
+func startTimedOut() *entry {
+	return &entry{
+		problem:   problemf(flagsource.ReasonTimeout, "the read took longer than the start deadline allowed"),
+		transient: true,
+	}
+}
+
 // endRead frees the object and the reader slot of a read that answered within the wait of the pass.
 func (s *lane) endRead(key string) {
 	s.mu.Lock()

@@ -20,6 +20,10 @@ type AllFlags struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
+	// jsonType is the value of the Content-Type header of an answer, made once by [NewAllFlags]: the header map of a
+	// response takes the slice as it is (nothing writes into it, and its capacity is one, so an Add copies), where Set
+	// would allocate one for each answer. Every controller comes from the constructor.
+	jsonType []string
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
@@ -28,6 +32,7 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		tracing:        TracingOf(opts),
+		jsonType:       []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 }
 
@@ -92,7 +97,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		encodeValues(enc, allFlags.GetFlags())
 	}
 
-	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	w.Header()[protocol.HeaderContentType] = h.jsonType
 	w.WriteHeader(http.StatusOK)
 
 	body, werr := allFlags.MarshalWireLine()
