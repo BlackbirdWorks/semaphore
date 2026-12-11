@@ -275,7 +275,8 @@ Which segments follow a version, with DAX:
 `daxEndpoint` on a connection that no dynamic segment uses is accepted: the relay logs one warning that names the
 connection ("daxEndpoint is set but no dynamic segment uses this connection"), so that you can add segments later.
 
-Is DAX working? At the start the relay reads one key that cannot exist through DAX. A wrong endpoint or a missing
+Is DAX working? When a dynamic segment uses the connection, the relay reads one key that cannot exist through DAX at
+the start of that connection (a connection that no segment uses is not dialled and not checked). A wrong endpoint or a missing
 `dax:` permission shows in the log (one line for each failure class, see below) and never stops the start. Then:
 
 - `/info` shows, for the connection (`config.segmentStores[].accelerator`; there is none for a connection without
@@ -335,7 +336,7 @@ DynamoDB endpoint, so no row has run against a real or emulated DAX cluster.
 ### Limits and costs
 
 - With DAX a segment whose version changed reads the table for the whole window (about 5 minutes 10 seconds with the
-  defaults) instead of DAX: one strongly consistent read unit for each distinct id. A writer that changes a segment
+  defaults) instead of DAX: one strongly consistent read for each distinct id (a `keys` lookup: 1 read unit each) or for the whole set item (a `set` lookup: up to 100 read units for a 400 KB set). A writer that changes a segment
   often keeps its lookups on the table.
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.

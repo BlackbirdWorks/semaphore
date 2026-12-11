@@ -82,6 +82,17 @@ func (a *Accelerator) bypass(lookups int) {
 func (a *Accelerator) record(ctx context.Context, now time.Time, requests int, failure Class, cause Cause) {
 	a.mu.Lock()
 
+	// a caller that left is no outcome of the cluster, whatever the call was waiting for
+	if failure == ClassCanceled {
+		if cause != CauseNotReady {
+			a.requests += uint64(max(requests, 0)) // a request that completed counts, whoever left after it
+		}
+
+		a.mu.Unlock()
+
+		return
+	}
+
 	if cause == CauseNotReady && failure != ClassNone {
 		requests = 0 // nothing was sent: the client is not built
 
@@ -95,12 +106,6 @@ func (a *Accelerator) record(ctx context.Context, now time.Time, requests int, f
 	}
 
 	a.requests += uint64(max(requests, 0)) // a request that completed counts, whoever left after it
-
-	if failure == ClassCanceled {
-		a.mu.Unlock()
-
-		return
-	}
 
 	failing := a.state == segment.AcceleratorFailing
 	_, told := a.reported[failure]

@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const daxHost = "dax.cluster-secret.example:8111"
@@ -275,4 +279,62 @@ func TestProvider_AcceleratorBuiltAfterTheStart(t *testing.T) {
 	assert.Equal(t, segment.AcceleratorOK, got.State)
 	assert.Empty(t, got.Failures)
 	assert.Zero(t, logs.count(), "a start that was slow is no failure and no recovery")
+}
+
+// cancelingClient is a DAX client that is still being built: the caller leaves while the call waits for it.
+type cancelingClient struct {
+	cancel context.CancelFunc
+	armed  *atomic.Bool
+}
+
+func (c cancelingClient) BatchGetItem(
+	context.Context, *dynamodb.BatchGetItemInput, ...func(*dynamodb.Options),
+) (*dynamodb.BatchGetItemOutput, error) {
+	if c.armed.Load() {
+		c.cancel()
+	}
+
+	return nil, buildingError{}
+}
+
+func (cancelingClient) Query(
+	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
+) (*dynamodb.QueryOutput, error) {
+	return &dynamodb.QueryOutput{}, nil
+}
+
+// A caller that leaves while the client is still being built is no timeout of the cluster, even after the bound.
+func TestProvider_AcceleratorCallerLeavesWhileBuilding(t *testing.T) {
+	t.Parallel()
+
+	clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	plain := newFake()
+	plain.member(segHand, memAlice)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	logs := &logLines{}
+
+	var armed atomic.Bool
+
+	prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+		Table: testTable, Now: clk.Now, Wait: noWait, LookupTimeout: time.Minute,
+		Accelerated: cancelingClient{cancel: cancel, armed: &armed},
+		Segments:    map[string]dynamosegment.SegmentOptions{segHand: {}},
+	})
+	require.NoError(t, err)
+
+	// the first sighting of the pending build starts the bound, which then passes
+	require.NoError(t, prov.Init(logs.context(t)))
+	clk.advance(dynamosegment.AcceleratorConnectBound)
+	armed.Store(true)
+
+	lookupCtx := logctx.With(ctx, slog.New(slog.NewJSONHandler(logs, nil)))
+	require.Error(t, prov.Contains(lookupCtx, []segment.Lookup{{Segment: segHand, ID: memAlice}}))
+
+	got := prov.AcceleratorStatus()
+	assert.Equal(t, segment.AcceleratorConnecting, got.State, "the caller left: no outcome of the cluster")
+	assert.Empty(t, got.Failures)
+	assert.Zero(t, logs.count())
 }

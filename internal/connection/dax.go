@@ -51,12 +51,6 @@ func (e *NotReadyError) Unwrap() []error { return []error{ErrDAXNotReady, e.caus
 // NotReady is always true: the client has no answer yet because it is not built.
 func (*NotReadyError) NotReady() bool { return true }
 
-// DAXActions are the IAM actions of the DAX data plane that the relay can send through a [DAXClient]: the member
-// lookups and the start-up check are BatchGetItem requests. The relay never sends GetItem, Query or Scan to the
-// cluster (the Query method of the client only satisfies the port of the segment provider, which uses the plain
-// client for it). The user guide lists these actions, and a test compares the page with this list.
-func DAXActions() []string { return []string{"dax:BatchGetItem"} }
-
 // DAXClient is the client of a DAX cluster: the reads the relay makes through the cluster, each recorded as an
 // OpenTelemetry client span. The DAX client takes no middleware, so the spans are made here: the same attributes as
 // the spans of the DynamoDB client of the SDK (rpc.system, rpc.service, rpc.method) plus dax.accelerated=true. The
@@ -197,6 +191,12 @@ func (c *DAXClient) waitReady(ctx context.Context) error {
 		select {
 		case <-c.gone:
 			return ErrDAXClosed // closed first: the post-close contract holds for a call that is cancelled too
+		default:
+		}
+
+		select {
+		case <-c.ready:
+			return fmt.Errorf("DAX: %w", ctx.Err()) // built meanwhile: the context ended, the client is not pending
 		default:
 		}
 

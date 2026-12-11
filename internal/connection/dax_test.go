@@ -358,3 +358,34 @@ func TestDAXClient_ClosedBeforeCancelled(t *testing.T) {
 		require.ErrorIs(t, err, connection.ErrDAXClosed)
 	}
 }
+
+// A call whose context ended after the build finished is not "not ready": the client is built, so the error is the
+// ordinary context error (the segment provider counts a not-ready call as no request and no outcome).
+func TestDAXClient_BuiltBeforeTheContextEnded(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New()
+	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
+
+	client, err := fac.DAX(t.Context(), "accelerated")
+	require.NoError(t, err)
+
+	// the call waits for the build, then the library fails: the build is done when it returns
+	_, err = client.BatchGetItem(t.Context(), batchInput())
+	require.Error(t, err)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	notReady := 0
+
+	for range 200 {
+		_, err = client.BatchGetItem(ended, batchInput())
+		if errors.Is(err, connection.ErrDAXNotReady) {
+			notReady++
+		}
+	}
+
+	assert.Zero(t, notReady, "a finished build is never reported as pending")
+}
