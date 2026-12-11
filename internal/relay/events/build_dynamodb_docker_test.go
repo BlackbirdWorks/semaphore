@@ -108,21 +108,17 @@ exporters:
 		TableName: aws.String(table), ConsistentRead: aws.Bool(true),
 		KeyConditionExpression: aws.String("pk = :p"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":p": &types.AttributeValueMemberS{Value: dynamoschema.HourPK("s", used.Truncate(time.Hour))},
+			":p": &types.AttributeValueMemberS{Value: dynamoschema.HourPK("s", used.Truncate(time.Hour), dynamoschema.Shard("secret-flag-key"))},
 		},
 	})
 	require.NoError(t, err)
 	require.Len(t, got.Items, 1, "one item for the one writer")
 
-	sk, ok := got.Items[0]["sk"].(*types.AttributeValueMemberS)
-	require.True(t, ok)
+	totals, ok := got.Items[0]["c"].(*types.AttributeValueMemberM)
+	require.True(t, ok, "c is the map of the totals")
 
-	flag, _, split := dynamoschema.SplitCounterSK(sk.Value)
-	assert.True(t, split)
-	assert.Equal(t, "secret-flag-key", flag)
-
-	count, ok := got.Items[0]["n"].(*types.AttributeValueMemberN)
-	require.True(t, ok, "n is a number")
+	count, ok := totals.Value["secret-flag-key"].(*types.AttributeValueMemberN)
+	require.True(t, ok, "the total of the flag is a number")
 	assert.Equal(t, "3", count.Value)
 
 	var root sdktrace.ReadOnlySpan

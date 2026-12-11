@@ -88,7 +88,7 @@ func TestExporter_Export_Operations(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{}
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			if tt.mutate != nil {
 				tt.mutate(exp)
@@ -106,7 +106,7 @@ func TestExporter_Export_NothingToWrite(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{}
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 
 	require.NoError(t, exp.Export(t.Context(), nil))
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 0, now())}))
@@ -148,7 +148,7 @@ func TestExporter_Export_Refuses(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{}
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			if tt.mutate != nil {
 				tt.mutate(exp)
@@ -185,7 +185,7 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(8)
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = time.Minute
 
 		require.NoError(t, exp.Export(t.Context(), events))
@@ -196,7 +196,7 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(1000) // never reached: every call that is sent waits for the end of the flush
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = 100 * time.Millisecond
 
 		require.NoError(t, exp.Export(t.Context(), events))
@@ -274,7 +274,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 			client := &fake{answer: tt.answer}
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			require.NoError(t, exp.Export(ctx, events))
 			require.NoError(t, exp.Export(ctx, events))
@@ -302,7 +302,7 @@ func TestExporter_Export_ErrorCode(t *testing.T) {
 
 	client := &fake{answer: func(string, int) error { return api("ProvisionedThroughputExceededException") }}
 	logger, logs := slogutil.NewObserver(-8)
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 
 	require.NoError(
 		t,
@@ -329,7 +329,7 @@ func TestExporter_Export_ConditionFailedIsNoError(t *testing.T) {
 
 	require.NoError(
 		t,
-		newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
+		newExporter(t, client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
 	)
 	assert.Equal(t, 3, client.seen(), "a failed condition is the answer of a newer stored use, and is not repeated")
 }
@@ -351,7 +351,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		}}
 		logger, logs := slogutil.NewObserver(-8)
 		ctx := logctx.With(t.Context(), logger)
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 
 		require.NoError(t, exp.Export(ctx, events))
 		require.NoError(t, exp.Export(ctx, events), "the same drop logs nothing more")
@@ -376,7 +376,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(string, int) error { return api("ValidationException") }}
-		err := newExporter(client).Export(t.Context(), events)
+		err := newExporter(t, client).Export(t.Context(), events)
 
 		require.ErrorIs(t, err, store.ErrReplied)
 		assert.NotContains(t, err.Error(), "secret")
@@ -397,7 +397,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		}
 		logger, logs := slogutil.NewObserver(-8)
 		ctx := logctx.With(t.Context(), logger)
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 
 		require.NoError(t, exp.Export(ctx, events))
 
@@ -421,7 +421,7 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 	}}
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}
 
 	for range 2 {
@@ -456,7 +456,7 @@ func TestExporter_Export_Context(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		exp := newExporter(&fake{})
+		exp := newExporter(t, &fake{})
 
 		require.NoError(t, exp.Export(ctx, events))
 		assert.Equal(t, 2, exp.Stats().Dirty, "nothing was written: the counts are kept")
@@ -466,7 +466,7 @@ func TestExporter_Export_Context(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(1000) // never reached: every call waits for the end of the flush
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = flushBound
 
 		require.NoError(t, exp.Export(t.Context(), events))
@@ -494,7 +494,7 @@ func TestExporter_Export_Panic(t *testing.T) {
 
 	logger, logs := slogutil.NewObserver(-8)
 
-	require.NoError(t, newExporter(client).Export(logctx.With(t.Context(), logger), events))
+	require.NoError(t, newExporter(t, client).Export(logctx.With(t.Context(), logger), events))
 
 	for _, entry := range logs.FilterMessageSnippet("could not write some counts").All() {
 		assert.Contains(t, fmt.Sprint(entry.ContextMap()), "panicked")

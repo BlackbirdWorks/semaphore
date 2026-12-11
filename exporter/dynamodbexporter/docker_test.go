@@ -89,8 +89,10 @@ func newTable(t *testing.T, create bool) table {
 	return tbl
 }
 
-func (tb table) exporter() *dynamodbexporter.Exporter {
-	exp := newExporter(tb.client)
+func (tb table) exporter(t *testing.T) *dynamodbexporter.Exporter {
+	t.Helper()
+
+	exp := newExporter(t, tb.client)
 	exp.Table = tb.name
 	exp.Timeout = bound
 
@@ -113,13 +115,20 @@ func (tb table) get(t *testing.T, partition, sort string) map[string]types.Attri
 	return out.Item
 }
 
-// total is the sum of the totals of every writer of a flag in a bucket, read consistently from the partition; found is
-// the number of writer items.
-func (tb table) total(t *testing.T, partition, flag string) (int64, int) {
+// hourBase and dayBase are the keys of a bucket without the shard: the partition of a flag is the base and its shard.
+func hourBase(set string, start time.Time) string { return dynamoschema.HourPK(set, start, "") }
+
+func dayBase(set string, start time.Time) string { return dynamoschema.DayPK(set, start, "") }
+
+// total is the sum of the totals of every writer of a flag in a bucket (the base is [hourBase] or [dayBase]), read
+// consistently from the partition of its shard; found is the number of writer items that hold the flag.
+func (tb table) total(t *testing.T, base, flag string) (int64, int) {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()
+
+	partition := base + dynamoschema.Shard(flag)
 
 	var (
 		sum, found int64
@@ -136,9 +145,16 @@ func (tb table) total(t *testing.T, partition, flag string) (int64, int) {
 		require.NoError(t, err)
 
 		for _, item := range out.Items {
-			name, _, ok := dynamoschema.SplitCounterSK(textOf(t, item, "sk"))
-			if ok && name == flag {
-				sum += intOf(t, item, "n")
+			totals, ok := item["c"].(*types.AttributeValueMemberM)
+			if !ok {
+				continue
+			}
+
+			if held, has := totals.Value[flag].(*types.AttributeValueMemberN); has {
+				count, err := strconv.ParseInt(held.Value, 10, 64)
+				require.NoError(t, err)
+
+				sum += count
 				found++
 			}
 		}
@@ -187,18 +203,18 @@ func TestDocker_CountsAddAcrossFlushes(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 	used := now().Add(-time.Minute)
 
 	send(t, exp, usageEvent("web", "f", 3, used))
 	send(t, exp, usageEvent("web", "f", 4, used))
 
-	hourly := dynamoschema.HourPK("web", used.Truncate(time.Hour))
+	hourly := hourBase("web", used.Truncate(time.Hour))
 	sum, writers := tbl.total(t, hourly, "f")
 	assert.EqualValues(t, 7, sum, "the writer holds its running total")
 	assert.Equal(t, 1, writers, "one item for one writer")
 
-	daily := dynamoschema.DayPK("web", used.Truncate(24*time.Hour))
+	daily := dayBase("web", used.Truncate(24*time.Hour))
 	sum, writers = tbl.total(t, daily, "f")
 	assert.EqualValues(t, 7, sum)
 	assert.Equal(t, 1, writers)
@@ -220,7 +236,7 @@ func TestDocker_ConcurrentExportersLoseNothing(t *testing.T) {
 
 	for i := range writers {
 		group.Go(func() {
-			exp := tbl.exporter()
+			exp := tbl.exporter(t)
 
 			for range flushes {
 				errs[i] = exp.Export(context.Background(), []exporter.ExportableEvent{
@@ -239,8 +255,8 @@ func TestDocker_ConcurrentExportersLoseNothing(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	hour := dynamoschema.HourPK("web", used.Truncate(time.Hour))
-	day := dynamoschema.DayPK("web", used.Truncate(24*time.Hour))
+	hour := hourBase("web", used.Truncate(time.Hour))
+	day := dayBase("web", used.Truncate(24*time.Hour))
 
 	sum, found := tbl.total(t, hour, "shared")
 	assert.EqualValues(t, writers*flushes, sum)
@@ -257,7 +273,7 @@ func TestDocker_LastUseNeverMovesBack(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 	partition := dynamoschema.LastPK("web")
 	t100 := time.Unix(4_000_000_100, 0).UTC()
 
@@ -277,17 +293,17 @@ func TestDocker_LastUseNeverMovesBack(t *testing.T) {
 
 	// an older use, from another relay (the first use that a process sees is written at once): the condition fails,
 	// which is no error, and nothing changes (the index key neither)
-	send(t, tbl.exporter(), usageEvent("web", "f", 1, t100.Add(-50*time.Second)))
+	send(t, tbl.exporter(t), usageEvent("web", "f", 1, t100.Add(-50*time.Second)))
 	check(t100, now().Add(3*time.Hour))
 
 	// a newer one moves everything, the expiry too
-	later := tbl.exporter()
+	later := tbl.exporter(t)
 	later.Now = func() time.Time { return now().Add(time.Hour) }
 	send(t, later, usageEvent("web", "f", 1, t100.Add(50*time.Second)))
 	check(t100.Add(50*time.Second), now().Add(4*time.Hour))
 
 	// a retention of zero removes the expiry
-	forever := tbl.exporter()
+	forever := tbl.exporter(t)
 	forever.LastUsedRetention = 0
 	send(t, forever, usageEvent("web", "f", 1, t100.Add(60*time.Second)))
 
@@ -301,7 +317,7 @@ func TestDocker_LastIndexOrder(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 	base := time.Unix(4_000_000_000, 0).UTC()
 
 	send(t, exp,
@@ -334,7 +350,7 @@ func TestDocker_UnusualNames(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 	used := now().Add(-time.Minute)
 	sets := []string{"a#b", "100%", "%23", "\u65e5\u672c\u8a9e#\u2713", "", "has space/slash"}
 	flags := []string{"$f.x", "#hash", "\u00e9-\u65e5\u672c", "with\x00nul"}
@@ -352,7 +368,7 @@ func TestDocker_UnusualNames(t *testing.T) {
 
 	for _, set := range sets {
 		for _, flag := range flags {
-			sum, found := tbl.total(t, dynamoschema.HourPK(set, used.Truncate(time.Hour)), flag)
+			sum, found := tbl.total(t, hourBase(set, used.Truncate(time.Hour)), flag)
 			assert.EqualValues(t, 4, sum, "set %q flag %q", set, flag)
 			assert.Equal(t, 1, found, "set %q flag %q", set, flag)
 		}
@@ -364,13 +380,14 @@ func TestDocker_MissingTable(t *testing.T) {
 
 	tbl := newTable(t, false)
 
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
 	assert.Positive(t, exp.Stats().Dirty, "the counts are kept for the next flush")
 }
 
-// poisoner puts a counter whose n is not a number under the key of the first write of a flag, as a damaged table would.
+// poisoner puts a counter whose version is not a number under the key of the first write of a flag, as a damaged table
+// would.
 type poisoner struct {
 	*dynamodb.Client
 
@@ -380,8 +397,8 @@ type poisoner struct {
 func (p poisoner) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	name, _, ok := dynamoschema.SplitCounterSK(strValue(req.Key["sk"]))
-	if ok && name == p.flag && strings.HasPrefix(strValue(req.Key["pk"]), "u2#h#") {
+	totals, _ := req.ExpressionAttributeValues[":c"].(*types.AttributeValueMemberM)
+	if totals != nil && strings.HasPrefix(strValue(req.Key["pk"]), "u3#h#") && hasFlag(totals, p.flag) {
 		_, err := p.PutItem(ctx, &dynamodb.PutItemInput{
 			TableName: req.TableName,
 			Item: map[string]types.AttributeValue{
@@ -400,6 +417,12 @@ func (p poisoner) UpdateItem(
 	return out, wrapped(err)
 }
 
+func hasFlag(totals *types.AttributeValueMemberM, flag string) bool {
+	_, has := totals.Value[flag]
+
+	return has
+}
+
 func strValue(value types.AttributeValue) string {
 	got, _ := value.(*types.AttributeValueMemberS)
 	if got == nil {
@@ -409,23 +432,25 @@ func strValue(value types.AttributeValue) string {
 	return got.Value
 }
 
-// A counter item that cannot take a number (its n is a string) does not fail the flush or hold the others back: the
-// condition refuses it (a string is not a number) and the rest is written.
+// A counter item that cannot take a number (its version is a string) does not fail the flush or hold the others back:
+// the condition refuses it (a string is not a number) and the rest is written (the flags are in other shards).
 func TestDocker_DamagedItemDoesNotBlockTheRest(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
 	used := now().Add(-time.Minute)
-	hour := dynamoschema.HourPK("web", used.Truncate(time.Hour))
-	exp := tbl.exporter()
+	hour := hourBase("web", used.Truncate(time.Hour))
+	exp := tbl.exporter(t)
 	exp.Client = poisoner{Client: tbl.client, flag: "bad"}
+
+	require.NotEqual(t, dynamoschema.Shard("bad"), dynamoschema.Shard("good"), "the flags do not share an item")
 
 	send(t, exp, usageEvent("web", "bad", 1, used), usageEvent("web", "good", 5, used))
 
 	sum, _ := tbl.total(t, hour, "good")
 	assert.EqualValues(t, 5, sum, "the rest is written")
 
-	day, _ := tbl.total(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "bad")
+	day, _ := tbl.total(t, dayBase("web", used.Truncate(24*time.Hour)), "bad")
 	assert.EqualValues(t, 1, day, "the daily counter of the same flag is no part of the damage")
 }
 
@@ -440,7 +465,7 @@ func (l *lostAnswer) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	out, err := l.Client.UpdateItem(ctx, req, opts...)
-	if err == nil && l.on.Load() && strings.Contains(strValue(req.Key["sk"]), "#") {
+	if err == nil && l.on.Load() && strings.HasPrefix(strValue(req.Key["pk"]), "u3#") {
 		return nil, errRefused
 	}
 
@@ -454,7 +479,7 @@ func TestDocker_LostAnswerCountsOnce(t *testing.T) {
 
 	tbl := newTable(t, true)
 	lossy := &lostAnswer{Client: tbl.client}
-	exp := tbl.exporter()
+	exp := tbl.exporter(t)
 	exp.Client = lossy
 	used := now().Add(-time.Minute)
 
@@ -465,7 +490,7 @@ func TestDocker_LostAnswerCountsOnce(t *testing.T) {
 
 	send(t, exp, usageEvent("web", "f", 9, used.Add(time.Second)))
 
-	sum, found := tbl.total(t, dynamoschema.HourPK("web", used.Truncate(time.Hour)), "f")
+	sum, found := tbl.total(t, hourBase("web", used.Truncate(time.Hour)), "f")
 	assert.EqualValues(t, 14, sum)
 	assert.Equal(t, 1, found)
 	assert.Zero(t, exp.Stats().Dirty)

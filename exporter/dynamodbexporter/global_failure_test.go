@@ -46,7 +46,7 @@ func TestGlobalTable_RepeatedFailedFlushCountsEachRecordOnce(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("f2", outageNotApplied)
 
@@ -74,7 +74,7 @@ func TestGlobalTable_RoutingFlipAfterFailedFlushLosesNothing(t *testing.T) {
 	w := newWorld()
 	route := &routing{region: eastRegion}
 	bad := &outage{client: w.table.Routed(route.get)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("f2", outageNotApplied)
 	export(t, exp, w.record("f1", 10), w.record("f2", 1))
@@ -99,7 +99,7 @@ func TestGlobalTable_PartialFailureThenSuccess(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("f2", outageNotApplied)
 	export(t, exp, w.record("f1", 5), w.record("f2", 7))
@@ -118,7 +118,7 @@ func TestGlobalTable_TotalOutageThenRecovery(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("", outageNotApplied)
 
@@ -145,7 +145,7 @@ func TestGlobalTable_LostAnswerCountsOnce(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("", outageLostAnswer)
 	export(t, exp, w.record("f1", 5))
@@ -166,7 +166,7 @@ func TestGlobalTable_DelayedOlderRequestIsHealedBySeal(t *testing.T) {
 	w := newWorld()
 	route := &routing{region: eastRegion}
 	rec := &recorder{client: w.table.Routed(route.get)}
-	exp := w.writer(rec)
+	exp := w.writer(t, rec)
 
 	export(t, exp, w.record("f1", 5))
 
@@ -212,7 +212,7 @@ func TestGlobalTable_ClockSkewIsHealedBySeal(t *testing.T) {
 	w.table.SetSkew(eastRegion, 10*time.Second)
 
 	route := &routing{region: eastRegion}
-	exp := w.writer(w.table.Routed(route.get))
+	exp := w.writer(t, w.table.Routed(route.get))
 
 	export(t, exp, w.record("f1", 5))
 	w.table.Advance(time.Second)
@@ -235,7 +235,7 @@ func TestGlobalTable_ReplicatedDeleteBeforeNextWrite(t *testing.T) {
 
 	w := newWorld()
 	route := &routing{region: eastRegion}
-	exp := w.writer(w.table.Routed(route.get))
+	exp := w.writer(t, w.table.Routed(route.get))
 
 	export(t, exp, w.record("f1", 5))
 	w.table.Advance(time.Second)
@@ -265,7 +265,7 @@ func TestGlobalTable_SameSecondRecords(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	exp := w.writer(w.table.Region(eastRegion))
+	exp := w.writer(t, w.table.Region(eastRegion))
 
 	export(t, exp, w.record("f1", 1))
 	export(t, exp, w.record("f1", 2), w.record("f1", 3))
@@ -282,7 +282,7 @@ func TestGlobalTable_DirtyKeysSurviveEvictionTime(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("", outageNotApplied)
 	export(t, exp, w.record("f1", 5))
@@ -304,7 +304,7 @@ func TestGlobalTable_AgeCapDropsAndCounts(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	logger, logs := slogutil.NewObserver(-8)
 
@@ -327,7 +327,7 @@ func TestExporter_Close_StoreDown(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 	logger, logs := slogutil.NewObserver(-8)
 
 	bad.set("", outageNotApplied)
@@ -345,7 +345,7 @@ func TestExporter_Close_WritesDirty(t *testing.T) {
 
 	w := newWorld()
 	bad := &outage{client: w.table.Region(eastRegion)}
-	exp := w.writer(bad)
+	exp := w.writer(t, bad)
 
 	bad.set("", outageNotApplied)
 	export(t, exp, w.record("f1", 5))
@@ -371,7 +371,7 @@ func TestExporter_Export_LastUseThrottle(t *testing.T) {
 
 	client := &fake{}
 	current := now()
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	exp.Now = func() time.Time { return current }
 
 	const last = "u1#last#a | f1"
@@ -422,7 +422,7 @@ func TestGlobalTable_RandomInterleavingConverges(t *testing.T) {
 	for i := range relays {
 		route := &routing{region: eastRegion}
 		bad := &outage{client: w.table.Routed(route.get)}
-		relays[i] = relay{route: route, bad: bad, exp: w.writer(bad)}
+		relays[i] = relay{route: route, bad: bad, exp: w.writer(t, bad)}
 	}
 
 	delivered := map[string]int64{}

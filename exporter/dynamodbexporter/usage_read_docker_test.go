@@ -3,6 +3,7 @@
 package dynamodbexporter_test
 
 import (
+	"strings"
 	"context"
 	"fmt"
 	"strconv"
@@ -198,11 +199,15 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 
 	seed.Add(usage.Flag{FlagSet: "web", Key: liveFlag}, hour, 4)
 	tbl.put(t, lastRow("web", "gone", hour.Unix(), gone))
+	expired := dynamoschema.HourPK("web", hour, dynamoschema.Shard("gone"))
 	tbl.put(t, map[string]types.AttributeValue{
-		"pk": strAttr(dynamoschema.HourPK("web", hour)), "sk": strAttr("gone"), "n": numAttr(9), "exp": numAttr(gone),
+		"pk": strAttr(expired), "sk": strAttr(dynamoschema.CounterSK(strings.Repeat("0", 32), 0)),
+		"c":   &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{"gone": numAttr(9)}},
+		"v":   numAttr(1),
+		"exp": numAttr(gone),
 	})
 
-	require.NotNil(t, tbl.get(t, dynamoschema.HourPK("web", hour), "gone"), "the item is still in the table")
+	require.NotNil(t, tbl.get(t, expired, strings.Repeat("0", 32)), "the item is still in the table")
 
 	ctx, cancel := context.WithTimeout(t.Context(), bound)
 	defer cancel()

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -254,9 +255,16 @@ func unbound(input *dynamodb.UpdateItemInput) string {
 	return ""
 }
 
-func newExporter(client dynamodbexporter.Client) *dynamodbexporter.Exporter {
-	return &dynamodbexporter.Exporter{
+// newExporter makes an exporter on the client that is closed when the test ends, so that its background retry is over.
+func newExporter(t *testing.T, client dynamodbexporter.Client) *dynamodbexporter.Exporter {
+	t.Helper()
+
+	exp := &dynamodbexporter.Exporter{
 		Client: client, Now: now, Table: "usage_table",
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	return exp
 }

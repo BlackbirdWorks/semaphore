@@ -49,11 +49,17 @@ func newWorld() *world {
 }
 
 // writer is a relay instance: an exporter on a client, with the clock of the table.
-func (w *world) writer(client dynamodbexporter.Client) *dynamodbexporter.Exporter {
-	return &dynamodbexporter.Exporter{
+func (w *world) writer(t *testing.T, client dynamodbexporter.Client) *dynamodbexporter.Exporter {
+	t.Helper()
+
+	exp := &dynamodbexporter.Exporter{
 		Client: client, Now: w.table.Now, Table: globalTable,
 		HourlyRetention: 168 * time.Hour, DailyRetention: 720 * time.Hour, LastUsedRetention: 24 * time.Hour,
 	}
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	return exp
 }
 
 func (w *world) flush(t *testing.T, exp *dynamodbexporter.Exporter, flag string, count int64) {
@@ -140,8 +146,8 @@ func TestGlobalTable_WritersInTwoRegionsLoseNothing(t *testing.T) {
 
 	w := newWorld()
 	writers := []*dynamodbexporter.Exporter{
-		w.writer(w.table.Region(eastRegion)), w.writer(w.table.Region(eastRegion)),
-		w.writer(w.table.Region(westRegion)), w.writer(w.table.Region(westRegion)),
+		w.writer(t, w.table.Region(eastRegion)), w.writer(t, w.table.Region(eastRegion)),
+		w.writer(t, w.table.Region(westRegion)), w.writer(t, w.table.Region(westRegion)),
 	}
 
 	// each writer flushes three times, 1 s apart, all inside the lag
@@ -225,7 +231,7 @@ func TestGlobalTable_RoutingFlipsMidBucket(t *testing.T) {
 
 	w := newWorld()
 	route := &routing{region: eastRegion}
-	exp := w.writer(w.table.Routed(route.get))
+	exp := w.writer(t, w.table.Routed(route.get))
 
 	w.flush(t, exp, "f1", 5)
 	w.table.Advance(time.Second)
@@ -294,7 +300,7 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 
 			w := newWorld()
 			lossy := &applyThenFail{client: w.table.Region(eastRegion), lose: tt.lose}
-			exp := w.writer(lossy)
+			exp := w.writer(t, lossy)
 
 			w.flush(t, exp, "f1", 5)
 			assert.Positive(t, exp.Stats().Dirty, "a write failed: the key stays dirty")
@@ -340,7 +346,7 @@ func TestGlobalTable_OutOfOrderArrival(t *testing.T) {
 
 	w := newWorld()
 	rec := &recorder{client: w.table.Region(eastRegion)}
-	exp := w.writer(rec)
+	exp := w.writer(t, rec)
 
 	w.flush(t, exp, "f1", 5)
 	rec.mu.Lock()
@@ -368,12 +374,12 @@ func TestGlobalTable_PodRestart(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	first := w.writer(w.table.Region(eastRegion))
+	first := w.writer(t, w.table.Region(eastRegion))
 
 	w.flush(t, first, "f1", 5)
 	w.table.Advance(time.Second)
 
-	restarted := w.writer(w.table.Region(westRegion))
+	restarted := w.writer(t, w.table.Region(westRegion))
 	w.flush(t, restarted, "f1", 3)
 	w.flush(t, restarted, "f1", 4)
 	w.converge()
@@ -391,8 +397,8 @@ func TestGlobalTable_OldItemsAreRead(t *testing.T) {
 
 	require.NoError(t, oldShape(w.table.Region(eastRegion), "f1", 100))
 	w.table.Advance(time.Second)
-	w.flush(t, w.writer(w.table.Region(westRegion)), "f1", 7)
-	w.flush(t, w.writer(w.table.Region(eastRegion)), "f1", 8)
+	w.flush(t, w.writer(t, w.table.Region(westRegion)), "f1", 7)
+	w.flush(t, w.writer(t, w.table.Region(eastRegion)), "f1", 8)
 	w.converge()
 
 	for _, region := range []string{eastRegion, westRegion} {
@@ -406,9 +412,9 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	exp := w.writer(w.table.Region(eastRegion))
+	exp := w.writer(t, w.table.Region(eastRegion))
 	lost := &applyThenFail{client: w.table.Region(eastRegion)}
-	fresh := w.writer(lost)
+	fresh := w.writer(t, lost)
 
 	w.flush(t, exp, "f1", 5)
 	assert.Equal(t, 2, exp.Stats().Tracked, "the hour and the day of f1")

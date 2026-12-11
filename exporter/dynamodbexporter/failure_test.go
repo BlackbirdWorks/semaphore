@@ -59,7 +59,7 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 
 		return nil
 	}}
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())}))
 	assert.Equal(t, 1, exp.Stats().Dirty, "the hour of f1 stays dirty")
@@ -85,7 +85,7 @@ func TestExporter_Export_MissingTableStopsSending(t *testing.T) {
 
 	client := &fake{answer: func(string, int) error { return &types.ResourceNotFoundException{} }}
 
-	err := newExporter(client).Export(t.Context(), events)
+	err := newExporter(t, client).Export(t.Context(), events)
 
 	require.NoError(t, err)
 	assert.Less(t, client.seen()*2, 60*3, "far fewer calls than items")
@@ -142,7 +142,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			}}
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			for range 2 {
 				require.NoError(t, exp.Export(ctx, events))
@@ -182,7 +182,7 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 	}}
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	events := []exporter.ExportableEvent{usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now())}
 
 	require.NoError(t, exp.Export(ctx, events))
@@ -217,7 +217,7 @@ func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
 
 		return nil
 	}}
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
 	assert.Equal(t, 1, client.tried(hourKey("a", "f")))
