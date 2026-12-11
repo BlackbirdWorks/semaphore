@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1005,44 +1006,54 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				timer := time.NewTimer(tt.fetchDelay)
-				defer timer.Stop()
-
-				select {
-				case <-timer.C:
-				case <-r.Context().Done():
-					return
-				}
-
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"flag":"v1"}`))
-			}))
-
-			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
-				cfg.RequestTimeout = 130 * time.Millisecond
-				cfg.Authorize = func(ctx context.Context, _ *http.Client) (string, error) {
-					timer := time.NewTimer(tt.authDelay)
-					defer timer.Stop()
-
-					select {
-					case <-timer.C:
-						return "Bearer " + testsecret.Decode("dG9rZW4="), nil
-					case <-ctx.Done():
-						return "", ctx.Err()
-					}
-				}
+			// Inside a synctest bubble the delays are on a fake clock that moves only when every goroutine waits, so the
+			// order of the events decides and the load of the machine cannot.
+			synctest.Test(t, func(t *testing.T) {
+				runCombinedTimeout(t, tt.authDelay, tt.fetchDelay, tt.wantErr)
 			})
-
-			obj, err := getHTTP(t.Context(), store, "flags.json", "")
-			if tt.wantErr {
-				require.ErrorIs(t, err, context.DeadlineExceeded)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 		})
 	}
+}
+
+func runCombinedTimeout(t *testing.T, authDelay, fetchDelay time.Duration, wantErr bool) {
+	t.Helper()
+
+	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		timer := time.NewTimer(fetchDelay)
+		defer timer.Stop()
+
+		select {
+		case <-timer.C:
+		case <-r.Context().Done():
+			return
+		}
+
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"flag":"v1"}`))
+	}))
+
+	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+		cfg.RequestTimeout = 130 * time.Millisecond
+		cfg.Authorize = func(ctx context.Context, _ *http.Client) (string, error) {
+			timer := time.NewTimer(authDelay)
+			defer timer.Stop()
+
+			select {
+			case <-timer.C:
+				return "Bearer " + testsecret.Decode("dG9rZW4="), nil
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+	})
+
+	obj, err := getHTTP(t.Context(), store, "flags.json", "")
+	if wantErr {
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+
+		return
+	}
+
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 }
