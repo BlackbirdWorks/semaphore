@@ -48,10 +48,13 @@ const outageTimeout = 5 * time.Second
 func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegment.Provider {
 	tb.Helper()
 
-	return metaProviderWithin(tb, srv, 0, names...)
+	return metaProviderWithin(tb, srv, outageTimeout, names...)
 }
 
 // metaProviderWithin is metaProvider with the time that one command may take (zero is the default of the provider).
+// metaProvider gives every command the generous outageTimeout: the rows that use it test what a pass reads, not how
+// fast the stub answers, and the default of 100 ms is passed by a stub that waits for a CPU on a loaded machine (the
+// row after a failed pass re-opens the connection).
 func metaProviderWithin(
 	tb testing.TB, srv *stubServer, timeout time.Duration, names ...string,
 ) *valkeysegment.Provider {
