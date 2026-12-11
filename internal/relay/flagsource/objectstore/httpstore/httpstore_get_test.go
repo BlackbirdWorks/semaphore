@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -979,26 +978,24 @@ func TestHTTPStore_Get_MadeUpValidatorIsNeverNotModified(t *testing.T) {
 	require.Error(t, err)
 }
 
-// RequestTimeout bounds the entire Store.Get operation (Authorize plus fetch), not each HTTP call individually.
+// RequestTimeout bounds the entire Store.Get operation (Authorize plus fetch), not each HTTP call individually. No row
+// depends on how fast the machine is: the one that must time out has Authorize use up the whole budget (it waits for
+// the end of its context, by definition), and the order of the events decides. If the fetch had a timeout of its own it
+// would reach the server and succeed.
 func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		authDelay  time.Duration
-		fetchDelay time.Duration
-		wantErr    bool
+		name               string
+		timeout            time.Duration
+		authUsesTheBudget  bool
+		wantErr            bool
+		wantServerRequests int32
 	}{
+		{name: "authorize and fetch inside the budget", timeout: time.Minute, wantServerRequests: 1},
 		{
-			name:       "authorize and fetch fit inside combined timeout",
-			authDelay:  20 * time.Millisecond,
-			fetchDelay: 20 * time.Millisecond,
-		},
-		{
-			name:       "authorize plus fetch exceed combined timeout even when each fits individually",
-			authDelay:  90 * time.Millisecond,
-			fetchDelay: 90 * time.Millisecond,
-			wantErr:    true,
+			name: "authorize used the whole budget: the fetch gets none and never reaches the server", timeout: 50 * time.Millisecond,
+			authUsesTheBudget: true, wantErr: true,
 		},
 	}
 
@@ -1006,54 +1003,36 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// Inside a synctest bubble the delays are on a fake clock that moves only when every goroutine waits, so the
-			// order of the events decides and the load of the machine cannot.
-			synctest.Test(t, func(t *testing.T) {
-				runCombinedTimeout(t, tt.authDelay, tt.fetchDelay, tt.wantErr)
+			var served atomic.Int32
+
+			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				served.Add(1)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"flag":"v1"}`))
+			}))
+
+			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+				cfg.RequestTimeout = tt.timeout
+				cfg.Authorize = func(ctx context.Context, _ *http.Client) (string, error) {
+					if tt.authUsesTheBudget {
+						<-ctx.Done() // returns only when the budget is spent, however slow or fast the machine is
+					}
+
+					return "Bearer " + testsecret.Decode("dG9rZW4="), nil
+				}
 			})
+
+			obj, err := getHTTP(t.Context(), store, "flags.json", "")
+			assert.Equal(t, tt.wantServerRequests, served.Load())
+
+			if tt.wantErr {
+				require.ErrorIs(t, err, context.DeadlineExceeded)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 		})
 	}
-}
-
-func runCombinedTimeout(t *testing.T, authDelay, fetchDelay time.Duration, wantErr bool) {
-	t.Helper()
-
-	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		timer := time.NewTimer(fetchDelay)
-		defer timer.Stop()
-
-		select {
-		case <-timer.C:
-		case <-r.Context().Done():
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"flag":"v1"}`))
-	}))
-
-	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
-		cfg.RequestTimeout = 130 * time.Millisecond
-		cfg.Authorize = func(ctx context.Context, _ *http.Client) (string, error) {
-			timer := time.NewTimer(authDelay)
-			defer timer.Stop()
-
-			select {
-			case <-timer.C:
-				return "Bearer " + testsecret.Decode("dG9rZW4="), nil
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-	})
-
-	obj, err := getHTTP(t.Context(), store, "flags.json", "")
-	if wantErr {
-		require.ErrorIs(t, err, context.DeadlineExceeded)
-
-		return
-	}
-
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 }
