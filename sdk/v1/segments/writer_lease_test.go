@@ -42,7 +42,7 @@ func (p *probeSource) Next() (segmentadmin.Record, error) {
 }
 
 // streaming runs one of the two streaming calls over the source.
-func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.Source) (*segments.Report, error) {
+func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.Source) error {
 	t.Helper()
 
 	call := writer.AddFrom
@@ -50,12 +50,12 @@ func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.
 		call = writer.RemoveFrom
 	}
 
-	rep, err := call(t.Context(), segVIP, src)
+	_, err := call(t.Context(), segVIP, src)
 	if err != nil {
-		return rep, fmt.Errorf("streaming call: %w", err)
+		return fmt.Errorf("streaming call: %w", err)
 	}
 
-	return rep, nil
+	return nil
 }
 
 // TestWriter_streamingKeepsTheLock: a streaming call whose input takes 100 s keeps the one-minute lock by renewing it
@@ -86,7 +86,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 				}
 			}
 
-			_, err := streaming(t, first, remove, src)
+			err := streaming(t, first, remove, src)
 			require.NoError(t, err)
 
 			assert.Equal(t, 4, tries)
@@ -132,7 +132,7 @@ func TestWriter_streamingStallLosesTheLock(t *testing.T) {
 				}
 			}
 
-			_, err := streaming(t, first, remove, src)
+			err := streaming(t, first, remove, src)
 
 			require.True(t, took, "the lock had lived its minute: the second writer took it")
 			require.ErrorIs(t, err, segments.ErrLockLost)

@@ -118,8 +118,9 @@ func (s *Store) applyBatch(
 
 // Check refuses, before the writer's first write, a set segment whose final item would be too large: the members now,
 // less the removes, plus the adds, sized by [dynamoproto.SetItemBytes] with the room that the item keeps for its other
-// attributes. The keys layout has no such limit, but a member id over [dynamoproto.MaxIndexedIDBytes] is refused. The writer asks once for a whole call, so a list that does not fit
-// writes nothing, and a list that fits only after its removes is accepted.
+// attributes. The keys layout has no such limit, but a member id over [dynamoproto.MaxIndexedIDBytes] is refused.
+// The writer asks once for a whole call, so a list that does not fit writes nothing, and a list that fits only after
+// its removes is accepted.
 func (s *Store) Check(ctx context.Context, ref *store.Ref, adds, removes iter.Seq[string]) error {
 	name, err := refName(ref)
 	if err != nil {
