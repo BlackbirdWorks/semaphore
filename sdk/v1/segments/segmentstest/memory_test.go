@@ -243,3 +243,55 @@ func TestMemory_renewNeverShortens(t *testing.T) {
 		}
 	})
 }
+
+// TestMemory_lockEndsAtItsInstant: a lock is live while its end is after now. At the exact instant it is over, as a key
+// with no time left is on Valkey (the same rule as the DynamoDB adapter), and one millisecond before it is live.
+func TestMemory_lockEndsAtItsInstant(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		step      time.Duration
+		wantTaken bool // another writer takes the lock
+		wantRenew bool // the owner renews it
+	}{
+		{
+			name: "one millisecond before the end", step: time.Minute - time.Millisecond,
+			wantTaken: false, wantRenew: true,
+		},
+		{name: "at the end", step: time.Minute, wantTaken: true, wantRenew: false},
+		{name: "after the end", step: time.Minute + time.Millisecond, wantTaken: true, wantRenew: false},
+	}
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
+			take := segmentstest.NewMemory()
+			take.WithLockExpiry()
+
+			held, err := take.Lock(t.Context(), ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			renew := segmentstest.NewMemory()
+			renew.WithLockExpiry()
+
+			held, err = renew.Lock(t.Context(), ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			ctl.StepElapsed(tt.step)
+
+			taken, err := take.Lock(t.Context(), ref, "b", time.Minute)
+			require.NoError(t, err, tt.name)
+			assert.Equal(t, tt.wantTaken, taken, tt.name+": another writer takes the lock")
+			assert.Equal(t, tt.wantRenew, renew.Renew(t.Context(), ref, "a", time.Minute) == nil,
+				tt.name+": the owner renews the lock")
+
+			ctl.StepElapsed(-tt.step)
+		}
+	})
+}

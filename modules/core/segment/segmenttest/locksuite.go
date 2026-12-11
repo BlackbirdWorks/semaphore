@@ -121,6 +121,53 @@ func RunLockExpiry(t *testing.T, newStore func(t *testing.T) (store.Store, Raw),
 	})
 }
 
+// RunLockHealed pins that a lock key that has no expiry (a key written outside the scripts, or by a bug) is given one
+// by the next call of its holder: the renewal and a batch (the lease of the call) both set it to about the ttl of the
+// call, read against a reference taken for the same ttl, so a lock that never ends is not left immortal. It needs a
+// [Raw] that can set a string key, so a store whose lock is not a key (DynamoDB) does not run it.
+func RunLockHealed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	tests := []struct {
+		name  string
+		batch bool // the call is a batch; else a renewal
+	}{
+		{name: "a renewal gives it an expiry", batch: false},
+		{name: "a batch gives it an expiry", batch: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend, raw := newStore(t)
+			_, ref, lockKey := lockWriter(t, backend, lockTTL, segments.ModeSnapshot, store.LayoutSet)
+			ctx := t.Context()
+
+			owner := ref.Name + "-owner"
+			reference := newReference(ctx, t, backend, store.LayoutSet, ref, lockTTL)
+
+			require.NoError(t, raw.Set(ctx, lockKey, owner)) // the holder's token, and no expiry
+
+			millis, err := raw.PTTL(ctx, lockKey)
+			require.NoError(t, err)
+			require.EqualValues(t, -1, millis, "the lock key starts without an expiry")
+
+			if tt.batch {
+				_, held, applyErr := backend.Apply(ctx, ref, &store.Change{
+					Token: owner, Batches: [][]string{{"a"}}, TTL: lockTTL,
+				})
+				require.NoError(t, applyErr)
+				require.True(t, held)
+			} else {
+				require.NoError(t, backend.Renew(ctx, ref, owner, lockTTL))
+			}
+
+			reference.likeReference(ctx, t, raw, lockKey, "after the call")
+		})
+	}
+}
+
 // hasLife asserts that the key exists and expires: a reading above zero (-1 is a key without expiry, -2 no key).
 func hasLife(ctx context.Context, tb testing.TB, raw Raw, key, what string) {
 	tb.Helper()

@@ -16,11 +16,12 @@ import (
 )
 
 // The lock lives in the metadata item of the segment: lockOwner and lockExp (Unix milliseconds). It is free when it
-// has no owner or when lockExp is before the time of the write that takes it, decided in the condition of that write
-// with the clock of the writer (DynamoDB offers no server time in a condition); the TTL of the table is never used.
+// has no owner or when lockExp is not after the time of the write that takes it (a lock that ends exactly now is over,
+// as a key with no time left is on Valkey and in the memory store), decided in the condition of that write with the
+// clock of the writer (DynamoDB offers no server time in a condition); the TTL of the table is never used.
 const (
-	condFreeOrMine = "attribute_not_exists(#o) OR #e < :now OR #o = :me"
-	condMine       = "#o = :me AND #e >= :now"
+	condFreeOrMine = "attribute_not_exists(#o) OR #e <= :now OR #o = :me"
+	condMine       = "#o = :me AND #e > :now"
 	condExtend     = condMine + " AND #e <= :exp" // a renewal never shortens the life of the lock
 	updateKeep     = "SET #o = :me"               // the lock is held and lives longer than the renewal asks: no change
 	updateTake     = "SET #o = :me, #e = :exp"

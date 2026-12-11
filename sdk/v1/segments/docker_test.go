@@ -106,6 +106,16 @@ func TestDocker_writerSuites(t *testing.T) {
 
 		return backend, segmenttest.NewValkeyRaw(client)
 	}, true)
+
+	// a lock key without an expiry gets one from the next call of its holder
+	segmenttest.RunLockHealed(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewValkeyRaw(client)
+	})
 }
 
 func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {

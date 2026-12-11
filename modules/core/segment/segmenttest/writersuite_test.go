@@ -89,6 +89,21 @@ func TestRunLockExpiry(t *testing.T) {
 
 			return backend, segmenttest.NewValkeyRaw(client)
 		}, false)
+
+		segmenttest.RunLockHealed(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+			t.Helper()
+
+			client, err := valkey.NewClient(valkey.ClientOption{
+				InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true,
+			})
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			backend, err := valkeystore.New(client)
+			require.NoError(t, err)
+
+			return backend, segmenttest.NewValkeyRaw(client)
+		})
 	})
 
 	t.Run("go-redis", func(t *testing.T) {
@@ -106,5 +121,18 @@ func TestRunLockExpiry(t *testing.T) {
 
 			return backend, segmenttest.NewRedisRaw(client)
 		}, false)
+
+		segmenttest.RunLockHealed(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+			t.Helper()
+
+			client := redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1})
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			backend, err := redisstore.New(client)
+			require.NoError(t, err)
+
+			return backend, segmenttest.NewRedisRaw(client)
+		})
 	})
 }

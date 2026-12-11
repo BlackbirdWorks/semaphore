@@ -5,11 +5,12 @@ package segmentadmin
 // walks a set.
 const (
 	// extendLua is the Lua function that every script uses to push the life of the lock: it moves the expiry of a key
-	// only when the new life is longer than what is left, so a renewal never shortens a lock (a key without an expiry is
-	// left alone).
+	// only when the new life is longer than what is left, so a renewal never shortens a lock. A key without an expiry
+	// (PTTL -1) is shorter than any life and gets one. A missing key (-2) never reaches it: every caller checks the
+	// token first.
 	extendLua = `local function extend(key, ms)
   local left = redis.call('PTTL', key)
-  if left < 0 or left >= tonumber(ms) then return end
+  if left >= tonumber(ms) then return end
   redis.call('PEXPIRE', key, ms)
 end
 `

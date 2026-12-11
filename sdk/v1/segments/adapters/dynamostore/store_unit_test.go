@@ -534,7 +534,7 @@ func TestStore_errors(t *testing.T) {
 			wantCode: "ThrottlingException",
 		},
 		{
-			name:     "a failed announce passes through",
+			name: "a failed announce passes through",
 			fail: func(op string, _ int) error { return failAt(op, "TransactWriteItems", 0, 0, throttled) },
 			call: func(env *unit) error {
 				return env.store.Announce(context.Background(), leaseOf(segSet, ownerA), "k", "v")
@@ -565,8 +565,8 @@ func TestStore_errors(t *testing.T) {
 			call: func(env *unit) error {
 				_, err := env.store.WriteMeta(
 					context.Background(), leaseOf(segSet, ownerA), segments.MetaKey("", segSet), &store.MetaWrite{
-					UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
-				})
+						UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
+					})
 
 				return err
 			},
@@ -1244,4 +1244,50 @@ func TestStore_refusesWhatTheWriterPolicyDoesNotAllow(t *testing.T) {
 			assert.Equal(t, "AccessDeniedException", api.ErrorCode(), "the list holds no action that is not needed")
 		})
 	}
+}
+
+// TestStore_lockEndsAtItsInstant: a lock is live while its end is after now. At the exact instant it is over, as a key
+// with no time left is on Valkey and in the memory store, and one millisecond before it is live.
+func TestStore_lockEndsAtItsInstant(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		step      time.Duration
+		wantTaken bool // another writer takes the lock
+		wantRenew bool // the owner renews it
+	}{
+		{
+			name: "one millisecond before the end", step: time.Minute - time.Millisecond,
+			wantTaken: false, wantRenew: true,
+		},
+		{name: "at the end", step: time.Minute, wantTaken: true, wantRenew: false},
+		{name: "after the end", step: time.Minute + time.Millisecond, wantTaken: true, wantRenew: false},
+	}
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			ref := refOf(segSet)
+
+			take, renew := newUnit(t), newUnit(t)
+
+			for _, env := range []*unit{take, renew} {
+				held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+				require.NoError(t, err, tt.name)
+				require.True(t, held, tt.name)
+			}
+
+			ctl.StepWall(tt.step)
+
+			taken, err := take.store.Lock(t.Context(), ref, ownerB, time.Minute)
+			require.NoError(t, err, tt.name)
+			assert.Equal(t, tt.wantTaken, taken, tt.name+": another writer takes the lock")
+			assert.Equal(t, tt.wantRenew, renew.store.Renew(t.Context(), ref, ownerA, time.Minute) == nil,
+				tt.name+": the owner renews the lock")
+
+			ctl.StepWall(-tt.step)
+		}
+	})
 }

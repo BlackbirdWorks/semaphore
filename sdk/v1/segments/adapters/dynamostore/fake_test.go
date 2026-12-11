@@ -34,7 +34,7 @@ const (
 )
 
 // fakeDynamo is a deterministic in-memory DynamoDB for the narrow port of the adapter. It reads the condition and
-// update expressions that the adapter writes (attribute_not_exists, =, <, >=, AND, OR; SET, ADD, DELETE, REMOVE), keeps
+// update expressions that the adapter writes (attribute_not_exists, =, <, <=, >, >=, AND, OR; SET, ADD, DELETE, REMOVE), keeps
 // a log of the operations, refuses every operation whose IAM action is not allowed, and has the seams that a test
 // needs: an error before an operation, unprocessed items, a page size.
 type fakeDynamo struct {
@@ -577,6 +577,8 @@ func atomHolds(atom string, names map[string]string, values attrs, item attrs) (
 	switch parts[1] {
 	case "<":
 		return left < right, nil
+	case ">":
+		return left > right, nil
 	case ">=":
 		return left >= right, nil
 	case "<=":

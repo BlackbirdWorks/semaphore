@@ -333,6 +333,10 @@ answers, so there is no step on the relay side.
     resend of unprocessed items), and a lost lock stops the call before the next one.
   - Cost: a `set` write, a swap and a version announcement are transactions of two items, which DynamoDB bills at twice
     the write units of a plain write. A `keys` segment pays one small extra update for each 25 members.
+    When the lock lives longer than the lease of the call (for example a CLI import that holds a long lock), each
+    guarded DynamoDB transaction is sent twice: the first is cancelled by the never-shorten condition, and a second one
+    proves the lock and writes. A `keys` renewal costs one extra update in the same case. A cancelled transaction still
+    consumes write capacity. Only the tests against the in-process fake of DynamoDB cover this cost.
   - Residual window, only for the member items of a `keys` segment: a write request that was already sent when the
     lock was lost can still land, and so can one sent within the life of the lock by a writer whose clock runs
     behind. The next request finds out.

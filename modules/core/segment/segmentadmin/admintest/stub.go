@@ -761,7 +761,7 @@ func (s *Stub) extend(key, ms string) {
 	left, set := strconv.Atoi(s.ttl[key])
 	want, _ := strconv.Atoi(ms)
 
-	if set == nil && left < want {
+	if set != nil || left < want { // a key without an expiry gets one
 		s.ttl[key] = ms
 	}
 }

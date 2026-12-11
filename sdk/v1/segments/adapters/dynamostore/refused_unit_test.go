@@ -215,7 +215,6 @@ func TestStore_Unlock_failuresAreReported(t *testing.T) {
 	}
 }
 
-
 // TestStore_Lock_itemIsNoRecordForTheRelay: while a writer holds the lock of a segment that has no record, the item
 // holds only the keys and the lock; the decoder that the relay's provider uses reads it as "no change recorded".
 func TestStore_Lock_itemIsNoRecordForTheRelay(t *testing.T) {
