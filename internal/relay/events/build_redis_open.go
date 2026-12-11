@@ -5,7 +5,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
+	"github.com/redis/go-redis/v9"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
@@ -17,9 +18,9 @@ import (
 // keys of its prefix. The client does not connect when it is made, so the open pings the server within its context: a
 // store that is down fails the open (and the client is closed), not the first query. The client is closed with the
 // reader.
-func openRedisStore(built *redisexporter.Exporter) openUsageStore {
+func openRedisStore(dialer func() (redis.UniversalClient, error), keyPrefix string) openUsageStore {
 	return func(ctx context.Context) (usage.Store, io.Closer, error) {
-		dial := DialWithin(ctx, func() (redisReader, error) { return newRedisReader(built.Dial()) })
+		dial := DialWithin(ctx, func() (redisReader, error) { return newRedisReader(dialer()) })
 		if dial.Err != nil {
 			return nil, nil, fmt.Errorf("dial: %w", dial.Err)
 		}
@@ -35,13 +36,13 @@ func openRedisStore(built *redisexporter.Exporter) openUsageStore {
 
 		usageStore, err := redisstore.New(
 			reader.client,
-			built.KeyPrefix,
+			keyPrefix,
 			redisstore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
 		)
 		if err != nil {
 			reader.Close()
 
-			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", built.KeyPrefix, err)
+			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", keyPrefix, err)
 		}
 
 		return usageStore, closeFunc(func() error {

@@ -99,6 +99,12 @@ type Exporter struct {
 
 	Connection string `json:"connection,omitempty" validate:"-" yaml:"connection,omitempty"`
 
+	// ReadConnection is the connection of the same type (valkey, redis) that the usage read route of the ops port
+	// reads the counters through; the exporter itself writes through Connection. Unset means Connection. It is for a
+	// read-only replica cluster in the region of the relay (a Global Datastore secondary) while the counters are
+	// written to the primary region.
+	ReadConnection string `json:"readConnection,omitempty" validate:"-" yaml:"readConnection,omitempty"`
+
 	QueueURL string `json:"queueUrl,omitempty" validate:"-" yaml:"queueUrl,omitempty"`
 
 	ProjectID string `json:"projectId,omitempty" validate:"-" yaml:"projectId,omitempty"`

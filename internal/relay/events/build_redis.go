@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // noRetries is the go-redis MaxRetries that turns the retries off.
@@ -65,23 +66,15 @@ func (b Builder) redisExporter(
 		return builtExporter{}, err
 	}
 
-	redisConn, secrets, providers := *conn.Redis, b.Secrets, b.tracing()
-	redisConn.MaxRetries = new(noRetries)
+	dial := redisDialer(conn.Redis, b.Secrets, b.tracing())
+
+	readDial, err := b.redisReader(id, exp, conns, dial)
+	if err != nil {
+		return builtExporter{}, err
+	}
 
 	built := &redisexporter.Exporter{
-		Dial: func() (redis.UniversalClient, error) {
-			client, dialErr := redisdial.NewClient(&redisConn, secrets, providers)
-			if dialErr != nil {
-				return nil, fmt.Errorf("redis: %w", dialErr)
-			}
-
-			if cluster := client.Cluster(); cluster != nil {
-				return cluster, nil
-			}
-
-			// the client of the library itself: the exporter accepts no wrapper type
-			return client.UniversalClient, nil
-		},
+		Dial:              dial,
 		KeyPrefix:         cmp.Or(exp.KeyPrefix, redisexporter.DefaultKeyPrefix),
 		HourlyRetention:   ret.hourly,
 		DailyRetention:    ret.daily,
@@ -92,13 +85,80 @@ func (b Builder) redisExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    redisUsageSource(built, ret, b),
+		usage:    redisUsageSource(built, readDial, ret, b),
 		readOnly: built.ReadOnly,
 	}, nil
 }
 
-// redisUsageSource is the reader source of a redis exporter: it reads, with the client of the exporter, the keys that
-// the exporter writes.
-func redisUsageSource(built *redisexporter.Exporter, ret usageRetention, b Builder) *UsageSource {
-	return ret.source(openRedisStore(built), b.Now, b.tracing())
+// redisDialer is the dialer of a redis connection with no retries (see redisExporter): the client of the library
+// itself, the one the exporter accepts, with the tracing hook of the connection.
+func redisDialer(
+	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+) func() (redis.UniversalClient, error) {
+	redisConn := *conn
+	redisConn.MaxRetries = new(noRetries)
+
+	return func() (redis.UniversalClient, error) {
+		client, dialErr := redisdial.NewClient(&redisConn, secrets, providers)
+		if dialErr != nil {
+			return nil, fmt.Errorf("redis: %w", dialErr)
+		}
+
+		if cluster := client.Cluster(); cluster != nil {
+			return cluster, nil
+		}
+
+		return client.UniversalClient, nil
+	}
+}
+
+// redisReader is the dialer of the usage reader: the one of the readConnection when the exporter names one other than
+// its own connection, else dial, the one of the exporter. The settings and the passwords of the connection are
+// part of the identity, as for the connection of the exporter. The reader only sends read commands, so the connection
+// may be a read-only replica cluster.
+func (b Builder) redisReader(
+	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+	dial func() (redis.UniversalClient, error),
+) (func() (redis.UniversalClient, error), error) {
+	if exp.ReadConnection == "" || exp.ReadConnection == exp.Connection {
+		return dial, nil
+	}
+
+	conn, err := connectionOf(conns, exp.ReadConnection, bootstrap.TypeRedis)
+	if err != nil {
+		return nil, fmt.Errorf("readConnection: %w", err)
+	}
+
+	if conn.Redis.MaxRetries != nil && *conn.Redis.MaxRetries != noRetries {
+		return nil, settingsError("readConnection.maxRetries",
+			"must be -1 or unset for a redis usage connection, as for the connection of the exporter")
+	}
+
+	err = redisdial.CheckClient(conn.Redis)
+	if err != nil {
+		return nil, settingsError("readConnection", err.Error())
+	}
+
+	passwords, err := redisdial.ResolvePasswords(conn.Redis, b.Secrets)
+	if err != nil {
+		return nil, fmt.Errorf("%w: readConnection.%w", ErrUnresolvedSecret, err)
+	}
+
+	id.addSecret("readConnection.password", conn.Redis.Password, passwords.Password.Reveal())
+	id.addSecret("readConnection.sentinel.password", conn.Redis.Sentinel.Password, passwords.Sentinel.Reveal())
+
+	err = b.connectionIdentity(id, exp.ReadConnection, conn)
+	if err != nil {
+		return nil, err
+	}
+
+	return redisDialer(conn.Redis, b.Secrets, b.tracing()), nil
+}
+
+// redisUsageSource is the reader source of a redis exporter: it reads, with a client of its own made by readDial, the
+// keys that the exporter writes.
+func redisUsageSource(
+	built *redisexporter.Exporter, readDial func() (redis.UniversalClient, error), ret usageRetention, b Builder,
+) *UsageSource {
+	return ret.source(openRedisStore(readDial, built.KeyPrefix), b.Now, b.tracing())
 }

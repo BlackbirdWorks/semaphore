@@ -122,7 +122,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	if prov.now == nil {
-		prov.now = clock.Now
+		prov.now = clock.Mono
 	}
 
 	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)

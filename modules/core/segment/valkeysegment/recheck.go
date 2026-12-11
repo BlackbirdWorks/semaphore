@@ -16,7 +16,7 @@ const (
 
 // recheck is the schedule of the retries of one refused feature. The zero value is not armed.
 type recheck struct {
-	at    int64 // Unix nanoseconds: no pointer in the struct
+	at    time.Time
 	delay time.Duration
 	mu    sync.Mutex
 	busy  bool
@@ -28,7 +28,7 @@ func (r *recheck) arm(now time.Time) {
 	defer r.mu.Unlock()
 
 	r.delay = recheckFirst
-	r.at = now.Add(r.delay).UnixNano()
+	r.at = now.Add(r.delay)
 	r.busy = false
 }
 
@@ -37,7 +37,7 @@ func (r *recheck) claim(now time.Time) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.busy || r.delay == 0 || now.UnixNano() < r.at {
+	if r.busy || r.delay == 0 || now.Before(r.at) {
 		return false
 	}
 
@@ -52,7 +52,7 @@ func (r *recheck) failed(now time.Time) {
 	defer r.mu.Unlock()
 
 	r.delay = min(r.delay*backoffFactor, recheckCap)
-	r.at = now.Add(r.delay).UnixNano()
+	r.at = now.Add(r.delay)
 	r.busy = false
 }
 

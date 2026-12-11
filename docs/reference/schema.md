@@ -226,6 +226,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.path` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `s3`. |
 | `exporters.<name>.projectId` | string | for `bigquery`, `pubsub` |  | restart |  | Only for `bigquery`, `pubsub`. |
 | `exporters.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
+| `exporters.<name>.readConnection` | string |  |  | restart |  | Only for `redis`, `valkey`. |
 | `exporters.<name>.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.retry.initialBackoff` | duration |  | `200ms` | restart |  |  |
 | `exporters.<name>.retry.maxAttempts` | integer |  | `5` | restart | at least 1; at most 20 | Attempts of one batch, the first included: 1 means no retry. |
