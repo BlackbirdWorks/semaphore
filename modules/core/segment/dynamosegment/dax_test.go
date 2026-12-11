@@ -213,8 +213,8 @@ func TestProvider_AcceleratedMixedCallIsConcurrent(t *testing.T) {
 		}
 	}
 
-	rig.dax.onCall = func() { rendezvous(t.Context()) }
-	rig.plain.hook = func() { rendezvous(t.Context()) }
+	rig.dax.onCall = rendezvous
+	rig.plain.hook = rendezvous
 
 	// segVIP: version not read yet, so the table; segHand: DAX
 	assert.Equal(t, []segment.State{segment.Member, segment.Member}, rig.read(t, segVIP, segHand))

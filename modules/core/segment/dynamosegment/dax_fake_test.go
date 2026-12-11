@@ -34,7 +34,7 @@ type fakeDAX struct {
 	origin   *fakeClient
 	clock    *windowClock
 	cache    map[[2]string]cachedItem
-	onCall   func()
+	onCall   func(ctx context.Context)
 	requests []daxRequest
 	ttl      time.Duration
 	mu       sync.Mutex
@@ -58,7 +58,7 @@ func (d *fakeDAX) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	if d.onCall != nil {
-		d.onCall()
+		d.onCall(ctx)
 	}
 
 	err := ctx.Err()

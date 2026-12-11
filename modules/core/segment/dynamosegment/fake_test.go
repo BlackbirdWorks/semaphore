@@ -33,7 +33,7 @@ type fakeClient struct {
 	entered  chan struct{}
 	table    map[[2]string]attrs
 	// hook (optional) runs at the start of each call that can be held, before the lock.
-	hook        func()
+	hook        func(ctx context.Context)
 	extraItems  []attrs
 	consistents []bool
 	extraUnproc []attrs
@@ -256,7 +256,7 @@ func (f *fakeClient) segFails(partition string) bool {
 // waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
 func (f *fakeClient) waitIfHeld(ctx context.Context) error {
 	if f.hook != nil {
-		f.hook()
+		f.hook(ctx)
 	}
 
 	err := ctx.Err() // the SDK does not send a request for an ended context
