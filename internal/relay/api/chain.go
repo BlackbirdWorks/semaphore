@@ -171,11 +171,10 @@ func redactTracingURL(traced http.Handler) http.Handler {
 	})
 }
 
+// copyRequestState hands back what a handler set on the copy of a request that the tracing chain made: the route
+// pattern. A traced route that starts reading multipart forms must copy MultipartForm back too, so net/http can remove
+// its temporary files.
 func copyRequestState(dst, src *http.Request) {
-	if src.MultipartForm != nil {
-		dst.MultipartForm = src.MultipartForm
-	}
-
 	if src.Pattern != "" {
 		dst.Pattern = src.Pattern
 	}
