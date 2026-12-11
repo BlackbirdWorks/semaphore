@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/connection"
@@ -52,12 +53,12 @@ type Cmd struct {
 
 // RollupCmd folds the closed buckets of a window.
 type RollupCmd struct {
-	Config     string   `help:"${helpUsageConfig}"     name:"config"     short:"c"`
-	Connection string   `help:"${helpUsageConnection}" name:"connection" required:"true"`
+	Config     string   `help:"${helpUsageConfig}"     name:"config"           short:"c"`
+	Connection string   `help:"${helpUsageConnection}" name:"connection"       required:"true"`
 	Table      string   `help:"${helpUsageTable}"      name:"table"`
-	From       string   `help:"${helpUsageFrom}"       name:"from"       required:"true"`
+	From       string   `help:"${helpUsageFrom}"       name:"from"             required:"true"`
 	Until      string   `help:"${helpUsageUntil}"      name:"until"`
-	FlagSets   []string `help:"${helpUsageFlagSet}"    name:"flag-set"   required:"true"`
+	FlagSets   []string `help:"${helpUsageFlagSet}"    name:"flag-set"         required:"true"`
 	Kinds      []string `enum:"hour,day"               help:"${helpUsageKind}" name:"kind"`
 }
 
@@ -80,7 +81,7 @@ const connectName = "usage"
 // credentials, timeouts, retry and client spans).
 func connectFactory(
 	ctx context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions,
-) (dynamodbstore.RollUpClient, error) {
+) (*dynamodb.Client, error) {
 	spec, err := storebuild.ConnectionSpec(*conn, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
@@ -103,7 +104,7 @@ func connectFactory(
 
 func parseTime(text string) (time.Time, error) {
 	for _, layout := range []string{time.RFC3339, "2006-01-02"} {
-		got, err := time.ParseInLocation(layout, text, time.UTC)
+		got, err := time.Parse(layout, text)
 		if err == nil {
 			return got.UTC(), nil
 		}
@@ -112,7 +113,57 @@ func parseTime(text string) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("%w: %q", ErrBadTime, text)
 }
 
-func (cmd *RollupCmd) options(deps *Deps) (*dynamodbstore.RollUpOptions, error) {
+// Run folds the window and prints what was done, as counts.
+func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *Deps) error {
+	opts, err := cmd.options()
+	if err != nil {
+		return err
+	}
+
+	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true}
+
+	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cmd.Config}, secrets)
+	if err != nil {
+		return fmt.Errorf("bootstrap file: %w", err)
+	}
+
+	conn, ok := cfg.Connections[cmd.Connection]
+	if !ok {
+		return fmt.Errorf("%w: %w: %q", helper.ErrUsage, ErrNoConnection, cmd.Connection)
+	}
+
+	if conn.Cloud.DynamoDB() == nil {
+		return fmt.Errorf("%w: %w: %q", helper.ErrUsage, ErrNotDynamoDB, cmd.Connection)
+	}
+
+	var client dynamodbstore.RollUpClient
+
+	if deps.Connect != nil {
+		client, err = deps.Connect(ctx, &conn, secrets)
+	} else {
+		client, err = connectFactory(ctx, &conn, secrets)
+	}
+
+	if err != nil {
+		return fmt.Errorf("connection %q: %w", cmd.Connection, err)
+	}
+
+	roller, err := dynamodbstore.NewRoller(client, dynamoTable(cmd.Table), nowOption(deps)...)
+	if err != nil {
+		return fmt.Errorf("roll-up: %w", err)
+	}
+
+	report, err := roller.RollUp(ctx, opts)
+	printReport(streams.Stdout, &report)
+
+	if err != nil {
+		return fmt.Errorf("roll-up: %w", err)
+	}
+
+	return nil
+}
+
+func (cmd *RollupCmd) options() (*dynamodbstore.RollUpOptions, error) {
 	from, err := parseTime(cmd.From)
 	if err != nil {
 		return nil, fmt.Errorf("%w: --from: %w", helper.ErrUsage, err)
@@ -136,54 +187,6 @@ func (cmd *RollupCmd) options(deps *Deps) (*dynamodbstore.RollUpOptions, error) 
 	}
 
 	return opts, nil
-}
-
-// Run folds the window and prints what was done, as counts.
-func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *Deps) error {
-	opts, err := cmd.options(deps)
-	if err != nil {
-		return err
-	}
-
-	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true}
-
-	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cmd.Config}, secrets)
-	if err != nil {
-		return fmt.Errorf("bootstrap file: %w", err)
-	}
-
-	conn, ok := cfg.Connections[cmd.Connection]
-	if !ok {
-		return fmt.Errorf("%w: %w: %q", helper.ErrUsage, ErrNoConnection, cmd.Connection)
-	}
-
-	if conn.Cloud.DynamoDB() == nil {
-		return fmt.Errorf("%w: %w: %q", helper.ErrUsage, ErrNotDynamoDB, cmd.Connection)
-	}
-
-	connect := deps.Connect
-	if connect == nil {
-		connect = connectFactory
-	}
-
-	client, err := connect(ctx, &conn, secrets)
-	if err != nil {
-		return fmt.Errorf("connection %q: %w", cmd.Connection, err)
-	}
-
-	roller, err := dynamodbstore.NewRoller(client, dynamoTable(cmd.Table), nowOption(deps)...)
-	if err != nil {
-		return fmt.Errorf("roll-up: %w", err)
-	}
-
-	report, err := roller.RollUp(ctx, opts)
-	printReport(streams.Stdout, &report)
-
-	if err != nil {
-		return fmt.Errorf("roll-up: %w", err)
-	}
-
-	return nil
 }
 
 func dynamoTable(name string) string {

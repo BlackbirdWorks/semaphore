@@ -19,6 +19,8 @@ import (
 
 // rollHour is the hour of the rows below: it ended long before readNow (the first pass is due), and not so long that
 // its final pass is.
+const rollSet = "set"
+
 func rollHour() time.Time { return time.Date(2099, 6, 16, 2, 0, 0, 0, time.UTC) }
 
 func rollSeed(t *testing.T, seed exporterSeeder) {
@@ -26,9 +28,9 @@ func rollSeed(t *testing.T, seed exporterSeeder) {
 
 	at := rollHour().Add(30 * time.Minute)
 
-	seed.Add(usage.Flag{FlagSet: "set", Key: "flag-a"}, at, 4)
-	seed.Add(usage.Flag{FlagSet: "set", Key: "flag-a"}, at, 3)
-	seed.Add(usage.Flag{FlagSet: "set", Key: "flag-b"}, at, 5)
+	seed.Add(usage.Flag{FlagSet: rollSet, Key: flagA}, at, 4)
+	seed.Add(usage.Flag{FlagSet: rollSet, Key: flagA}, at, 3)
+	seed.Add(usage.Flag{FlagSet: rollSet, Key: "flag-b"}, at, 5)
 }
 
 // The fold on the emulator: real BatchWriteItem, the aggregate partition read by the reader, one query.
@@ -42,21 +44,21 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	require.NoError(t, err)
 
 	report, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
-		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{"set"},
+		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 3, report.ItemsWritten, "two aggregates and the marker")
 
-	marker := tbl.get(t, dynamoschema.AggHourPK("set", rollHour()), dynamoschema.MarkerSK)
+	marker := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.MarkerSK)
 	require.NotNil(t, marker)
 	assert.EqualValues(t, 1, intOf(t, marker, "pass"))
 
-	flag := tbl.get(t, dynamoschema.AggHourPK("set", rollHour()), dynamoschema.AggSK("flag-a"))
+	flag := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.AggSK(flagA))
 	require.NotNil(t, flag)
 	assert.EqualValues(t, 7, intOf(t, flag, "n"))
 
-	series, err := reader.Counts(t.Context(), "set", store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
+	series, err := reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
 	require.NoError(t, err)
 
 	got := map[string]int64{}
@@ -64,11 +66,11 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 		got[one.Key] = one.Buckets[0].Count
 	}
 
-	assert.Equal(t, map[string]int64{"flag-a": 7, "flag-b": 5}, got)
+	assert.Equal(t, map[string]int64{flagA: 7, "flag-b": 5}, got)
 
 	// a second pass over the unchanged bucket writes nothing
 	again, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
-		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{"set"},
+		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
@@ -79,24 +81,24 @@ func putClaim(t *testing.T, tbl table, until time.Time) {
 	t.Helper()
 
 	tbl.put(t, map[string]types.AttributeValue{
-		"pk":    strAttr(dynamoschema.AggHourPK("set", rollHour())),
-		"sk":    strAttr(dynamoschema.ClaimSK),
-		"until": numAttr(until.Unix()),
-		"exp":   numAttr(until.Add(time.Hour).Unix()),
+		"pk":                 strAttr(dynamoschema.AggHourPK(rollSet, rollHour())),
+		"sk":                 strAttr(dynamoschema.ClaimSK),
+		"until":              numAttr(until.Unix()),
+		dynamoschema.AttrExp: numAttr(until.Add(time.Hour).Unix()),
 	})
 }
 
-// The claim condition on the emulator: a live claim keeps the relay from folding, an expired one is taken (and holds the
-// bucket for the claim life), and the fold then writes the marker.
+// The claim condition on the emulator: a live claim keeps the relay from folding, an expired one is taken (and holds
+// the bucket for the claim life), and the fold then writes the marker.
 func TestDocker_RollUpClaim(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		until      time.Time
+		name       string
+		wantUntil  int64
 		wantClaim  int
 		wantPasses int
-		wantUntil  int64
 		wantMarker bool
 	}{
 		{
@@ -109,12 +111,12 @@ func TestDocker_RollUpClaim(t *testing.T) {
 		},
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, row := range tests {
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
 			tbl, _, _ := readPair(t, time.Hour)
-			putClaim(t, tbl, tc.until)
+			putClaim(t, tbl, row.until)
 
 			roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, dynamodbstore.WithNow(readNow))
 			require.NoError(t, err)
@@ -127,23 +129,23 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			exp.Jitter = func(time.Duration) time.Duration { return 0 }
 
 			at := rollHour().Add(30 * time.Minute)
-			send(t, exp, exporter.NewUsageEvent("set", "flag-a", 4, at, at.Add(-time.Minute), at))
+			send(t, exp, exporter.NewUsageEvent(rollSet, flagA, 4, at, at.Add(-time.Minute), at))
 
 			ticks <- readNow()
 
 			ticks <- readNow()
 
 			stats := exp.Stats()
-			assert.Equal(t, tc.wantClaim, stats.RollUpSkippedClaim)
-			assert.Equal(t, tc.wantPasses, stats.RollUpPasses)
+			assert.Equal(t, row.wantClaim, stats.RollUpSkippedClaim)
+			assert.Equal(t, row.wantPasses, stats.RollUpPasses)
 			assert.Zero(t, stats.RollUpFailed)
 
-			claim := tbl.get(t, dynamoschema.AggHourPK("set", rollHour()), dynamoschema.ClaimSK)
+			claim := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.ClaimSK)
 			require.NotNil(t, claim)
-			assert.Equal(t, tc.wantUntil, intOf(t, claim, "until"))
+			assert.Equal(t, row.wantUntil, intOf(t, claim, "until"))
 
-			marker := tbl.get(t, dynamoschema.AggHourPK("set", rollHour()), dynamoschema.MarkerSK)
-			assert.Equal(t, tc.wantMarker, marker != nil)
+			marker := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.MarkerSK)
+			assert.Equal(t, row.wantMarker, marker != nil)
 		})
 	}
 }

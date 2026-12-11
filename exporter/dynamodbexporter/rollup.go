@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"fmt"
 	"log/slog"
 	"math/big"
 	"slices"
@@ -192,7 +193,7 @@ func (e *Exporter) rollOne(ctx context.Context, task rollTask, now time.Time) er
 	if err != nil {
 		e.rollFailed(task, now)
 
-		return err
+		return fmt.Errorf("roll-up marker: %w", err)
 	}
 
 	if marker.Found && (marker.Final || !task.final) {
@@ -205,7 +206,7 @@ func (e *Exporter) rollOne(ctx context.Context, task rollTask, now time.Time) er
 	if err != nil {
 		e.rollFailed(task, now)
 
-		return err
+		return fmt.Errorf("roll-up claim: %w", err)
 	}
 
 	if !taken {
@@ -223,7 +224,7 @@ func (e *Exporter) rollOne(ctx context.Context, task rollTask, now time.Time) er
 	if err != nil {
 		e.rollFailed(task, now)
 
-		return err
+		return fmt.Errorf("roll-up fold: %w", err)
 	}
 
 	e.rollCount(func(s *Stats) { s.RollUpPasses++ }, func(l *ledger) { l.rolled(task) })
@@ -282,7 +283,7 @@ func (e *Exporter) claim(ctx context.Context, ref bucketRef, now time.Time) (boo
 		return false, nil
 	}
 
-	return false, err
+	return false, fmt.Errorf("claim: %w", err)
 }
 
 // noteRollUp logs the failure of the passes of the duty: one record when they start failing (with the class of the

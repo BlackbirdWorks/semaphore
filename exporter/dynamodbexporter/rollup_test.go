@@ -20,6 +20,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
 
+// flagA is the flag of most rows below; accessDenied the code of a refused permission.
+const (
+	flagA        = "flag-a"
+	accessDenied = "AccessDeniedException"
+)
+
 // firstPass is the time of the tests when the hour of the start is due for its first roll-up pass (it ended at 11h):
 // 12h20 and a little more.
 func firstPass() time.Duration {
@@ -183,8 +189,8 @@ func TestRollUp_TwoRegionsDifferentViews(t *testing.T) {
 	east := w.writer(t, w.table.Region(eastRegion))
 	west := w.writer(t, w.table.Region(westRegion))
 
-	w.flush(t, east, "flag-a", 10)
-	w.flush(t, west, "flag-a", 5)
+	w.flush(t, east, flagA, 10)
+	w.flush(t, west, flagA, 5)
 	w.table.Advance(firstPass())
 
 	_, err := w.rollUp(t, w.table.Region(eastRegion))
@@ -193,8 +199,8 @@ func TestRollUp_TwoRegionsDifferentViews(t *testing.T) {
 	_, err = w.rollUp(t, w.table.Region(westRegion))
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(10), w.read(t, eastRegion, "flag-a"), "east sees its own fold and its own item")
-	assert.Equal(t, int64(5), w.read(t, westRegion, "flag-a"), "west sees its own fold and its own item")
+	assert.Equal(t, int64(10), w.read(t, eastRegion, flagA), "east sees its own fold and its own item")
+	assert.Equal(t, int64(5), w.read(t, westRegion, flagA), "west sees its own fold and its own item")
 
 	w.table.Settle()
 
@@ -204,8 +210,8 @@ func TestRollUp_TwoRegionsDifferentViews(t *testing.T) {
 
 	w.converge()
 	w.table.Settle()
-	w.both(t, "flag-a", 15)
-	assert.Equal(t, map[string]int64{"flag-a": 15}, w.whole(t, westRegion))
+	w.both(t, flagA, 15)
+	assert.Equal(t, map[string]int64{flagA: 15}, w.whole(t, westRegion))
 }
 
 // A write that arrives after the first pass (a relay that could not write before) is picked up by the next pass, and
@@ -338,7 +344,7 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 
 	w := newWorld()
 	east := w.writer(t, w.table.Region(eastRegion))
-	w.flush(t, east, "flag-a", 4)
+	w.flush(t, east, flagA, 4)
 	w.table.Advance(2 * time.Hour)
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
@@ -356,17 +362,17 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 	}
 
 	put(dynamoschema.MarkerSK, map[string]types.AttributeValue{})
-	put(dynamoschema.AggSK("flag-a"), map[string]types.AttributeValue{"n": &types.AttributeValueMemberN{Value: "999"}})
+	put(dynamoschema.AggSK(flagA), map[string]types.AttributeValue{"n": &types.AttributeValueMemberN{Value: "999"}})
 
 	assert.Equal(
 		t,
 		int64(4),
-		w.read(t, eastRegion, "flag-a"),
+		w.read(t, eastRegion, flagA),
 		"the packed items, 11h20 is before the first pass (12h20)",
 	)
 
 	w.table.Advance(time.Hour)
-	assert.Equal(t, int64(999), w.read(t, eastRegion, "flag-a"), "past the first pass the marker is believed")
+	assert.Equal(t, int64(999), w.read(t, eastRegion, flagA), "past the first pass the marker is believed")
 }
 
 // No flag key makes the sort key of the marker, and a flag that looks like it keeps its own aggregate.

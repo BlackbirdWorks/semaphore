@@ -146,6 +146,40 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 	return run.report, nil
 }
 
+// Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass counts the
+// passes that wrote the marker, and Final that the final pass did (nothing folds the bucket after it).
+type Marker struct {
+	Pass  int64
+	Found bool
+	Final bool
+}
+
+// Marker reads the marker of the bucket of the kind that starts at start, in one request. It is how a caller learns
+// that a bucket needs no pass before it spends the reads of one.
+func (r *Roller) Marker(
+	ctx context.Context, flagSet string, res store.Granularity, start time.Time,
+) (Marker, error) {
+	ctx, cancel := r.store.bound(ctx)
+	defer cancel()
+
+	if res != store.Hour && res != store.Day {
+		return Marker{}, wrap("marker", store.ErrInvalidGranularity)
+	}
+
+	if !dynamoschema.HoldableSet(flagSet) {
+		return Marker{}, wrap("marker", store.ErrInvalidPeriod)
+	}
+
+	got, err := r.readMarker(ctx, &counters{}, folding{
+		set: flagSet, res: res, start: start.UTC(), now: r.store.instant(),
+	})
+	if err != nil {
+		return Marker{}, wrap("marker", err)
+	}
+
+	return Marker{Found: got.found, Pass: got.pass, Final: got.final}, nil
+}
+
 // kind folds the buckets of one kind of the window.
 func (r *Roller) kind(
 	ctx context.Context, run *counters, set string, res store.Granularity, from, until time.Time, now int64,
@@ -183,40 +217,6 @@ type marker struct {
 	pass  int64
 	final bool
 	found bool
-}
-
-// Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass counts the passes
-// that wrote the marker, and Final that the final pass did (nothing folds the bucket after it).
-type Marker struct {
-	Pass  int64
-	Found bool
-	Final bool
-}
-
-// Marker reads the marker of the bucket of the kind that starts at start, in one request. It is how a caller learns
-// that a bucket needs no pass before it spends the reads of one.
-func (r *Roller) Marker(
-	ctx context.Context, flagSet string, res store.Granularity, start time.Time,
-) (Marker, error) {
-	ctx, cancel := r.store.bound(ctx)
-	defer cancel()
-
-	if res != store.Hour && res != store.Day {
-		return Marker{}, wrap("marker", store.ErrInvalidGranularity)
-	}
-
-	if !dynamoschema.HoldableSet(flagSet) {
-		return Marker{}, wrap("marker", store.ErrInvalidPeriod)
-	}
-
-	got, err := r.readMarker(ctx, &counters{}, folding{
-		set: flagSet, res: res, start: start.UTC(), now: r.store.instant(),
-	})
-	if err != nil {
-		return Marker{}, wrap("marker", err)
-	}
-
-	return Marker{Found: got.found, Pass: got.pass, Final: got.final}, nil
 }
 
 // bucket folds one bucket: the marker is written only when every shard is.

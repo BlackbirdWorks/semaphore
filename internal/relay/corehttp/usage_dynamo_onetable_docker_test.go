@@ -21,18 +21,18 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-// One DynamoDB table holds the flags (v1#), the segments (s1#, with the writer index) and the usage (u1#, u3#, u4#, with
-// last-index), with the time to live on exp: a relay serves a flag whose rule uses a lookup segment, counts the use of
-// the flag, the roll-up folds the closed hour, and the usage reader takes the counts from the aggregate item.
+// One DynamoDB table holds the flags (v1#), the segments (s1#, with the writer index) and the usage (u1#, u3#, u4#,
+// with last-index), with the time to live on exp: a relay serves a flag whose rule uses a lookup segment, counts the
+// use of the flag, the roll-up folds the closed hour, and the usage reader takes the counts from the aggregate.
 func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	t.Parallel()
 
 	tbl := newDDBTable(t)
-	tbl.putFlag(t, "f-set", ddbSetSeg)
+	tbl.putFlag(t, ddbFlagSet, ddbSetSeg)
 	tbl.updateSet(t, "ADD", ddbSetSeg, ddbMemberA)
 	tbl.raise(t, ddbSetSeg, 1_796_000_000_000)
 
-	env := map[string]string{"E2E_DDB_AK": gopherstack.AccessKey, "E2E_DDB_SK": gopherstack.SecretKey}
+	env := map[string]string{ddbEnvAK: gopherstack.AccessKey, ddbEnvSK: gopherstack.SecretKey}
 	clk := &usageClock{}
 	clk.at(0)
 
@@ -66,7 +66,7 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	rig.poll(t)
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		got, err := tryEval(rig, "f-set", ddbMemberA)
+		got, err := tryEval(rig, ddbFlagSet, ddbMemberA)
 		if assert.NoError(collect, err) {
 			assert.True(collect, isMember(got), "%+v", got)
 		}
@@ -88,10 +88,12 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	hour := usageEpoch().Truncate(time.Hour)
 	late := hour.Add(time.Hour).Add(2 * time.Hour) // after the first pass of the hour
 
-	roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, dynamodbstore.WithNow(func() time.Time { return late }))
+	atLate := dynamodbstore.WithNow(func() time.Time { return late })
+
+	roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, atLate)
 	require.NoError(t, err)
 
-	reader, err := dynamodbstore.New(tbl.client, tbl.name, dynamodbstore.WithNow(func() time.Time { return late }))
+	reader, err := dynamodbstore.New(tbl.client, tbl.name, atLate)
 	require.NoError(t, err)
 
 	var counts int64
@@ -114,7 +116,7 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.BucketsFolded)
 
-	series, err := reader.Counts(t.Context(), setName, store.Hour, hour, hour.Add(time.Hour), []string{"f-set"})
+	series, err := reader.Counts(t.Context(), setName, store.Hour, hour, hour.Add(time.Hour), []string{ddbFlagSet})
 	require.NoError(t, err)
 	require.Len(t, series, 1)
 	assert.Equal(t, counts, series[0].Buckets[0].Count, "the aggregate holds what the packed items held")

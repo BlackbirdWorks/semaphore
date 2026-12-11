@@ -26,6 +26,8 @@ import (
 )
 
 const (
+	ddbEnvAK      = "E2E_DDB_AK"
+	ddbEnvSK      = "E2E_DDB_SK"
 	ddbConn       = "ddb"
 	ddbFlagFile   = "ddbflags"
 	ddbStartBound = 2 * time.Minute
@@ -208,7 +210,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 
 	tbl := newDDBTable(t)
 
-	for flag, seg := range map[string]string{"f-keys": ddbKeysSeg, "f-set": ddbSetSeg, "f-snap": ddbSnapSeg} {
+	for flag, seg := range map[string]string{"f-keys": ddbKeysSeg, ddbFlagSet: ddbSetSeg, "f-snap": ddbSnapSeg} {
 		tbl.putFlag(t, flag, seg)
 	}
 
@@ -220,7 +222,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 		tbl.raise(t, seg, 1_796_000_000_000+i)
 	}
 
-	env := map[string]string{"E2E_DDB_AK": gopherstack.AccessKey, "E2E_DDB_SK": gopherstack.SecretKey}
+	env := map[string]string{ddbEnvAK: gopherstack.AccessKey, ddbEnvSK: gopherstack.SecretKey}
 
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
@@ -256,7 +258,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 		}, sdkMetaWait, poll, msg)
 	}
 
-	for _, flag := range []string{"f-keys", "f-set", "f-snap"} {
+	for _, flag := range []string{"f-keys", ddbFlagSet, "f-snap"} {
 		await(flag, ddbMemberA, true, flag+": a member")
 		await(flag, ddbMemberB, false, flag+": a non-member (cached for the lookups)")
 	}
@@ -269,8 +271,8 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 	tbl.raise(t, ddbSetSeg, 1_796_000_001_001)
 
 	await("f-snap", ddbMemberB, true, "the snapshot segment is pulled again after the raised version")
-	await("f-set", ddbMemberB, true, "the lookup cache of the set segment is dropped: the new member")
-	await("f-set", ddbMemberA, false, "the lookup cache of the set segment is dropped: the removed member")
+	await(ddbFlagSet, ddbMemberB, true, "the lookup cache of the set segment is dropped: the new member")
+	await(ddbFlagSet, ddbMemberA, false, "the lookup cache of the set segment is dropped: the removed member")
 
 	// the keys lookup segment changed in place and announced: its cached negative answer is dropped
 	tbl.addMember(t, ddbKeysSeg, ddbMemberB)

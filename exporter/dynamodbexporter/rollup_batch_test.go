@@ -80,19 +80,19 @@ func TestRollUp_UnprocessedItems(t *testing.T) {
 		{name: "left for ever: no marker", rounds: -1, wantErr: true, wantMarkers: 0},
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, row := range tests {
+		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
 			w := newWorld()
 			want := w.seed(t, 30)
 			w.table.Advance(firstPass())
 
-			client := &leaving{Client: w.table.Region(eastRegion), rounds: tc.rounds}
+			client := &leaving{Client: w.table.Region(eastRegion), rounds: row.rounds}
 			_, err := w.rollUp(t, client)
 
-			assert.Equal(t, tc.wantErr, err != nil)
-			assert.Equal(t, tc.wantMarkers, markers(w, eastRegion))
+			assert.Equal(t, row.wantErr, err != nil)
+			assert.Equal(t, row.wantMarkers, markers(w, eastRegion))
 			assert.Equal(t, want, w.whole(t, eastRegion), "the read is right with or without the aggregates")
 		})
 	}
@@ -134,6 +134,7 @@ func TestRollUp_DayBucket(t *testing.T) {
 	assert.Equal(t, len(want)+1, report.ItemsWritten)
 
 	before := w.table.Stats(eastRegion)
+
 	assert.Equal(t, want, read())
 	assert.Equal(t, 1, w.table.Stats(eastRegion).Queries-before.Queries, "one query of the aggregate partition")
 }

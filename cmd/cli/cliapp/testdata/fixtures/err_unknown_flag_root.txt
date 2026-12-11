@@ -7,6 +7,10 @@ Flags:
   -v, --version    Print the version and exit
 
 Commands:
+  usage rollup --connection=STRING --from=STRING --flag-set=FLAG-SET,... [flags]
+    Fold closed usage buckets into one aggregate item for each flag (the relays
+    do it by themselves unless rollUp is false in their exporter entry)
+
   evaluate [flags]
     ⚙️ Evaluate feature flags based on configuration and context
 
@@ -49,10 +53,6 @@ Commands:
   segment sync --segment=STRING --from=STRING [flags]
     Keep the segment in step with an s3 object or prefix: import it when its
     fingerprint changes
-
-  usage rollup --connection=STRING --from=STRING --flag-set=FLAG-SET,... [flags]
-    Fold closed usage buckets into one aggregate item for each flag (the relays
-    do it by themselves unless rollUp is false in their exporter entry)
 
 Run "semaphore-cli <command> --help" for more information on a command.
   ERROR   error executing command: usage: unknown flag --not-a-flag

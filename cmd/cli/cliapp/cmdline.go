@@ -53,12 +53,12 @@ func (versionFlag) BeforeReset(ctx *kong.Context, vars kong.Vars) error {
 }
 
 type cli struct {
+	Usage    usage.Cmd       `cmd:""                              help:"${helpUsage}"`
 	Evaluate evaluate.Cmd    `cmd:""                              help:"${helpEvaluate}"`
 	Lint     linter.Cmd      `cmd:""                              help:"${helpLint}"`
 	Generate generate.Cmd    `cmd:""                              help:"${helpGenerate}"`
 	Config   config.Cmd      `cmd:""                              help:"${helpConfig}"`
 	Segment  segment.Cmd     `cmd:""                              help:"${helpSegment}"`
-	Usage    usage.Cmd       `cmd:""                              help:"${helpUsage}"`
 	Help     helper.HelpFlag `help:"Show context-sensitive help." name:"help"            short:"h"`
 	Version  versionFlag     `help:"Print the version and exit"   name:"version"         short:"v"`
 }

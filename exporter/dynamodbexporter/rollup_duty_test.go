@@ -2,6 +2,7 @@ package dynamodbexporter_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -51,11 +52,11 @@ func (w *world) count(t *testing.T, r *relay, flag string, n int64) {
 	export(t, r.exp, w.record(flag, n))
 }
 
-type fleet struct {
+type fleetOf struct {
 	east, west []*relay
 }
 
-func (f fleet) all() []*relay { return append(append([]*relay{}, f.east...), f.west...) }
+func (f fleetOf) all() []*relay { return slices.Concat(f.east, f.west) }
 
 // A fleet of 3 relays in each of 2 regions counts one bucket; once it is due, each region folds it at most once, the
 // others find the marker or the claim, and the readers take the cheap path.
@@ -64,28 +65,28 @@ func TestExporter_RollUpDuty_Fleet(t *testing.T) {
 
 	w := newWorld()
 
-	var fl fleet
+	var fleet fleetOf
 
 	for range 3 {
-		fl.east = append(fl.east, w.relayOn(t, w.table.Region(eastRegion)))
-		fl.west = append(fl.west, w.relayOn(t, w.table.Region(westRegion)))
+		fleet.east = append(fleet.east, w.relayOn(t, w.table.Region(eastRegion)))
+		fleet.west = append(fleet.west, w.relayOn(t, w.table.Region(westRegion)))
 	}
 
-	for _, r := range fl.east {
+	for _, r := range fleet.east {
 		r.exp.Roller = w.roller(t, w.table.Region(eastRegion))
 	}
 
-	for _, r := range fl.west {
+	for _, r := range fleet.west {
 		r.exp.Roller = w.roller(t, w.table.Region(westRegion))
 	}
 
 	want := map[string]int64{}
 
-	for i, r := range fl.all() {
-		w.count(t, r, "flag-a", int64(i+1))
+	for i, r := range fleet.all() {
+		w.count(t, r, flagA, int64(i+1))
 		w.count(t, r, "flag-b", 2)
 
-		want["flag-a"] += int64(i + 1)
+		want[flagA] += int64(i + 1)
 		want["flag-b"] += 2
 	}
 
@@ -94,17 +95,19 @@ func TestExporter_RollUpDuty_Fleet(t *testing.T) {
 	// nothing is due yet: no roll-up call
 	queries := w.table.Stats(eastRegion).Queries
 
-	for _, r := range fl.all() {
+	for _, r := range fleet.all() {
 		r.tick(w.table.Now())
 	}
 
 	w.table.Advance(firstPass())
 
-	for _, r := range fl.all() {
+	for _, r := range fleet.all() {
 		r.tick(w.table.Now())
 	}
 
-	passes := func(rs []*relay) (folded, byMarker, byClaim int) {
+	passes := func(rs []*relay) (int, int, int) {
+		var folded, byMarker, byClaim int
+
 		for _, r := range rs {
 			stats := r.exp.Stats()
 			folded += stats.RollUpPasses
@@ -114,11 +117,11 @@ func TestExporter_RollUpDuty_Fleet(t *testing.T) {
 			assert.Zero(t, stats.RollUpFailed)
 		}
 
-		return
+		return folded, byMarker, byClaim
 	}
 
 	// the hour and the day: the day is not due yet, so the three relays of a region owe one pass for the hour
-	for name, rs := range map[string][]*relay{eastRegion: fl.east, westRegion: fl.west} {
+	for name, rs := range map[string][]*relay{eastRegion: fleet.east, westRegion: fleet.west} {
 		folded, byMarker, byClaim := passes(rs)
 
 		assert.Equal(t, 1, folded, name+": one fold at most, and one at least (nobody else was ahead of the first)")
@@ -142,14 +145,14 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	first := w.relayOn(t, w.table.Region(eastRegion))
 	first.exp.Roller = w.roller(t, w.table.Region(eastRegion))
 
-	w.count(t, first, "flag-a", 5)
+	w.count(t, first, flagA, 5)
 	w.table.Advance(firstPass())
 	first.tick(w.table.Now())
 
 	assert.Equal(t, 1, first.exp.Stats().RollUpPasses)
 
 	late := w.relayOn(t, w.table.Region(westRegion))
-	export(t, late.exp, usageEvent(globalSet, "flag-a", 7, hourOfStart().Add(time.Minute)))
+	export(t, late.exp, usageEvent(globalSet, flagA, 7, hourOfStart().Add(time.Minute)))
 	w.converge()
 
 	w.table.Advance(dynamoschema.FinalPassAt(hourOfStart().Add(time.Hour)).Sub(w.table.Now()) + time.Minute)
@@ -157,7 +160,7 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 
 	assert.Equal(t, 3, first.exp.Stats().RollUpPasses, "the final pass of the hour and the first of the day")
 	w.converge()
-	assert.Equal(t, map[string]int64{"flag-a": 12}, w.whole(t, eastRegion))
+	assert.Equal(t, map[string]int64{flagA: 12}, w.whole(t, eastRegion))
 }
 
 // denying refuses the queries of the fold, as a relay without the permission is refused.
@@ -165,10 +168,10 @@ type denying struct {
 	*ddbglobal.Client
 }
 
-func (d denying) Query(
+func (denying) Query(
 	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
-	return nil, &smithy.GenericAPIError{Code: "AccessDeniedException", Message: "ddbglobal"}
+	return nil, &smithy.GenericAPIError{Code: accessDenied, Message: "ddbglobal"}
 }
 
 // A relay that may not query fails its passes with one log line, and reads stay right on the packed path.
@@ -182,7 +185,7 @@ func TestExporter_RollUpDuty_AccessDenied(t *testing.T) {
 	r := w.relayOn(t, w.table.Region(eastRegion))
 	r.exp.Roller = w.roller(t, denying{Client: w.table.Region(eastRegion)})
 
-	require.NoError(t, r.exp.Export(ctx, []exporter.ExportableEvent{w.record("flag-a", 5)}))
+	require.NoError(t, r.exp.Export(ctx, []exporter.ExportableEvent{w.record(flagA, 5)}))
 	w.table.Advance(firstPass())
 
 	for range 3 {
@@ -196,7 +199,7 @@ func TestExporter_RollUpDuty_AccessDenied(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessageSnippet("could not roll up").Len(), "one line, not one for each pass")
 
 	w.converge()
-	assert.Equal(t, map[string]int64{"flag-a": 5}, w.whole(t, eastRegion))
+	assert.Equal(t, map[string]int64{flagA: 5}, w.whole(t, eastRegion))
 }
 
 // With the roll-up off the relay makes no call for it.
@@ -206,7 +209,7 @@ func TestExporter_RollUpDuty_Off(t *testing.T) {
 	w := newWorld()
 	r := w.relayOn(t, w.table.Region(eastRegion))
 
-	w.count(t, r, "flag-a", 5)
+	w.count(t, r, flagA, 5)
 	w.table.Advance(firstPass())
 
 	before := w.table.Stats(eastRegion)
@@ -247,7 +250,7 @@ func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
 	r := w.relayOn(t, w.table.Region(eastRegion))
 	r.exp.Roller = w.roller(t, slow)
 
-	w.count(t, r, "flag-a", 5)
+	w.count(t, r, flagA, 5)
 	w.table.Advance(firstPass())
 
 	r.ticks <- w.table.Now()

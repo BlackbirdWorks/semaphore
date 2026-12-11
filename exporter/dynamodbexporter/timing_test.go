@@ -16,8 +16,9 @@ func TestRollUpTiming(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, dynamodbexporter.DefaultRetryInterval, dynamoschema.RetryInterval)
-	assert.Equal(t, time.Duration(dynamoschema.SealAttempts)*dynamodbexporter.DefaultRetryInterval, dynamoschema.SealDelay)
+	assert.Equal(t, dynamoschema.SealAttempts, int(dynamoschema.SealDelay/dynamodbexporter.DefaultRetryInterval))
 
 	end := time.Date(2099, 6, 15, 11, 0, 0, 0, time.UTC)
-	assert.Equal(t, end.Add(dynamoschema.Lateness+dynamoschema.SealDelay+dynamoschema.ReplicationMargin), dynamoschema.FirstPassAt(end))
+	wantFirst := end.Add(dynamoschema.Lateness + dynamoschema.SealDelay + dynamoschema.ReplicationMargin)
+	assert.Equal(t, wantFirst, dynamoschema.FirstPassAt(end))
 }
