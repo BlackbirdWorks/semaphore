@@ -70,7 +70,22 @@ A single server needs nothing more. For a cluster, add `+cluster|slots` to the l
 
 ## How changes are picked up
 
-The relay scans the prefix at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
+The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
+
+### The index: a sorted set `<prefix>:updated`
+
+A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its members are exactly the flag keys, its scores the time of the change) is read from that set:
+
+- A poll where nothing changed is one small transaction on the set.
+- A full read (at the start, and every 10 minutes as a backstop) takes the flag keys from the members of the set and reads those keys, in batches. It never runs `SCAN`, so it costs the number of flags, not the number of keys of the database. Segments of the `keys` layout (one key for each member, possibly millions) can share the database.
+- **The set is the truth for a prefix that has one.** A key under the prefix that the set does not list (added by hand) is not a flag, and a member whose key is gone is not served. The relay logs once when members have no key. To add a flag, add its key and its member together (the writer rule is in the package documentation of `keysync`: member first with the time of the server, then the key).
+- Every command of the read is a read command, so a read-only replica serves it (the secondary region of a Global Datastore).
+
+### A prefix with no index
+
+A prefix without the set is found by `SCAN MATCH <prefix>*` over the **whole database**, at every poll, and every value under it is read again. The relay says so once in the log (`the prefix has no sorted set <prefix>:updated ... by a SCAN of the whole database`). The cost is every key of the database, every poll: keep such flags in a database of their own (`db`), or let the writer keep the sorted set. Verified against a real Valkey: with 200 flags and 100,000 other keys the indexed read sent no `SCAN`, and the read with no index sent at least 100 of them (one for each 1,000 keys).
+
+The relay does not build the index. There is no command in this release that builds it from existing keys: have the writer keep it, or add the members once with `ZADD <prefix>:updated <unix milliseconds> <flag key>` for each key.
 
 ## Limits
 

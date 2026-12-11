@@ -823,6 +823,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `endpointUrl` | secret | required for `webhook` | URL the events are posted to |
 | `secret` | secret | none | `webhook`: signing secret |
 | `headers` | map of secret | none | `webhook`: extra request headers |
+| `readConnection` | string | the `connection` | `valkey`, `redis`: a connection of the same type that the usage routes of the ops port read through (a read-only replica cluster); the exporter writes through `connection` |
 | `keyPrefix` | string | `semaphore:usage` | `valkey`: start of every key; no `{` or `}` |
 | `hourlyRetention` | duration | `168h` | `valkey`: how long after its end an hourly bucket lives |
 | `dailyRetention` | duration | `720h` | `valkey`: how long after its end a daily bucket lives |
@@ -857,7 +858,7 @@ The pipeline settings of an exporter (see [Events and notifiers](../concepts/eve
 | `bigquery` | | `projectId`, `datasetId` | `tableName`, `googleCredentials` (secret), `autoMigrate` |
 | `redshift` | `redshift` | `connection`, `database`, one of `clusterIdentifier` or `workgroupName` | `dbUser` (not with `workgroupName` or `secretArn`), `secretArn`, `tableName`, `autoMigrate` |
 | `opentelemetry` | | | `tracerName` |
-| `valkey` | `valkey` | `connection`, `eventType: usage` | `keyPrefix`, `hourlyRetention`, `dailyRetention`, `lastUsedRetention`, `hourlyBuckets`, `dailyBuckets` |
+| `valkey` | `valkey` | `connection`, `eventType: usage` | `readConnection`, `keyPrefix`, `hourlyRetention`, `dailyRetention`, `lastUsedRetention`, `hourlyBuckets`, `dailyBuckets` |
 
 `format` is `json` (default for the file, s3, googleStorage and azureBlobStorage kinds), `csv` or `parquet`. The `kinesis`, `kafka` and `sqs` kinds accept it but always write JSON (`sqs` also ignores it for its message body): `csv` and `parquet` are valid there and have no effect.
 
