@@ -166,11 +166,12 @@ type Reader interface {
 // not use the SDK. Every method below that changes anything that belongs to a segment (its members, its metadata
 // record, its pending mark, its version key) takes the token of the lock, and the store decides in the same step as
 // the write, wherever it can, that this token holds a lock that has not ended. A write whose token does not is refused
-// with an error that wraps [ErrLockNotHeld] (for [Writer.Apply] and [Writer.Replace] see their own comments), and nothing is
-// changed. Where one step cannot cover the write (the member keys of the keys layout, which lie in other slots or
-// items than the lock) the adapter renews the lock strictly right before every request that it sends, so that the
-// window that is left is one request. A call with an empty token is refused with [ErrBadOptions]. Reads, [Locker.Lock]
-// (it takes the lock), [Locker.Renew] and [Locker.Unlock] (it compares the token) are the only methods without a lease.
+// with an error that wraps [ErrLockNotHeld] (for [Writer.Apply] and [Writer.Replace] see their own comments), and
+// nothing is changed. Where one step cannot cover the write (the member keys of the keys layout, which lie in other
+// slots or items than the lock) the adapter renews the lock strictly right before every request that it sends, so that
+// the window that is left is one request. A call with an empty token is refused with [ErrBadOptions]. Reads,
+// [Locker.Lock] (it takes the lock), [Locker.Renew] and [Locker.Unlock] (it compares the token) are the only methods
+// without a lease.
 type Writer interface {
 	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
 	// not (it expired, or another writer took it), and nothing is written by the batch that found out. changed counts
