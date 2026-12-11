@@ -46,7 +46,7 @@ func commandCalls(t *testing.T, admin *admin, command string) int {
 }
 
 // seedForeign writes keys that are no flags (the member keys of a segment of the keys layout).
-func seedForeign(t *testing.T, admin *admin, count int) {
+func seedForeign(t testing.TB, admin *admin, count int) {
 	t.Helper()
 
 	for start := 0; start < count; start += seedBatch {
@@ -62,7 +62,7 @@ func seedForeign(t *testing.T, admin *admin, count int) {
 	}
 }
 
-func seedFlags(t *testing.T, admin *admin, prefix string, indexed bool) {
+func seedFlags(t testing.TB, admin *admin, prefix string, indexed bool) {
 	t.Helper()
 
 	for i := range dockerFlags {

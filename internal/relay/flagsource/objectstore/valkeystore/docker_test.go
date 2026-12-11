@@ -46,7 +46,7 @@ func eachServer(t *testing.T, run func(t *testing.T, server *segmenttest.Server)
 }
 
 // adminOn is a client that writes what the rows read: no store, no limit.
-func adminOn(t *testing.T, server *segmenttest.Server) *admin {
+func adminOn(t testing.TB, server *segmenttest.Server) *admin {
 	t.Helper()
 
 	opt := server.ValkeyOption()
@@ -64,14 +64,14 @@ func adminOn(t *testing.T, server *segmenttest.Server) *admin {
 type admin struct{ valkey.Client }
 
 // set writes a string key.
-func set(t *testing.T, admin *admin, key, value string) {
+func set(t testing.TB, admin *admin, key, value string) {
 	t.Helper()
 
 	require.NoError(t, admin.Do(t.Context(), admin.B().Set().Key(key).Value(value).Build()).Error())
 }
 
 // realStore is a store on a client of the server, with the settings of the client that the connection gives it.
-func realStore(t *testing.T, server *segmenttest.Server, cfg func(*valkeystore.Config)) *valkeystore.Store {
+func realStore(t testing.TB, server *segmenttest.Server, cfg func(*valkeystore.Config)) *valkeystore.Store {
 	t.Helper()
 
 	opt := server.ValkeyOption()
