@@ -381,7 +381,7 @@ func TestEmulator_TableDoesNotExist(t *testing.T) {
 }
 
 // An ids that is not a String Set is an error on lookup and on the snapshot pull; an item that DELETE emptied (the
-// service removes the attribute, or the item) is an empty set.
+// service removes the attribute) is an empty set.
 func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 	t.Parallel()
 
@@ -420,8 +420,10 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 	_, err := tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{TableName: aws.String(tbl.name), Key: key})
 	require.NoError(t, err)
 
-	tbl.addToSet(t, memAlice)
-	tbl.removeFromSet(t, segVIP, memAlice)
+	// what DynamoDB leaves after DELETE ids removes the last member: the item without the attribute (the emulator
+	// refuses that DELETE, so the result is written directly)
+	_, err = tbl.client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(tbl.name), Item: key})
+	require.NoError(t, err)
 
 	lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}}
 
