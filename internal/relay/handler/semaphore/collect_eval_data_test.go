@@ -17,7 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
@@ -295,35 +297,90 @@ func assertCollectEvalDataHandlerError(t *testing.T, handlerErr error, errorCode
 	assert.Equal(t, errorMsg, httpErr.Message)
 }
 
+// endsAfterChecks is a context that is live for its first `live` looks at Done and ended from the next one on, so
+// that a test can end the request at an exact event without a clock or a second goroutine. It has no deadline and no
+// values.
+type endsAfterChecks struct {
+	ended chan struct{}
+	live  int64
+	looks atomic.Int64
+}
+
+func newEndsAfterChecks(live int64) *endsAfterChecks {
+	ended := make(chan struct{})
+	close(ended)
+
+	return &endsAfterChecks{ended: ended, live: live}
+}
+
+func (*endsAfterChecks) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (*endsAfterChecks) Value(any) any { return nil }
+
+func (c *endsAfterChecks) Done() <-chan struct{} {
+	if c.looks.Add(1) > c.live {
+		return c.ended
+	}
+
+	// a nil channel is never ready: the select of the handler takes its default branch
+	return nil
+}
+
+func (c *endsAfterChecks) Err() error {
+	if c.looks.Load() > c.live {
+		return context.Canceled
+	}
+
+	return nil
+}
+
 func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(t, &cfg)
+	const events = 50
 
-	ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{}, controller.DefaultCollectorMaxEvents)
-
-	// large payload with 20,000 events to ensure processing takes time
-	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
-		`v","value":"true","default":false,"version":"1","source":"PROVIDER_CACHE"}`
-	body := `{"events":[` + strings.Repeat(event+",", 19999) + event + `]}`
-
-	ctx, cancel := context.WithCancel(t.Context())
-	input := &controller.CollectEvalDataInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
-		RawBody: []byte(body),
+	tests := []struct {
+		name    string
+		wantErr string
+		live    int64
+	}{
+		{
+			name:    "the context ended before the handler started: no event is taken",
+			live:    0,
+			wantErr: "context cancelled after processing 0/50 events: context canceled",
+		},
+		{
+			name:    "the context ends after the third event: three events are taken",
+			live:    3,
+			wantErr: "context cancelled after processing 3/50 events: context canceled",
+		},
 	}
 
-	// the context ends before the handler starts: the handler stops at its first check of the context, whatever the
-	// speed of the machine, and reports how far it got
-	cancel()
+	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
+		`v","value":"true","default":false,"version":"1","source":"PROVIDER_CACHE"}`
+	body := `{"events":[` + strings.Repeat(event+",", events-1) + event + `]}`
 
-	_, err := ctrl.Handle(ctx, input)
+	for i := range tests {
+		tt := &tests[i]
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Contains(t, err.Error(), "context cancelled after processing")
-	// the count is less than the total when the cancellation worked
-	assert.NotContains(t, err.Error(), "20000/20000")
+			cfg := mock.FileConfig(configFlagsLocation)
+			flagsetManager := mock.NewDefault(t, &cfg)
+
+			ctrl := controller.NewCollectEvalData(
+				flagsetManager, &metric.Metrics{}, controller.DefaultCollectorMaxEvents)
+			input := &controller.CollectEvalDataInput{
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+				RawBody: []byte(body),
+			}
+
+			_, err := ctrl.Handle(newEndsAfterChecks(tt.live), input)
+
+			require.ErrorIs(t, err, context.Canceled)
+			assert.EqualError(t, err, tt.wantErr)
+		})
+	}
 }
 
 const (
