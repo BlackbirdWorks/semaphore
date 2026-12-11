@@ -261,3 +261,51 @@ func TestRoller_RollUp_SecondFoldWritesNoShard(t *testing.T) {
 	assert.Equal(t, dynamoschema.Shards, second.ShardsSkipped)
 	assert.Equal(t, 1, second.ItemsWritten, "the marker")
 }
+
+// A bucket named twice in one call has its marker in both positions of the answer, also across two requests.
+func TestRoller_Markers_RepeatedBucketsKeepEveryPosition(t *testing.T) {
+	t.Parallel()
+
+	w := newRollWorld()
+	roller := w.roller(t, w.client)
+	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3})
+	w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
+
+	_, err := roller.RollUp(t.Context(), w.window())
+	require.NoError(t, err)
+
+	refs := make([]dynamodbstore.BucketRef, 101)
+	for i := range refs {
+		refs[i] = dynamodbstore.BucketRef{
+			FlagSet: rollSet,
+			Kind:    store.Hour,
+			Start:   rollHour().Add(-time.Duration(i) * time.Hour),
+		}
+	}
+
+	refs[100] = refs[0]
+
+	got, err := roller.Markers(t.Context(), refs)
+	require.NoError(t, err)
+
+	assert.True(t, got[0].Found)
+	assert.True(t, got[100].Found)
+	assert.False(t, got[1].Found)
+}
+
+// A window that starts inside a bucket leaves that bucket out: From is inclusive of aligned starts only.
+func TestRoller_RollUp_FromInsideABucketLeavesItOut(t *testing.T) {
+	t.Parallel()
+
+	w := newRollWorld()
+	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3})
+	w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
+
+	opts := w.window()
+	opts.From = rollHour().Add(30 * time.Minute)
+	opts.Until = rollEnd().Add(time.Hour)
+
+	report, err := w.roller(t, w.client).RollUp(t.Context(), opts)
+	require.NoError(t, err)
+	assert.Equal(t, dynamodbstore.RollUpReport{BucketsWaiting: 1}, report, "only the next hour, which is young")
+}

@@ -193,11 +193,11 @@ func TestRoller_RollUp_Options(t *testing.T) {
 			},
 		},
 		{
-			name: "until now, both kinds: the hour is young, so is the day",
+			name: "until now, both kinds: the hour is young, the day starts before From and is left out",
 			opts: func(*rollWorld) *dynamodbstore.RollUpOptions {
 				return &dynamodbstore.RollUpOptions{From: rollHour(), FlagSets: []string{rollSet}}
 			},
-			want: dynamodbstore.RollUpReport{BucketsWaiting: 2},
+			want: dynamodbstore.RollUpReport{BucketsWaiting: 1},
 		},
 	}
 

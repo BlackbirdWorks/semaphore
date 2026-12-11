@@ -12,7 +12,7 @@ import (
 // The names of the expression placeholders, and the expressions that the reads send.
 const (
 	nameCondExp  = "#exp"
-	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts"
+	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts, #gen"
 	nameCounts   = "#c"
 	filterLive   = "attribute_not_exists(#exp) OR #exp > :now"
 	valNow       = ":now"
@@ -37,6 +37,7 @@ func names() map[string]string {
 		"#final":     dynamoschema.AttrFinal,
 		"#confirmed": dynamoschema.AttrConfirmed,
 		"#parts":     dynamoschema.AttrParts,
+		"#gen":       dynamoschema.AttrGen,
 	}
 }
 

@@ -30,6 +30,7 @@ func aggregateOf(res store.Granularity, flagSet string, start time.Time) string 
 // made it, and the number of parts that write had.
 type aggPart struct {
 	counts map[string]int64
+	gen    string
 	pass   int64
 	at     int64
 	parts  int64
@@ -53,7 +54,7 @@ func (p shardParts) complete() (map[string]int64, bool) {
 
 	for part := 1; part < int(base.parts); part++ {
 		other, held := p[part]
-		if !held || other.pass != base.pass || other.at != base.at || other.parts != base.parts {
+		if !held || other.gen != base.gen || other.parts != base.parts {
 			return nil, false
 		}
 
@@ -98,6 +99,7 @@ func (a *aggregates) take(pos int, partition string, held item, now int64) {
 	wrote, _ := number(held, dynamoschema.AttrAt)
 	parts, _ := number(held, dynamoschema.AttrParts)
 	exp, _ := number(held, dynamoschema.AttrExp)
+	gen, _ := text(held, dynamoschema.AttrGen)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -112,7 +114,7 @@ func (a *aggregates) take(pos int, partition string, held item, now int64) {
 		shards[shard] = shardParts{}
 	}
 
-	shards[shard][part] = aggPart{counts: counts, pass: pass, at: wrote, parts: parts, exp: exp}
+	shards[shard][part] = aggPart{counts: counts, pass: pass, at: wrote, parts: parts, exp: exp, gen: gen}
 }
 
 // collect is the function that sorts each item that a read returns into the bucket it belongs to.

@@ -339,6 +339,8 @@ const (
 	AttrExp		= "exp"
 	AttrPass	= "pass"
 
+	AttrGen	= "gen"
+
 	AttrParts	= "parts"
 	AttrFinal	= "final"
 

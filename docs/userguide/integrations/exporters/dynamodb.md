@@ -254,7 +254,7 @@ the 256 shards. The roll-up folds a closed bucket into one item for each shard (
 - One item is one complete answer for its shard. Why: a global table replicates every item on its own and in any order, so
   an answer spread over many items (one for each flag, and a marker) can arrive in pieces; one item cannot.
 - A shard whose totals do not fit one item (300 KB, the size budget of the counts) is cut into parts of one write
-  (`<shard>#<n>`); a reader uses it only when it holds every part of that one write.
+  (`<shard>#<n>`); a reader uses it only when it holds every part of that one write (all parts carry the same `gen`, a token of the write).
 - A relay takes a claim item (`!c`, kept 10 minutes) before a fold, so that one relay of a region folds while the others
   wait. The claim saves work; it is not a lock.
 
@@ -342,7 +342,7 @@ consistent reads, a shard item is about 600 bytes, so one write unit):
 | Fold, pass 1 | 259 reads, 11 `BatchWriteItem` (257 items), 1 `UpdateItem` | 1,946 | 257 |
 | Each later pass (2, 3, 4): every shard is read again | 259 reads, writes only the shards that changed and the marker | about 2,000 | 1 plus the changed shards |
 | Whole set, before | 258 queries | 1,946 | |
-| Whole set, after | 1 query (257 items) | 39 | |
+| Whole set, after | 1 query (257 items) | 40 | |
 | One flag, before | 3 requests | 9 | |
 | One flag, after | 1 request (1 item) | 1 | |
 

@@ -566,7 +566,7 @@ func TestRollUp_Cost(t *testing.T) {
 		assert.InDelta(t, 1946, beforeWhole.ReadUnits, 0.5, "whole set before: read units")
 		assert.Equal(t, 1, afterWhole.Queries, "whole set after: queries")
 		assert.Equal(t, 257, afterWhole.Items, "whole set after: items")
-		assert.InDelta(t, 39, afterWhole.ReadUnits, 0.5, "whole set after: read units")
+		assert.InDelta(t, 40, afterWhole.ReadUnits, 0.5, "whole set after: read units")
 		assert.InDelta(t, 9, beforeOne.ReadUnits, 0.5, "one flag before: read units")
 		assert.InDelta(t, 1, afterOne.ReadUnits, 0.5, "one flag after: read units")
 	}

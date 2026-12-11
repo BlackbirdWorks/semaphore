@@ -23,6 +23,9 @@ const (
 	AttrAt      = "at"
 	AttrExp     = "exp"
 	AttrPass    = "pass"
+	// AttrGen is the token of one write of a shard aggregate: every part of one write has the same, and no two writes
+	// do (the time has a resolution of a second, two folds can share it).
+	AttrGen = "gen"
 	// AttrParts is the attribute of a shard aggregate that holds the number of parts of the shard in the write that
 	// made it.
 	AttrParts = "parts"
@@ -294,7 +297,7 @@ func AggDayPK(flagSet string, start time.Time) string {
 // AggShardSK is the sort key of part of the aggregate of a shard: the shard for the first part, the shard, a separator
 // and the number of the part for the others. One item is a complete answer for its shard when the shard has one part;
 // with more, the answer is complete when every part up to the first part's [AttrParts] is there with the same
-// [AttrPass] and [AttrAt].
+// [AttrGen].
 func AggShardSK(shard string, part int) string {
 	if part <= 0 {
 		return shard

@@ -80,7 +80,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	// the aggregate path: a number written into a shard item directly is the number the reads return, named (the
 	// BatchGetItem of the first part, with the projection of the reader) and whole (the Query of the aggregate
 	// partition), so the answer cannot come from the packed items
-	poison := func(part int, pass, wrote, parts int64, totals map[string]int64) {
+	poison := func(part int, gen string, parts int64, totals map[string]int64) {
 		held := map[string]types.AttributeValue{}
 		for flag, total := range totals {
 			held[flag] = numAttr(total)
@@ -90,16 +90,15 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 			"pk":                    strAttr(dynamoschema.AggHourPK(rollSet, rollHour())),
 			"sk":                    strAttr(dynamoschema.AggShardSK(dynamoschema.Shard(flagA), part)),
 			dynamoschema.AttrCounts: &types.AttributeValueMemberM{Value: held},
-			dynamoschema.AttrPass: numAttr(
-				pass,
-			),
-			dynamoschema.AttrAt:    numAttr(wrote),
-			dynamoschema.AttrParts: numAttr(parts),
-			dynamoschema.AttrExp:   numAttr(readNow().Add(24 * time.Hour).Unix()),
+			dynamoschema.AttrPass:   numAttr(1),
+			dynamoschema.AttrAt:     numAttr(100),
+			dynamoschema.AttrGen:    strAttr(gen),
+			dynamoschema.AttrParts:  numAttr(parts),
+			dynamoschema.AttrExp:    numAttr(readNow().Add(24 * time.Hour).Unix()),
 		})
 	}
 
-	poison(0, 1, 100, 1, map[string]int64{flagA: 99})
+	poison(0, "g1", 1, map[string]int64{flagA: 99})
 
 	named, err := reader.Counts(
 		t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), []string{flagA, flagB},
@@ -113,21 +112,21 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	)
 	assert.Equal(t, map[string]int64{flagA: 99, flagB: 5}, wholeCounts(t, reader), "whole set: the aggregate partition")
 
-	// a shard of two parts of one write is one answer (the projection carries parts, pass and at)
-	poison(0, 1, 100, 2, map[string]int64{flagA: 99})
-	poison(1, 1, 100, 2, map[string]int64{poisonedFlag: 3})
+	// a shard of two parts of one write is one answer (the projection carries parts and gen)
+	poison(0, "g1", 2, map[string]int64{flagA: 99})
+	poison(1, "g1", 2, map[string]int64{poisonedFlag: 3})
 	assert.Equal(
 		t, map[string]int64{flagA: 99, flagB: 5, poisonedFlag: 3}, wholeCounts(t, reader), "both parts of one write",
 	)
 
-	// parts of two writes are no answer: the shard is read from the packed items (a dropped pass or at would match)
-	poison(1, 2, 100, 2, map[string]int64{poisonedFlag: 3})
-	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "another pass: packed")
-	poison(1, 1, 101, 2, map[string]int64{poisonedFlag: 3})
-	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "another time: packed")
+	// parts of two writes are no answer: the shard is read from the packed items (a dropped gen would match)
+	poison(1, "g2", 2, map[string]int64{poisonedFlag: 3})
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "another write (generation): packed")
+	poison(1, "g3", 2, map[string]int64{poisonedFlag: 3})
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader), "a third write: packed")
 
 	// a shard item that is missing: that shard is read from the packed items, the others from their items
-	poison(0, 1, 100, 1, map[string]int64{flagA: 99})
+	poison(0, "g1", 1, map[string]int64{flagA: 99})
 
 	_, err = tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{
 		TableName: aws.String(tbl.name),

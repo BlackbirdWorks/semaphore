@@ -2,6 +2,7 @@ package dynamodbstore
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"maps"
@@ -192,7 +193,7 @@ func (r *Roller) PeekMarkers(ctx context.Context, refs []BucketRef) ([]Marker, e
 func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent bool) ([]Marker, error) {
 	out := make([]Marker, len(refs))
 	keys := make([]item, 0, len(refs))
-	byPartition := make(map[string]int, len(refs))
+	byPartition := make(map[string][]int, len(refs))
 
 	for i, ref := range refs {
 		if ref.Kind != store.Hour && ref.Kind != store.Day {
@@ -204,18 +205,21 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 		}
 
 		partition := aggregateOf(ref.Kind, ref.FlagSet, ref.Start.UTC())
-		byPartition[partition] = i
+		if _, seen := byPartition[partition]; !seen {
+			keys = append(keys, keyOf(partition, dynamoschema.MarkerSK))
+		}
 
-		keys = append(keys, keyOf(partition, dynamoschema.MarkerSK))
+		byPartition[partition] = append(byPartition[partition], i)
 	}
 
 	now := r.store.instant()
 	tasks := r.store.batchGetRead(keys, consistent, func(held item) {
 		partition, _ := text(held, dynamoschema.AttrPK)
 
-		pos, ok := byPartition[partition]
-		if ok && live(held, now) {
-			out[pos] = markerOf(held)
+		if live(held, now) {
+			for _, pos := range byPartition[partition] {
+				out[pos] = markerOf(held)
+			}
 		}
 	})
 
@@ -260,6 +264,9 @@ func (r *Roller) kind(
 	}
 
 	first, last := res.Align(opts.From, until)
+	if first.Before(opts.From) {
+		first = first.Add(res.Step())
+	}
 
 	for start := first; start.Before(last); start = start.Add(res.Step()) {
 		err := r.bucket(ctx, run, folding{set: set, res: res, start: start, now: now, force: opts.Force})
@@ -512,6 +519,7 @@ func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 	parts := dynamoschema.SplitTotals(plan.totals)
 	out := make([]item, len(parts))
 	wrote := r.store.instant()
+	gen := rand.Text()
 
 	for i, part := range parts {
 		totals := make(map[string]types.AttributeValue, len(part))
@@ -527,6 +535,7 @@ func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 			dynamoschema.AttrCounts: &types.AttributeValueMemberM{Value: totals},
 			dynamoschema.AttrPass:   numAttr(int64(pass)),
 			dynamoschema.AttrAt:     numAttr(wrote),
+			dynamoschema.AttrGen:    strAttr(gen),
 			dynamoschema.AttrParts:  numAttr(int64(len(parts))),
 			dynamoschema.AttrExp:    numAttr(plan.expire),
 		}
@@ -540,14 +549,6 @@ func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 // there. Across regions the order of two markers is last writer wins, so a slow lower pass can still leave a lower
 // marker: that only costs a further fold.
 func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, pass int, expire int64) error {
-	run.add(func(rep *RollUpReport) {
-		rep.BucketsFolded++
-
-		if pass >= dynamoschema.PassFinal {
-			rep.BucketsFinal++
-		}
-	})
-
 	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(r.store.table),
 		Key:       keyOf(fold.aggregate(), dynamoschema.MarkerSK),
@@ -567,17 +568,23 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 	})
 
 	var refused *types.ConditionalCheckFailedException
-	if err == nil || errors.As(err, &refused) {
-		run.add(func(rep *RollUpReport) {
-			if err == nil {
-				rep.ItemsWritten++
-			}
-		})
-
-		return nil
+	if err != nil && !errors.As(err, &refused) {
+		return reduced(err)
 	}
 
-	return reduced(err)
+	run.add(func(rep *RollUpReport) {
+		rep.BucketsFolded++
+
+		if pass >= dynamoschema.PassFinal {
+			rep.BucketsFinal++
+		}
+
+		if err == nil {
+			rep.ItemsWritten++
+		}
+	})
+
+	return nil
 }
 
 // put writes the items in chunks of [putChunk]; the ones that the service leaves unprocessed are sent again, at most
