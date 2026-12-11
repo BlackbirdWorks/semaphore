@@ -86,7 +86,15 @@ func (s *session) hint(ctx context.Context, err error) error {
 
 	var lines []string
 
-	if errors.Is(err, segments.ErrPartial) {
+	tooLarge := errors.Is(err, dynamoproto.ErrSetTooLarge)
+	partial := errors.Is(err, segments.ErrPartial)
+
+	if partial && tooLarge {
+		lines = append(lines,
+			"state: the set does not fit in one item of the table, and the change was applied in part: the ids that "+
+				"fit before the limit were written (the counts are above)",
+			"next: use layout: keys for this segment in the segments file, then run the command again")
+	} else if partial {
 		lines = append(lines,
 			"state: the change was applied in part, or may have been: the segment may hold some of the ids",
 			"next: run the same command again, it finishes the work")
@@ -124,7 +132,7 @@ func (s *session) hint(ctx context.Context, err error) error {
 			"next: nothing to repair; another writer is refused until the lock ends ("+stat+" shows it)")
 	}
 
-	if errors.Is(err, dynamoproto.ErrSetTooLarge) {
+	if tooLarge && !partial {
 		lines = append(
 			lines,
 			"state: nothing was written: the set does not fit in one item of the table",

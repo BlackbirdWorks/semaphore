@@ -133,13 +133,16 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 A segment on a `dynamodb` connection takes every command above. The client is built from the connection like the
 relay's (region, endpoint, credentials, timeouts, retry), and the table is the connection's `table`.
 
-- `import` always writes the difference, with or without `--diff`: a `set` segment is replaced in one write, a `keys`
-  segment item by item. There is no temporary key, so `--temp-ttl` does not apply.
+- `import` always writes the difference, with or without `--diff`: a `snapshot` `set` segment that changes much is
+  replaced in one write, any other change goes in place (removes first), a `keys` segment item by item. There is no temporary key, so `--temp-ttl` does not apply.
 - `--dry-run` writes nothing, not even the metadata.
 - `sync` keeps the fingerprint of the source in the segment's own item of the table, and skips a round only when no
   writer has changed the segment since the import that stored it.
 - `stat` shows the count (`--scan-limit` bounds it), the version and the metadata. It has no lock or ttl lines.
-- A `set` segment that does not fit in one item fails with exit code `2` and the hint to use `layout: keys`.
+- A `set` segment that does not fit in one item is refused before any write: exit code `2`, "nothing was written" and
+  the hint to use `layout: keys`.
+- A streamed `add` that fills the item half way ends with exit code `4`: the ids before the limit were written (the
+  message gives the count) and the hint says so.
 - The IAM policy of the writer is in [the Go package page](../configure-flags/segments-sdk.md#dynamodb).
 
 ## Writer user ACL

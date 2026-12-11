@@ -75,6 +75,38 @@ func TestCheckID(t *testing.T) {
 	}
 }
 
+func TestCheckIndexedID(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		id      string
+	}{
+		{name: "plain", id: "user-1"},
+		{name: "the sort key limit", id: strings.Repeat("a", dynamoproto.MaxIndexedIDBytes)},
+		{name: "one over the sort key", id: strings.Repeat("a", dynamoproto.MaxIndexedIDBytes+1), wantErr: dynamoproto.ErrIDTooLong},
+		{name: "partition key limit is too long for the index", id: strings.Repeat("a", dynamoproto.MaxIDBytes),
+			wantErr: dynamoproto.ErrIDTooLong},
+		{name: "empty", id: "", wantErr: dynamoproto.ErrEmptyID},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := dynamoproto.CheckIndexedID(tt.id)
+			if tt.wantErr == nil {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			assert.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
 func TestCheckName(t *testing.T) {
 	t.Parallel()
 

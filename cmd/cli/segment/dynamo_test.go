@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -88,6 +89,21 @@ func (tooLarge) Apply(context.Context, *store.Ref, *store.Change) (int64, bool, 
 
 func (tooLarge) Replace(context.Context, *store.Ref, *store.Replacement) (int64, error) {
 	return 0, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
+}
+
+// fullAfterOne takes the first Apply and refuses the next ones as a set that has grown too large for its item.
+type fullAfterOne struct {
+	store.Store
+
+	applies *atomic.Int64
+}
+
+func (f fullAfterOne) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	if f.applies.Add(1) == 1 {
+		return f.Store.Apply(ctx, ref, change)
+	}
+
+	return 0, true, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
 }
 
 type ddbWorld struct {
@@ -284,6 +300,56 @@ func TestRun_dynamoSetTooLarge(t *testing.T) {
 			assert.Empty(t, world.metaVersion(t, ddbSnap))
 		})
 	}
+}
+
+// A set that fills up half way is a partial result, not "nothing was written": the hint says that part of the ids
+// landed and the exit code is the one of the other partial results, never the one of invalid input.
+func TestRun_dynamoSetTooLargeHalfWay(t *testing.T) {
+	t.Parallel()
+
+	const written = 16000 // the writer sends this many ids in one call
+
+	var lines strings.Builder
+
+	for i := range written + 1 {
+		fmt.Fprintf(&lines, "id%05d\n", i)
+	}
+
+	world := newWorld()
+	applies := &atomic.Int64{}
+	got := world.run(t, func(inner store.Store) store.Store { return fullAfterOne{Store: inner, applies: applies} },
+		lines.String(), cmdImport, flagFrom, "-", flagSegment, ddbKeys)
+
+	require.ErrorIs(t, got.err, dynamoproto.ErrSetTooLarge)
+	require.ErrorIs(t, got.err, segments.ErrPartial)
+	assert.Equal(t, helper.ExitTransport, helper.ExitCodeOf(got.err))
+	assert.Contains(t, got.err.Error(), "applied in part")
+	assert.NotContains(t, got.err.Error(), "nothing was written")
+	assert.Contains(t, got.err.Error(), "16000 added")
+	assert.Len(t, world.mem.Members(refFor(ddbKeys)), written)
+}
+
+// A stamp "0|<fingerprint>" (an import that changed nothing on a segment with no record) is not trusted while a change
+// was begun and not announced, though that change has no version yet.
+func TestRun_dynamoSyncPendingWithoutVersion(t *testing.T) {
+	t.Parallel()
+
+	probe := newWorld()
+	probe.s3.put("ids/list.txt", "a\nb\n")
+
+	args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
+	require.NoError(t, probe.run(t, nil, "", args...).err)
+
+	world := newWorld()
+	world.s3.put("ids/list.txt", "a\nb\n")
+	world.plain.stamps[ddbSnap] = "0|" + fingerprintOf(t, probe)
+	world.mem.Mark(segments.MetaKey("", ddbSnap), "begun-not-announced")
+
+	got := world.run(t, nil, "", args...)
+	require.NoError(t, got.err)
+
+	assert.Positive(t, gets(world.s3), "the source is read again")
+	assert.ElementsMatch(t, []string{"a", "b"}, world.mem.Members(refFor(ddbSnap)))
 }
 
 // The fingerprint of a source is valid for the metadata version that its own import produced, and for no pending mark:

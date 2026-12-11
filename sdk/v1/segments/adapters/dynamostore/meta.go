@@ -153,7 +153,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 
 // membersOf is the count that the record holds: of the set that the store counts in the same step, else the one given.
 func (s *Store) membersOf(ctx context.Context, meta *store.MetaWrite) (int64, bool, error) {
-	if meta.CountSet == nil {
+	if meta.CountSet == nil || meta.VersionOnly {
 		return meta.Members, meta.HasMembers, nil
 	}
 
@@ -170,16 +170,12 @@ func (s *Store) membersOf(ctx context.Context, meta *store.MetaWrite) (int64, bo
 	return int64(len(idsOf(item))), true, nil
 }
 
-// metaUpdate builds the update of a record. next is the version to set, or zero to add one.
+// metaUpdate builds the update of a record. next is the version to set, or zero to add one. A writer that lost the
+// lock (meta.VersionOnly) raises the version and sets the time only: the layout, mode and count are the new holder's.
 func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *dynamodb.UpdateItemInput {
-	names := map[string]string{
-		"#v": dynamoproto.AttrVersion, "#u": dynamoproto.AttrUpdatedAt, "#l": dynamoproto.AttrLayout,
-		"#m": dynamoproto.AttrMode,
-	}
-	values := map[string]types.AttributeValue{
-		":u": num(meta.UpdatedAt.UTC().UnixMilli()), ":l": str(string(meta.Layout)), ":m": str(meta.Mode),
-	}
-	sets := []string{"#u = :u", "#l = :l", "#m = :m"}
+	names := map[string]string{"#v": dynamoproto.AttrVersion, "#u": dynamoproto.AttrUpdatedAt}
+	values := map[string]types.AttributeValue{":u": num(meta.UpdatedAt.UTC().UnixMilli())}
+	sets := []string{"#u = :u"}
 	removes := []string{}
 	add := ""
 
@@ -191,14 +187,18 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 		values[":one"] = num(1)
 	}
 
-	names["#n"] = dynamoproto.AttrMembers
+	if !meta.VersionOnly {
+		names["#l"], names["#m"], names["#n"] = dynamoproto.AttrLayout, dynamoproto.AttrMode, dynamoproto.AttrMembers
+		values[":l"], values[":m"] = str(string(meta.Layout)), str(meta.Mode)
+		sets = append(sets, "#l = :l", "#m = :m")
 
-	if known {
-		values[":n"] = num(members)
+		if known {
+			values[":n"] = num(members)
 
-		sets = append(sets, "#n = :n")
-	} else {
-		removes = append(removes, "#n")
+			sets = append(sets, "#n = :n")
+		} else {
+			removes = append(removes, "#n")
+		}
 	}
 
 	update := &dynamodb.UpdateItemInput{

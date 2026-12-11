@@ -38,8 +38,12 @@ func (p *plainRounds) Fields(ctx context.Context, key string) ([]segmentadmin.Fi
 		return nil, false, fmt.Errorf("metadata: %w", err)
 	}
 
-	if !found {
+	if !found && meta.Pending == "" {
 		return nil, false, nil
+	}
+
+	if !found { // a change was begun and not announced before any record: the stamp must not be trusted
+		return []segmentadmin.Field{{Name: "pending", Value: meta.Pending}}, true, nil
 	}
 
 	return []segmentadmin.Field{

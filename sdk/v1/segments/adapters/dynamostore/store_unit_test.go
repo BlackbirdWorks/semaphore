@@ -278,7 +278,7 @@ func TestStore_Apply_lockMovesForward(t *testing.T) {
 func TestStore_Apply_lockLost(t *testing.T) {
 	t.Parallel()
 
-	for name, stealAt := range map[string]int{segSet: 3, segKeys: 2} { // a set also updates its item once a batch
+	for name, stealAt := range map[string]int{segSet: 3, segKeys: 3} { // a set updates its item once a batch, keys renew before each chunk
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -295,8 +295,7 @@ func TestStore_Apply_lockLost(t *testing.T) {
 					env.fake.put(
 						attrsOf(dynamoproto.MetaPK(name), dynamoproto.SKMeta, dynamoproto.AttrLockOwner, ownerB),
 					)
-					env.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] =
-						numberOf(clock.Now().UnixMilli() + 60_000)
+					env.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] = numberOf(clock.Now().UnixMilli() + 60_000)
 				}
 
 				return nil
@@ -321,7 +320,7 @@ func TestWriter_lockLost(t *testing.T) {
 	writer := env.writer(t, segments.WithBatchSize(1))
 
 	env.fake.before = func(op string, nth int) error {
-		if op == "UpdateItem" && nth == 3 { // after the mark (0), the lock (1) and the first renewal (2)
+		if op == "UpdateItem" && nth == 4 { // after the mark (0), the lock (1), the renewals of batch 1 (2) and its chunk (3)
 			env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockOwner] = str(
 				ownerB,
 			)
@@ -1127,8 +1126,13 @@ func TestWriter_idsAtTheByteLimit(t *testing.T) {
 			t.Parallel()
 
 			env := newUnit(t)
-			writer := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes))
-			longest := strings.Repeat("x", dynamoproto.MaxIDBytes)
+			limit := dynamoproto.MaxIDBytes
+			if name == segKeys {
+				limit = dynamoproto.MaxIndexedIDBytes // the id is also the sort key of the index
+			}
+
+			writer := env.writer(t, segments.WithMaxIDBytes(limit))
+			longest := strings.Repeat("x", limit)
 
 			_, err := writer.Add(t.Context(), name, []string{longest})
 			require.NoError(t, err)

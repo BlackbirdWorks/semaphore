@@ -167,8 +167,8 @@ metadata is in the slot of the default key of a set.
   - A healthy writer renews the lock as it works: with every batch, and during the long reads of the store and of the input.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
   - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
-  - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
-    so a lock lost in between is noticed by the next one.
+  - On Valkey and Redis every batch is one script that checks the lock, so a lock lost in between is noticed by the next one.
+  - On DynamoDB see [the lock](#dynamodb) below: the lock is advisory, and a request already sent can still land.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
 - `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
@@ -279,13 +279,29 @@ a call that changes nothing raises nothing. A relay reads the version within one
 answers, so there is no step on the relay side.
 
 - The lock is per segment, so writers of different segments never wait for each other. It lasts one minute and is
-  renewed while the call writes. The writers' clocks must agree within a few seconds.
-- A `set` segment is one item of the table, so it holds about 400 KB of ids (roughly 9000 ids of 36 characters). A larger
-  list is refused before anything is written with `dynamoproto.ErrSetTooLarge`: use `layout: keys`, which has one item
-  for each member.
+  renewed while the call writes and while it reads its input. The writers' clocks must agree within a few seconds.
+  - The lock is advisory: it serialises the writers of a segment, and it ends by time.
+  - A `keys` segment is renewed by a conditional update before every write request (25 members), and a lost lock
+    stops the call before the next one.
+  - Residual window: a write request that was already sent when the lock was lost can still land, and so can one
+    sent within the life of the lock by a writer whose clock runs behind. The next request finds out.
+- A `set` segment is one item of the table, so it holds about 400 KB of ids. The estimate is
+  `(409600 - 1024 - 13 - length of the segment name) / average id bytes`. Two examples for a segment named `vip`:
+  - ids of 36 bytes (a UUID): at most 11,348 ids.
+  - ids of 20 bytes: at most 20,428 ids.
+- The size is judged once for a whole call, on the final list (the members now, less the removes, plus the adds), before
+  the first write. A `Set` that does not fit writes nothing and fails with `dynamoproto.ErrSetTooLarge`: use
+  `layout: keys`, which has one item for each member.
+  - A `Set` that replaces members of a nearly full set is accepted when the final list fits.
+  - `AddFrom` cannot know its final size: it checks before each write of up to 16,000 ids, stops before the one that
+    would not fit and returns `ErrSetTooLarge` inside `ErrPartial`, with what was added.
+  - Ids of a `keys` segment are at most 1024 bytes (the id is the sort key of the index); a `set` segment takes up to
+    1980 bytes.
 - The table needs the index `members_idx` (partition key `seg`, sort key `mid`, keys only) for `keys` segments: the
   writer lists the members through it. The relay does not use it.
-- A `Set` of a `set` segment replaces the item in one transaction.
+- What is atomic: a `Set` of a `set` segment in `snapshot` mode that changes a large share of the members replaces the
+  item in one transaction (readers see the old list or the new one). Every other change of members is made in place,
+  in steps of up to 16,000 ids: removes first, then adds. Each step is atomic for its item, the call is not.
 
 The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamostore.RequiredActions()` lists
 them):

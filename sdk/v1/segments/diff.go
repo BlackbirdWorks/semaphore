@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"slices"
 	"strings"
 	"unicode"
@@ -45,6 +46,7 @@ type run struct {
 	chunk     []string
 	stale     int64
 	locked    bool
+	lostLock  bool // a write found the lock taken by another writer: the record is not this call's to fill
 	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
 	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record    bool // the call records a change that was made elsewhere: it ends its own mark only
@@ -204,6 +206,8 @@ func (r *run) keepLock(ctx context.Context) error {
 	}
 
 	if !held {
+		r.lostLock = true
+
 		return ErrLockLost
 	}
 
@@ -277,6 +281,11 @@ func (r *run) diff(ctx context.Context, src Source) error {
 
 	stale, fresh := r.tally()
 
+	err = r.checkFit(ctx, stale+fresh)
+	if err != nil {
+		return err
+	}
+
 	err = r.beforeWrite(ctx, stale+fresh)
 	if err != nil {
 		return err
@@ -333,6 +342,32 @@ func (r *run) beforeWrite(ctx context.Context, changes int64) error {
 	err := r.call.beforeWrite(ctx)
 	if err != nil {
 		return fmt.Errorf("before the first write: %w", err)
+	}
+
+	return r.keepLock(ctx) // the step of the caller may have taken long
+}
+
+// checkFit asks the store, once and before the first write, whether the final list of members fits: the members of the
+// store less the removes, plus the adds. A refusal writes nothing and raises no signal. A store without a limit
+// accepts every plan.
+func (r *run) checkFit(ctx context.Context, changes int64) error {
+	if r.call.dryRun || changes == 0 {
+		return nil
+	}
+
+	pick := func(state uint8) iter.Seq[string] {
+		return func(yield func(string) bool) {
+			for id, got := range r.members {
+				if got == state && !yield(id) {
+					return
+				}
+			}
+		}
+	}
+
+	err := r.writer.store.Check(ctx, &r.seg.ref, &store.Plan{Adds: pick(stateNew), Removes: pick(stateStale)})
+	if err != nil {
+		return fmt.Errorf("check the members: %w", err)
 	}
 
 	return nil
@@ -451,11 +486,12 @@ func (r *run) readInput(ctx context.Context, src Source) error {
 	}
 }
 
-// inPlace sends the adds, then the removes.
+// inPlace sends the removes, then the adds: a store with a size limit then never holds more than the final list
+// (which [run.checkFit] approved), so a list that fits after its removes is never refused half way.
 func (r *run) inPlace(ctx context.Context) error {
-	err := r.send(ctx, stateNew, false)
+	err := r.send(ctx, stateStale, true)
 	if err == nil {
-		err = r.send(ctx, stateStale, true)
+		err = r.send(ctx, stateNew, false)
 	}
 
 	if err != nil {
@@ -535,6 +571,8 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	}
 
 	if !held {
+		r.lostLock = true
+
 		return ErrLockLost
 	}
 
@@ -612,6 +650,13 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		r.sent = true // the swap may have happened: the relays are told as for a partial change
 
 		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
+	}
+
+	// the lock was taken over: nothing was swapped
+	if errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, segmentadmin.ErrLockLost) {
+		r.lostLock = true
+
+		return fmt.Errorf("replace the members: %w: %w", ErrLockLost, err)
 	}
 
 	if err != nil {
@@ -877,11 +922,14 @@ func (r *run) countAtWrite() bool {
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
+		VersionOnly: r.lostLock,
 	}
 
-	if r.countAtWrite() {
+	switch {
+	case r.lostLock: // the new holder's layout, mode and count win: only the version moves
+	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
-	} else {
+	default:
 		members, err := r.memberCount(ctx)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
@@ -915,6 +963,11 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 		err := ctx.Err()
 		if err != nil {
 			return r.partial(ctx, fmt.Errorf("stopped: %w", err))
+		}
+
+		err = r.keepLock(ctx) // the source may be slow: the lock lives a minute, so it is renewed as it is read
+		if err != nil {
+			return r.partial(ctx, err)
 		}
 
 		rec, err := src.Next()

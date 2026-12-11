@@ -311,6 +311,10 @@ func (f *fakeDynamo) UpdateItem(
 		return nil, err
 	}
 
+	if itemBytes(item) > itemLimit {
+		return nil, apiErr(validation, "Item size to update has exceeded the maximum allowed size")
+	}
+
 	f.items[keyText(input.Key)] = item
 	out := &dynamodb.UpdateItemOutput{}
 
@@ -376,6 +380,14 @@ func (f *fakeDynamo) BatchWriteItem(
 
 		for _, request := range requests {
 			if request.PutRequest != nil {
+				if err := checkPut(request.PutRequest.Item); err != nil {
+					return nil, err
+				}
+			}
+		}
+
+		for _, request := range requests {
+			if request.PutRequest != nil {
 				f.items[keyText(request.PutRequest.Item)] = maps.Clone(request.PutRequest.Item)
 			} else {
 				delete(f.items, keyText(request.DeleteRequest.Key))
@@ -413,6 +425,15 @@ func (f *fakeDynamo) TransactWriteItems(
 	err = f.checkTransaction(input.TransactItems)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, one := range input.TransactItems {
+		if one.Put != nil {
+			putErr := checkPut(one.Put.Item)
+			if putErr != nil {
+				return nil, putErr
+			}
+		}
 	}
 
 	for _, one := range input.TransactItems {
@@ -660,6 +681,48 @@ func (f *fakeDynamo) checkTransaction(items []types.TransactWriteItem) error {
 
 	if failed {
 		return &types.TransactionCanceledException{CancellationReasons: reasons}
+	}
+
+	return nil
+}
+
+const (
+	itemLimit    = 400 * 1024 // the service: an item is at most 400 KB
+	sortKeyLimit = 1024       // the service: the sort key of an index is at most 1024 bytes
+)
+
+// itemBytes is the size rule of the service, written on its own (not with the estimate of the adapter): the length of
+// every attribute name plus the length of every value, a string set counting each of its elements.
+func itemBytes(item attrs) int {
+	total := 0
+
+	for name, value := range item {
+		total += len(name)
+
+		switch typed := value.(type) {
+		case *types.AttributeValueMemberS:
+			total += len(typed.Value)
+		case *types.AttributeValueMemberN:
+			total += len(typed.Value)
+		case *types.AttributeValueMemberSS:
+			for _, element := range typed.Value {
+				total += len(element)
+			}
+		}
+	}
+
+	return total
+}
+
+// checkPut refuses a whole item that is over the limit, or whose index sort key is too long, as a put does.
+func checkPut(item attrs) error {
+	if itemBytes(item) > itemLimit {
+		return apiErr(validation, "Item size has exceeded the maximum allowed size")
+	}
+
+	if mid, ok := item[dynamoproto.AttrMID].(*types.AttributeValueMemberS); ok && len(mid.Value) > sortKeyLimit {
+		return apiErr(validation, "One or more parameter values were invalid: Size of table index key attribute "+
+			"is greater than the maximum allowed")
 	}
 
 	return nil

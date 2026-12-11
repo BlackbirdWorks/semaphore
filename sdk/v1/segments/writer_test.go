@@ -44,6 +44,14 @@ func metaOf(members, layout, mode string) map[string]string {
 	}
 }
 
+// metaLost is the record that a writer that lost the lock leaves: the version moved, the new holder's fields are not set.
+func metaLost() map[string]string {
+	meta := metaOf("", "", "")
+	delete(meta, "members")
+
+	return meta
+}
+
 func inPlace() []segments.Option { return []segments.Option{segments.WithSwapShare(0)} }
 
 func setCases1() []setCase {
@@ -268,14 +276,14 @@ func setCases3() []setCase {
 		},
 		{
 			name: "a lock that is lost ends the call and the relays are told", segment: segVIP, seed: []string{"a"},
-			input: []string{"b", "c"}, opts: inPlace(),
+			input: []string{"b", "c"}, opts: inPlace(), // the removes go first: "a" is gone when the lock is lost
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
-			wantErr: segments.ErrLockLost, wantMembers: []string{"a", "b", "c"}, wantLocked: true,
+			wantErr: segments.ErrLockLost, wantMembers: []string(nil), wantLocked: true,
 			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
-			wantMeta: metaOf("3", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 2, MetaVersion: 1},
+			wantMeta: metaLost(),
+			want:     segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2, MetaVersion: 1},
 		},
 		{
 			name:    "a stopped context leaves the lock released",
@@ -284,14 +292,14 @@ func setCases3() []setCase {
 			input:   []string{"b"},
 			opts:    inPlace(),
 			prepare: func(mem *segmentstest.Memory, cancel context.CancelFunc) {
-				mem.AfterCall("APPLY", cancel)
+				mem.AfterCall("APPLY", cancel) // the removes go first
 			},
 			wantErr:       context.Canceled,
-			wantMembers:   []string{"a", "b"},
+			wantMembers:   []string(nil),
 			wantWrites:    []string{applyVIP, announceVIP, metaVIP},
 			wantAnnounced: true,
-			wantMeta:      metaOf("2", layoutSet, "snapshot"),
-			want:          segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
+			wantMeta:      metaOf("0", layoutSet, "snapshot"),
+			want:          segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name: "a failed batch is partial, announced and recorded with the real count", segment: segVIP,

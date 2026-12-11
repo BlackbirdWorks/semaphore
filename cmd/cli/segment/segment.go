@@ -273,8 +273,8 @@ func wrapErr(err error) error {
 		errors.Is(err, segmentadmin.ErrObjectURL), errors.Is(err, segmentadmin.ErrTooManyObjects),
 		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoSegmentsFile),
 		errors.Is(err, segments.ErrBadDefinition), errors.Is(err, segments.ErrUnknownSegment),
-		errors.Is(err, dynamoproto.ErrSetTooLarge):
-		code = helper.ExitInvalid
+		errors.Is(err, dynamoproto.ErrSetTooLarge) && !errors.Is(err, segments.ErrPartial):
+		code = helper.ExitInvalid // a set refused before any write; one that fit in part is a partial result below
 	case errors.Is(err, segmentadmin.ErrImportRunning), errors.Is(err, segmentadmin.ErrLockLost),
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),
 		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged),

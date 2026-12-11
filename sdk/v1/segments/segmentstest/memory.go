@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -33,6 +34,7 @@ const defaultPage = 1000
 type Memory struct {
 	members  map[string]map[string]struct{}
 	locks    map[string]string
+	lockExp  map[string]time.Time
 	values   map[string]string
 	metas    map[string]store.Meta
 	lost     map[string]int
@@ -45,6 +47,7 @@ type Memory struct {
 	pageSize int
 	mu       sync.Mutex
 	twice    bool
+	expiry   bool
 }
 
 var _ store.Store = (*Memory)(nil)
@@ -52,7 +55,7 @@ var _ store.Store = (*Memory)(nil)
 // NewMemory returns an empty store.
 func NewMemory() *Memory {
 	return &Memory{
-		members: map[string]map[string]struct{}{}, locks: map[string]string{}, values: map[string]string{},
+		members: map[string]map[string]struct{}{}, locks: map[string]string{}, lockExp: map[string]time.Time{}, values: map[string]string{},
 		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
 		seen: map[string]int{}, after: map[string]func(){},
 	}
@@ -91,6 +94,41 @@ func (m *Memory) WithPageSize(n int, twice bool) {
 	defer m.mu.Unlock()
 
 	m.pageSize, m.twice = n, twice
+}
+
+// WithLockExpiry makes the locks of the store live by the clock of the process (the elapsed reading of modules/core/clock, which a test drives
+// with clocktest), as a server does: a lock taken or renewed for a ttl is free once that time has passed, and a call
+// that carries a ttl (Lock, Apply) pushes the end forward when the token holds the lock. Without it a lock never ends
+// by itself (only [Memory.Expire] ends it), which is what most tests want. A lock set by [Memory.Hold] has no end.
+func (m *Memory) WithLockExpiry() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.expiry = true
+}
+
+// holder returns the token that holds the lock of the segment; an expired lock is free. The caller holds the mutex.
+func (m *Memory) holder(ref *store.Ref) (string, bool) {
+	token, held := m.locks[ref.Key]
+	if !held {
+		return "", false
+	}
+
+	if end, ends := m.lockExp[ref.Key]; m.expiry && ends && !clock.Mono().Before(end) {
+		delete(m.locks, ref.Key)
+		delete(m.lockExp, ref.Key)
+
+		return "", false
+	}
+
+	return token, true
+}
+
+// push moves the end of the lock of the segment to ttl from now. The caller holds the mutex.
+func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
+	if m.expiry && ttl > 0 {
+		m.lockExp[ref.Key] = clock.Mono().Add(ttl)
+	}
 }
 
 // Heal ends the failures that [Memory.Fail], [Memory.FailFrom] and [Memory.LoseReply] set for an operation.
@@ -150,6 +188,7 @@ func (m *Memory) Hold(ref *store.Ref, token string) {
 	defer m.mu.Unlock()
 
 	m.locks[ref.Key] = token
+	delete(m.lockExp, ref.Key)
 }
 
 // Held tells whether the lock of the segment is held.
@@ -157,7 +196,7 @@ func (m *Memory) Held(ref *store.Ref) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	_, held := m.locks[ref.Key]
+	_, held := m.holder(ref)
 
 	return held
 }
@@ -201,6 +240,7 @@ func (m *Memory) Expire(ref *store.Ref) {
 	defer m.mu.Unlock()
 
 	delete(m.locks, ref.Key)
+	delete(m.lockExp, ref.Key)
 }
 
 // LoseReply makes the nth next call of an operation ("APPLY", "REPLACE") take effect and then fail with
@@ -213,7 +253,7 @@ func (m *Memory) LoseReply(op string, nth int) {
 }
 
 // Lock implements [store.Store].
-func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.Duration) (bool, error) {
+func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
 	defer m.runAfter("LOCK")
 
 	m.mu.Lock()
@@ -224,12 +264,14 @@ func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, _ time.
 		return false, err
 	}
 
-	holder, held := m.locks[ref.Key]
+	holder, held := m.holder(ref)
 	if held && holder != token {
 		return false, nil
 	}
 
 	m.locks[ref.Key] = token
+	delete(m.lockExp, ref.Key)
+	m.push(ref, ttl)
 
 	return true, nil
 }
@@ -248,6 +290,7 @@ func (m *Memory) Unlock(ctx context.Context, ref *store.Ref, token string) error
 
 	if m.locks[ref.Key] == token {
 		delete(m.locks, ref.Key)
+		delete(m.lockExp, ref.Key)
 	}
 
 	return nil
@@ -339,11 +382,13 @@ func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change
 			return changed, held, err
 		}
 
-		if m.locks[ref.Key] != change.Token {
+		if holder, is := m.holder(ref); !is || holder != change.Token {
 			held = false
 
 			continue
 		}
+
+		m.push(ref, change.TTL)
 
 		set := m.set(ref)
 
@@ -390,17 +435,18 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 		return 0, ErrUnsupported
 	}
 
-	holder, held := m.locks[ref.Key]
+	holder, held := m.holder(ref)
 
 	switch {
 	case held && holder != rep.Token:
-		return 0, ErrNoLock
+		return 0, fmt.Errorf("%w: %w", store.ErrLockNotHeld, ErrNoLock)
 	case len(next) == 0 && !rep.AllowEmpty:
 		return 0, ErrEmpty
 	}
 
 	m.members[ref.Key] = next
-	delete(m.locks, ref.Key) // the swap takes a free lock for the token, as Lock does, and gives it back when done
+	delete(m.locks, ref.Key)
+	delete(m.lockExp, ref.Key) // the swap takes a free lock for the token, as Lock does, and gives it back when done
 
 	writes := int64((len(next)+rep.BatchSize-1)/rep.BatchSize) + 1
 
@@ -477,6 +523,19 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 
 	rec := m.metas[key]
 	rec.Version++
+
+	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
+		rec.UpdatedAt = meta.UpdatedAt.UTC()
+
+		if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
+			rec.Pending = ""
+		}
+
+		m.metas[key] = rec
+
+		return rec.Version, nil
+	}
+
 	rec.UpdatedAt, rec.Layout, rec.Mode = meta.UpdatedAt.UTC(), meta.Layout, meta.Mode
 	rec.Members, rec.HasMembers = 0, meta.HasMembers
 
@@ -515,6 +574,9 @@ func (m *Memory) SetPending(ctx context.Context, key, id string) (string, error)
 
 	return previous, nil
 }
+
+// Check implements [store.Store]: the memory store holds any list.
+func (*Memory) Check(context.Context, *store.Ref, *store.Plan) error { return nil }
 
 // Mark sets the pending mark of a metadata key as another writer would, without a context and without failure
 // injection: a test sets up state with it.

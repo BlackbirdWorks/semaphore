@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
 )
@@ -145,7 +146,8 @@ connections:
     retry: {maxAttempts: 1}
     credentials: {type: static, accessKeyId: {fromEnv: DDB_AK}, secretAccessKey: {fromEnv: DDB_SK}}
 `
-	env := map[string]string{"DDB_AK": "access", "DDB_SK": "secret"}
+	skValue := testsecret.Value(t, "Zml4dHVyZS1zay12YWx1ZQ==")
+	env := map[string]string{"DDB_AK": "access", "DDB_SK": skValue}
 
 	var out, errOut bytes.Buffer
 
@@ -174,4 +176,8 @@ connections:
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `connection "ddb"`)
 	assert.Empty(t, out.String())
+	// the secret key never shows in the error, in what the command prints, or in its log lines
+	assert.NotContains(t, err.Error(), skValue)
+	assert.NotContains(t, out.String(), skValue)
+	assert.NotContains(t, errOut.String(), skValue)
 }

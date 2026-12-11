@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -28,11 +29,16 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 		return 0, false, fmt.Errorf("%w: the lock life must be positive", ErrBadOptions)
 	}
 
+	check := dynamoproto.CheckID
+	if ref.Layout == store.LayoutKeys {
+		check = dynamoproto.CheckIndexedID // the id is also the sort key of the index
+	}
+
 	for _, batch := range change.Batches {
 		for _, id := range batch {
-			err = dynamoproto.CheckID(id)
+			err = check(id)
 			if err != nil {
-				return 0, false, fmt.Errorf("member id: %w", err)
+				return 0, false, fmt.Errorf("%w: member id: %w", store.ErrRefused, err)
 			}
 		}
 	}
@@ -50,11 +56,11 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 			return total, false, renewErr
 		}
 
-		done, applyErr := s.applyBatch(ctx, name, ref.Layout, unique(batch), change.Remove)
+		done, stillHeld, applyErr := s.applyBatch(ctx, name, ref.Layout, unique(batch), change.Remove, change)
 		total += done
 
-		if applyErr != nil {
-			return total, true, applyErr
+		if applyErr != nil || !stillHeld {
+			return total, stillHeld, applyErr
 		}
 	}
 
@@ -98,13 +104,66 @@ func unique(ids []string) []string {
 }
 
 func (s *Store) applyBatch(
-	ctx context.Context, name string, layout store.Layout, ids []string, remove bool,
-) (int64, error) {
+	ctx context.Context, name string, layout store.Layout, ids []string, remove bool, change *store.Change,
+) (int64, bool, error) {
 	if layout == store.LayoutKeys {
-		return s.applyKeys(ctx, name, ids, remove)
+		return s.applyKeys(ctx, name, ids, remove, change)
 	}
 
-	return s.applySet(ctx, name, ids, remove)
+	done, err := s.applySet(ctx, name, ids, remove)
+
+	return done, true, err
+}
+
+// Check refuses, before the writer's first write, a set segment whose final item would be too large: the members now,
+// less the removes, plus the adds, sized by [dynamoproto.SetItemBytes] with the room that the item keeps for its other
+// attributes. The keys layout has no such limit, but a member id over [dynamoproto.MaxIndexedIDBytes] is refused. The writer asks once for a whole call, so a list that does not fit
+// writes nothing, and a list that fits only after its removes is accepted.
+func (s *Store) Check(ctx context.Context, ref *store.Ref, plan *store.Plan) error {
+	name, err := refName(ref)
+	if err != nil {
+		return err
+	}
+
+	if ref.Layout == store.LayoutKeys { // no size limit, but an id that the index cannot hold is refused before a write
+		if plan.Adds == nil {
+			return nil
+		}
+
+		for id := range plan.Adds {
+			idErr := dynamoproto.CheckIndexedID(id)
+			if idErr != nil {
+				return fmt.Errorf("%w: member id: %w", store.ErrRefused, idErr)
+			}
+		}
+
+		return nil
+	}
+
+	item, err := s.getItem(ctx, setKeyOf(name))
+	if err != nil {
+		return err
+	}
+
+	final := make(map[string]struct{})
+
+	for _, id := range idsOf(item) {
+		final[id] = struct{}{}
+	}
+
+	if plan.Removes != nil {
+		for id := range plan.Removes {
+			delete(final, id)
+		}
+	}
+
+	if plan.Adds != nil {
+		for id := range plan.Adds {
+			final[id] = struct{}{}
+		}
+	}
+
+	return checkSetSize(name, slices.Collect(maps.Keys(final)))
 }
 
 // applySet changes the item of the set. An add that would make the item too large is refused before it is written.
@@ -171,11 +230,17 @@ func tooLarge(members, size int) error {
 		store.ErrRefused, dynamoproto.ErrSetTooLarge, members, size, dynamoproto.MaxItemBytes)
 }
 
-// applyKeys puts the missing member items, or deletes the present ones, 25 to a BatchWriteItem.
-func (s *Store) applyKeys(ctx context.Context, name string, ids []string, remove bool) (int64, error) {
+// applyKeys puts the missing member items, or deletes the present ones, 25 to a BatchWriteItem. BatchWriteItem takes
+// no condition, so the lock is renewed by a conditional update right before EVERY request (each chunk of 25): a lock
+// that was lost stops the call before the next chunk is sent, and the writes that can still land after the loss are
+// those of the one request in flight. The price is one small update per 25 writes (1 write unit on the metadata
+// item against 25 for the chunk); the consistent reads before the writes need no renewal of their own.
+func (s *Store) applyKeys(
+	ctx context.Context, name string, ids []string, remove bool, change *store.Change,
+) (int64, bool, error) {
 	present, err := s.existing(ctx, name, ids)
 	if err != nil {
-		return 0, err
+		return 0, true, err
 	}
 
 	requests := make([]types.WriteRequest, 0, len(ids))
@@ -187,7 +252,7 @@ func (s *Store) applyKeys(ctx context.Context, name string, ids []string, remove
 
 		partition, keyErr := dynamoproto.MemberPK(name, id)
 		if keyErr != nil {
-			return 0, fmt.Errorf("member id: %w", keyErr)
+			return 0, true, fmt.Errorf("member id: %w", keyErr)
 		}
 
 		if remove {
@@ -207,15 +272,20 @@ func (s *Store) applyKeys(ctx context.Context, name string, ids []string, remove
 	var done int64
 
 	for chunk := range slices.Chunk(requests, batchWriteLimit) {
+		held, renewErr := s.renew(ctx, name, change.Token, change.TTL)
+		if renewErr != nil || !held {
+			return done, false, renewErr
+		}
+
 		err = s.writeChunk(ctx, chunk)
 		if err != nil {
-			return done, err
+			return done, true, err
 		}
 
 		done += int64(len(chunk))
 	}
 
-	return done, nil
+	return done, true, nil
 }
 
 // writeChunk sends one BatchWriteItem and asks again for what it left unprocessed, a bounded number of times, with a
@@ -315,7 +385,7 @@ func (s *Store) swap(ctx context.Context, name string, rep *store.Replacement, i
 	case err == nil:
 		return nil
 	case canceledCondition(err, 0):
-		return fmt.Errorf("TransactWriteItems: %w", ErrLockHeld)
+		return fmt.Errorf("TransactWriteItems: %w: %w", store.ErrLockNotHeld, ErrLockHeld)
 	}
 
 	mapped := mapSize(err)

@@ -3,6 +3,7 @@ package dynamostore
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -18,10 +19,26 @@ import (
 const (
 	codeConditional = "ConditionalCheckFailed"
 	codeValidation  = "ValidationException"
-	sizeExceeded    = "Item size has exceeded the maximum allowed size"
+	codeCancelValid = "ValidationError"
 	numberBase      = 10
 	numberBits      = 64
 )
+
+// sizePhrases are the texts of the ValidationException that DynamoDB answers for an item over its limit. The API
+// reference does not print them (its common-error and UpdateItem pages only name the exception); they are the wording
+// of the service as reported in AWS re:Post answers and SDK issue threads, one per request kind, and a match is made on
+// the exception type AND one of these phrases, never on the phrase alone. They were not seen against the emulator or
+// the service by this adapter: the rows use these texts as given.
+//   - "Item size has exceeded the maximum allowed size": PutItem, BatchWriteItem and the items of a transaction.
+//   - "Item size to update has exceeded the maximum allowed size": UpdateItem (the case of ADD ids).
+var sizePhrases = []string{
+	"Item size has exceeded the maximum allowed size",
+	"Item size to update has exceeded the maximum allowed size",
+}
+
+func sizeMessage(message string) bool {
+	return slices.ContainsFunc(sizePhrases, func(phrase string) bool { return strings.Contains(message, phrase) })
+}
 
 // metaSuffix ends the metadata key of a segment (redisproto.MetaKey).
 const metaSuffix = "}:meta"
@@ -141,8 +158,19 @@ func isValidation(err error) bool {
 func mapSize(err error) error {
 	var api smithy.APIError
 
-	if errors.As(err, &api) && api.ErrorCode() == codeValidation && strings.Contains(api.ErrorMessage(), sizeExceeded) {
+	if errors.As(err, &api) && api.ErrorCode() == codeValidation && sizeMessage(api.ErrorMessage()) {
 		return fmt.Errorf("%w: %w", dynamoproto.ErrSetTooLarge, err)
+	}
+
+	// a transaction reports a validation failure of one of its items as a cancellation reason
+	var canceled *types.TransactionCanceledException
+
+	if errors.As(err, &canceled) {
+		for _, reason := range canceled.CancellationReasons {
+			if aws.ToString(reason.Code) == codeCancelValid && sizeMessage(aws.ToString(reason.Message)) {
+				return fmt.Errorf("%w: %w", dynamoproto.ErrSetTooLarge, err)
+			}
+		}
 	}
 
 	return err
