@@ -126,7 +126,7 @@ make tidy-check                 # go.mod/go.sum tidy in all modules
 make build                      # all modules and binaries
 make test                       # go test -race -tags=docker in every module; the docker tag needs Docker
 make lint                       # golangci-lint over all modules
-make vuln-check                 # when dependencies changed
+task vuln                       # when dependencies changed
 ```
 
 Convention for any test you add: parallel (`t.Parallel()`) table-driven tests; no `export_test.go`.
