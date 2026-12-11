@@ -212,6 +212,77 @@ The relay only reads the table and not the index `members_idx`:
 }
 ```
 
+### DAX
+
+DAX (the DynamoDB Accelerator) is an in-memory cache in front of a table. With it the member lookups of a busy relay
+are answered by the cluster instead of the table. It is optional, and you can add it later:
+
+1. Make the table and point the relay at it, as above. Nothing else is needed.
+2. Later, create a DAX cluster for the table (the cluster is reachable only inside its VPC, so the relay must run there).
+3. Add one line to the connection and restart the relay:
+
+```yaml
+# bootstrap file
+connections:
+  segments-db:
+    type: dynamodb
+    region: eu-west-1
+    daxEndpoint: dax://my-cluster.abc123.dax-clusters.eu-west-1.amazonaws.com:8111
+    daxItemTtl: 5m   # the item TTL of the cluster, the default
+```
+
+`daxEndpoint` is the cluster endpoint (`daxs://` for a cluster with TLS). The relay uses the credentials and the region
+of the connection. `daxItemTtl` must be the item TTL of the cluster (its parameter group, 5 minutes by default), from
+`1s` to `24h`. The flags stay on the table: only the segment lookups use DAX. `daxEndpoint` with `consistentRead: true`
+is refused when the file is loaded, because DAX never answers a consistent read.
+
+What goes through DAX and what does not:
+
+- A member lookup of a segment goes through DAX (an eventually consistent read), unless the segment changed lately.
+- The metadata, the version, the size, the snapshot and the held set always read the table, consistently. DAX's query
+  cache is never used.
+- A segment whose version changed is read from the table for one `daxItemTtl` (never less than the metadata interval,
+  5 seconds), then goes back to DAX. Why: DAX may still hold the old item, or the answer "not found", for one item TTL.
+- After a start or a reload every segment that follows a version reads the table for one `daxItemTtl`, once, for the same reason.
+- An evaluation that asks for segments in both states sends two requests at the same time, one to each client. Without
+  DAX it is always one.
+
+How a change is picked up: the writer adds the member items and then raises the `version` (see above). The relay sees the
+new version within one metadata interval and reads that segment from the table from then on. After `daxItemTtl` the cache
+entries from before the change have expired, and the segment is read through DAX again.
+
+A segment that follows no version (no `version.key`, no metadata item) is read through DAX all the time. After you edit
+it by hand without raising a version, an answer can stay old for the item TTL of the cluster, plus the cache time of the
+relay (`lru`). Raise the `version` after a hand edit.
+
+If the cluster does not answer (unreachable, a timeout, throttled), the lookups of that evaluation are unknown and the
+rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the
+whole load to a table that you sized for a cache in front of it.
+
+Permissions: DAX has its own data-plane actions, and the cluster reads the table with its own service role.
+
+```json
+{
+  "Effect": "Allow",
+  "Action": ["dax:BatchGetItem", "dax:GetItem"],
+  "Resource": "arn:aws:dax:eu-west-1:123456789012:cache/my-cluster"
+}
+```
+
+- Keep the `dynamodb:BatchGetItem` and `dynamodb:Query` policy above: the relay reads the table directly too.
+- The service role of the cluster (trusted by `dax.amazonaws.com`) needs `dynamodb:BatchGetItem`, `dynamodb:GetItem`,
+  `dynamodb:Query` and `dynamodb:DescribeTable` on the table. Whoever may use the cluster reads the table with that role.
+
+With global tables use one DAX cluster in each region, each with its relay. A change that you make in one region
+reaches the table of the other region after a short replication delay, and a cluster there can answer from before it.
+This is accepted for segment data: the relay adds no settling wait.
+
+The writer SDK and the command line write to the table with a plain DynamoDB client, never through DAX.
+
+Checked against what: the routing, the window and the failure behaviour are tested with fakes of the table and of a
+cluster that caches with a TTL. The emulator we test with does not serve a DAX data plane that sees the tables of its
+DynamoDB endpoint, so no row has run against a real or emulated DAX cluster.
+
 ### Limits and costs
 
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
