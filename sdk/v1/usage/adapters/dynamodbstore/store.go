@@ -7,7 +7,7 @@
 // the actions dynamodb:Query and dynamodb:BatchGetItem on the table, and dynamodb:Query alone on its index
 // "last-index".
 //
-// A read for a flag set or a flag key that can never be stored (a flag key of more than 1,003 bytes, an empty one, or
+// A read for a flag set or a flag key that can never be stored (a flag key of more than 991 bytes, an empty one, or
 // one that is not valid UTF-8) is answered as absent, without a call.
 //
 // Expiry is exact at the time of the read. DynamoDB removes items whose "exp" has passed up to days late, so every read
@@ -23,8 +23,15 @@
 // the table is not read again to check it, because that check would race with the next write just the same. The
 // pages of one scan never repeat or skip an entry that did not change; the cursor is a position, not a rank.
 //
-// Cost: counts are one BatchGetItem for each 100 named keys and bucket, or one Query for each bucket of a whole flag
-// set (at most 32 run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of Scan is one Query on
+// Layout: a counter is one item for each WRITER (a relay instance), sk = <flag>#<writer>, in the partition "u2#..."
+// of its bucket, and the count of a flag in a bucket is the sum over its writers, plus the shared item of earlier
+// versions ("u1#...", written by ADD, read until it expires). A last use is one shared item for each flag.
+//
+// Cost: counts are, for each bucket, one Query of a key range for each named flag (all writers of that flag are
+// adjacent), or one Query of the whole partition for a whole flag set (it pages through every flag times every
+// writer: flags x writers items), and in both cases one BatchGetItem (named) or Query (whole) for the shared items of
+// earlier versions (at most 32 buckets run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of
+// Scan is one Query on
 // the index, more only when the filter or a foreign item takes up the page (see [Store.Scan]). Counts takes any
 // period, like the other adapters (the usage client clamps it to its bucket limit first): a direct caller that asks for
 // a very long period or many keys allocates all of its buckets and key items before the first call.
