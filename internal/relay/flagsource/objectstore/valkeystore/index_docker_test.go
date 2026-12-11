@@ -46,8 +46,8 @@ func commandCalls(t *testing.T, admin *admin, command string) int {
 }
 
 // seedForeign writes keys that are no flags (the member keys of a segment of the keys layout).
-func seedForeign(t testing.TB, admin *admin, count int) {
-	t.Helper()
+func seedForeign(tb testing.TB, admin *admin, count int) {
+	tb.Helper()
 
 	for start := 0; start < count; start += seedBatch {
 		cmds := make(valkey.Commands, 0, seedBatch)
@@ -56,22 +56,22 @@ func seedForeign(t testing.TB, admin *admin, count int) {
 			cmds = append(cmds, admin.B().Set().Key("segment:member:"+strconv.Itoa(i)).Value("1").Build())
 		}
 
-		for _, res := range admin.DoMulti(t.Context(), cmds...) {
-			require.NoError(t, res.Error())
+		for _, res := range admin.DoMulti(tb.Context(), cmds...) {
+			require.NoError(tb, res.Error())
 		}
 	}
 }
 
-func seedFlags(t testing.TB, admin *admin, prefix string, indexed bool) {
-	t.Helper()
+func seedFlags(tb testing.TB, admin *admin, prefix string, indexed bool) {
+	tb.Helper()
 
 	for i := range dockerFlags {
 		name := "f" + pad(i)
 
 		if indexed {
-			require.NoError(t, plainWrite(t.Context(), admin, prefix, name, flagOne))
+			require.NoError(tb, plainWrite(tb.Context(), admin, prefix, name, flagOne))
 		} else {
-			set(t, admin, prefix+name, flagOne)
+			set(tb, admin, prefix+name, flagOne)
 		}
 	}
 }
