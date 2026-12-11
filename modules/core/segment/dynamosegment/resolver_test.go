@@ -140,6 +140,37 @@ func TestResolver_OverTheProvider_Cache(t *testing.T) {
 	}
 }
 
+// A failed call is Unknown and is never cached: the next evaluation asks again and gets the answer of the store.
+func TestResolver_OverTheProvider_FailureIsNeverCached(t *testing.T) {
+	t.Parallel()
+
+	for _, layout := range []dynamosegment.Layout{dynamosegment.LayoutKeys, dynamosegment.LayoutSet} {
+		t.Run(string(layout), func(t *testing.T) {
+			t.Parallel()
+
+			segs := map[string]dynamosegment.SegmentOptions{segVIP: {Layout: layout}}
+			rig := newRig(t, segs, map[string]resolver.SegmentOptions{segVIP: {Identity: "v"}})
+
+			if layout == dynamosegment.LayoutSet {
+				rig.fake.set(segVIP, memAlice)
+			} else {
+				rig.fake.member(segVIP, memAlice)
+			}
+
+			rig.fake.Fail()
+
+			lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}}
+
+			require.Error(t, rig.res.Contains(t.Context(), lookups))
+			assert.Equal(t, []segment.State{segment.Unknown}, states(lookups))
+
+			rig.fake.Heal()
+
+			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, segVIP, memAlice))
+		})
+	}
+}
+
 // All the lookups of one evaluation are one request, whatever the number of segments and their layouts.
 func TestResolver_OverTheProvider_OneRoundTrip(t *testing.T) {
 	t.Parallel()
