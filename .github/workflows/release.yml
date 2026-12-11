@@ -8,9 +8,11 @@ name: Release
 #   - GitHub Release with the archives, checksums, SBOMs and the keyless cosign signature of the checksums (checksums.txt.sigstore.json),
 #   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli, each with a buildx SBOM attestation,
 #   - a keyless cosign signature and a build provenance attestation (keyless, GitHub OIDC) of every distinct image digest (job `images`, once per digest),
-#   - build provenance attestations for the release files (the archives, through checksums.txt),
+#   - build provenance attestations for every file listed in checksums.txt (the archives; not checksums.txt itself, which has the cosign signature),
 #   - a final check (job `verify`) that downloads the published signature of the checksums and verifies it, and verifies the signature
 #     and the provenance of every image digest: the run fails when any of them is missing.
+# The images and the GitHub Release are published by GoReleaser some minutes BEFORE the signatures and attestations exist
+# (jobs `images` and `verify` come after it): a release is complete only when the whole run is green.
 # Only the GITHUB_TOKEN is used: no other secret, no other registry, nothing is pushed to a
 # branch or to another repository.
 #
@@ -262,12 +264,15 @@ jobs:
   images:
     name: sign and attest ${{ matrix.image.digest }}
     needs: [release]
+    # Skipped with `release` (every dry run). GitHub evaluates a job's `if` before its matrix, and a job that
+    # needs a skipped job is skipped; the `|| '[]'` keeps the matrix expression valid even if it were evaluated.
+    if: ${{ needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(needs.release.outputs.images) }}
+        image: ${{ fromJSON(needs.release.outputs.images || '[]') }}
     permissions:
       contents: read
       packages: write # the signature and the attestation are stored in the registry next to the image
@@ -303,11 +308,15 @@ jobs:
   verify:
     name: verify the published signatures
     needs: [plan, release, images]
+    # Runs whenever `release` succeeded, even if a leg of `images` failed, so the run names every image that lacks a
+    # signature; it still fails the run. Never on a dry run (`release` is skipped then).
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.plan.outputs.dry-run == 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       packages: read # the images may still be private on the first release
+      attestations: read # read the attestations (a private repository needs it)
     steps:
       - name: Log in to ghcr.io
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -350,7 +359,8 @@ jobs:
             cosign verify "$ref" \
               --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
               --certificate-identity-regexp "$IDENTITY" > /dev/null || { echo "::error::no valid cosign signature for $ref"; failed=1; }
-            gh attestation verify "oci://$ref" --repo "$REPO" > /dev/null || { echo "::error::no valid provenance attestation for $ref"; failed=1; }
+            gh attestation verify "oci://$ref" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" > /dev/null || { echo "::error::no valid provenance attestation for $ref"; failed=1; }
           done < <(jq -r '.[] | "\(.name)@\(.digest)"' <<< "$IMAGES")
           exit "$failed"
 

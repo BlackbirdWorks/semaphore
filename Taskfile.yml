@@ -519,13 +519,27 @@ tasks:
 
   # tools/lint is not in ALL_GO_MOD_DIRS on purpose: it holds only the tool pins, no Go package, so there is nothing to scan.
   vuln:
-    desc: Run govulncheck (pinned version) on every Go module of the repository; fails on a reachable vulnerability
+    desc: 'Run govulncheck (pinned version) on every Go module of the repository. Exit code 3: govulncheck found a vulnerability (documented in its doc.go); any other non-zero code: the scan itself failed. Run as `task -x vuln` to get that code.'
     cmds:
       - |
+        # govulncheck is installed once and run as a binary: `go run` would hide its exit code (it exits 1).
+        bin=$(mktemp -d)
+        GOWORK=off GOBIN="$bin" {{.GOCMD}} install {{.GOVULNCHECK}} || { rm -rf "$bin"; exit 1; }
+        found=0
+        failed=0
         for module in {{.ALL_GO_MOD_DIRS}}; do
           echo "→ Checking vulnerabilities in $module"
-          (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} run {{.GOVULNCHECK}} ./...) || exit 1
+          (cd "$module" && GOWORK="{{.GOWORK_VAL}}" "$bin/govulncheck" ./...)
+          rc=$?
+          case "$rc" in
+            0) ;;
+            3) found=1 ;;
+            *) failed=$rc ;;
+          esac
         done
+        rm -rf "$bin"
+        [ "$failed" -eq 0 ] || exit "$failed"
+        [ "$found" -eq 0 ] || exit 3
 
   vuln-check-relayproxy:
     desc: Run govulncheck (pinned version) on the relay proxy only

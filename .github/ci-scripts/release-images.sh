@@ -14,11 +14,12 @@ if [[ $# -ne 1 ]]; then
 	exit 2
 fi
 
+# \A and \z anchor the whole string: `^` and `$` would also accept a trailing newline.
 jq -c '
   [ .[] | select(.type == "Docker Image")
         | { name: (.name | sub(":[^:/]+$"; "")), digest: (.extra.Digest // "") } ]
   | unique
   | if length == 0 then error("no container image in the artifacts")
-    elif all(.[]; .digest | test("^sha256:[0-9a-f]{64}$")) then .
+    elif all(.[]; .digest | test("\\Asha256:[0-9a-f]{64}\\z")) then .
     else error("an image has no sha256 digest") end
 ' "$1"

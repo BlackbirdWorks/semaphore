@@ -58,7 +58,7 @@ class ReleaseImages(unittest.TestCase):
         self.assertNotEqual(res.returncode, 0)
 
     def test_missing_or_malformed_digest_fails(self):
-        for digest in ("", "sha256:abc", "latest"):
+        for digest in ("", "sha256:abc", "latest", DIGEST_A + "\n", DIGEST_A + " ", " " + DIGEST_A, DIGEST_A + "0", DIGEST_A.upper()):
             with self.subTest(digest=digest):
                 res = self.run_script([image("ghcr.io/o/app:v1", digest)])
                 self.assertNotEqual(res.returncode, 0)

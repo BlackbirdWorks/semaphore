@@ -73,12 +73,17 @@ signing), and you check that identity. Install [cosign](https://docs.sigstore.de
 and the [GitHub CLI](https://cli.github.com/). In the commands below, `<version>` is the release without the leading
 `v` (for example `1.2.3`) and `<tag>` is the tag (`v1.2.3`).
 
+A release is published in steps. The images and the GitHub Release appear first; the signatures and the attestations
+are made by later jobs of the same workflow run, some minutes afterwards. In that window the commands below fail
+for the newest release. A release is complete only when its workflow run is green (the run ends with a job that
+checks every signature and attestation); wait for that before you rely on them.
+
 What each release carries:
 
 | What | Signed with cosign | SBOM | Build provenance (GitHub attestation) |
 |---|---|---|---|
-| Archives (`.tar.gz`, `.zip`) | through `checksums.txt` | `<archive>.sbom.json` in the release assets | yes (through `checksums.txt`) |
-| `checksums.txt` | yes (`checksums.txt.sigstore.json`) | no | yes |
+| Archives (`.tar.gz`, `.zip`) | through `checksums.txt` | `<archive>.sbom.json` in the release assets | yes (one attestation per archive, made from the files listed in `checksums.txt`) |
+| `checksums.txt` | yes (`checksums.txt.sigstore.json`) | no | no (its cosign signature covers it) |
 | Container images (every tag and variant, by digest) | yes | yes, a buildx SBOM attestation stored with the image | yes |
 
 The SBOM files of the archives have no signature of their own and no attestation: they are release assets next to the
@@ -115,7 +120,8 @@ To pin exactly the image you run, verify by digest (`ghcr.io/blackbirdworks/sema
 Build provenance of an image digest (which commit and workflow run built it):
 
 ```shell
-gh attestation verify oci://ghcr.io/blackbirdworks/semaphore@sha256:<digest> --repo BlackbirdWorks/semaphore
+gh attestation verify oci://ghcr.io/blackbirdworks/semaphore@sha256:<digest> --repo BlackbirdWorks/semaphore \
+  --signer-workflow BlackbirdWorks/semaphore/.github/workflows/release.yml
 ```
 
 Archives: the signed file is `checksums.txt`, which lists the hash of every archive.
@@ -132,10 +138,12 @@ curl -fLO $BASE/semaphore_<version>_Linux_x86_64.tar.gz
 sha256sum --ignore-missing -c checksums.txt
 ```
 
-Build provenance of an archive (which commit and workflow run built it):
+Build provenance of an archive (which commit and workflow run built it). The attestations are for the archives, so
+give the archive file, not `checksums.txt` (that file is covered by its cosign signature above):
 
 ```shell
-gh attestation verify semaphore_<version>_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore
+gh attestation verify semaphore_<version>_Linux_x86_64.tar.gz --repo BlackbirdWorks/semaphore \
+  --signer-workflow BlackbirdWorks/semaphore/.github/workflows/release.yml
 ```
 
 SBOM (software bill of materials):
