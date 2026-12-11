@@ -263,9 +263,10 @@ Which segments follow a version, with DAX:
   (one extra read for each interval when no other segment follows).
 - A segment with `version.key` follows that item. A segment with a fixed `version.value` follows nothing.
 - Without `daxEndpoint` nothing changes: a lookup segment with no relay cache reads no metadata.
-- A segment that has no metadata item at all (written by hand) is read through DAX all the time. After you edit it by
-  hand without raising a version, an answer can stay old for the item TTL of the cluster, plus the cache time of the
-  relay (`lru`). Raise the `version` after a hand edit, or let the writer SDK do it.
+- A segment that has no metadata item (written by hand) has no version that can change: after the first window it is
+  read through DAX all the time. After you edit it by hand without raising a version, an answer can stay old for the
+  item TTL of the cluster, plus the cache time of the relay (`lru`). Raise the `version` after a hand edit, or let the
+  writer SDK do it. The first metadata item that appears is a change and opens a window.
 
 `daxEndpoint` on a connection that no dynamic segment uses is accepted: the relay logs one warning that names the
 connection ("daxEndpoint is set but no dynamic segment uses this connection"), so that you can add segments later.

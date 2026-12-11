@@ -30,6 +30,10 @@ func TestDynamoDBDAXErrors(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathDAXEndpoint, wantLine: 3,
 		},
 		{
+			name: "a host with no scheme and no port", doc: daxHead + ", daxEndpoint: \"dax.internal\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathDAXEndpoint, wantLine: 3,
+		},
+		{
 			name: "an endpoint with a path", doc: daxHead + ", daxEndpoint: \"dax://h:8111/x\"}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathDAXEndpoint, wantLine: 3,
 		},
@@ -106,7 +110,21 @@ func durationOf(d time.Duration) *bootstrap.Duration {
 func TestDAXItemTTLBounds(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, 5*time.Minute, bootstrap.DefaultDAXItemTTL)
-	assert.Equal(t, time.Second, bootstrap.MinDAXItemTTL)
-	assert.Equal(t, 24*time.Hour, bootstrap.MaxDAXItemTTL)
+	tests := []struct {
+		name string
+		got  time.Duration
+		want time.Duration
+	}{
+		{name: "the default is the default of DAX", got: bootstrap.DefaultDAXItemTTL, want: 5 * time.Minute},
+		{name: "the least", got: bootstrap.MinDAXItemTTL, want: time.Second},
+		{name: "the most", got: bootstrap.MaxDAXItemTTL, want: 24 * time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.got)
+		})
+	}
 }

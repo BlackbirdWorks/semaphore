@@ -124,6 +124,10 @@ func (d *DynamoDBConnection) validateDAX(val *validator, path string) {
 // daxEndpointOK reports whether text is a DAX endpoint the client accepts: a dax or daxs URL with a host, or host:port.
 func daxEndpointOK(text string) bool {
 	if !strings.Contains(text, "://") {
+		if !strings.Contains(text, ":") {
+			return false // the client needs host:port for an endpoint with no scheme
+		}
+
 		text = "dax://" + text
 	}
 

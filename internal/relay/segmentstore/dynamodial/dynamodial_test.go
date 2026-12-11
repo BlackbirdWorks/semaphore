@@ -557,3 +557,27 @@ func TestKind_Plan_Accelerator(t *testing.T) {
 		})
 	}
 }
+
+// The wait of a lookup for the first dial is the lookupTimeout of the connection.
+func TestKind_Plan_LookupBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want time.Duration
+	}{
+		{name: "the default", body: "", want: 100 * time.Millisecond},
+		{name: "a lookupTimeout", body: ", lookupTimeout: 40ms", want: 40 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{}), ddbConn(t, tt.body))
+
+			assert.Equal(t, tt.want, plan.LookupBound)
+		})
+	}
+}

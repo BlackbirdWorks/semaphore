@@ -119,6 +119,7 @@ func TestFactory_DAX(t *testing.T) {
 	require.NoError(t, fac.Set("queue", &connection.AWSSpec{Type: connection.KindSQS, Common: testS3().Common}))
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
 	require.NoError(t, fac.Set("badscheme", daxSpec("ftp://h:1")))
+	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) }) // stops the background work of the clients
 
 	t.Run("a connection without daxEndpoint", func(t *testing.T) {
 		t.Parallel()
@@ -189,6 +190,7 @@ func TestDAXClient_Tracing(t *testing.T) {
 	ctx, parent := tracedContext(t, providers)
 	fac := connection.New(connection.WithTracing(providers))
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
 
 	client, err := fac.DAX(ctx, "accelerated")
 	require.NoError(t, err)
