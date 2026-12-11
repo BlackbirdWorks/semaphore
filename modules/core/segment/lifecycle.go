@@ -1,6 +1,9 @@
 package segment
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // The interfaces below are optional behaviour of a [Provider]: it states which it has in [Provider.Capabilities], and
 // the code that owns the provider (the relay proxy) reaches them there, so it can start, stop and report on any store
@@ -88,6 +91,35 @@ type Health struct {
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
+}
+
+// Accelerator states, in [AcceleratorStatus.State].
+const (
+	// AcceleratorIdle is the state of an accelerator that no lookup has used yet.
+	AcceleratorIdle = "idle"
+	// AcceleratorOK is the state of an accelerator whose last request succeeded.
+	AcceleratorOK = "ok"
+	// AcceleratorFailing is the state of an accelerator whose last request failed.
+	AcceleratorFailing = "failing"
+)
+
+// AcceleratorStatus is what a store connection tells of the cache in front of it (DAX for DynamoDB). A failing
+// accelerator fails the lookups that go through it, but never makes the relay unready: the flags still serve.
+type AcceleratorStatus struct {
+	// FailedAt is when the last failure happened, in UTC; zero when none did.
+	FailedAt time.Time `json:"lastFailureAt,omitzero"`
+	// Failures counts the failed requests by class.
+	Failures map[string]uint64 `json:"failures,omitempty"`
+	// State is [AcceleratorIdle], [AcceleratorOK] or [AcceleratorFailing]; empty when none is configured.
+	State string `json:"state,omitempty"`
+	// LastFailure is the class of the last failure, kept after a recovery; empty when none happened.
+	LastFailure string `json:"lastFailure,omitempty"`
+	// Requests counts the requests sent to the accelerator.
+	Requests uint64 `json:"requests"`
+	// Bypassed counts the lookups that read the store itself, although an accelerator is configured.
+	Bypassed uint64 `json:"bypassedLookups"`
+	// Configured is true when the connection has an accelerator.
+	Configured bool `json:"configured"`
 }
 
 // HealthReporter is implemented by a provider that reports its health.

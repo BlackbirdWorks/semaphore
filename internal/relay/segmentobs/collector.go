@@ -1,6 +1,9 @@
 package segmentobs
 
 import (
+	"maps"
+	"slices"
+
 	prom "github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -14,13 +17,20 @@ const (
 	MetricNamed    = "semaphore_segment_named_lookups_total"
 	MetricNamedUnk = "semaphore_segment_named_unknown_total"
 	MetricOverflow = "semaphore_segment_named_overflow_total"
+
+	MetricDAXRequests    = "semaphore_segment_dax_requests_total"
+	MetricDAXFailures    = "semaphore_segment_dax_failures_total"
+	MetricDAXWindowReads = "semaphore_segment_dax_bypassed_lookups_total"
 )
 
 const labelConnection = "connection"
 
 var _ prom.Collector = (*Observers)(nil)
 
-type descs struct{ lookups, duration, unknown, named, namedUnk, overflow *prom.Desc }
+type descs struct {
+	lookups, duration, unknown, named, namedUnk, overflow *prom.Desc
+	daxRequests, daxFailures, daxWindowReads              *prom.Desc
+}
 
 func newDescs() descs {
 	return descs{
@@ -41,6 +51,14 @@ func newDescs() descs {
 			[]string{"segment", "reason"}, nil),
 		overflow: prom.NewDesc(MetricOverflow,
 			"Observations of segments beyond the cap of names, counted in segment=\"other\".", nil, nil),
+		daxRequests: prom.NewDesc(MetricDAXRequests,
+			"Requests sent to the DAX cluster of a DynamoDB connection.", []string{labelConnection}, nil),
+		daxFailures: prom.NewDesc(MetricDAXFailures,
+			"Failed requests to the DAX cluster of a DynamoDB connection by class (timeout, unavailable, server, "+
+				"protocol).", []string{labelConnection, "class"}, nil),
+		daxWindowReads: prom.NewDesc(MetricDAXWindowReads,
+			"Lookups of a DynamoDB connection with DAX that read the table instead, because the version of their "+
+				"segment changed lately.", []string{labelConnection}, nil),
 	}
 }
 
@@ -52,6 +70,12 @@ func (o *Observers) Describe(out chan<- *prom.Desc) {
 	out <- desc.duration
 
 	out <- desc.unknown
+
+	out <- desc.daxRequests
+
+	out <- desc.daxFailures
+
+	out <- desc.daxWindowReads
 
 	if o.named != nil {
 		out <- desc.named
@@ -82,6 +106,8 @@ func (o *Observers) Collect(out chan<- prom.Metric) {
 
 		sendHistogram(out, desc.duration, read)
 	}
+
+	o.collectAccelerators(out, &desc)
 
 	if o.named == nil {
 		return
@@ -116,4 +142,27 @@ func sendHistogram(out chan<- prom.Metric, desc *prom.Desc, read *reading) {
 	}
 
 	out <- prom.MustNewConstHistogram(desc, count, read.stats.Duration.Seconds(), buckets, read.name)
+}
+
+// collectAccelerators sends the series of the DAX clients, for the connections that have one.
+func (o *Observers) collectAccelerators(out chan<- prom.Metric, desc *descs) {
+	read := o.accelerators.Load()
+	if read == nil {
+		return
+	}
+
+	statuses := (*read)()
+
+	for _, name := range slices.Sorted(maps.Keys(statuses)) {
+		status := statuses[name]
+
+		out <- prom.MustNewConstMetric(desc.daxRequests, prom.CounterValue, float64(status.Requests), name)
+
+		out <- prom.MustNewConstMetric(desc.daxWindowReads, prom.CounterValue, float64(status.Bypassed), name)
+
+		for _, class := range slices.Sorted(maps.Keys(status.Failures)) {
+			out <- prom.MustNewConstMetric(
+				desc.daxFailures, prom.CounterValue, float64(status.Failures[class]), name, class)
+		}
+	}
 }

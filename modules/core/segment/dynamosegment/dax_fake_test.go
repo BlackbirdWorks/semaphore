@@ -37,11 +37,41 @@ type fakeDAX struct {
 	onCall   func(ctx context.Context)
 	requests []daxRequest
 	ttl      time.Duration
-	mu       sync.Mutex
+	// lag is the replica lag of the fill of the item cache: a miss reads the table as it was lag ago (an eventually
+	// consistent read that a replica answers late), so a fill made within lag after a write caches the item from
+	// before it. The origin must keep the history of its writes (fakeClient.stamp).
+	lag time.Duration
+	mu  sync.Mutex
 }
 
 func newFakeDAX(origin *fakeClient, clock *windowClock, ttl time.Duration) *fakeDAX {
 	return &fakeDAX{origin: origin, clock: clock, ttl: ttl, cache: map[[2]string]cachedItem{}}
+}
+
+// peekAt reads an item of the fake table as it was at a time, from the history of the writes; without history it is the
+// current state.
+func (f *fakeClient) peekAt(partition, sortKey string, when time.Time) (attrs, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	id := [2]string{partition, sortKey}
+	states := f.history[id]
+
+	if f.stamp == nil || states == nil {
+		item, ok := f.table[id]
+
+		return item, ok
+	}
+
+	var out written
+
+	for _, state := range states {
+		if !state.at.After(when) {
+			out = state
+		}
+	}
+
+	return out.item, out.found
 }
 
 // peek reads an item of the fake table without counting a request.
@@ -85,7 +115,11 @@ func (d *fakeDAX) BatchGetItem(
 
 		entry, hit := d.cache[id]
 		if consistent || !hit || !now.Before(entry.at.Add(d.ttl)) {
-			item, found := d.origin.peek(id[0], id[1])
+			item, found := d.origin.peekAt(id[0], id[1], now.Add(-d.lag))
+			if consistent {
+				item, found = d.origin.peek(id[0], id[1]) // a strongly consistent read is never behind
+			}
+
 			entry = cachedItem{at: now, item: item, found: found}
 
 			if !consistent {
@@ -110,6 +144,19 @@ func (d *fakeDAX) Query(
 	d.requests = append(d.requests, daxRequest{keys: -1}) // the provider must never send a Query here
 
 	return &dynamodb.QueryOutput{}, nil
+}
+
+// ask is another relay of the same cluster that looks a key up through it (an eventually consistent read): it fills the
+// item cache like any lookup does.
+func (d *fakeDAX) ask(ctx context.Context, partition, sortKey string) error {
+	_, err := d.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{RequestItems: map[string]types.KeysAndAttributes{
+		testTable: {Keys: []map[string]types.AttributeValue{{
+			dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: partition},
+			dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sortKey},
+		}}},
+	}})
+
+	return err
 }
 
 func (d *fakeDAX) asked() []daxRequest {

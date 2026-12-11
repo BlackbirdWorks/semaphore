@@ -80,6 +80,10 @@ type StoreCapabilities struct {
 	// RefusesKey is true for a kind whose segments are named by the segment name: a definition of such a kind that
 	// gives a key is refused, because the key would be ignored.
 	RefusesKey bool
+	// MetaForUncached is true for a store that has a cache of its own in front of the lookups (DAX): the relay then reads
+	// the metadata of the segment writer for every lookup segment that declares no version, with or without a cache of
+	// the relay, so that a change of the members is seen and the store cache can be bypassed for a while.
+	MetaForUncached bool
 }
 
 // SDKMeta is what the segment writer recorded about a segment after its last change, as the relay read it.

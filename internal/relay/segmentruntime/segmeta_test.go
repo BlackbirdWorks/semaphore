@@ -170,7 +170,9 @@ type metaBinder struct {
 	sized bool
 	// bareAfterFirst gives the bindings after the first one no source of members (a store that cannot list them).
 	bareAfterFirst bool
-	binds          int
+	// uncached marks a store with a cache of its own: it asks for the metadata of the segments with no relay cache.
+	uncached bool
+	binds    int
 }
 
 func (b *metaBinder) Bind(
@@ -194,7 +196,9 @@ func (b *metaBinder) Bind(
 		return &segmentruntime.Binding{Provider: source, Versioner: source}, nil
 	}
 
-	binding := &segmentruntime.Binding{Provider: source, Versioner: source, Source: source, Meta: source}
+	binding := &segmentruntime.Binding{
+		Provider: source, Versioner: source, Source: source, Meta: source, MetaForUncached: b.uncached,
+	}
 	if b.sized {
 		binding.Sizer = source
 	}
@@ -540,6 +544,73 @@ func TestView_LookupWithoutCacheReadsNoMetadata(t *testing.T) {
 
 	require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
 	assert.Zero(t, source.refreshCount(), "no entry to drop: nothing is read")
+}
+
+// A store with a cache of its own (DAX) asks for the metadata of the lookup segments with no cache of the relay too:
+// its changes open the window in which that cache is bypassed. The definitions tell the store which segments declare no
+// version.
+func TestView_LookupWithoutCacheFollowsTheMetadataOfAStoreCache(t *testing.T) {
+	t.Parallel()
+
+	lookup := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n    lru: {enabled: false}\n"
+	pinned := lookup + "    version: {value: v1}\n"
+	keyed := lookup + "    version: {key: ver}\n"
+
+	tests := []struct {
+		name          string
+		doc           string
+		uncached      bool
+		wantRefreshed bool
+		wantNoVersion bool
+	}{
+		{
+			name:          "a store with a cache reads the metadata",
+			doc:           lookup,
+			uncached:      true,
+			wantRefreshed: true,
+			wantNoVersion: true,
+		},
+		{
+			name:          "a store without one reads none",
+			doc:           lookup,
+			uncached:      false,
+			wantRefreshed: false,
+			wantNoVersion: true,
+		},
+		{
+			name:          "a declared value is not followed",
+			doc:           pinned,
+			uncached:      true,
+			wantRefreshed: false,
+			wantNoVersion: false,
+		},
+		{
+			name:          "a declared key is read, not the metadata",
+			doc:           keyed,
+			uncached:      true,
+			wantRefreshed: false,
+			wantNoVersion: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := newMetaSource()
+			binder := &metaBinder{source: source, uncached: tt.uncached}
+			view := metaViewBound(t, binder, tt.doc)
+
+			require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
+			assert.Equal(t, tt.wantRefreshed, source.refreshCount() > 0)
+
+			binder.mu.Lock()
+			defer binder.mu.Unlock()
+
+			require.Len(t, binder.bound, 1)
+			assert.Equal(t, tt.wantNoVersion, binder.bound[0].NoVersion)
+		})
+	}
 }
 
 // During an outage of the store a segment that follows the metadata is told like one that declares a version key: its

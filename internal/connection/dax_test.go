@@ -1,7 +1,9 @@
 package connection_test
 
 import (
+	"context"
 	"net"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -49,6 +51,59 @@ func deadCluster(t *testing.T) string {
 	return lis.Addr().String()
 }
 
+// silentCluster is a listener that accepts connections and never answers: the library waits about five seconds for its
+// cluster discovery against it.
+func silentCluster(t *testing.T) string {
+	t.Helper()
+
+	var lc net.ListenConfig
+
+	lis, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+
+	t.Cleanup(func() {
+		close(stop)
+
+		_ = lis.Close()
+
+		<-done
+	})
+
+	go func() {
+		defer close(done)
+
+		var held []net.Conn
+
+		defer func() {
+			for _, conn := range held {
+				_ = conn.Close()
+			}
+		}()
+
+		for {
+			conn, acceptErr := lis.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			held = append(held, conn)
+		}
+	}()
+
+	return lis.Addr().String()
+}
+
+func batchInput() *dynamodb.BatchGetItemInput {
+	key := map[string]types.AttributeValue{"pk": &types.AttributeValueMemberS{Value: "a"}}
+
+	return &dynamodb.BatchGetItemInput{RequestItems: map[string]types.KeysAndAttributes{
+		"tbl": {Keys: []map[string]types.AttributeValue{key}},
+	}}
+}
+
 func daxSpec(endpoint string) *connection.AWSSpec {
 	spec := dynamoSpec()
 	spec.DAXEndpoint = endpoint
@@ -90,13 +145,15 @@ func TestFactory_DAX(t *testing.T) {
 		require.ErrorIs(t, err, connection.ErrUnknownConnection)
 	})
 
-	t.Run("an endpoint the client refuses", func(t *testing.T) {
+	t.Run("an endpoint the client refuses fails the calls, not the connection", func(t *testing.T) {
 		t.Parallel()
 
 		client, err := fac.DAX(t.Context(), "badscheme")
+		require.NoError(t, err)
 
+		_, err = client.BatchGetItem(t.Context(), batchInput())
 		require.Error(t, err)
-		assert.Nil(t, client)
+		assert.NotErrorIs(t, err, connection.ErrDAXClosed)
 	})
 
 	t.Run("the same client for every caller", func(t *testing.T) {
@@ -178,4 +235,93 @@ func TestFactory_DAX_Closed(t *testing.T) {
 
 	_, err = fac.DAX(t.Context(), "accelerated")
 	require.ErrorIs(t, err, connection.ErrUnknownConnection)
+}
+
+// After Close every call returns the typed error and never reaches the library (a call of the library after its Close
+// panics); Close can be called again.
+func TestDAXClient_Close(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New()
+	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+
+	client, err := fac.DAX(t.Context(), "accelerated")
+	require.NoError(t, err)
+
+	_, err = client.BatchGetItem(t.Context(), batchInput()) // the build ended: the call got past the wait for it
+	require.Error(t, err)
+	require.NotErrorIs(t, err, connection.ErrDAXClosed)
+
+	require.NoError(t, client.Close())
+	require.NoError(t, client.Close(), "a second Close does nothing")
+
+	_, err = client.BatchGetItem(t.Context(), batchInput())
+	require.ErrorIs(t, err, connection.ErrDAXClosed)
+
+	_, err = client.Query(t.Context(), &dynamodb.QueryInput{TableName: aws.String("tbl")})
+	require.ErrorIs(t, err, connection.ErrDAXClosed)
+}
+
+// Calls in flight while Close runs: each one ends with an answer or an error, none panics, and Close from two
+// goroutines is safe (run under -race).
+func TestDAXClient_CloseWithCallsInFlight(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New()
+	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
+
+	client, err := fac.DAX(t.Context(), "accelerated")
+	require.NoError(t, err)
+
+	const callers = 8
+
+	var wg sync.WaitGroup
+
+	failures := make([]error, callers)
+
+	for i := range callers {
+		wg.Go(func() {
+			for range 20 {
+				_, failures[i] = client.BatchGetItem(t.Context(), batchInput())
+			}
+		})
+	}
+
+	wg.Go(func() { assert.NoError(t, client.Close()) })
+	wg.Go(func() { assert.NoError(t, client.Close()) })
+	wg.Wait()
+
+	for i := range failures {
+		require.Error(t, failures[i], "no cluster answers: every call fails")
+	}
+
+	_, err = client.BatchGetItem(t.Context(), batchInput())
+	require.ErrorIs(t, err, connection.ErrDAXClosed)
+}
+
+// The client is built in the background: Factory.DAX returns while the library still waits for a cluster that does not
+// answer, the DynamoDB client of the same connection is not held back, and a call whose context ends first gets the
+// typed not-ready error.
+func TestFactory_DAX_DoesNotWaitForTheCluster(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New()
+	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+silentCluster(t))))
+
+	client, err := fac.DAX(t.Context(), "accelerated")
+	require.NoError(t, err)
+
+	_, err = fac.DynamoDB(t.Context(), "accelerated")
+	require.NoError(t, err)
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = client.BatchGetItem(ended, batchInput())
+	require.ErrorIs(t, err, connection.ErrDAXNotReady)
+
+	require.NoError(t, client.Close(), "closing while the build runs")
+
+	_, err = client.BatchGetItem(t.Context(), batchInput())
+	require.ErrorIs(t, err, connection.ErrDAXClosed)
 }

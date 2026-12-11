@@ -1,6 +1,7 @@
 package dynamosegment
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -57,6 +58,8 @@ const (
 	UnprocessedBackoff = 25 * time.Millisecond
 	// DefaultAcceleratedItemTTL is the item TTL of a DAX cluster when none is set (the default of DAX).
 	DefaultAcceleratedItemTTL = 5 * time.Minute
+	// AcceleratedLagAllowance is the fixed part of the margin of the DAX window, see [AcceleratedWindow].
+	AcceleratedLagAllowance = 5 * time.Second
 	// DefaultMetaInterval is the interval of the metadata read when Options.MetaInterval is zero.
 	DefaultMetaInterval = 5 * time.Second
 )
@@ -77,13 +80,17 @@ type SegmentOptions struct {
 
 // Options configures a [Provider].
 type Options struct {
-	// Observer receives the outcome of each call of Contains; nil for none.
-	Observer Observer
 	// Accelerated (optional) is the client of a DAX cluster: the lookups of the members of a segment that is not in its
 	// consistent window are read through it (eventually consistent, served by its item cache). The metadata, the
 	// version, the snapshot and the lookups of a segment in its window use the plain client. A failure of the
 	// accelerated client is a failure of the lookup: there is no fallback to the plain client. Not with ConsistentRead.
 	Accelerated Client
+	// Observer receives the outcome of each call of Contains; nil for none.
+	Observer Observer
+	// AcceleratorStats (optional) keeps the counters and the state of the DAX client. A connection passes the same
+	// value to the providers of all its generations, so its counts do not restart with a generation; nil makes the
+	// provider keep its own. Only with Accelerated.
+	AcceleratorStats *Accelerator
 	// Segments are the segments of the connection, by name.
 	Segments map[string]SegmentOptions
 	// Now (optional) is the clock of the consistent window; nil means the monotonic reading of the clock package.
@@ -111,8 +118,8 @@ type Options struct {
 	// means [DefaultMetaInterval].
 	MetaInterval time.Duration
 	// AcceleratedItemTTL is the item TTL of the DAX cluster: the consistent window of a segment whose version changed
-	// lasts max(MetaInterval, AcceleratedItemTTL), because the cluster may still hold the old items or their absence.
-	// Zero means [DefaultAcceleratedItemTTL]. Only with Accelerated.
+	// lasts [AcceleratedWindow] of it, because the cluster may still hold the old items or their absence. Zero means
+	// [DefaultAcceleratedItemTTL]. Only with Accelerated.
 	AcceleratedItemTTL time.Duration
 	// ConsistentRead makes the reads of the lookups and of the metadata strongly consistent: twice the cost of an
 	// eventually consistent read, and an answer that is never older than the last write (an eventually consistent read
@@ -157,4 +164,24 @@ func (o *Options) validateAccelerated() error {
 	}
 
 	return nil
+}
+
+// AcceleratedWindow is how long the lookups of a segment read the table after its followed version changed, with DAX:
+//
+//	max(interval, itemTTL) + interval + AcceleratedLagAllowance
+//
+// The window starts when the relay observes the new version (O), never before the writer raised it (W1, W1 <= O). A
+// miss in DAX reads the table eventually consistent, so a fill made at W0 + L (W0 the write of the member, L the
+// lag of the replica, normally under a second, with no bound from the service) can hold the item from before the
+// change, and DAX keeps it for a full item TTL: until W0 + L + itemTTL. The window ends at O + max(interval,
+// itemTTL) >= W1 + itemTTL, so without a margin the span after the window that a stale fill can still be served is
+// L - (W1 - W0) - (O - W1), up to L. The margin is one metadata interval (the poll that finds the change may itself
+// be late by one interval, and a writer may raise the version one interval after the member) plus
+// [AcceleratedLagAllowance] for the replica lag and for clocks that run apart. With the defaults (5 s interval, 5
+// min TTL) the window is 5 min 10 s. It is not configurable: a smaller margin has no use.
+func AcceleratedWindow(interval, itemTTL time.Duration) time.Duration {
+	interval = cmp.Or(interval, DefaultMetaInterval)
+	itemTTL = cmp.Or(itemTTL, DefaultAcceleratedItemTTL)
+
+	return max(interval, itemTTL) + interval + AcceleratedLagAllowance
 }

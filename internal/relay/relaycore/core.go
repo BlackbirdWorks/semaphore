@@ -227,7 +227,9 @@ type Core struct {
 	runDone       chan struct{}
 	unknownFields unknownTracker
 	// unresolved is what the log told of the unresolved segment names.
-	unresolved    unresolvedTracker
+	unresolved unresolvedTracker
+	// unusedDAX is the connections that the warning of an unused daxEndpoint was written for.
+	unusedDAX     unusedTracker
 	ready         readyTracker
 	stateDisabled string
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
@@ -366,6 +368,12 @@ func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
 type readyTracker struct {
 	told map[string]struct{}
 	mu   sync.Mutex
+}
+
+// unusedTracker holds the names of the connections that a warning was written for.
+type unusedTracker struct {
+	names map[string]struct{}
+	mu    sync.Mutex
 }
 
 // unresolvedTracker holds the names that the last complete read told as unresolved.

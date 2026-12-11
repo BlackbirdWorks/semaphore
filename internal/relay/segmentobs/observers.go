@@ -4,7 +4,9 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
@@ -26,9 +28,11 @@ type Options struct {
 // Observers is the source of the observers of the resolvers: one for each connection. It is also the Prometheus
 // collector of what they count.
 type Observers struct {
-	named *named
-	conns map[string]*ConnObserver
-	mu    sync.Mutex
+	// accelerators reads the state of the DAX clients by connection name; nil until the connections exist.
+	accelerators atomic.Pointer[func() map[string]segment.AcceleratorStatus]
+	named        *named
+	conns        map[string]*ConnObserver
+	mu           sync.Mutex
 }
 
 // New returns observers with the options.
@@ -74,6 +78,13 @@ func (o *Observers) For(connection string) *ConnObserver {
 	}
 
 	return conn
+}
+
+// SetAccelerators gives the observers the source of the state of the accelerators (DAX clients), by connection name:
+// only the connections that have one are in the map. The series of the DAX requests, failures and window reads use it
+// when they are collected.
+func (o *Observers) SetAccelerators(read func() map[string]segment.AcceleratorStatus) {
+	o.accelerators.Store(&read)
 }
 
 // SetLive tells which segment names are live (defined by the segments objects that are served): only these, up to the

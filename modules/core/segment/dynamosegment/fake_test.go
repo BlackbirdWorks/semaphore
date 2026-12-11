@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -17,7 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 )
 
-const testTable = "semaphore_flags"
+const (
+	testTable = "semaphore_flags"
+	// codeDenied is the code of the service for a request that the credentials do not allow.
+	codeDenied = "AccessDeniedException"
+)
 
 // attrs is the attributes of an item of the fake table.
 type attrs = map[string]types.AttributeValue
@@ -33,7 +38,10 @@ type fakeClient struct {
 	entered  chan struct{}
 	table    map[[2]string]attrs
 	// hook (optional) runs at the start of each call that can be held, before the lock.
-	hook        func(ctx context.Context)
+	hook func(ctx context.Context)
+	// stamp (optional) reads the time of the writes, which are then kept in history for [fakeClient.peekAt].
+	stamp       func() time.Time
+	history     map[[2]string][]written
 	extraItems  []attrs
 	consistents []bool
 	extraUnproc []attrs
@@ -43,6 +51,13 @@ type fakeClient struct {
 	queries     int
 	mu          sync.Mutex
 	sawTooBig   atomic.Bool
+}
+
+// written is one state of an item of the fake table: the item, or its absence, from a time on.
+type written struct {
+	at    time.Time
+	item  attrs
+	found bool
 }
 
 func newFake() *fakeClient {
@@ -222,6 +237,20 @@ func (f *fakeClient) put(partition, sortKey string, more attrs) {
 	maps.Copy(item, more)
 
 	f.table[[2]string{partition, sortKey}] = item
+	f.noteLocked([2]string{partition, sortKey}, item, true)
+}
+
+// noteLocked keeps the new state of an item with the time of the write. The caller holds the lock.
+func (f *fakeClient) noteLocked(id [2]string, item attrs, found bool) {
+	if f.stamp == nil {
+		return
+	}
+
+	if f.history == nil {
+		f.history = map[[2]string][]written{}
+	}
+
+	f.history[id] = append(f.history[id], written{at: f.stamp(), item: item, found: found})
 }
 
 // member writes a member item of the keys layout: the id is in the partition key.
@@ -288,4 +317,5 @@ func (f *fakeClient) remove(partition, sortKey string) {
 	defer f.mu.Unlock()
 
 	delete(f.table, [2]string{partition, sortKey})
+	f.noteLocked([2]string{partition, sortKey}, nil, false)
 }

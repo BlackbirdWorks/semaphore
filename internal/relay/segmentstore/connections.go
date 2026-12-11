@@ -68,6 +68,10 @@ type Options struct {
 
 // ConnectionState is what /info and the metrics tell of one connection.
 type ConnectionState struct {
+	// Accelerator is the state of the cache in front of the store (DAX for a dynamodb connection): whether one is
+	// configured, its state, its last failure and its counters. Nil for a kind that has no such cache. A failing
+	// accelerator never makes the relay unready: the flags still serve.
+	Accelerator *segment.AcceleratorStatus `json:"accelerator,omitempty"`
 	// Name is the name in the bootstrap file.
 	Name string `json:"name"`
 	// Kind is the type of the connection.
@@ -115,12 +119,14 @@ type connection struct {
 	handle atomic.Pointer[handleBox]
 	// callStart is when the running dialer call started.
 	callStart atomic.Pointer[time.Time]
-	name      string
-	kind      string
-	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
-	wait time.Duration
+	// accelerator reads the state of the cache in front of the store, nil for none.
+	accelerator func() segment.AcceleratorStatus
+	name        string
+	kind        string
 	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
-	dialBound  time.Duration
+	dialBound time.Duration
+	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
+	wait       time.Duration
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
@@ -133,7 +139,9 @@ type connection struct {
 	// for each retry.
 	calling atomic.Bool
 	needed  atomic.Bool
-	closed  bool
+	// metaForUncached is true when the store has a cache of its own (see [Plan.MetaForUncached]).
+	metaForUncached bool
+	closed          bool
 }
 
 type handleBox struct{ h Handle }
@@ -190,6 +198,9 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				gaveUp: make(chan struct{}),
 				wait:   orDuration(plan.LookupBound, bootstrap.DefaultLookupTimeout),
 
+				accelerator:     plan.Accelerator,
+				metaForUncached: plan.MetaForUncached,
+
 				dialBound: orDuration(plan.DialBound, dialkit.DefaultDialBound),
 			}
 		}
@@ -232,6 +243,8 @@ func (c *Connections) Bind(
 	if c.StoreTable[connection].Capabilities.Meta != nil {
 		binding.Meta = lazy // only a kind that reads the metadata of the segment writer
 	}
+
+	binding.MetaForUncached = conn.metaForUncached
 
 	return binding, nil
 }
@@ -294,9 +307,16 @@ func (c *Connections) States() []ConnectionState {
 			state = "connecting"
 		}
 
-		out = append(out, ConnectionState{
+		entry := ConnectionState{
 			Name: name, Kind: conn.kind, State: state, FirstDialPending: pending && state == "connecting",
-		})
+		}
+
+		if conn.accelerator != nil {
+			status := conn.accelerator()
+			entry.Accelerator = &status
+		}
+
+		out = append(out, entry)
 	}
 
 	return out

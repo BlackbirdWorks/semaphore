@@ -134,8 +134,10 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 
 	// each client has its own health: a failure of the cluster says nothing of the table, and the other way round
 	if len(fast) > 0 {
-		p.recordAccelerator(fastRes.class)
+		p.accelStats.record(ctx, fastRes.trips, fastRes.class)
 	}
+
+	p.accelStats.bypass(len(plain))
 
 	if len(plain) > 0 {
 		p.record(plainRes.class)

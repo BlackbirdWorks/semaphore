@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -226,6 +227,8 @@ func (c *Core) newEngine(
 		c.segObs.For(store.Name)
 	}
 
+	c.segObs.SetAccelerators(c.acceleratorStates)
+
 	return flagruntime.NewEngine(c.log, c.svc, c.holder,
 		flagruntime.WithHooks(hooks),
 		flagruntime.WithSegmentStores(c.segs),
@@ -420,6 +423,52 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 	runtime := c.holder.Load()
 	c.segObs.SetLive(runtime.DynamicSegmentNames())
 	c.warnUnresolved(ctx, runtime)
+	c.warnUnusedAccelerators(ctx, runtime)
+}
+
+// acceleratorStates is the state of the DAX client of each connection that has one, by name.
+func (c *Core) acceleratorStates() map[string]segment.AcceleratorStatus {
+	out := map[string]segment.AcceleratorStatus{}
+
+	for _, store := range c.segs.States() {
+		if store.Accelerator != nil && store.Accelerator.Configured {
+			out[store.Name] = *store.Accelerator
+		}
+	}
+
+	return out
+}
+
+// warnUnusedAccelerators writes one line for each connection that sets daxEndpoint while no dynamic segment of the
+// served flag sets uses it. It does not refuse: an operator may add segments later. It speaks only against a complete
+// read (see [Core.readComplete]) and once for each connection.
+func (c *Core) warnUnusedAccelerators(ctx context.Context, current *flagruntime.Runtime) {
+	if !c.readComplete(current) {
+		return
+	}
+
+	used := current.SegmentConnections()
+
+	for _, store := range c.segs.States() {
+		if store.Accelerator == nil || !store.Accelerator.Configured || slices.Contains(used, store.Name) {
+			continue
+		}
+
+		c.unusedDAX.mu.Lock()
+		_, warned := c.unusedDAX.names[store.Name]
+
+		if c.unusedDAX.names == nil {
+			c.unusedDAX.names = map[string]struct{}{}
+		}
+
+		c.unusedDAX.names[store.Name] = struct{}{}
+		c.unusedDAX.mu.Unlock()
+
+		if !warned {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "daxEndpoint is set but no dynamic segment uses this connection",
+				slog.String("connection", store.Name))
+		}
+	}
 }
 
 // readComplete tells that the runtime was built from the whole of what the sources hold: the first pull is complete,

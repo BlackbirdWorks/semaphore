@@ -27,6 +27,7 @@ type segmentConfig struct {
 type Provider struct {
 	client     Client
 	accel      Client
+	accelStats *Accelerator
 	observer   Observer
 	names      map[string]string
 	segs       map[string]*segmentConfig
@@ -54,8 +55,6 @@ type Provider struct {
 	statusMu   sync.Mutex
 	closed     atomic.Bool
 	lastFail   Class
-	accelFail  Class
-	accelReady bool
 	swept      bool
 	ready      bool
 	consistent bool
@@ -108,7 +107,12 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	prov.windowLen = prov.interval
 	if prov.accel != nil {
-		prov.windowLen = max(prov.interval, cmp.Or(opts.AcceleratedItemTTL, DefaultAcceleratedItemTTL))
+		prov.windowLen = AcceleratedWindow(prov.interval, opts.AcceleratedItemTTL)
+
+		prov.accelStats = opts.AcceleratorStats
+		if prov.accelStats == nil {
+			prov.accelStats = NewAccelerator()
+		}
 	}
 
 	prov.defaultSeams()
@@ -191,15 +195,26 @@ type Status struct {
 	AcceleratorReady bool
 }
 
+// AcceleratorStatus is the state of the DAX client with its counters; Configured is false without one.
+func (p *Provider) AcceleratorStatus() segment.AcceleratorStatus {
+	if p.accelStats == nil {
+		return segment.AcceleratorStatus{}
+	}
+
+	return p.accelStats.Status()
+}
+
 // Status returns a snapshot of the health of the provider.
 func (p *Provider) Status() Status {
 	p.statusMu.Lock()
-	defer p.statusMu.Unlock()
+	out := Status{LastFailure: p.lastFail, Ready: p.ready, Closed: p.closed.Load(), Accelerated: p.accel != nil}
+	p.statusMu.Unlock()
 
-	return Status{
-		LastFailure: p.lastFail, Ready: p.ready, Closed: p.closed.Load(),
-		Accelerated: p.accel != nil, AcceleratorFailure: p.accelFail, AcceleratorReady: p.accelReady,
+	if p.accelStats != nil {
+		out.AcceleratorFailure, out.AcceleratorReady = p.accelStats.outcome()
 	}
+
+	return out
 }
 
 // Capabilities implements [segment.Provider]: the provider checks its table at the start, stops its calls on
@@ -234,6 +249,9 @@ func (p *Provider) Init(ctx context.Context) error {
 	if err == nil && len(p.followers()) == 0 {
 		err = p.probe(ctx)
 	}
+
+	// DAX is checked apart and never fails the start: a bad endpoint or a missing dax: permission is logged once
+	p.probeAccelerator(ctx)
 
 	if err != nil {
 		return fmt.Errorf("dynamodb segment: init: %w", err)
@@ -333,22 +351,6 @@ func (p *Provider) record(failure Class) {
 
 	if failure == ClassNone {
 		p.ready = true
-	}
-}
-
-// recordAccelerator keeps the outcome of the last request to the DAX client for Status.
-func (p *Provider) recordAccelerator(failure Class) {
-	if failure == ClassCanceled {
-		return
-	}
-
-	p.statusMu.Lock()
-	defer p.statusMu.Unlock()
-
-	p.accelFail = failure
-
-	if failure == ClassNone {
-		p.accelReady = true
 	}
 }
 

@@ -58,8 +58,8 @@ type DynamoDBConnection struct {
 	// means 100ms. The metadata, version and snapshot reads use timeouts.request.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
 	// DAXItemTTL must equal the item TTL of the cluster (its parameter group, 5m by default): a segment that changed is
-	// read from the table for this long, because DAX may still hold the old item or its absence. Unset means 5m; from
-	// 1s to 24h. Only with daxEndpoint.
+	// read from the table for this long plus a margin of one metadata interval and 5s, because DAX may still hold the
+	// old item or its absence. Unset means 5m; from 1s to 24h. Only with daxEndpoint.
 	DAXItemTTL *Duration `json:"daxItemTtl,omitempty" validate:"-" yaml:"daxItemTtl,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=dynamodb" validate:"-" yaml:"type"`

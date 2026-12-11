@@ -115,6 +115,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_segment_store_state` | `connection`, `state` | 1 for the state of each store connection |
 | `semaphore_segment_dynamic` | `status` (`healthy`, `store_error`) | Served dynamic segments by health |
 | `semaphore_segment_snapshot_sets`, `semaphore_segment_snapshot_members`, `semaphore_segment_bindings` | `connection`, `state` (`loaded`, `stale`, `missing`, `never_loaded`) on the first | Sets, members and bindings of the `snapshot` mode |
+| `semaphore_segment_dax_requests_total`, `semaphore_segment_dax_failures_total`, `semaphore_segment_dax_bypassed_lookups_total` | `connection`, `class` (`timeout`, `unavailable`, `server`, `protocol`) on the failures | Only for a DynamoDB connection with `daxEndpoint`: requests sent to the DAX cluster, requests that failed by class, and lookups that read the table instead because the version of their segment changed lately |
 | `semaphore_segment_named_lookups_total`, `semaphore_segment_named_unknown_total`, `semaphore_segment_named_overflow_total` | `segment`, `result` or `reason` | Off unless `observability.metrics.perSegmentLabels` is `true`: lookups by segment name, at most `maxSegmentLabels` names (default 100), the others under `segment="other"` |
 
 The look at the flag set files, the S3 requests and the exporters have their own metrics (`semaphore_flagsource_*`,

@@ -241,19 +241,47 @@ What goes through DAX and what does not:
 - A member lookup of a segment goes through DAX (an eventually consistent read), unless the segment changed lately.
 - The metadata, the version, the size, the snapshot and the held set always read the table, consistently. DAX's query
   cache is never used.
-- A segment whose version changed is read from the table for one `daxItemTtl` (never less than the metadata interval,
-  5 seconds), then goes back to DAX. Why: DAX may still hold the old item, or the answer "not found", for one item TTL.
-- After a start or a reload every segment that follows a version reads the table for one `daxItemTtl`, once, for the same reason.
+- A segment whose version changed is read from the table for `daxItemTtl` plus a margin, then goes back to DAX.
+  - The window is the longer of `daxItemTtl` and the metadata interval (5 seconds), plus one metadata interval, plus 5
+    seconds: 5 minutes 10 seconds with the defaults. It is not configurable.
+  - Why: DAX may still hold the old item, or the answer "not found", for one item TTL.
+  - Why the margin: a cache fill reads the table eventually consistent, so a fill made just after the writer put the
+    members can still cache the old state, and keeps it for a full item TTL. The margin covers that replica lag (normally
+    under a second) and clocks that run apart.
+- After a start or a reload every segment that follows a version reads the table for the same window, once, for the same reason.
 - An evaluation that asks for segments in both states sends two requests at the same time, one to each client. Without
   DAX it is always one.
 
 How a change is picked up: the writer adds the member items and then raises the `version` (see above). The relay sees the
-new version within one metadata interval and reads that segment from the table from then on. After `daxItemTtl` the cache
-entries from before the change have expired, and the segment is read through DAX again.
+new version within one metadata interval and reads that segment from the table from then on. When the window ends the
+cache entries from before the change have expired, and the segment is read through DAX again.
 
-A segment that follows no version (no `version.key`, no metadata item) is read through DAX all the time. After you edit
-it by hand without raising a version, an answer can stay old for the item TTL of the cluster, plus the cache time of the
-relay (`lru`). Raise the `version` after a hand edit.
+Which segments follow a version, with DAX:
+
+- Every lookup segment that declares no `version` follows the metadata of its writer, with or without a relay cache
+  (`lru`). A segment with `lru` off joins the one metadata read of the interval that the other segments already make
+  (one extra read for each interval when no other segment follows).
+- A segment with `version.key` follows that item. A segment with a fixed `version.value` follows nothing.
+- Without `daxEndpoint` nothing changes: a lookup segment with no relay cache reads no metadata.
+- A segment that has no metadata item at all (written by hand) is read through DAX all the time. After you edit it by
+  hand without raising a version, an answer can stay old for the item TTL of the cluster, plus the cache time of the
+  relay (`lru`). Raise the `version` after a hand edit, or let the writer SDK do it.
+
+`daxEndpoint` on a connection that no dynamic segment uses is accepted: the relay logs one warning that names the
+connection ("daxEndpoint is set but no dynamic segment uses this connection"), so that you can add segments later.
+
+Is DAX working? At the start the relay reads one key that cannot exist through DAX, so a wrong endpoint or a missing
+`dax:` permission shows once in the log and never stops the start. Then:
+
+- `/info` shows, for the connection, `accelerator`: `configured`, its `state` (`idle`, `ok` or `failing`), the last
+  failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent, the `failures` by class, and
+  `bypassedLookups`, the lookups that read the table because of a window.
+- The log has one line when DAX starts to fail (with the class) and one when it works again, never one for each lookup.
+- The metrics `semaphore_segment_dax_requests_total`, `semaphore_segment_dax_failures_total` (by `class`) and
+  `semaphore_segment_dax_bypassed_lookups_total` count the same for each connection (see the probes page).
+- A failing cluster does not make the relay unready: the flags still serve, and only the lookups sent to DAX are unknown.
+- If the cluster is not reachable at the start the relay starts anyway. The lookups that need DAX are unknown until the
+  client finds the cluster members, which it retries on its own every few seconds: no restart is needed.
 
 If the cluster does not answer (unreachable, a timeout, throttled), the lookups of that evaluation are unknown and the
 rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the
@@ -279,12 +307,15 @@ This is accepted for segment data: the relay adds no settling wait.
 
 The writer SDK and the command line write to the table with a plain DynamoDB client, never through DAX.
 
-Checked against what: the routing, the window and the failure behaviour are tested with fakes of the table and of a
-cluster that caches with a TTL. The emulator we test with does not serve a DAX data plane that sees the tables of its
+Checked against what: the routing, the window (replica lag included) and the failure behaviour are tested with fakes of
+the table and of a cluster that caches with a TTL and reads the table a little behind. The emulator we test with does not serve a DAX data plane that sees the tables of its
 DynamoDB endpoint, so no row has run against a real or emulated DAX cluster.
 
 ### Limits and costs
 
+- With DAX a segment whose version changed reads the table for the whole window (about 5 minutes 10 seconds with the
+  defaults) instead of DAX: one strongly consistent read unit for each distinct id. A writer that changes a segment
+  often keeps its lookups on the table.
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
 - An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`

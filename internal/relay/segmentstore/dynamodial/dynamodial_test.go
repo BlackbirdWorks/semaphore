@@ -475,6 +475,21 @@ func TestKind_Dial_DAX(t *testing.T) {
 			wantPlain: 1, wantDaxNames: []string{connName},
 		},
 		{
+			name: "a lookup segment that declares no version follows the metadata of its writer: the table until read",
+			body: daxBody,
+			def: segmentruntime.BoundDefinition{
+				Name: segName, Mode: segment.ModeLookup, NoVersion: true,
+			},
+			wantPlain: 1, wantDaxNames: []string{connName},
+		},
+		{
+			name: "without daxEndpoint a segment that declares no version does not follow the metadata", body: "",
+			def: segmentruntime.BoundDefinition{
+				Name: segName, Mode: segment.ModeLookup, NoVersion: true,
+			},
+			wantPlain: 1,
+		},
+		{
 			name: "the cluster cannot be built", body: daxBody, daxErr: errNoClient,
 			def:           segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
 			wantDaxNames:  []string{connName},
@@ -507,6 +522,38 @@ func TestKind_Dial_DAX(t *testing.T) {
 			assert.Len(t, plainRec.requests(), tt.wantPlain)
 			assert.Len(t, accelRec.requests(), tt.wantAccel)
 			assert.Equal(t, tt.wantDaxNames, fac.daxNames)
+		})
+	}
+}
+
+// The plan tells what /info and the metrics show: whether the connection has a cluster, its state, and that the
+// metadata is read for the segments that have no cache of the relay.
+func TestKind_Plan_Accelerator(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name               string
+		body               string
+		wantStatus         segment.AcceleratorStatus
+		wantMetaForUncache bool
+	}{
+		{name: "no daxEndpoint", body: "", wantStatus: segment.AcceleratorStatus{}},
+		{
+			name: "a daxEndpoint", body: ", daxEndpoint: \"dax://cluster.test:8111\"",
+			wantStatus:         segment.AcceleratorStatus{Configured: true, State: segment.AcceleratorIdle},
+			wantMetaForUncache: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{}), ddbConn(t, tt.body))
+
+			require.NotNil(t, plan.Accelerator)
+			assert.Equal(t, tt.wantStatus, plan.Accelerator())
+			assert.Equal(t, tt.wantMetaForUncache, plan.MetaForUncached)
 		})
 	}
 }

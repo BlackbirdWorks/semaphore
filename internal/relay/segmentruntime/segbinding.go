@@ -295,6 +295,7 @@ func (e *Env) boundDefinitions(defs []*flagspec.SegmentDefinition) []BoundDefini
 			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
 			VersionKey:  versionKey(def),
 			MetaVersion: followsMeta(def, noCache),
+			NoVersion:   !declaresVersion(def),
 		})
 	}
 
@@ -346,7 +347,7 @@ func (e *Env) bindObject(
 		opts := e.tuning(def.LRU)
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
-		opts.Versioned = versionKey(def) != "" && !opts.NoCache
+		opts.Versioned = readsVersionKey(def, opts.NoCache, binding)
 		opts.Missing = key.missing
 
 		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
@@ -376,6 +377,13 @@ func (e *Env) bindObject(
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
+}
+
+// readsVersionKey reports whether the poll reads the version key of a lookup definition. A segment without a cache of
+// the relay has no entries that a version could drop, so its key is not read, unless the store has a cache of its own
+// (DAX) whose bypass window the version opens.
+func readsVersionKey(def *flagspec.SegmentDefinition, noCache bool, binding *Binding) bool {
+	return versionKey(def) != "" && (!noCache || binding.MetaForUncached)
 }
 
 // markVersioned records that the lookup segment declares a version key that the poll reads every interval.
@@ -412,7 +420,7 @@ func (b *segBinding) followMeta(
 			b.meta = binding.Meta
 		default:
 			opts, ok := segs[def.Name]
-			if !ok || opts.NoCache {
+			if !ok || opts.NoCache && !binding.MetaForUncached {
 				continue
 			}
 

@@ -74,7 +74,16 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 
 	name := env.Connection
 
-	return segmentstore.Plan{Dial: func(ctx context.Context) (segmentstore.Handle, error) {
+	plan := segmentstore.Plan{Accelerator: func() segment.AcceleratorStatus { return segment.AcceleratorStatus{} }}
+
+	if handle.accelerated {
+		// one for the connection: its counts outlive the providers of the generations
+		handle.stats = dynamosegment.NewAccelerator()
+		plan.Accelerator = handle.stats.Status
+		plan.MetaForUncached = true
+	}
+
+	plan.Dial = func(ctx context.Context) (segmentstore.Handle, error) {
 		client, err := k.clients.DynamoDB(ctx, name)
 		if err != nil {
 			return nil, fmt.Errorf("dynamodb: %w", err)
@@ -93,13 +102,17 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 		}
 
 		return &out, nil
-	}}
+	}
+
+	return plan
 }
 
 // handle is the client of a connection, shared by every generation.
 type handle struct {
 	// accel is the client of the DAX cluster, nil when the connection has no daxEndpoint.
-	accel       dynamosegment.Client
+	accel dynamosegment.Client
+	// stats are the counters and the state of the DAX client, shared by the providers of every generation.
+	stats       *dynamosegment.Accelerator
 	client      *dynamodb.Client
 	table       string
 	itemTTL     time.Duration
@@ -128,8 +141,11 @@ func (h *handle) Bind(
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]dynamosegment.SegmentOptions, len(defs))
 	for i := range defs {
+		// with DAX every segment that declares no version follows the metadata of its writer, with a relay cache or not:
+		// its changes open the window in which the lookups bypass the cluster
 		segs[defs[i].Name] = dynamosegment.SegmentOptions{
-			Layout: layoutOf(&defs[i]), VersionKey: defs[i].VersionKey, MetaVersion: defs[i].MetaVersion,
+			Layout: layoutOf(&defs[i]), VersionKey: defs[i].VersionKey,
+			MetaVersion: defs[i].MetaVersion || h.accelerated && defs[i].NoVersion,
 		}
 	}
 
@@ -147,6 +163,7 @@ func (h *handle) Bind(
 		ConsistentRead:     h.consistent,
 		Accelerated:        h.accel,
 		AcceleratedItemTTL: h.itemTTL,
+		AcceleratorStats:   h.stats,
 		MetaInterval:       segmentruntime.DefaultVersionInterval,
 	})
 	if err != nil {

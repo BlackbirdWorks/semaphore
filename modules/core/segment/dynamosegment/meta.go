@@ -242,6 +242,21 @@ func (p *Provider) probe(ctx context.Context) error {
 	return nil
 }
 
+// probeAccelerator reads a key that cannot exist through the DAX client, to tell at the start whether the cluster can
+// be reached and the relay may read through it. The outcome only feeds the state of the accelerator (and its one log
+// line for a failure): it never fails the start, the lookups report a failing cluster as unknown.
+func (p *Provider) probeAccelerator(ctx context.Context) {
+	if p.accel == nil || len(p.segs) == 0 || ctx.Err() != nil {
+		return
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	res := p.fetchFrom(callCtx, p.accel, p.classifierFor(ctx, callCtx), []itemKey{probeKey()}, false)
+	p.accelStats.record(ctx, res.trips, res.class)
+}
+
 // RefreshMeta implements [segment.MetaWatcher]: the metadata items of every segment of the connection, one
 // BatchGetItem. A segment with no item is unmanaged, an item that cannot be decoded is read as absent and reported
 // once with [ErrBadMeta]. A failure is returned and keeps what was read before for [Provider.MetaOf], but the version
