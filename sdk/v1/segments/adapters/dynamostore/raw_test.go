@@ -106,3 +106,20 @@ func (r *dynamoRaw) PTTL(ctx context.Context, key string) (int64, error) {
 
 	return millis - clock.Now().UnixMilli(), nil
 }
+
+// PTTLs reads several lives. The expiry is judged by the one clock of the writer, so there is no server clock that
+// could differ between two readings.
+func (r *dynamoRaw) PTTLs(ctx context.Context, keys ...string) ([]int64, error) {
+	out := make([]int64, len(keys))
+
+	for i, key := range keys {
+		millis, err := r.PTTL(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+
+		out[i] = millis
+	}
+
+	return out, nil
+}

@@ -23,13 +23,16 @@ const (
 	// expiryBound is how long the row of the dropped lock waits for the server's clock; poll is the pause between asks.
 	expiryBound = 10 * time.Second
 	poll        = 100 * time.Millisecond
-	// clockSlack is what a reading of the life of a key may exceed the life that was set. A server reckons the life of a
-	// key against its own wall clock, which a host can step: a Redis in a container on a WSL2 host answered 9084 ms for
-	// a key set for 1000 ms, and the same 8084 ms too much for every key of every parallel row, which is one step of the
-	// clock between a SET and its PTTL, not a lock that lives longer. The property that the rows pin is that a lock
-	// has an expiry of the order of its ttl (not none, and not the hour of an earlier default), so the upper bound
-	// tolerates a step of that size and still refuses a lock that never ends or lasts an hour.
-	clockSlack = 30 * time.Second
+	// lifeTolerance is how far apart two locks may be that were taken a few milliseconds apart for the same ttl, as
+	// they are read in one transaction of the server. The rows compare a lock with a reference taken for a known ttl
+	// and never with a number of milliseconds of the server's wall clock (which a host can step: a Redis in a
+	// container on a WSL2 host once answered 9084 ms for a key set for 1000 ms). What the rows prove is the order of
+	// magnitude of the life: a lock with the default of an hour, or with no expiry, differs from a minute by far more
+	// than this.
+	lifeTolerance = 20 * time.Second
+	// readings is the lock under test and its reference; halfway splits a difference of ttls in two.
+	readings = 2
+	halfway  = 2
 )
 
 // lockWriter is a writer of one segment under a key of its own, and the key of its lock.
@@ -68,7 +71,8 @@ func lockWriter(
 
 // RunLockExpiry pins, on a real server (realTime) or an emulated one, that the lock of a writer always expires: it is
 // taken with an expiry in the step that takes it and renewed by every batch, a call that holds it shows a life above
-// zero and not above the configured ttl, a writer that takes it and is dropped without releasing it blocks the next
+// zero that matches a lock taken for the same ttl (both read in one transaction of the server, never against a number
+// of milliseconds of its wall clock), a writer that takes it and is dropped without releasing it blocks the next
 // writer at once with [segments.ErrWriterRunning] (no wait) and no longer once the ttl has passed, and a ttl of zero or
 // below is refused. The row of the dropped lock waits for the server's own clock for about a second: it is the one
 // row that runs in real time.
@@ -111,19 +115,64 @@ func RunLockExpiry(t *testing.T, newStore func(t *testing.T) (store.Store, Raw),
 	})
 }
 
-// lifeOf asserts that the key has a life above zero and not above max.
-func lifeOf(ctx context.Context, tb testing.TB, raw Raw, key string, limit time.Duration, what string) {
+// hasLife asserts that the key exists and expires: a reading above zero (-1 is a key without expiry, -2 no key).
+func hasLife(ctx context.Context, tb testing.TB, raw Raw, key, what string) {
 	tb.Helper()
 
 	millis, err := raw.PTTL(ctx, key)
 	require.NoError(tb, err)
 	assert.Positive(tb, millis, what+": the key exists and expires")
-	assert.LessOrEqual(
-		tb,
-		millis,
-		(limit + clockSlack).Milliseconds(),
-		what+": no longer than the ttl (and the clock slack)",
-	)
+}
+
+// reference is a lock that a row takes by hand for a known ttl on a segment of its own, as the yardstick of the life of
+// the lock under test: both are read in one transaction of the server.
+type reference struct {
+	key string
+}
+
+// newReference takes the reference lock of the row for ttl.
+func newReference(
+	ctx context.Context, tb testing.TB, backend store.Store, layout store.Layout, base *store.Ref, ttl time.Duration,
+) *reference {
+	tb.Helper()
+
+	ref := *base
+	ref.Name = base.Name + "-reference"
+	ref.Key = "lock:{" + ref.Name + "}"
+
+	if layout == store.LayoutKeys {
+		ref.Key += ":"
+	}
+
+	keys, err := segmentadmin.ImportKeys(ref.Key, "")
+	require.NoError(tb, err)
+
+	held, err := backend.Lock(ctx, &ref, ref.Name+"-owner", ttl)
+	require.NoError(tb, err)
+	require.True(tb, held)
+
+	return &reference{key: keys.Lock}
+}
+
+// lives reads the lock under test and the reference in one transaction and returns lock minus reference.
+func (r *reference) lives(ctx context.Context, tb testing.TB, raw Raw, lockKey, what string) time.Duration {
+	tb.Helper()
+
+	got, err := raw.PTTLs(ctx, lockKey, r.key)
+	require.NoError(tb, err)
+	require.Len(tb, got, readings)
+	assert.Positive(tb, got[0], what+": the lock expires")
+	assert.Positive(tb, got[1], what+": the reference expires")
+
+	return time.Duration(got[0]-got[1]) * time.Millisecond
+}
+
+// likeReference asserts that the lock has the life of the reference to within [lifeTolerance].
+func (r *reference) likeReference(ctx context.Context, tb testing.TB, raw Raw, lockKey, what string) {
+	tb.Helper()
+
+	diff := r.lives(ctx, tb, raw, lockKey, what)
+	assert.InDelta(tb, 0, diff.Seconds(), lifeTolerance.Seconds(), what+": the life of a lock taken for the same ttl")
 }
 
 // lifeSource gives the ids that it holds and, when the call first reads it (under the lock), checks the life of the
@@ -196,11 +245,12 @@ func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 				require.NoError(t, err)
 			}
 
+			ruler := newReference(ctx, t, backend, tt.layout, ref, lockTTL)
 			checked := false
 			check := func() {
 				checked = true
 
-				lifeOf(ctx, t, raw, lockKey, lockTTL, tt.name)
+				ruler.likeReference(ctx, t, raw, lockKey, tt.name)
 			}
 
 			var err error
@@ -232,11 +282,12 @@ func runLockDefault(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	writer, ref, lockKey := lockWriter(t, backend, 0, segments.ModeSnapshot, store.LayoutSet)
 	ctx := t.Context()
 
+	ruler := newReference(ctx, t, backend, store.LayoutSet, ref, time.Minute)
 	checked := false
 	src := &lifeSource{ids: []string{"a"}, check: func() {
 		checked = true
 
-		lifeOf(ctx, t, raw, lockKey, time.Minute, "default life")
+		ruler.likeReference(ctx, t, raw, lockKey, "default life")
 	}}
 
 	_, err := writer.AddFrom(ctx, ref.Name, src)
@@ -257,16 +308,18 @@ func runLockRenewed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	held, err := backend.Lock(ctx, ref, owner, shortTTL)
 	require.NoError(t, err)
 	require.True(t, held)
-	lifeOf(ctx, t, raw, lockKey, shortTTL, "taken")
+	hasLife(ctx, t, raw, lockKey, "taken")
+
+	short := newReference(ctx, t, backend, store.LayoutSet, ref, shortTTL)
 
 	_, held, err = backend.Apply(ctx, ref, &store.Change{Token: owner, Batches: [][]string{{"a"}}, TTL: lockTTL})
 	require.NoError(t, err)
 	require.True(t, held)
 
-	millis, err := raw.PTTL(ctx, lockKey)
-	require.NoError(t, err)
-	assert.Greater(t, millis, shortTTL.Milliseconds(), "the batch renewed the life to the configured ttl")
-	assert.LessOrEqual(t, millis, (lockTTL + clockSlack).Milliseconds())
+	// the renewed lock outlives a lock taken for the short ttl by about the difference of the two ttls, in one reading
+	// of the server: halfway is far from both a lock that kept its short life and one that never ends
+	ahead := short.lives(ctx, t, raw, lockKey, "renewed")
+	assert.Greater(t, ahead, (lockTTL-shortTTL)/halfway, "the batch renewed the life to the configured ttl")
 
 	require.NoError(t, backend.Unlock(ctx, ref, owner))
 }
@@ -287,7 +340,7 @@ func runLockDropped(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	held, err := backend.Lock(ctx, ref, dropped, time.Minute) // taken, never released: the writer is gone
 	require.NoError(t, err)
 	require.True(t, held)
-	lifeOf(ctx, t, raw, lockKey, time.Minute, "dropped")
+	hasLife(ctx, t, raw, lockKey, "dropped")
 
 	_, err = writer.Add(ctx, ref.Name, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrWriterRunning, "refused at once, not waited for")

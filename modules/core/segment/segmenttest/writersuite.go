@@ -114,6 +114,10 @@ type Raw interface {
 	Del(ctx context.Context, key string) error
 	// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
 	PTTL(ctx context.Context, key string) (int64, error)
+	// PTTLs reads the remaining life of several keys in ONE transaction of the server, so that every reading is taken
+	// against the same instant of the server's clock: a step of that clock moves them all the same way and cancels in
+	// a difference between two of them.
+	PTTLs(ctx context.Context, keys ...string) ([]int64, error)
 }
 
 // RunDamagedMeta pins what the writer does with a metadata record that was damaged on a real (or emulated) server: a
