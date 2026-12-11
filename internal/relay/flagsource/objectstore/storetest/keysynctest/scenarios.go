@@ -20,7 +20,7 @@ import (
 const (
 	replyNoPermZCard = "-NOPERM this user has no permissions to run the 'zcard' command\r\n"
 	logNoSet         = "has no sorted set"
-	logNoMember      = "have no member"
+	logNoMember      = "have no update time"
 	logNoKey         = "sorted set and the keys differ"
 	logRefused       = "refuses the commands"
 	logWrongType     = "holds a value that is no sorted set"
@@ -101,7 +101,7 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioProbe, "the probe is one transaction"},
 		{scenarioRetain, "retain"},
 		{scenarioUnreadable, "a value that is no JSON"},
-		{scenarioDriftKeyWithoutMember, "drift: key without member"},
+		{scenarioKeyWithoutMemberIsNotAFlag, "index is the truth: key without member is not a flag"},
 		{scenarioDriftMemberWithoutKey, "drift: member without key"},
 		{scenarioWriteCrash, "crash of a writer between its two commands"},
 		{scenarioRetainDuringPass, "a file dropped while a pass of it runs"},
@@ -344,14 +344,14 @@ func scenarioRace(t *testing.T, factory Factory) {
 	env.Stub.PutMember(set, keyB, old)
 	env.Stub.SetTime(now)
 
-	env.Stub.Before("SCAN", func() {
-		env.Stub.Before("SCAN", nil)
+	env.Stub.Before("STRLEN", func() {
+		env.Stub.Before("STRLEN", nil)
 		env.Stub.Put(keyC, valC)
 		env.Stub.PutMember(set, keyC, now)
 	})
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`, body, "the keys are the truth")
+	assert.JSONEq(t, bodyAB, body, "the members of the probe are the flags of that read")
 
 	stats, _ := env.Stats()
 	assert.False(t, stats.Unreconciled, "a count that a writer moved is no difference of the store")
@@ -522,7 +522,9 @@ func scenarioUnreadable(t *testing.T, factory Factory) {
 	assert.Zero(t, stats.Unreadable, "a repaired item leaves the count")
 }
 
-func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {
+// scenarioKeyWithoutMemberIsNotAFlag: the sorted set is the index of the flags of a prefix that has one, so a key that
+// the set does not list (one added by hand) is no flag: it is not served, it is not read, and nothing is logged.
+func scenarioKeyWithoutMemberIsNotAFlag(t *testing.T, factory Factory) {
 	t.Helper()
 
 	env := NewEnv(t, factory)
@@ -534,16 +536,17 @@ func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {
 	env.Stub.Put(keyB, valB)
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, bodyAB, body)
+	assert.JSONEq(t, bodyA, body, "the index lists a only: b is no flag")
 
 	env.Get(ctx, etag)
 	env.Get(ctx, etag)
 
 	stats, _ := env.Stats()
-	assert.Equal(t, 1, stats.WithoutUpdate)
-	assert.True(t, stats.Unreconciled)
-	assert.Zero(t, stats.Delta, "every pass is a full read")
-	assert.Equal(t, 1, out.Count(logNoMember), "once, not at every pass")
+	assert.Zero(t, stats.WithoutUpdate)
+	assert.False(t, stats.Unreconciled)
+	assert.Equal(t, 1, stats.Full, "the first read is the only full one")
+	assert.Equal(t, passesWhile, stats.Delta, "the next passes read only what changed")
+	assert.Zero(t, out.Count(logNoMember))
 }
 
 func scenarioDriftMemberWithoutKey(t *testing.T, factory Factory) {
@@ -628,24 +631,22 @@ func crashCases() []crashCase {
 			wantStale:     true,
 		},
 		{
-			name: "write, other order: SET done, ZADD not (new flag): not seen by a delta, served at the backstop",
+			name: "write, other order: SET done, ZADD not (new flag): not a flag until the ZADD comes",
 			arrange: func(env *Env) {
 				env.Stub.Put(keyC, valC)
 			},
-			finish:        func(*Env) {},
+			finish:        func(env *Env) { env.Stub.PutMember(set, keyC, now) },
 			wantBody:      "",
 			wantAfterBody: `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`,
-			wantStale:     true,
 		},
 		{
-			name: "delete, safe order: ZREM done, DEL not: the flag stays served, every pass is a full read",
+			name: "delete, safe order: ZREM done, DEL not: the flag is gone at once",
 			arrange: func(env *Env) {
 				env.Stub.DropMember(set, keyB)
 			},
-			finish:         func(env *Env) { env.Stub.Delete(keyB) },
-			wantBody:       "",
-			wantAfterBody:  bodyA,
-			wantFullGrowth: true,
+			finish:        func(env *Env) { env.Stub.Delete(keyB) },
+			wantBody:      bodyA,
+			wantAfterBody: "",
 		},
 		{
 			name: "delete, other order: DEL done, ZREM not: the flag stays served until ZREM comes",

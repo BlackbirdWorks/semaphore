@@ -66,7 +66,7 @@ type Reader struct {
 	cache  map[string]assembled
 	broken storekit.LeftOut
 	// why is the reason a file has no usable set, as it was logged; denied is when (elapsed) the server refused the
-	// probe of a file; noMember tells that the warning about keys with no member was given.
+	// probe of a file; noMember tells that the warning about members with no update time was given.
 	why      map[string]setState
 	denied   map[string]time.Duration
 	noMember map[string]bool
@@ -330,7 +330,7 @@ type fullAttempt struct {
 	counted bool
 }
 
-// difference is the keys with no member and the members with no key of the read.
+// difference is the members with no key of the read (and the keys with no member, for a read of a file with no set).
 func (a *fullAttempt) difference() difference {
 	scores := a.snap.scores(a.prefix)
 	keys := make(map[string]struct{}, len(a.items))
@@ -414,13 +414,11 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 		state = setMissing
 	}
 
-	keys, err := r.src.Scan(ctx, prefix)
+	keys, err := r.fullKeys(ctx, prefix, snap, usable)
 	if err != nil {
-		return fullAttempt{}, fmt.Errorf("scan: %w", err)
+		return fullAttempt{}, err
 	}
 
-	setKey := SetKey(prefix)
-	keys = slices.DeleteFunc(keys, func(key string) bool { return key == setKey })
 	scores := snap.scores(prefix)
 
 	items, err := r.items(
@@ -443,6 +441,33 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 	}
 
 	return fullAttempt{snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted}, nil
+}
+
+// fullKeys is the keys a full read reads. A prefix with a usable sorted set is read from the set: its members are the
+// flag keys the writer keeps, so the read costs the flags and never walks the keyspace of the database (which may hold
+// millions of keys that are no flags). A key under the prefix that the set does not list is no flag, and a member whose
+// key is gone is no item. A prefix with no usable set has no index, and its keys are found by a scan of the keyspace.
+func (r *Reader) fullKeys(ctx context.Context, prefix string, snap Snapshot, usable bool) ([]string, error) {
+	if usable {
+		keys := make([]string, 0, len(snap.Members))
+
+		for _, member := range snap.Members {
+			if strings.HasPrefix(member.Key, prefix) {
+				keys = append(keys, member.Key)
+			}
+		}
+
+		return keys, nil
+	}
+
+	keys, err := r.src.Scan(ctx, prefix)
+	if err != nil {
+		return nil, fmt.Errorf("scan: %w", err)
+	}
+
+	setKey := SetKey(prefix)
+
+	return slices.DeleteFunc(keys, func(key string) bool { return key == setKey }), nil
 }
 
 // probeAll is the probe of a full read. A server that refused the probe is not asked again before the backstop

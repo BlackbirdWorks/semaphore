@@ -34,12 +34,29 @@
 //   - rewrite, ZADD done: the score moved, the value is the old one, served. A SET that lands within the overlap (2
 //     minutes of the server clock) is read again by every delta; one that lands later is seen at the next full read,
 //     at most the backstop (10 minutes) after the last one.
-//   - delete, ZREM done: a key with no member. The count differs, the pass reads in full, and the key is still there,
-//     so it is served (the delete did not happen); every pass is a full read, with a WARN, until the DEL lands.
+//   - delete, ZREM done: a key with no member. The member is the index, so the flag is gone for the relay at once; the
+//     key left is no flag and nothing reads it.
 //
-// The other order is worse and is not supported: SET then ZADD leaves a new key that no delta sees (the count counts
-// members only) and a rewrite that no delta sees, both until the backstop; DEL then ZREM leaves a deleted flag served
-// until the ZREM lands or the backstop reads the keys.
+// The other order is worse and is not supported: SET then ZADD leaves a new key that is no flag until the ZADD lands
+// (the set is the index) and a rewrite that no delta sees until the backstop; DEL then ZREM leaves a deleted flag
+// served until the ZREM lands or the backstop reads the keys.
+//
+// # The set is the index of the flags
+//
+// A full read of a prefix with a usable set takes the flag keys from the members of the set (one atomic read of the
+// set, then the values in batches), never from a SCAN of the keyspace: its cost is the number of flags, whatever else
+// the database holds (the member keys of segments of the keys layout may be millions). The set is the truth for what
+// is a flag of such a prefix:
+//
+//   - a key under the prefix that the set does not list (one added by hand, or a write whose member did not land) is no
+//     flag: it is not read and not served until a writer lists it;
+//   - a member whose key is gone is no flag: it is not served; the count of members then differs from the flags, which
+//     is logged once and keeps the next passes full reads until the writer repairs the set (a delete deletes the member
+//     and the key, in that order).
+//
+// A prefix without a usable set has no index: its keys are found by a SCAN of the whole database (MATCH on the prefix,
+// on every primary of a cluster), at every pass. That is said once for each file in the log, and the stats of the file
+// show it (the cause of the full reads).
 //
 // # What the set cannot show, and for how long
 //
