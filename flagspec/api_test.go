@@ -22,8 +22,8 @@ import (
 )
 
 // TestPublicAPISnapshot pins the exported Go API of the flagspec packages. The declarations (signatures,
-// types, exported fields, constants; no bodies or comments) of every non-test file are printed in a stable order
-// and compared with testdata/fixtures/api.txt. Methods of unexported types are left out and a type of another
+// types, exported fields, constants with their values; no bodies or comments) of every non-test file of the build
+// for linux/amd64 are printed in a stable order and compared with testdata/fixtures/api.txt. A type of another
 // package is printed with its import path ("net/http".Request), not the alias of the file.
 //
 // A line that disappears or changes is a breaking change of a package with a semver promise: it needs a new major

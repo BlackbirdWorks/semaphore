@@ -15,20 +15,18 @@ var fixturesFS embed.FS
 
 // TestPublicAPISnapshot pins the exported Go API of the usage SDK: the package itself, the layout of its keys, the
 // reply codes, the stores and their adapters, and the schemas. The declarations of every non-test file (signatures,
-// types, exported fields, constants; no bodies or comments) are printed in a stable order and compared with
-// testdata/fixtures/api.txt, so a removed or changed name, a field or a constant fails here and an added one is seen in
-// the diff of the fixture.
+// types, exported fields, constants with their values; no bodies or comments) are printed in a stable order and
+// compared with testdata/fixtures/api.txt, so a removed or changed name, a field or a constant fails here and an added
+// one is seen in the diff of the fixture.
 //
 // A line that disappears or changes breaks a user of the SDK: it needs a new major path, not an edit of the fixture. A
 // line that is only added is compatible: run the test with UPDATE_FIXTURES=1 and commit the file with the change.
 func TestPublicAPISnapshot(t *testing.T) {
 	t.Parallel()
 
-	dirs := []string{
-		".", "layout", "replycode", "store", "usagetest", "dynamoschema", "mongoschema", "sqlstate",
-		"adapters/dynamodbstore", "adapters/mongostore", "adapters/postgresstore", "adapters/redisstore",
-		"adapters/valkeystore",
-	}
+	// every directory with a production file is a package of the SDK, found by walking: a new one is in the snapshot
+	// (and fails it) without anybody naming it
+	dirs := apisurface.Packages(t, ".")
 
 	var out strings.Builder
 

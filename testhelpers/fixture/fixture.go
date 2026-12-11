@@ -101,7 +101,10 @@ func Assert[T ~string | ~[]byte](tb testing.TB, fsys embed.FS, name string, got 
 		return
 	}
 
-	assert.Equal(tb, string(Read(tb, fsys, name)), string(got), "fixture %q", name)
+	want := string(Read(tb, fsys, name))
+
+	assert.Equal(tb, want, string(got), "fixture %q differs; if intended, run the test with %s=1 and commit the file",
+		name, UpdateEnv)
 }
 
 // List returns the names of the fixtures of the embedded directory, in order.

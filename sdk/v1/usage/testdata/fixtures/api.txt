@@ -34,7 +34,7 @@ func (c *Client) SeriesBetween(
 ) (SeriesWindow, error)
 func (c *Client) UnusedSince(ctx "context".Context, flagSet FlagSet, since "time".Time, page Page) (FlagPage, error)
 func New(store Store, opts ...Option) *Client
-func NewValkey(client valkey.Client, opts ...ValkeyOption) *Client
+func NewValkey(client "github.com/valkey-io/valkey-go".Client, opts ...ValkeyOption) *Client
 func ParseGranularity(text string) (Granularity, error)
 func ReplyCode(err error) (string, bool)
 func WithClock(now func() "time".Time) Option
@@ -168,6 +168,137 @@ var (
 	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
 )
 
+## sdk/v1/usage/adapters/dynamodbstore
+const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func New(client Client, table string, opts ...Option) (*Store, error)
+func WithNow(now func() "time".Time) Option
+func WithReadTimeout(timeout "time".Duration) Option
+type Client interface {
+	Query(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryOutput, error)
+	BatchGetItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
+}
+type Option func(*config)
+type Store struct {
+	// contains filtered or unexported fields
+}
+var (
+	ErrNilClient	= "errors".New("usage: nil dynamodb client")
+
+	ErrInvalidTable	= "errors".New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
+)
+
+## sdk/v1/usage/adapters/mongostore
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema".DefaultPrefix
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func DatabaseFind(database *"go.mongodb.org/mongo-driver/v2/mongo".Database) FindFunc
+func New(find FindFunc, prefix string, opts ...Option) (*Store, error)
+func WithNow(now func() "time".Time) Option
+func WithReadTimeout(timeout "time".Duration) Option
+type FindFunc func(
+	ctx "context".Context, collection string, filter "go.mongodb.org/mongo-driver/v2/bson".D, opts *"go.mongodb.org/mongo-driver/v2/mongo/options".FindOptionsBuilder,
+) (*"go.mongodb.org/mongo-driver/v2/mongo".Cursor, error)
+type Option func(*config)
+type Store struct {
+	// contains filtered or unexported fields
+}
+var (
+	ErrNilClient	= "errors".New("usage: nil mongodb client")
+
+	ErrInvalidKeyPrefix	= "errors".New("usage: the key prefix is not 1 to 183 characters of A-Z, a-z, 0-9 and _")
+)
+
+## sdk/v1/usage/adapters/postgresstore
+const DefaultTablePrefix = "semaphore_usage"
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func New(query QueryFunc, prefix string, opts ...Option) (*Store, error)
+func WithNow(now func() "time".Time) Option
+func WithReadTimeout(timeout "time".Duration) Option
+type Option func(*config)
+type QueryFunc func(ctx "context".Context, sql string, args ...any) ("github.com/jackc/pgx/v5".Rows, error)
+type Store struct {
+	// contains filtered or unexported fields
+}
+var (
+	ErrNilClient	= "errors".New("usage: nil postgres client")
+
+	ErrInvalidTablePrefix	= "errors".New("usage: the table prefix is not a valid PostgreSQL name")
+)
+
+## sdk/v1/usage/adapters/redisstore
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func New(client "github.com/redis/go-redis/v9".UniversalClient, prefix string, opts ...Option) (*Store, error)
+func WithReadTimeout(timeout "time".Duration) Option
+type Option func(*config)
+type Store struct {
+	// contains filtered or unexported fields
+}
+var ErrNilClient = "errors".New("usage: nil redis client")
+
+## sdk/v1/usage/adapters/valkeystore
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func New(client "github.com/valkey-io/valkey-go".Client, prefix string, opts ...Option) (*Store, error)
+func WithReadTimeout(timeout "time".Duration) Option
+type Option func(*config)
+type Store struct {
+	// contains filtered or unexported fields
+}
+var (
+	ErrNilClient	= "errors".New("usage: nil valkey client")
+
+	ErrUnexpectedReply	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnexpectedReply
+
+	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
+
+	ErrBadResolution	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrInvalidGranularity
+)
+
+## sdk/v1/usage/dynamoschema
+const (
+	AttrPK	= "pk"
+	AttrSK	= "sk"
+	AttrN	= "n"
+	AttrAt	= "at"
+	AttrExp	= "exp"
+	AttrGPK	= "gpk"
+	AttrGSK	= "gsk"
+)
+const DefaultTable = "semaphore_usage"
+const LastIndex = "last-index"
+const MaxFlagBytes = 1003
+func DayPK(flagSet string, start "time".Time) string
+func ErrorCode(err error) (string, bool)
+func HoldableFlag(flag string) bool
+func HoldableSet(flagSet string) bool
+func HourPK(flagSet string, start "time".Time) string
+func LastGSK(at int64, flag string) (string, bool)
+func LastPK(flagSet string) string
+func Reduce(err error) error
+
 ## sdk/v1/usage/layout
 const DefaultPrefix = "semaphore:usage"
 const Version = "v1"
@@ -187,11 +318,40 @@ type Layout struct {
 }
 var ErrBadPrefix = "errors".New("usage: key prefix must not hold a brace")
 
+## sdk/v1/usage/mongoschema
+const (
+	FieldAt		= "at"
+	FieldExp	= "exp"
+)
+const (
+	PathSet		= "_id.s"
+	PathRes		= "_id.r"
+	PathStart	= "_id.b"
+	PathFlag	= "_id.f"
+)
+const (
+	ResHour	= "h"
+	ResDay	= "d"
+)
+const DefaultPrefix = "semaphore_usage"
+func BucketKey(flagSet, res string, start int64, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
+func CollectionsOf(prefix string) (Collections, bool)
+func Holdable(name string) bool
+func LastKey(flagSet, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
+func Reduce(err error) error
+type Collections struct {
+	Buckets, Last string
+}
+
 ## sdk/v1/usage/replycode
 const (
 	Fallback = "ERR"
 )
 func Of(text string) string
+
+## sdk/v1/usage/sqlstate
+func IsUndefinedTable(err error) bool
+func Reduce(err error) error
 
 ## sdk/v1/usage/store
 const (
@@ -200,11 +360,11 @@ const (
 	MaxPageLimit	= 1000
 )
 const (
-	Hour	Granularity	= iota + 1
+	Hour	Granularity	= 1
 
-	Day
+	Day	Granularity	= 2
 )
-const MaxCursorLen = (byteBits*(maxCursorTag+maxCursorSecs+cursorSeps+maxCursorKey) + sextetBits - 1) / sextetBits
+const MaxCursorLen = 1406
 func (g Granularity) Align(from, to "time".Time) ("time".Time, "time".Time)
 func (g Granularity) Step() "time".Duration
 func (g Granularity) String() string
@@ -280,164 +440,4 @@ type Seeder interface {
 type Store struct {
 	// contains filtered or unexported fields
 }
-
-## sdk/v1/usage/dynamoschema
-const (
-	AttrPK	= "pk"
-	AttrSK	= "sk"
-	AttrN	= "n"
-	AttrAt	= "at"
-	AttrExp	= "exp"
-	AttrGPK	= "gpk"
-	AttrGSK	= "gsk"
-)
-const DefaultTable = "semaphore_usage"
-const LastIndex = "last-index"
-const MaxFlagBytes = maxSortKey - gsKeyPad - 1
-func DayPK(flagSet string, start "time".Time) string
-func ErrorCode(err error) (string, bool)
-func HoldableFlag(flag string) bool
-func HoldableSet(flagSet string) bool
-func HourPK(flagSet string, start "time".Time) string
-func LastGSK(at int64, flag string) (string, bool)
-func LastPK(flagSet string) string
-func Reduce(err error) error
-
-## sdk/v1/usage/mongoschema
-const (
-	FieldAt		= "at"
-	FieldExp	= "exp"
-)
-const (
-	PathSet		= "_id.s"
-	PathRes		= "_id.r"
-	PathStart	= "_id.b"
-	PathFlag	= "_id.f"
-)
-const (
-	ResHour	= "h"
-	ResDay	= "d"
-)
-const DefaultPrefix = "semaphore_usage"
-func BucketKey(flagSet, res string, start int64, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
-func CollectionsOf(prefix string) (Collections, bool)
-func Holdable(name string) bool
-func LastKey(flagSet, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
-func Reduce(err error) error
-type Collections struct {
-	Buckets, Last string
-}
-
-## sdk/v1/usage/sqlstate
-func IsUndefinedTable(err error) bool
-func Reduce(err error) error
-
-## sdk/v1/usage/adapters/dynamodbstore
-const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client Client, table string, opts ...Option) (*Store, error)
-func WithNow(now func() "time".Time) Option
-func WithReadTimeout(timeout "time".Duration) Option
-type Client interface {
-	Query(
-		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
-	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryOutput, error)
-	BatchGetItem(
-		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
-	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
-}
-type Option func(*config)
-type Store struct {
-	// contains filtered or unexported fields
-}
-var (
-	ErrNilClient	= "errors".New("usage: nil dynamodb client")
-
-	ErrInvalidTable	= "errors".New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
-)
-
-## sdk/v1/usage/adapters/mongostore
-const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema".DefaultPrefix
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func DatabaseFind(database *"go.mongodb.org/mongo-driver/v2/mongo".Database) FindFunc
-func New(find FindFunc, prefix string, opts ...Option) (*Store, error)
-func WithNow(now func() "time".Time) Option
-func WithReadTimeout(timeout "time".Duration) Option
-type FindFunc func(
-	ctx "context".Context, collection string, filter "go.mongodb.org/mongo-driver/v2/bson".D, opts *"go.mongodb.org/mongo-driver/v2/mongo/options".FindOptionsBuilder,
-) (*"go.mongodb.org/mongo-driver/v2/mongo".Cursor, error)
-type Option func(*config)
-type Store struct {
-	// contains filtered or unexported fields
-}
-var (
-	ErrNilClient	= "errors".New("usage: nil mongodb client")
-
-	ErrInvalidKeyPrefix	= "errors".New("usage: the key prefix is not 1 to 183 characters of A-Z, a-z, 0-9 and _")
-)
-
-## sdk/v1/usage/adapters/postgresstore
-const DefaultTablePrefix = "semaphore_usage"
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(query QueryFunc, prefix string, opts ...Option) (*Store, error)
-func WithNow(now func() "time".Time) Option
-func WithReadTimeout(timeout "time".Duration) Option
-type Option func(*config)
-type QueryFunc func(ctx "context".Context, sql string, args ...any) (pgx.Rows, error)
-type Store struct {
-	// contains filtered or unexported fields
-}
-var (
-	ErrNilClient	= "errors".New("usage: nil postgres client")
-
-	ErrInvalidTablePrefix	= "errors".New("usage: the table prefix is not a valid PostgreSQL name")
-)
-
-## sdk/v1/usage/adapters/redisstore
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client redis.UniversalClient, prefix string, opts ...Option) (*Store, error)
-func WithReadTimeout(timeout "time".Duration) Option
-type Option func(*config)
-type Store struct {
-	// contains filtered or unexported fields
-}
-var ErrNilClient = "errors".New("usage: nil redis client")
-
-## sdk/v1/usage/adapters/valkeystore
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client valkey.Client, prefix string, opts ...Option) (*Store, error)
-func WithReadTimeout(timeout "time".Duration) Option
-type Option func(*config)
-type Store struct {
-	// contains filtered or unexported fields
-}
-var (
-	ErrNilClient	= "errors".New("usage: nil valkey client")
-
-	ErrUnexpectedReply	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnexpectedReply
-
-	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
-
-	ErrBadResolution	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrInvalidGranularity
-)
 
