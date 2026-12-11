@@ -74,7 +74,10 @@ func newRig(
 	t.Helper()
 
 	fake := newFake()
-	prov, err := dynamosegment.New(fake, &dynamosegment.Options{Table: testTable, Segments: segs, LookupTimeout: time.Minute, Wait: noWait})
+	prov, err := dynamosegment.New(
+		fake,
+		&dynamosegment.Options{Table: testTable, Segments: segs, LookupTimeout: time.Minute, Wait: noWait},
+	)
 	require.NoError(t, err)
 
 	clk := &stepClock{now: clocktest.Instant()}
@@ -211,7 +214,10 @@ func TestResolver_OverTheProvider_OneRoundTrip(t *testing.T) {
 				lookups = append(lookups, segment.Lookup{Segment: name, ID: memAlice})
 			}
 
-			prov, err := dynamosegment.New(fake, &dynamosegment.Options{Table: testTable, Segments: segs, LookupTimeout: time.Minute, Wait: noWait})
+			prov, err := dynamosegment.New(
+				fake,
+				&dynamosegment.Options{Table: testTable, Segments: segs, LookupTimeout: time.Minute, Wait: noWait},
+			)
 			require.NoError(t, err)
 
 			res, err := resolver.New(prov, &resolver.Options{Segments: opts})

@@ -36,6 +36,7 @@ func newProvider(
 	counters := &dynamosegment.Counters{}
 	opts.Table, opts.Observer = testTable, counters
 	opts.LookupTimeout = cmp.Or(opts.LookupTimeout, time.Minute) // the answers are tested here, not the timing
+
 	if opts.Wait == nil {
 		opts.Wait = noWait
 	}
