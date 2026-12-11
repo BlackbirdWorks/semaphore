@@ -4,6 +4,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,4 +183,82 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 		attribute.Bool("AllFlagsState.valid", true),
 		attribute.Int("AllFlagsState.numberEvaluation", 1),
 	}, spans[0].Attributes)
+}
+
+// serveMissing makes the evaluation of the flag "gone", which the flag set does not have, and returns the spans.
+func serveMissing(t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, headers http.Header) []tracetest.SpanStub {
+	t.Helper()
+
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
+	resolver := &mock.Resolver{Set: set, Name: defaultField, Default: true}
+	ctrl := controller.NewFlagEval(resolver, &metric.Metrics{}, controller.WithTracing(tracing.New(provider, nil, nil)))
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/gone/eval",
+		strings.NewReader(`{"evaluationContext":{"targetingKey":"user-1"},"defaultValue":false}`))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	req.SetPathValue("flagKey", "gone")
+	maps.Copy(req.Header, headers)
+
+	rec := httptest.NewRecorder()
+	require.NoError(t, ctrl.Handler(rec, req))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	return exporter.GetSpans()
+}
+
+// A flag that is not found has the request headers of the bootstrap on its span, as in the OFREP evaluation: an operator
+// filters the traces by them for the failing evaluations most. The answer is the error code of the flag, there is no
+// flag metadata, and a span that does not record has nothing looked up for it.
+func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
+	t.Parallel()
+
+	headers := http.Header{spanTenantHeader: {spanAcme}, "X-Client-Name": {"a"}}
+
+	notFound := []attribute.KeyValue{
+		attribute.String("flagEvaluation.flagName", "gone"),
+		attribute.Bool("flagEvaluation.trackEvents", false),
+		attribute.String("flagEvaluation.variant", ""),
+		attribute.Bool("flagEvaluation.failed", false),
+		attribute.String("flagEvaluation.version", ""),
+		attribute.String("flagEvaluation.reason", "ERROR"),
+		attribute.String("flagEvaluation.errorCode", "FLAG_NOT_FOUND"),
+		attribute.Bool("flagEvaluation.cacheable", false),
+		attribute.String("flagEvaluation.flagSetName", defaultField),
+	}
+
+	tests := []struct {
+		base *spanattr.AttributeLists
+		name string
+		want []attribute.KeyValue
+	}{
+		{name: "nothing configured", want: notFound},
+		{
+			name: "the request headers of the bootstrap",
+			base: &spanattr.AttributeLists{
+				RequestHeaders: []string{spanTenantName, "x-absent"}, FlagMetadata: []string{spanTeamKey},
+			},
+			want: append(slices.Clone(notFound),
+				attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme})),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
+			set.Missing = "gone"
+
+			spans := serveMissing(t, set, sdktrace.AlwaysSample(), headers)
+			require.Len(t, spans, 1)
+			assert.Equal(t, tt.want, spans[0].Attributes)
+		})
+	}
+
+	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}}, nil)
+	set.Missing = "gone"
+
+	assert.Empty(t, serveMissing(t, set, sdktrace.NeverSample(), headers), "a span that does not record")
 }
