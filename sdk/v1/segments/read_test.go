@@ -1,7 +1,6 @@
 package segments_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -174,8 +173,8 @@ func TestWriter_Stat(t *testing.T) {
 		{
 			name: "members, version and metadata", segment: segVIP, seed: []string{"a", "b"},
 			prepare: func(mem *segmentstest.Memory) {
-				_ = mem.Announce(context.Background(), vipVersion, "v1")
-				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
+				mem.PlantValue(vipVersion, "v1")
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: time.Date(
 						2026,
 						12,
@@ -258,7 +257,7 @@ func TestReadMeta(t *testing.T) {
 		{
 			name: "written", wantFound: true,
 			prepare: func(mem *segmentstest.Memory) {
-				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), Layout: layoutSet, Mode: modeSnapshot,
 					Members: 7, HasMembers: true,
 				})

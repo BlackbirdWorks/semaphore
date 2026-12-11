@@ -19,18 +19,19 @@ var ErrUnsupportedClient = errors.New("the client cannot be scanned")
 
 // Store is a [segmentadmin.Store] over go-redis: a single node or a cluster.
 type Store struct {
-	client  redis.UniversalClient
-	stage   *redis.Script
-	commit  *redis.Script
-	renew   *redis.Script
-	unlock  *redis.Script
-	edit    *redis.Script
-	lock    *redis.Script
-	claim   *redis.Script
-	apply   *redis.Script
-	meta    *redis.Script
-	unpend  *redis.Script
-	setpend *redis.Script
+	client   redis.UniversalClient
+	stage    *redis.Script
+	commit   *redis.Script
+	renew    *redis.Script
+	unlock   *redis.Script
+	edit     *redis.Script
+	lock     *redis.Script
+	claim    *redis.Script
+	apply    *redis.Script
+	meta     *redis.Script
+	unpend   *redis.Script
+	setpend  *redis.Script
+	announce *redis.Script
 }
 
 var _ segmentadmin.Store = (*Store)(nil)
@@ -38,20 +39,27 @@ var _ segmentadmin.Store = (*Store)(nil)
 // New returns a [segmentadmin.Store] over a go-redis client. Close closes the client.
 func New(client redis.UniversalClient) *Store {
 	return &Store{
-		client:  client,
-		stage:   redis.NewScript(segmentadmin.StageScript),
-		commit:  redis.NewScript(segmentadmin.CommitScript),
-		unlock:  redis.NewScript(segmentadmin.UnlockScript),
-		edit:    redis.NewScript(segmentadmin.EditScript),
-		lock:    redis.NewScript(segmentadmin.LockScript),
-		renew:   redis.NewScript(segmentadmin.RenewScript),
-		claim:   redis.NewScript(segmentadmin.ClaimScript),
-		apply:   redis.NewScript(segmentadmin.ApplyScript),
-		meta:    redis.NewScript(segmentadmin.MetaScript),
-		unpend:  redis.NewScript(segmentadmin.ClearPendingScript),
-		setpend: redis.NewScript(segmentadmin.SetPendingScript),
+		client:   client,
+		stage:    redis.NewScript(segmentadmin.StageScript),
+		commit:   redis.NewScript(segmentadmin.CommitScript),
+		unlock:   redis.NewScript(segmentadmin.UnlockScript),
+		edit:     redis.NewScript(segmentadmin.EditScript),
+		lock:     redis.NewScript(segmentadmin.LockScript),
+		renew:    redis.NewScript(segmentadmin.RenewScript),
+		claim:    redis.NewScript(segmentadmin.ClaimScript),
+		apply:    redis.NewScript(segmentadmin.ApplyScript),
+		meta:     redis.NewScript(segmentadmin.MetaScript),
+		unpend:   redis.NewScript(segmentadmin.ClearPendingScript),
+		setpend:  redis.NewScript(segmentadmin.SetPendingScript),
+		announce: redis.NewScript(segmentadmin.AnnounceScript),
 	}
 }
+
+// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
+const pairLen = 2
+
+// errBadReply is a reply that is not the shape of the script.
+var errBadReply = errors.New("unexpected reply")
 
 func storeErr(op string, err error) error {
 	if strings.Contains(err.Error(), "WRONGTYPE") {
@@ -498,37 +506,96 @@ var errNoScript = errors.New("NOSCRIPT after EVAL")
 // applyScriptText is the apply script, sent whole for the batches that EVALSHA could not run.
 const applyScriptText = segmentadmin.ApplyScript
 
-// WriteMeta implements [segmentadmin.Store].
-func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
-	keys := []string{key}
+// WriteMeta implements [segmentadmin.Store]: the lock is checked in the script of the write.
+func (s *Store) WriteMeta(
+	ctx context.Context, guard *segmentadmin.Guard, key string, meta *segmentadmin.MetaWrite,
+) (int64, error) {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return 0, fmt.Errorf("write the metadata: %w", err)
+	}
+
+	keys := []string{lock, key}
 	if meta.CountKey != "" {
 		keys = append(keys, meta.CountKey)
 	}
 
-	version, err := s.meta.Run(ctx, s.client, keys, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
+	version, err := s.meta.Run(ctx, s.client, keys, token, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
 		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending, segmentadmin.ScriptFlag(meta.VersionOnly)).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
+	}
+
+	if version < 0 {
+		return 0, segmentadmin.ErrNotHeld
 	}
 
 	return version, nil
 }
 
 // SetPending implements [segmentadmin.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
-	previous, err := s.setpend.Run(ctx, s.client, []string{key}, id).Text()
+func (s *Store) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) (string, error) {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return "", fmt.Errorf("mark pending: %w", err)
+	}
+
+	reply, err := s.setpend.Run(ctx, s.client, []string{lock, key}, token, id).Slice()
 	if err != nil {
 		return "", storeErr("EVAL", err)
+	}
+
+	if len(reply) != pairLen {
+		return "", storeErr("EVAL", errBadReply)
+	}
+
+	ok, isInt := reply[0].(int64)
+	previous, isText := reply[1].(string)
+
+	if !isInt || !isText {
+		return "", storeErr("EVAL", errBadReply)
+	}
+
+	if ok != 1 {
+		return "", segmentadmin.ErrNotHeld
 	}
 
 	return previous, nil
 }
 
 // ClearPending implements [segmentadmin.Store].
-func (s *Store) ClearPending(ctx context.Context, key, id string) error {
-	err := s.unpend.Run(ctx, s.client, []string{key}, id).Err()
+func (s *Store) ClearPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) error {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return fmt.Errorf("clear pending: %w", err)
+	}
+
+	cleared, err := s.unpend.Run(ctx, s.client, []string{lock, key}, token, id).Int64()
 	if err != nil {
 		return storeErr("EVAL", err)
+	}
+
+	if cleared < 0 {
+		return segmentadmin.ErrNotHeld
+	}
+
+	return nil
+}
+
+// Announce implements [segmentadmin.Store].
+func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, value string) error {
+	lock, token, err := guard.Script(key)
+	if err != nil {
+		return fmt.Errorf("announce: %w", err)
+	}
+
+	done, err := s.announce.Run(ctx, s.client, []string{lock, key}, token, value).Int64()
+	if err != nil {
+		return storeErr("EVAL", err)
+	}
+
+	if done < 0 {
+		return segmentadmin.ErrNotHeld
 	}
 
 	return nil

@@ -3,6 +3,7 @@ package segmentadmin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -41,6 +42,8 @@ var (
 	ErrKeyOverlap = errors.New("the keys of the segments overlap")
 	// ErrNoSlotTag is returned for a key that cannot get a temporary key in its cluster slot.
 	ErrNoSlotTag = errors.New("the key has a hash tag that cannot be shared by a temporary key")
+	// ErrNotHeld is returned by a guarded write whose token does not hold a live lock: nothing was written.
+	ErrNotHeld = errors.New("the lock does not hold the token: nothing was written")
 	// ErrBadOptions is returned for options out of their bounds.
 	ErrBadOptions = errors.New("invalid options")
 	// ErrSwapped is returned when the swap worked and a later step did not: the segment is the new one.
@@ -92,14 +95,31 @@ type Mutator interface {
 	// SetValue sets a string key.
 	SetValue(ctx context.Context, key, value string) error
 	// WriteMeta records a change in the metadata hash of a segment, in one step on the server: the version grows by
-	// one and the other fields are set (see [MetaWrite]). It returns the new version.
-	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// one and the other fields are set (see [MetaWrite]). It returns the new version. With a guard the step begins
+	// with the check of the lock: a lock that does not hold the token is [ErrNotHeld] and nothing is written.
+	WriteMeta(ctx context.Context, guard *Guard, key string, meta *MetaWrite) (version int64, err error)
 	// SetPending records in the metadata hash that a change is under way (field "pending", the id of the change),
 	// without touching the version. It returns the id that it replaced, empty when there was none, read and replaced
-	// in one step.
-	SetPending(ctx context.Context, key, id string) (previous string, err error)
-	// ClearPending removes the pending field if, and only if, it holds the id.
-	ClearPending(ctx context.Context, key, id string) error
+	// in one step, after the check of the lock (see [Mutator.WriteMeta]).
+	SetPending(ctx context.Context, guard *Guard, key, id string) (previous string, err error)
+	// ClearPending removes the pending field if, and only if, it holds the id, after the check of the lock.
+	ClearPending(ctx context.Context, guard *Guard, key, id string) error
+	// Announce sets the version key that the relays watch, after the check of the lock.
+	Announce(ctx context.Context, guard *Guard, key, value string) error
+}
+
+// Guard is the lock that a guarded write must find: the key of the lock and the token that it must hold. The check is
+// made in the same script as the write, so the lock key must lie in the slot of the keys that the write touches; when
+// it does not, the adapter of the store renews the lock right before the write instead and passes no guard to the
+// script ([Guard.Unchecked]).
+type Guard struct {
+	// Lock is the lock key.
+	Lock string
+	// Token is the token that the lock must hold. It is never empty.
+	Token string
+	// Unchecked says that the lock key lies in another slot than the keys of the write: the caller has renewed the
+	// lock with a command of its own, and the script of the write does not check it again.
+	Unchecked bool
 }
 
 // MetaWrite is what [Mutator.WriteMeta] records. The version is not given: the server counts it.
@@ -264,6 +284,21 @@ type Store interface {
 	Ping(ctx context.Context) error
 	// Close releases the client.
 	Close()
+}
+
+// Script gives the lock key and the token that a guarded script takes as its first key and first argument. A guard that
+// has no token is [ErrBadOptions]. An unchecked guard names the key of the write itself and an empty token, which the
+// scripts read as "no check": the lock was renewed by a command of its own.
+func (g *Guard) Script(key string) (lock, token string, err error) {
+	if g == nil || g.Token == "" || g.Lock == "" {
+		return "", "", fmt.Errorf("%w: a guarded write needs the lock key and the token", ErrBadOptions)
+	}
+
+	if g.Unchecked {
+		return key, "", nil
+	}
+
+	return g.Lock, g.Token, nil
 }
 
 // globEscape escapes the characters of a SCAN MATCH pattern.

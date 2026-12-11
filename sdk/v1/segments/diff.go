@@ -35,7 +35,6 @@ const (
 type run struct {
 	// renewedAt is when the lock was last taken or renewed, by the clock of the writer.
 	renewedAt clock.Mark
-	lockErr   error // the lock that a swap left, when it could not be released
 	seg       *segment
 	rep       *Report
 	members   map[string]uint8
@@ -66,6 +65,23 @@ type run struct {
 type count struct {
 	n  int64
 	ok bool
+}
+
+// lease is what every mutating call of the port carries: the segment, the token of the call and the life of its lock.
+func (r *run) lease() *store.Lease {
+	return &store.Lease{Ref: &r.seg.ref, Token: r.token, TTL: r.writer.cfg.lockTTL}
+}
+
+// refused records a refusal of a guarded call and tells whether it was one: a lock that is not the token's is a known
+// loss, after which the call writes nothing more (the pending mark that it set stays for the next writer or a bump).
+func (r *run) refused(err error) bool {
+	if errors.Is(err, store.ErrLockNotHeld) {
+		r.lostLock = true
+
+		return true
+	}
+
+	return false
 }
 
 func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
@@ -114,7 +130,7 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 
 	err = r.diff(ctx, src)
 
-	return r.rep, errors.Join(err, r.lockErr)
+	return r.rep, err
 }
 
 // Add adds members to the segment and leaves the others as they are. The list is in memory, so the store judges the
@@ -389,7 +405,14 @@ func (r *run) beforeWrite(ctx context.Context, changes int64) error {
 		return nil
 	}
 
-	err := r.call.beforeWrite(ctx)
+	// the step of the caller is a mutation that is not a call of the port (the CLI forgets its fingerprint): the lock is
+	// renewed strictly right before it, so that a writer that lost the lock never runs it
+	err := r.renew(ctx)
+	if err != nil {
+		return err
+	}
+
+	err = r.call.beforeWrite(ctx)
 	if err != nil {
 		return fmt.Errorf("before the first write: %w", err)
 	}
@@ -617,6 +640,10 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	}
 
 	if err != nil {
+		if !r.refused(err) && !errors.Is(err, store.ErrRefused) {
+			r.unproven = true // no answer about the write: the call cannot prove what it did
+		}
+
 		return fmt.Errorf("write a batch: %w", err)
 	}
 
@@ -681,31 +708,16 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		return err
 	}
 
-	// The members that the diff is based on were read under the lock. Replace needs the lock of the token and takes no
-	// lock itself, but the renewal is asked first as well, so that a lock that ended is found out before anything is
-	// staged.
-	err = r.renew(ctx)
-	if err != nil {
-		return err
-	}
-
+	// Replace needs a live lock of the token and takes none itself: the store decides, before anything is staged.
 	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
 		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
 	})
 	r.rep.Writes = writes
 
-	if errors.Is(err, store.ErrNotReleased) { // the swap happened: the call goes on, with the lock still to release
-		r.lockErr = r.unlock(ctx)
-		if r.lockErr != nil {
-			r.lockErr = fmt.Errorf("%w: %w", ErrLockNotReleased, r.lockErr)
-		}
-
-		err = nil
-	}
-
 	if errors.Is(err, store.ErrMaybeChanged) {
 		r.sent = true // the swap may have happened: the relays are told as for a partial change
+		r.unproven = true
 
 		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
 	}
@@ -742,7 +754,7 @@ func (r *run) partial(ctx context.Context, err error) error {
 
 	r.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
 
-	signalErr := r.signal(ctx)
+	signalErr := r.signal(ctx) // nothing after a known loss of the lock
 
 	return fmt.Errorf("%w: %d added and %d removed were confirmed: %w",
 		ErrPartial, r.rep.Added, r.rep.Removed, errors.Join(err, signalErr))
@@ -783,7 +795,11 @@ func (r *run) markPending(ctx context.Context) error {
 		return err
 	}
 
-	replaced, err := r.writer.setPending(ctx, r.seg.metaKey, id)
+	replaced, err := r.writer.setPending(ctx, r.lease(), r.seg.metaKey, id)
+	if r.refused(err) { // the first write of the call is refused by the store: nothing at all was changed
+		return fmt.Errorf("%w: %w: %w", ErrLockLost, ErrNotMarked, r.seg.markFailure(err))
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w: mark the change pending: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
@@ -823,7 +839,11 @@ func (r *run) dropPending(ctx context.Context) {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	_ = r.writer.store.ClearPending(fctx, r.seg.metaKey, r.pending)
+	if r.lostLock {
+		return // the lock is not ours: the mark stays for the next writer
+	}
+
+	_ = r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pending)
 }
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
@@ -887,6 +907,10 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 // of its own. The metadata write clears the pending mark (when it is still the one of this call) only when the version
 // key was written: otherwise the mark stays in the store for the next call, of any writer, to find.
 func (r *run) signal(ctx context.Context) error {
+	if r.lostLock {
+		return nil // a known loss: the call changes nothing more, the new holder signals
+	}
+
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
@@ -903,6 +927,9 @@ func (r *run) signal(ctx context.Context) error {
 	}
 
 	announceErr := r.announce(fctx)
+	if r.refused(announceErr) {
+		return fmt.Errorf("%w: %w", ErrLockLost, announceErr) // nothing more: not the record, not the mark
+	}
 
 	ends := r.pending
 	if announceErr != nil || r.unproven { // a call that cannot prove its lock does not end a mark as its owner
@@ -910,6 +937,9 @@ func (r *run) signal(ctx context.Context) error {
 	}
 
 	metaErr := r.writeMeta(fctx, ends)
+	if r.refused(metaErr) {
+		return fmt.Errorf("%w: %w", ErrLockLost, errors.Join(announceErr, metaErr))
+	}
 
 	return errors.Join(announceErr, metaErr)
 }
@@ -928,9 +958,13 @@ func (r *run) announce(ctx context.Context) error {
 
 	version := stamp() + "." + suffix
 
-	err = r.writer.retry(ctx, func() error {
-		return r.writer.store.Announce(ctx, r.seg.versionKey, version)
-	})
+	send := func() error { return r.writer.store.Announce(ctx, r.lease(), r.seg.versionKey, version) }
+	if r.unproven {
+		err = send() // one attempt: a call that cannot prove its lock does not keep sending
+	} else {
+		err = r.writer.retry(ctx, send)
+	}
+
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
 	}
@@ -980,11 +1014,11 @@ func (r *run) countAtWrite() bool {
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
-		VersionOnly: r.lostLock || r.unproven,
+		VersionOnly: r.unproven,
 	}
 
 	switch {
-	case r.lostLock || r.unproven: // the new holder's layout, mode and count win: only the version moves
+	case r.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder: only the version moves
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:
@@ -996,7 +1030,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 		write.Members, write.HasMembers = members.n, members.ok
 	}
 
-	version, err := r.writer.store.WriteMeta(ctx, r.seg.metaKey, write)
+	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
@@ -1155,20 +1189,32 @@ func (w *Writer) Record(
 // go through the writer (a swap import of the CLI), and returns it. Pass it to [Writer.Record] once the change is
 // made: when the record then fails, the mark is what lets a repeat of the call, or a bump, repair the metadata. A
 // mark that was there (an earlier change that was not announced) is replaced, and the returned mark remembers that,
-// so that [Writer.Record] announces for both. It takes no lock: the lock belongs to the call that changes members.
-// When it fails nothing is written and the error wraps [ErrNotMarked].
-func (w *Writer) MarkPending(ctx context.Context, name string) (PendingMark, error) {
+// so that [Writer.Record] announces for both. It takes no lock: the lock belongs to the call that changes members, and
+// token is the token that the caller holds it with; the store sets the mark only while that token holds a live lock.
+// When it fails nothing is written and the error wraps [ErrNotMarked] (and [ErrLockLost] for a lock that is not the
+// token's).
+func (w *Writer) MarkPending(ctx context.Context, name, token string) (PendingMark, error) {
 	r, err := w.begin(name, nil)
 	if err != nil {
 		return PendingMark{}, err
 	}
+
+	if token == "" {
+		return PendingMark{}, fmt.Errorf("%w: a pending mark needs the token of the lock that the caller holds", ErrBadOptions)
+	}
+
+	r.token = token // the lock of the caller: the store checks it in the step that writes the mark
 
 	id, err := newToken(versionBytes)
 	if err != nil {
 		return PendingMark{}, err
 	}
 
-	replaced, err := w.setPending(ctx, r.seg.metaKey, id)
+	replaced, err := w.setPending(ctx, r.lease(), r.seg.metaKey, id)
+	if r.refused(err) {
+		return PendingMark{}, fmt.Errorf("%w: %w: %w", ErrLockLost, ErrNotMarked, r.seg.markFailure(err))
+	}
+
 	if err != nil {
 		return PendingMark{}, fmt.Errorf("%w: %w", ErrNotMarked, r.seg.markFailure(err))
 	}
@@ -1179,7 +1225,7 @@ func (w *Writer) MarkPending(ctx context.Context, name string) (PendingMark, err
 // setPending sets the mark and tells whether it replaced another one. The store returns the replaced id in the step
 // that writes, so no mark can fall between a read and the write. A write that was sent again after a lost reply may
 // have replaced a mark that its first send did not report: that counts as a replacement (one spare signal at most).
-func (w *Writer) setPending(ctx context.Context, key, id string) (bool, error) {
+func (w *Writer) setPending(ctx context.Context, lease *store.Lease, key, id string) (bool, error) {
 	var (
 		previous string
 		sends    int
@@ -1190,7 +1236,7 @@ func (w *Writer) setPending(ctx context.Context, key, id string) (bool, error) {
 
 		var setErr error
 
-		previous, setErr = w.store.SetPending(ctx, key, id)
+		previous, setErr = w.store.SetPending(ctx, lease, key, id)
 		if setErr != nil {
 			return fmt.Errorf("set pending: %w", setErr)
 		}
@@ -1221,10 +1267,17 @@ func (w *Writer) Unmark(ctx context.Context, name string, mark PendingMark) erro
 		return nil
 	}
 
+	err = r.start(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: take the lock: %w", ErrMetaNotWritten, err)
+	}
+
+	defer func() { _ = r.unlock(ctx) }()
+
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	err = w.store.ClearPending(fctx, r.seg.metaKey, mark.id)
+	err = w.store.ClearPending(fctx, r.lease(), r.seg.metaKey, mark.id)
 	if err != nil {
 		return fmt.Errorf("%w: clear the pending mark: %w", ErrMetaNotWritten, err)
 	}

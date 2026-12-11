@@ -905,7 +905,7 @@ func TestSyncRound_stamp(t *testing.T) {
 
 				version, err := store.WriteMeta(
 					t.Context(),
-					metaKey,
+					admintest.Unguarded(), metaKey,
 					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
 				)
 				require.NoError(t, err)
@@ -922,13 +922,13 @@ func TestSyncRound_stamp(t *testing.T) {
 
 				_, err := store.WriteMeta(
 					t.Context(),
-					metaKey,
+					admintest.Unguarded(), metaKey,
 					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
 				)
 				require.NoError(t, err)
 				_, err = store.WriteMeta(
 					t.Context(),
-					metaKey,
+					admintest.Unguarded(), metaKey,
 					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
 				)
 				require.NoError(t, err)
@@ -942,13 +942,13 @@ func TestSyncRound_stamp(t *testing.T) {
 
 				version, err := store.WriteMeta(
 					t.Context(),
-					metaKey,
+					admintest.Unguarded(), metaKey,
 					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
 				)
 				require.NoError(t, err)
 				store.Put(sourceKey, segmentadmin.FingerprintStamp(version, source))
 
-				_, err = store.SetPending(t.Context(), metaKey, "dead")
+				_, err = store.SetPending(t.Context(), admintest.Unguarded(), metaKey, "dead")
 				require.NoError(t, err)
 			},
 			wantOutcome: segmentadmin.OutcomeChanged,
@@ -960,7 +960,7 @@ func TestSyncRound_stamp(t *testing.T) {
 
 				store.Put(sourceKey, segmentadmin.FingerprintStamp(0, source))
 
-				_, err := store.SetPending(t.Context(), metaKey, "dead")
+				_, err := store.SetPending(t.Context(), admintest.Unguarded(), metaKey, "dead")
 				require.NoError(t, err)
 			},
 			wantOutcome: segmentadmin.OutcomeChanged,

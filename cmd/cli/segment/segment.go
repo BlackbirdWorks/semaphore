@@ -278,8 +278,7 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrImportRunning), errors.Is(err, segmentadmin.ErrLockLost),
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),
 		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged),
-		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost),
-		errors.Is(err, segments.ErrLockNotReleased):
+		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost):
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown

@@ -499,6 +499,41 @@ func (f *Fake) Unlink(ctx context.Context, keys ...string) (int64, bool, error) 
 	return removed, f.noUnlink, nil
 }
 
+// checkGuard is the check of the lock that the scripts of a server make in the step of the write; the caller holds the
+// lock of the double.
+func (f *Fake) checkGuard(guard *segmentadmin.Guard) error {
+	_, token, err := guard.Script("")
+	if err != nil {
+		return fmt.Errorf("guard: %w", err)
+	}
+
+	if token != "" && f.strs[guard.Lock] != token {
+		return segmentadmin.ErrNotHeld
+	}
+
+	return nil
+}
+
+// Announce implements [segmentadmin.Store].
+func (f *Fake) Announce(ctx context.Context, guard *segmentadmin.Guard, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "ANNOUNCE", key)
+	if err != nil {
+		return err
+	}
+
+	err = f.checkGuard(guard)
+	if err != nil {
+		return err
+	}
+
+	f.strs[key] = value
+
+	return nil
+}
+
 // SetValue implements [segmentadmin.Store].
 func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 	f.mu.Lock()
@@ -512,6 +547,16 @@ func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 	f.strs[key] = value
 
 	return nil
+}
+
+// Holder tells who holds a lock key: the token, and whether there is one. It reads without a call.
+func (f *Fake) Holder(key string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	token, held := f.strs[key]
+
+	return token, held
 }
 
 // LinkMeta makes the store read the metadata hash of a segment from elsewhere (the in-memory store of the segment
@@ -726,11 +771,18 @@ func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, 
 }
 
 // WriteMeta implements [segmentadmin.Store].
-func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+func (f *Fake) WriteMeta(
+	ctx context.Context, guard *segmentadmin.Guard, key string, meta *segmentadmin.MetaWrite,
+) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "META", key)
+	if err != nil {
+		return 0, err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return 0, err
 	}
@@ -776,11 +828,16 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 }
 
 // SetPending implements [segmentadmin.Store].
-func (f *Fake) SetPending(ctx context.Context, key, id string) (string, error) {
+func (f *Fake) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "HSET", key)
+	if err != nil {
+		return "", err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return "", err
 	}
@@ -796,11 +853,16 @@ func (f *Fake) SetPending(ctx context.Context, key, id string) (string, error) {
 }
 
 // ClearPending implements [segmentadmin.Store].
-func (f *Fake) ClearPending(ctx context.Context, key, id string) error {
+func (f *Fake) ClearPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "UNPEND", key)
+	if err != nil {
+		return err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return err
 	}

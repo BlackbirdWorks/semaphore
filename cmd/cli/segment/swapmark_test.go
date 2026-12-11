@@ -34,7 +34,8 @@ func swapArgs() []string {
 }
 
 // TestRun_swapImportMarksUnderItsLock: the swap import sets its pending mark while it holds the lock of the segment,
-// and a bump of another process that comes in before the lock is taken does not end the record of the swap.
+// under the token of that lock. A bump of another process that comes in once the lock is taken is refused (the store
+// decides: one lock for the writer and the import), so it cannot end the record of the swap.
 func TestRun_swapImportMarksUnderItsLock(t *testing.T) {
 	t.Parallel()
 
@@ -45,7 +46,7 @@ func TestRun_swapImportMarksUnderItsLock(t *testing.T) {
 		interleave  bool
 	}{
 		{name: "no other process", wantVersion: "1", wantPending: ""},
-		{name: "a bump comes in before the lock is taken", interleave: true, wantVersion: "2", wantPending: ""},
+		{name: "a bump comes in while the lock is held", interleave: true, wantVersion: "1", wantPending: ""},
 	}
 
 	for _, tt := range tests {
@@ -66,7 +67,7 @@ func TestRun_swapImportMarksUnderItsLock(t *testing.T) {
 					done = true
 
 					bump := runShared(t, admin, mem, client, append([]string{cmdBump}, s3Common(fileS3)...)...)
-					assert.NoError(t, bump.err)
+					assert.ErrorIs(t, bump.err, segments.ErrWriterRunning)
 				})
 			}
 

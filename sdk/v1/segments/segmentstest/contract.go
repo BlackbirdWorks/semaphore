@@ -122,6 +122,11 @@ func scanned(ctx context.Context, t *testing.T, backend store.Store, ref *store.
 	return out
 }
 
+// leaseOf is the lease of a token on a segment, for the mutating calls.
+func leaseOf(ref *store.Ref, token string) *store.Lease {
+	return &store.Lease{Ref: ref, Token: token, TTL: lockTTL}
+}
+
 func lock(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
 
@@ -333,10 +338,16 @@ func caseReplace(ctx context.Context, t *testing.T, backend *harness, ref *store
 	assert.Equal(t, int64(backend.replaceWrites), writes) // two staged batches of two, and the swap
 	assert.Equal(t, []string{"c", "d", "e"}, scanned(ctx, t, backend, ref))
 
-	// the swap gives the lock back
+	// the swap leaves the lock with its token: the writer records the change under it and releases it itself
 	other, err := backend.Lock(ctx, ref, lockerB, lockTTL)
 	require.NoError(t, err)
-	assert.True(t, other)
+	assert.False(t, other)
+
+	require.NoError(t, backend.Unlock(ctx, ref, lockerA))
+
+	freed, err := backend.Lock(ctx, ref, lockerB, lockTTL)
+	require.NoError(t, err)
+	assert.True(t, freed)
 }
 
 func caseReplaceLock(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
@@ -524,9 +535,9 @@ func caseReserved(ctx context.Context, t *testing.T, backend *harness, ref *stor
 	withReserved.Reserved = []string{reserved, metaKey}
 
 	add(ctx, t, backend, &withReserved, "a")
-	require.NoError(t, backend.Announce(ctx, reserved, "v1"))
+	require.NoError(t, backend.Announce(ctx, leaseOf(ref, lockerA), reserved, "v1"))
 
-	_, err := backend.WriteMeta(ctx, metaKey, &store.MetaWrite{
+	_, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), metaKey, &store.MetaWrite{
 		UpdatedAt: time.Unix(1, 0).UTC(), Layout: ref.Layout, Mode: modeLookup, Members: 1, HasMembers: true,
 	})
 	require.NoError(t, err)
@@ -590,7 +601,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		ref := refOf(t, store.LayoutSet)
 
-		runMeta(t.Context(), t, backend, metaKeyOf(ref))
+		runMeta(t.Context(), t, backend, ref)
 		runMetaCount(t.Context(), t, backend, ref)
 	})
 
@@ -623,7 +634,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		backend, _ := newStore(t)
 
-		runPending(t.Context(), t, backend, metaKeyOf(refOf(t, store.LayoutSet)))
+		runPending(t.Context(), t, backend, refOf(t, store.LayoutSet))
 	})
 }
 
@@ -638,19 +649,19 @@ func runVersionOnly(ctx context.Context, t *testing.T, backend store.Store, ref 
 
 	lock(ctx, t, backend, ref)
 
-	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+	_, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
 		UpdatedAt: first, Layout: store.LayoutSet, Mode: modeSnapshot, Members: counted, HasMembers: true,
 	})
 	require.NoError(t, err)
 
-	_, err = backend.SetPending(ctx, key, "holder-change")
+	_, err = backend.SetPending(ctx, leaseOf(ref, lockerA), key, "holder-change")
 	require.NoError(t, err)
 
 	before, found, err := backend.Meta(ctx, key)
 	require.NoError(t, err)
 	require.True(t, found)
 
-	version, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+	version, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
 		UpdatedAt: second, Layout: store.LayoutKeys, Mode: modeLookup, VersionOnly: true,
 		ClearPending: "an-older-change", // not the holder's mark: it stays
 	})
@@ -684,12 +695,14 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	key := metaKeyOf(ref)
 	first := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
 
+	lock(ctx, t, backend, ref)
+
 	if pending != "" {
-		_, err := backend.SetPending(ctx, key, pending)
+		_, err := backend.SetPending(ctx, leaseOf(ref, lockerA), key, pending)
 		require.NoError(t, err)
 	}
 
-	version, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+	version, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
 		UpdatedAt: first, Layout: ref.Layout, Mode: modeLookup, VersionOnly: true,
 	})
 	require.NoError(t, err)
@@ -702,7 +715,7 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	want := store.Meta{Version: 1, UpdatedAt: first, Layout: ref.Layout, Mode: modeLookup, Pending: pending}
 	assert.Equal(t, want, got)
 
-	version, err = backend.WriteMeta(ctx, key, &store.MetaWrite{
+	version, err = backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
 		UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: modeSnapshot, Members: counted,
 		HasMembers: true,
 	})
@@ -717,8 +730,13 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	}, got, "a normal write sets everything")
 }
 
-func runPending(ctx context.Context, t *testing.T, backend store.Store, key string) {
+func runPending(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
+
+	key := metaKeyOf(ref)
+	lease := leaseOf(ref, lockerA)
+
+	lock(ctx, t, backend, ref)
 
 	pendingOf := func() (string, bool) {
 		meta, found, err := backend.Meta(ctx, key)
@@ -727,7 +745,7 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 		return meta.Pending, found
 	}
 
-	previous, err := backend.SetPending(ctx, key, "one")
+	previous, err := backend.SetPending(ctx, lease, key, "one")
 	require.NoError(t, err)
 	assert.Empty(t, previous, "no mark was there")
 
@@ -735,12 +753,12 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 	assert.Equal(t, "one", got)
 	assert.False(t, found) // a mark alone is no record of a change
 
-	require.NoError(t, backend.ClearPending(ctx, key, "other"))
+	require.NoError(t, backend.ClearPending(ctx, lease, key, "other"))
 
 	got, _ = pendingOf()
 	assert.Equal(t, "one", got)
 
-	previous, err = backend.SetPending(ctx, key, "two") // a newer change replaces the mark
+	previous, err = backend.SetPending(ctx, lease, key, "two") // a newer change replaces the mark
 	require.NoError(t, err)
 	assert.Equal(t, "one", previous, "the call returns the mark that it replaced, read in the step that writes")
 
@@ -749,7 +767,7 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 		ClearPending: "one", // the write saw the older mark: the newer one stays
 	}
 
-	version, err := backend.WriteMeta(ctx, key, write)
+	version, err := backend.WriteMeta(ctx, lease, key, write)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), version)
 
@@ -759,23 +777,28 @@ func runPending(ctx context.Context, t *testing.T, backend store.Store, key stri
 
 	write.ClearPending = "two"
 
-	_, err = backend.WriteMeta(ctx, key, write)
+	_, err = backend.WriteMeta(ctx, lease, key, write)
 	require.NoError(t, err)
 
 	got, _ = pendingOf()
 	assert.Empty(t, got)
 
-	previous, err = backend.SetPending(ctx, key, "three")
+	previous, err = backend.SetPending(ctx, lease, key, "three")
 	require.NoError(t, err)
 	assert.Empty(t, previous, "the mark was cleared")
-	require.NoError(t, backend.ClearPending(ctx, key, "three"))
+	require.NoError(t, backend.ClearPending(ctx, lease, key, "three"))
 
 	got, _ = pendingOf()
 	assert.Empty(t, got)
 }
 
-func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string) {
+func runMeta(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
+
+	key := metaKeyOf(ref)
+	lease := leaseOf(ref, lockerA)
+
+	lock(ctx, t, backend, ref)
 
 	_, found, err := backend.Meta(ctx, key)
 	require.NoError(t, err)
@@ -790,12 +813,12 @@ func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string)
 		HasMembers: true,
 	}
 
-	one, err := backend.WriteMeta(ctx, key, write)
+	one, err := backend.WriteMeta(ctx, lease, key, write)
 	require.NoError(t, err)
 
 	write.Members = metaAdd
 
-	two, err := backend.WriteMeta(ctx, key, write)
+	two, err := backend.WriteMeta(ctx, lease, key, write)
 	require.NoError(t, err)
 
 	assert.Equal(t, []int64{1, 2}, []int64{one, two})
@@ -815,7 +838,7 @@ func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string)
 
 	write.HasMembers = false // a change that could not count forgets the old count
 
-	three, err := backend.WriteMeta(ctx, key, write)
+	three, err := backend.WriteMeta(ctx, lease, key, write)
 	require.NoError(t, err)
 
 	meta, _, err = backend.Meta(ctx, key)
@@ -834,7 +857,7 @@ func runMetaCount(ctx context.Context, t *testing.T, backend store.Store, ref *s
 
 	add(ctx, t, backend, ref, "a", "b", "c")
 
-	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+	_, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
 		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: store.LayoutSet, Mode: modeLookup,
 		CountSet: ref, Members: metaFirst, HasMembers: false,
 	})

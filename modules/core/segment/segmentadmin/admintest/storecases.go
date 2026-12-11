@@ -43,6 +43,12 @@ const (
 	metaAdded      = 3
 )
 
+// Unguarded is a guard that checks nothing (the lock was renewed by the caller): the cases of the scripts that are not
+// about the lock use it. The cases of the guard itself build their own.
+func Unguarded() *segmentadmin.Guard {
+	return &segmentadmin.Guard{Lock: lockKey, Token: runToken, Unchecked: true}
+}
+
 // errVisited is the error that a visitor returns to show that it was called.
 var errVisited = errors.New("visited")
 
@@ -562,7 +568,7 @@ func caseHashKey(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 	_, err = store.SAdd(ctx, memberPrefix+"s", []string{"x"}, 0)
 	require.NoError(tb, err)
 
-	_, err = store.SetPending(ctx, hashKey, "p")
+	_, err = store.SetPending(ctx, Unguarded(), hashKey, "p")
 	require.NoError(tb, err)
 
 	scan := func() string {
@@ -609,7 +615,7 @@ func caseMetaCount(ctx context.Context, tb testing.TB, store segmentadmin.Store)
 
 	metaKey := liveKey + ":meta"
 
-	_, err = store.WriteMeta(ctx, metaKey, &segmentadmin.MetaWrite{
+	_, err = store.WriteMeta(ctx, Unguarded(), metaKey, &segmentadmin.MetaWrite{
 		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, CountKey: liveKey, Members: metaFirst,
 	})
 	require.NoError(tb, err)
@@ -726,12 +732,12 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, Members: metaFirst, HasMembers: true,
 	}
 
-	one, err := store.WriteMeta(ctx, key, write)
+	one, err := store.WriteMeta(ctx, Unguarded(), key, write)
 	require.NoError(tb, err)
 
 	write.Members = metaAdded
 
-	two, err := store.WriteMeta(ctx, key, write)
+	two, err := store.WriteMeta(ctx, Unguarded(), key, write)
 	require.NoError(tb, err)
 
 	mid, _, err := store.Fields(ctx, key)
@@ -739,7 +745,7 @@ func caseMeta(ctx context.Context, tb testing.TB, store segmentadmin.Store) stri
 
 	write.HasMembers = false
 
-	three, err := store.WriteMeta(ctx, key, write)
+	three, err := store.WriteMeta(ctx, Unguarded(), key, write)
 	require.NoError(tb, err)
 
 	fields, found, err := store.Fields(ctx, key)
@@ -791,34 +797,34 @@ func casePending(ctx context.Context, tb testing.TB, store segmentadmin.Store) s
 
 	const key = pendingHash
 
-	previous, err := store.SetPending(ctx, key, "one")
+	previous, err := store.SetPending(ctx, Unguarded(), key, "one")
 	require.NoError(tb, err)
 	require.Empty(tb, previous)
 
 	set := pendingOf(ctx, tb, store)
 
-	require.NoError(tb, store.ClearPending(ctx, key, "other"))
+	require.NoError(tb, store.ClearPending(ctx, Unguarded(), key, "other"))
 
 	other := pendingOf(ctx, tb, store)
 	write := &segmentadmin.MetaWrite{
 		UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup, ClearPending: "two",
 	}
 
-	_, err = store.WriteMeta(ctx, key, write)
+	_, err = store.WriteMeta(ctx, Unguarded(), key, write)
 	require.NoError(tb, err)
 
 	wrong := pendingOf(ctx, tb, store)
 	write.ClearPending = "one"
 
-	_, err = store.WriteMeta(ctx, key, write)
+	_, err = store.WriteMeta(ctx, Unguarded(), key, write)
 	require.NoError(tb, err)
 
 	right := pendingOf(ctx, tb, store)
 
-	previous, err = store.SetPending(ctx, key, "late")
+	previous, err = store.SetPending(ctx, Unguarded(), key, "late")
 	require.NoError(tb, err)
 	require.Empty(tb, previous)
-	require.NoError(tb, store.ClearPending(ctx, key, "late"))
+	require.NoError(tb, store.ClearPending(ctx, Unguarded(), key, "late"))
 
 	return fmt.Sprintf("set=%s other=%s wrong=%s right=%s late=%s", set, other, wrong, right,
 		pendingOf(ctx, tb, store))
@@ -971,12 +977,13 @@ func RunWrongType(t *testing.T, newStore func(t *testing.T, addr string) segment
 
 	_, err = store.WriteMeta(
 		t.Context(),
+		Unguarded(),
 		key,
 		&segmentadmin.MetaWrite{UpdatedAt: metaStamp, Layout: layoutSet, Mode: modeLookup},
 	)
 	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
 
-	_, err = store.SetPending(t.Context(), key, "id")
+	_, err = store.SetPending(t.Context(), Unguarded(), key, "id")
 	require.ErrorIs(t, err, segmentadmin.ErrWrongType)
 
 	value, found, err := store.Value(t.Context(), key)
@@ -1027,9 +1034,9 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	t.Helper()
 
-	_, err := store.SetPending(ctx, pendingHash, "x")
+	_, err := store.SetPending(ctx, Unguarded(), pendingHash, "x")
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
-	require.ErrorIs(t, store.ClearPending(ctx, pendingHash, "x"), segmentadmin.ErrStore)
+	require.ErrorIs(t, store.ClearPending(ctx, Unguarded(), pendingHash, "x"), segmentadmin.ErrStore)
 
 	_, err = store.SRem(ctx, liveKey, []string{"a"})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
@@ -1073,6 +1080,6 @@ func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	_, _, err = store.ApplySet(ctx, apply)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
-	_, err = store.WriteMeta(ctx, liveKey+":meta", &segmentadmin.MetaWrite{})
+	_, err = store.WriteMeta(ctx, Unguarded(), liveKey+":meta", &segmentadmin.MetaWrite{})
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 }

@@ -98,8 +98,9 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 // segment (the lock of the writer is the same key, so no other writer works meanwhile) when the mark is set: the order
 // is lock, mark, swap, release, record. A mark that is set before the lock could be ended by a bump of another process
 // that comes in before the lock is taken, and the swap would then run with no mark of its own. The mark is set through
-// the writer's own call, which takes no lock, so the two locks are never held in opposite orders: the import lock is
-// released before the record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a
+// the writer's own call under the token of the import lock (the store checks it in the step of the write; the call takes
+// no lock of its own, so the two locks are never held in opposite orders): the import lock is released before the
+// record takes the writer lock. A process that dies anywhere after the mark leaves a mark that a
 // repeat of the command, or a bump, repairs; the record (the version counts up, the members are the true count)
 // clears that mark through the code that the writer's own calls use, so that stat and a later diff import never see a
 // record that the swap made false. The swap has written the version key; the record does not write it again. A dry run
@@ -130,10 +131,10 @@ func (s *session) swap(
 			return nil, err
 		}
 
-		swapOpts.AfterLock = func(ctx context.Context) error {
+		swapOpts.AfterLock = func(ctx context.Context, token string) error {
 			var setErr error
 
-			mark, setErr = writer.MarkPending(ctx, s.target.Name)
+			mark, setErr = writer.MarkPending(ctx, s.target.Name, token)
 			if setErr != nil {
 				markErr = setErr
 

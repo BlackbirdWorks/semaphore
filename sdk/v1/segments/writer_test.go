@@ -87,7 +87,7 @@ func setCases1() []setCase {
 			name: "a record of another count is corrected and announced", segment: segVIP, seed: []string{"a", "b"},
 			input: []string{"b", "a"}, opts: inPlace(), wantMembers: []string{"a", "b"},
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
-				_, _ = mem.WriteMeta(context.Background(), vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: clock.Now().
 						UTC(),
 					Layout:     store.LayoutSet,
@@ -276,15 +276,15 @@ func setCases3() []setCase {
 			wantErr: segments.ErrWriterRunning, wantMembers: []string{"a"}, wantLocked: true,
 		},
 		{
-			name: "a lock that is lost ends the call and the relays are told", segment: segVIP, seed: []string{"a"},
+			name: "a lock that is lost ends the call, with no write of any kind after it", segment: segVIP, seed: []string{"a"},
 			input: []string{"b", "c"}, opts: inPlace(), // the removes go first: "a" is gone when the lock is lost
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("APPLY", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
 			wantErr: segments.ErrLockLost, wantMembers: []string(nil), wantLocked: true,
-			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
-			wantMeta: metaLost(),
-			want:     segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2, MetaVersion: 1},
+			wantWrites: []string{applyVIP, applyVIP}, // the new holder signals: no announcement, no record, no clear
+			wantMeta:   map[string]string{}, wantPending: true, // the mark stays for the next writer or a bump
+			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Writes: 2},
 		},
 		{
 			name:    "a stopped context leaves the lock released",
@@ -308,8 +308,9 @@ func setCases3() []setCase {
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("APPLY", 1) },
 			wantErr: segments.ErrPartial, wantMembers: []string{"a"},
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
-			wantMeta: metaOf("1", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
+			// no answer about the write: the call cannot prove what it did, so it records the version only and leaves its mark
+			wantMeta: metaLost(), wantPending: true,
+			want: segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
 		},
 		{
 			name:    "a failed swap leaves the set and the lock released",
@@ -386,11 +387,10 @@ func TestWriter_Set(t *testing.T) {
 			mem.Seed(ref, tt.seed...)
 
 			if tt.seedMeta {
-				_, err := mem.WriteMeta(ctx, vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: clock.Now().UTC(), Layout: store.LayoutSet, Mode: modeSnapshot,
 					Members: int64(len(tt.seed)), HasMembers: true,
 				})
-				require.NoError(t, err)
 			}
 
 			if tt.prepare != nil {

@@ -23,9 +23,6 @@ var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
 	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
-	// ErrLockNotReleased is returned, with the result of the call, when the members were changed by a swap and the lock
-	// of the segment could not be released afterwards: it ends by its ttl, and a writer is refused until then.
-	ErrLockNotReleased = errors.New("the members were changed, but the lock of the segment was not released")
 	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
 	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
@@ -457,8 +454,8 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 
 	for try := range tries {
 		err = step()
-		if err == nil || ctx.Err() != nil || try == tries-1 {
-			return err
+		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, store.ErrLockNotHeld) {
+			return err // a refusal by the lock is an answer, not a lost reply: sending it again changes nothing
 		}
 
 		if w.cfg.wait(ctx, retryDelay<<try) != nil {

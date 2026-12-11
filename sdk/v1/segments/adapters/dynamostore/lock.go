@@ -138,6 +138,34 @@ func (s *Store) extend(ctx context.Context, name, token string, ttl time.Duratio
 	return answer(err, "UpdateItem renew")
 }
 
+// guardItem is the first item of a transaction that writes anything else of a segment: the metadata item, updated only
+// while the token holds a live lock (condMine), with the life of the lock pushed to its full length. The write that
+// follows in the transaction lands only if this one holds, in the same atomic step. It is an update, not a
+// ConditionCheck, so the IAM list stays as it is.
+func guardItem(table, name string, lease *store.Lease) types.TransactWriteItem {
+	return types.TransactWriteItem{Update: &types.Update{
+		TableName: aws.String(table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String("SET #e = :exp"),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: lockValues(lease.Token, nowMillis(), lease.TTL),
+	}}
+}
+
+// leaseName checks a lease and gives the name of its segment.
+func leaseName(lease *store.Lease) (string, error) {
+	err := lease.Check()
+	if err != nil {
+		return "", fmt.Errorf("check the lease: %w", err)
+	}
+
+	return refName(lease.Ref)
+}
+
+// notHeld is the refusal of a guarded write.
+func notHeld(what string) error {
+	return fmt.Errorf("%s: %w: %w", what, store.ErrLockNotHeld, ErrLockHeld)
+}
+
 // answer turns the result of a conditional request into held.
 func answer(err error, what string) (bool, error) {
 	switch {

@@ -471,14 +471,17 @@ func (f *fakeDynamo) TransactWriteItems(
 		}
 	}
 
-	for _, one := range input.TransactItems {
+	// stage every change first: a transaction is all or nothing, and an item over its size cancels it
+	staged := maps.Clone(f.items)
+
+	for i, one := range input.TransactItems {
 		switch {
 		case one.Put != nil:
-			f.items[keyText(one.Put.Item)] = maps.Clone(one.Put.Item)
+			staged[keyText(one.Put.Item)] = maps.Clone(one.Put.Item)
 		case one.Delete != nil:
-			delete(f.items, keyText(one.Delete.Key))
+			delete(staged, keyText(one.Delete.Key))
 		case one.Update != nil:
-			item := maps.Clone(f.items[keyText(one.Update.Key)])
+			item := maps.Clone(staged[keyText(one.Update.Key)])
 			if item == nil {
 				item = maps.Clone(one.Update.Key)
 			}
@@ -489,9 +492,25 @@ func (f *fakeDynamo) TransactWriteItems(
 				return nil, upErr
 			}
 
-			f.items[keyText(one.Update.Key)] = item
+			if itemBytes(item) > itemLimit {
+				reasons := make([]types.CancellationReason, len(input.TransactItems))
+				for j := range reasons {
+					reasons[j] = types.CancellationReason{Code: aws.String("None")}
+				}
+
+				reasons[i] = types.CancellationReason{
+					Code:    aws.String("ValidationError"),
+					Message: aws.String("Item size to update has exceeded the maximum allowed size"),
+				}
+
+				return nil, &types.TransactionCanceledException{CancellationReasons: reasons}
+			}
+
+			staged[keyText(one.Update.Key)] = item
 		}
 	}
+
+	f.items = staged
 
 	return &dynamodb.TransactWriteItemsOutput{}, nil
 }

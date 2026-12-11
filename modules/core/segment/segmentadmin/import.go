@@ -71,7 +71,7 @@ type ImportOptions struct {
 	// caller that records a change of its own (a pending mark) sets it here, so that no other writer, which the same
 	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
 	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
-	AfterLock func(ctx context.Context) error
+	AfterLock func(ctx context.Context, token string) error
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
@@ -277,7 +277,7 @@ func (run *importRun) claim(ctx context.Context) error {
 	}
 
 	if run.opts.AfterLock != nil {
-		err = run.opts.AfterLock(ctx)
+		err = run.opts.AfterLock(ctx, run.token)
 		if err != nil {
 			return run.fail(ctx, err)
 		}
@@ -338,9 +338,14 @@ func (run *importRun) release(ctx context.Context, failure error) {
 		run.rep.CleanupFailed = err != nil // the ttl removes the key
 	}
 
+	run.locked = false
+
+	if run.opts.Held {
+		return // the caller owns the lock: it records the change under it and releases it
+	}
+
 	err := run.store.Unlock(cctx, run.keys.Lock, run.keys.Last, run.keys.Committed, run.token)
 	run.rep.CleanupFailed = run.rep.CleanupFailed || err != nil // the ttl removes the lock
-	run.locked = false
 }
 
 // fill reads the input and writes its ids to the temporary key in batches.

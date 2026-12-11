@@ -101,7 +101,6 @@ func (s *session) hint(ctx context.Context, err error) error {
 	}
 
 	bump := s.command("bump")
-	stat := s.command("stat")
 	again := nextAgain
 
 	var lines []string
@@ -134,12 +133,6 @@ func (s *session) hint(ctx context.Context, err error) error {
 
 		lines = append(lines,
 			"state: the metadata record of the segment is not up to date, and the members may be changed", next)
-	}
-
-	if errors.Is(err, segments.ErrLockNotReleased) {
-		lines = append(lines,
-			"state: the members were changed, but the lock of the segment was not released: it ends by its ttl",
-			"next: nothing to repair; another writer is refused until the lock ends ("+stat+" shows it)")
 	}
 
 	if tooLarge && !partial {

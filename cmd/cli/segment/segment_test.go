@@ -649,7 +649,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 func TestRun_resultWriteError(t *testing.T) {
 	t.Parallel()
 
-	err := runWith(t.Context(), connectTo(&segment.Backend{Admin: admintest.New(), Segments: segmentstest.NewMemory()}),
+	err := runWith(t.Context(), connectTo(backendOf(admintest.New(), segmentstest.NewMemory())),
 		strings.NewReader("a\n"), files(),
 		&helper.Streams{Stdout: failingWriter{}, Stderr: io.Discard},
 		append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))

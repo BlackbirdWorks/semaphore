@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -65,11 +66,10 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 
 			// a record of another time: a call that rewrote it would show
 			planted := clock.Now().Add(-time.Hour).UTC()
-			_, err = backend.WriteMeta(ctx, segments.MetaKey("", ref.Name), &store.MetaWrite{
+			plant(ctx, t, backend, ref, &store.MetaWrite{
 				UpdatedAt: planted, Layout: first.Meta.Layout, Mode: first.Meta.Mode,
 				Members: first.Meta.Members, HasMembers: first.Meta.HasMembers,
 			})
-			require.NoError(t, err)
 
 			before, err := writer.Stat(ctx, ref.Name)
 			require.NoError(t, err)
@@ -155,10 +155,10 @@ func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		runLostFirstWrite(t, newStore)
 	})
 
-	t.Run("a renewal that gets no answer before a swap writes nothing and leaves the mark", func(t *testing.T) {
+	t.Run("a swap that gets no answer, and sent nothing, writes nothing and leaves the mark", func(t *testing.T) {
 		t.Parallel()
 
-		runRenewNoAnswer(t, newStore)
+		runSwapNoAnswer(t, newStore)
 	})
 
 	if cfg.noWrongType {
@@ -256,6 +256,28 @@ func runLongVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	assert.Equal(t, int64(1), stat.Meta.Version, "the long version counts as zero")
 }
 
+// plant writes a record as a writer that holds the lock does, and gives the lock back.
+func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref, write *store.MetaWrite) {
+	t.Helper()
+
+	const token, life = "plant-token", time.Minute
+
+	own := *ref // the key of the segment as the writer derives it
+	if own.Key == "" {
+		own.Key = redisproto.DefaultKey("", ref.Name, redisproto.Layout(ref.Layout))
+	}
+
+	ref = &own
+
+	held, err := backend.Lock(ctx, ref, token, life)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = backend.WriteMeta(ctx, &store.Lease{Ref: ref, Token: token, TTL: life}, segments.MetaKey("", ref.Name), write)
+	require.NoError(t, err)
+	require.NoError(t, backend.Unlock(ctx, ref, token))
+}
+
 // runLostFirstWrite: the signal of a first-ever write whose lock ended is a version-only write on a record that does
 // not exist. It must leave a record that decodes, so the next call of any writer goes through.
 func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
@@ -265,11 +287,10 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 	writer, ref := damagedWriter(t, backend)
 	ctx := t.Context()
 
-	_, err := backend.WriteMeta(ctx, segments.MetaKey("", ref.Name), &store.MetaWrite{
+	plant(ctx, t, backend, ref, &store.MetaWrite{
 		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: ref.Layout, Mode: "snapshot",
 		VersionOnly: true,
 	})
-	require.NoError(t, err)
 
 	stat, err := writer.Stat(ctx, ref.Name)
 	require.NoError(t, err, "the relay's decoder reads the record")
@@ -290,34 +311,34 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 // errNoAnswer is the failure of a call that got no answer (the network).
 var errNoAnswer = errors.New("no answer from the store")
 
-// renewDown is a store whose renewal can be made to fail with no answer about the lock.
-type renewDown struct {
+// replaceDown is a store whose swap can be made to fail with no answer, before anything was sent.
+type replaceDown struct {
 	store.Store
 
 	down atomic.Bool
 }
 
-func (r *renewDown) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
+func (r *replaceDown) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	if r.down.Load() {
-		return errNoAnswer
+		return 0, errNoAnswer
 	}
 
-	err := r.Store.Renew(ctx, ref, token, ttl)
+	writes, err := r.Store.Replace(ctx, ref, rep)
 	if err != nil {
-		return fmt.Errorf("renew: %w", err)
+		return writes, fmt.Errorf("replace: %w", err)
 	}
 
-	return nil
+	return writes, nil
 }
 
-// runRenewNoAnswer: a writer whose renewal before the swap gets no answer cannot prove that it holds the lock. It
-// writes no member, leaves the pending mark it set, returns the error as it is (nothing landed, so no ErrPartial and
-// no ErrLockLost), and releases the lock by token, so the next call goes through and ends the mark.
-func runRenewNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+// runSwapNoAnswer: a writer whose swap gets no answer and sent nothing writes no member, leaves the pending mark it
+// set, returns the error as it is (nothing landed, so no ErrPartial and no ErrLockLost), and releases the lock by
+// token, so the next call goes through and ends the mark.
+func runSwapNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	t.Helper()
 
 	backend, _ := newStore(t)
-	wrapped := &renewDown{Store: backend}
+	wrapped := &replaceDown{Store: backend}
 	writer, ref := damagedWriter(t, wrapped)
 	ctx := t.Context()
 	metaKey := segments.MetaKey("", ref.Name)

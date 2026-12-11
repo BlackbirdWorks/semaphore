@@ -195,7 +195,7 @@ func TestWriter_swapNeverTakesAnEndedLock(t *testing.T) {
 			assert.Empty(t, mem.Version(vipVersion), "nobody was told")
 			assert.NotEmpty(t, mem.Hash(vipMeta)["pending"], "the mark stays for the next writer")
 			assert.NotContains(t, mem.Calls(), metaVIP)
-			assert.NotContains(t, mem.Calls(), replaceVIP, "the swap was not even tried")
+			assert.Contains(t, mem.Calls(), replaceVIP, "the store refused the swap itself: no renewal call came first")
 		})
 	}
 }
@@ -213,10 +213,9 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 		mem := segmentstest.NewMemory()
 		ref := refOf(segVIP)
 
-		_, err := mem.WriteMeta(t.Context(), vipMeta, &store.MetaWrite{
+		mem.PlantMeta(vipMeta, &store.MetaWrite{
 			UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: modeSnapshot, Members: 5, HasMembers: true,
 		})
-		require.NoError(t, err)
 
 		before := mem.Hash(vipMeta)
 
@@ -228,7 +227,7 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 
 		mem.Fail("RENEW", 1) // the first renewal, after the first batch was sent
 
-		_, err = writer.AddFrom(t.Context(), segVIP, src)
+		_, err := writer.AddFrom(t.Context(), segVIP, src)
 		require.ErrorIs(t, err, segments.ErrPartial)
 		require.ErrorIs(t, err, segmentstest.ErrInjected)
 		require.NotErrorIs(t, err, segments.ErrLockLost)

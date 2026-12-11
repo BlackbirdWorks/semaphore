@@ -861,7 +861,7 @@ func TestImport_afterLock(t *testing.T) {
 			)
 
 			tt.opts.Token, tt.opts.Wait = runToken, instant
-			tt.opts.AfterLock = func(ctx context.Context) error {
+			tt.opts.AfterLock = func(ctx context.Context, _ string) error {
 				runs++
 
 				holder, found, _ := store.Value(context.WithoutCancel(ctx), lockKey)

@@ -39,7 +39,9 @@ func TestMemory_helpers(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
 	assert.True(t, mem.Held(ref))
 
-	_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{
+	lease := &store.Lease{Ref: ref, Token: "someone", TTL: time.Minute}
+
+	_, err := mem.WriteMeta(ctx, lease, "m", &store.MetaWrite{
 		UpdatedAt: stamp, Layout: store.LayoutSet, Mode: "lookup", Members: 2, HasMembers: true,
 	})
 	require.NoError(t, err)
@@ -55,7 +57,7 @@ func TestMemory_helpers(t *testing.T) {
 		mem.Hash("m"),
 	)
 
-	require.NoError(t, mem.Announce(ctx, "v", "x"))
+	require.NoError(t, mem.Announce(ctx, lease, "v", "x"))
 	assert.Equal(t, "x", mem.Version("v"))
 	require.NoError(t, mem.Unlock(ctx, ref, "someone"))
 	assert.Equal(t, []string{"WRITEMETA m", "ANNOUNCE v", "UNLOCK vip"}, mem.Calls())
@@ -65,6 +67,7 @@ func TestMemory_injection(t *testing.T) {
 	t.Parallel()
 
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+	lease := &store.Lease{Ref: ref, Token: "t", TTL: time.Minute}
 	ops := map[string]func(ctx context.Context, mem *segmentstest.Memory) error{
 		"LOCK": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, err := mem.Lock(ctx, ref, "t", time.Minute)
@@ -99,14 +102,14 @@ func TestMemory_injection(t *testing.T) {
 
 			return wrapped("count", err)
 		},
-		"ANNOUNCE": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Announce(ctx, "v", "x") },
+		"ANNOUNCE": func(ctx context.Context, mem *segmentstest.Memory) error { return mem.Announce(ctx, lease, "v", "x") },
 		"VALUE": func(ctx context.Context, mem *segmentstest.Memory) error {
 			_, _, err := mem.Value(ctx, "v")
 
 			return wrapped("value", err)
 		},
 		"WRITEMETA": func(ctx context.Context, mem *segmentstest.Memory) error {
-			_, err := mem.WriteMeta(ctx, "m", &store.MetaWrite{})
+			_, err := mem.WriteMeta(ctx, lease, "m", &store.MetaWrite{})
 
 			return wrapped("writemeta", err)
 		},
@@ -157,29 +160,28 @@ func wrapped(call string, err error) error {
 	return fmt.Errorf("%s: %w", call, err)
 }
 
-func TestMemory_Replace_releaseFails(t *testing.T) {
+// TestMemory_Replace_keepsTheLock: a swap leaves the lock with its token, so the writer can record the change under it.
+func TestMemory_Replace_keepsTheLock(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	mem := segmentstest.NewMemory()
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 
-	mem.Fail("RELEASE", 1)
-
 	held, err := mem.Lock(ctx, ref, "t", time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
 	_, err = mem.Replace(ctx, ref, &store.Replacement{
-		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10,
+		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10, TTL: time.Minute,
 	})
-	require.ErrorIs(t, err, store.ErrNotReleased)
-	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the swap happened
-	assert.True(t, mem.Held(ref))                         // and the lock stayed
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, mem.Members(ref))
+	assert.True(t, mem.Held(ref))
 
-	_, err = mem.WriteMeta(
-		ctx, "m", &store.MetaWrite{UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref},
-	)
+	_, err = mem.WriteMeta(ctx, &store.Lease{Ref: ref, Token: "t", TTL: time.Minute}, "m", &store.MetaWrite{
+		UpdatedAt: time.Unix(0, 0), Layout: store.LayoutSet, CountSet: ref,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "2", mem.Hash("m")["members"]) // counted at the write
 }
@@ -190,10 +192,15 @@ func TestMemory_Mark(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 	mem.Mark("m", "theirs")
 	assert.Equal(t, "theirs", mem.Hash("m")["pending"])
 
-	previous, err := mem.SetPending(t.Context(), "m", "mine")
+	held, err := mem.Lock(t.Context(), ref, "mine-token", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	previous, err := mem.SetPending(t.Context(), &store.Lease{Ref: ref, Token: "mine-token", TTL: time.Minute}, "m", "mine")
 	require.NoError(t, err)
 	assert.Equal(t, "theirs", previous)
 }

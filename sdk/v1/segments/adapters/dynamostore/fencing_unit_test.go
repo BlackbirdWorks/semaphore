@@ -49,7 +49,7 @@ func countOf(env *unit, op string) int {
 }
 
 // TestStore_Apply_renewsBeforeEveryChunk: BatchWriteItem takes no condition, so the lock is renewed by a conditional
-// update right before each request of 25: one for the batch, then one for each chunk.
+// update right before each request of 25: one for each chunk.
 func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 	t.Parallel()
 
@@ -60,9 +60,9 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 		wantBatchWrites  int
 		wantLockBeforeIO bool
 	}{
-		{name: "one chunk", ids: 25, wantUpdates: 3, wantBatchWrites: 1},
-		{name: "two chunks", ids: 26, wantUpdates: 4, wantBatchWrites: 2},
-		{name: "three chunks", ids: 60, wantUpdates: 5, wantBatchWrites: 3},
+		{name: "one chunk", ids: 25, wantUpdates: 2, wantBatchWrites: 1},
+		{name: "two chunks", ids: 26, wantUpdates: 3, wantBatchWrites: 2},
+		{name: "three chunks", ids: 60, wantUpdates: 4, wantBatchWrites: 3},
 	}
 
 	for _, tt := range tests {
@@ -82,7 +82,7 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, [2]any{int64(tt.ids), true}, [2]any{total, held})
-			assert.Equal(t, tt.wantUpdates, countOf(env, "UpdateItem"), "lock, the batch, then one for each chunk")
+			assert.Equal(t, tt.wantUpdates, countOf(env, "UpdateItem"), "the lock, then one renewal right before each request")
 			assert.Equal(t, tt.wantBatchWrites, countOf(env, "BatchWriteItem"))
 		})
 	}
@@ -100,7 +100,7 @@ func TestStore_Apply_lockTakenBetweenChunks(t *testing.T) {
 	require.True(t, held)
 
 	env.fake.before = func(op string, nth int) error {
-		if op == "UpdateItem" && nth == 3 { // 1: the batch, 2: chunk one, 3: the renewal before chunk two
+		if op == "UpdateItem" && nth == 2 { // 0: the lock, 1: the renewal before chunk one, 2: before chunk two
 			item := env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta]
 			item[dynamoproto.AttrLockOwner] = str(ownerB)
 		}
@@ -307,22 +307,23 @@ func TestStore_sizeMessages(t *testing.T) {
 	api := func(code, message string) error { return &smithy.GenericAPIError{Code: code, Message: message} }
 
 	tests := []struct {
-		name    string
-		op      string
-		fail    error
-		wantBig bool
+		name     string
+		op       string
+		fail     error
+		wantBig  bool
+		viaApply bool
 	}{
 		{
-			name: "update phrase", op: "UpdateItem",
+			name: "update phrase", op: "TransactWriteItems", viaApply: true,
 			fail: api("ValidationException", "Item size to update has exceeded the maximum allowed size"), wantBig: true,
 		},
 		{
-			name: "put phrase", op: "UpdateItem",
+			name: "put phrase", op: "TransactWriteItems", viaApply: true,
 			fail: api("ValidationException", "Item size has exceeded the maximum allowed size"), wantBig: true,
 		},
-		{name: "other validation", op: "UpdateItem", fail: api("ValidationException", "bad expression")},
+		{name: "other validation", op: "TransactWriteItems", viaApply: true, fail: api("ValidationException", "bad expression")},
 		{
-			name: "phrase on another type", op: "UpdateItem",
+			name: "phrase on another type", op: "TransactWriteItems", viaApply: true,
 			fail: api("InternalServerError", "Item size has exceeded the maximum allowed size"),
 		},
 		{name: "transaction item validation", op: "TransactWriteItems", wantBig: true, fail: &types.TransactionCanceledException{
@@ -345,14 +346,14 @@ func TestStore_sizeMessages(t *testing.T) {
 			require.True(t, held)
 
 			env.fake.before = func(op string, nth int) error {
-				if op == tt.op && (op != "UpdateItem" || nth == 2) { // 0: the lock, 1: the renewal, 2: ADD ids
+				if op == tt.op {
 					return tt.fail
 				}
 
 				return nil
 			}
 
-			if tt.op == "UpdateItem" {
+			if tt.viaApply {
 				_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
 					Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a"}},
 				})
@@ -390,8 +391,8 @@ func TestWriter_replaceLockTakenOver(t *testing.T) {
 	assert.Empty(t, env.members(t, segSet), "nothing was swapped")
 }
 
-// TestWriter_lostLockLeavesTheNewHoldersRecord: a writer that lost the lock raises the version (relays read again) and
-// writes nothing else of the record: layout, mode and count are the new holder's.
+// TestWriter_lostLockLeavesTheNewHoldersRecord: a writer that lost the lock writes nothing to the record: layout, mode,
+// count and version are the new holder's, who signals.
 func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	t.Parallel()
 
@@ -399,7 +400,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	writer := env.writer(t, segments.WithBatchSize(1))
 
 	env.fake.before = func(op string, nth int) error {
-		if op == "UpdateItem" && nth == 4 {
+		if op == "UpdateItem" && nth == 3 {
 			item := env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta]
 			item[dynamoproto.AttrLockOwner] = str(ownerB)
 			item[dynamoproto.AttrLockExp] = numberOf(clock.Now().UnixMilli() + 60_000)
@@ -420,7 +421,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	assert.Equal(t, "owner-layout", text(item[dynamoproto.AttrLayout]))
 	assert.Equal(t, "owner-mode", text(item[dynamoproto.AttrMode]))
 	assert.Equal(t, "77", text(item[dynamoproto.AttrMembers]))
-	assert.Equal(t, "6", text(item[dynamoproto.AttrVersion]), "the version moved by one")
+	assert.Equal(t, "5", text(item[dynamoproto.AttrVersion]), "a known loss writes nothing, not even the version")
 	assert.Equal(t, ownerB, text(item[dynamoproto.AttrLockOwner]), "the new holder's lock is untouched")
 }
 

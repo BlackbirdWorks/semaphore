@@ -670,7 +670,7 @@ func (s *Stub) eval(args []string) string {
 	case strings.HasPrefix(args[1], "-- apply"):
 		reply = s.evalApply(keys, argv)
 	case strings.HasPrefix(args[1], "-- set pending"), strings.HasPrefix(args[1], "-- clear pending"),
-		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- source"):
+		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- announce"):
 		reply = s.evalRecord(args[1], keys, argv)
 	case strings.Contains(args[1], opSREM):
 		reply = s.evalEdit(keys, argv)
@@ -759,7 +759,7 @@ func (s *Stub) scriptLoad(args []string) string {
 }
 
 // versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
-const versionOnlyArg = 6
+const versionOnlyArg = 7
 
 // setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
 // missing (HSETNX), so that the record always decodes.
@@ -771,36 +771,45 @@ func setLayoutAndMode(hash map[string]string, layout, mode string, onlyIfMissing
 	}
 }
 
+// refused tells whether a guarded script finds that the lock key does not hold the token: an empty token is no check.
+func (s *Stub) refused(key, token string) bool { return token != "" && s.strs[key] != token }
+
 func (s *Stub) evalMeta(keys, argv []string) string {
-	if s.isString(keys[0]) {
+	if s.refused(keys[0], argv[0]) {
+		return integer(-1)
+	}
+
+	meta, rest := keys[1], keys[2:]
+
+	if s.isString(meta) {
 		return errWrongType
 	}
 
-	hash := s.hashes[keys[0]]
+	hash := s.hashes[meta]
 	if hash == nil {
 		hash = map[string]string{}
-		s.hashes[keys[0]] = hash
+		s.hashes[meta] = hash
 	}
 
 	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
-	hash["updatedAt"] = argv[0]
+	hash["updatedAt"] = argv[1]
 
-	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer lost its lock
+	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer cannot prove its lock
 
-	setLayoutAndMode(hash, argv[1], argv[2], versionOnly)
+	setLayoutAndMode(hash, argv[2], argv[3], versionOnly)
 
 	switch {
 	case versionOnly:
-	case len(keys) > 1:
-		hash["members"] = strconv.Itoa(len(s.sets[keys[1]]))
-	case argv[4] == "1":
-		hash["members"] = argv[3]
+	case len(rest) > 0:
+		hash["members"] = strconv.Itoa(len(s.sets[rest[0]]))
+	case argv[5] == "1":
+		hash["members"] = argv[4]
 	default:
 		delete(hash, "members")
 	}
 
-	if len(argv) > 5 && argv[5] != "" && hash["pending"] == argv[5] {
+	if len(argv) > 6 && argv[6] != "" && hash["pending"] == argv[6] {
 		delete(hash, "pending")
 	}
 
@@ -814,6 +823,14 @@ func (s *Stub) evalRecord(script string, keys, argv []string) string {
 		return s.evalSetPending(keys, argv)
 	case strings.HasPrefix(script, "-- clear pending"):
 		return s.evalClearPending(keys, argv)
+	case strings.HasPrefix(script, "-- announce"):
+		if s.refused(keys[0], argv[0]) {
+			return integer(-1)
+		}
+
+		s.strs[keys[1]] = argv[1]
+
+		return integer(1)
 	}
 
 	return s.evalMeta(keys, argv)
@@ -831,29 +848,38 @@ func (s *Stub) hset(args []string) string {
 	return integer(1 - btoi(had))
 }
 
-// evalSetPending sets the pending field of a hash and answers with the id that it replaced.
+// evalSetPending sets the pending field of a hash and answers {1, the id that it replaced}, or {0, ""} when the lock
+// does not hold the token.
 func (s *Stub) evalSetPending(keys, argv []string) string {
-	if s.isString(keys[0]) {
+	if s.refused(keys[0], argv[0]) {
+		return "*2\r\n" + integer(0) + bulk("")
+	}
+
+	if s.isString(keys[1]) {
 		return errWrongType
 	}
 
-	if s.hashes[keys[0]] == nil {
-		s.hashes[keys[0]] = map[string]string{}
+	if s.hashes[keys[1]] == nil {
+		s.hashes[keys[1]] = map[string]string{}
 	}
 
-	previous := s.hashes[keys[0]]["pending"]
-	s.hashes[keys[0]]["pending"] = argv[0]
+	previous := s.hashes[keys[1]]["pending"]
+	s.hashes[keys[1]]["pending"] = argv[1]
 
-	return bulk(previous)
+	return "*2\r\n" + integer(1) + bulk(previous)
 }
 
-// evalClearPending removes the pending field of a hash when it holds the id.
+// evalClearPending removes the pending field of a hash when it holds the id, and the lock the token.
 func (s *Stub) evalClearPending(keys, argv []string) string {
-	if s.hashes[keys[0]]["pending"] != argv[0] {
+	if s.refused(keys[0], argv[0]) {
+		return integer(-1)
+	}
+
+	if s.hashes[keys[1]]["pending"] != argv[1] {
 		return integer(0)
 	}
 
-	delete(s.hashes[keys[0]], "pending")
+	delete(s.hashes[keys[1]], "pending")
 
 	return integer(1)
 }

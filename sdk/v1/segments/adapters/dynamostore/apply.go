@@ -26,6 +26,10 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 		return 0, false, err
 	}
 
+	if change.Token == "" {
+		return 0, false, fmt.Errorf("%w: apply needs a token", store.ErrBadOptions)
+	}
+
 	if change.TTL <= 0 {
 		return 0, false, fmt.Errorf("%w: the lock life must be positive", ErrBadOptions)
 	}
@@ -52,11 +56,6 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 	var total int64
 
 	for _, batch := range change.Batches {
-		held, renewErr := s.extend(ctx, name, change.Token, change.TTL)
-		if renewErr != nil || !held {
-			return total, false, renewErr
-		}
-
 		done, stillHeld, applyErr := s.applyBatch(ctx, name, ref.Layout, unique(batch), change.Remove, change)
 		total += done
 
@@ -111,9 +110,7 @@ func (s *Store) applyBatch(
 		return s.applyKeys(ctx, name, ids, remove, change)
 	}
 
-	done, err := s.applySet(ctx, name, ids, remove)
-
-	return done, true, err
+	return s.applySet(ctx, name, ids, remove, change)
 }
 
 // Check refuses, before the writer's first write, a set segment whose final item would be too large: the members now,
@@ -169,11 +166,16 @@ func (s *Store) Check(ctx context.Context, ref *store.Ref, adds, removes iter.Se
 	return checkSetSize(name, slices.Collect(maps.Keys(final)))
 }
 
-// applySet changes the item of the set. An add that would make the item too large is refused before it is written.
-func (s *Store) applySet(ctx context.Context, name string, ids []string, remove bool) (int64, error) {
+// applySet changes the item of the set in ONE transaction of two items: the metadata item, updated only while the
+// token holds a live lock (which also pushes the life of the lock), and the item of the set. The lock is checked in the
+// same atomic step as the write. An add that would make the item too large is refused before it is written. held is
+// false when the lock was not the token's: nothing was written.
+func (s *Store) applySet(
+	ctx context.Context, name string, ids []string, remove bool, change *store.Change,
+) (int64, bool, error) {
 	item, err := s.getItem(ctx, setKeyOf(name))
 	if err != nil {
-		return 0, err
+		return 0, true, err
 	}
 
 	old := idsOf(item)
@@ -191,8 +193,12 @@ func (s *Store) applySet(ctx context.Context, name string, ids []string, remove 
 		}
 	}
 
-	if len(todo) == 0 {
-		return 0, nil
+	lease := &store.Lease{Ref: &store.Ref{Name: name}, Token: change.Token, TTL: change.TTL}
+
+	if len(todo) == 0 { // nothing to write: the lock is still proven, so a lost lock is found out
+		held, renewErr := s.extend(ctx, name, lease.Token, lease.TTL)
+
+		return 0, held, renewErr
 	}
 
 	expr := "ADD #i :ids"
@@ -202,20 +208,31 @@ func (s *Store) applySet(ctx context.Context, name string, ids []string, remove 
 	} else {
 		err = checkSetSize(name, slices.Concat(old, todo))
 		if err != nil {
-			return 0, err
+			return 0, true, err
 		}
 	}
 
-	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.table), Key: setKeyOf(name), UpdateExpression: aws.String(expr),
-		ExpressionAttributeNames:  map[string]string{"#i": dynamoproto.AttrIDs},
-		ExpressionAttributeValues: map[string]types.AttributeValue{":ids": &types.AttributeValueMemberSS{Value: todo}},
+	_, err = s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			guardItem(s.table, name, lease),
+			{Update: &types.Update{
+				TableName: aws.String(s.table), Key: setKeyOf(name), UpdateExpression: aws.String(expr),
+				ExpressionAttributeNames: map[string]string{"#i": dynamoproto.AttrIDs},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":ids": &types.AttributeValueMemberSS{Value: todo},
+				},
+			}},
+		},
 	})
-	if err != nil {
-		return 0, fmt.Errorf("UpdateItem set: %w", mapSize(err))
+
+	switch {
+	case err == nil:
+		return int64(len(todo)), true, nil
+	case canceledCondition(err, 0):
+		return 0, false, nil
 	}
 
-	return int64(len(todo)), nil
+	return 0, true, fmt.Errorf("TransactWriteItems set: %w", mapSize(err))
 }
 
 // checkSetSize refuses a member list that does not fit in the item, with room for the attributes that are not counted.
@@ -275,14 +292,9 @@ func (s *Store) applyKeys(
 	var done int64
 
 	for chunk := range slices.Chunk(requests, batchWriteLimit) {
-		held, renewErr := s.extend(ctx, name, change.Token, change.TTL)
-		if renewErr != nil || !held {
-			return done, false, renewErr
-		}
-
-		err = s.writeChunk(ctx, chunk)
-		if err != nil {
-			return done, true, err
+		held, writeErr := s.writeChunk(ctx, name, chunk, change)
+		if writeErr != nil || !held {
+			return done, held, writeErr
 		}
 
 		done += int64(len(chunk))
@@ -292,38 +304,52 @@ func (s *Store) applyKeys(
 }
 
 // writeChunk sends one BatchWriteItem and asks again for what it left unprocessed, a bounded number of times, with a
-// growing pause: items are never dropped silently.
-func (s *Store) writeChunk(ctx context.Context, requests []types.WriteRequest) error {
+// growing pause: items are never dropped silently. BatchWriteItem takes no condition, so the lock is renewed strictly
+// right before EVERY request, the first and each resend (the pauses between resends can outlast the life of a short
+// lock): a lock that is not the token's any more stops the chunk with held false, and what can still land after a loss
+// is the one request in flight.
+func (s *Store) writeChunk(
+	ctx context.Context, name string, requests []types.WriteRequest, change *store.Change,
+) (bool, error) {
 	request := map[string][]types.WriteRequest{s.table: requests}
 
 	for try := range maxUnprocessedTries {
+		held, err := s.extend(ctx, name, change.Token, change.TTL)
+		if err != nil || !held {
+			return false, err
+		}
+
 		out, err := s.api.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: request})
 		if err != nil {
-			return fmt.Errorf("BatchWriteItem: %w", err)
+			return true, fmt.Errorf("BatchWriteItem: %w", err)
 		}
 
 		if len(out.UnprocessedItems) == 0 {
-			return nil
+			return true, nil
 		}
 
 		request = out.UnprocessedItems
 
 		err = s.wait(ctx, unprocessedDelay<<try)
 		if err != nil {
-			return fmt.Errorf("BatchWriteItem: %w", err)
+			return true, fmt.Errorf("BatchWriteItem: %w", err)
 		}
 	}
 
-	return fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
+	return true, fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
 }
 
-// Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the release of
-// the lock, which the transaction takes when it is free or the token's. So a reader sees the old list or the new one,
-// and the lock is given back in the same step. The list is checked (empty, too large) before anything is written.
+// Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the guard of
+// the lock (the metadata item is updated only while the token holds a live lock). So a reader sees the old list or the
+// new one, and a swap never takes a lock. The lock stays with the token. The list is checked (empty, too large) before anything is written.
 func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	name, err := refName(ref)
 	if err != nil {
 		return 0, err
+	}
+
+	if rep.Token == "" || rep.TTL <= 0 {
+		return 0, fmt.Errorf("%w: replace needs a token and the life of its lock", store.ErrBadOptions)
 	}
 
 	if ref.Layout == store.LayoutKeys {
@@ -373,15 +399,12 @@ func (s *Store) swap(ctx context.Context, name string, rep *store.Replacement, i
 		data = types.TransactWriteItem{Delete: &types.Delete{TableName: aws.String(s.table), Key: setKeyOf(name)}}
 	}
 
-	release := types.TransactWriteItem{Update: &types.Update{
-		TableName: aws.String(s.table), Key: metaKeyOf(name),
-		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String(updateRelease),
-		ExpressionAttributeNames:  lockNames(),
-		ExpressionAttributeValues: lockValues(rep.Token, nowMillis(), 0),
-	}}
+	// the guard: the metadata item is updated only while the token holds a live lock, in the same transaction; the lock
+	// stays with the token (the writer records the change under it and releases it)
+	guard := guardItem(s.table, name, &store.Lease{Token: rep.Token, TTL: rep.TTL})
 
 	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: []types.TransactWriteItem{release, data},
+		TransactItems: []types.TransactWriteItem{guard, data},
 	})
 
 	switch {

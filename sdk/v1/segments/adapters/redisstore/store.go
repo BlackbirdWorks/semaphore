@@ -270,6 +270,10 @@ func storeErr(op string, err error) error {
 
 // Apply implements [store.Store].
 func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	if change.Token == "" {
+		return 0, false, fmt.Errorf("%w: apply needs a token", store.ErrBadOptions)
+	}
+
 	if ref.Layout == store.LayoutKeys {
 		return s.applyKeys(ctx, ref, change)
 	}
@@ -293,6 +297,10 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 // Replace implements [store.Store]: the staged import with the atomic swap of segmentadmin, under the lock that the
 // token holds. The version key is not touched: the writer announces.
 func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
+	if rep.Token == "" {
+		return 0, fmt.Errorf("%w: replace needs a token", store.ErrBadOptions)
+	}
+
 	if ref.Layout == store.LayoutKeys {
 		return 0, ErrUnsupported
 	}
@@ -325,10 +333,6 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 
 	if err != nil {
 		return writes, fmt.Errorf("swap: %w", err)
-	}
-
-	if report != nil && report.CleanupFailed {
-		return writes, fmt.Errorf("swap: %w", store.ErrNotReleased)
 	}
 
 	return writes, nil
@@ -366,14 +370,58 @@ func (s *Store) Count(ctx context.Context, ref *store.Ref, limit int) (int64, bo
 	return card, false, nil
 }
 
-// Announce implements [store.Store].
-func (s *Store) Announce(ctx context.Context, key, value string) error {
-	err := s.admin.SetValue(ctx, key, value)
+// Announce implements [store.Store]: the version key is set by a script that checks the lock first.
+func (s *Store) Announce(ctx context.Context, lease *store.Lease, key, value string) error {
+	guard, err := s.guard(ctx, lease, key)
 	if err != nil {
 		return fmt.Errorf("announce: %w", err)
 	}
 
+	err = s.admin.Announce(ctx, guard, key, value)
+	if err != nil {
+		return fmt.Errorf("announce: %w", lockErr(err))
+	}
+
 	return nil
+}
+
+// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one slot
+// in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
+// segment whose set key and metadata key were given other hash tags) no script can span them: the lock is renewed
+// strictly with a command of its own right before the write, which leaves a window of that one command.
+func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*segmentadmin.Guard, error) {
+	err := lease.Check()
+	if err != nil {
+		return nil, fmt.Errorf("check the lease: %w", err)
+	}
+
+	keys, err := keysOf(lease.Ref, lease.Token)
+	if err != nil {
+		return nil, err
+	}
+
+	guard := &segmentadmin.Guard{Lock: keys.Lock, Token: lease.Token}
+	if segmentadmin.Slot(keys.Lock) == segmentadmin.Slot(target) {
+		return guard, nil
+	}
+
+	err = s.Renew(ctx, lease.Ref, lease.Token, lease.TTL)
+	if err != nil {
+		return nil, err
+	}
+
+	guard.Unchecked = true
+
+	return guard, nil
+}
+
+// lockErr maps the refusal of a guarded script to the port's [store.ErrLockNotHeld].
+func lockErr(err error) error {
+	if errors.Is(err, segmentadmin.ErrNotHeld) {
+		return fmt.Errorf("%w: %w", store.ErrLockNotHeld, err)
+	}
+
+	return err
 }
 
 // Value implements [store.Store].
@@ -387,7 +435,12 @@ func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 }
 
 // WriteMeta implements [store.Store].
-func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
+func (s *Store) WriteMeta(ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite) (int64, error) {
+	guard, err := s.guard(ctx, lease, key)
+	if err != nil {
+		return 0, fmt.Errorf("write the metadata: %w", err)
+	}
+
 	write := &segmentadmin.MetaWrite{
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
@@ -397,19 +450,24 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 		write.CountKey = meta.CountSet.Key
 	}
 
-	version, err := s.admin.WriteMeta(ctx, key, write)
+	version, err := s.admin.WriteMeta(ctx, guard, key, write)
 	if err != nil {
-		return 0, fmt.Errorf("write the metadata: %w", err)
+		return 0, fmt.Errorf("write the metadata: %w", lockErr(err))
 	}
 
 	return version, nil
 }
 
 // SetPending implements [store.Store].
-func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
-	previous, err := s.admin.SetPending(ctx, key, id)
+func (s *Store) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {
+	guard, err := s.guard(ctx, lease, key)
 	if err != nil {
 		return "", fmt.Errorf("mark pending: %w", err)
+	}
+
+	previous, err := s.admin.SetPending(ctx, guard, key, id)
+	if err != nil {
+		return "", fmt.Errorf("mark pending: %w", lockErr(err))
 	}
 
 	return previous, nil
@@ -421,10 +479,15 @@ func (*Store) Check(context.Context, *store.Ref, iter.Seq[string], iter.Seq[stri
 }
 
 // ClearPending implements [store.Store].
-func (s *Store) ClearPending(ctx context.Context, key, id string) error {
-	err := s.admin.ClearPending(ctx, key, id)
+func (s *Store) ClearPending(ctx context.Context, lease *store.Lease, key, id string) error {
+	guard, err := s.guard(ctx, lease, key)
 	if err != nil {
 		return fmt.Errorf("clear pending: %w", err)
+	}
+
+	err = s.admin.ClearPending(ctx, guard, key, id)
+	if err != nil {
+		return fmt.Errorf("clear pending: %w", lockErr(err))
 	}
 
 	return nil
@@ -498,23 +561,18 @@ func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64
 // errCounted stops the scan of countKeys when its counter is full.
 var errCounted = errors.New("counted")
 
-// applyKeys checks the lock with its own command and then writes the member keys in one pipeline (the keys are in other
-// slots than the lock, so no step covers both: see [store.Writer]).
+// keysChunk is how many member keys one request of the keys layout carries. The lock is renewed strictly right before
+// each request, so a lock that is lost lets through at most one chunk.
+const keysChunk = 500
+
+// applyKeys writes the member keys in chunks of [keysChunk], each preceded by a strict check of the lock with its own
+// script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than each
+// other), and a script may only touch keys of one slot, so no single step covers both. The window that is left is the
+// one request in flight.
 func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
 	lock, err := keysOf(ref, change.Token)
 	if err != nil {
 		return 0, false, err
-	}
-
-	_, held, err := s.admin.ApplySet(ctx, &segmentadmin.Apply{
-		Lock: lock.Lock, Token: change.Token, Key: lock.Lock, Batches: [][]string{{}}, TTL: change.TTL,
-	})
-	if err != nil {
-		return 0, held, fmt.Errorf("check the lock: %w", err)
-	}
-
-	if !held {
-		return 0, false, nil
 	}
 
 	var keys []string
@@ -525,19 +583,59 @@ func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Cha
 		}
 	}
 
-	if change.Remove {
-		removed, _, unlinkErr := s.admin.Unlink(ctx, keys...)
-		if unlinkErr != nil {
-			return removed, true, fmt.Errorf("remove the member keys: %w", unlinkErr)
+	var total int64
+
+	for chunk := range chunks(keys) {
+		_, held, checkErr := s.admin.ApplySet(ctx, &segmentadmin.Apply{
+			Lock: lock.Lock, Token: change.Token, Key: lock.Lock, Batches: [][]string{{}}, TTL: change.TTL,
+		})
+		if checkErr != nil {
+			return total, held, fmt.Errorf("check the lock: %w", checkErr)
 		}
 
-		return removed, true, nil
+		if !held {
+			return total, false, nil
+		}
+
+		done, writeErr := s.writeKeys(ctx, chunk, change.Remove)
+		total += done
+
+		if writeErr != nil {
+			return total, true, writeErr
+		}
+	}
+
+	return total, true, nil
+}
+
+// chunks cuts the keys of a call in requests; a call without a key is one empty chunk, which still checks the lock.
+func chunks(keys []string) iter.Seq[[]string] {
+	if len(keys) == 0 {
+		return func(yield func([]string) bool) { _ = yield(nil) }
+	}
+
+	return slices.Chunk(keys, keysChunk)
+}
+
+// writeKeys sends one chunk.
+func (s *Store) writeKeys(ctx context.Context, keys []string, remove bool) (int64, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+
+	if remove {
+		removed, _, err := s.admin.Unlink(ctx, keys...)
+		if err != nil {
+			return removed, fmt.Errorf("remove the member keys: %w", err)
+		}
+
+		return removed, nil
 	}
 
 	created, err := s.admin.SetKeys(ctx, keys)
 	if err != nil {
-		return created, true, fmt.Errorf("create the member keys: %w", err)
+		return created, fmt.Errorf("create the member keys: %w", err)
 	}
 
-	return created, true, nil
+	return created, nil
 }

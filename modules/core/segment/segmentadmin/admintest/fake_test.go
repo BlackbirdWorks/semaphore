@@ -317,11 +317,11 @@ func TestFake_scans(t *testing.T) {
 	require.ErrorIs(t, fake.EachKey(t.Context(), "p:", func([]string) error { return nil }), admintest.ErrInjected)
 
 	fake.Fail("HSET", 1)
-	_, pendErr := fake.SetPending(t.Context(), live, "x")
+	_, pendErr := fake.SetPending(t.Context(), admintest.Unguarded(), live, "x")
 	require.ErrorIs(t, pendErr, admintest.ErrInjected)
 
 	fake.Fail("UNPEND", 1)
-	require.ErrorIs(t, fake.ClearPending(t.Context(), live, "x"), admintest.ErrInjected)
+	require.ErrorIs(t, fake.ClearPending(t.Context(), admintest.Unguarded(), live, "x"), admintest.ErrInjected)
 
 	fake.Fail("HGETALL", 1)
 

@@ -3,6 +3,7 @@ package dynamostore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 
@@ -70,35 +71,85 @@ func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 	return "", false, nil
 }
 
-// Announce writes a value to the version key that the relays watch.
-func (s *Store) Announce(ctx context.Context, key, value string) error {
-	_, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.table), Key: keyOf(key, dynamoproto.SKMeta),
-		UpdateExpression:          aws.String("SET #v = :v"),
-		ExpressionAttributeNames:  map[string]string{"#v": dynamoproto.AttrVersion},
-		ExpressionAttributeValues: map[string]types.AttributeValue{":v": str(value)},
-	})
+// Announce writes a value to the version key that the relays watch, in one transaction with the guard of the lock: the
+// metadata item is updated while the token holds a live lock, and the version item is written in the same step.
+func (s *Store) Announce(ctx context.Context, lease *store.Lease, key, value string) error {
+	name, err := leaseName(lease)
 	if err != nil {
-		return fmt.Errorf("UpdateItem announce: %w", err)
+		return err
+	}
+
+	_, err = s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{
+			guardItem(s.table, name, lease),
+			{Update: &types.Update{
+				TableName: aws.String(s.table), Key: keyOf(key, dynamoproto.SKMeta),
+				UpdateExpression:          aws.String("SET #v = :v"),
+				ExpressionAttributeNames:  map[string]string{"#v": dynamoproto.AttrVersion},
+				ExpressionAttributeValues: map[string]types.AttributeValue{":v": str(value)},
+			}},
+		},
+	})
+	if canceledCondition(err, 0) {
+		return notHeld("TransactWriteItems announce")
+	}
+
+	if err != nil {
+		return fmt.Errorf("TransactWriteItems announce: %w", err)
 	}
 
 	return nil
 }
 
-// SetPending marks that a change is under way and returns the mark it replaced.
-func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) {
-	name, err := nameOfMetaKey(key)
+// withLock adds the condition and the values of a live lock of the lease to the request of an update on the metadata
+// item; cond is an extra condition ("" for none), joined by AND.
+func withLock(update *dynamodb.UpdateItemInput, lease *store.Lease, cond string) {
+	if update.ExpressionAttributeNames == nil {
+		update.ExpressionAttributeNames = map[string]string{}
+	}
+
+	if update.ExpressionAttributeValues == nil {
+		update.ExpressionAttributeValues = map[string]types.AttributeValue{}
+	}
+
+	maps.Copy(update.ExpressionAttributeNames, lockNames())
+	maps.Copy(update.ExpressionAttributeValues, lockValues(lease.Token, nowMillis(), 0))
+
+	expr := condMine
+	if cond != "" {
+		expr += " AND " + cond
+	}
+
+	update.ConditionExpression = aws.String(expr)
+}
+
+// SetPending marks that a change is under way and returns the mark it replaced, in one request with the condition of
+// a live lock.
+func (s *Store) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {
+	name, err := leaseName(lease)
 	if err != nil {
 		return "", err
 	}
 
-	out, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	_, err = nameOfMetaKey(key)
+	if err != nil {
+		return "", err
+	}
+
+	update := &dynamodb.UpdateItemInput{
 		TableName: aws.String(s.table), Key: metaKeyOf(name),
 		UpdateExpression:          aws.String("SET #p = :id"),
 		ExpressionAttributeNames:  map[string]string{"#p": dynamoproto.AttrPending},
 		ExpressionAttributeValues: map[string]types.AttributeValue{":id": str(id)},
 		ReturnValues:              types.ReturnValueUpdatedOld,
-	})
+	}
+	withLock(update, lease, "")
+
+	out, err := s.api.UpdateItem(ctx, update)
+	if failedCondition(err) {
+		return "", notHeld("UpdateItem pending")
+	}
+
 	if err != nil {
 		return "", fmt.Errorf("UpdateItem pending: %w", err)
 	}
@@ -110,30 +161,64 @@ func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) 
 	return "", nil
 }
 
-// ClearPending removes the pending mark if, and only if, it holds the id.
-func (s *Store) ClearPending(ctx context.Context, key, id string) error {
-	name, err := nameOfMetaKey(key)
+// ClearPending removes the pending mark if, and only if, it holds the id and the token holds a live lock. A refused
+// condition is told apart: a lock that is not the token's is [store.ErrLockNotHeld]; a mark that is another id is no
+// error (nothing to clear).
+func (s *Store) ClearPending(ctx context.Context, lease *store.Lease, key, id string) error {
+	name, err := leaseName(lease)
 	if err != nil {
 		return err
 	}
 
-	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(s.table), Key: metaKeyOf(name),
-		ConditionExpression: aws.String("#p = :id"), UpdateExpression: aws.String("REMOVE #p"),
+	_, err = nameOfMetaKey(key)
+	if err != nil {
+		return err
+	}
+
+	update := &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name), UpdateExpression: aws.String("REMOVE #p"),
 		ExpressionAttributeNames:  map[string]string{"#p": dynamoproto.AttrPending},
 		ExpressionAttributeValues: map[string]types.AttributeValue{":id": str(id)},
-	})
-	if err != nil && !failedCondition(err) {
+	}
+	withLock(update, lease, "#p = :id")
+
+	_, err = s.api.UpdateItem(ctx, update)
+	if failedCondition(err) {
+		return s.probe(ctx, name, lease, "UpdateItem clear pending")
+	}
+
+	if err != nil {
 		return fmt.Errorf("UpdateItem clear pending: %w", err)
 	}
 
 	return nil
 }
 
+// probe tells, after a condition that joined the lock with another test failed, whether the lock was the part that
+// failed: nil when the token holds a live lock (the other test failed), else [store.ErrLockNotHeld]. It pushes the life
+// of the lock forward, which only a live holder can do.
+func (s *Store) probe(ctx context.Context, name string, lease *store.Lease, what string) error {
+	held, err := s.extend(ctx, name, lease.Token, lease.TTL)
+	if err != nil {
+		return fmt.Errorf("%s: %w", what, err)
+	}
+
+	if !held {
+		return notHeld(what)
+	}
+
+	return nil
+}
+
 // WriteMeta records a change in one request: the version grows by one (ADD, so that two writers never lose a count) and
-// the other fields are set; the new version is returned.
-func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
-	name, err := nameOfMetaKey(key)
+// the other fields are set; the new version is returned. The request carries the condition of a live lock.
+func (s *Store) WriteMeta(ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite) (int64, error) {
+	name, err := leaseName(lease)
+	if err != nil {
+		return 0, err
+	}
+
+	_, err = nameOfMetaKey(key)
 	if err != nil {
 		return 0, err
 	}
@@ -143,12 +228,12 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 		return 0, err
 	}
 
-	version, err := s.sendMeta(ctx, name, meta, members, known, 0)
+	version, err := s.sendMeta(ctx, lease, name, meta, members, known, 0)
 	if err == nil || !isValidation(err) {
 		return version, err
 	}
 
-	return s.repairMeta(ctx, name, meta, members, known)
+	return s.repairMeta(ctx, lease, name, meta, members, known)
 }
 
 // membersOf is the count that the record holds: of the set that the store counts in the same step, else the one given.
@@ -217,7 +302,6 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 
 		removes = append(removes, "#p")
 		values[":cp"] = str(meta.ClearPending)
-		update.ConditionExpression = aws.String("#p = :cp")
 	}
 
 	expr := "SET " + strings.Join(sets, ", ") + add
@@ -231,17 +315,30 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 }
 
 func (s *Store) sendMeta(
-	ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool, next int64,
+	ctx context.Context, lease *store.Lease, name string, meta *store.MetaWrite, members int64, known bool, next int64,
 ) (int64, error) {
 	update := metaUpdate(meta, members, known, next)
 	update.TableName, update.Key = aws.String(s.table), metaKeyOf(name)
 
+	cond := ""
+	if meta.ClearPending != "" {
+		cond = "#p = :cp"
+	}
+
+	withLock(update, lease, cond)
+
 	out, err := s.api.UpdateItem(ctx, update)
-	if err != nil && failedCondition(err) {
+	if err != nil && failedCondition(err) && meta.ClearPending != "" {
+		// the mark is not the one that this write ends (a newer one stays): write again without ending it, still under
+		// the condition of the lock, which then decides
 		again := *meta
 		again.ClearPending = ""
 
-		return s.sendMeta(ctx, name, &again, members, known, next)
+		return s.sendMeta(ctx, lease, name, &again, members, known, next)
+	}
+
+	if err != nil && failedCondition(err) {
+		return 0, notHeld("UpdateItem meta")
 	}
 
 	if err != nil {
@@ -265,7 +362,7 @@ func (s *Store) sendMeta(
 // version restarts from what a reading of it gives, plus one; a text of more than 15 digits counts as zero, as for the
 // other stores. The writer holds the lock, so nobody else raises it.
 func (s *Store) repairMeta(
-	ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool,
+	ctx context.Context, lease *store.Lease, name string, meta *store.MetaWrite, members int64, known bool,
 ) (int64, error) {
 	item, err := s.getItem(ctx, metaKeyOf(name))
 	if err != nil {
@@ -283,5 +380,5 @@ func (s *Store) repairMeta(
 		}
 	}
 
-	return s.sendMeta(ctx, name, meta, members, known, old+1)
+	return s.sendMeta(ctx, lease, name, meta, members, known, old+1)
 }

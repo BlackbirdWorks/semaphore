@@ -779,7 +779,7 @@ func fingerprintPath(ctx context.Context, back *backend, target *segmentadmin.Ta
 
 	_, err = back.store.WriteMeta(
 		ctx,
-		meta,
+		admintest.Unguarded(), meta,
 		&segmentadmin.MetaWrite{
 			UpdatedAt: "2026-01-01T00:00:00Z",
 			Layout:    string(redissegment.LayoutSet),
@@ -817,7 +817,7 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 
 	version, err := back.store.WriteMeta(
 		ctx,
-		meta,
+		admintest.Unguarded(), meta,
 		&segmentadmin.MetaWrite{
 			UpdatedAt: "2026-01-01T00:00:00Z",
 			Layout:    string(redissegment.LayoutSet),
@@ -882,7 +882,7 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 			}),
 			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
 			call(func() (*segments.Report, error) {
-				mark, markErr := writer.MarkPending(ctx, name)
+				mark, markErr := writer.MarkPending(ctx, name, "e2e-mark-token")
 				if markErr != nil {
 					return nil, fmt.Errorf("mark: %w", markErr)
 				}

@@ -244,7 +244,7 @@ func TestWriter_Record(t *testing.T) {
 				mem.Mark(metaKeyOf(tt.segment), tt.earlier)
 			}
 
-			mark, err := writer.MarkPending(t.Context(), tt.segment)
+			mark, err := markUnderLock(t, mem, writer, tt.segment)
 			require.NoError(t, err)
 
 			if tt.foreign != "" {
@@ -276,7 +276,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a", "b")
 
 		writer := newWriter(t, mem)
-		mark, err := writer.MarkPending(t.Context(), segVIP)
+		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
 		mem.Fail("META", 1)
@@ -318,7 +318,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a", "b")
 
 		writer := newWriter(t, mem)
-		mark, err := writer.MarkPending(t.Context(), segVIP)
+		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
 		_, err = writer.Record(t.Context(), segVIP, mark)
@@ -336,8 +336,9 @@ func TestWriter_Record(t *testing.T) {
 	t.Run("unknown", func(t *testing.T) {
 		t.Parallel()
 
-		writer := newWriter(t, segmentstest.NewMemory())
-		mark, err := writer.MarkPending(t.Context(), segVIP)
+		mem := segmentstest.NewMemory()
+		writer := newWriter(t, mem)
+		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
 		_, err = writer.Record(t.Context(), segNope, mark)

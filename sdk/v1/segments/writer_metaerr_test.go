@@ -161,7 +161,7 @@ func TestWriter_Set_observedVersion(t *testing.T) {
 			mem.Seed(refOf(segVIP), tt.seed...)
 
 			for range tt.recorded {
-				_, err := mem.WriteMeta(t.Context(), vipMeta, &store.MetaWrite{
+				mem.PlantMeta(vipMeta, &store.MetaWrite{
 					UpdatedAt: clock.Now().
 						UTC(),
 					Layout:     store.LayoutSet,
@@ -169,7 +169,6 @@ func TestWriter_Set_observedVersion(t *testing.T) {
 					Members:    1,
 					HasMembers: true,
 				})
-				require.NoError(t, err)
 			}
 
 			rep, err := newWriter(t, mem).Set(t.Context(), segVIP, tt.seed, tt.opts...)

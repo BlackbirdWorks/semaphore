@@ -389,8 +389,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			between: func(t *testing.T, world *ddbWorld) {
 				t.Helper()
 
-				_, err := world.mem.SetPending(t.Context(), segments.MetaKey("", ddbSnap), "dead-writer")
-				require.NoError(t, err)
+				world.mem.Mark(segments.MetaKey("", ddbSnap), "dead-writer")
 			},
 		},
 	}

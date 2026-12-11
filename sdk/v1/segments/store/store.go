@@ -8,18 +8,20 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
+
+// ErrBadOptions is returned for a call that cannot be sent: a mutating call with no token, or with no segment. It is
+// the same error as the one of the writer options.
+var ErrBadOptions = segmentadmin.ErrBadOptions
 
 // ErrMaybeChanged is wrapped by an error of [Writer.Replace] that does not say whether the swap happened (the reply
 // was lost, or a step after the swap failed): the writer then tells the relays, as for a partial change.
 var ErrMaybeChanged = errors.New("the store may have changed")
-
-// ErrNotReleased is wrapped by an error of [Writer.Replace] that swapped the members and then could not release the
-// lock: the change happened, and the lock ends by its ttl. The writer tries to release it again and reports it when
-// that fails too.
-var ErrNotReleased = errors.New("the swap happened, but the lock was not released")
 
 // ErrRefused is wrapped by an error of [Writer.Apply] or [Writer.Replace] that refused the change before it wrote
 // anything (a set that would not fit the store): the writer then clears its pending mark and raises no signal.
@@ -30,6 +32,29 @@ var ErrRefused = errors.New("the store refused the change before writing")
 // token does not hold a live lock (it expired, or was taken over): nothing was written, and the writer reports its
 // lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
+
+// Lease is what every mutating call of a writer carries: the segment and the token of the lock that the call holds.
+// The store decides, in the same step as the write wherever it can, whether the token holds a live lock of the segment.
+// There is no call that mutates a segment without one, and an empty token is refused with [ErrBadOptions]: a writer
+// cannot forget the lock, the compiler sees to it.
+type Lease struct {
+	// Ref is the segment that the lock belongs to.
+	Ref *Ref
+	// Token is the token that the lock of the segment must hold, alive.
+	Token string
+	// TTL is the life of the lock. A store that cannot check the lock in the step of the write (the metadata key lies
+	// in another slot than the lock key) renews the lock to this life right before the write.
+	TTL time.Duration
+}
+
+// Check refuses a lease that names no segment or no token with [ErrBadOptions].
+func (l *Lease) Check() error {
+	if l == nil || l.Ref == nil || l.Token == "" || l.TTL <= 0 {
+		return fmt.Errorf("%w: a mutating call needs the segment, the token and the life of its lock", ErrBadOptions)
+	}
+
+	return nil
+}
 
 // Layout is how the members of a segment are stored.
 type Layout string
@@ -158,43 +183,53 @@ type Reader interface {
 	Meta(ctx context.Context, key string) (meta Meta, ok bool, err error)
 }
 
-// Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer, held and not ended
-// at the moment of the write: neither takes a lock, so a writer whose lock ended finds out ([ErrLockNotHeld]).
+// Writer is the changes of a segment.
+//
+// THE LOCK RULE. One lock for each segment lives in the store: taken once at the start of a call ([Locker.Lock]),
+// about a minute long, renewed while the call writes ([Locker.Renew]), ended by time, advisory for everyone who does
+// not use the SDK. Every method below that changes anything that belongs to a segment (its members, its metadata record,
+// its pending mark, its version key) takes the token of the lock, and the store decides in the same step as the write,
+// wherever it can, that this token holds a lock that has not ended. A write whose token does not is refused with an
+// error that wraps [ErrLockNotHeld] (for [Writer.Apply] and [Writer.Replace] see their own comments), and nothing is
+// changed. Where one step cannot cover the write (the member keys of the keys layout, which lie in other slots or
+// items than the lock) the adapter renews the lock strictly right before every request that it sends, so that the
+// window that is left is one request. A call with an empty token is refused with [ErrBadOptions]. Reads, [Locker.Lock]
+// (it takes the lock), [Locker.Renew] and [Locker.Unlock] (it compares the token) are the only methods without a lease.
 type Writer interface {
 	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
 	// not (it expired, or another writer took it), and nothing is written by the batch that found out. changed counts
-	// the ids that were new (or removed). The guarantee has two strengths. A set layout checks the lock in the same step
-	// as each batch. The keys layout cannot: its member keys lie in other cluster slots than the lock key, so no single
-	// step covers both. An adapter checks the lock, and refreshes its life, with its own command before the writes of
-	// each call (one pipeline of batches), which is not atomic with them: a lock lost after the check lets the writes of
-	// that call through, and the next call finds out.
+	// the ids that were new (or removed). A set layout checks the lock in the same step as each batch. The keys layout
+	// cannot (its member keys lie in other slots, or other items, than the lock): the adapter renews the lock, strictly,
+	// right before each request that it sends, and sends bounded requests, so a lock lost after a check lets through
+	// the one request that is in flight and no more.
 	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
 	// Check tells, before the writer has written anything, whether the store can hold the members that remain when the
 	// change is done (the current members, less the removes, plus the adds). A store that has no limit on the size of a
 	// segment answers nil. A store that has one refuses a list that would not fit with an error that wraps [ErrRefused],
-	// so that nothing is half applied: the writer calls it once for the whole call, on the final list.
+	// so that nothing is half applied: the writer calls it once for the whole call, on the final list. It reads only.
 	Check(ctx context.Context, ref *Ref, adds, removes iter.Seq[string]) error
 	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
-	// It runs under the lock of the token: a lock that another token holds is an error and nothing changes; a free
-	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done;
-	// a swap that happened and whose release failed is an error that wraps [ErrNotReleased].
+	// It runs under the lock of the token: a lock that another token holds, or that has ended, is an error that wraps
+	// [ErrLockNotHeld] and nothing changes (a swap never takes a lock). The lock stays with the token afterwards, so the
+	// writer can record the change under it; the writer releases it with [Locker.Unlock].
 	// A layout that cannot be swapped is an error. writes counts the commands it sent. Another writer may take the lock
 	// once it is released and before the first writer records its change: the count that [Writer.WriteMeta] records is
 	// taken at the write, so it stays true, but the order of the two records is not guaranteed.
 	Replace(ctx context.Context, ref *Ref, rep *Replacement) (writes int64, err error)
-	// Announce writes a value to the version key that the relays watch.
-	Announce(ctx context.Context, key, value string) error
+	// Announce writes a value to the version key that the relays watch, if the lease holds a live lock.
+	Announce(ctx context.Context, lease *Lease, key, value string) error
 	// WriteMeta records a change in one step: the version grows by one and the other fields are set. It returns the
-	// new version.
-	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// new version. It is refused when the lease holds no live lock.
+	WriteMeta(ctx context.Context, lease *Lease, key string, meta *MetaWrite) (version int64, err error)
 	// SetPending records, durably in the store, that a change under way is not yet announced: the id replaces any
 	// earlier one and the version is not touched. The call returns the id that it replaced (empty when there was none),
 	// read and replaced in one step, so that a mark that another writer sets meanwhile is never replaced unseen. A
-	// writer sets it before the first write of a changing call, and a successful announcement clears it (see
-	// [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark for the next call to find.
-	SetPending(ctx context.Context, key, id string) (previous string, err error)
-	// ClearPending removes the pending mark if, and only if, it holds the id.
-	ClearPending(ctx context.Context, key, id string) error
+	// writer sets it after it holds the lock, before the first write of a changing call, and a successful announcement
+	// clears it (see [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark for the next call to
+	// find. A writer that lost the lock can no longer touch the mark: it stays for the next writer or a bump.
+	SetPending(ctx context.Context, lease *Lease, key, id string) (previous string, err error)
+	// ClearPending removes the pending mark if, and only if, it holds the id and the lease holds a live lock.
+	ClearPending(ctx context.Context, lease *Lease, key, id string) error
 }
 
 // Store is what a store of segment members offers to the writer. Every method takes the context of the call. An error

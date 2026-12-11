@@ -32,12 +32,14 @@ type crashing struct {
 	fail bool
 }
 
-func (c *crashing) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite) (int64, error) {
+func (c *crashing) WriteMeta(
+	ctx context.Context, lease *store.Lease, key string, meta *store.MetaWrite,
+) (int64, error) {
 	if c.fail {
 		return 0, errCrash
 	}
 
-	version, err := c.Store.WriteMeta(ctx, key, meta)
+	version, err := c.Store.WriteMeta(ctx, lease, key, meta)
 	if err != nil {
 		return 0, fmt.Errorf("write meta: %w", err)
 	}
