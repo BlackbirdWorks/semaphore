@@ -5,7 +5,9 @@ package dynamodbexporter_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -111,6 +113,44 @@ func (tb table) get(t *testing.T, partition, sort string) map[string]types.Attri
 	return out.Item
 }
 
+// total is the sum of the totals of every writer of a flag in a bucket, read consistently from the partition; found is
+// the number of writer items.
+func (tb table) total(t *testing.T, partition, flag string) (int64, int) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(t.Context(), bound)
+	defer cancel()
+
+	var (
+		sum, found int64
+		start      map[string]types.AttributeValue
+	)
+
+	for {
+		out, err := tb.client.Query(ctx, &dynamodb.QueryInput{
+			TableName: aws.String(tb.name), ConsistentRead: aws.Bool(true),
+			KeyConditionExpression:    aws.String("pk = :p"),
+			ExpressionAttributeValues: map[string]types.AttributeValue{":p": strAttr(partition)},
+			ExclusiveStartKey:         start,
+		})
+		require.NoError(t, err)
+
+		for _, item := range out.Items {
+			name, _, ok := dynamoschema.SplitCounterSK(textOf(t, item, "sk"))
+			if ok && name == flag {
+				sum += intOf(t, item, "n")
+				found++
+			}
+		}
+
+		if out.LastEvaluatedKey == nil {
+			return sum, int(found)
+		}
+
+		start = out.LastEvaluatedKey
+	}
+}
+
 func strAttr(value string) *types.AttributeValueMemberS {
 	return &types.AttributeValueMemberS{Value: value}
 }
@@ -153,17 +193,18 @@ func TestDocker_CountsAddAcrossFlushes(t *testing.T) {
 	send(t, exp, usageEvent("web", "f", 3, used))
 	send(t, exp, usageEvent("web", "f", 4, used))
 
-	hour := tbl.get(t, dynamoschema.HourPK("web", used.Truncate(time.Hour)), "f")
-	require.NotNil(t, hour)
-	assert.EqualValues(t, 7, intOf(t, hour, "n"))
-	assert.Equal(t, used.Truncate(time.Hour).Add(time.Hour+time.Hour).Unix(), intOf(t, hour, "exp"))
+	hourly := dynamoschema.HourPK("web", used.Truncate(time.Hour))
+	sum, writers := tbl.total(t, hourly, "f")
+	assert.EqualValues(t, 7, sum, "the writer holds its running total")
+	assert.Equal(t, 1, writers, "one item for one writer")
 
-	day := tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "f")
-	require.NotNil(t, day)
-	assert.EqualValues(t, 7, intOf(t, day, "n"))
+	daily := dynamoschema.DayPK("web", used.Truncate(24*time.Hour))
+	sum, writers = tbl.total(t, daily, "f")
+	assert.EqualValues(t, 7, sum)
+	assert.Equal(t, 1, writers)
 }
 
-// N exporters write the same keys at once: no count is lost. The counts are added on the server.
+// N exporters write the same keys at once: no count is lost. Each is a writer of its own items.
 func TestDocker_ConcurrentExportersLoseNothing(t *testing.T) {
 	t.Parallel()
 
@@ -198,14 +239,18 @@ func TestDocker_ConcurrentExportersLoseNothing(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	hour := used.Truncate(time.Hour)
-	assert.EqualValues(t, writers*flushes, intOf(t, tbl.get(t, dynamoschema.HourPK("web", hour), "shared"), "n"))
-	assert.EqualValues(t, 2*writers*flushes, intOf(t, tbl.get(t, dynamoschema.HourPK("web", hour), "other"), "n"))
-	assert.EqualValues(
-		t,
-		writers*flushes,
-		intOf(t, tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "shared"), "n"),
-	)
+	hour := dynamoschema.HourPK("web", used.Truncate(time.Hour))
+	day := dynamoschema.DayPK("web", used.Truncate(24*time.Hour))
+
+	sum, found := tbl.total(t, hour, "shared")
+	assert.EqualValues(t, writers*flushes, sum)
+	assert.Equal(t, writers, found, "one item for each writer")
+
+	sum, _ = tbl.total(t, hour, "other")
+	assert.EqualValues(t, 2*writers*flushes, sum)
+
+	sum, _ = tbl.total(t, day, "shared")
+	assert.EqualValues(t, writers*flushes, sum)
 }
 
 func TestDocker_LastUseNeverMovesBack(t *testing.T) {
@@ -304,9 +349,9 @@ func TestDocker_UnusualNames(t *testing.T) {
 
 	for _, set := range sets {
 		for _, flag := range flags {
-			item := tbl.get(t, dynamoschema.HourPK(set, used.Truncate(time.Hour)), flag)
-			require.NotNil(t, item, "set %q flag %q", set, flag)
-			assert.EqualValues(t, 4, intOf(t, item, "n"), "set %q flag %q", set, flag)
+			sum, found := tbl.total(t, dynamoschema.HourPK(set, used.Truncate(time.Hour)), flag)
+			assert.EqualValues(t, 4, sum, "set %q flag %q", set, flag)
+			assert.Equal(t, 1, found, "set %q flag %q", set, flag)
 		}
 	}
 }
@@ -321,32 +366,95 @@ func TestDocker_MissingTable(t *testing.T) {
 	assert.NotContains(t, err.Error(), tbl.name)
 }
 
-// An item that DynamoDB refuses for good is dropped and the rest is written: here a counter whose n is not a number,
-// so that the ADD is a ValidationException.
-func TestDocker_RefusedItemIsDropped(t *testing.T) {
+// poisoner puts a counter whose n is not a number under the key of the first write of a flag, as a damaged table would.
+type poisoner struct {
+	*dynamodb.Client
+	flag string
+}
+
+func (p poisoner) UpdateItem(
+	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	name, _, ok := dynamoschema.SplitCounterSK(strValue(in.Key["sk"]))
+	if ok && name == p.flag && strings.HasPrefix(strValue(in.Key["pk"]), "u2#h#") {
+		_, err := p.PutItem(ctx, &dynamodb.PutItemInput{
+			TableName: in.TableName,
+			Item:      map[string]types.AttributeValue{"pk": in.Key["pk"], "sk": in.Key["sk"], "n": strAttr("not a number")},
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return p.Client.UpdateItem(ctx, in, opts...)
+}
+
+func strValue(value types.AttributeValue) string {
+	got, _ := value.(*types.AttributeValueMemberS)
+	if got == nil {
+		return ""
+	}
+
+	return got.Value
+}
+
+// A counter item that cannot take a number (its n is a string) does not fail the flush or hold the others back: the
+// condition refuses it (a string is not a number) and the rest is written.
+func TestDocker_DamagedItemDoesNotBlockTheRest(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
 	used := now().Add(-time.Minute)
-	badKey := dynamoschema.HourPK("web", used.Truncate(time.Hour))
+	hour := dynamoschema.HourPK("web", used.Truncate(time.Hour))
+	exp := tbl.exporter()
+	exp.Client = poisoner{Client: tbl.client, flag: "bad"}
 
-	ctx, cancel := context.WithTimeout(t.Context(), bound)
-	defer cancel()
+	send(t, exp, usageEvent("web", "bad", 1, used), usageEvent("web", "good", 5, used))
 
-	_, err := tbl.client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String(tbl.name),
-		Item: map[string]types.AttributeValue{
-			"pk": strAttr(badKey),
-			"sk": strAttr("bad"),
-			"n":  strAttr("not a number"),
-		},
-	})
-	require.NoError(t, err)
+	sum, _ := tbl.total(t, hour, "good")
+	assert.EqualValues(t, 5, sum, "the rest is written")
 
-	send(t, tbl.exporter(), usageEvent("web", "bad", 1, used), usageEvent("web", "good", 5, used))
+	day, _ := tbl.total(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "bad")
+	assert.EqualValues(t, 1, day, "the daily counter of the same flag is no part of the damage")
+}
 
-	assert.EqualValues(t, 5, intOf(t, tbl.get(t, badKey, "good"), "n"), "the rest is written")
-	assert.Equal(t, "not a number", textOf(t, tbl.get(t, badKey, "bad"), "n"))
-	assert.EqualValues(t, 1, intOf(t, tbl.get(t, dynamoschema.DayPK("web", used.Truncate(24*time.Hour)), "bad"), "n"),
-		"the daily counter of the same flag is no part of the refusal")
+// lostAnswer applies every write and then answers with an error while it is on.
+type lostAnswer struct {
+	*dynamodb.Client
+	on atomic.Bool
+}
+
+func (l *lostAnswer) UpdateItem(
+	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	out, err := l.Client.UpdateItem(ctx, in, opts...)
+	if err == nil && l.on.Load() && strings.Contains(strValue(in.Key["sk"]), "#") {
+		return nil, errRefused
+	}
+
+	return out, err
+}
+
+// A flush whose answers were lost fails after it was applied, and the manager then drops its records: the next
+// flush, with a larger count, reads the stored total back from the refusal and writes on top of it. The emulator
+// must return the item with the refusal.
+func TestDocker_DroppedAfterLostAnswerKeepsTheLanded(t *testing.T) {
+	t.Parallel()
+
+	tbl := newTable(t, true)
+	lossy := &lostAnswer{Client: tbl.client}
+	exp := tbl.exporter()
+	exp.Client = lossy
+	used := now().Add(-time.Minute)
+
+	lossy.on.Store(true)
+	require.Error(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("web", "f", 5, used)}))
+	lossy.on.Store(false)
+
+	// the manager dropped the first record; the new one starts another delivery and is larger
+	send(t, exp, usageEvent("web", "f", 9, used.Add(time.Second)))
+
+	sum, found := tbl.total(t, dynamoschema.HourPK("web", used.Truncate(time.Hour)), "f")
+	assert.EqualValues(t, 14, sum)
+	assert.Equal(t, 1, found)
 }
