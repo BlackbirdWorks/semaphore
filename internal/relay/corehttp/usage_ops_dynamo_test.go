@@ -11,7 +11,9 @@ import (
 )
 
 // opsDynamoUsageRig is a relay whose only usage exporter is of kind dynamodb, on the endpoint, with the table of the
-// entry named in tableName.
+// entry named in tableName. A read of a whole flag set is 257 calls for each bucket (one for each of the 256 shards of
+// the packed counters and one for the shared items of earlier versions), so the request timeout of the connection is 60
+// seconds: a CI runner that shares the emulator with other tests answered 514 calls in more than 5 seconds.
 func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, tableName string) *v2 {
 	tb.Helper()
 
@@ -20,7 +22,7 @@ func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, ta
 	return buildV2(tb, &v2Options{
 		flags: loadtest.ManyFlagsYAML(3),
 		connections: "  usagestore:\n    type: dynamodb\n    region: " + region + "\n    endpoint: " + endpoint + "\n" +
-			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 10}\n" +
+			"    timeouts: {request: 60s}\n    retry: {maxAttempts: 10}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: OPS_USAGE_DDB_AK}, " +
 			"secretAccessKey: {fromEnv: OPS_USAGE_DDB_SK}}\n",
 		secrets: bootstrap.LoadOptions{
