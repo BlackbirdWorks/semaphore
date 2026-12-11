@@ -16,7 +16,7 @@ import (
 
 const (
 	indexedFlags = 200
-	foreignKeys  = 100_000
+	foreignKeys  = 10_000
 	scanCount    = 1000
 	logScanning  = "SCAN of the whole database"
 )

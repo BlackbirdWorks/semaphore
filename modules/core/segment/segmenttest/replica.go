@@ -59,7 +59,7 @@ func StartReplicaPair(tb testing.TB) (*Server, *Server) {
 }
 
 // AwaitReplica blocks until the replica has every write that was sent to this primary before the call: it writes a
-// marker key and sends WAIT 1 behind it on the same connection, and the replica takes writes in order. It is the
+// marker key and sends WAIT 1 behind it on one dedicated connection, and the replica takes writes in order. It is the
 // primitive for a test that writes to the primary and reads from the replica; it says nothing of how long the replica
 // takes.
 func (s *Server) AwaitReplica(tb testing.TB) {
@@ -67,16 +67,19 @@ func (s *Server) AwaitReplica(tb testing.TB) {
 
 	opt := s.ValkeyOption()
 	opt.DisableRetry = false
-	opt.PipelineMultiplex = -1 // one connection: the marker and the WAIT are in the same stream
 
 	client, err := valkey.NewClient(opt)
 	require.NoError(tb, err)
 
 	defer client.Close()
 
-	results := client.DoMulti(context.Background(),
-		client.B().Set().Key("segmenttest:await").Value("1").Build(),
-		client.B().Arbitrary("WAIT").Args(strconv.Itoa(replicaCount), replicaWaitMillis).Build(),
+	// WAIT covers the writes of its own connection: the marker and the WAIT go through one dedicated connection
+	dedicated, release := client.Dedicate()
+	defer release()
+
+	results := dedicated.DoMulti(context.Background(),
+		dedicated.B().Set().Key("segmenttest:await").Value("1").Build(),
+		dedicated.B().Arbitrary("WAIT").Args(strconv.Itoa(replicaCount), replicaWaitMillis).Build(),
 	)
 	require.NoError(tb, results[0].Error())
 
