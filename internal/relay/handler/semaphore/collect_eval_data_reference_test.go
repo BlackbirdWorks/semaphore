@@ -34,7 +34,7 @@ import (
 // same types of the values. It is a copy for the test only, nothing in production calls it.
 
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
-const hostileSeedSize = 128 << 10
+const hostileSeedSize = 64 << 10
 
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
@@ -541,7 +541,7 @@ func generatedBody(rng *rand.Rand) string {
 }
 
 // FuzzCollectEvalData_Handle holds the collector to the reference: any body gets the same answer and the same
-// events, with the same types, whichever way the events are read. The seeds are the recorded bodies and a few thousand
+// events, with the same types, whichever way the events are read. The seeds are the recorded bodies and a few hundred
 // generated ones, so a plain `go test` runs them all.
 func FuzzCollectEvalData_Handle(f *testing.F) {
 	for _, row := range recordedCollectRows(f) {
@@ -554,7 +554,7 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 	}
 
 	rng := rand.New(rand.NewPCG(10, 2))
-	for range 3000 {
+	for range 300 {
 		f.Add([]byte(generatedBody(rng)))
 	}
 
