@@ -53,7 +53,7 @@ func HelpVars() kong.Vars {
 		"helpSegColumn":  "CSV column of the id, from 1",
 		"helpSegBatch":   "Ids of one SADD",
 		"helpSegMaxLine": "Longest line; a longer one is rejected",
-		"helpSegTTL":     "Life of the temporary key, refreshed by each batch",
+		"helpSegTTL":     "Life of the temporary key and of the lock, renewed by each batch (default one minute)",
 		"helpSegEmpty":   "Accept an input with no id: the segment is emptied",
 		"helpSegDry": "Read and validate the input, write nothing; with --diff or a keys layout segment, print the " +
 			"planned counts",

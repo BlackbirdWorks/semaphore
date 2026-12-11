@@ -7,6 +7,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -43,9 +44,11 @@ type run struct {
 	chunk   []string
 	stale   int64
 	locked  bool
-	unsure  bool // a call failed after it was sent: what it confirmed is not all it did
-	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
-	record  bool // the call records a change that was made elsewhere: it ends its own mark only
+	// renewedAt is when the lock was last taken or renewed, by the clock of the writer.
+	renewedAt time.Time
+	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
+	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
+	record    bool // the call records a change that was made elsewhere: it ends its own mark only
 	// keyDone: the change that the call records wrote the version key itself, so the call does not write it again
 	keyDone bool
 	sent    bool
@@ -181,6 +184,31 @@ func (r *run) start(ctx context.Context) error {
 	}
 
 	r.locked = true
+	r.renewedAt = clock.Now()
+
+	return nil
+}
+
+// keepLock renews the lock during a long read (the listing of the store, the reading of the input) once a third of its
+// life has passed since it was last taken or renewed, so that a healthy writer never loses it. Taking the lock again
+// with the same token is the renewal (the port answers true to it). A lock that another writer holds is
+// [ErrLockLost]: nothing was written yet in a read phase, and the call ends.
+func (r *run) keepLock(ctx context.Context) error {
+	ttl := r.writer.cfg.lockTTL
+	if !r.locked || clock.Now().Sub(r.renewedAt) < ttl/lockRenewDivisor {
+		return nil
+	}
+
+	held, err := r.writer.store.Lock(ctx, &r.seg.ref, r.token, ttl)
+	if err != nil {
+		return fmt.Errorf("renew the lock: %w", err)
+	}
+
+	if !held {
+		return ErrLockLost
+	}
+
+	r.renewedAt = clock.Now()
 
 	return nil
 }
@@ -361,7 +389,12 @@ func (r *run) readStore(ctx context.Context) error {
 			r.members[id] = stateStale
 		}
 
-		err := ctx.Err()
+		err := r.keepLock(ctx)
+		if err != nil {
+			return err
+		}
+
+		err = ctx.Err()
 		if err != nil {
 			return fmt.Errorf("stopped: %w", err)
 		}
@@ -381,6 +414,11 @@ func (r *run) readInput(ctx context.Context, src Source) error {
 		err := ctx.Err()
 		if err != nil {
 			return fmt.Errorf("stopped: %w", err)
+		}
+
+		err = r.keepLock(ctx)
+		if err != nil {
+			return err
 		}
 
 		rec, err := src.Next()

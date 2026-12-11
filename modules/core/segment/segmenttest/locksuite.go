@@ -46,9 +46,14 @@ func lockWriter(
 		versionKey = "lock:" + ref.Name + ":version"
 	}
 
+	var opts []segments.Option
+	if ttl > 0 { // zero: the default life
+		opts = append(opts, segments.WithLockTTL(ttl))
+	}
+
 	writer, err := segments.New(backend, []segments.Definition{{
 		Name: ref.Name, Key: ref.Key, Mode: mode, Layout: layout, VersionKey: versionKey,
-	}}, segments.WithLockTTL(ttl))
+	}}, opts...)
 	require.NoError(t, err)
 
 	return writer, ref, keys.Lock
@@ -67,6 +72,12 @@ func RunLockExpiry(t *testing.T, newStore func(t *testing.T) (store.Store, Raw),
 		t.Parallel()
 
 		runLockInCall(t, newStore)
+	})
+
+	t.Run("the default life of the lock is one minute", func(t *testing.T) {
+		t.Parallel()
+
+		runLockDefault(t, newStore)
 	})
 
 	t.Run("a batch renews the life of the lock", func(t *testing.T) {
@@ -199,6 +210,27 @@ func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 			assert.True(t, checked, "the call read its input or reached its first write under the lock")
 		})
 	}
+}
+
+// runLockDefault pins the default life of the lock: a writer made without WithLockTTL holds a lock of at most a minute.
+func runLockDefault(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	writer, ref, lockKey := lockWriter(t, backend, 0, segments.ModeSnapshot, store.LayoutSet)
+	ctx := t.Context()
+
+	checked := false
+	src := &lifeSource{ids: []string{"a"}, check: func() {
+		checked = true
+
+		lifeOf(ctx, t, raw, lockKey, time.Minute, "default life")
+	}}
+
+	_, err := writer.AddFrom(ctx, ref.Name, src)
+	require.NoError(t, err)
+	assert.True(t, checked)
+	assert.Equal(t, time.Minute, segments.DefaultLockTTL)
 }
 
 func runLockRenewed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {

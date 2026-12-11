@@ -25,7 +25,7 @@ const (
 	// MaxBatchSize is the most members of one SADD: a batch is one command that the server runs alone.
 	MaxBatchSize = 100_000
 	// DefaultTempTTL is the life of the temporary key when ImportOptions.TempTTL is zero.
-	DefaultTempTTL = time.Hour
+	DefaultTempTTL = time.Minute
 	// cleanupTimeout bounds the removal of the temporary key and the release of the lock after a failure.
 	cleanupTimeout = 10 * time.Second
 	// minTempTTL is the shortest ttl of the temporary key: PEXPIRE with 0 deletes the key.

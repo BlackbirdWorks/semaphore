@@ -163,9 +163,10 @@ metadata is in the slot of the default key of a set.
 ## Safety
 
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
-  uses, and it expires after one hour (`segments.WithLockTTL`) if a writer dies.
-  - A writer that crashed holds every other writer of that segment off for up to that hour (they get `ErrWriterRunning`). Pass a shorter
-    `segments.WithLockTTL` (one second or more; every batch renews it) to bound that. The `semaphore-cli segment` commands use the one-hour default and have no flag for it.
+  uses, and it lives one minute (`segments.WithLockTTL`, one second or more).
+  - A healthy writer renews the lock as it works: with every batch, and during the long reads of the store and of the input.
+  - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
+  - `semaphore-cli segment import` and `sync` take the same one-minute lock; `--temp-ttl` sets its life.
   - A `set` segment checks the lock with every batch. A `keys` segment checks it before every round trip of batches,
     so a lock lost in between is noticed by the next one.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.

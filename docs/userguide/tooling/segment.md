@@ -154,7 +154,7 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap) |
+| `--temp-ttl` | duration | `1m` | Life of the temporary key (the atomic swap) and of the lock; every batch renews both |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
 | `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
 | `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |
