@@ -725,8 +725,10 @@ const (
 	sortKeyLimit = 1024       // the service: the sort key of an index is at most 1024 bytes
 )
 
-// itemBytes is the size rule of the service, written on its own (not with the estimate of the adapter): the length of
-// every attribute name plus the length of every value, a string set counting each of its elements.
+// itemBytes is the size rule of the service, written from its documentation and independent of the estimate of the
+// adapter (it never calls dynamoproto.SetItemBytes): an item is the sum of the UTF-8 byte lengths of its attribute
+// names and of its values. A string counts its bytes; a number counts about one byte for each two significant digits,
+// plus one; a string set counts the bytes of each element and nothing more for the set or the element.
 func itemBytes(item attrs) int {
 	total := 0
 
@@ -737,7 +739,7 @@ func itemBytes(item attrs) int {
 		case *types.AttributeValueMemberS:
 			total += len(typed.Value)
 		case *types.AttributeValueMemberN:
-			total += len(typed.Value)
+			total += numberBytes(typed.Value)
 		case *types.AttributeValueMemberSS:
 			for _, element := range typed.Value {
 				total += len(element)
@@ -746,6 +748,13 @@ func itemBytes(item attrs) int {
 	}
 
 	return total
+}
+
+// numberBytes is the documented size of a number: (significant digits / 2) + 1, rounded up for an odd count.
+func numberBytes(number string) int {
+	digits := strings.Trim(strings.NewReplacer("-", "", "+", "", ".", "").Replace(number), "0")
+
+	return (len(digits)+1)/2 + 1
 }
 
 // checkPut refuses a whole item that is over the limit, or whose index sort key is too long, as a put does.

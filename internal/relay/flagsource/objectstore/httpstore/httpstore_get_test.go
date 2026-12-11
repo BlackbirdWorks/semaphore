@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"strings"
@@ -1035,4 +1036,66 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 			assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 		})
 	}
+}
+
+// deadlineProbe is a transport that records the deadline of the context of each request that goes through it.
+type deadlineProbe struct {
+	next      http.RoundTripper
+	deadlines chan time.Time
+}
+
+func (p *deadlineProbe) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, ok := req.Context().Deadline()
+	if !ok {
+		deadline = time.Time{}
+	}
+
+	p.deadlines <- deadline
+
+	resp, err := p.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return resp, nil
+}
+
+// TestHTTPStore_Get_FetchSharesTheDeadlineOfAuthorize: the case where each leg fits alone and the sum does not, decided
+// without a clock. The budget is one deadline, set once when Get begins: the context that Authorize receives and the
+// context of the request that fetches have the SAME deadline, so whatever Authorize used is gone from the fetch. A
+// store that gave the fetch a fresh timeout (or the remaining budget less a margin) would show a different instant.
+// Authorize reaches the transport of the store through the client that it is given, and wraps it for this one call.
+func TestHTTPStore_Get_FetchSharesTheDeadlineOfAuthorize(t *testing.T) {
+	t.Parallel()
+
+	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"flag":"v1"}`))
+	}))
+
+	probe := &deadlineProbe{deadlines: make(chan time.Time, 4)}
+	authorizeDeadline := make(chan time.Time, 1)
+
+	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+		cfg.RequestTimeout = time.Minute
+		cfg.Authorize = func(ctx context.Context, client *http.Client) (string, error) {
+			deadline, _ := ctx.Deadline()
+			authorizeDeadline <- deadline
+
+			probe.next = client.Transport
+			client.Transport = probe
+
+			return "Bearer " + testsecret.Decode("dG9rZW4="), nil
+		}
+	})
+
+	obj, err := getHTTP(t.Context(), store, "flags.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
+
+	fromAuthorize := <-authorizeDeadline
+	fromFetch := <-probe.deadlines
+
+	assert.False(t, fromAuthorize.IsZero(), "the budget is a deadline")
+	assert.True(t, fromAuthorize.Equal(fromFetch), "the fetch has the deadline that Authorize had, not a fresh one")
 }

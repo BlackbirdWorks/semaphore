@@ -3,6 +3,9 @@
 package dynamostore_test
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,4 +244,68 @@ func TestStore_Lock_itemIsNoRecordForTheRelay(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, meta.HasVersion())
 	assert.Empty(t, meta.Pending)
+}
+
+// headroom is the part of the limit that the adapter keeps free for the attributes of the item besides the ids.
+const headroom = 1024
+
+// TestStore_sizeEstimateIsNeverBelowTheRule: the adapter judges a set by an estimate; the fake applies the size rule of
+// the service as its documentation gives it (written apart from the estimate). For lists around the boundary, in
+// several shapes of id (ASCII, multi-byte, mixed lengths), a list that the adapter accepts is stored, and the estimate
+// of what is stored is never below the size by the rule, which itself is within the limit.
+func TestStore_sizeEstimateIsNeverBelowTheRule(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		id   func(i int) string
+		name string
+	}{
+		{name: "ascii ids of 20 bytes", id: func(i int) string { return fmt.Sprintf("m%019d", i) }},
+		{name: "two-byte characters", id: func(i int) string { return fmt.Sprintf("é%d-é-é-é-é-é-é", i) }},
+		{name: "three-byte characters", id: func(i int) string { return fmt.Sprintf("日本語%d日本語", i) }},
+		{name: "ids of mixed length", id: func(i int) string { return strings.Repeat("x", 5+i%40) + fmt.Sprint(i) }},
+		{name: "long ids", id: func(i int) string { return strings.Repeat("y", 900) + fmt.Sprint(i) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// the longest list whose estimate stays within the limit less the 1 KB that the adapter keeps free
+			var ids []string
+
+			size := dynamoproto.SetItemBytes(segSet, nil)
+
+			for i := 0; ; i++ {
+				id := tt.id(i)
+				if size+len(id) > dynamoproto.MaxItemBytes-headroom {
+					break
+				}
+
+				size += len(id)
+				ids = append(ids, id)
+			}
+
+			for _, count := range []int{len(ids) - 1, len(ids), len(ids) + 1} {
+				env := newUnit(t)
+
+				_, err := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes)).Add(t.Context(), segSet,
+					append(slices.Clone(ids), tt.id(len(ids)))[:count])
+				if count > len(ids) {
+					require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge, "one id more than the estimate allows")
+
+					continue
+				}
+
+				require.NoError(t, err)
+
+				item := env.fake.get(dynamoproto.MetaPK(segSet), dynamoproto.SKSet)
+				stored := env.members(t, segSet)
+
+				assert.Len(t, stored, count)
+				assert.GreaterOrEqual(t, dynamoproto.SetItemBytes(segSet, stored), itemBytes(item))
+				assert.LessOrEqual(t, itemBytes(item), itemLimit)
+			}
+		})
+	}
 }
