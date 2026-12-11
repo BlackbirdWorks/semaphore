@@ -115,7 +115,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 		{
 			name: "ItemCollectionSizeLimitExceededException is dropped like a validation refusal",
 			code: "ItemCollectionSizeLimitExceededException", wantCode: "ItemCollectionSizeLimitExceededException",
-			wantFailing: 2, wantOthers: 2, wantDropLogs: 1,
+			wantFailing: 1, wantOthers: 2, wantDropLogs: 1,
 		},
 		{
 			name: "AccessDeniedException is a fault of the configuration: the flush fails",
@@ -168,22 +168,21 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 	}
 }
 
-// A flush that fails judges no change of the drops: the drop of a flush that completed is logged once, and a failed
-// flush in between neither says "no drops again" nor makes the next drop log again.
-func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
+// A drop is logged once, in the flush that made it, also when another write of that flush failed for a reason that
+// may pass; the later flushes log no drop again.
+func TestExporter_Export_DropLogOnceWithFailedWrite(t *testing.T) {
 	t.Parallel()
 
-	refusing := true
+	throttled := true
 	client := &fake{answer: func(key string, _ int) error {
-		if key != hourKey("f2") {
-			return nil
-		}
-
-		if refusing {
+		switch {
+		case key == hourKey("f2"):
 			return api("ValidationException")
+		case key == hourKey("f1") && throttled:
+			return api("ThrottlingException")
 		}
 
-		return api("ThrottlingException")
+		return nil
 	}}
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
@@ -191,17 +190,14 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 	events := []exporter.ExportableEvent{usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now())}
 
 	require.NoError(t, exp.Export(ctx, events))
+	assert.Equal(t, 1, exp.Stats().Refused)
 
-	refusing = false
+	throttled = false
 
-	require.NoError(t, exp.Export(ctx, events))
-
-	refusing = true
-
-	require.NoError(t, exp.Export(ctx, events))
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f1", 1, now())}))
 
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len())
-	assert.Zero(t, logs.FilterMessageSnippet("drops no counts again").Len())
+	assert.Zero(t, exp.Stats().Dirty)
 
 	for _, entry := range logs.All() {
 		assert.NotContains(t, entry.Message, "secret")

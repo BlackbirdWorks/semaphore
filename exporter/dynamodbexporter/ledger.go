@@ -17,6 +17,10 @@ const (
 	// lateness is how long after its end a bucket keeps the running totals of this writer. A record of a bucket that
 	// is older than that, and that has no running total any more, goes the late way (see [ledger.absorb]).
 	lateness = time.Hour
+	// lateIdle is how long an item of the late way (a record for a bucket that closed and has no running total any more)
+	// stays in memory after its last change: a stream of late records of one (bucket, kind, shard) rewrites that one
+	// item, with absolute totals and a rising version, in place of making an item for each batch.
+	lateIdle = time.Hour
 	// maxDirtyAge is how long a total that could not be written is kept after its bucket closed: older than that it
 	// is dropped (and counted in [Stats.Aged]), so that a store that stays down does not grow the memory for ever.
 	maxDirtyAge = 24 * time.Hour
@@ -67,6 +71,10 @@ type counter struct {
 	changed bool
 	// sealed is set when the seal of this part was written.
 	sealed bool
+	// dropped is set when the store refused this part for good (see [stateRefused]): it is never written again and
+	// never sealed, so what it stored earlier stays stored. Its totals stay in memory, and the flags it held count
+	// into a fresh part from then on (see [packed.add]).
+	dropped bool
 }
 
 // packed is what one writer holds of one shard of one bucket: the parts, and the part each flag is in. A flag keeps its
@@ -74,9 +82,11 @@ type counter struct {
 type packed struct {
 	expire time.Time
 	// since is when the item was made in memory: with the end of its bucket it dates the age cap.
-	since  time.Time
-	placed map[string]int
-	parts  []*counter
+	since time.Time
+	// touched is when a record last came into the item: it dates the idle end of an item of the late way.
+	touched time.Time
+	placed  map[string]int
+	parts   []*counter
 	// base is the size of an item with no flag: its keys, the names and the fixed attributes.
 	base int
 }
@@ -130,7 +140,8 @@ type Stats struct {
 	Failed int
 	// Aged is the number of totals dropped because they stayed unwritten for longer than the age cap.
 	Aged int
-	// Refused is the number of items that DynamoDB refused for good and that were dropped.
+	// Refused is the number of items (parts) that DynamoDB refused for good (a validation error of the item itself) and
+	// that were dropped: never written again and never sealed, what they stored earlier stays stored.
 	Refused int
 	// Lost is the number of totals that the last Close could not write.
 	Lost int
@@ -141,11 +152,13 @@ type Stats struct {
 // written yet. The exporter owns the counts: a record is absorbed once, whatever happens to the writes. Its methods are
 // called under the lock of the exporter's flush.
 type ledger struct {
-	items  map[itemKey]*packed
-	last   map[lastKey]*lastUse
-	writer string
-	stats  Stats
-	// generation is the number of the last late write: a late record gets a fresh one, so its item is new.
+	items map[itemKey]*packed
+	last  map[lastKey]*lastUse
+	// lateGen is the generation of the late item of each (bucket, kind, shard) that is held in memory (the key has
+	// generation 0); generation is the last number given.
+	lateGen    map[itemKey]uint32
+	writer     string
+	stats      Stats
 	generation uint32
 }
 
@@ -224,6 +237,12 @@ func entrySize(flag string, count int64) int {
 // with room for it, and to a new part when there is none.
 func (p *packed) add(flag string, delta int64) {
 	index, placed := p.placed[flag]
+	if placed && p.parts[index].dropped {
+		// the part that held the flag is refused for good: what it stored stays, and the counts since the drop go to
+		// a part of their own, so that the sum the reader makes is the stored total plus these
+		placed = false
+	}
+
 	if !placed {
 		index = p.room(entrySize(flag, delta))
 		p.placed[flag] = index
@@ -248,7 +267,7 @@ func (p *packed) add(flag string, delta int64) {
 // room is the index of the first part that has room for an entry of the size, and a new part when none has.
 func (p *packed) room(entry int) int {
 	for i, part := range p.parts {
-		if part.size+entry <= maxItemBytes {
+		if !part.dropped && part.size+entry <= maxItemBytes {
 			return i
 		}
 	}
@@ -263,7 +282,7 @@ func (p *packed) dirty() int {
 	count := 0
 
 	for _, part := range p.parts {
-		if part.dirty {
+		if part.dirty && !part.dropped {
 			count++
 		}
 	}
@@ -272,8 +291,9 @@ func (p *packed) dirty() int {
 }
 
 // absorb counts every record of the batch into the running totals and marks the items dirty. A bucket that is closed
-// and has no item in memory takes the late way: a fresh item under the next generation, which no write of this writer
-// has used. It returns the number of flags that DynamoDB cannot hold (left out).
+// and has no item in memory takes the late way: one item for each (bucket, kind, shard) under a generation that no
+// other item of this writer has used, kept in memory (see [lateIdle]) so that more late records rewrite it. It returns
+// the number of flags that DynamoDB cannot hold (left out).
 func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 	_, err := l.identity()
 	if err != nil {
@@ -286,8 +306,6 @@ func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 	}
 
 	skipped := 0
-	late := l.generation + 1
-	usedLate := false
 
 	for _, name := range batch.SetNames() {
 		set := batch.Sets[name]
@@ -304,12 +322,8 @@ func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 			}
 		}
 
-		usedLate = l.absorbBuckets(now, name, set.Hours, false, late) || usedLate
-		usedLate = l.absorbBuckets(now, name, set.Days, true, late) || usedLate
-	}
-
-	if usedLate {
-		l.generation = late
+		l.absorbBuckets(now, name, set.Hours, false)
+		l.absorbBuckets(now, name, set.Days, true)
 	}
 
 	return skipped, nil
@@ -341,11 +355,7 @@ func (l *ledger) absorbLast(set, flag string, fold *usagefold.Set) bool {
 	return true
 }
 
-func (l *ledger) absorbBuckets(
-	now time.Time, set string, buckets []usagefold.Bucket, day bool, late uint32,
-) bool {
-	usedLate := false
-
+func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bucket, day bool) {
 	for _, bucket := range buckets {
 		for _, flag := range bucket.FlagKeys() {
 			if !dynamoschema.HoldableFlag(flag) {
@@ -356,8 +366,7 @@ func (l *ledger) absorbBuckets(
 
 			held := l.items[key]
 			if held == nil && closed(key, now) {
-				key.generation = late
-				usedLate = true
+				key.generation = l.lateGeneration(key)
 				held = l.items[key]
 			}
 
@@ -367,11 +376,39 @@ func (l *ledger) absorbBuckets(
 			}
 
 			held.expire = bucket.ExpireAt
+			held.touched = now
 			held.add(flag, bucket.Counts[flag])
 		}
 	}
+}
 
-	return usedLate
+// lateGeneration is the generation of the late item of the bucket (the key has generation 0): the one it has, or the
+// next number when it has none.
+func (l *ledger) lateGeneration(key itemKey) uint32 {
+	if l.lateGen == nil {
+		l.lateGen = map[itemKey]uint32{}
+	}
+
+	if gen, ok := l.lateGen[key]; ok {
+		return gen
+	}
+
+	l.generation++
+	l.lateGen[key] = l.generation
+
+	return l.generation
+}
+
+// forget removes an item from memory. The late item of a bucket is forgotten with its generation, so that a later
+// record takes a new one (a new sort key, whose version starts again).
+func (l *ledger) forget(key itemKey) {
+	delete(l.items, key)
+
+	if key.generation != 0 {
+		base := key
+		base.generation = 0
+		delete(l.lateGen, base)
+	}
 }
 
 // plan lists what a flush writes: every dirty part, the seal of every closed clean part, and the last uses that are
@@ -389,6 +426,7 @@ func (l *ledger) planCounters(now time.Time, final bool) []*write {
 	for key, held := range l.items {
 		for index, part := range held.parts {
 			switch {
+			case part.dropped:
 			case part.dirty:
 				if part.changed {
 					part.version++
@@ -441,6 +479,10 @@ func (l *ledger) planLasts(now time.Time, final bool) []lastWrite {
 func (l *ledger) due(now time.Time) bool {
 	for key, held := range l.items {
 		for _, part := range held.parts {
+			if part.dropped {
+				continue
+			}
+
 			if part.dirty || (key.generation == 0 && closed(key, now) && !part.sealed) {
 				return true
 			}
@@ -475,11 +517,17 @@ func compareBool(a, b bool) int {
 	return 1
 }
 
-// age drops the items that have dirty parts whose bucket closed, and which were held, for longer than [maxDirtyAge].
+// age drops the items that have dirty parts whose bucket closed, and which were held, for longer than [maxDirtyAge]; it
+// also forgets the items that need nothing more: a closed item whose parts are all sealed or dropped, and a late item
+// that is clean and was not changed for [lateIdle].
 func (l *ledger) age(now time.Time) {
 	for key, held := range l.items {
 		dirty := held.dirty()
 		if dirty == 0 {
+			if held.done(key, now) {
+				l.forget(key)
+			}
+
 			continue
 		}
 
@@ -489,14 +537,24 @@ func (l *ledger) age(now time.Time) {
 		}
 
 		if now.Sub(from) >= maxDirtyAge {
-			delete(l.items, key)
+			l.forget(key)
 			l.stats.Aged += dirty
 		}
 	}
 }
 
+// done reports whether a clean item needs nothing more from the ledger.
+func (p *packed) done(key itemKey, now time.Time) bool {
+	if key.generation != 0 {
+		return now.Sub(p.touched) >= lateIdle
+	}
+
+	return closed(key, now) && p.allSealed()
+}
+
 // settleCounter takes the answer to one counter write. ok is true when the store holds the item (or a newer version of
-// it); gone is true when the item was refused for good and is dropped.
+// it); gone is true when the item was refused for good and is dropped. Records may have come in while the write was
+// out: such a part stays dirty (it has a newer content than the one that was written).
 func (l *ledger) settleCounter(done *write, ok, gone bool) {
 	held := l.items[done.key]
 	if held == nil || done.part >= len(held.parts) {
@@ -507,8 +565,9 @@ func (l *ledger) settleCounter(done *write, ok, gone bool) {
 
 	switch {
 	case gone:
-		part.counts = map[string]int64{}
-		part.size = held.base
+		// never write a smaller map than one that was written: the part keeps its totals and its version, is not
+		// written again and is not sealed; what it stored earlier stays stored
+		part.dropped = true
 		part.dirty = false
 		part.changed = false
 
@@ -516,24 +575,23 @@ func (l *ledger) settleCounter(done *write, ok, gone bool) {
 	case !ok:
 		part.dirty = true
 	case done.seal:
-		part.sealed = true
+		part.sealed = !part.dirty
 
 		if held.allSealed() {
-			delete(l.items, done.key)
+			l.forget(done.key)
 		}
-	default:
-		// the content that was written is the one the part holds: a record cannot come in under the lock of the flush
+	case !part.changed:
 		part.dirty = false
-
-		if done.key.generation != 0 && held.dirty() == 0 {
-			delete(l.items, done.key)
-		}
 	}
 }
 
-// allSealed reports whether every part was sealed after its last change.
+// allSealed reports whether every part was sealed after its last change, or was dropped.
 func (p *packed) allSealed() bool {
 	for _, part := range p.parts {
+		if part.dropped {
+			continue
+		}
+
 		if !part.sealed || part.dirty {
 			return false
 		}

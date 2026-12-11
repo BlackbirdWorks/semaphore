@@ -18,14 +18,14 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
 // [usagefold.ErrBadRecord], wrapped with the prefix "dynamodbexporter: ". The classes of a failure of the service are
 // [store.ErrUnavailable] and [store.ErrReplied].
 var (
-	// ErrWrite is wrapped around the failure of the writes of a flush.
+	// ErrWrite is wrapped around the failure of [Exporter.Close] to write what was counted. Export never returns it: a
+	// batch that is counted is not an error, see [Exporter.Export].
 	ErrWrite = errors.New("dynamodbexporter: write failed")
 	// ErrNoClient is returned by an export of an exporter that has no client (a literal that was built without one), as
 	// the siblings return their ErrClosed for a misuse.
@@ -54,6 +54,8 @@ const (
 	DefaultRetryInterval = time.Minute
 	// retryOperation is the operation of the root span of one background pass.
 	retryOperation = "retry"
+	// closeOperation is the operation of the root span of the last flush of [Exporter.Close].
+	closeOperation = "close"
 )
 
 const componentExporter = "exporter"
@@ -61,7 +63,8 @@ const componentExporter = "exporter"
 // Exporter writes usage records to DynamoDB. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
 type Exporter struct {
-	// Tracing starts the root span of each background pass; the zero value traces nothing.
+	// Tracing starts the root span of each background pass and of the last flush of Close; the zero value traces
+	// nothing.
 	Tracing tracing.Providers
 	Client  Client
 	Now     func() time.Time
@@ -73,11 +76,13 @@ type Exporter struct {
 	idle chan struct{}
 	// logger is the logger that the last export carried, for [Exporter.Close], which has no context.
 	logger *slog.Logger
+	// gate serializes the write phase of the flushes (a one-slot channel, so that a wait can end with its context); it
+	// is made on first use.
+	gate chan struct{}
 	// Table is the name of the table; empty means [DefaultTable].
 	Table string
-	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
-	droppedCode string
-	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
+	// ledger holds the running totals of this writer; ledgerMu guards it (a short lock: no call to the store is made
+	// under it).
 	ledger ledger
 	// RetryInterval is the time between background passes; zero means [DefaultRetryInterval].
 	RetryInterval     time.Duration
@@ -88,7 +93,7 @@ type Exporter struct {
 	// droppedTotal is the number of items dropped since the start (it is in the log record, there is no stat).
 	droppedTotal    int
 	HourlyRetention time.Duration
-	flushMu         sync.Mutex
+	ledgerMu        sync.Mutex
 	mu              sync.Mutex
 	skipping        bool
 	noTable         bool
@@ -109,8 +114,8 @@ func CheckTable(name string) error {
 
 // Stats is the state of the writes of this exporter, see [Stats].
 func (e *Exporter) Stats() Stats {
-	e.flushMu.Lock()
-	defer e.flushMu.Unlock()
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
 
 	return e.ledger.snapshot()
 }
@@ -118,11 +123,15 @@ func (e *Exporter) Stats() Stats {
 // Export counts the records and writes the totals. The ledger takes EVERY record of the batch into its running totals
 // first (they are the counts of this relay from then on), marks the totals dirty, and then writes the absolute total of
 // every dirty key (and the seal of the closed ones, and the last uses that are due): one UpdateItem each, with at most
-// 16 in flight. A write that fails leaves its key dirty, and the next Export writes it again with whatever the total is
-// then. Export therefore returns nil once the batch is counted, also when writes failed: the manager must not send
-// the records again, they are counted already. It fails only for a batch it cannot count (a record that is not a
-// usage record, see [usagefold.ErrUnsupportedEvent] and [usagefold.ErrBadRecord]), a table that cannot be, no client,
-// and a flush in which DynamoDB refused every item for good.
+// 16 in flight. A write that fails leaves its key dirty, and the next flush (an Export, or the background retry) writes
+// it again with whatever the total is then.
+//
+// Once the batch is counted Export returns nil, whatever the writes did: a write that failed, an item that DynamoDB
+// refused for good (it is dropped, counted in [Stats] and logged), and a context that ended while the write phase
+// waited for an earlier flush (the dirty totals go out with the next flush). The manager keeps the events of an
+// Export that failed and sends them again, so an error after the count would count the batch twice. Export fails only
+// when nothing was counted: a batch it cannot count (a record that is not a usage record, see
+// [usagefold.ErrUnsupportedEvent] and [usagefold.ErrBadRecord]), a table that cannot be, and no client.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	if len(events) == 0 {
 		return nil
@@ -149,14 +158,15 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return fmt.Errorf("dynamodbexporter: %w", err)
 	}
 
-	e.flushMu.Lock()
-	defer e.flushMu.Unlock()
-
+	e.ledgerMu.Lock()
 	skipped, err := e.ledger.absorb(now, batch)
+	e.ledgerMu.Unlock()
+
 	if err != nil {
 		return err
 	}
 
+	// from here the batch is counted: no return below is an error
 	e.noteSkipped(ctx, skipped)
 
 	e.mu.Lock()
@@ -165,7 +175,15 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 	e.startRetry(ctx)
 
-	return e.flush(ctx, table, now, false)
+	if !e.acquire(ctx) {
+		return nil
+	}
+
+	defer e.release()
+
+	e.flush(ctx, table, now, false)
+
+	return nil
 }
 
 // Close writes what is still dirty, one last time, and reports what could not be written. The relay calls it after
@@ -174,12 +192,13 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 func (e *Exporter) Close() error {
 	e.stopRetry()
 
-	e.flushMu.Lock()
-	defer e.flushMu.Unlock()
-
 	if e.Client == nil {
 		return nil
 	}
+
+	// the close has no context to end: it waits for a pass that is out
+	e.acquire(context.Background())
+	defer e.release()
 
 	e.mu.Lock()
 	logger := e.logger
@@ -190,19 +209,50 @@ func (e *Exporter) Close() error {
 		ctx = logctx.With(ctx, logger)
 	}
 
-	flushErr := e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
+	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, closeOperation)
+	defer span.End()
 
+	e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
+
+	e.ledgerMu.Lock()
 	left := e.ledger.unwritten()
-	if left == 0 {
-		return flushErr
-	}
-
 	e.ledger.stats.Lost += left
+	e.ledgerMu.Unlock()
+
+	if left == 0 {
+		return nil
+	}
 
 	logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelError,
 		"the usage exporter stops with counts that DynamoDB did not take: they are lost", slog.Int("writes", left))
 
 	return fmt.Errorf("%w: %d writes were not made when the exporter closed", ErrWrite, left)
+}
+
+// acquire takes the write phase of the flushes; it is false when the context ends first.
+func (e *Exporter) acquire(ctx context.Context) bool {
+	e.mu.Lock()
+	if e.gate == nil {
+		e.gate = make(chan struct{}, 1)
+	}
+
+	gate := e.gate
+	e.mu.Unlock()
+
+	select {
+	case gate <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (e *Exporter) release() {
+	e.mu.Lock()
+	gate := e.gate
+	e.mu.Unlock()
+
+	<-gate
 }
 
 // startRetry starts the background retry with the first Export. The manager calls Export only when there are new
@@ -253,40 +303,60 @@ func (e *Exporter) stopRetry() {
 // retry is one background pass: it writes what the ledger holds dirty or due. It makes a root span of its own, never
 // under the span of an export, and only when there is something to write.
 func (e *Exporter) retry(ctx context.Context) error {
-	e.flushMu.Lock()
-	defer e.flushMu.Unlock()
+	if !e.acquire(ctx) {
+		return nil
+	}
+
+	defer e.release()
 
 	now := e.clockNow()
-	if !e.ledger.due(now) {
+
+	e.ledgerMu.Lock()
+	due := e.ledger.due(now)
+	e.ledgerMu.Unlock()
+
+	if !due {
 		return nil
 	}
 
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, retryOperation)
 	defer span.End()
 
-	return e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
+	e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
+
+	return nil
 }
 
-// flush writes the plan of the ledger and settles the answers.
-func (e *Exporter) flush(ctx context.Context, table string, now time.Time, final bool) error {
+// flush writes the plan of the ledger and settles the answers. The caller holds the write phase (see
+// [Exporter.acquire]); the ledger is locked only to plan and to settle, not while the calls are out, so that an Export
+// can count its batch meanwhile.
+func (e *Exporter) flush(ctx context.Context, table string, now time.Time, final bool) {
+	e.ledgerMu.Lock()
 	aged := e.ledger.stats.Aged
 	counters, lasts := e.ledger.plan(now, final)
+	agedNow, total := e.ledger.stats.Aged-aged, e.ledger.stats.Aged
+	items := itemsOf(table, e.ledger.writer, counters, lasts)
+	e.ledgerMu.Unlock()
 
-	if dropped := e.ledger.stats.Aged - aged; dropped > 0 {
+	if agedNow > 0 {
 		logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelWarn,
 			"the usage exporter drops counts that stayed unwritten for over 24 hours after their bucket ended",
-			slog.Int("totals", dropped), slog.Int("total", e.ledger.stats.Aged))
+			slog.Int("totals", agedNow), slog.Int("total", total))
 	}
 
-	items := itemsOf(table, e.ledger.writer, counters, lasts)
 	if len(items) == 0 {
-		return nil
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
 
-	return e.settle(ctx, now, items, e.write(ctx, items))
+	results := e.write(ctx, items)
+
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	e.settle(ctx, now, items, results)
 }
 
 func (e *Exporter) timeout() time.Duration {
@@ -320,9 +390,8 @@ func (e *Exporter) write(ctx context.Context, items []item) []outcome {
 	return results
 }
 
-// settle gives the answers to the ledger and logs what failed (once for the flush, with counts). It fails only for a
-// flush in which every item was refused for good.
-func (e *Exporter) settle(ctx context.Context, now time.Time, items []item, results []outcome) error {
+// settle gives the answers to the ledger and logs what failed and what was dropped (once for the flush, with counts).
+func (e *Exporter) settle(ctx context.Context, now time.Time, items []item, results []outcome) {
 	var (
 		lost    drops
 		failed  int
@@ -371,17 +440,7 @@ func (e *Exporter) settle(ctx context.Context, now time.Time, items []item, resu
 			slogkit.Err(class))
 	}
 
-	// a flush that fails judges no state change of the drops: the next flush that completes says whether they go on
-	if failed == 0 {
-		e.noteDropped(ctx, lost)
-	}
-
-	// every item was refused for good: a validator or a limit that refuses all is a failing exporter, not a drop
-	if lost.count == len(items) {
-		return fmt.Errorf("%w: %w", ErrWrite, store.Replied(lost.code))
-	}
-
-	return nil
+	e.noteDropped(ctx, lost)
 }
 
 // fanOut sends the pending items with at most 16 in flight and waits for all workers before it returns. A
@@ -428,31 +487,22 @@ func (d *drops) add(code string) {
 	d.count++
 }
 
-// noteDropped logs when a flush first drops items that the service refuses for good, and when the code changes or a
-// flush drops none again. The record holds the count, the count since the start and the error code, never a key.
+// noteDropped logs the items that a flush dropped because the service refuses them for good (see [stateRefused]). A
+// dropped item is never sent again, so each one is in one record only: the count, the count since the start and the
+// error code, never a key.
 func (e *Exporter) noteDropped(ctx context.Context, lost drops) {
+	if lost.count == 0 {
+		return
+	}
+
 	e.mu.Lock()
-	changed := lost.code != e.droppedCode
-	e.droppedCode = lost.code
 	e.droppedTotal += lost.count
 	total := e.droppedTotal
 	e.mu.Unlock()
 
-	if !changed {
-		return
-	}
-
-	logger := logctx.Component(logctx.From(ctx), componentExporter)
-
-	if lost.count > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn,
-			"the usage exporter drops counts that DynamoDB refuses for good (for example a key over its size limit)",
-			slog.Int("items", lost.count), slog.String("code", lost.code), slog.Int("total", total))
-
-		return
-	}
-
-	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter drops no counts again")
+	logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelWarn,
+		"the usage exporter drops counts that DynamoDB refuses for good (for example a key over its size limit)",
+		slog.Int("items", lost.count), slog.String("code", lost.code), slog.Int("total", total))
 }
 
 // noteSkipped logs when a flush first leaves out flags that DynamoDB cannot hold, and when a flush has none again; a

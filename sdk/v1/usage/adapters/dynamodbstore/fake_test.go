@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,16 +40,22 @@ type item = map[string]types.AttributeValue
 // table or on the index in key order, Limit as a count of evaluated items (the filter comes after it), a
 // LastEvaluatedKey where the service sets one, and a BatchGetItem that refuses more than 100 keys or a repeated key.
 type fakeTable struct {
-	// before is called at the start of each call with its number (from 1) and kind: a non-nil error is the answer.
-	before func(n int, kind string) error
+	// reached is closed when barrier calls are in flight at once; with a barrier each call waits for it (or for the
+	// end of its context), and peak keeps the most calls that were in flight at once.
+	reached chan struct{}
 	// leave is the number of the keys of a BatchGetItem that the call leaves unprocessed (from the end).
 	leave func(n int, keys int) int
-	items []item
-	calls []string
+	// before is called at the start of each call with its number (from 1) and kind: a non-nil error is the answer.
+	before func(n int, kind string) error
+	items  []item
+	calls  []string
 	// page is the most items that a query of the table evaluates in one answer; zero is all of them.
-	page   int
-	mu     sync.Mutex
-	nilOut bool
+	page     int
+	mu       sync.Mutex
+	peak     atomic.Int32
+	inflight atomic.Int32
+	barrier  int32
+	nilOut   bool
 	// block makes every call wait for the end of its context.
 	block bool
 	// boom makes every call panic.
@@ -510,11 +517,58 @@ func (f *fakeTable) enter(ctx context.Context, kind, text string) error {
 		return fmt.Errorf("blocked: %w", ctx.Err())
 	}
 
+	err := f.hold(ctx)
+	if err != nil {
+		return err
+	}
+
 	if before != nil {
 		return before(count, kind)
 	}
 
 	return nil
+}
+
+// hold counts the calls in flight at once and, with a barrier, holds each one until that many are in flight.
+func (f *fakeTable) hold(ctx context.Context) error {
+	now := f.inflight.Add(1)
+	defer f.inflight.Add(-1)
+
+	for {
+		old := f.peak.Load()
+		if now <= old || f.peak.CompareAndSwap(old, now) {
+			break
+		}
+	}
+
+	if f.barrier == 0 {
+		return nil
+	}
+
+	if now >= f.barrier {
+		f.mu.Lock()
+		select {
+		case <-f.reached:
+		default:
+			close(f.reached)
+		}
+		f.mu.Unlock()
+	}
+
+	select {
+	case <-f.reached:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("held: %w", ctx.Err())
+	}
+}
+
+// sent is the rendered calls, in no fixed order (the calls of one read run in parallel).
+func (f *fakeTable) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.calls)
 }
 
 // rendered is the calls of the fake, sorted: the buckets of one read run in parallel, in no fixed order.

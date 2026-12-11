@@ -31,10 +31,14 @@
 // evaluated since the last flush change an item, but a changed item is rewritten whole: DynamoDB bills a write by the
 // bytes of the item, one unit for each 1 KB, so many small counters in one item cost far less than one item for each.
 // An item whose write was taken, or refused by the condition, is clean. An item whose write failed STAYS dirty and is
-// written again by the next Export with the totals it has then. Export returns nil once the batch is counted, also
-// when writes failed: the manager must never send the records again, they are in the totals already. It returns an
-// error only for a record it cannot count ([usagefold.ErrUnsupportedEvent], [usagefold.ErrBadRecord]), a bad table
-// name, no client, and a flush in which every item was refused for good. The failures are logged once for each flush,
+// written again by the next Export with the totals it has then. Export returns nil once the batch is counted, whatever
+// the writes did (failed, refused for good, or not tried because the context ended while an earlier flush was writing):
+// the manager keeps the events of an Export that failed and sends them again, so an error after the count would
+// count them twice. It returns an error only when nothing was counted: a record it cannot count
+// ([usagefold.ErrUnsupportedEvent], [usagefold.ErrBadRecord]), a bad table name, no client. The counting holds the
+// lock of the ledger only (no call to the store is made under it); the writes of two flushes never overlap, and an
+// Export waits for a flush that is writing only as long as its context lives. The failures are logged once for each
+// flush,
 // with counts and a class, never a key, and [Exporter.Stats] shows them (dirty items, failed and taken writes, items
 // dropped).
 //
@@ -68,9 +72,12 @@
 // dropped, logged with the count, and counted in [Stats.Aged], so that a store that stays down does not grow the
 // memory for ever (about 100 bytes for each flag and bucket).
 //
-// Late records: a record of a bucket that is past its end plus one hour and has no item in memory goes to a fresh item
-// under the writer key of the next generation (8 hex characters of a counter), written through the same mechanism and
-// forgotten when its write succeeded: counted once, whatever fails.
+// Late records: a record of a bucket that is past its end plus one hour and has no item in memory goes to a late item
+// under the writer key of the next generation (8 hex characters of a counter): ONE item for each (bucket, kind,
+// shard) in the process, written through the same mechanism (absolute totals, rising version) and kept in memory
+// until it is clean and has had no record for an hour (or the age cap), so a stream of late records rewrites that
+// item instead of making one for each batch. After it is forgotten, a later late record makes a new one. A late item
+// is not sealed.
 //
 // Close stops the background loop, writes every dirty item and last use one last time (no seal: the totals are
 // current) and returns an error and logs a count when some could not be written. The relay calls it after the manager
@@ -88,9 +95,13 @@
 // network error, a deadline, a missing table, a fault of the configuration such as AccessDeniedException) stays dirty
 // and is sent by the next flush. An item that DynamoDB refuses for good, for THAT item (ValidationException: a key
 // over its size limit, an item over 400 KB, a number that would overflow; and
-// ItemCollectionSizeLimitExceededException), is DROPPED: counted, and logged on each state change of a flush that
-// completed, with the count and the error code, never a key. A flush in which EVERY item was refused for good fails
-// with the code, so that a bad table shows as a failing exporter and not as usage that is thrown away. A flag key that
+// ItemCollectionSizeLimitExceededException), is DROPPED: counted in [Stats.Refused], and logged
+// once, with the count and the error code, never a key. Throttling, AccessDeniedException, a network error and a
+// missing table are NOT "for good": they stay dirty and are tried until the age cap. A dropped item is never written
+// again and never sealed, so nothing smaller than what it stored before ever replaces it; its totals stay in memory.
+// The flags it held count into a fresh item (a new part) from then on with the counts since the drop, so the sum of
+// the reader is what was stored before plus those. Counts that were not stored when the item was dropped, and records
+// that were counted into it while the refused write was out, are lost. A flag key that
 // is empty, over 1,003 bytes (the limit of the sort key of a last use, which holds it) or not valid UTF-8, and a flag
 // set that is over 1,024 bytes, not valid UTF-8 or whose escaped key is over 2,048 bytes, is left out up front,
 // counted in one log line on each state change. (An empty flag set name is held: its key has the prefix.) The size

@@ -105,6 +105,8 @@ How a count gets to the table:
 - The exported events metric counts the records that the relay took into its totals, not the writes that DynamoDB took.
 - A flush that could not write some keys is not an error for the queue: the records are counted already, so the relay
   never sends them again. It logs the number of failed writes (never a key) once for each flush.
+- A record that comes more than one hour after its bucket ended goes to a late item, one for each bucket, kind and shard
+  while the relay holds it (until an hour after its last record). A stream of late records rewrites that one item.
 - One hour after a bucket ends, the relay writes each of its items once more and forgets it. That write also
   corrects a total that a delayed older request left on another replica.
 - A relay that stops cleanly writes what is left. If the table is down then, it logs how many writes it could not make.
@@ -120,11 +122,17 @@ What it does not know:
   whose `v` was damaged (not a number) is refused too and counts as written.
 - A request that is delayed past the replication lag can reach another replica after a newer version and take its place until
   the next write of that item, or the seal an hour after the bucket ended.
+  - In that replica a reader can see a smaller value until then.
+  - The bound is the end of the bucket plus one hour plus one minute (the retry interval): about 2 hours for an hour
+    bucket and about 25 hours for a day bucket.
 
 Errors and refusals:
 
 - An item that DynamoDB refuses for good (`ValidationException`, `ItemCollectionSizeLimitExceededException`) is dropped,
-  not repeated: the relay logs the number and the code, never a key. When every item of a flush is refused, it fails.
+  not repeated: the relay logs the number and the code once, never a key, and counts it in its stats.
+  - What the item stored before stays stored. The counts that were not stored when it was refused are lost.
+  - The counts of its flags that come after go to a new item, so the total that readers sum stays right.
+  - A flush in which every item is refused is no error either: the records are counted already.
 - Any other error (throttling, `AccessDeniedException`, an unknown code, a missing table) leaves the keys marked. The next
   flush tries them again, once each.
 - The last use of a flag is written the first time the relay sees the flag, then at most once in 10 minutes, and when the
@@ -186,27 +194,32 @@ Reads of 10,000 flags (strongly consistent; eventually consistent costs half), o
 | one flag, one hour | 1 request, 15 units | 1 request, 148 units |
 | one flag, 30 daily buckets, 1 deployment a day | 30 requests, 900 units | 60 pages, 8,900 units |
 | one flag, 30 daily buckets, 5 deployments a day | 30 requests, 2,700 units | 120 pages, 26,700 units |
-| whole flag set, one hour | 256 requests, 3,840 units (15.5 MB) | 256 requests, 37,900 units (155 MB) |
-| whole flag set, one day (1 deployment) | 256 requests, 7,700 units | 512 pages, 76,000 units |
+| whole flag set, one hour | 257 requests, 3,840 units (15.5 MB) | 257 requests, 37,900 units (155 MB) |
+| whole flag set, one day (1 deployment) | 257 requests, 7,700 units | 512 pages, 76,000 units |
 | the same reads before: one flag, 30 days; whole set, one hour | 1 request, 30 units; 1 request, 171 units | the same |
 
 - A named read of one flag costs more units than before (it reads one item for each writer), and a whole-set read costs
-  256 requests (one for each shard) and many more units, until the planned roll-up folds closed buckets into one item
+  257 requests (one for each shard and one for the items of earlier versions) and many more units, until the planned roll-up folds closed buckets into one item
   for each shard. Prefer named flags for dashboards.
+- A whole-set read over a long window is many calls: a week of hourly buckets is about 43,000. Use daily buckets for
+  long windows, or wait for the roll-up. A read ends at the request timeout of the connection (default 30 seconds) and
+  then fails; it never answers with part of the data.
 - A named read projects only the entries of the flags it asks for. That cuts the bytes that come back, not the read units:
   DynamoDB bills the size of the items it reads.
 - Reads of one flag in one bucket read only the partition of its shard. Named flags of one shard share one query.
 - A deployment replaces every relay, so a daily bucket holds `relays x (deployments + 1)` writers.
 - Each replica of a global table also pays for the replicated writes.
 
-A small flag set (200 flags, 130 of the 256 shards hold one) costs less to write, and the same to read for one flag:
+A small flag set (200 flags, 130 of the 256 shards hold one) costs less to write, and the same to read for one flag. A
+query bills the size of what it reads, rounded up once for each call, and an empty shard bills the minimum, so a whole-set
+read is about one unit for each of the 257 calls:
 
 | | this layout | one item for each flag (before) |
 |---|---|---|
 | write requests for one relay and flush | 280 | 600 |
 | write units for one relay and flush | 300 | 800 |
 | one flag, one hour, 50 relays | 1 request, 2 units | 1 request, 1 unit |
-| whole flag set, one hour, 50 relays | 256 requests, about 390 units | 1 request, 4 units |
+| whole flag set, one hour, 50 relays | 257 requests, about 257 units | 1 request, 4 units |
 
 - Flags of 992 to 1003 bytes are now held by counters too: the key of a flag is no longer part of the key of a counter.
 

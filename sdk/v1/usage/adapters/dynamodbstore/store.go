@@ -34,7 +34,9 @@
 // (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that
 // come back, not the read units, which bill the size of the items read), and one BatchGetItem for the shared items of
 // earlier versions; or, for a whole flag set, one Query for each of the 256 shard partitions (each pages through every
-// writer in it) and one for the shared partition of earlier versions. At most 32 calls run at once. LastUsed is one
+// writer in it) and one for the shared partition of earlier versions. At most 32 calls run at once.
+// A whole-set read of a long window is many calls (a week of hourly buckets is about 43,000): it ends at the read
+// timeout of the connection, and then fails as a whole. LastUsed is one
 // BatchGetItem for 100 keys or one Query; a page of Scan is one Query on the index, more only when the filter or a
 // foreign item takes up the page (see [Store.Scan]). Counts takes any period, like the other adapters (the usage
 // client clamps it to its bucket limit first): a direct caller that asks for a very long period or many keys allocates

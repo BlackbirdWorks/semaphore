@@ -354,13 +354,9 @@ func TestExporter_Export_Drops(t *testing.T) {
 		exp := newExporter(t, client)
 
 		require.NoError(t, exp.Export(ctx, events))
-		require.NoError(t, exp.Export(ctx, events), "the same drop logs nothing more")
-		assert.Equal(
-			t,
-			1,
-			client.tried(hourKey("f2"))/2,
-			"refused for good: sent once each flush",
-		)
+		require.NoError(t, exp.Export(ctx, events), "the counts since the drop go to a new part, which is written")
+		assert.Equal(t, 1, client.tried(hourKey("f2")), "the dropped part is sent once")
+		assert.Equal(t, 1, client.tried(hourKey("f2")+"#1"), "the new part of the flag")
 
 		lines := logs.FilterMessageSnippet("drops counts")
 		require.Equal(t, 1, lines.Len())
@@ -372,39 +368,15 @@ func TestExporter_Export_Drops(t *testing.T) {
 		assert.Equal(t, "ValidationException", lines.All()[0].ContextMap()["code"])
 	})
 
-	t.Run("every item refused for good fails the flush with the code", func(t *testing.T) {
+	t.Run("every item refused for good is no error: the batch is counted", func(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(string, int) error { return api("ValidationException") }}
-		err := newExporter(t, client).Export(t.Context(), events)
-
-		require.ErrorIs(t, err, store.ErrReplied)
-		assert.NotContains(t, err.Error(), "secret")
-		assert.Equal(t, 6, client.seen(), "refused for good: never sent again")
-	})
-
-	t.Run("the log says when it ends", func(t *testing.T) {
-		t.Parallel()
-
-		refuse := true
-		client := &fake{}
-		client.answer = func(key string, _ int) error {
-			if refuse && key == dayKey("f2") {
-				return api("ValidationException")
-			}
-
-			return nil
-		}
-		logger, logs := slogutil.NewObserver(-8)
-		ctx := logctx.With(t.Context(), logger)
 		exp := newExporter(t, client)
 
-		require.NoError(t, exp.Export(ctx, events))
-
-		refuse = false
-
-		require.NoError(t, exp.Export(ctx, events))
-		assert.Equal(t, 1, logs.FilterMessageSnippet("drops no counts again").Len())
+		require.NoError(t, exp.Export(t.Context(), events))
+		assert.Equal(t, 6, client.seen(), "refused for good: never sent again")
+		assert.Equal(t, 4, exp.Stats().Refused)
 	})
 }
 

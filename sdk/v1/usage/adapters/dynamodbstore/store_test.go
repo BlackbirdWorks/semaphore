@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,7 +76,9 @@ func TestStore_Calls(t *testing.T) {
 	cursor := store.EncodeCursor(setName, 1000, flagA)
 
 	tests := []struct {
-		run      func(*dynamodbstore.Store) error
+		run func(*dynamodbstore.Store) error
+		// render is the text that the fixture holds; the default is every call.
+		render   func(*fakeTable) string
 		name     string
 		wantFile string
 	}{
@@ -84,11 +87,16 @@ func TestStore_Calls(t *testing.T) {
 
 			return passed(err)
 		}},
-		{name: "whole daily counts", wantFile: "counts_whole.txt", run: func(r *dynamodbstore.Store) error {
-			_, err := r.Counts(ctx, setName, store.Day, hourStart(5), hourStart(5).Add(48*time.Hour), nil)
+		{
+			name:     "whole daily counts",
+			wantFile: "counts_whole.txt",
+			render:   wholeSample,
+			run: func(r *dynamodbstore.Store) error {
+				_, err := r.Counts(ctx, setName, store.Day, hourStart(5), hourStart(5).Add(time.Hour), nil)
 
-			return passed(err)
-		}},
+				return passed(err)
+			},
+		},
 		{name: "named last uses", wantFile: "last_named.txt", run: func(r *dynamodbstore.Store) error {
 			_, err := r.LastUsed(ctx, setName, []string{flagA})
 
@@ -117,9 +125,31 @@ func TestStore_Calls(t *testing.T) {
 
 			fake := &fakeTable{}
 			require.NoError(t, tt.run(newStore(t, fake)))
-			fixture.Assert(t, fixturesFS, tt.wantFile, fake.rendered())
+
+			got := fake.rendered()
+			if tt.render != nil {
+				got = tt.render(fake)
+			}
+
+			fixture.Assert(t, fixturesFS, tt.wantFile, got)
 		})
 	}
+}
+
+// wholeSample is two calls of a whole-set read: the one of the shared partition of earlier versions and the one of
+// shard 00. The other 255 differ in the partition key only (TestStore_Counts_WholeSetCalls).
+func wholeSample(fake *fakeTable) string {
+	var picked []string
+
+	for _, call := range fake.sent() {
+		if strings.Contains(call, "u1#d#") || strings.Contains(call, dynamoschema.DayPK(setName, hourStart(5), "00")) {
+			picked = append(picked, call)
+		}
+	}
+
+	slices.Sort(picked)
+
+	return strings.Join(picked, "-- next call\n")
 }
 
 func counts(series []store.KeySeries) map[string][]int64 {
@@ -987,4 +1017,127 @@ func TestStore_Counts_WholeSetEqualsFlags(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.Equal(t, map[string][]int64{flag: series}, counts(one))
 	}
+}
+
+// partitionOf is the partition key a rendered query names.
+var partitionOf = regexp.MustCompile(`:p="([^"]+)"`)
+
+// A read of the whole flag set of one bucket is 257 queries (256 shards and the shared partition of earlier versions),
+// all the same but for the partition key, and at most 32 of them are in flight at once. The fake holds each call until
+// 32 are in flight, so a serial read never reaches the barrier (its context ends: the read fails), and a read with no
+// bound is seen in the peak.
+func TestStore_Counts_WholeSetCalls(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		from        time.Time
+		to          time.Time
+		name        string
+		res         store.Granularity
+		wantBuckets int
+	}{
+		{name: "one hour", res: store.Hour, from: hourStart(1), to: hourStart(2), wantBuckets: 1},
+		{name: "three days", res: store.Day, from: hourStart(5), to: hourStart(5).Add(48 * time.Hour), wantBuckets: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{barrier: 32, reached: make(chan struct{})}
+			ctx, cancel := context.WithTimeout(t.Context(), outerBound)
+
+			t.Cleanup(cancel)
+
+			_, err := newStore(t, fake).Counts(ctx, setName, tt.res, tt.from, tt.to, nil)
+			require.NoError(t, err)
+
+			calls := fake.sent()
+			assert.Len(t, calls, tt.wantBuckets*(dynamoschema.Shards+1))
+			assert.Equal(t, int32(32), fake.peak.Load(), "32 at once: not serial, not unbounded")
+
+			// every call but the partition key is the same
+			shapes := map[string]int{}
+			partitions := map[string]int{}
+
+			for _, call := range calls {
+				partition := partitionOf.FindStringSubmatch(call)
+				require.Len(t, partition, 2)
+
+				partitions[partition[1]]++
+				shapes[strings.ReplaceAll(call, partition[1], "<partition>")]++
+			}
+
+			assert.Len(t, partitions, len(calls), "no partition is read twice")
+			assert.Len(t, shapes, 1, "the calls of all buckets differ in the partition key only")
+		})
+	}
+}
+
+// The partitions of one bucket are the 256 shards (dynamoschema.ShardNames) and the shared partition.
+func TestStore_Counts_WholeSetPartitions(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeTable{}
+	_, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, hourStart(5), hourStart(6), nil)
+	require.NoError(t, err)
+
+	want := make([]string, 0, dynamoschema.Shards+1)
+	want = append(want, dynamoschema.LegacyDayPK(setName, hourStart(5)))
+
+	for _, shard := range dynamoschema.ShardNames() {
+		want = append(want, dynamoschema.DayPK(setName, hourStart(5), shard))
+	}
+
+	calls := fake.sent()
+	got := make([]string, 0, len(calls))
+
+	for _, call := range calls {
+		got = append(got, partitionOf.FindStringSubmatch(call)[1])
+	}
+
+	assert.ElementsMatch(t, want, got)
+}
+
+// One failing call ends the whole read with its error (no partial answer), and a cancelled context stops the rest of
+// the calls.
+func TestStore_Counts_WholeSetStops(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a failing call fails the read", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{before: func(n int, _ string) error {
+			if n == 100 {
+				return hostile("AccessDeniedException")
+			}
+
+			return nil
+		}}
+
+		_, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+		require.ErrorIs(t, err, store.ErrReplied)
+
+		code, ok := store.ReplyCode(err)
+		assert.True(t, ok)
+		assert.Equal(t, "AccessDeniedException", code)
+		assert.Less(t, len(fake.sent()), dynamoschema.Shards+1, "the calls that were not started are not sent")
+	})
+
+	t.Run("cancellation stops the read", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		fake := &fakeTable{before: func(n int, _ string) error {
+			if n == 40 {
+				cancel()
+			}
+
+			return nil
+		}}
+
+		_, err := newStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.LessOrEqual(t, len(fake.sent()), 40+32, "no new call starts after the cancel, but the ones in flight")
+	})
 }
