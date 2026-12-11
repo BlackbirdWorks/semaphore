@@ -207,7 +207,10 @@ func (p *Provider) probe(ctx context.Context) error {
 	p.record(res.class)
 
 	if _, failed := res.failed[key]; failed {
-		return fmt.Errorf("dynamodb segment: %w", sentinelOf(failureClass(res.class), redisproto.CallerDeadline(ctx.Err())))
+		return fmt.Errorf(
+			"dynamodb segment: %w",
+			sentinelOf(failureClass(res.class), redisproto.CallerDeadline(ctx.Err())),
+		)
 	}
 
 	return nil

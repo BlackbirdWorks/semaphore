@@ -27,6 +27,9 @@ type Client interface {
 
 var _ Client = (*dynamodb.Client)(nil)
 
+// backoffFloor is the least share of the backoff that a draw leaves.
+const backoffFloor = 0.5
+
 // itemKey is the primary key of an item.
 type itemKey struct{ pk, sk string }
 
@@ -219,7 +222,7 @@ func (p *Provider) fetchChunk(
 		if round > 0 {
 			err := p.wait(call, p.backoff(round))
 			if err != nil {
-				return p.chunkLost(&out, pending, classify(err))
+				return chunkLost(&out, pending, classify(err))
 			}
 		}
 
@@ -227,29 +230,13 @@ func (p *Provider) fetchChunk(
 		out.trips++
 
 		if err != nil {
-			return p.chunkLost(&out, pending, classify(err))
+			return chunkLost(&out, pending, classify(err))
 		}
 
-		for _, attrs := range resp.Responses[p.table] {
-			key, ok := keyOf(attrs)
-			if !ok {
-				malformed = true
+		var bad bool
 
-				continue
-			}
-
-			out.items[key] = itemOf(attrs)
-		}
-
-		pending = nil
-
-		for _, attrs := range resp.UnprocessedKeys[p.table].Keys {
-			if key, ok := keyOf(attrs); ok {
-				pending = append(pending, key)
-			} else {
-				malformed = true
-			}
-		}
+		pending, bad = p.takeResponse(resp, &out)
+		malformed = malformed || bad
 	}
 
 	if malformed {
@@ -275,9 +262,38 @@ func (p *Provider) fetchChunk(
 	return out
 }
 
+// takeResponse keeps the items of a response and returns the keys that it left unprocessed; the second value is true
+// when an item or an unprocessed entry has no key that can be read.
+func (p *Provider) takeResponse(resp *dynamodb.BatchGetItemOutput, out *fetched) ([]itemKey, bool) {
+	malformed := false
+
+	for _, attrs := range resp.Responses[p.table] {
+		key, ok := keyOf(attrs)
+		if !ok {
+			malformed = true
+
+			continue
+		}
+
+		out.items[key] = itemOf(attrs)
+	}
+
+	var pending []itemKey
+
+	for _, attrs := range resp.UnprocessedKeys[p.table].Keys {
+		if key, ok := keyOf(attrs); ok {
+			pending = append(pending, key)
+		} else {
+			malformed = true
+		}
+	}
+
+	return pending, malformed
+}
+
 // chunkLost is the outcome of a chunk whose call failed: the keys that are asked now are failed, the items that an
 // earlier round read are kept.
-func (p *Provider) chunkLost(out *fetched, pending []itemKey, class Class) fetched {
+func chunkLost(out *fetched, pending []itemKey, class Class) fetched {
 	failed := lost(pending, class)
 	failed.trips = out.trips
 	maps.Copy(failed.items, out.items)
@@ -290,7 +306,7 @@ func (p *Provider) chunkLost(out *fetched, pending []itemKey, class Class) fetch
 func (p *Provider) backoff(round int) time.Duration {
 	base := UnprocessedBackoff << (round - 1)
 
-	return time.Duration(float64(base) * (0.5 + 0.5*jitter.Clamp(p.jitter())))
+	return time.Duration(float64(base) * (backoffFloor + (1-backoffFloor)*jitter.Clamp(p.jitter())))
 }
 
 func (p *Provider) batchInput(keys []itemKey, consistent bool) *dynamodb.BatchGetItemInput {

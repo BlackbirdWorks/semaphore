@@ -27,25 +27,25 @@ type segmentConfig struct {
 type Provider struct {
 	client     Client
 	observer   Observer
-	cancels    map[uint64]context.CancelFunc
+	names      map[string]string
 	segs       map[string]*segmentConfig
 	failed     map[string]error
 	meta       map[string]metaEntry
-	names      map[string]string
-	table      string
-	projection string
-	missing    MissingKey
-	inflight   ctxwait.Group
-	timeout    time.Duration
-	lookupWait time.Duration
 	window     map[string]time.Time
-	tokens     map[string]string
-	wrongSeen  map[string]bool
-	now        func() time.Time
-	wait       func(ctx context.Context, d time.Duration) error
+	cancels    map[uint64]context.CancelFunc
 	jitter     func() float64
-	interval   time.Duration
+	wait       func(ctx context.Context, d time.Duration) error
+	now        func() time.Time
+	wrongSeen  map[string]bool
+	tokens     map[string]string
+	table      string
+	missing    MissingKey
+	projection string
+	inflight   ctxwait.Group
 	maxID      int
+	timeout    time.Duration
+	interval   time.Duration
+	lookupWait time.Duration
 	callSeq    uint64
 	admitMu    sync.Mutex
 	metaMu     sync.Mutex
@@ -100,21 +100,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		interval:   cmp.Or(opts.MetaInterval, DefaultMetaInterval),
 	}
 
-	if prov.now == nil {
-		prov.now = clock.Now
-	}
-
-	if prov.wait == nil {
-		prov.wait = ctxwait.Sleep
-	}
-
-	if prov.jitter == nil {
-		prov.jitter = jitter.Fraction
-	}
-
-	if prov.lookupWait == 0 {
-		prov.lookupWait = DefaultLookupTimeout
-	}
+	prov.defaultSeams()
 
 	if prov.timeout == 0 {
 		prov.timeout = DefaultTimeout
@@ -140,6 +126,25 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	return prov, nil
+}
+
+// defaultSeams gives the clock, the wait, the jitter and the lookup timeout their production values.
+func (p *Provider) defaultSeams() {
+	if p.now == nil {
+		p.now = clock.Now
+	}
+
+	if p.wait == nil {
+		p.wait = ctxwait.Sleep
+	}
+
+	if p.jitter == nil {
+		p.jitter = jitter.Fraction
+	}
+
+	if p.lookupWait == 0 {
+		p.lookupWait = DefaultLookupTimeout
+	}
 }
 
 // Contains implements [segment.Provider]. It sends all the lookups in one BatchGetItem and sets the state of each

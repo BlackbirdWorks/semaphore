@@ -284,10 +284,26 @@ func isSnapshot(def *flagspec.SegmentDefinition) bool {
 	return segment.Mode(def.Mode).Effective() == segment.ModeSnapshot
 }
 
+// boundDefinitions are what the binder is told of the definitions of a connection.
+func (e *Env) boundDefinitions(defs []*flagspec.SegmentDefinition) []BoundDefinition {
+	bounds := make([]BoundDefinition, 0, len(defs))
+
+	for _, def := range defs {
+		noCache := e.tuning(def.LRU).NoCache
+
+		bounds = append(bounds, BoundDefinition{
+			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
+			VersionKey:  versionKey(def),
+			MetaVersion: followsMeta(def, noCache),
+		})
+	}
+
+	return bounds
+}
+
 func (e *Env) bindObject(
 	key bindKey, defs []*flagspec.SegmentDefinition, carried *carry,
 ) (*segBinding, error) {
-	bounds := make([]BoundDefinition, 0, len(defs))
 	segs := map[string]resolver.SegmentOptions{}
 	out := &segBinding{
 		connection:  key.connection,
@@ -302,17 +318,7 @@ func (e *Env) bindObject(
 	values := map[string]string{}
 	reuse := map[string]carriedHolder{}
 
-	for _, def := range defs {
-		noCache := e.tuning(def.LRU).NoCache
-
-		bounds = append(bounds, BoundDefinition{
-			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
-			VersionKey:  versionKey(def),
-			MetaVersion: followsMeta(def, noCache),
-		})
-	}
-
-	binding, err := e.Binder.Bind(key.connection, key.missing, bounds)
+	binding, err := e.Binder.Bind(key.connection, key.missing, e.boundDefinitions(defs))
 	if err != nil {
 		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
 	}

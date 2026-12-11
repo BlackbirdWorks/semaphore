@@ -21,15 +21,22 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-func setItem(segmentName string, ids types.AttributeValue) func(f *fakeClient) {
-	return func(f *fakeClient) {
-		more := attrs{}
-		if ids != nil {
-			more[dynamoproto.AttrIDs] = ids
-		}
+const (
+	nameString    = "a string"
+	nameList      = "a list"
+	nameNumberSet = "a number set"
+	classServer   = "server"
+	segKeyed      = "keyed"
+)
 
-		f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKSet, more)
+// setItem writes the set item of the segment gamma with the given ids attribute (none for nil).
+func setItem(fake *fakeClient, ids types.AttributeValue) {
+	more := attrs{}
+	if ids != nil {
+		more[dynamoproto.AttrIDs] = ids
 	}
+
+	fake.put(dynamoproto.MetaPK(segGamma), dynamoproto.SKSet, more)
 }
 
 // An ids that is present and is not a String Set is an error (as WRONGTYPE on Valkey), an absent ids is an empty set.
@@ -38,19 +45,25 @@ func TestProvider_Contains_IDsOfAnotherType(t *testing.T) {
 
 	tests := []struct {
 		ids       types.AttributeValue
+		wantFails map[string]uint64
 		name      string
 		want      segment.State
 		wantErr   bool
-		wantFails map[string]uint64
 	}{
-		{name: "a string", ids: &types.AttributeValueMemberS{Value: memAlice}, want: segment.Unknown, wantErr: true,
-			wantFails: map[string]uint64{"server": 1}},
-		{name: "a list", ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{
+		{name: nameString, ids: &types.AttributeValueMemberS{Value: memAlice}, want: segment.Unknown, wantErr: true,
+			wantFails: map[string]uint64{classServer: 1}},
+		{name: nameList, ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{
 			&types.AttributeValueMemberS{Value: memAlice}}}, want: segment.Unknown, wantErr: true,
-			wantFails: map[string]uint64{"server": 1}},
-		{name: "a number set", ids: &types.AttributeValueMemberNS{Value: []string{"1"}}, want: segment.Unknown,
-			wantErr: true, wantFails: map[string]uint64{"server": 1}},
-		{name: "a number", ids: num(1), want: segment.Unknown, wantErr: true, wantFails: map[string]uint64{"server": 1}},
+			wantFails: map[string]uint64{classServer: 1}},
+		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}, want: segment.Unknown,
+			wantErr: true, wantFails: map[string]uint64{classServer: 1}},
+		{
+			name:      "a number",
+			ids:       num(1),
+			want:      segment.Unknown,
+			wantErr:   true,
+			wantFails: map[string]uint64{classServer: 1},
+		},
 		{name: "absent: an empty set", ids: nil, want: segment.NotMember, wantFails: map[string]uint64{}},
 		{name: "a string set", ids: &types.AttributeValueMemberSS{Value: []string{memAlice}}, want: segment.Member,
 			wantFails: map[string]uint64{}},
@@ -61,7 +74,7 @@ func TestProvider_Contains_IDsOfAnotherType(t *testing.T) {
 			t.Parallel()
 
 			fake := newFake()
-			setItem(segGamma, tt.ids)(fake)
+			setItem(fake, tt.ids)
 
 			prov, counters := newProvider(t, fake, &dynamosegment.Options{
 				Segments:   map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}},
@@ -95,9 +108,9 @@ func TestProvider_Members_IDsOfAnotherType(t *testing.T) {
 		wantErr     bool
 		wantMissing bool
 	}{
-		{name: "a string", ids: &types.AttributeValueMemberS{Value: memAlice}, wantErr: true},
-		{name: "a list", ids: &types.AttributeValueMemberL{}, wantErr: true},
-		{name: "a number set", ids: &types.AttributeValueMemberNS{Value: []string{"1"}}, wantErr: true},
+		{name: nameString, ids: &types.AttributeValueMemberS{Value: memAlice}, wantErr: true},
+		{name: nameList, ids: &types.AttributeValueMemberL{}, wantErr: true},
+		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}, wantErr: true},
 		{name: "absent: an empty set", ids: nil},
 	}
 
@@ -106,7 +119,7 @@ func TestProvider_Members_IDsOfAnotherType(t *testing.T) {
 			t.Parallel()
 
 			fake := newFake()
-			setItem(segGamma, tt.ids)(fake)
+			setItem(fake, tt.ids)
 
 			prov, _ := newProvider(t, fake, &dynamosegment.Options{
 				Segments: map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}},
@@ -136,7 +149,7 @@ func TestProvider_Contains_WrongTypeIsLoggedOnce(t *testing.T) {
 	t.Parallel()
 
 	fake := newFake()
-	setItem(segGamma, &types.AttributeValueMemberS{Value: memAlice})(fake)
+	setItem(fake, &types.AttributeValueMemberS{Value: memAlice})
 
 	prov, _ := newProvider(t, fake, &dynamosegment.Options{
 		Segments: map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}},
@@ -155,9 +168,9 @@ func TestProvider_Contains_WrongTypeIsLoggedOnce(t *testing.T) {
 
 	assert.Equal(t, 1, strings.Count(out.String(), "not a String Set"))
 
-	setItem(segGamma, &types.AttributeValueMemberSS{Value: []string{memAlice}})(fake)
+	setItem(fake, &types.AttributeValueMemberSS{Value: []string{memAlice}})
 	ask()
-	setItem(segGamma, &types.AttributeValueMemberS{Value: memAlice})(fake)
+	setItem(fake, &types.AttributeValueMemberS{Value: memAlice})
 	ask()
 
 	assert.Equal(t, 2, strings.Count(out.String(), "not a String Set"), "a new fault is reported again")
@@ -171,8 +184,8 @@ func TestProvider_Contains_MalformedResponse(t *testing.T) {
 	noKey := attrs{"other": &types.AttributeValueMemberS{Value: "x"}}
 
 	tests := []struct {
-		name  string
 		setup func(f *fakeClient)
+		name  string
 	}{
 		{name: "an item with no key", setup: func(f *fakeClient) { f.extraItems = []attrs{noKey} }},
 		{name: "an unprocessed entry with no key", setup: func(f *fakeClient) { f.extraUnproc = []attrs{noKey} }},
@@ -329,7 +342,7 @@ func TestProvider_RefreshMeta_ReadsFollowersOnly(t *testing.T) {
 	fake := newFake()
 	prov, _ := newProvider(t, fake, &dynamosegment.Options{
 		Segments: map[string]dynamosegment.SegmentOptions{
-			segVIP: {MetaVersion: true}, "keyed": {VersionKey: "ver#keyed", MetaVersion: true}, "plain": {},
+			segVIP: {MetaVersion: true}, segKeyed: {VersionKey: "ver#keyed", MetaVersion: true}, "plain": {},
 		},
 	})
 
@@ -355,13 +368,13 @@ func TestProvider_Contains_UnprocessedBackoff(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		waitErr   error
+		wantErr   error
 		name      string
 		leave     []int
-		waitErr   error
-		wantState segment.State
 		wantWaits []time.Duration
 		wantTrips int
-		wantErr   error
+		wantState segment.State
 	}{
 		{name: "answered on the third request", leave: []int{1, 1}, wantState: segment.Member,
 			wantWaits: []time.Duration{dynamosegment.UnprocessedBackoff / 2, dynamosegment.UnprocessedBackoff},

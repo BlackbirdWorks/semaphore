@@ -607,16 +607,30 @@ func TestRefreshVersions_ADeletedVersion(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		follow      bool
-		passes      int
 		fail        error
-		wantCalls   int
+		name        string
 		wantVersion string
+		passes      int
+		wantCalls   int
+		follow      bool
 	}{
-		{name: "followed, then gone: dropped once", follow: true, passes: 3, fail: segment.ErrNoVersion, wantCalls: 2, wantVersion: segment.AbsentVersion},
+		{
+			name:        "followed, then gone: dropped once",
+			follow:      true,
+			passes:      3,
+			fail:        segment.ErrNoVersion,
+			wantCalls:   2,
+			wantVersion: segment.AbsentVersion,
+		},
 		{name: "never followed: absent stays absent", passes: 3, fail: segment.ErrNoVersion, wantCalls: 1},
-		{name: "followed, then a failed read: nothing dropped", follow: true, passes: 2, fail: assert.AnError, wantCalls: 1, wantVersion: "a1"},
+		{
+			name:        "followed, then a failed read: nothing dropped",
+			follow:      true,
+			passes:      2,
+			fail:        assert.AnError,
+			wantCalls:   1,
+			wantVersion: "a1",
+		},
 	}
 
 	for _, tt := range tests {

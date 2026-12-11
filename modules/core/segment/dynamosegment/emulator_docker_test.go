@@ -395,9 +395,9 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 		ids  types.AttributeValue
 		name string
 	}{
-		{name: "a string", ids: strAttr(memAlice)},
-		{name: "a list", ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{strAttr(memAlice)}}},
-		{name: "a number set", ids: &types.AttributeValueMemberNS{Value: []string{"1"}}},
+		{name: nameString, ids: strAttr(memAlice)},
+		{name: nameList, ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{strAttr(memAlice)}}},
+		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}},
 	}
 
 	for _, tt := range tests {

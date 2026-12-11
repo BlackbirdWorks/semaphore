@@ -470,6 +470,12 @@
         },
         "DynamoDBConnection": {
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "credentials": {
                     "$ref": "#/$defs/Credentials"
                 },
@@ -493,9 +499,6 @@
                 "caBundleFile": {
                     "type": "string"
                 },
-                "maxRequestsPerSecond": {
-                    "type": "integer"
-                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -508,9 +511,6 @@
                 },
                 "consistentRead": {
                     "type": "boolean"
-                },
-                "lookupTimeout": {
-                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,

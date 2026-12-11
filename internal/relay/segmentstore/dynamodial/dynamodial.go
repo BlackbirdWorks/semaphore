@@ -116,8 +116,13 @@ func (h *handle) Bind(
 	}
 
 	prov, err := dynamosegment.New(h.client, &dynamosegment.Options{
-		Segments: segs, Table: table, MissingKey: dynamosegment.MissingKey(missing), Timeout: h.timeout, LookupTimeout: h.lookup,
-		ConsistentRead: h.consistent, MetaInterval: segmentruntime.DefaultVersionInterval,
+		Segments:       segs,
+		Table:          table,
+		MissingKey:     dynamosegment.MissingKey(missing),
+		Timeout:        h.timeout,
+		LookupTimeout:  h.lookup,
+		ConsistentRead: h.consistent,
+		MetaInterval:   segmentruntime.DefaultVersionInterval,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb provider: %w", err)
