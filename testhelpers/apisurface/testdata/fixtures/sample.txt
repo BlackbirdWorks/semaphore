@@ -1,0 +1,10 @@
+const Limit = 3
+func (b *Box[T]) Get() T
+func (p *Public) Do(x int) error
+func Generic[T any](v T) T
+type Box[T any] struct{ V T }
+type Public struct {
+	Client	*"net/http".Client
+	Node	"gopkg.in/yaml.v3".Node
+	// contains filtered or unexported fields
+}

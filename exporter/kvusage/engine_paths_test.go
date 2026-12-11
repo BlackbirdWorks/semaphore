@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,6 +122,112 @@ func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
 
 			assert.Equal(t, tt.want, eng.RoundTrips(), "one probe and one transaction for each flag set")
 			assert.GreaterOrEqual(t, maxOps.Load(), int64(tt.flags/tt.sets), "the flags of a set share one transaction")
+		})
+	}
+}
+
+// opTally counts the commands of a flush by kind.
+type opTally struct {
+	hIncrBy, expireAt, zAdd, persist, zRemRange, setEx int
+}
+
+func (o *opTally) add(kind kvusage.OpKind) {
+	switch kind {
+	case kvusage.OpHIncrBy:
+		o.hIncrBy++
+	case kvusage.OpExpireAt:
+		o.expireAt++
+	case kvusage.OpZAddGT:
+		o.zAdd++
+	case kvusage.OpPersist:
+		o.persist++
+	case kvusage.OpZRemRangeByScore:
+		o.zRemRange++
+	case kvusage.OpSetEX:
+		o.setEx++
+	}
+}
+
+// TestEngine_Export_CommandsOfTenThousandFlags pins what one flush of 10,000 flags of one set sends: each flag costs
+// one HINCRBY in each bucket that is kept, and the last-use set is written by ONE ZADD that carries every flag, so the
+// number of commands of the other kinds does not grow with the flags.
+func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
+	t.Parallel()
+
+	const flags = 10_000
+
+	tests := []struct {
+		name      string
+		wantKinds opTally
+		hourly    time.Duration
+		daily     time.Duration
+		lastUsed  time.Duration
+	}{
+		{
+			name: "hourly buckets, last use pruned", hourly: time.Hour, lastUsed: time.Hour,
+			wantKinds: opTally{hIncrBy: flags, expireAt: 2, zAdd: 1, zRemRange: 1, setEx: 1},
+		},
+		{
+			name: "hourly and daily buckets, last use pruned", hourly: time.Hour, daily: time.Hour, lastUsed: time.Hour,
+			wantKinds: opTally{hIncrBy: 2 * flags, expireAt: 3, zAdd: 1, zRemRange: 1, setEx: 1},
+		},
+		{
+			name: "daily buckets, last use kept for ever", daily: time.Hour,
+			wantKinds: opTally{hIncrBy: flags, expireAt: 1, zAdd: 1, persist: 1, setEx: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+			client := newFakeClient()
+
+			var (
+				mu       sync.Mutex
+				kinds    opTally
+				execs    int
+				zaddSize int
+			)
+
+			client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+				mu.Lock()
+				defer mu.Unlock()
+
+				execs++
+
+				for i := range ops {
+					kinds.add(ops[i].Kind)
+
+					if ops[i].Kind == kvusage.OpZAddGT {
+						zaddSize += len(ops[i].Members)
+					}
+				}
+
+				return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+			}
+
+			records := make([]*exporter.UsageEvent, 0, flags)
+			for i := range flags {
+				records = append(records, usageAt(now, "set", "flag-"+strconv.Itoa(i), 2))
+			}
+
+			cfg := testConfig(client, now)
+			cfg.HourlyRetention = tt.hourly
+			cfg.DailyRetention = tt.daily
+			cfg.LastUsedRetention = tt.lastUsed
+
+			eng := kvusage.New()
+			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(records...)))
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			assert.Equal(t, tt.wantKinds, kinds)
+			assert.Equal(t, 1, execs, "one transaction for the one flag set")
+			assert.Equal(t, flags, zaddSize, "the one ZADD carries every flag")
+			assert.Equal(t, int64(2), eng.RoundTrips(), "the probe and the transaction")
 		})
 	}
 }

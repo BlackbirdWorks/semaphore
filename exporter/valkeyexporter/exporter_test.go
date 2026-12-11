@@ -117,6 +117,49 @@ func TestExporter_Export_Commands(t *testing.T) {
 	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "EX", "7200"))
 }
 
+// TestExporter_Export_TenThousandFlagsCommands: a flush of 10,000 flags of one set costs a probe and ONE transaction
+// (RoundTrips), and the server sees one HINCRBY for each flag in each kept bucket and ONE ZADD for the last-use set,
+// whatever the number of flags. A write of one command for each flag, or of one ZADD for each flag, fails here.
+func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
+	t.Parallel()
+
+	const flags = 10_000
+
+	store, fake := fakeEnv(t)
+	exp := &valkeyexporter.Exporter{
+		Dial: store.dial, Now: now, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: time.Hour,
+		LastUsedRetention: time.Hour,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	used := now().Add(-time.Minute)
+	events := make([]exporter.ExportableEvent, 0, flags)
+
+	for i := range flags {
+		events = append(events, usage("s", "flag-"+strconv.Itoa(i), 3, used))
+	}
+
+	require.NoError(t, exp.Export(t.Context(), events))
+
+	verbs := map[string]int{}
+
+	for _, command := range fake.Commands() {
+		verbs[strings.Fields(command)[0]]++
+	}
+
+	wantVerbs := map[string]int{"HINCRBY": 2 * flags, "EXPIREAT": 3, "ZADD": 1, "ZREMRANGEBYSCORE": 1, "SET": 1}
+
+	assert.Equal(t, wantVerbs, verbs)
+	assert.Equal(t, int64(2), exp.RoundTrips(), "the probe and one transaction, however many flags")
+	assert.Equal(t, 0, exp.Remembered(), "a flush that succeeded remembers nothing")
+	assert.Zero(t, exp.Dropped())
+
+	hash, _ := fake.Hash("p:v1:{s}:d:" + used.Format(dayText))
+	assert.Len(t, hash, flags)
+	assert.Equal(t, int64(3), hash["flag-9999"])
+}
+
 // TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
 // replica that never prunes removes the expiry of the last-use key with every flush, so an expiry that a replica of
 // the old setting put back goes at the next flush of the new one and does not outlive the old replicas.
