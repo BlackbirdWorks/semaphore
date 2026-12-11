@@ -39,8 +39,8 @@ const (
 )
 
 const (
-	// Image is the pinned gopherstack image (sha256:3683df48d7ed91df17214e3b6169609420d0d3a59b21a26f808b556be4cd8f78).
-	Image = "ghcr.io/blackbirdworks/gopherstack:1.10.1"
+	// Image is the pinned gopherstack image (sha256:e73ac5c6c4f31285f6122ce396aa503a65778b348f4db3518b812d521386cce0).
+	Image = "ghcr.io/blackbirdworks/gopherstack:1.10.2"
 	// Port is the port gopherstack listens on in the container.
 	Port = "8000/tcp"
 	// HealthPath is the health check endpoint.
@@ -68,9 +68,14 @@ const (
 // Server is a running gopherstack instance.
 type Server struct {
 	container testcontainers.Container
+	// dax forwards the DAX port of an emulator made with [StartDAX].
+	dax *forwarder
 	// Endpoint is the base URL (ex: http://127.0.0.1:49153). An IP host makes the AWS SDK use
 	// path-style S3 addressing, so no DNS is needed.
 	Endpoint string
+	// DAXEndpoint is the address of the DAX data plane (host:port, ex: 127.0.0.1:41871) of an emulator made with
+	// [StartDAX]; empty for the others.
+	DAXEndpoint string
 }
 
 // Start starts a container (or attaches to GOPHERSTACK_ENDPOINT) and waits until it is healthy.
@@ -91,6 +96,11 @@ func Start(ctx context.Context) (*Server, error) {
 // emulator whose buckets are not those of the shared one (the same bucket name then names two distinct stores).
 // The caller removes it with [Server.Terminate].
 func StartIsolated(ctx context.Context) (*Server, error) {
+	return startContainer(ctx, nil, nil)
+}
+
+// startContainer starts the emulator with the extra ports and environment of a caller.
+func startContainer(ctx context.Context, extraPorts []string, env map[string]string) (*Server, error) {
 	image := Image
 	if v := os.Getenv(EnvImage); v != "" {
 		image = v
@@ -98,7 +108,8 @@ func StartIsolated(ctx context.Context) (*Server, error) {
 
 	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		Image:        image,
-		ExposedPorts: []string{Port},
+		ExposedPorts: append([]string{Port}, extraPorts...),
+		Env:          env,
 		WaitingFor: wait.ForHTTP(HealthPath).
 			WithPort(Port).
 			WithStartupTimeout(startupTimeout),
@@ -169,6 +180,10 @@ func waitHealthy(ctx context.Context, endpoint string) error {
 func (s *Server) Terminate() error {
 	if s == nil || s.container == nil {
 		return nil
+	}
+
+	if s.dax != nil {
+		s.dax.close()
 	}
 
 	err := testcontainers.TerminateContainer(s.container)

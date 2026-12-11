@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -450,6 +451,11 @@ func TestProvider_AcceleratedFailures(t *testing.T) {
 			failure: &smithy.GenericAPIError{Code: "RequestLimitExceeded"},
 		},
 		{
+			name:      "the cluster closed the connection: the library names it Unknown",
+			wantClass: dynamosegment.ClassUnavailable,
+			failure:   &smithy.GenericAPIError{Code: codeUnknown, Message: "unknown error: EOF"},
+		},
+		{
 			name: "the cluster refuses the request", wantClass: dynamosegment.ClassServer,
 			failure: &smithy.GenericAPIError{Code: codeDenied},
 		},
@@ -739,4 +745,90 @@ func TestProvider_AcceleratorCountsARequestTheCallerLeftAfter(t *testing.T) {
 	assert.Equal(t, uint64(1), got.Requests)
 	assert.Empty(t, got.Failures)
 	assert.Equal(t, segment.AcceleratorIdle, got.State, "a caller that left says nothing of the cluster")
+}
+
+// The request that the product sends to the cluster, for both layouts: the emulator rows drop the projection because of
+// gopherstack#2584, so this is the one place that pins it. Real DAX takes a projection with # names.
+func TestProvider_AcceleratedRequestProjection(t *testing.T) {
+	t.Parallel()
+
+	wantShape := daxShape{
+		projection: "#pa, #pb, #pc, #pd, #pe, #pf, #pg, #ph, #pi",
+		names: map[string]string{
+			"#pa": "pk", "#pb": "sk", "#pc": "ids", "#pd": "version", "#pe": "updatedAt",
+			"#pf": "members", "#pg": "mode", "#ph": "layout", "#pi": "pending",
+		},
+	}
+
+	tests := []struct {
+		seed    func(*daxRig)
+		name    string
+		segment string
+	}{
+		{name: "keys layout", segment: segHand, seed: func(r *daxRig) { r.plain.member(segHand, memAlice) }},
+		{name: "set layout", segment: "snap", seed: func(r *daxRig) { r.plain.set("snap", memAlice) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newDAXRig(t)
+			tt.seed(rig)
+			rig.settle(t)
+
+			before := len(rig.dax.projections())
+
+			assert.Equal(t, []segment.State{segment.Member}, rig.read(t, tt.segment))
+			assert.Equal(t, []daxShape{wantShape}, rig.dax.projections()[before:])
+		})
+	}
+}
+
+// leavingDAX is a cluster whose call ends the context of the caller and answers with the code Unknown, as the library
+// does for a raw cancel.
+type leavingDAX struct {
+	*fakeDAX
+
+	cancel context.CancelFunc
+}
+
+func (l leavingDAX) BatchGetItem(
+	context.Context, *dynamodb.BatchGetItemInput, ...func(*dynamodb.Options),
+) (*dynamodb.BatchGetItemOutput, error) {
+	l.cancel()
+
+	return nil, &smithy.GenericAPIError{Code: codeUnknown, Message: "unknown error: context canceled"}
+}
+
+// A caller that leaves while the DAX client answers with the code Unknown stays canceled: it is no failure of the
+// cluster, and the accelerator is not marked failing.
+func TestProvider_AcceleratedCallerLeavesWithUnknown(t *testing.T) {
+	t.Parallel()
+
+	clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	plain := newFake()
+	plain.member(segHand, memAlice)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+		Table: testTable, Now: clk.Now, Wait: noWait, LookupTimeout: time.Minute,
+		Accelerated: leavingDAX{fakeDAX: newFakeDAX(plain, clk, daxTTL), cancel: cancel},
+		Segments:    map[string]dynamosegment.SegmentOptions{segHand: {}},
+	})
+	require.NoError(t, err)
+
+	lookups := []segment.Lookup{{Segment: segHand, ID: memAlice}}
+	err = prov.Contains(ctx, lookups)
+
+	var lookupErr *dynamosegment.LookupError
+
+	require.ErrorAs(t, err, &lookupErr)
+	assert.Equal(t, dynamosegment.ClassCanceled, lookupErr.Class)
+
+	status := prov.AcceleratorStatus()
+	assert.Equal(t, segment.AcceleratorIdle, status.State, "a caller that left says nothing of the cluster")
+	assert.Empty(t, status.Failures)
 }

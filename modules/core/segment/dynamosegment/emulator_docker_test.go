@@ -32,7 +32,13 @@ type emulatorTable struct {
 func newEmulatorTable(t *testing.T) *emulatorTable {
 	t.Helper()
 
-	srv := gopherstack.Connect(t)
+	return newEmulatorTableOn(t, gopherstack.Connect(t))
+}
+
+// newEmulatorTableOn makes the table on the emulator srv.
+func newEmulatorTableOn(t *testing.T, srv *gopherstack.Server) *emulatorTable {
+	t.Helper()
+
 	client := dynamodb.NewFromConfig(srv.MustAwsConfig(t))
 	name := gopherstack.UniqueName(t, "segments")
 
@@ -423,10 +429,17 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 	_, err := tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{TableName: aws.String(tbl.name), Key: key})
 	require.NoError(t, err)
 
-	// what DynamoDB leaves after DELETE ids removes the last member: the item without the attribute (the emulator
-	// refuses that DELETE, so the result is written directly)
-	_, err = tbl.client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(tbl.name), Item: key})
+	// the set item as the writer leaves it after the last member goes: DELETE ids of the last element removes the
+	// attribute and keeps the item (the emulator refused that DELETE until gopherstack 1.10.2, #2576)
+	tbl.addToSet(t, memAlice)
+	tbl.removeFromSet(t, segVIP, memAlice)
+
+	gone, err := tbl.client.GetItem(t.Context(), &dynamodb.GetItemInput{
+		TableName: aws.String(tbl.name), Key: key, ConsistentRead: aws.Bool(true),
+	})
 	require.NoError(t, err)
+	require.NotEmpty(t, gone.Item, "the item is kept")
+	assert.NotContains(t, gone.Item, dynamoproto.AttrIDs, "the attribute is removed with its last member")
 
 	lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}}
 

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -25,6 +26,12 @@ type daxRequest struct {
 	consistent bool
 }
 
+// daxShape is the projection of a request: the expression and the names it refers to.
+type daxShape struct {
+	names      map[string]string
+	projection string
+}
+
 // fakeDAX is a deterministic fake of a DAX cluster in front of the table of a fakeClient: an item cache with a TTL read
 // from the injected clock, negative entries included (DAX caches the absence of an item for the item TTL), and
 // strongly consistent reads that pass through and are never cached. A write to the table behind its back changes
@@ -36,7 +43,9 @@ type fakeDAX struct {
 	cache    map[[2]string]cachedItem
 	onCall   func(ctx context.Context)
 	requests []daxRequest
-	ttl      time.Duration
+	// shapes is the projection of each request, kept apart from requests so that the rows that compare them stay short.
+	shapes []daxShape
+	ttl    time.Duration
 	// lag is the replica lag of the fill of the item cache: a miss reads the table as it was lag ago (an eventually
 	// consistent read that a replica answers late), so a fill made within lag after a write caches the item from
 	// before it. The origin must keep the history of its writes (fakeClient.stamp).
@@ -104,6 +113,9 @@ func (d *fakeDAX) BatchGetItem(
 	req := input.RequestItems[testTable]
 	consistent := req.ConsistentRead != nil && *req.ConsistentRead
 	d.requests = append(d.requests, daxRequest{keys: len(req.Keys), consistent: consistent})
+	d.shapes = append(d.shapes, daxShape{
+		projection: aws.ToString(req.ProjectionExpression), names: req.ExpressionAttributeNames,
+	})
 
 	if d.failure != nil {
 		return nil, d.failure
@@ -172,6 +184,13 @@ func (d *fakeDAX) asked() []daxRequest {
 	defer d.mu.Unlock()
 
 	return append([]daxRequest(nil), d.requests...)
+}
+
+func (d *fakeDAX) projections() []daxShape {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return append([]daxShape(nil), d.shapes...)
 }
 
 func (d *fakeDAX) fail(err error) {

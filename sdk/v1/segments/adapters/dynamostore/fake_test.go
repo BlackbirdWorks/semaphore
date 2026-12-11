@@ -65,18 +65,6 @@ func newFake(allowed []string) *fakeDynamo {
 	return fake
 }
 
-// text is the text of a string or number attribute.
-func text(value types.AttributeValue) string {
-	switch typed := value.(type) {
-	case *types.AttributeValueMemberS:
-		return typed.Value
-	case *types.AttributeValueMemberN:
-		return typed.Value
-	}
-
-	return ""
-}
-
 func keyText(key attrs) string {
 	return text(key[dynamoproto.AttrPK]) + "\x00" + text(key[dynamoproto.AttrSK])
 }

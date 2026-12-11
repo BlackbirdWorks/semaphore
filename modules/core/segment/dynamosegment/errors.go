@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/smithy-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -120,8 +121,63 @@ func throttled(code string) bool {
 	return false
 }
 
+// daxUnknownCode is the code that the DAX client of the library gives to an error it cannot name: a connection that the
+// cluster closed comes back as "unknown error: EOF" with this code, and the cause is flattened to text, so the code is
+// the only signal that is left. The library also gives the code to a server reply whose code it does not map and to a
+// decode error, so the class (unavailable, cause network) is a decision by the code only: anything the DAX client
+// reports without a known code counts as an unavailable cluster, and the DAX client tries such a read again.
+const daxUnknownCode = "Unknown"
+
+// unreachableError is the error of a read through the DAX client that came back with [daxUnknownCode]: no answer of
+// the cluster, as for a connection that was closed. It wraps the error of the library.
+type unreachableError struct {
+	error
+}
+
+// Unwrap returns the error of the library.
+func (e *unreachableError) Unwrap() error { return e.error }
+
+// daxReads is the DAX client of the provider: it marks the reads that failed with [daxUnknownCode]. Only the errors
+// of this client are marked: a reply of the table that carries the same
+// code stays a reply.
+type daxReads struct {
+	Client
+}
+
+// BatchGetItem implements [Client].
+func (d daxReads) BatchGetItem(
+	ctx context.Context, in *dynamodb.BatchGetItemInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.BatchGetItemOutput, error) {
+	out, err := d.Client.BatchGetItem(ctx, in, opts...)
+
+	return out, markUnreachable(err)
+}
+
+// Query implements [Client]. The provider sends only BatchGetItem to the cluster, but the DAX client retries a Query
+// as well, so a Query is marked the same way and never lands in another class.
+func (d daxReads) Query(
+	ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.QueryOutput, error) {
+	out, err := d.Client.Query(ctx, in, opts...)
+
+	return out, markUnreachable(err)
+}
+
+func markUnreachable(err error) error {
+	api, ok := errors.AsType[smithy.APIError](err)
+	if ok && api.ErrorCode() == daxUnknownCode {
+		return &unreachableError{error: err}
+	}
+
+	return err
+}
+
 // readingOf says what the error of the client is: an answer of the service that refuses the request is a reply.
 func readingOf(err error) redisproto.Reading {
+	if _, unreachable := errors.AsType[*unreachableError](err); unreachable {
+		return redisproto.Reading{}
+	}
+
 	api, ok := errors.AsType[smithy.APIError](err)
 
 	return redisproto.Reading{Reply: ok && !throttled(api.ErrorCode())}
