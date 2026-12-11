@@ -1,6 +1,6 @@
 batch get
 consistent: true
-project: #pk, #sk, #n, #c, #at, #exp, #gpk, #gsk
-names: [#at=at #c=c #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+project: #pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed
+names: [#at=at #c=c #confirmed=confirmed #exp=exp #final=final #gpk=gpk #gsk=gsk #n=n #pass=pass #pk=pk #sk=sk]
 keys: 1
   {pk="u1#last#default" sk="a"}
