@@ -35,7 +35,8 @@ var (
 	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
 	// ErrEmptyReplacement is returned for a replacement without a member that did not allow it.
 	ErrEmptyReplacement = errors.New("segments: the replacement has no member")
-	// ErrLockHeld is returned by a replacement when another writer holds the lock of the segment.
+	// ErrLockHeld is returned by a replacement when the token does not hold a live lock of the segment (another writer
+	// holds it, or it ended: a swap never takes a lock).
 	ErrLockHeld = errors.New("segments: the lock of the segment is held by another writer")
 	// ErrUnprocessed is returned when a batch request left items unprocessed after the bounded number of tries.
 	ErrUnprocessed = errors.New("segments: the table left items unprocessed")

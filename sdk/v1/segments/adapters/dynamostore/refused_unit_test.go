@@ -4,6 +4,7 @@ package dynamostore_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -265,6 +266,8 @@ func TestStore_sizeEstimateIsNeverBelowTheRule(t *testing.T) {
 		{name: "three-byte characters", id: func(i int) string { return fmt.Sprintf("日本語%d日本語", i) }},
 		{name: "ids of mixed length", id: func(i int) string { return strings.Repeat("x", 5+i%40) + fmt.Sprint(i) }},
 		{name: "long ids", id: func(i int) string { return strings.Repeat("y", 900) + fmt.Sprint(i) }},
+		{name: "ids of 36 bytes", id: func(i int) string { return fmt.Sprintf("%036d", i) }},
+		{name: "ids of 1,000 bytes", id: func(i int) string { return fmt.Sprintf("%01000d", i) }},
 	}
 
 	for _, tt := range tests {
@@ -302,10 +305,91 @@ func TestStore_sizeEstimateIsNeverBelowTheRule(t *testing.T) {
 				item := env.fake.get(dynamoproto.MetaPK(segSet), dynamoproto.SKSet)
 				stored := env.members(t, segSet)
 
+				// the rule of the fake counts every attribute of the item: this is all that the adapter writes on it
+				assert.ElementsMatch(
+					t,
+					[]string{dynamoproto.AttrPK, dynamoproto.AttrSK, dynamoproto.AttrIDs},
+					slices.Collect(maps.Keys(item)),
+				)
+
 				assert.Len(t, stored, count)
 				assert.GreaterOrEqual(t, dynamoproto.SetItemBytes(segSet, stored), itemBytes(item))
 				assert.LessOrEqual(t, itemBytes(item), itemLimit)
 			}
 		})
+	}
+}
+
+// setItemOf is the set item as the adapter writes it (its attributes are checked against the stored item in
+// [TestStore_sizeEstimateIsNeverBelowTheRule]).
+func setItemOf(segment string, ids []string) attrs {
+	return attrs{
+		dynamoproto.AttrPK:  str(dynamoproto.MetaPK(segment)),
+		dynamoproto.AttrSK:  str(dynamoproto.SKSet),
+		dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids},
+	}
+}
+
+// TestStore_sizeEstimateAtTheLimit: for items that sit at the limit by the rule of the fake (the whole item: every
+// attribute name and value), or one byte below it, the estimate of the adapter is not below the rule and exceeds it by
+// no more than the documented headroom. The segment has the longest name or a short one; the ids are of 1, 36 and
+// 1,000 bytes, or multi-byte. The last id of each item is cut to the byte, so the item is exactly at the limit (or one
+// below it).
+func TestStore_sizeEstimateAtTheLimit(t *testing.T) {
+	t.Parallel()
+
+	const (
+		fillBytes = 1000 // size of a filler id
+		fillUntil = 1500 // the last id fills what is left when it is at most this
+	)
+
+	numbered := func(count int, width int) []string {
+		out := make([]string, count)
+		for i := range count {
+			out[i] = fmt.Sprintf("a%0*d", width-1, i)
+		}
+
+		return out
+	}
+
+	tests := []struct {
+		name    string
+		segment string
+		head    []string
+	}{
+		{name: "ids of 1 byte", segment: "vip", head: strings.Split("0123456789abcdefghijklmnopqrstuvwxyz", "")},
+		{name: "ids of 36 bytes", segment: "vip", head: numbered(100, 36)},
+		{name: "ids of 1,000 bytes", segment: "vip", head: numbered(20, fillBytes)},
+		{name: "multi-byte ids", segment: "vip", head: []string{"日本語1", "é2", "日本語日本語3", "ééé4"}},
+		{
+			name: "the longest segment name", segment: strings.Repeat("n", dynamoproto.MaxNameLen),
+			head: numbered(10, 36),
+		},
+	}
+
+	for _, tt := range tests {
+		for _, below := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s, %d below the limit", tt.name, below), func(t *testing.T) {
+				t.Parallel()
+
+				ids := slices.Clone(tt.head)
+				remaining := itemLimit - itemBytes(setItemOf(tt.segment, ids))
+
+				for filler := 0; remaining > fillUntil; filler++ {
+					ids = append(ids, fmt.Sprintf("f%0*d", fillBytes-1, filler))
+					remaining -= fillBytes
+				}
+
+				ids = append(ids, "z"+strings.Repeat("z", remaining-below-1))
+
+				rule := itemBytes(setItemOf(tt.segment, ids))
+				require.Equal(t, itemLimit-below, rule, "the item sits at the limit by the rule")
+
+				estimate := dynamoproto.SetItemBytes(tt.segment, ids)
+
+				assert.GreaterOrEqual(t, estimate, rule)
+				assert.LessOrEqual(t, estimate-rule, headroom)
+			})
+		}
 	}
 }

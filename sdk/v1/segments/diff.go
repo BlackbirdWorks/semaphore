@@ -48,6 +48,7 @@ type run struct {
 	stale     int64
 	locked    bool
 	lostLock  bool // a write found the lock taken by another writer: the record is not this call's to fill
+	unproven  bool // a renewal failed with no answer about the lock: the call cannot prove that it still holds it
 	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
 	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record    bool // the call records a change that was made elsewhere: it ends its own mark only
@@ -236,12 +237,18 @@ func (r *run) start(ctx context.Context) error {
 // because the members that the call has read may be stale by then. Such a lock is [ErrLockLost]: nothing was written
 // yet in a read phase (or the write phase finds out by its own fence), and the call ends.
 func (r *run) keepLock(ctx context.Context) error {
-	ttl := r.writer.cfg.lockTTL
-	if !r.locked || clock.Since(r.renewedAt) < ttl/lockRenewDivisor {
+	if !r.locked || clock.Since(r.renewedAt) < r.writer.cfg.lockTTL/lockRenewDivisor {
 		return nil
 	}
 
-	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, ttl)
+	return r.renew(ctx)
+}
+
+// renew renews the lock now, strictly. A lock that is not the token's or has ended is [ErrLockLost]. A renewal that
+// fails with no answer about the lock (the network) leaves the call unable to prove that it holds the lock: it may
+// not write what only the holder may write (see [run.writeMeta]).
+func (r *run) renew(ctx context.Context) error {
+	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
 	if errors.Is(err, store.ErrLockNotHeld) {
 		r.lostLock = true
 
@@ -249,6 +256,8 @@ func (r *run) keepLock(ctx context.Context) error {
 	}
 
 	if err != nil {
+		r.unproven = true
+
 		return fmt.Errorf("renew the lock: %w", err)
 	}
 
@@ -672,6 +681,14 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		return err
 	}
 
+	// The members that the diff is based on were read under the lock. Replace needs the lock of the token and takes no
+	// lock itself, but the renewal is asked first as well, so that a lock that ended is found out before anything is
+	// staged.
+	err = r.renew(ctx)
+	if err != nil {
+		return err
+	}
+
 	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
 		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
@@ -888,7 +905,7 @@ func (r *run) signal(ctx context.Context) error {
 	announceErr := r.announce(fctx)
 
 	ends := r.pending
-	if announceErr != nil {
+	if announceErr != nil || r.unproven { // a call that cannot prove its lock does not end a mark as its owner
 		ends = ""
 	}
 
@@ -963,11 +980,11 @@ func (r *run) countAtWrite() bool {
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
-		VersionOnly: r.lostLock,
+		VersionOnly: r.lostLock || r.unproven,
 	}
 
 	switch {
-	case r.lostLock: // the new holder's layout, mode and count win: only the version moves
+	case r.lostLock || r.unproven: // the new holder's layout, mode and count win: only the version moves
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:

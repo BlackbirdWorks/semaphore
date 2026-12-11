@@ -265,7 +265,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: redisproto.LayoutSet}
 
 	report, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, segmentadmin.ImportOptions{
-		Token: rep.Token, BatchSize: rep.BatchSize, TempTTL: rep.TTL, AllowEmpty: rep.AllowEmpty,
+		Token: rep.Token, BatchSize: rep.BatchSize, TempTTL: rep.TTL, AllowEmpty: rep.AllowEmpty, Held: true,
 	})
 
 	var writes int64
@@ -279,6 +279,10 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	if errors.Is(err, segmentadmin.ErrSwapUnknown) || errors.Is(err, segmentadmin.ErrSwapped) ||
 		errors.Is(err, segmentadmin.ErrNotBumped) {
 		return writes, fmt.Errorf("swap: %w: %w", store.ErrMaybeChanged, err)
+	}
+
+	if errors.Is(err, segmentadmin.ErrLockLost) { // nothing was swapped: the lock of the token ended or was taken over
+		return writes, fmt.Errorf("swap: %w: %w", store.ErrLockNotHeld, err)
 	}
 
 	if err != nil {

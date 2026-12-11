@@ -170,6 +170,12 @@ metadata is in the slot of the default key of a set.
     cannot tell, and what it read while it was away may be stale): the call stops with `ErrLockLost` before it writes
     anything more. The first take of the lock, and a request that the client sends again after a lost reply, are the only
     places where a lock that holds the same token is answered as held.
+  - A swap of a whole `set` (`Set` with many changes) renews the lock first and then needs it again inside the swap: it
+    never takes a lock that has ended. If the lock ended meanwhile, the call stops with `ErrLockLost`, the old list and
+    any member another writer added stay, and nobody is told.
+  - A renewal that gets no answer (the network) leaves the call unable to prove that it still holds the lock. If a
+    batch was already sent, the call raises the metadata version only (so relays read again), leaves its pending mark
+    for the next writer or `Bump`, and returns the error inside `ErrPartial`.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
   - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
   - On Valkey and Redis every batch is one script that checks the lock, so a lock lost in between is noticed by the next one.

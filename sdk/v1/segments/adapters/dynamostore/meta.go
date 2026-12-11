@@ -171,7 +171,8 @@ func (s *Store) membersOf(ctx context.Context, meta *store.MetaWrite) (int64, bo
 }
 
 // metaUpdate builds the update of a record. next is the version to set, or zero to add one. A writer that lost the
-// lock (meta.VersionOnly) raises the version and sets the time only: the layout, mode and count are the new holder's.
+// lock (meta.VersionOnly) raises the version and sets the time; the layout, mode and count are the new holder's, and a
+// layout and mode that are missing are set (if_not_exists), so that the record always decodes.
 func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *dynamodb.UpdateItemInput {
 	names := map[string]string{"#v": dynamoproto.AttrVersion, "#u": dynamoproto.AttrUpdatedAt}
 	values := map[string]types.AttributeValue{":u": num(meta.UpdatedAt.UTC().UnixMilli())}
@@ -187,9 +188,14 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 		values[":one"] = num(1)
 	}
 
-	if !meta.VersionOnly {
-		names["#l"], names["#m"], names["#n"] = dynamoproto.AttrLayout, dynamoproto.AttrMode, dynamoproto.AttrMembers
-		values[":l"], values[":m"] = str(string(meta.Layout)), str(meta.Mode)
+	names["#l"], names["#m"] = dynamoproto.AttrLayout, dynamoproto.AttrMode
+	values[":l"], values[":m"] = str(string(meta.Layout)), str(meta.Mode)
+
+	if meta.VersionOnly {
+		// the layout and mode of the holder stay; a record that has none yet gets the writer's
+		sets = append(sets, "#l = if_not_exists(#l, :l)", "#m = if_not_exists(#m, :m)")
+	} else {
+		names["#n"] = dynamoproto.AttrMembers
 
 		sets = append(sets, "#l = :l", "#m = :m")
 

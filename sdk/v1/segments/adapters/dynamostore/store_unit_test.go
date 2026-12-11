@@ -780,19 +780,24 @@ func TestStore_Replace(t *testing.T) {
 			name:        "a replacement",
 			ref:         refOf(segSet),
 			rep:         replacement(ownerA, "a", "b", "a"),
+			holder:      ownerA,
 			wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "it takes the lock that is free and gives it back", ref: refOf(segSet), rep: replacement(ownerA, "a"),
+			name: "it gives the lock back", ref: refOf(segSet), rep: replacement(ownerA, "a"),
 			holder: ownerA, wantMembers: []string{"a"},
 		},
 		{
+			name: "a free lock is not taken for the token", ref: refOf(segSet), rep: replacement(ownerA, "a"),
+			wantErr: store.ErrLockNotHeld,
+		},
+		{
 			name: "another writer holds the lock", ref: refOf(segSet), rep: replacement(ownerA, "a"), holder: ownerB,
-			wantErr: dynamostore.ErrLockHeld, wantOwner: ownerB,
+			wantErr: store.ErrLockNotHeld, wantOwner: ownerB,
 		},
 		{name: "no member", ref: refOf(segSet), rep: replacement(ownerA), wantErr: dynamostore.ErrEmptyReplacement},
 		{
-			name: "no member, allowed", ref: refOf(segSet),
+			name: "no member, allowed", ref: refOf(segSet), holder: ownerA,
 			rep: &store.Replacement{Token: ownerA, AllowEmpty: true, IDs: replacement(ownerA).IDs},
 		},
 		{

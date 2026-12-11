@@ -375,7 +375,7 @@ func (s *Store) swap(ctx context.Context, name string, rep *store.Replacement, i
 
 	release := types.TransactWriteItem{Update: &types.Update{
 		TableName: aws.String(s.table), Key: metaKeyOf(name),
-		ConditionExpression: aws.String(condFreeOrMine), UpdateExpression: aws.String(updateRelease),
+		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String(updateRelease),
 		ExpressionAttributeNames:  lockNames(),
 		ExpressionAttributeValues: lockValues(rep.Token, nowMillis(), 0),
 	}}

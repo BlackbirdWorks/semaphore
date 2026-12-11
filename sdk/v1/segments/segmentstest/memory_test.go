@@ -166,7 +166,11 @@ func TestMemory_Replace_releaseFails(t *testing.T) {
 
 	mem.Fail("RELEASE", 1)
 
-	_, err := mem.Replace(ctx, ref, &store.Replacement{
+	held, err := mem.Lock(ctx, ref, "t", time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = mem.Replace(ctx, ref, &store.Replacement{
 		IDs: slices.Values([]string{"a", "b"}), Token: "t", BatchSize: 10,
 	})
 	require.ErrorIs(t, err, store.ErrNotReleased)

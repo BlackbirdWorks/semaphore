@@ -438,7 +438,7 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 	holder, held := m.holder(ref)
 
 	switch {
-	case held && holder != rep.Token:
+	case !held || holder != rep.Token: // strict, as Renew: a lock that ended is never taken again for the swap
 		return 0, fmt.Errorf("%w: %w", store.ErrLockNotHeld, ErrNoLock)
 	case len(next) == 0 && !rep.AllowEmpty:
 		return 0, ErrEmpty
@@ -446,7 +446,7 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 
 	m.members[ref.Key] = next
 	delete(m.locks, ref.Key)
-	delete(m.lockExp, ref.Key) // the swap takes a free lock for the token, as Lock does, and gives it back when done
+	delete(m.lockExp, ref.Key) // the swap releases the lock of the token when done
 
 	writes := int64((len(next)+rep.BatchSize-1)/rep.BatchSize) + 1
 
@@ -526,6 +526,14 @@ func (m *Memory) WriteMeta(ctx context.Context, key string, meta *store.MetaWrit
 
 	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
 		rec.UpdatedAt = meta.UpdatedAt.UTC()
+
+		if rec.Layout == "" { // a record that has none yet is given the writer's layout and mode: it must decode
+			rec.Layout = meta.Layout
+		}
+
+		if rec.Mode == "" {
+			rec.Mode = meta.Mode
+		}
 
 		if meta.ClearPending != "" && rec.Pending == meta.ClearPending {
 			rec.Pending = ""

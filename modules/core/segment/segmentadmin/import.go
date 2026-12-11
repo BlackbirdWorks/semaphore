@@ -74,6 +74,11 @@ type ImportOptions struct {
 	AfterLock func(ctx context.Context) error
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
+	// Held says that the caller already holds the lock with Token and has read what its list is based on (the swap of
+	// the SDK writer): the run does not take the lock but renews it by token, strictly, and a lock that is not the
+	// token's, or has ended, is [ErrLockLost] with nothing written. False takes the lock at the start of the run, which
+	// is safe only for a caller that has read nothing yet (the CLI import).
+	Held bool
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
 	// [RunKeys.Source] in the same step, so the record is there exactly when the set is live. Empty means an input
 	// without one (a file, standard input): the swap removes the record of an older input.
@@ -241,6 +246,10 @@ func (run *importRun) claim(ctx context.Context) error {
 		return fmt.Errorf("take the lock: %w", err)
 	}
 
+	if !held && run.opts.Held {
+		return ErrLockLost // the lock of the caller ended or was taken over: nothing is staged
+	}
+
 	if !held {
 		return ErrImportRunning
 	}
@@ -277,7 +286,8 @@ func (run *importRun) claim(ctx context.Context) error {
 	return nil
 }
 
-// lock takes the lock. The call is idempotent by the token, so it is sent again when its reply is lost.
+// lock takes the lock, or for a caller that holds it ([ImportOptions.Held]) renews it by token without taking it. The
+// call is idempotent by the token, so it is sent again when its reply is lost.
 func (run *importRun) lock(ctx context.Context) (bool, error) {
 	var (
 		held bool
@@ -285,7 +295,12 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 	)
 
 	for try := range tries {
-		held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		if run.opts.Held {
+			held, err = run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		} else {
+			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		}
+
 		if err == nil || ctx.Err() != nil || try == tries-1 {
 			break
 		}

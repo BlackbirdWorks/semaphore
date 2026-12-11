@@ -44,9 +44,10 @@ func metaOf(members, layout, mode string) map[string]string {
 	}
 }
 
-// metaLost is the record that a writer that lost the lock leaves: the version moved, nothing else is set.
+// metaLost is the record that a writer that lost the lock leaves on a segment that had no record: the version moved,
+// the layout and mode are the writer's (the record must decode), and no count is set.
 func metaLost() map[string]string {
-	meta := metaOf("", "", "")
+	meta := metaOf("", layoutSet, "snapshot")
 	delete(meta, "members")
 
 	return meta
@@ -342,11 +343,11 @@ func setCases3() []setCase {
 		{
 			name: "a lock that another writer took before the swap leaves the set and tells nobody", segment: segVIP,
 			seed: []string{"a"}, input: []string{"b"}, wantMembers: []string{"a"}, wantLocked: true,
-			wantErr: segmentstest.ErrNoLock,
+			wantErr: segments.ErrLockLost,
 			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) {
 				mem.AfterCall("LOCK", func() { mem.Hold(refOf(segVIP), otherToken) })
 			},
-			wantWrites: []string{replaceVIP}, want: segments.Report{Read: 1, Accepted: 1},
+			wantWrites: []string{}, want: segments.Report{Read: 1, Accepted: 1},
 		},
 		{
 			name: "the store cannot be read", segment: segVIP, input: []string{"a"},

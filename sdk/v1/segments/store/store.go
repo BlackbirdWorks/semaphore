@@ -25,8 +25,8 @@ var ErrNotReleased = errors.New("the swap happened, but the lock was not release
 // anything (a set that would not fit the store): the writer then clears its pending mark and raises no signal.
 var ErrRefused = errors.New("the store refused the change before writing")
 
-// ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because another token holds the lock, and
-// by the error of [Locker.Renew] when the token does not hold a live lock (it expired, or was taken over): nothing was
+// ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because the token does not hold a live
+// lock (another token holds it, or it ended: a swap never takes a lock), and by the error of [Locker.Renew] when the token does not hold a live lock (it expired, or was taken over): nothing was
 // written, and the writer reports its lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
 
@@ -157,7 +157,8 @@ type Reader interface {
 	Meta(ctx context.Context, key string) (meta Meta, ok bool, err error)
 }
 
-// Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer.
+// Writer is the changes of a segment. Apply and Replace need the lock with the token of the writer, held and not ended
+// at the moment of the write: neither takes a lock, so a writer whose lock ended finds out ([ErrLockNotHeld]).
 type Writer interface {
 	// Apply adds the batches (or removes them) if, and only if, the lock holds the token; held is false when it does
 	// not (it expired, or another writer took it), and nothing is written by the batch that found out. changed counts

@@ -30,6 +30,7 @@ const (
 	writeLimit = 25
 	triple     = 3
 	pair       = 2
+	quad       = 4
 )
 
 // fakeDynamo is a deterministic in-memory DynamoDB for the narrow port of the adapter. It reads the condition and
@@ -580,7 +581,7 @@ func update(expr string, names map[string]string, values attrs, item attrs) ([]s
 
 		word, body := expr[spot[0]:spot[1]], strings.TrimSpace(expr[spot[1]:end])
 
-		for clause := range strings.SplitSeq(body, ",") {
+		for _, clause := range topLevel(body) {
 			name, err := clauseApply(word, strings.Fields(clause), names, values, item)
 			if err != nil {
 				return nil, err
@@ -605,6 +606,20 @@ func clauseApply(word string, parts []string, names map[string]string, values at
 		item[name] = values[parts[2]]
 
 		return name, nil
+	case word == "SET" && len(parts) == quad && parts[1] == "=": // name = if_not_exists(name, :v)
+		name := nameOf(names, parts[0])
+		inner := strings.TrimSuffix(strings.TrimPrefix(parts[2]+parts[3], "if_not_exists("), ")")
+		args := strings.Split(inner, ",")
+
+		if !strings.HasPrefix(parts[2], "if_not_exists(") || len(args) != pair || nameOf(names, args[0]) != name {
+			return "", apiErr(validation, "the fake cannot read the update "+word+" "+strings.Join(parts, " "))
+		}
+
+		if _, has := item[name]; !has {
+			item[name] = values[args[1]]
+		}
+
+		return name, nil
 	case (word == "ADD" || word == "DELETE") && len(parts) == pair:
 		name := nameOf(names, parts[0])
 
@@ -612,6 +627,31 @@ func clauseApply(word string, parts []string, names map[string]string, values at
 	}
 
 	return "", apiErr(validation, "the fake cannot read the update "+word+" "+strings.Join(parts, " "))
+}
+
+// topLevel splits an update body at the commas that are not inside parentheses.
+func topLevel(body string) []string {
+	var (
+		out   []string
+		depth int
+		from  int
+	)
+
+	for i, char := range body {
+		switch char {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, body[from:i])
+				from = i + 1
+			}
+		}
+	}
+
+	return append(out, body[from:])
 }
 
 // change is ADD (a number, or the union of a set) or DELETE (out of a set).

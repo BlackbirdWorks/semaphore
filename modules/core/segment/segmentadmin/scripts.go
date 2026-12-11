@@ -128,7 +128,8 @@ return changed
 	// MetaScript: KEYS meta, and optionally set (a set in the slot of the metadata). ARGV updatedAt, layout, mode,
 	// members, known ("1" when members is the count; else the field is removed), clear (a pending id, or empty),
 	// versionOnly ("1" when the writer lost the lock: only the version and the time are set; the layout, the mode and
-	// the count are left as the new holder wrote them). Grows
+	// the count are left as the new holder wrote them, except that a layout and a mode that are missing are set, so
+	// the record always decodes). Grows
 	// the version by one, sets the fields, removes the pending field when it holds the clear id, and returns the
 	// version. A version field that is not a plain non-negative integer of at most 15 digits (a damaged record; a
 	// longer number is not exact in a Lua double) counts as zero and is overwritten, so one write leaves a valid record.
@@ -140,15 +141,20 @@ local version = 1
 if raw and string.match(raw, '^%d+$') and #raw <= 15 then version = tonumber(raw) + 1 end
 redis.call('HSET', KEYS[1], 'version', version, 'updatedAt', ARGV[1])
 local only = ARGV[7] == '1'
-if not only then redis.call('HSET', KEYS[1], 'layout', ARGV[2], 'mode', ARGV[3]) end
 if only then
-  -- the writer lost its lock: the layout, mode and count of the holder stay
-elseif KEYS[2] then
-  redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
-elseif ARGV[5] == '1' then
-  redis.call('HSET', KEYS[1], 'members', ARGV[4])
+  -- the writer lost its lock: the layout, mode and count of the holder stay; a record that has no layout and mode
+  -- yet (a first write, or one that holds only a pending mark) gets the writer's, so that it always decodes
+  redis.call('HSETNX', KEYS[1], 'layout', ARGV[2])
+  redis.call('HSETNX', KEYS[1], 'mode', ARGV[3])
 else
-  redis.call('HDEL', KEYS[1], 'members')
+  redis.call('HSET', KEYS[1], 'layout', ARGV[2], 'mode', ARGV[3])
+  if KEYS[2] then
+    redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
+  elseif ARGV[5] == '1' then
+    redis.call('HSET', KEYS[1], 'members', ARGV[4])
+  else
+    redis.call('HDEL', KEYS[1], 'members')
+  end
 end
 if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
   redis.call('HDEL', KEYS[1], 'pending')
