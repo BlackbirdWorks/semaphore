@@ -59,7 +59,7 @@ func (s *session) plainStats(ctx context.Context, limit int) (*segmentadmin.Stat
 		layout = store.LayoutKeys
 	}
 
-	count, more, err := s.seg.Count(ctx, &store.Ref{Name: s.target.Name, Layout: layout}, limit)
+	count, more, err := s.seg.Count(ctx, &store.Ref{Name: s.target.Name, Key: s.target.Key, Layout: layout}, limit)
 	if err != nil {
 		return nil, fmt.Errorf("count: %w", err)
 	}
