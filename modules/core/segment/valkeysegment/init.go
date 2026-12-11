@@ -10,7 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
+// Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
+// is not refused for it: the probes that follow tell that the store answers) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for the others, on the keys of the configured namespaces
 // (at most MaxInitProbes of them). It fails with ErrInit, naming the command that is missing, so an old or
 // restricted server is found at the start and not at the first request. When the calls run in a transaction (see
@@ -60,11 +61,13 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	}
 
 	pong, pongErr := pings[0].ToString()
-	if pongErr != nil {
-		return p.initFailed(ctx, res.classify(pongErr), "PING")
-	}
 
-	if pong != "PONG" {
+	switch {
+	case isDenied(pongErr):
+		// the documented read-only user has no PING: the probes below tell that the store answers
+	case pongErr != nil:
+		return p.initFailed(ctx, res.classify(pongErr), "PING")
+	case pong != "PONG":
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
 

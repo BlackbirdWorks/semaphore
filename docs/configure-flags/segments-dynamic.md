@@ -315,6 +315,8 @@ segments:
   | `hmget` | `valkey` only: the SDK metadata that a `snapshot` segment, and a `lookup` segment with a cache, with no `version` follow. Without it a snapshot segment is loaded at every refresh and a lookup segment keeps its answers until their time-to-live (one warning) |
   | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
 
+  The relay checks each connection once when it is up (the start-up probe). It sends `PING` first: the lines above do not grant it, and a refusal is no failure, because the probes of the commands that follow already tell that the store answers. It then sends one probe of each command that the segments need and, for `valkey` with `hmget` granted, one read of the metadata. A user with the full line gets no warning from it, and a missing optional command (`hmget`, `multi`, `exec`) gives the one warning that the table above describes.
+
   Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`) instead of `+multi +exec`, see [the Redis page](segments-redis.md).
 - **TLS.** `tls.enable: true` with `tls.caBundleFile` (and `tls.serverName` when the address is not the name of the
   certificate). The connection is tested against a TLS-only store:

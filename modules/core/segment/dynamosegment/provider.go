@@ -200,8 +200,10 @@ func (p *Provider) Health() segment.Health {
 	return health
 }
 
-// Init implements [segment.Initializer]: it reads the metadata items of every segment, one BatchGetItem, which checks
-// that the table can be read. A table that cannot be read fails the check with the class of the failure.
+// Init implements [segment.Initializer]: one consistent BatchGetItem that checks that the table can be read and warms
+// the client (the connection, the credentials): the metadata items of the segments that follow them, or, when no
+// segment does, a key that cannot exist. A table that cannot be read fails the check with the class of the failure.
+// The relay runs it once for each connection, off the request path and under the request timeout of the connection.
 func (p *Provider) Init(ctx context.Context) error {
 	if !p.admit() {
 		return ErrClosed

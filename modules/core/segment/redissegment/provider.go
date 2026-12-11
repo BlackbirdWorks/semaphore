@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -922,6 +923,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	ping := pipe.Do(callCtx, "ping")
 	checks := []initCheck{{ping, "PING", shapeNone}}
 	scripted := p.script
+	pinged := false
 
 	var scripts []initCheck
 
@@ -955,13 +957,20 @@ func (p *Provider) probe(ctx context.Context) error {
 	_, execErr := pipe.Exec(callCtx)
 	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 
+	// the documented read-only user has no PING: the other probes tell that the store answers
+	if isNoPerm(ping.Err()) {
+		checks = checks[1:]
+	} else {
+		pinged = true
+	}
+
 	err := p.initFailure(&res, checks)
 	if err != nil {
 		return err
 	}
 
 	pong, _ := ping.Val().(string)
-	if pong != "PONG" {
+	if pinged && pong != "PONG" {
 		return p.initProtocol()
 	}
 
@@ -1062,6 +1071,9 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 
 	return nil
 }
+
+// isNoPerm reports whether the server refused a command for the ACL of the user.
+func isNoPerm(err error) bool { return err != nil && strings.HasPrefix(err.Error(), "NOPERM") }
 
 // initProtocol is the error of Init for a reply that is not the one of the command.
 func (p *Provider) initProtocol() error {

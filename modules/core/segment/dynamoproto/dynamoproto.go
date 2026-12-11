@@ -3,6 +3,7 @@ package dynamoproto
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -196,6 +197,9 @@ type Meta struct {
 	Members int64
 	// HasMembers says that the item has a count.
 	HasMembers bool
+	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
+	// absent; empty for an item that is well formed.
+	Ignored []string
 }
 
 // HasVersion reports whether the writer announced a change: a hand-made item holds neither version nor time.
@@ -212,8 +216,11 @@ func (m *Meta) Token() string {
 	return token
 }
 
-// DecodeMeta reads a metadata item. An attribute of the wrong kind, a number that is not a whole number, or a negative
-// version or count is [ErrBadMeta].
+// DecodeMeta reads a metadata item. The version, the time of the change and the count decide whether the item is
+// readable: one of them of the wrong kind, a number that is not a whole number, or a negative version or count is
+// [ErrBadMeta]. The informational attributes (mode, layout and pending) never do: one that is a number is ignored, as
+// if it were absent, and its name is in [Meta.Ignored], so that the caller can report it. A pending mark of the wrong
+// kind is therefore not a pending change.
 func DecodeMeta(raw Raw) (Meta, error) {
 	var meta Meta
 
@@ -244,11 +251,21 @@ func DecodeMeta(raw Raw) (Meta, error) {
 
 	for _, attr := range []string{AttrMode, AttrLayout, AttrPending} {
 		if _, isNumber := raw.N[attr]; isNumber {
-			return Meta{}, fmt.Errorf("%w: %s is not a string", ErrBadMeta, attr)
+			meta.Ignored = append(meta.Ignored, attr)
 		}
 	}
 
-	meta.Mode, meta.Layout, meta.Pending = raw.S[AttrMode], raw.S[AttrLayout], raw.S[AttrPending]
+	if !slices.Contains(meta.Ignored, AttrMode) {
+		meta.Mode = raw.S[AttrMode]
+	}
+
+	if !slices.Contains(meta.Ignored, AttrLayout) {
+		meta.Layout = raw.S[AttrLayout]
+	}
+
+	if !slices.Contains(meta.Ignored, AttrPending) {
+		meta.Pending = raw.S[AttrPending]
+	}
 
 	return meta, nil
 }

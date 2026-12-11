@@ -229,6 +229,16 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{roPipe, plainPipe},
 		},
 		{
+			name:  "PING refused by the ACL: the other probes tell that the store answers",
+			store: denying("ping"),
+			opts: &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantPipelines: [][]string{{pingCmd, smis, exists}},
+		},
+		{
 			name:  nameStoreDown,
 			store: &fakeStore{exec: func(context.Context) error { return errDial }},
 			opts: &redissegment.Options{

@@ -143,9 +143,22 @@ func TestDecodeMeta(t *testing.T) {
 		{name: "negative version", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "-1"}}, wantErr: true},
 		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "1.5"}}, wantErr: true},
 		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{keyMembers: "4"}}, wantErr: true},
-		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{"pending": "1"}}, wantErr: true},
-		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{"mode": "1"}}, wantErr: true},
-		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{keyLayout: "1"}}, wantErr: true},
+		// an informational attribute of the wrong type is ignored (read as absent) and named; version decides
+		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{"pending": "1"}},
+			want: dynamoproto.Meta{Ignored: []string{"pending"}}},
+		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{"mode": "1"}},
+			want: dynamoproto.Meta{Ignored: []string{"mode"}}},
+		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{keyLayout: "1"}},
+			want: dynamoproto.Meta{Ignored: []string{keyLayout}}},
+		{
+			name: "the version survives all three informational fields of the wrong type",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "7", "mode": "1", keyLayout: "2", "pending": "3"},
+				S: map[string]string{},
+			},
+			want:    dynamoproto.Meta{Version: 7, Ignored: []string{"mode", keyLayout, "pending"}},
+			wantVer: "m:7",
+		},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
 	}
 

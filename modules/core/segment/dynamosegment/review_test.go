@@ -65,6 +65,10 @@ func TestProvider_Contains_IDsOfAnotherType(t *testing.T) {
 			wantFails: map[string]uint64{classServer: 1},
 		},
 		{name: "absent: an empty set", ids: nil, want: segment.NotMember, wantFails: map[string]uint64{}},
+		{name: "NULL: an empty set", ids: &types.AttributeValueMemberNULL{Value: true}, want: segment.NotMember,
+			wantFails: map[string]uint64{}},
+		{name: "an empty list is a wrong type", ids: &types.AttributeValueMemberL{}, want: segment.Unknown,
+			wantErr: true, wantFails: map[string]uint64{classServer: 1}},
 		{name: "a string set", ids: &types.AttributeValueMemberSS{Value: []string{memAlice}}, want: segment.Member,
 			wantFails: map[string]uint64{}},
 	}
@@ -112,6 +116,7 @@ func TestProvider_Members_IDsOfAnotherType(t *testing.T) {
 		{name: nameList, ids: &types.AttributeValueMemberL{}, wantErr: true},
 		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}, wantErr: true},
 		{name: "absent: an empty set", ids: nil},
+		{name: "NULL: an empty set", ids: &types.AttributeValueMemberNULL{Value: true}},
 	}
 
 	for _, tt := range tests {
@@ -272,14 +277,18 @@ func TestProvider_ConsistentWindow(t *testing.T) {
 	assert.True(t, fake.lastConsistent(), "the metadata read is always consistent")
 
 	read(segVIP)
+	assert.True(t, fake.lastConsistent(), "the first token opens the window too")
+
+	clk.advance(interval)
+	read(segVIP)
 	assert.False(t, fake.lastConsistent(), "before any change: the read is eventually consistent")
-	assert.Zero(t, counters.Snapshot().ConsistentWindow)
+	assert.Equal(t, uint64(1), counters.Snapshot().ConsistentWindow, "only the first window counted")
 
 	fake.setMetaVersion(segVIP, 6)
 	require.NoError(t, prov.RefreshMeta(ctx))
 	read(segVIP)
 	assert.True(t, fake.lastConsistent(), "inside the window")
-	assert.Equal(t, uint64(1), counters.Snapshot().ConsistentWindow)
+	assert.Equal(t, uint64(2), counters.Snapshot().ConsistentWindow)
 
 	read(segVIP, segOther, "plain")
 	assert.True(t, fake.lastConsistent(), "one call that mixes segments is consistent as a whole")
