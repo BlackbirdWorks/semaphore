@@ -57,7 +57,7 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
 	err = sess.bumpAllowed(ctx)
 	if err != nil {

@@ -91,8 +91,34 @@ type Round struct {
 func SyncRound(
 	ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
 ) Round {
+	return syncRound(ctx, store, store, target, src, opts)
+}
+
+// RoundStore is what a round reads of a store to decide whether the source changed: the stored fingerprint and the
+// metadata of the segment. A [Store] is one; a store with no Redis shape (DynamoDB) gives its own.
+type RoundStore interface {
+	// Value reads the stored fingerprint at key; ok is false when there is none.
+	Value(ctx context.Context, key string) (value string, ok bool, err error)
+	// Fields reads the metadata of the segment at key (the fields version and pending); ok is false when it does not
+	// exist.
+	Fields(ctx context.Context, key string) (fields []Field, ok bool, err error)
+}
+
+// SyncRoundWith is [SyncRound] for a store that is not a [Store]: opts.Apply is required, it makes the segment the ids
+// of the source and records the fingerprint, as with a [Store].
+func SyncRoundWith(ctx context.Context, rounds RoundStore, target *Target, src *ObjectSource, opts *SyncOptions) Round {
+	if opts.Apply == nil {
+		return Round{Outcome: OutcomeFailed, Err: errNeedApply}
+	}
+
+	return syncRound(ctx, rounds, nil, target, src, opts)
+}
+
+func syncRound(
+	ctx context.Context, rounds RoundStore, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
+) Round {
 	started := clock.Start()
-	round := runRound(ctx, store, target, src, opts)
+	round := runRound(ctx, rounds, store, target, src, opts)
 
 	if round.Outcome == OutcomeFailed && ctx.Err() != nil {
 		round.Outcome = OutcomeStopped
@@ -105,7 +131,9 @@ func SyncRound(
 	return round
 }
 
-func runRound(ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions) Round {
+func runRound(
+	ctx context.Context, rounds RoundStore, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
+) Round {
 	keys, err := ImportKeys(target.Key, "")
 	if err != nil {
 		return Round{Outcome: OutcomeFailed, Err: err}
@@ -116,14 +144,14 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	stored, _, err := store.Value(ctx, keys.Source)
+	stored, _, err := rounds.Value(ctx, keys.Source)
 	if err != nil {
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
 	// The stamp is read before the import: a change after it moves the version, so the record that follows is stale
 	// and the next round does its work again.
-	stamp, trusted, err := currentStamp(ctx, store, target, fingerprint)
+	stamp, trusted, err := currentStamp(ctx, rounds, target, fingerprint)
 	if errors.Is(err, ErrWrongType) && opts.Apply != nil {
 		stamp, trusted, err = "", false, nil // not a hash: the callback's import reports it, with its own text
 	}
@@ -168,6 +196,21 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 // other round is followed by the interval. It returns when ctx ends: the round in flight has stopped before its swap,
 // or finished it. The error is a bad option or a loop that did not run.
 func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions) error {
+	return syncLoop(ctx, store, store, target, src, opts)
+}
+
+// SyncWith is [Sync] for a store that is not a [Store]; see [SyncRoundWith].
+func SyncWith(ctx context.Context, rounds RoundStore, target *Target, src *ObjectSource, opts *SyncOptions) error {
+	if opts.Apply == nil {
+		return errNeedApply
+	}
+
+	return syncLoop(ctx, rounds, nil, target, src, opts)
+}
+
+func syncLoop(
+	ctx context.Context, rounds RoundStore, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
+) error {
 	err := opts.Validate()
 	if err != nil {
 		return err
@@ -208,7 +251,7 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 
 	// The end of ctx is the normal end of a sync; any other error is a loop that did not run.
 	err = poller.Run(ctx, cfg, func(ctx context.Context) error {
-		if SyncRound(ctx, store, target, src, opts).Outcome == OutcomeFailed {
+		if syncRound(ctx, rounds, store, target, src, opts).Outcome == OutcomeFailed {
 			return errRoundFailed
 		}
 
@@ -230,6 +273,9 @@ func backoffCap(interval time.Duration) time.Duration {
 
 	return interval << maxBackoffShift
 }
+
+// errNeedApply is the refusal of a sync with no [Store] and no Apply.
+var errNeedApply = fmt.Errorf("%w: a sync with no store of commands needs Apply", ErrBadOptions)
 
 // errRoundFailed tells the poller that a round failed, which makes the next pause longer.
 var errRoundFailed = errors.New("segmentadmin: sync round failed")
@@ -275,7 +321,7 @@ func FingerprintStamp(version int64, fingerprint string) string {
 // not trusted (trusted is false) while the metadata holds a pending mark: a writer began a change that it has not
 // announced, or died in it, and the members may be half changed whatever the version says.
 func currentStamp(
-	ctx context.Context, store Store, target *Target, fingerprint string,
+	ctx context.Context, store RoundStore, target *Target, fingerprint string,
 ) (string, bool, error) {
 	if target.MetaKey == "" {
 		return fingerprint, true, nil // no metadata, no version: the fingerprint stands alone, as the library stores it

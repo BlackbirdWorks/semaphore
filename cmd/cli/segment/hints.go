@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
@@ -121,6 +122,12 @@ func (s *session) hint(ctx context.Context, err error) error {
 		lines = append(lines,
 			"state: the members were changed, but the lock of the segment was not released: it ends by its ttl",
 			"next: nothing to repair; another writer is refused until the lock ends ("+stat+" shows it)")
+	}
+
+	if errors.Is(err, dynamoproto.ErrSetTooLarge) {
+		lines = append(lines,
+			"state: nothing was written: the set does not fit in one item of the table",
+			"next: use layout: keys for this segment in the segments file (one item for each member), then import again")
 	}
 
 	if len(lines) == 0 {

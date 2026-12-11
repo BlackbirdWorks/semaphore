@@ -42,7 +42,7 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		if err != nil {
 			return wrapErr(err)
 		}
-		defer sess.store.Close()
+		defer sess.close()
 
 		stream, err := cmd.openObjects(ctx, sess, deps, opts)
 		if err != nil {
@@ -63,14 +63,15 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
 	return cmd.load(ctx, sess, src, "")
 }
 
-// load imports src. The keys layout has no swap, so it is always the diff.
+// load imports src. The keys layout has no swap, so it is always the diff; so is a store with no admin port (the
+// writer replaces a set in one write there).
 func (cmd *ImportCmd) load(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
-	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys || sess.plain != nil {
 		return cmd.diffIn(ctx, sess, src, fingerprint)
 	}
 
@@ -269,16 +270,11 @@ func (s *session) recordFingerprint(
 		return nil
 	}
 
-	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
-	if err != nil {
-		return fmt.Errorf("fingerprint key: %w", err)
-	}
-
 	if !known {
 		return s.warnUnrecorded()
 	}
 
-	err = s.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp(version, fingerprint))
+	err := s.putFingerprint(ctx, segmentadmin.FingerprintStamp(version, fingerprint))
 	if err != nil {
 		lines := []string{
 			"state: the members, the version key and the metadata are written, the fingerprint of the source is not",
@@ -342,16 +338,11 @@ func (s *session) diff(
 		return nil, err
 	}
 
-	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
-	if err != nil {
-		return nil, fmt.Errorf("fingerprint: %w", err)
-	}
-
 	var calls []segments.CallOption
 
 	// under the lock, once the whole input is read: an input that cannot be read leaves the fingerprint as it was
 	calls = append(calls, segments.WithBeforeWrite(func(ctx context.Context) error {
-		_, _, unlinkErr := s.store.Unlink(ctx, keys.Source)
+		unlinkErr := s.forgetFingerprint(ctx)
 		if unlinkErr != nil {
 			return fmt.Errorf("forget the fingerprint: %w", unlinkErr)
 		}

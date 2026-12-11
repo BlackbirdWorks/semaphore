@@ -58,7 +58,7 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
 	source, err := objectSource(ctx, sess, cmd.From, cmd.SourceConnection, cmd.MaxObjects, deps)
 	if err != nil {
@@ -68,17 +68,17 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	opts.Apply = cmd.apply(sess)
 
 	if !cmd.Once {
-		return wrapErr(segmentadmin.Sync(ctx, sess.store, sess.target, source, opts))
+		return wrapErr(segmentadmin.SyncWith(ctx, sess.rounds(), sess.target, source, opts))
 	}
 
-	return wrapErr(segmentadmin.SyncRound(ctx, sess.store, sess.target, source, opts).Err)
+	return wrapErr(segmentadmin.SyncRoundWith(ctx, sess.rounds(), sess.target, source, opts).Err)
 }
 
 // apply is the import of a changed source: the diff or the swap, as an import decides.
 func (cmd *SyncCmd) apply(
 	sess *session,
 ) func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
-	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys {
+	if cmd.Diff || sess.target.Layout == redissegment.LayoutKeys || sess.plain != nil {
 		return cmd.applyDiff(sess)
 	}
 
