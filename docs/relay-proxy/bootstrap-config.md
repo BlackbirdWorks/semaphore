@@ -695,6 +695,8 @@ Extra keys per type:
 | `redis` | `flagFiles[].prefix` | string | none (every key) | the prefix of the keys that hold one flag each; the flag name is the key without it |
 | `mongodb` | `uri` | secret | required | `fromEnv` or `fromFile`; the connection string with the user and the password, see [MongoDB](flag-sources-mongodb.md) |
 | `dynamodb` | `table` | string | `semaphore_flags` | the table that holds the flag files; a flag file is the key of a flag source, `<file>.json` |
+| `dynamodb` | `consistentRead` | boolean | `false` | strongly consistent reads of the dynamic segments in the table: twice the read units, never older than the last write |
+| `dynamodb` | `lookupTimeout` | duration | `100ms` | bounds the requests of the lookups of one evaluation to the dynamic segments; the metadata, version and snapshot reads use `timeouts.request` |
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |
