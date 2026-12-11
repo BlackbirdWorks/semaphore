@@ -17,9 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
@@ -297,88 +295,89 @@ func assertCollectEvalDataHandlerError(t *testing.T, handlerErr error, errorCode
 	assert.Equal(t, errorMsg, httpErr.Message)
 }
 
-// endsAfterChecks is a context that is live for its first `live` looks at Done and ended from the next one on, so
-// that a test can end the request at an exact event without a clock or a second goroutine. It has no deadline and no
-// values.
-type endsAfterChecks struct {
-	ended chan struct{}
-	live  int64
-	looks atomic.Int64
+// cancelingSet is a flag set that cancels the context of its request while it takes its cancelAfter-th event (never
+// when that is 0) and counts the events it was given, so that a test ends a request at a known event without a clock
+// or a second goroutine.
+type cancelingSet struct {
+	service.FlagSet
+
+	cancel      context.CancelFunc
+	cancelAfter int
+	seen        int
 }
 
-func newEndsAfterChecks(live int64) *endsAfterChecks {
-	ended := make(chan struct{})
-	close(ended)
+func (s *cancelingSet) CollectEventData(*exporter.FeatureEvent) {
+	s.seen++
 
-	return &endsAfterChecks{ended: ended, live: live}
-}
-
-func (*endsAfterChecks) Deadline() (time.Time, bool) { return time.Time{}, false }
-
-func (*endsAfterChecks) Value(any) any { return nil }
-
-func (c *endsAfterChecks) Done() <-chan struct{} {
-	if c.looks.Add(1) > c.live {
-		return c.ended
+	if s.seen == s.cancelAfter {
+		s.cancel()
 	}
-
-	// a nil channel is never ready: the select of the handler takes its default branch
-	return nil
 }
 
-func (c *endsAfterChecks) Err() error {
-	if c.looks.Load() > c.live {
-		return context.Canceled
-	}
+func (*cancelingSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
 
-	return nil
-}
+// Capabilities states that the stub has no optional behaviour.
+func (*cancelingSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
 
+// The request of a caller that went away stops the collector: the events after the stop are not taken, and the error
+// says how far it got. The context is a real one, cancelled before the request or from inside it while it takes the
+// twentieth of 200 events: how often the collector looks at the context is not part of the answer.
 func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 	t.Parallel()
 
-	const events = 50
+	const events = 200
 
 	tests := []struct {
-		name    string
-		wantErr string
-		live    int64
+		name         string
+		cancelAfter  int
+		cancelBefore bool
+		wantSeenZero bool
 	}{
-		{
-			name:    "the context ended before the handler started: no event is taken",
-			live:    0,
-			wantErr: "context cancelled after processing 0/50 events: context canceled",
-		},
-		{
-			name:    "the context ends after the third event: three events are taken",
-			live:    3,
-			wantErr: "context cancelled after processing 3/50 events: context canceled",
-		},
+		{name: "cancelled before the request: no event is taken", cancelBefore: true, wantSeenZero: true},
+		{name: "cancelled while the twentieth event is taken: the others are not", cancelAfter: 20},
 	}
 
 	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
 		`v","value":"true","default":false,"version":"1","source":"PROVIDER_CACHE"}`
 	body := `{"events":[` + strings.Repeat(event+",", events-1) + event + `]}`
+	processed := regexp.MustCompile(`^context cancelled after processing (\d+)/200 events: `)
 
 	for i := range tests {
 		tt := &tests[i]
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-			ctrl := controller.NewCollectEvalData(
-				flagsetManager, &metric.Metrics{}, controller.DefaultCollectorMaxEvents)
-			input := &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
-				RawBody: []byte(body),
+			set := &cancelingSet{cancel: cancel, cancelAfter: tt.cancelAfter}
+			if tt.cancelBefore {
+				cancel()
 			}
 
-			_, err := ctrl.Handle(newEndsAfterChecks(tt.live), input)
+			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
+			_, err := ctrl.Handle(ctx, &controller.CollectEvalDataInput{
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
+			})
 
 			require.ErrorIs(t, err, context.Canceled)
-			assert.EqualError(t, err, tt.wantErr)
+
+			match := processed.FindStringSubmatch(err.Error())
+			require.NotNil(t, match, "the message: %v", err)
+
+			taken, convErr := strconv.Atoi(match[1])
+			require.NoError(t, convErr)
+
+			assert.Equal(t, set.seen, taken, "the count in the message is the count of events taken")
+			assert.Less(t, set.seen, events, "the events after the stop are not taken")
+
+			if tt.wantSeenZero {
+				assert.Zero(t, set.seen)
+
+				return
+			}
+
+			assert.GreaterOrEqual(t, set.seen, tt.cancelAfter, "the events up to the cancellation are taken")
 		})
 	}
 }
@@ -813,6 +812,8 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 	above := new(big.Int).Add(first, big.NewInt(1)).String()
 	digits := first.String()
 
+	stopped := "e-" + strings.Repeat("1", 30)
+
 	tests := []struct {
 		name    string
 		literal string
@@ -864,6 +865,10 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 			name:    "a long mantissa with a capped exponent",
 			literal: strings.Repeat("3", 20000) + "e-99999999999999999999",
 		},
+		// the exponent digits 111111...: ParseFloat stops reading at 11111 (the first prefix from 10,000), so these
+		// rows pin the limit in both directions: a limit raised makes the exponent -111111 and the second row fit.
+		{name: "a stopped exponent, mantissa that fits", literal: strings.Repeat("3", 11000) + stopped},
+		{name: "a stopped exponent, mantissa that does not fit", literal: strings.Repeat("3", 12000) + stopped},
 		{name: "a long fraction", literal: "1." + strings.Repeat("3", 400)},
 		{name: "an exponent without digits", literal: "1e"},
 		{name: "an exponent with a sign only", literal: "1e+"},
