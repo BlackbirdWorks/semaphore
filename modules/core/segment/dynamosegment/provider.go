@@ -320,7 +320,7 @@ func (p *Provider) segmentConfigOf(name string) (*segmentConfig, error) {
 // defaultSeams gives the clock, the wait, the jitter and the lookup timeout their production values.
 func (p *Provider) defaultSeams() {
 	if p.now == nil {
-		p.now = clock.Now
+		p.now = clock.Mono
 	}
 
 	if p.wait == nil {

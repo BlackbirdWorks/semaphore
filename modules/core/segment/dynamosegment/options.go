@@ -79,7 +79,7 @@ type Options struct {
 	Observer Observer
 	// Segments are the segments of the connection, by name.
 	Segments map[string]SegmentOptions
-	// Now (optional) is the clock of the consistent window; nil means the clock package.
+	// Now (optional) is the clock of the consistent window; nil means the monotonic reading of the clock package.
 	Now func() time.Time
 	// Wait (optional) waits for a duration or for the end of the context before a re-ask of unprocessed keys; nil means
 	// [ctxwait.Sleep].
