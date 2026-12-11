@@ -68,20 +68,20 @@ type Exporter struct {
 	// Table is the name of the table; empty means [DefaultTable].
 	Table string
 	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
-	droppedCode       string
-	HourlyRetention   time.Duration
+	droppedCode string
+	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
+	ledger            ledger
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
 	// droppedTotal is the number of items dropped since the start (it is in the log record, there is no stat).
-	droppedTotal int
-	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
-	ledger   ledger
-	flushMu  sync.Mutex
-	mu       sync.Mutex
-	skipping bool
-	noTable  bool
+	droppedTotal    int
+	HourlyRetention time.Duration
+	flushMu         sync.Mutex
+	mu              sync.Mutex
+	skipping        bool
+	noTable         bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -197,21 +197,9 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	for round := 0; round < rounds && len(pending) > 0; round++ {
 		e.fanOut(ctx, items, pending, results)
 
-		var again []int
-
-		for i, got := range results {
-			if got.state == stateMissing {
-				return e.missing(ctx)
-			}
-
-			if got.state == stateConflict {
-				got = e.settleConflict(&items[i], got)
-				results[i] = got
-			}
-
-			if got.state == stateRetry {
-				again = append(again, i)
-			}
+		again, err := e.settleRound(ctx, items, results)
+		if err != nil {
+			return err
 		}
 
 		pending = again
@@ -245,20 +233,43 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	return nil
 }
 
+// settleRound reads the answers of one round: it returns the items to send again (those that failed for a reason that
+// may pass, and the counters that were written on top of a stored total) or the error of a missing table.
+func (e *Exporter) settleRound(ctx context.Context, items []item, results []outcome) ([]int, error) {
+	var again []int
+
+	for i, got := range results {
+		if got.state == stateMissing {
+			return nil, e.missing(ctx)
+		}
+
+		if got.state == stateConflict {
+			got = e.settleConflict(&items[i], got)
+			results[i] = got
+		}
+
+		if got.state == stateRetry {
+			again = append(again, i)
+		}
+	}
+
+	return again, nil
+}
+
 // settleConflict is the answer to a refused write. A last use that is refused is done. A counter that is refused
 // because the store holds a total that this writer has not counted (the flush that wrote it failed, and its records
 // were dropped by the manager afterwards) takes that total as counted and is written again on top of it: the total is
 // the stored one plus the count of this delivery, so that nothing that landed is lost and nothing is counted twice.
 // A refusal that carries no total is done, as before.
-func (e *Exporter) settleConflict(it *item, got outcome) outcome {
-	c := it.counter
-	if c == nil || !got.hasStored {
+func (e *Exporter) settleConflict(target *item, got outcome) outcome {
+	written := target.counter
+	if written == nil || !got.hasStored {
 		return outcome{state: stateDone}
 	}
 
-	e.ledger.rebase(c.key, got.stored)
-	c.base = got.stored
-	*it = counterItem(aws.ToString(it.input.TableName), c)
+	e.ledger.rebase(written.key, got.stored)
+	written.base = got.stored
+	*target = counterItem(aws.ToString(target.input.TableName), written)
 
 	return outcome{state: stateRetry, class: errConflict}
 }

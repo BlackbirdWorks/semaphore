@@ -8,6 +8,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// defaultPageBytes is the data that one page of a query evaluates: 1 MB.
+const defaultPageBytes = 1 << 20
+
 // Item is the attributes of one item.
 type Item = map[string]types.AttributeValue
 
@@ -46,7 +49,7 @@ type Table struct {
 // New makes a global table with a replica in each region, at the instant start, with a lag of zero and 1 MB pages.
 func New(start time.Time, regions ...string) *Table {
 	t := &Table{
-		now: start, replicas: map[string]map[itemKey]stored{}, stats: map[string]*Stats{}, pageBytes: 1 << 20,
+		now: start, replicas: map[string]map[itemKey]stored{}, stats: map[string]*Stats{}, pageBytes: defaultPageBytes,
 	}
 
 	for _, region := range regions {
@@ -106,42 +109,6 @@ func (t *Table) Pending() int {
 	return len(t.queue)
 }
 
-func (t *Table) deliver(all bool) {
-	var left []change
-
-	for _, c := range t.queue {
-		if !all && c.due.After(t.now) {
-			left = append(left, c)
-
-			continue
-		}
-
-		held, ok := t.replicas[c.to][c.key]
-		if !ok || c.stored.after(held) {
-			t.replicas[c.to][c.key] = c.stored
-		}
-	}
-
-	t.queue = left
-}
-
-// write puts the item in a replica and queues it for the others. Called with the lock held.
-func (t *Table) write(region string, key itemKey, attrs Item) {
-	t.seq++
-	made := stored{attrs: attrs, at: t.now, seq: t.seq}
-	t.replicas[region][key] = made
-
-	for other := range t.replicas {
-		if other == region {
-			continue
-		}
-
-		t.queue = append(t.queue, change{
-			due: t.now.Add(t.lag), to: other, key: key, stored: stored{attrs: maps.Clone(attrs), at: made.at, seq: made.seq},
-		})
-	}
-}
-
 // Items is the items of a replica: the sort and partition key and the attributes, for a test that looks at the table.
 func (t *Table) Items(region string) []Item {
 	t.mu.Lock()
@@ -163,3 +130,42 @@ func (t *Table) Region(name string) *Client {
 // Routed is a client that sends each call to the replica that route names at that moment: one routing name in front
 // of the replicas.
 func (t *Table) Routed(route func() string) *Client { return &Client{table: t, route: route} }
+
+func (t *Table) deliver(all bool) {
+	var left []change
+
+	for _, pending := range t.queue {
+		if !all && pending.due.After(t.now) {
+			left = append(left, pending)
+
+			continue
+		}
+
+		held, ok := t.replicas[pending.to][pending.key]
+		if !ok || pending.stored.after(held) {
+			t.replicas[pending.to][pending.key] = pending.stored
+		}
+	}
+
+	t.queue = left
+}
+
+// write puts the item in a replica and queues it for the others. Called with the lock held.
+func (t *Table) write(region string, key itemKey, attrs Item) {
+	t.seq++
+	made := stored{attrs: attrs, at: t.now, seq: t.seq}
+	t.replicas[region][key] = made
+
+	for other := range t.replicas {
+		if other == region {
+			continue
+		}
+
+		t.queue = append(t.queue, change{
+			due:    t.now.Add(t.lag),
+			to:     other,
+			key:    key,
+			stored: stored{attrs: maps.Clone(attrs), at: made.at, seq: made.seq},
+		})
+	}
+}

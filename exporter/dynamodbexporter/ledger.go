@@ -21,8 +21,8 @@ const (
 	// writerBytes is the number of random bytes of the identity of a writer: 96 bits, so that the writers of one
 	// bucket (hundreds) never meet.
 	writerBytes = 12
-	// firstGeneration is the generation part of the writer key of the normal way: the late way uses the numbers above.
-	firstGeneration = 0
+	// hoursPerDay is the length of a daily bucket.
+	hoursPerDay = 24
 )
 
 // bucketKey is one running total: a flag in one bucket of one flag set.
@@ -110,13 +110,13 @@ func (l *ledger) rebase(k bucketKey, stored int64) {
 	l.totals[k] = stored
 }
 
-func bucketEnd(k bucketKey) time.Time {
+func bucketEnd(key bucketKey) time.Time {
 	span := time.Hour
-	if k.day {
-		span = 24 * time.Hour
+	if key.day {
+		span = hoursPerDay * time.Hour
 	}
 
-	return time.Unix(k.start, 0).Add(span)
+	return time.Unix(key.start, 0).Add(span)
 }
 
 // plan makes the counter writes of one flush from the batch (the counts of THIS flush): the total of a bucket that is
@@ -184,14 +184,14 @@ func (l *ledger) commit(plan []counter) {
 	late := false
 
 	for i := range plan {
-		c := &plan[i]
-		if c.late() {
+		made := &plan[i]
+		if made.late() {
 			late = true
 
 			continue
 		}
 
-		l.totals[c.key] = c.base + c.delta
+		l.totals[made.key] = made.base + made.delta
 	}
 
 	if late {

@@ -113,18 +113,18 @@ func ValidWriter(writer string) bool {
 func CounterSK(flag, writer string) string { return flag + sep + writer }
 
 // SplitCounterSK is the flag key and the writer of the sort key of a counter; false for a key that is not one.
-func SplitCounterSK(sk string) (string, string, bool) {
-	cut := len(sk) - WriterWidth - len(sep)
-	if cut < 1 || sk[cut:cut+len(sep)] != sep {
+func SplitCounterSK(sortKey string) (string, string, bool) {
+	cut := len(sortKey) - WriterWidth - len(sep)
+	if cut < 1 || sortKey[cut:cut+len(sep)] != sep {
 		return "", "", false
 	}
 
-	writer := sk[cut+len(sep):]
+	writer := sortKey[cut+len(sep):]
 	if !ValidWriter(writer) {
 		return "", "", false
 	}
 
-	return sk[:cut], writer, true
+	return sortKey[:cut], writer, true
 }
 
 // CounterRange is the lowest and the highest sort key that the counters of one flag can have: the sort keys of other

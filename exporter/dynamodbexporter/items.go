@@ -46,10 +46,10 @@ const (
 	// attempt left that the writer did not count: the exporter reads it back from the refusal and writes on top of it.
 	counterCondition = "attribute_not_exists(" + nameN + ") OR " + nameN + " <= " + valM + " OR (" + nameF + " = " + valF +
 		" AND " + nameN + " <= " + valN + ")"
-	lastSet          = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
-	lastUpdate       = lastSet + ", " + nameExp + " = " + valExp
-	lastUnbounded    = lastSet + " REMOVE " + nameExp
-	lastCondition    = "attribute_not_exists(" + nameAt + ") OR " + nameAt + " <= " + valAt
+	lastSet       = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
+	lastUpdate    = lastSet + ", " + nameExp + " = " + valExp
+	lastUnbounded = lastSet + " REMOVE " + nameExp
+	lastCondition = "attribute_not_exists(" + nameAt + ") OR " + nameAt + " <= " + valAt
 )
 
 // item is one UpdateItem call of a flush. The condition of every item can fail for the one reason that a newer value
@@ -112,26 +112,26 @@ func itemsOf(table string, batch usagefold.Batch, counters []counter) ([]item, i
 }
 
 // counterItem is the conditional update that sets the total of one writer in one bucket.
-func counterItem(table string, c *counter) item {
-	partition := dynamoschema.HourPK(c.key.set, time.Unix(c.key.start, 0))
-	if c.key.day {
-		partition = dynamoschema.DayPK(c.key.set, time.Unix(c.key.start, 0))
+func counterItem(table string, cnt *counter) item {
+	partition := dynamoschema.HourPK(cnt.key.set, time.Unix(cnt.key.start, 0))
+	if cnt.key.day {
+		partition = dynamoschema.DayPK(cnt.key.set, time.Unix(cnt.key.start, 0))
 	}
 
 	return item{input: &dynamodb.UpdateItemInput{
-		TableName:                aws.String(table),
-		Key:                      key(partition, dynamoschema.CounterSK(c.key.flag, c.writer)),
-		UpdateExpression:         aws.String(counterUpdate),
-		ConditionExpression:      aws.String(counterCondition),
+		TableName:           aws.String(table),
+		Key:                 key(partition, dynamoschema.CounterSK(cnt.key.flag, cnt.writer)),
+		UpdateExpression:    aws.String(counterUpdate),
+		ConditionExpression: aws.String(counterCondition),
 		ExpressionAttributeNames: map[string]string{
 			nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp, nameF: attrDelivery,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valN: numAttr(c.base + c.delta), valExp: numAttr(c.expire.Unix()), valF: strAttr(c.delivery),
-			valM: numAttr(c.base),
+			valN: numAttr(cnt.base + cnt.delta), valExp: numAttr(cnt.expire.Unix()), valF: strAttr(cnt.delivery),
+			valM: numAttr(cnt.base),
 		},
 		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
-	}, counter: c}
+	}, counter: cnt}
 }
 
 // lastItem is the conditional update of the last use of a flag; it is false for a flag that cannot be held or a use

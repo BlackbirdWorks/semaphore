@@ -341,7 +341,12 @@ func TestExporter_Export_Drops(t *testing.T) {
 
 		require.NoError(t, exp.Export(ctx, events))
 		require.NoError(t, exp.Export(ctx, events), "the same drop logs nothing more")
-		assert.Equal(t, 1, client.tried("u2#h#2099-06-15T12#a | f2#<writer>/00000000")/2, "refused for good: sent once each flush")
+		assert.Equal(
+			t,
+			1,
+			client.tried("u2#h#2099-06-15T12#a | f2#<writer>/00000000")/2,
+			"refused for good: sent once each flush",
+		)
 
 		lines := logs.FilterMessageSnippet("drops counts")
 		require.Equal(t, 1, lines.Len())

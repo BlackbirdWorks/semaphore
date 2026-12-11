@@ -104,7 +104,7 @@ func TestHoldable(t *testing.T) {
 	}{
 		{name: "plain", flag: "f", want: true},
 		{name: "unicode", flag: "\u65e5\u672c\u8a9e", want: true},
-		{name: "empty", flag: "", want: false},
+		{name: "empty flag", flag: "", want: false},
 		{name: "at the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes), want: true},
 		{name: "over the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes+1), want: false},
 		{name: "invalid UTF-8", flag: "a\xffb", want: false},
@@ -123,7 +123,7 @@ func TestHoldable(t *testing.T) {
 		set  string
 		want bool
 	}{
-		{name: "empty", set: "", want: true},
+		{name: "empty set", set: "", want: true},
 		{name: "1024 bytes", set: strings.Repeat("s", 1024), want: true},
 		{name: "every byte escaped fits no key", set: strings.Repeat("#", 1024), want: false},
 		{name: "1025 bytes", set: strings.Repeat("s", 1025), want: false},
@@ -166,7 +166,7 @@ func TestCounterSK(t *testing.T) {
 		{name: "short writer", sk: "f#0123"},
 		{name: "upper case writer", sk: "f#0123456789ABCDEF0123456789abcdef"},
 		{name: "no separator", sk: "fx" + writerOf},
-		{name: "empty", sk: ""},
+		{name: "empty sort key", sk: ""},
 	}
 
 	for _, tt := range tests {

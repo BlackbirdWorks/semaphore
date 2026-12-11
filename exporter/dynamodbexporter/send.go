@@ -74,14 +74,14 @@ func settle(err error) outcome {
 		return outcome{state: stateRetry, class: class}
 	}
 
-	switch {
-	case code == codeConditionFailed:
+	switch code {
+	case codeConditionFailed:
 		stored, has := storedTotal(err)
 
 		return outcome{state: stateConflict, stored: stored, hasStored: has}
-	case code == codeNoTable:
+	case codeNoTable:
 		return outcome{state: stateMissing, class: class}
-	case code == codeValidation, code == codeCollectionFull:
+	case codeValidation, codeCollectionFull:
 		return outcome{state: stateRefused, code: code, class: class}
 	}
 

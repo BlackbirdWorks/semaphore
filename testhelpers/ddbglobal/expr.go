@@ -3,6 +3,7 @@ package ddbglobal
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"regexp"
 	"strings"
@@ -50,13 +51,8 @@ func (s scope) name(token string) (string, error) {
 	return got, nil
 }
 
-func (s scope) value(token string) (types.AttributeValue, error) {
-	got, ok := s.values[token]
-	if !ok {
-		return nil, fmt.Errorf("%w: undefined value %s", errUnsupported, token)
-	}
-
-	return got, nil
+func undefinedValue(token string) error {
+	return fmt.Errorf("%w: undefined value %s", errUnsupported, token)
 }
 
 var (
@@ -78,10 +74,10 @@ func (s scope) holds(condition string, held Item) (bool, error) {
 
 // atom is one term of the OR: a comparison, attribute_not_exists, or a parenthesised group of those joined by AND.
 func (s scope) atom(atom string, held Item) (bool, error) {
-	if inner, ok := strings.CutPrefix(atom, "("); ok && strings.HasSuffix(inner, ")") {
+	if inner, grouped := strings.CutPrefix(atom, "("); grouped && strings.HasSuffix(inner, ")") {
 		for part := range strings.SplitSeq(strings.TrimSuffix(inner, ")"), " AND ") {
-			ok, err := s.term(strings.TrimSpace(part), held)
-			if err != nil || !ok {
+			holds, err := s.term(strings.TrimSpace(part), held)
+			if err != nil || !holds {
 				return false, err
 			}
 		}
@@ -93,8 +89,8 @@ func (s scope) atom(atom string, held Item) (bool, error) {
 }
 
 func (s scope) term(atom string, held Item) (bool, error) {
-	if m := notExists.FindStringSubmatch(atom); m != nil {
-		name, err := s.name(m[1])
+	if parts := notExists.FindStringSubmatch(atom); parts != nil {
+		name, err := s.name(parts[1])
 		if err != nil {
 			return false, err
 		}
@@ -104,19 +100,19 @@ func (s scope) term(atom string, held Item) (bool, error) {
 		return !has, nil
 	}
 
-	m := compare.FindStringSubmatch(atom)
-	if m == nil {
+	parts := compare.FindStringSubmatch(atom)
+	if parts == nil {
 		return false, fmt.Errorf("%w: %q", errUnsupported, atom)
 	}
 
-	name, err := s.name(m[1])
+	name, err := s.name(parts[1])
 	if err != nil {
 		return false, err
 	}
 
-	want, err := s.value(m[3])
-	if err != nil {
-		return false, err
+	want, defined := s.values[parts[3]]
+	if !defined {
+		return false, undefinedValue(parts[3])
 	}
 
 	have, ok := held[name]
@@ -124,10 +120,10 @@ func (s scope) term(atom string, held Item) (bool, error) {
 		return false, nil
 	}
 
-	if str, isStr := have.(*types.AttributeValueMemberS); isStr && m[2] == "=" {
-		other, ok := want.(*types.AttributeValueMemberS)
+	if str, isStr := have.(*types.AttributeValueMemberS); isStr && parts[2] == "=" {
+		other, isText := want.(*types.AttributeValueMemberS)
 
-		return ok && other.Value == str.Value, nil
+		return isText && other.Value == str.Value, nil
 	}
 
 	left, okL := number(have)
@@ -137,7 +133,7 @@ func (s scope) term(atom string, held Item) (bool, error) {
 		return false, nil
 	}
 
-	return order(left.Cmp(right), m[2]), nil
+	return order(left.Cmp(right), parts[2]), nil
 }
 
 func order(cmp int, op string) bool {
@@ -160,12 +156,13 @@ var (
 	addClause = regexp.MustCompile(`^(#\w+) (:\w+)$`)
 )
 
+// spareAttrs is the room that an update makes in a copy of an item for the attributes it adds.
+const spareAttrs = 4
+
 // apply runs an update expression of SET, ADD and REMOVE clauses on a copy of the item.
 func (s scope) apply(expression string, held Item) (Item, error) {
-	out := make(Item, len(held)+4)
-	for k, v := range held {
-		out[k] = v
-	}
+	out := make(Item, len(held)+spareAttrs)
+	maps.Copy(out, held)
 
 	for _, part := range splitClauses(expression) {
 		verb, rest, _ := strings.Cut(part, " ")
@@ -216,19 +213,19 @@ func (s scope) clause(out Item, verb, clause string) error {
 }
 
 func (s scope) set(out Item, clause string) error {
-	m := setClause.FindStringSubmatch(clause)
-	if m == nil {
+	parts := setClause.FindStringSubmatch(clause)
+	if parts == nil {
 		return fmt.Errorf("%w: %q", errUnsupported, clause)
 	}
 
-	name, err := s.name(m[1])
+	name, err := s.name(parts[1])
 	if err != nil {
 		return err
 	}
 
-	value, err := s.value(m[2])
-	if err != nil {
-		return err
+	value, defined := s.values[parts[2]]
+	if !defined {
+		return undefinedValue(parts[2])
 	}
 
 	out[name] = value
@@ -237,19 +234,19 @@ func (s scope) set(out Item, clause string) error {
 }
 
 func (s scope) add(out Item, clause string) error {
-	m := addClause.FindStringSubmatch(clause)
-	if m == nil {
+	parts := addClause.FindStringSubmatch(clause)
+	if parts == nil {
 		return fmt.Errorf("%w: %q", errUnsupported, clause)
 	}
 
-	name, err := s.name(m[1])
+	name, err := s.name(parts[1])
 	if err != nil {
 		return err
 	}
 
-	value, err := s.value(m[2])
-	if err != nil {
-		return err
+	value, defined := s.values[parts[2]]
+	if !defined {
+		return undefinedValue(parts[2])
 	}
 
 	add, okAdd := number(value)

@@ -67,16 +67,16 @@
 // of the configuration (AccessDeniedException, UnrecognizedClientException) and codes this package does not know. A
 // table that does not exist fails the flush with [ErrMissingTable] at once, and the calls that were not sent yet are
 // not sent. A flag key that is empty, over 991 bytes (so that the sort key of a counter, with the writer, fits 1,024)
-// or not valid UTF-8, and a flag set that is over 1,024 bytes, not valid UTF-8 or whose escaped key is over 2,048 bytes, is left
-// out up front, counted in one log line on each state change. (An empty flag set name is held: its key has the
-// prefix.) An item cannot reach 400 KB with these bounds.
+// or not valid UTF-8, and a flag set that is over 1,024 bytes, not valid UTF-8 or whose escaped key is over 2,048
+// bytes, is left out up front, counted in one log line on each state change. (An empty flag set name is held: its key
+// has the prefix.) An item cannot reach 400 KB with these bounds.
 //
-// Counts are exact in these cases: the answer of an item is lost (the service applied it) and the item is sent again, in
-// the flush or by the manager; the SDK client repeats a call by itself; a flush that fails as a whole is sent again, or
-// its records are dropped. They can be off in two edge cases: the manager drops only the FRONT of the records of a
-// failed flush and sends the rest again (the records that stay and had landed are counted twice, at most one batch),
-// and a failed flush whose writes landed on one replica is followed by a drop while the next write goes to another
-// replica that does not hold them yet (those writes are overwritten when the replicas meet).
+// Counts are exact in these cases: the answer of an item is lost (the service applied it) and the item is sent again,
+// in the flush or by the manager; the SDK client repeats a call by itself; a flush that fails as a whole is sent
+// again, or its records are dropped. They can be off in two edge cases: the manager drops only the FRONT of the
+// records of a failed flush and sends the rest again (the records that stay and had landed are counted twice, at most
+// one batch), and a failed flush whose writes landed on one replica is followed by a drop while the next write goes
+// to another replica that does not hold them yet (those writes are overwritten when the replicas meet).
 //
 // The newest write sets the retention: "exp" is the flush time plus the retention of the
 // writer that wrote last, for a counter (a fixed bucket end plus the retention) and for a last use whose "at" is not

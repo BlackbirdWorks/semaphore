@@ -67,7 +67,12 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 5, client.counted(hourKeyF1), "5 sent, applied twice, set to the same total")
 	assert.Equal(t, 2, client.tried(hourKeyF1))
-	assert.Equal(t, 5, client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"), "an item with no lost answer is counted once")
+	assert.Equal(
+		t,
+		5,
+		client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"),
+		"an item with no lost answer is counted once",
+	)
 }
 
 // A table that does not exist stops the sending: the calls that are not sent yet are not sent. The fake answers every
@@ -214,11 +219,11 @@ func TestExporter_Export_StoredTotalNotCounted(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		item map[string]types.AttributeValue
+		name string
 		// wantCalls is the number of calls for the hour counter, wantN the :n of the last one
-		wantCalls int
 		wantN     string
+		wantCalls int
 	}{
 		{
 			name:      "a stored total",

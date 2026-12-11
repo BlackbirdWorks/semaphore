@@ -369,24 +369,31 @@ func TestDocker_MissingTable(t *testing.T) {
 // poisoner puts a counter whose n is not a number under the key of the first write of a flag, as a damaged table would.
 type poisoner struct {
 	*dynamodb.Client
+
 	flag string
 }
 
 func (p poisoner) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	name, _, ok := dynamoschema.SplitCounterSK(strValue(in.Key["sk"]))
-	if ok && name == p.flag && strings.HasPrefix(strValue(in.Key["pk"]), "u2#h#") {
+	name, _, ok := dynamoschema.SplitCounterSK(strValue(req.Key["sk"]))
+	if ok && name == p.flag && strings.HasPrefix(strValue(req.Key["pk"]), "u2#h#") {
 		_, err := p.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName: in.TableName,
-			Item:      map[string]types.AttributeValue{"pk": in.Key["pk"], "sk": in.Key["sk"], "n": strAttr("not a number")},
+			TableName: req.TableName,
+			Item: map[string]types.AttributeValue{
+				"pk": req.Key["pk"],
+				"sk": req.Key["sk"],
+				"n":  strAttr("not a number"),
+			},
 		})
 		if err != nil {
-			return nil, err
+			return nil, wrapped(err)
 		}
 	}
 
-	return p.Client.UpdateItem(ctx, in, opts...)
+	out, err := p.Client.UpdateItem(ctx, req, opts...)
+
+	return out, wrapped(err)
 }
 
 func strValue(value types.AttributeValue) string {
@@ -421,18 +428,19 @@ func TestDocker_DamagedItemDoesNotBlockTheRest(t *testing.T) {
 // lostAnswer applies every write and then answers with an error while it is on.
 type lostAnswer struct {
 	*dynamodb.Client
+
 	on atomic.Bool
 }
 
 func (l *lostAnswer) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	out, err := l.Client.UpdateItem(ctx, in, opts...)
-	if err == nil && l.on.Load() && strings.Contains(strValue(in.Key["sk"]), "#") {
+	out, err := l.Client.UpdateItem(ctx, req, opts...)
+	if err == nil && l.on.Load() && strings.Contains(strValue(req.Key["sk"]), "#") {
 		return nil, errRefused
 	}
 
-	return out, err
+	return out, wrapped(err)
 }
 
 // A flush whose answers were lost fails after it was applied, and the manager then drops its records: the next

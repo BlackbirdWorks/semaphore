@@ -282,8 +282,8 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		hours     int
 		wantCalls int
 	}{
-		// the shared counters of earlier versions are one batch get for each hundred keys; the counters of the writers are one
-		// query for each key and hour
+		// the shared counters of earlier versions are one batch get for each hundred keys; the counters of the writers are
+		// one query for each key and hour
 		{name: "up to a hundred keys is one batch get", keys: 100, hours: 1, wantCalls: 1 + 100},
 		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2 + 101},
 		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2 + 120},
@@ -763,6 +763,9 @@ func TestStore_Errors(t *testing.T) {
 // outerBound is how long a test waits for a read whose own bound did not work.
 const outerBound = 5 * time.Second
 
+// hashFlag is a flag key that holds the separator of the sort key.
+const hashFlag = "a#b"
+
 func TestStore_WithReadTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -873,7 +876,7 @@ func TestStore_Counts_SumsWriters(t *testing.T) {
 		writerItem(hour1, flagA, writerA, "5"),
 		writerItem(hour1, flagA, writerB, "7"),
 		legacyItem(legacy1, flagA, "100"),
-		writerItem(hour1, "a#b", writerA, "1000"),
+		writerItem(hour1, hashFlag, writerA, "1000"),
 		writerItem(hour1, flagB, writerB, "2"),
 		// not counters of a writer: a shared key in the partition of the writers, a bad writer part
 		legacyItem(hour1, flagA, "9999"),
@@ -886,10 +889,12 @@ func TestStore_Counts_SumsWriters(t *testing.T) {
 		keys []string
 	}{
 		{
-			name: "whole set", want: map[string][]int64{flagA: {112}, "a#b": {1000}, flagB: {2}},
+			name: "whole set", want: map[string][]int64{flagA: {112}, hashFlag: {1000}, flagB: {2}},
 		},
 		{
-			name: "named keys", keys: []string{flagA, "a#b"}, want: map[string][]int64{flagA: {112}, "a#b": {1000}},
+			name: "named keys",
+			keys: []string{flagA, hashFlag},
+			want: map[string][]int64{flagA: {112}, hashFlag: {1000}},
 		},
 	}
 

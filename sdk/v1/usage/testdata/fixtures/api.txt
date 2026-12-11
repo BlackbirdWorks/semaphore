@@ -303,7 +303,7 @@ func LastPK(flagSet string) string
 func LegacyDayPK(flagSet string, start "time".Time) string
 func LegacyHourPK(flagSet string, start "time".Time) string
 func Reduce(err error) error
-func SplitCounterSK(sk string) (string, string, bool)
+func SplitCounterSK(sortKey string) (string, string, bool)
 func ValidWriter(writer string) bool
 
 ## sdk/v1/usage/layout

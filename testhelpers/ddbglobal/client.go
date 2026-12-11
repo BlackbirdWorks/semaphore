@@ -42,7 +42,18 @@ type Client struct {
 	route func() string
 }
 
-func apiError(code string) error { return &smithy.GenericAPIError{Code: code, Message: "ddbglobal"} }
+const (
+	// bytesPerWriteUnit is the size of one write capacity unit, bytesPerReadUnit the one of a read capacity unit of a
+	// strongly consistent read, and batchGetLimit the keys of one BatchGetItem.
+	bytesPerWriteUnit = 1024
+	bytesPerReadUnit  = 4096
+	batchGetLimit     = 100
+)
+
+// validationError is the answer to an expression that the model does not understand.
+func validationError() error {
+	return &smithy.GenericAPIError{Code: "ValidationException", Message: "ddbglobal"}
+}
 
 func sizeOf(attrs Item) int {
 	size := 0
@@ -55,28 +66,29 @@ func sizeOf(attrs Item) int {
 
 // UpdateItem applies the update on the replica, checking the condition against what that replica holds.
 func (c *Client) UpdateItem(
-	_ context.Context, in *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
+	_ context.Context, req *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	t := c.table
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	region := c.route()
-	key := itemKey{pk: text(in.Key["pk"]), sk: text(in.Key["sk"])}
+	key := itemKey{pk: text(req.Key["pk"]), sk: text(req.Key["sk"])}
 	have := t.replicas[region][key].attrs
-	sc := scope{names: in.ExpressionAttributeNames, values: in.ExpressionAttributeValues}
+	expr := scope{names: req.ExpressionAttributeNames, values: req.ExpressionAttributeValues}
 
-	if in.ConditionExpression != nil {
-		ok, err := sc.holds(*in.ConditionExpression, have)
+	if req.ConditionExpression != nil {
+		ok, err := expr.holds(*req.ConditionExpression, have)
 		if err != nil {
-			return nil, apiError("ValidationException")
+			return nil, validationError()
 		}
 
 		if !ok {
 			t.stats[region].Refused++
 
 			refused := &types.ConditionalCheckFailedException{Message: aws.String("ddbglobal")}
-			if in.ReturnValuesOnConditionCheckFailure == types.ReturnValuesOnConditionCheckFailureAllOld && have != nil {
+			if req.ReturnValuesOnConditionCheckFailure == types.ReturnValuesOnConditionCheckFailureAllOld &&
+				have != nil {
 				refused.Item = clone(have)
 			}
 
@@ -85,17 +97,17 @@ func (c *Client) UpdateItem(
 	}
 
 	if have == nil {
-		have = Item{"pk": in.Key["pk"], "sk": in.Key["sk"]}
+		have = Item{"pk": req.Key["pk"], "sk": req.Key["sk"]}
 	}
 
-	next, err := sc.apply(aws.ToString(in.UpdateExpression), have)
+	next, err := expr.apply(aws.ToString(req.UpdateExpression), have)
 	if err != nil {
-		return nil, apiError("ValidationException")
+		return nil, validationError()
 	}
 
 	t.write(region, key, next)
 	t.stats[region].Writes++
-	t.stats[region].WriteUnits += max(1, int(math.Ceil(float64(sizeOf(next))/1024)))
+	t.stats[region].WriteUnits += max(1, int(math.Ceil(float64(sizeOf(next))/bytesPerWriteUnit)))
 
 	return &dynamodb.UpdateItemOutput{}, nil
 }
@@ -103,18 +115,18 @@ func (c *Client) UpdateItem(
 // Query reads one page of the partition on the replica, in sort key order: the key condition is "#pk = :p" with
 // "AND #sk BETWEEN :lo AND :hi" or without it, the filter is applied after the page is read.
 func (c *Client) Query(
-	_ context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+	_ context.Context, req *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
 	t := c.table
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	if in.IndexName != nil {
-		return nil, apiError("ValidationException")
+	if req.IndexName != nil {
+		return nil, validationError()
 	}
 
 	region := c.route()
-	rows := c.partition(region, in)
+	rows := c.partition(region, req)
 	out := &dynamodb.QueryOutput{}
 	read := 0
 	evaluated := 0
@@ -128,7 +140,7 @@ func (c *Client) Query(
 		read += size
 		evaluated++
 
-		if passes(in, held.attrs) {
+		if passes(req, held.attrs) {
 			out.Items = append(out.Items, clone(held.attrs))
 		}
 	}
@@ -137,17 +149,17 @@ func (c *Client) Query(
 		out.LastEvaluatedKey = Item{"pk": strAttr(rows[evaluated-1].key.pk), "sk": strAttr(rows[evaluated-1].key.sk)}
 	}
 
-	st := t.stats[region]
-	st.Queries++
-	st.Items += evaluated
-	st.Bytes += read
-	st.ReadUnits += units(read, aws.ToBool(in.ConsistentRead))
+	stat := t.stats[region]
+	stat.Queries++
+	stat.Items += evaluated
+	stat.Bytes += read
+	stat.ReadUnits += units(read, aws.ToBool(req.ConsistentRead))
 
 	return out, nil
 }
 
 func units(bytes int, strong bool) float64 {
-	u := math.Ceil(float64(bytes) / 4096)
+	u := math.Ceil(float64(bytes) / bytesPerReadUnit)
 	if !strong {
 		u /= 2
 	}
@@ -155,7 +167,7 @@ func units(bytes int, strong bool) float64 {
 	return u
 }
 
-func strAttr(s string) types.AttributeValue { return &types.AttributeValueMemberS{Value: s} }
+func strAttr(s string) *types.AttributeValueMemberS { return &types.AttributeValueMemberS{Value: s} }
 
 func clone(attrs Item) Item { return maps.Clone(attrs) }
 
@@ -164,50 +176,21 @@ type row struct {
 	key   itemKey
 }
 
-// partition is the rows of the key condition after the start key, in sort key order.
-func (c *Client) partition(region string, in *dynamodb.QueryInput) []row {
-	pk := text(in.ExpressionAttributeValues[":p"])
-	low, hasRange := in.ExpressionAttributeValues[":lo"]
-	start := ""
-
-	if in.ExclusiveStartKey != nil {
-		start = text(in.ExclusiveStartKey["sk"])
-	}
-
-	var rows []row
-
-	for key, held := range c.table.replicas[region] {
-		if key.pk != pk || (in.ExclusiveStartKey != nil && key.sk <= start) {
-			continue
-		}
-
-		if hasRange && (key.sk < text(low) || key.sk > text(in.ExpressionAttributeValues[":hi"])) {
-			continue
-		}
-
-		rows = append(rows, row{key: key, attrs: held.attrs})
-	}
-
-	slices.SortFunc(rows, func(a, b row) int { return strings.Compare(a.key.sk, b.key.sk) })
-
-	return rows
-}
-
 // passes is the filter "attribute_not_exists(#exp) OR #exp > :now" of the reader (no filter passes all).
-func passes(in *dynamodb.QueryInput, attrs Item) bool {
-	if in.FilterExpression == nil {
+func passes(req *dynamodb.QueryInput, attrs Item) bool {
+	if req.FilterExpression == nil {
 		return true
 	}
 
-	sc := scope{names: in.ExpressionAttributeNames, values: in.ExpressionAttributeValues}
-	ok, err := sc.holds(*in.FilterExpression, attrs)
+	expr := scope{names: req.ExpressionAttributeNames, values: req.ExpressionAttributeValues}
+	ok, err := expr.holds(*req.FilterExpression, attrs)
 
 	return err == nil && ok
 }
 
 // BatchGetItem reads the items of the keys on the replica.
 func (c *Client) BatchGetItem(
-	_ context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	_ context.Context, req *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	t := c.table
 	t.mu.Lock()
@@ -215,12 +198,12 @@ func (c *Client) BatchGetItem(
 
 	region := c.route()
 	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]map[string]types.AttributeValue{}}
-	st := t.stats[region]
-	st.Batches++
+	stat := t.stats[region]
+	stat.Batches++
 
-	for name, request := range in.RequestItems {
-		if len(request.Keys) > 100 {
-			return nil, apiError("ValidationException")
+	for name, request := range req.RequestItems {
+		if len(request.Keys) > batchGetLimit {
+			return nil, validationError()
 		}
 
 		for _, k := range request.Keys {
@@ -231,11 +214,40 @@ func (c *Client) BatchGetItem(
 
 			out.Responses[name] = append(out.Responses[name], clone(held.attrs))
 			size := sizeOf(held.attrs)
-			st.Items++
-			st.Bytes += size
-			st.ReadUnits += units(size, aws.ToBool(request.ConsistentRead))
+			stat.Items++
+			stat.Bytes += size
+			stat.ReadUnits += units(size, aws.ToBool(request.ConsistentRead))
 		}
 	}
 
 	return out, nil
+}
+
+// partition is the rows of the key condition after the start key, in sort key order.
+func (c *Client) partition(region string, req *dynamodb.QueryInput) []row {
+	partitionKey := text(req.ExpressionAttributeValues[":p"])
+	low, hasRange := req.ExpressionAttributeValues[":lo"]
+	start := ""
+
+	if req.ExclusiveStartKey != nil {
+		start = text(req.ExclusiveStartKey["sk"])
+	}
+
+	var rows []row
+
+	for key, held := range c.table.replicas[region] {
+		if key.pk != partitionKey || (req.ExclusiveStartKey != nil && key.sk <= start) {
+			continue
+		}
+
+		if hasRange && (key.sk < text(low) || key.sk > text(req.ExpressionAttributeValues[":hi"])) {
+			continue
+		}
+
+		rows = append(rows, row{key: key, attrs: held.attrs})
+	}
+
+	slices.SortFunc(rows, func(a, b row) int { return strings.Compare(a.key.sk, b.key.sk) })
+
+	return rows
 }

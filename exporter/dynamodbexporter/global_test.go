@@ -2,6 +2,7 @@ package dynamodbexporter_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ import (
 )
 
 const (
+	eastRegion  = "east"
+	westRegion  = "west"
 	globalTable = "usage_table"
 	globalSet   = "prod"
 	lag         = 5 * time.Second
@@ -40,7 +43,7 @@ type world struct {
 }
 
 func newWorld() *world {
-	table := ddbglobal.New(start(), "east", "west")
+	table := ddbglobal.New(start(), eastRegion, westRegion)
 	table.SetLag(lag)
 
 	return &world{table: table}
@@ -57,7 +60,10 @@ func (w *world) writer(client dynamodbexporter.Client) *dynamodbexporter.Exporte
 func (w *world) flush(t *testing.T, exp *dynamodbexporter.Exporter, flag string, count int64) {
 	t.Helper()
 
-	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent(globalSet, flag, count, w.table.Now())}))
+	require.NoError(
+		t,
+		exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent(globalSet, flag, count, w.table.Now())}),
+	)
 }
 
 // read is the count of a flag in the hour that holds the start, read in a region.
@@ -67,7 +73,14 @@ func (w *world) read(t *testing.T, region, flag string) int64 {
 	reader, err := dynamodbstore.New(w.table.Region(region), globalTable, dynamodbstore.WithNow(w.table.Now))
 	require.NoError(t, err)
 
-	got, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), []string{flag})
+	got, err := reader.Counts(
+		t.Context(),
+		globalSet,
+		store.Hour,
+		hourOfStart(),
+		hourOfStart().Add(time.Hour),
+		[]string{flag},
+	)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 
@@ -86,6 +99,15 @@ func (w *world) read(t *testing.T, region, flag string) int64 {
 // converge lets the replication finish.
 func (w *world) converge() { w.table.Advance(2 * lag) }
 
+// wrapped is the error of a call that a test client passes on, with a prefix; nil stays nil.
+func wrapped(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("test client: %w", err)
+}
+
 // oldShape is the write of earlier versions, as a hand-written request: ADD to the item that every relay shared. It
 // is here to show that the model loses counts with it; the product code does not have it.
 func oldShape(client dynamodbexporter.Client, flag string, count int64) error {
@@ -102,7 +124,7 @@ func oldShape(client dynamodbexporter.Client, flag string, count int64) error {
 		},
 	})
 
-	return err
+	return wrapped(err)
 }
 
 func legacyKey(flag string) map[string]types.AttributeValue {
@@ -119,8 +141,8 @@ func TestGlobalTable_WritersInTwoRegionsLoseNothing(t *testing.T) {
 
 	w := newWorld()
 	writers := []*dynamodbexporter.Exporter{
-		w.writer(w.table.Region("east")), w.writer(w.table.Region("east")),
-		w.writer(w.table.Region("west")), w.writer(w.table.Region("west")),
+		w.writer(w.table.Region(eastRegion)), w.writer(w.table.Region(eastRegion)),
+		w.writer(w.table.Region(westRegion)), w.writer(w.table.Region(westRegion)),
 	}
 
 	// each writer flushes three times, 1 s apart, all inside the lag
@@ -143,7 +165,7 @@ func TestGlobalTable_WritersInTwoRegionsLoseNothing(t *testing.T) {
 
 	w.converge()
 
-	for _, region := range []string{"east", "west"} {
+	for _, region := range []string{eastRegion, westRegion} {
 		assert.Equal(t, wantF1, w.read(t, region, "f1"), region)
 		assert.Equal(t, wantF2, w.read(t, region, "f2"), region)
 	}
@@ -156,15 +178,22 @@ func TestGlobalTable_OldWriteShapeLosesCounts(t *testing.T) {
 	w := newWorld()
 
 	// east adds 5, then west adds 7 before the 5 has reached it: each replica holds the sum it knows of
-	require.NoError(t, oldShape(w.table.Region("east"), "f1", 5))
+	require.NoError(t, oldShape(w.table.Region(eastRegion), "f1", 5))
 	w.table.Advance(time.Second)
-	require.NoError(t, oldShape(w.table.Region("west"), "f1", 7))
+	require.NoError(t, oldShape(w.table.Region(westRegion), "f1", 7))
 	w.converge()
 
-	reader, err := dynamodbstore.New(w.table.Region("east"), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
 	require.NoError(t, err)
 
-	got, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), []string{"f1"})
+	got, err := reader.Counts(
+		t.Context(),
+		globalSet,
+		store.Hour,
+		hourOfStart(),
+		hourOfStart().Add(time.Hour),
+		[]string{"f1"},
+	)
 	require.NoError(t, err)
 
 	// the later write won as a whole item: 7, and the 5 is gone, where 12 were counted
@@ -196,19 +225,19 @@ func TestGlobalTable_RoutingFlipsMidBucket(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	route := &routing{region: "east"}
+	route := &routing{region: eastRegion}
 	exp := w.writer(w.table.Routed(route.get))
 
 	w.flush(t, exp, "f1", 5)
 	w.table.Advance(time.Second)
-	route.set("west")
+	route.set(westRegion)
 	w.flush(t, exp, "f1", 3)
 	w.table.Advance(time.Second)
-	route.set("east")
+	route.set(eastRegion)
 	w.flush(t, exp, "f1", 4)
 	w.converge()
 
-	for _, region := range []string{"east", "west"} {
+	for _, region := range []string{eastRegion, westRegion} {
 		assert.Equal(t, int64(12), w.read(t, region, "f1"), region)
 	}
 }
@@ -221,9 +250,9 @@ type applyThenFail struct {
 }
 
 func (a *applyThenFail) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	out, err := a.client.UpdateItem(ctx, in, opts...)
+	out, err := a.client.UpdateItem(ctx, req, opts...)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -236,7 +265,7 @@ func (a *applyThenFail) UpdateItem(
 		return nil, errRefused
 	}
 
-	return out, err
+	return out, wrapped(err)
 }
 
 func (a *applyThenFail) set(lose int) {
@@ -265,7 +294,7 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 			t.Parallel()
 
 			w := newWorld()
-			lossy := &applyThenFail{client: w.table.Region("east"), lose: tt.lose}
+			lossy := &applyThenFail{client: w.table.Region(eastRegion), lose: tt.lose}
 			exp := w.writer(lossy)
 			events := []exporter.ExportableEvent{usageEvent(globalSet, "f1", 5, w.table.Now())}
 
@@ -280,7 +309,7 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 			w.table.Advance(time.Second)
 
 			// the manager sends the same records again, now with a new one
-			again := append(events, usageEvent(globalSet, "f1", 2, w.table.Now()))
+			again := slices.Concat(events, []exporter.ExportableEvent{usageEvent(globalSet, "f1", 2, w.table.Now())})
 			if tt.lose >= 0 {
 				again = []exporter.ExportableEvent{usageEvent(globalSet, "f1", 2, w.table.Now())}
 			}
@@ -288,7 +317,7 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 			require.NoError(t, exp.Export(t.Context(), again))
 			w.converge()
 
-			for _, region := range []string{"east", "west"} {
+			for _, region := range []string{eastRegion, westRegion} {
 				assert.Equal(t, int64(7), w.read(t, region, "f1"), region)
 			}
 		})
@@ -303,13 +332,15 @@ type recorder struct {
 }
 
 func (r *recorder) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	r.mu.Lock()
-	r.calls = append(r.calls, in)
+	r.calls = append(r.calls, req)
 	r.mu.Unlock()
 
-	return r.client.UpdateItem(ctx, in, opts...)
+	out, err := r.client.UpdateItem(ctx, req, opts...)
+
+	return out, wrapped(err)
 }
 
 // (e) An older call of a writer that arrives after a newer one does not lower the total.
@@ -317,7 +348,7 @@ func TestGlobalTable_OutOfOrderArrival(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	rec := &recorder{client: w.table.Region("east")}
+	rec := &recorder{client: w.table.Region(eastRegion)}
 	exp := w.writer(rec)
 
 	w.flush(t, exp, "f1", 5)
@@ -335,10 +366,10 @@ func TestGlobalTable_OutOfOrderArrival(t *testing.T) {
 	code, replied := dynamoschema.ErrorCode(err)
 	require.True(t, replied)
 	assert.Equal(t, "ConditionalCheckFailedException", code)
-	assert.Equal(t, 1, w.table.Stats("east").Refused)
+	assert.Equal(t, 1, w.table.Stats(eastRegion).Refused)
 
 	w.converge()
-	assert.Equal(t, int64(8), w.read(t, "west", "f1"))
+	assert.Equal(t, int64(8), w.read(t, westRegion, "f1"))
 }
 
 // (f) A restarted relay is a new writer that starts from zero: the old total stays, the new one adds to it.
@@ -346,17 +377,17 @@ func TestGlobalTable_PodRestart(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	first := w.writer(w.table.Region("east"))
+	first := w.writer(w.table.Region(eastRegion))
 
 	w.flush(t, first, "f1", 5)
 	w.table.Advance(time.Second)
 
-	restarted := w.writer(w.table.Region("west"))
+	restarted := w.writer(w.table.Region(westRegion))
 	w.flush(t, restarted, "f1", 3)
 	w.flush(t, restarted, "f1", 4)
 	w.converge()
 
-	for _, region := range []string{"east", "west"} {
+	for _, region := range []string{eastRegion, westRegion} {
 		assert.Equal(t, int64(12), w.read(t, region, "f1"), region)
 	}
 }
@@ -367,13 +398,13 @@ func TestGlobalTable_OldItemsAreRead(t *testing.T) {
 
 	w := newWorld()
 
-	require.NoError(t, oldShape(w.table.Region("east"), "f1", 100))
+	require.NoError(t, oldShape(w.table.Region(eastRegion), "f1", 100))
 	w.table.Advance(time.Second)
-	w.flush(t, w.writer(w.table.Region("west")), "f1", 7)
-	w.flush(t, w.writer(w.table.Region("east")), "f1", 8)
+	w.flush(t, w.writer(w.table.Region(westRegion)), "f1", 7)
+	w.flush(t, w.writer(w.table.Region(eastRegion)), "f1", 8)
 	w.converge()
 
-	for _, region := range []string{"east", "west"} {
+	for _, region := range []string{eastRegion, westRegion} {
 		assert.Equal(t, int64(115), w.read(t, region, "f1"), region)
 	}
 }
@@ -384,8 +415,8 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 	t.Parallel()
 
 	w := newWorld()
-	exp := w.writer(w.table.Region("east"))
-	lost := &applyThenFail{client: w.table.Region("east")}
+	exp := w.writer(w.table.Region(eastRegion))
+	lost := &applyThenFail{client: w.table.Region(eastRegion)}
 	late := w.writer(lost)
 
 	w.flush(t, exp, "f1", 5)
@@ -407,7 +438,7 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 	require.NoError(t, late.Export(t.Context(), record))
 	w.converge()
 
-	assert.Equal(t, int64(5+1+4+4), w.read(t, "west", "f1"))
+	assert.Equal(t, int64(5+1+4+4), w.read(t, westRegion, "f1"))
 }
 
 // outage is a client that fails the counter writes of one flag ("" for every flag): not applied (the request never
@@ -427,21 +458,14 @@ const (
 	outageLostAnswer
 )
 
-func (o *outage) set(flag string, mode outageMode) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	o.flag, o.mode = flag, mode
-}
-
 func (o *outage) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	o.mu.Lock()
 	mode, flag := o.mode, o.flag
 	o.mu.Unlock()
 
-	sk := attr(in.Key["sk"])
+	sk := attr(req.Key["sk"])
 	counter := strings.Contains(sk, "#")
 	hit := counter && mode != outageNone && (flag == "" || strings.HasPrefix(sk, flag+"#"))
 
@@ -449,12 +473,19 @@ func (o *outage) UpdateItem(
 		return nil, errRefused
 	}
 
-	out, err := o.client.UpdateItem(ctx, in, opts...)
+	out, err := o.client.UpdateItem(ctx, req, opts...)
 	if hit && err == nil {
 		return nil, errRefused
 	}
 
-	return out, err
+	return out, wrapped(err)
+}
+
+func (o *outage) set(flag string, mode outageMode) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.flag, o.mode = flag, mode
 }
 
 // The five ways a flush can end that the manager answers with a repeat or with a drop: the stored sum is what the
@@ -465,23 +496,46 @@ func TestGlobalTable_FailureThenRepeatOrDrop(t *testing.T) {
 
 	tests := []struct {
 		name string
-		// first is the flag whose writes fail in the first flush ("" every flag) and how
+		// flag is the flag whose writes fail in the first flush ("" every flag), and mode how
 		flag string
 		mode outageMode
+		// next is the count of the new record of f1
+		next   int64
+		wantF1 int64
+		wantF2 int64
 		// drop: the manager drops the records of the failed flush; they are sent again otherwise, with a new one
 		drop bool
-		// next is the count of the new record of f1
-		next                 int64
-		wantF1, wantF2       int64
-		wantFirstExportFails bool
 	}{
 		{name: "partial failure, then the repeat", flag: "f2", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
-		{name: "partial failure, then a drop", flag: "f2", mode: outageNotApplied, drop: true, next: 2, wantF1: 7, wantF2: 0},
+		{
+			name:   "partial failure, then a drop",
+			flag:   "f2",
+			mode:   outageNotApplied,
+			drop:   true,
+			next:   2,
+			wantF1: 7,
+			wantF2: 0,
+		},
 		{name: "total failure, then the repeat", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
 		{name: "lost answer, then the repeat", mode: outageLostAnswer, next: 2, wantF1: 7, wantF2: 7},
 		{name: "lost answer, then a drop", mode: outageLostAnswer, drop: true, next: 2, wantF1: 7, wantF2: 7},
-		{name: "lost answer, then a drop and a larger count", mode: outageLostAnswer, drop: true, next: 9, wantF1: 14, wantF2: 7},
-		{name: "lost answer of one flag, then a drop", flag: "f1", mode: outageLostAnswer, drop: true, next: 9, wantF1: 14, wantF2: 7},
+		{
+			name:   "lost answer, then a drop and a larger count",
+			mode:   outageLostAnswer,
+			drop:   true,
+			next:   9,
+			wantF1: 14,
+			wantF2: 7,
+		},
+		{
+			name:   "lost answer of one flag, then a drop",
+			flag:   "f1",
+			mode:   outageLostAnswer,
+			drop:   true,
+			next:   9,
+			wantF1: 14,
+			wantF2: 7,
+		},
 	}
 
 	for _, tt := range tests {
@@ -489,7 +543,7 @@ func TestGlobalTable_FailureThenRepeatOrDrop(t *testing.T) {
 			t.Parallel()
 
 			w := newWorld()
-			lossy := &outage{client: w.table.Region("east")}
+			lossy := &outage{client: w.table.Region(eastRegion)}
 			exp := w.writer(lossy)
 
 			first := []exporter.ExportableEvent{
@@ -503,21 +557,21 @@ func TestGlobalTable_FailureThenRepeatOrDrop(t *testing.T) {
 			w.table.Advance(time.Second)
 
 			next := usageEvent(globalSet, "f1", tt.next, w.table.Now())
-			again := append(slices.Clone(first), next)
+			again := []exporter.ExportableEvent{next}
 
-			if tt.drop {
-				again = []exporter.ExportableEvent{next}
+			if !tt.drop {
+				again = []exporter.ExportableEvent{first[0], first[1], next}
 			}
 
 			require.NoError(t, exp.Export(t.Context(), again))
 			w.converge()
 
-			for _, region := range []string{"east", "west"} {
+			for _, region := range []string{eastRegion, westRegion} {
 				assert.Equal(t, tt.wantF1, w.read(t, region, "f1"), region+" f1")
 			}
 
 			if tt.wantF2 != 0 || !tt.drop {
-				assert.Equal(t, tt.wantF2, w.read(t, "west", "f2"), "f2")
+				assert.Equal(t, tt.wantF2, w.read(t, westRegion, "f2"), "f2")
 			}
 		})
 	}
