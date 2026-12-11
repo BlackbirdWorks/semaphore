@@ -320,8 +320,9 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 
 			// Send a ping message to the client
 			err := conn.ping()
-			if errors.Is(err, websocket.ErrCloseSent) {
-				// the close handshake finished between the tick and the ping: a clean close, like the end of the request
+			if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
+				// the close handshake finished between the tick and the ping, or the end of the request closed the
+				// connection under the write (it cancels the context before it closes): a clean close, not a failed ping
 				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
 
 				return
