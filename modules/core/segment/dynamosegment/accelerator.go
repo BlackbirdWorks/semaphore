@@ -70,12 +70,14 @@ func (a *Accelerator) bypass(lookups int) {
 // cluster. A change of state (or of the class while failing) writes one line to the logger of ctx, never one per
 // lookup.
 func (a *Accelerator) record(ctx context.Context, requests int, failure Class) {
+	a.mu.Lock()
+	a.requests += uint64(max(requests, 0)) // a request that completed counts, whoever left after it
+
 	if failure == ClassCanceled {
+		a.mu.Unlock()
+
 		return
 	}
-
-	a.mu.Lock()
-	a.requests += uint64(max(requests, 0))
 
 	previous, before := a.state, a.last
 	failing := previous == segment.AcceleratorFailing

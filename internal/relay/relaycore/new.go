@@ -358,6 +358,7 @@ func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
 // Both reports tell a state once, so a round that follows tells nothing twice.
 func (c *Core) firstPullComplete(ctx context.Context) {
 	c.warnUnresolved(ctx, c.holder.Load())
+	c.warnUnusedAccelerators(ctx, c.holder.Load())
 	c.reportUnknownFields(ctx)
 }
 

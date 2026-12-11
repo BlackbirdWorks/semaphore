@@ -108,7 +108,7 @@ const (
 type AcceleratorStatus struct {
 	// FailedAt is when the last failure happened, in UTC; zero when none did.
 	FailedAt time.Time `json:"lastFailureAt,omitzero"`
-	// Failures counts the failed requests by class.
+	// Failures counts the failed calls to the accelerator by class (a call sends one request for each 100 keys).
 	Failures map[string]uint64 `json:"failures,omitempty"`
 	// State is [AcceleratorIdle], [AcceleratorOK] or [AcceleratorFailing]; empty when none is configured.
 	State string `json:"state,omitempty"`

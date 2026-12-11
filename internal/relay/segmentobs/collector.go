@@ -54,7 +54,7 @@ func newDescs() descs {
 		daxRequests: prom.NewDesc(MetricDAXRequests,
 			"Requests sent to the DAX cluster of a DynamoDB connection.", []string{labelConnection}, nil),
 		daxFailures: prom.NewDesc(MetricDAXFailures,
-			"Failed requests to the DAX cluster of a DynamoDB connection by class (timeout, unavailable, server, "+
+			"Failed calls to the DAX cluster of a DynamoDB connection by class (timeout, unavailable, server, "+
 				"protocol).", []string{labelConnection, "class"}, nil),
 		daxWindowReads: prom.NewDesc(MetricDAXWindowReads,
 			"Lookups of a DynamoDB connection with DAX that read the table instead, because the version of their "+

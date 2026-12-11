@@ -327,3 +327,24 @@ func TestFactory_DAX_DoesNotWaitForTheCluster(t *testing.T) {
 	_, err = client.BatchGetItem(t.Context(), batchInput())
 	require.ErrorIs(t, err, connection.ErrDAXClosed)
 }
+
+// A call with an ended context after Close gets the closed error, never the not-ready one, whichever case of the wait
+// is picked (the build against a silent listener is still pending, so only Close and the context are ready).
+func TestDAXClient_ClosedBeforeCancelled(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New()
+	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+silentCluster(t))))
+
+	client, err := fac.DAX(t.Context(), "accelerated")
+	require.NoError(t, err)
+	require.NoError(t, client.Close())
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for range 50 {
+		_, err = client.BatchGetItem(ended, batchInput())
+		require.ErrorIs(t, err, connection.ErrDAXClosed)
+	}
+}

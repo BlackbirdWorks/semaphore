@@ -171,6 +171,12 @@ func (c *DAXClient) waitReady(ctx context.Context) error {
 	case <-c.gone:
 		return ErrDAXClosed
 	case <-ctx.Done():
+		select {
+		case <-c.gone:
+			return ErrDAXClosed // closed first: the post-close contract holds for a call that is cancelled too
+		default:
+		}
+
 		return fmt.Errorf("%w: %w", ErrDAXNotReady, ctx.Err())
 	}
 }

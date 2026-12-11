@@ -41,7 +41,9 @@ type fakeDAX struct {
 	// consistent read that a replica answers late), so a fill made within lag after a write caches the item from
 	// before it. The origin must keep the history of its writes (fakeClient.stamp).
 	lag time.Duration
-	mu  sync.Mutex
+	// unprocessed makes the cluster leave every key of a request unprocessed.
+	unprocessed bool
+	mu          sync.Mutex
 }
 
 func newFakeDAX(origin *fakeClient, clock *windowClock, ttl time.Duration) *fakeDAX {
@@ -105,6 +107,12 @@ func (d *fakeDAX) BatchGetItem(
 
 	if d.failure != nil {
 		return nil, d.failure
+	}
+
+	if d.unprocessed {
+		return &dynamodb.BatchGetItemOutput{
+			UnprocessedKeys: map[string]types.KeysAndAttributes{testTable: {Keys: req.Keys}},
+		}, nil
 	}
 
 	now := d.clock.Now()

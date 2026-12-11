@@ -708,3 +708,35 @@ func TestProvider_NoAccelerator(t *testing.T) {
 
 	assert.Equal(t, segment.AcceleratorStatus{}, prov.AcceleratorStatus())
 }
+
+// A request that completed counts even when the caller leaves right after it (during the wait to ask the unprocessed
+// keys again); the departure is no failure of the cluster.
+func TestProvider_AcceleratorCountsARequestTheCallerLeftAfter(t *testing.T) {
+	t.Parallel()
+
+	clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	plain := newFake()
+	cluster := newFakeDAX(plain, clk, daxTTL)
+	cluster.unprocessed = true
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+		Table: testTable, Now: clk.Now, LookupTimeout: time.Minute, Accelerated: cluster,
+		Wait: func(waitCtx context.Context, _ time.Duration) error {
+			cancel() // the caller leaves while the relay waits to ask again
+
+			return waitCtx.Err()
+		},
+		Segments: map[string]dynamosegment.SegmentOptions{segHand: {}},
+	})
+	require.NoError(t, err)
+
+	require.Error(t, prov.Contains(ctx, []segment.Lookup{{Segment: segHand, ID: memAlice}}))
+
+	got := prov.AcceleratorStatus()
+	assert.Equal(t, uint64(1), got.Requests)
+	assert.Empty(t, got.Failures)
+	assert.Equal(t, segment.AcceleratorIdle, got.State, "a caller that left says nothing of the cluster")
+}

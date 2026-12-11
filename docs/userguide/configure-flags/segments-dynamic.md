@@ -275,7 +275,7 @@ Is DAX working? At the start the relay reads one key that cannot exist through D
 `dax:` permission shows once in the log and never stops the start. Then:
 
 - `/info` shows, for the connection, `accelerator`: `configured`, its `state` (`idle`, `ok` or `failing`), the last
-  failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent, the `failures` by class, and
+  failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent, the `failures` by class (calls that failed), and
   `bypassedLookups`, the lookups that read the table because of a window.
 - The log has one line when DAX starts to fail (with the class) and one when it works again, never one for each lookup.
 - The metrics `semaphore_segment_dax_requests_total`, `semaphore_segment_dax_failures_total` (by `class`) and
