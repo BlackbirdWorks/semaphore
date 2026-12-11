@@ -28,7 +28,7 @@ func (s *slowSource) Next() (segmentadmin.Record, error) {
 		return segmentadmin.Record{}, io.EOF
 	}
 
-	s.ctl.StepWall(s.step)
+	s.ctl.StepElapsed(s.step)
 
 	id := s.ids[0]
 	s.ids = s.ids[1:]

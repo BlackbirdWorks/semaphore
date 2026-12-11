@@ -7,7 +7,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -45,7 +44,7 @@ type run struct {
 	stale   int64
 	locked  bool
 	// renewedAt is when the lock was last taken or renewed, by the clock of the writer.
-	renewedAt time.Time
+	renewedAt clock.Mark
 	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
 	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record    bool // the call records a change that was made elsewhere: it ends its own mark only
@@ -184,7 +183,7 @@ func (r *run) start(ctx context.Context) error {
 	}
 
 	r.locked = true
-	r.renewedAt = clock.Now()
+	r.renewedAt = clock.Start()
 
 	return nil
 }
@@ -195,7 +194,7 @@ func (r *run) start(ctx context.Context) error {
 // [ErrLockLost]: nothing was written yet in a read phase, and the call ends.
 func (r *run) keepLock(ctx context.Context) error {
 	ttl := r.writer.cfg.lockTTL
-	if !r.locked || clock.Now().Sub(r.renewedAt) < ttl/lockRenewDivisor {
+	if !r.locked || clock.Since(r.renewedAt) < ttl/lockRenewDivisor {
 		return nil
 	}
 
@@ -208,7 +207,7 @@ func (r *run) keepLock(ctx context.Context) error {
 		return ErrLockLost
 	}
 
-	r.renewedAt = clock.Now()
+	r.renewedAt = clock.Start()
 
 	return nil
 }

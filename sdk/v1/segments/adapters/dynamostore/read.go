@@ -85,12 +85,14 @@ func (s *Store) settleIndex(ctx context.Context, name string) error {
 		return nil
 	}
 
-	left := s.settle - clock.Now().Sub(meta.UpdatedAt)
-	if left <= 0 {
+	now := clock.Now()
+
+	until := meta.UpdatedAt.Add(s.settle)
+	if !now.Before(until) {
 		return nil
 	}
 
-	return s.wait(ctx, min(left, s.settle))
+	return s.wait(ctx, min(until.Sub(now), s.settle))
 }
 
 // queryIndex runs the paged Query of the index for the segment and hands each page (items, or only the count) to fn;
