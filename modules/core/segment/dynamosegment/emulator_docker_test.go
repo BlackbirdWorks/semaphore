@@ -303,15 +303,10 @@ func TestEmulator_MissingKey(t *testing.T) {
 			}, tt.missing)
 
 			lookups := []segment.Lookup{look("vip", "alice")}
-			err := prov.Contains(t.Context(), lookups)
 
+			// a segment that is not there is not a failure of the call: the policy says what the lookup becomes
+			require.NoError(t, prov.Contains(t.Context(), lookups))
 			assert.Equal(t, tt.want, lookups[0].State)
-
-			if tt.want == segment.Unknown {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
 		})
 	}
 }
