@@ -105,7 +105,7 @@ func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time
 	return held, nil
 }
 
-// Renew implements [store.Store]: the script pushes the life of the lock key forward only while the key holds the token.
+// Renew implements [store.Store]: the script pushes the life of the lock key only while the key holds the token.
 func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
 	keys, err := keysOf(ref, token)
 	if err != nil {

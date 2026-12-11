@@ -32,6 +32,7 @@ const (
 	replaceWrites = 3
 	modeLookup    = "lookup"
 	secondVersion = 2
+	counted       = 42
 )
 
 // ExpireFunc ends the life of the lock of a segment in the store under test, as its ttl does when it has passed: the
@@ -607,7 +608,7 @@ func runVersionOnly(ctx context.Context, t *testing.T, backend store.Store, ref 
 	lock(ctx, t, backend, ref)
 
 	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
-		UpdatedAt: first, Layout: store.LayoutSet, Mode: "snapshot", Members: 42, HasMembers: true,
+		UpdatedAt: first, Layout: store.LayoutSet, Mode: "snapshot", Members: counted, HasMembers: true,
 	})
 	require.NoError(t, err)
 

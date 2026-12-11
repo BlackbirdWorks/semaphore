@@ -24,10 +24,10 @@ const (
 	numberBits      = 64
 )
 
-// sizePhrases is UNCONFIRMED. It lists the texts of the ValidationException that DynamoDB answers for an item over its limit. The API
-// reference does not print them (its common-error and UpdateItem pages only name the exception); they are the wording
-// of the service as known from its answers, one per request kind, and a match is made on the exception type AND one of
-// these phrases, never on the phrase alone. They are NOT confirmed against the documentation, the emulator or the
+// sizePhrases is UNCONFIRMED. It lists the texts of the ValidationException that DynamoDB answers for an item over its
+// limit. The API reference does not print them (its common-error and UpdateItem pages only name the exception); they
+// are the wording of the service as known from its answers, one per request kind, and a match is made on the exception
+// type AND one of these phrases, never on the phrase alone. They are NOT confirmed against the documentation, the emulator or the
 // service: the rows use these texts as given, and a service that words it differently gives a plain error, which the
 // writer reports as a partial or failed call.
 //   - "Item size has exceeded the maximum allowed size": PutItem, BatchWriteItem and the items of a transaction.

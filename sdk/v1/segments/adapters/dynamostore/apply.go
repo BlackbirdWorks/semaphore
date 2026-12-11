@@ -52,7 +52,7 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 	var total int64
 
 	for _, batch := range change.Batches {
-		held, renewErr := s.renew(ctx, name, change.Token, change.TTL)
+		held, renewErr := s.extend(ctx, name, change.Token, change.TTL)
 		if renewErr != nil || !held {
 			return total, false, renewErr
 		}
@@ -275,7 +275,7 @@ func (s *Store) applyKeys(
 	var done int64
 
 	for chunk := range slices.Chunk(requests, batchWriteLimit) {
-		held, renewErr := s.renew(ctx, name, change.Token, change.TTL)
+		held, renewErr := s.extend(ctx, name, change.Token, change.TTL)
 		if renewErr != nil || !held {
 			return done, false, renewErr
 		}

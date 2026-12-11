@@ -139,15 +139,16 @@ local raw = redis.call('HGET', KEYS[1], 'version')
 local version = 1
 if raw and string.match(raw, '^%d+$') and #raw <= 15 then version = tonumber(raw) + 1 end
 redis.call('HSET', KEYS[1], 'version', version, 'updatedAt', ARGV[1])
-if ARGV[7] ~= '1' then
-  redis.call('HSET', KEYS[1], 'layout', ARGV[2], 'mode', ARGV[3])
-  if KEYS[2] then
-    redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
-  elseif ARGV[5] == '1' then
-    redis.call('HSET', KEYS[1], 'members', ARGV[4])
-  else
-    redis.call('HDEL', KEYS[1], 'members')
-  end
+local only = ARGV[7] == '1'
+if not only then redis.call('HSET', KEYS[1], 'layout', ARGV[2], 'mode', ARGV[3]) end
+if only then
+  -- the writer lost its lock: the layout, mode and count of the holder stay
+elseif KEYS[2] then
+  redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
+elseif ARGV[5] == '1' then
+  redis.call('HSET', KEYS[1], 'members', ARGV[4])
+else
+  redis.call('HDEL', KEYS[1], 'members')
 end
 if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
   redis.call('HDEL', KEYS[1], 'pending')

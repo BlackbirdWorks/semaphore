@@ -109,15 +109,15 @@ func otherWriterTakesAndLeaves(t *testing.T, mem *segmentstest.Memory, nobody bo
 		}
 
 		held, err := mem.Lock(t.Context(), ref, otherToken, time.Minute)
-		assert.NoError(t, err)
-		assert.True(t, held)
+		require.NoError(t, err)
+		require.True(t, held)
 
 		_, applied, err := mem.Apply(t.Context(), ref, &store.Change{
 			Token: otherToken, Batches: [][]string{{"x"}}, TTL: time.Minute,
 		})
-		assert.NoError(t, err)
-		assert.True(t, applied)
-		assert.NoError(t, mem.Unlock(t.Context(), ref, otherToken))
+		require.NoError(t, err)
+		require.True(t, applied)
+		require.NoError(t, mem.Unlock(t.Context(), ref, otherToken))
 	}
 }
 

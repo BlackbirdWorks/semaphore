@@ -758,6 +758,9 @@ func (s *Stub) scriptLoad(args []string) string {
 	return bulk(sha)
 }
 
+// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
+const versionOnlyArg = 6
+
 func (s *Stub) evalMeta(keys, argv []string) string {
 	if s.isString(keys[0]) {
 		return errWrongType
@@ -773,7 +776,7 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"] = argv[0]
 
-	versionOnly := len(argv) > 6 && argv[6] == "1" // the writer lost its lock: the holder's record stays
+	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer lost its lock
 
 	if !versionOnly {
 		hash["layout"], hash["mode"] = argv[1], argv[2]

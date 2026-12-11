@@ -67,7 +67,7 @@ func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl tim
 		return err
 	}
 
-	held, err := s.renew(ctx, name, token, ttl)
+	held, err := s.extend(ctx, name, token, ttl)
 	if err != nil {
 		return err
 	}
@@ -126,8 +126,8 @@ func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error 
 	return nil
 }
 
-// renew pushes the life of the lock forward, when the token still holds it and it has not expired: false when not.
-func (s *Store) renew(ctx context.Context, name, token string, ttl time.Duration) (bool, error) {
+// extend pushes the life of the lock forward, when the token still holds it and it has not expired: false when not.
+func (s *Store) extend(ctx context.Context, name, token string, ttl time.Duration) (bool, error) {
 	_, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(s.table), Key: metaKeyOf(name),
 		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String("SET #e = :exp"),
