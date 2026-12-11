@@ -36,8 +36,9 @@ type EvaluateCtrl struct {
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo        *tagMemo
 	eventStream EventStream
-	// jsonType is the value of the Content-Type header of an answer, made once: the header map of a response takes the
-	// slice as it is (nothing writes into it), where Set would allocate one for each answer.
+	// jsonType is the value of the Content-Type header of an answer, made once by [NewOFREPEvaluate]: the header map of
+	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
+	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
 	jsonType []string
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
@@ -251,24 +252,12 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// setJSONType sets the Content-Type of an answer to the preset value; a controller that was not made by
-// [NewOFREPEvaluate] has none and sets it the usual way.
-func (h *EvaluateCtrl) setJSONType(hdr http.Header) {
-	if h.jsonType == nil {
-		hdr.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-		return
-	}
-
-	hdr[protocol.HeaderContentType] = h.jsonType
-}
-
 // writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack:
 // the response is encoded directly into one newline-terminated buffer without heap-allocating the response struct.
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
-	h.setJSONType(w.Header())
+	w.Header()[protocol.HeaderContentType] = h.jsonType
 	w.WriteHeader(http.StatusOK)
 
 	metadata, relay, typed := h.singleMetadata(flagValue)

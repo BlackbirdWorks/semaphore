@@ -358,11 +358,18 @@ the times are only comparable with each other. 100 flags, the median of ten. The
 | Collector, 10,000 events | 132.3 ms | 14.4 ms | 1,320,105 | 40,053 |
 | Collector, 100 events, four cores | 357 µs | 38.4 µs | 13,240 | 431 |
 | Refused key | 2.22 µs | 2.03 µs | 18 | 10 |
+| OFREP bulk, 304 | 3.81 µs | 3.62 µs | 29 | 22 |
+| Flag change, 304 | 3.05 µs | 2.88 µs | 29 | 22 |
+| OFREP single, static | 5.25 µs | 5.13 µs | 41 | 33 |
+
+- The memory of a request of 10,000 events falls from 86.6 MiB to 6.2 MiB (8.7 kB to 0.26 kB per event).
+- What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
+  allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
 
 ## Single evaluation: what a request still allocates
 
-`BenchmarkHotPaths/ofrep-single-static/flags=1/200/serial` (whole chain, no network, `-pgo=off`) allocated 23 times
-and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared machine, about 3.4 µs).
+`BenchmarkHotPaths/ofrep-single-static/flags=100/200/serial` (whole chain, no network, `-pgo=off`) allocated 23 times
+and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared machine, 3.3 to 4.1 µs on both sides).
 
 - Gone: the `Content-Type` slice (made once when the controller is built), the typed metadata of the answer (it
   escaped with the value of the answer; the encoder takes it as a parameter now) and the request body struct (the
@@ -375,13 +382,6 @@ and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared m
 - Left, the logging library: the state of the request logger and the logger of the access log record are built by
   `huma-middleware` for every request, also when the line is not written; a check of the level before the build
   belongs in that library.
-| OFREP bulk, 304 | 3.81 µs | 3.62 µs | 29 | 22 |
-| Flag change, 304 | 3.05 µs | 2.88 µs | 29 | 22 |
-| OFREP single, static | 5.25 µs | 5.13 µs | 41 | 33 |
-
-- The memory of a request of 10,000 events falls from 86.6 MiB to 6.2 MiB (8.7 kB to 0.26 kB per event).
-- What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
-  allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
 
 ## Hostile collector bodies
 
