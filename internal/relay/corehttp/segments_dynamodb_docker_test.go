@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -77,6 +78,7 @@ func newDDBTable(t *testing.T) *ddbTable {
 		BillingMode: types.BillingModePayPerRequest,
 		AttributeDefinitions: []types.AttributeDefinition{
 			str(dynamoproto.AttrPK), str(dynamoproto.AttrSK), str(dynamoproto.AttrSeg), str(dynamoproto.AttrMID),
+			str(dynamoschema.AttrGPK), str(dynamoschema.AttrGSK),
 			{AttributeName: aws.String("upd"), AttributeType: types.ScalarAttributeTypeN},
 		},
 		KeySchema: keys(dynamoproto.AttrPK, dynamoproto.AttrSK),
@@ -92,6 +94,19 @@ func newDDBTable(t *testing.T) *ddbTable {
 				KeySchema:  keys(dynamoproto.AttrSeg, dynamoproto.AttrMID),
 				Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
 			},
+			{
+				IndexName:  aws.String(dynamoschema.LastIndex),
+				KeySchema:  keys(dynamoschema.AttrGPK, dynamoschema.AttrGSK),
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = client.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+		TableName: aws.String(name),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{
+			AttributeName: aws.String(dynamoschema.AttrExp), Enabled: aws.Bool(true),
 		},
 	})
 	require.NoError(t, err)
