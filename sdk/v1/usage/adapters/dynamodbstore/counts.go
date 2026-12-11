@@ -68,48 +68,70 @@ func (t *tally) add(flag string, pos int, count int64) {
 	held[pos] += count
 }
 
-// partitionOf is the partition key of the bucket that starts at start.
-func partitionOf(res store.Granularity, flagSet string, start time.Time) string {
+// partitionOf is the partition key of the counters of the writers in one shard of the bucket that starts at start, and
+// legacyOf the one of the counters that all writers shared (earlier versions: still read, never written).
+func partitionOf(res store.Granularity, flagSet string, start time.Time, shard string) string {
 	if res == store.Day {
-		return dynamoschema.DayPK(flagSet, start)
+		return dynamoschema.DayPK(flagSet, start, shard)
 	}
 
-	return dynamoschema.HourPK(flagSet, start)
+	return dynamoschema.HourPK(flagSet, start, shard)
 }
 
-// fillCounts reads the counts of the buckets into found.
+func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
+	if res == store.Day {
+		return dynamoschema.LegacyDayPK(flagSet, start)
+	}
+
+	return dynamoschema.LegacyHourPK(flagSet, start)
+}
+
+// fillCounts reads the counts of the buckets into found. The count of a flag in a bucket is the sum of the totals of
+// the writers (the maps of the items of the partition of its shard) and of the shared item of earlier versions, if
+// there is one.
 func (s *Store) fillCounts(
 	ctx context.Context, found *tally, flagSet string, res store.Granularity, starts []time.Time, keys []string,
 ) error {
 	now := s.instant()
-	position := make(map[string]int, len(starts))
-
-	for pos, start := range starts {
-		position[partitionOf(res, flagSet, start)] = pos
-	}
 
 	var tasks []func(context.Context) error
 
 	if len(keys) == 0 {
-		for partition, pos := range position {
-			tasks = append(tasks, func(ctx context.Context) error {
-				return s.queryAll(ctx, s.partitionQuery(partition, now), func(held item) bool {
-					if got, ok := readBucket(held, partition, now); ok {
-						found.add(got.flag, pos, got.n)
-					}
-
-					return true
-				})
-			})
+		for pos, start := range starts {
+			tasks = append(tasks, s.wholeBucket(found, flagSet, res, start, pos, now)...)
 		}
 
 		return runAll(ctx, tasks)
 	}
 
+	legacy := make(map[string]int, len(starts))
+	named := namedKeys(keys, dynamoschema.HoldableFlag)
+	byShard := map[string][]string{}
+
+	for _, key := range named {
+		shard := dynamoschema.Shard(key)
+		byShard[shard] = append(byShard[shard], key)
+	}
+
+	shards := slices.Sorted(maps.Keys(byShard))
+	wanted := make([]item, 0, len(named)*len(starts))
+
+	for pos, start := range starts {
+		legacy[legacyOf(res, flagSet, start)] = pos
+
+		for _, key := range named {
+			wanted = append(wanted, keyOf(legacyOf(res, flagSet, start), key))
+		}
+
+		for _, shard := range shards {
+			tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), byShard[shard], pos, now))
+		}
+	}
+
 	each := func(held item) {
 		partition, _ := text(held, dynamoschema.AttrPK)
 
-		pos, ok := position[partition]
+		pos, ok := legacy[partition]
 		if !ok {
 			return
 		}
@@ -119,23 +141,69 @@ func (s *Store) fillCounts(
 		}
 	}
 
-	named := namedKeys(keys)
-	wanted := make([]item, 0, len(named)*len(starts))
+	return runAll(ctx, append(tasks, s.batchGet(wanted, each)...))
+}
 
-	for _, start := range starts {
-		partition := partitionOf(res, flagSet, start)
+// wholeBucket reads every flag of one bucket: one query for each of the 256 shard partitions (each pages through all
+// the items of the writers in it) and one of the shared partition of earlier versions. They are tasks of [runAll], so
+// at most [maxParallel] run at once and a cancelled context stops the rest.
+func (s *Store) wholeBucket(
+	found *tally, flagSet string, res store.Granularity, start time.Time, pos int, now int64,
+) []func(context.Context) error {
+	legacy := legacyOf(res, flagSet, start)
+	tasks := make([]func(context.Context) error, 0, dynamoschema.Shards+1)
 
-		for _, key := range named {
-			wanted = append(wanted, keyOf(partition, key))
-		}
+	for _, shard := range dynamoschema.ShardNames() {
+		tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), nil, pos, now))
 	}
 
-	return runAll(ctx, s.batchGet(wanted, each))
+	return append(tasks, func(ctx context.Context) error {
+		return s.queryAll(ctx, s.partitionQuery(legacy, now), func(held item) bool {
+			if got, ok := readBucket(held, legacy, now); ok {
+				found.add(got.flag, pos, got.n)
+			}
+
+			return true
+		})
+	})
+}
+
+// shardRead reads the totals of the writers in one shard partition of one bucket: one query (and the pages that follow
+// it) that sums every entry of the map of every item. With flags named, only those are added, and the query projects
+// the entries of those flags (which cuts the bytes that come back, not the read units: DynamoDB bills the size of the
+// items it reads). With none, every flag is added.
+func (s *Store) shardRead(
+	found *tally, partition string, flags []string, pos int, now int64,
+) func(context.Context) error {
+	var wanted map[string]bool
+
+	query := s.partitionQuery(partition, now)
+
+	if len(flags) > 0 {
+		wanted = make(map[string]bool, len(flags))
+		for _, flag := range flags {
+			wanted[flag] = true
+		}
+
+		projectFlags(query, flags)
+	}
+
+	return func(ctx context.Context) error {
+		return s.queryAll(ctx, query, func(held item) bool {
+			for flag, count := range readPacked(held, partition, now) {
+				if wanted == nil || wanted[flag] {
+					found.add(flag, pos, count)
+				}
+			}
+
+			return true
+		})
+	}
 }
 
 // namedKeys is the keys that can be stored, without repeats (DynamoDB refuses a request that names a key twice).
-func namedKeys(keys []string) []string {
-	named := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !dynamoschema.HoldableFlag(key) })
+func namedKeys(keys []string, holdable func(string) bool) []string {
+	named := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !holdable(key) })
 	slices.Sort(named)
 
 	return slices.Compact(named)

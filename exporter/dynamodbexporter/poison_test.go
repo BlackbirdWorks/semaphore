@@ -62,7 +62,7 @@ func TestExporter_Export_Poison(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{}
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 			logger, logs := slogutil.NewObserver(-8)
 
 			events := []exporter.ExportableEvent{
@@ -89,7 +89,7 @@ func TestExporter_Export_Poison(t *testing.T) {
 func TestExporter_Export_PoisonLogOnChange(t *testing.T) {
 	t.Parallel()
 
-	exp := newExporter(&fake{})
+	exp := newExporter(t, &fake{})
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
 	used := now().Add(-time.Second)
@@ -112,7 +112,7 @@ func TestExporter_Export_OnlyPoisonWritesNothing(t *testing.T) {
 
 	require.NoError(
 		t,
-		newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "bad\xff", 1, now())}),
+		newExporter(t, client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "bad\xff", 1, now())}),
 	)
 	assert.Zero(t, client.seen())
 }
@@ -122,7 +122,7 @@ func TestExporter_Export_DefaultClock(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{}
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	exp.Now = nil
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("s", "f", 1, now())}))

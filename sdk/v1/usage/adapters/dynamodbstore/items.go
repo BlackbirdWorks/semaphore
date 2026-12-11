@@ -12,7 +12,8 @@ import (
 // The names of the expression placeholders, and the expressions that the reads send.
 const (
 	nameCondExp  = "#exp"
-	nameProject  = "#pk, #sk, #n, #at, #exp, #gpk, #gsk"
+	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk"
+	nameCounts   = "#c"
 	filterLive   = "attribute_not_exists(#exp) OR #exp > :now"
 	valNow       = ":now"
 	keyCondition = "#gpk = :p AND #gsk < :end"
@@ -24,8 +25,14 @@ const (
 // names are the placeholders of the attribute names that the expressions use.
 func names() map[string]string {
 	return map[string]string{
-		"#pk": dynamoschema.AttrPK, "#sk": dynamoschema.AttrSK, "#n": dynamoschema.AttrN, "#at": dynamoschema.AttrAt,
-		nameCondExp: dynamoschema.AttrExp, "#gpk": dynamoschema.AttrGPK, "#gsk": dynamoschema.AttrGSK,
+		"#pk":       dynamoschema.AttrPK,
+		"#sk":       dynamoschema.AttrSK,
+		"#n":        dynamoschema.AttrN,
+		nameCounts:  dynamoschema.AttrCounts,
+		"#at":       dynamoschema.AttrAt,
+		nameCondExp: dynamoschema.AttrExp,
+		"#gpk":      dynamoschema.AttrGPK,
+		"#gsk":      dynamoschema.AttrGSK,
 	}
 }
 
@@ -57,7 +64,8 @@ func number(item map[string]types.AttributeValue, name string) (int64, bool) {
 	return wholeNumber(got.Value)
 }
 
-// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short exponent.
+// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short
+// exponent.
 const maxNumberText = 64
 
 // maxShift is the largest power of ten that is applied to read a whole number: an int64 has 19 digits.
@@ -160,18 +168,50 @@ type bucketItem struct {
 	n    int64
 }
 
-// readBucket reads an item of a counter at the partition: a flag that is storable, a count that is a whole number
+// readBucket reads an item of a counter of the shared layout of earlier versions at the partition: a flag that was
+// storable then, a count that is a whole number
 // that is not negative, a live expiry.
 func readBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
 	key, okPK := text(item, dynamoschema.AttrPK)
 	flag, okSK := text(item, dynamoschema.AttrSK)
 	count, okN := number(item, dynamoschema.AttrN)
 
-	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) || !live(item, now) {
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) ||
+		!live(item, now) {
 		return bucketItem{}, false
 	}
 
 	return bucketItem{flag: flag, n: count}, true
+}
+
+// readPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose
+// key is the partition and whose expiry is live. An entry that is not a whole number that is not negative, or whose
+// flag cannot be stored, is skipped (the exporter did not write it); so is an item with no map.
+func readPacked(item map[string]types.AttributeValue, partition string, now int64) map[string]int64 {
+	key, okPK := text(item, dynamoschema.AttrPK)
+	totals, okC := item[dynamoschema.AttrCounts].(*types.AttributeValueMemberM)
+
+	if !okPK || !okC || totals == nil || key != partition || !live(item, now) {
+		return nil
+	}
+
+	out := make(map[string]int64, len(totals.Value))
+
+	for flag, raw := range totals.Value {
+		held, ok := raw.(*types.AttributeValueMemberN)
+		if !ok || held == nil || !dynamoschema.HoldableFlag(flag) {
+			continue
+		}
+
+		count, whole := wholeNumber(held.Value)
+		if !whole || count < 0 {
+			continue
+		}
+
+		out[flag] = count
+	}
+
+	return out
 }
 
 // lastItem is a last use of the exporter.

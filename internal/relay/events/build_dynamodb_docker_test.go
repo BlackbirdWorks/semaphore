@@ -104,17 +104,23 @@ exporters:
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "secret-flag-key", 3, used, used, used)}))
 
-	got, err := admin.GetItem(ctx, &dynamodb.GetItemInput{
+	got, err := admin.Query(ctx, &dynamodb.QueryInput{
 		TableName: aws.String(table), ConsistentRead: aws.Bool(true),
-		Key: map[string]types.AttributeValue{
-			"pk": &types.AttributeValueMemberS{Value: dynamoschema.HourPK("s", used.Truncate(time.Hour))},
-			"sk": &types.AttributeValueMemberS{Value: "secret-flag-key"},
+		KeyConditionExpression: aws.String("pk = :p"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":p": &types.AttributeValueMemberS{
+				Value: dynamoschema.HourPK("s", used.Truncate(time.Hour), dynamoschema.Shard("secret-flag-key")),
+			},
 		},
 	})
 	require.NoError(t, err)
+	require.Len(t, got.Items, 1, "one item for the one writer")
 
-	count, ok := got.Item["n"].(*types.AttributeValueMemberN)
-	require.True(t, ok, "n is a number")
+	totals, ok := got.Items[0]["c"].(*types.AttributeValueMemberM)
+	require.True(t, ok, "c is the map of the totals")
+
+	count, ok := totals.Value["secret-flag-key"].(*types.AttributeValueMemberN)
+	require.True(t, ok, "the total of the flag is a number")
 	assert.Equal(t, "3", count.Value)
 
 	var root sdktrace.ReadOnlySpan

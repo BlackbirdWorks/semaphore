@@ -1,6 +1,7 @@
 package events_test
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -19,8 +20,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const dynamoConnections = `version: 2
@@ -88,7 +91,7 @@ func TestBuilder_DynamoDBExporter(t *testing.T) {
 			assert.Equal(t, tt.wantLast, got.LastUsedRetention)
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterDynamoDB, built[0].Kind)
-			assert.Nil(t, built[0].Closer, "the client belongs to the connection factory: nothing to close")
+			assert.Same(t, got, built[0].Closer, "the final flush of the counts is the close of the exporter")
 			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 
 			client, err := fac.DynamoDB(t.Context(), "ddb")
@@ -245,14 +248,21 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	err = built[0].Config.Exporter.Export(t.Context(),
+	logger, logs := slogutil.NewObserver(-8)
+
+	// the batch is counted: Export returns nil, the failure is logged by class only, the counts wait for the next flush
+	err = built[0].Config.Exporter.Export(logctx.With(t.Context(), logger),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
-	require.ErrorIs(t, err, store.ErrUnavailable)
+	require.NoError(t, err)
+
+	lines := logs.FilterMessageSnippet("could not write some counts")
+	require.Equal(t, 1, lines.Len())
+	assert.Contains(t, fmt.Sprint(lines.All()[0].ContextMap()), store.ErrUnavailable.Error())
 
 	for _, secret := range []string{
 		unreachableHost, "s3cret-dynamo-key-value", testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "semaphore_usage",
 	} {
-		assert.NotContains(t, err.Error(), secret)
+		assert.NotContains(t, fmt.Sprint(lines.All()[0].Message, lines.All()[0].ContextMap()), secret)
 	}
 }
 

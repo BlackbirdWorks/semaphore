@@ -18,7 +18,7 @@ const (
 	stateDone
 	// stateRefused is an item that DynamoDB refuses for good: no repeat changes the answer. An answer that may be a fault
 	// of the configuration (AccessDeniedException, UnrecognizedClientException) is NOT one: it normally hits every item,
-	// so it fails the flush (stateRetry).
+	// so the keys stay dirty (stateRetry) and the flush logs it.
 	stateRefused
 	// stateMissing is the answer that the table does not exist.
 	stateMissing
@@ -42,7 +42,7 @@ func send(ctx context.Context, client Client, item item) outcome {
 			_, err = client.UpdateItem(ctx, item.input)
 		}
 
-		out = settle(item, err)
+		out = settle(err)
 	})
 	if panicErr != nil {
 		return outcome{state: stateRetry, class: errPanic}
@@ -52,7 +52,7 @@ func send(ctx context.Context, client Client, item item) outcome {
 }
 
 // settle sorts the error of one call.
-func settle(item item, err error) outcome {
+func settle(err error) outcome {
 	if err == nil {
 		return outcome{state: stateDone}
 	}
@@ -64,12 +64,12 @@ func settle(item item, err error) outcome {
 		return outcome{state: stateRetry, class: class}
 	}
 
-	switch {
-	case code == codeConditionFailed && item.last:
+	switch code {
+	case codeConditionFailed:
 		return outcome{state: stateDone}
-	case code == codeNoTable:
+	case codeNoTable:
 		return outcome{state: stateMissing, class: class}
-	case code == codeValidation, code == codeCollectionFull:
+	case codeValidation, codeCollectionFull:
 		return outcome{state: stateRefused, code: code, class: class}
 	}
 

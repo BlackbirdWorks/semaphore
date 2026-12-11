@@ -16,7 +16,10 @@ func hourOf() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC) }
 
 // keysOf are the partition keys of a flag set: of an hour, of a day and of its last uses.
 func keysOf(set string) []string {
-	return []string{dynamoschema.HourPK(set, hourOf()), dynamoschema.DayPK(set, hourOf()), dynamoschema.LastPK(set)}
+	return []string{
+		dynamoschema.HourPK(set, hourOf(), "0a"), dynamoschema.DayPK(set, hourOf(), "0a"), dynamoschema.LastPK(set),
+		dynamoschema.LegacyHourPK(set, hourOf()), dynamoschema.LegacyDayPK(set, hourOf()),
+	}
 }
 
 func TestKeys(t *testing.T) {
@@ -29,13 +32,15 @@ func TestKeys(t *testing.T) {
 		got  string
 		want string
 	}{
-		{name: "hour", got: dynamoschema.HourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
+		{name: "hour", got: dynamoschema.HourPK("web", hourOf(), "0a"), want: "u3#h#2026-12-09T14#web#0a"},
 		{
 			name: "hour in another zone is UTC",
-			got:  dynamoschema.HourPK("web", hourOf().In(local)),
-			want: "u1#h#2026-12-09T14#web",
+			got:  dynamoschema.HourPK("web", hourOf().In(local), "0a"),
+			want: "u3#h#2026-12-09T14#web#0a",
 		},
-		{name: "day", got: dynamoschema.DayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
+		{name: "day", got: dynamoschema.DayPK("web", hourOf(), "0a"), want: "u3#d#2026-12-09#web#0a"},
+		{name: "legacy hour", got: dynamoschema.LegacyHourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
+		{name: "legacy day", got: dynamoschema.LegacyDayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
 		{name: "last", got: dynamoschema.LastPK("web"), want: "u1#last#web"},
 		{name: "separator and percent escaped", got: dynamoschema.LastPK("a#b%c"), want: "u1#last#a%23b%25c"},
 		{name: "empty set", got: dynamoschema.LastPK(""), want: "u1#last#"},
@@ -99,7 +104,7 @@ func TestHoldable(t *testing.T) {
 	}{
 		{name: "plain", flag: "f", want: true},
 		{name: "unicode", flag: "\u65e5\u672c\u8a9e", want: true},
-		{name: "empty", flag: "", want: false},
+		{name: "empty flag", flag: "", want: false},
 		{name: "at the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes), want: true},
 		{name: "over the bound", flag: strings.Repeat("f", dynamoschema.MaxFlagBytes+1), want: false},
 		{name: "invalid UTF-8", flag: "a\xffb", want: false},
@@ -118,7 +123,7 @@ func TestHoldable(t *testing.T) {
 		set  string
 		want bool
 	}{
-		{name: "empty", set: "", want: true},
+		{name: "empty set", set: "", want: true},
 		{name: "1024 bytes", set: strings.Repeat("s", 1024), want: true},
 		{name: "every byte escaped fits no key", set: strings.Repeat("#", 1024), want: false},
 		{name: "1025 bytes", set: strings.Repeat("s", 1025), want: false},
@@ -136,5 +141,55 @@ func TestHoldable(t *testing.T) {
 	// the longest set that is held makes a key within the limit
 	longest := strings.Repeat("#", 600)
 	assert.True(t, dynamoschema.HoldableSet(longest))
-	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf())), 2048)
+	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf(), "ff")), 2048)
+}
+
+func TestShard(t *testing.T) {
+	t.Parallel()
+
+	// the values are part of the stored format: a writer and a reader on different versions must agree on them
+	tests := []struct {
+		flag string
+		want string
+	}{
+		{flag: "a", want: "2c"},
+		{flag: "checkout", want: "39"},
+		{flag: "new-ui", want: "8e"},
+		{flag: "flag-0", want: "1a"},
+		{flag: "flag-1", want: "ad"},
+		{flag: "\u65e5\u672c\u8a9e", want: "e7"},
+		{flag: "a#b", want: "6d"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.flag, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, dynamoschema.Shard(tt.flag))
+		})
+	}
+}
+
+func TestShardNames(t *testing.T) {
+	t.Parallel()
+
+	names := dynamoschema.ShardNames()
+
+	require.Len(t, names, dynamoschema.Shards)
+	assert.Equal(t, "00", names[0])
+	assert.Equal(t, "ff", names[len(names)-1])
+
+	for _, flag := range []string{"a", "b", "c", "checkout", "x/y"} {
+		assert.Contains(t, names, dynamoschema.Shard(flag))
+	}
+}
+
+func TestCounterSK(t *testing.T) {
+	t.Parallel()
+
+	writer := "0123456789abcdef0123456789abcdef"
+
+	assert.Equal(t, writer, dynamoschema.CounterSK(writer, 0))
+	assert.Equal(t, writer+"#1", dynamoschema.CounterSK(writer, 1))
+	assert.Equal(t, writer+"#12", dynamoschema.CounterSK(writer, 12))
 }

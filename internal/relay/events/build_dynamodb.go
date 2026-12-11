@@ -20,7 +20,8 @@ import (
 // connection factory (the same for every user of the connection, with the tracing of the SDK: one client span for each
 // call, under the root span of the flush, with no table name, key or item in it): building it makes no call, so a
 // DynamoDB that is down when the relay starts or reloads does not stop it, and the flush retries. The factory owns the
-// client and the exporter holds nothing to close. The credentials are resolved by the factory when it built the
+// client; the exporter closes only by writing the counts it still holds (Close, after the manager stopped). The
+// credentials are resolved by the factory when it built the
 // configuration of the connection, and the build count of that configuration is part of the identity, so a rotated
 // credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the
 // entry reads that table back through the same client (the reads carry the tracing of the client too), each read
@@ -67,16 +68,20 @@ func (b Builder) dynamoExporter(
 
 	timeout := awsRequestTimeout(conn.Cloud.DynamoDB().Timeouts)
 
+	written := &dynamodbexporter.Exporter{
+		Client:            client,
+		Table:             table,
+		Timeout:           timeout,
+		HourlyRetention:   ret.hourly,
+		DailyRetention:    ret.daily,
+		LastUsedRetention: ret.lastUsed,
+		Now:               b.Now,
+		Tracing:           b.tracing(),
+	}
+
 	return builtExporter{
-		Exporter: &dynamodbexporter.Exporter{
-			Client:            client,
-			Table:             table,
-			Timeout:           timeout,
-			HourlyRetention:   ret.hourly,
-			DailyRetention:    ret.daily,
-			LastUsedRetention: ret.lastUsed,
-			Now:               b.Now,
-		},
+		Exporter: written,
+		closer:   written,
 		usage: ret.source(
 			openDynamoStore(client, table, b.Now, cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
 			b.Now, b.tracing(),

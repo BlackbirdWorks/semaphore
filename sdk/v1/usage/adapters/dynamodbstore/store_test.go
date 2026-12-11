@@ -5,11 +5,14 @@ import (
 	"embed"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,7 +76,9 @@ func TestStore_Calls(t *testing.T) {
 	cursor := store.EncodeCursor(setName, 1000, flagA)
 
 	tests := []struct {
-		run      func(*dynamodbstore.Store) error
+		run func(*dynamodbstore.Store) error
+		// render is the text that the fixture holds; the default is every call.
+		render   func(*fakeTable) string
 		name     string
 		wantFile string
 	}{
@@ -82,11 +87,16 @@ func TestStore_Calls(t *testing.T) {
 
 			return passed(err)
 		}},
-		{name: "whole daily counts", wantFile: "counts_whole.txt", run: func(r *dynamodbstore.Store) error {
-			_, err := r.Counts(ctx, setName, store.Day, hourStart(5), hourStart(5).Add(48*time.Hour), nil)
+		{
+			name:     "whole daily counts",
+			wantFile: "counts_whole.txt",
+			render:   wholeSample,
+			run: func(r *dynamodbstore.Store) error {
+				_, err := r.Counts(ctx, setName, store.Day, hourStart(5), hourStart(5).Add(time.Hour), nil)
 
-			return passed(err)
-		}},
+				return passed(err)
+			},
+		},
 		{name: "named last uses", wantFile: "last_named.txt", run: func(r *dynamodbstore.Store) error {
 			_, err := r.LastUsed(ctx, setName, []string{flagA})
 
@@ -115,9 +125,31 @@ func TestStore_Calls(t *testing.T) {
 
 			fake := &fakeTable{}
 			require.NoError(t, tt.run(newStore(t, fake)))
-			fixture.Assert(t, fixturesFS, tt.wantFile, fake.rendered())
+
+			got := fake.rendered()
+			if tt.render != nil {
+				got = tt.render(fake)
+			}
+
+			fixture.Assert(t, fixturesFS, tt.wantFile, got)
 		})
 	}
+}
+
+// wholeSample is two calls of a whole-set read: the one of the shared partition of earlier versions and the one of
+// shard 00. The other 255 differ in the partition key only (TestStore_Counts_WholeSetCalls).
+func wholeSample(fake *fakeTable) string {
+	var picked []string
+
+	for _, call := range fake.sent() {
+		if strings.Contains(call, "u1#d#") || strings.Contains(call, dynamoschema.DayPK(setName, hourStart(5), "00")) {
+			picked = append(picked, call)
+		}
+	}
+
+	slices.Sort(picked)
+
+	return strings.Join(picked, "-- next call\n")
 }
 
 func counts(series []store.KeySeries) map[string][]int64 {
@@ -135,7 +167,7 @@ func counts(series []store.KeySeries) map[string][]int64 {
 func TestStore_Counts(t *testing.T) {
 	t.Parallel()
 
-	hour1, hour2 := dynamoschema.HourPK(setName, hourStart(1)), dynamoschema.HourPK(setName, hourStart(2))
+	hour1, hour2 := hourBase(setName, hourStart(1)), hourBase(setName, hourStart(2))
 	expired := func(it item) item { return withAttr(it, "exp", numAttr("4085294400")) }
 
 	tests := []struct {
@@ -197,14 +229,14 @@ func TestStore_Counts(t *testing.T) {
 				bucketItem(hour1, "half", "5E-1"),
 				bucketItem(hour1, "deep", "1E-30"),
 				bucketItem(hour1, "sign", "--1"),
-				withAttr(bucketItem(hour1, "string-n", "1"), "n", strAttr("1")),
-				withAttr(bucketItem(hour1, "no-n", "1"), "n", nil),
+				packed(hour1, "string-n", writerA, strAttr("1")),
+				withAttr(bucketItem(hour1, "no-map", "1"), "c", nil),
+				withAttr(bucketItem(hour1, "map-is-a-number", "1"), "c", numAttr("1")),
 				withAttr(bucketItem(hour1, "exp-string", "1"), "exp", strAttr("4085380800")),
-				withAttr(bucketItem(hour1, "sk-number", "1"), "sk", numAttr("1")),
 				bucketItem(hour1, "", "1"),
 				bucketItem(hour1, "bad\xffutf8", "1"),
 				bucketItem(hour1, strings.Repeat("k", dynamoschema.MaxFlagBytes+1), "1"),
-				bucketItem(dynamoschema.HourPK("other", hourStart(1)), "foreign", "9"),
+				bucketItem(hourBase("other", hourStart(1)), "foreign", "9"),
 			},
 			want: map[string][]int64{flagA: {1, 0}},
 		},
@@ -243,14 +275,20 @@ func assertCounts(t *testing.T, reader *dynamodbstore.Store, items []item, keys 
 		want = map[string][]int64{"absent": {0, 0}}
 
 		for _, held := range items {
-			flag := str(held, "sk")
-			if !dynamoschema.HoldableFlag(flag) {
+			entries, _ := held["c"].(*types.AttributeValueMemberM)
+			if entries == nil {
 				continue
 			}
 
-			want[flag] = []int64{0, 0}
-			if series, ok := counts(whole)[flag]; ok {
-				want[flag] = series
+			for flag := range entries.Value {
+				if !dynamoschema.HoldableFlag(flag) {
+					continue
+				}
+
+				want[flag] = []int64{0, 0}
+				if series, ok := counts(whole)[flag]; ok {
+					want[flag] = series
+				}
 			}
 		}
 
@@ -269,7 +307,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		t.Parallel()
 
 		day := hourStart(0)
-		fake := &fakeTable{items: []item{bucketItem(dynamoschema.DayPK(setName, day), flagA, "4")}}
+		fake := &fakeTable{items: []item{bucketItem(dayBase(setName, day), flagA, "4")}}
 
 		got, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, day, day.Add(24*time.Hour), nil)
 		require.NoError(t, err)
@@ -282,10 +320,13 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		hours     int
 		wantCalls int
 	}{
-		{name: "up to a hundred keys is one call", keys: 100, hours: 1, wantCalls: 1},
-		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2},
-		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2},
-		{name: "three chunks", keys: 250, hours: 1, wantCalls: 3},
+		// the shared counters of earlier versions are one batch get for each hundred keys; the counters of the writers are
+		// one query for each shard that holds a named key and each hour (the keys of "flag-000" to "flag-NNN" hash to
+		// wantShards shards)
+		{name: "up to a hundred keys is one batch get", keys: 100, hours: 1, wantCalls: 1 + wantShards(100)},
+		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2 + wantShards(101)},
+		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2 + 2*wantShards(60)},
+		{name: "three chunks", keys: 250, hours: 1, wantCalls: 3 + wantShards(250)},
 	}
 
 	for _, tt := range chunks {
@@ -297,7 +338,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 				keys[i] = fmt.Sprintf("flag-%03d", i)
 			}
 
-			fake := &fakeTable{items: []item{bucketItem(dynamoschema.HourPK(setName, hourStart(1)), "flag-007", "9")}}
+			fake := &fakeTable{items: []item{bucketItem(hourBase(setName, hourStart(1)), "flag-007", "9")}}
 			got, err := newStore(t, fake).
 				Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(1+tt.hours), keys)
 			require.NoError(t, err)
@@ -311,9 +352,9 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		t.Parallel()
 
 		fake := &fakeTable{
-			items: []item{bucketItem(dynamoschema.HourPK(setName, hourStart(1)), flagB, "6")},
-			leave: func(n, keys int) int {
-				if n == 1 {
+			items: []item{legacyItem(dynamoschema.LegacyHourPK(setName, hourStart(1)), flagB, "6")},
+			leave: func(_, keys int) int {
+				if keys == 2 {
 					return keys - 1
 				}
 
@@ -327,7 +368,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA, flagB})
 		require.NoError(t, err)
 		assert.Equal(t, map[string][]int64{flagA: {0}, flagB: {6}}, counts(got))
-		assert.Len(t, fake.calls, 2)
+		assert.Len(t, fake.calls, 2+2, "two batch gets and a query for each shard of a key")
 	})
 
 	t.Run("a remainder that stays unprocessed fails the read", func(t *testing.T) {
@@ -340,7 +381,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 			fake,
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
 		require.ErrorIs(t, err, store.ErrUnavailable)
-		assert.Len(t, fake.calls, 6, "bounded rounds")
+		assert.Len(t, fake.calls, 6+1, "bounded rounds, and the query of the key")
 	})
 
 	t.Run("a cancelled context ends the pause between rounds", func(t *testing.T) {
@@ -761,6 +802,9 @@ func TestStore_Errors(t *testing.T) {
 // outerBound is how long a test waits for a read whose own bound did not work.
 const outerBound = 5 * time.Second
 
+// hashFlag is a flag key that holds the separator of the sort key.
+const hashFlag = "a#b"
+
 func TestStore_WithReadTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -856,5 +900,243 @@ func TestStore_Contract(t *testing.T) {
 		require.NoError(t, err)
 
 		return reader, fake
+	})
+}
+
+// wantShards is the number of shards that the keys "flag-000" to "flag-<n-1>" hash to: a read of named keys sends one
+// query for each of them and each hour.
+func wantShards(n int) int {
+	shards := map[string]bool{}
+	for i := range n {
+		shards[dynamoschema.Shard(fmt.Sprintf("flag-%03d", i))] = true
+	}
+
+	return len(shards)
+}
+
+// The count of a flag in a bucket is the sum of the totals of its writers and of the shared item of earlier versions;
+// two flags of one writer and shard share an item, and a writer with several parts is summed too.
+func TestStore_Counts_SumsWriters(t *testing.T) {
+	t.Parallel()
+
+	hour1 := hourBase(setName, hourStart(1))
+	legacy1 := dynamoschema.LegacyHourPK(setName, hourStart(1))
+
+	two := packed(hour1, flagA, writerA, numAttr("5"))
+	// a second entry in the item of a flag: the reader sums every entry of the maps of the partition it reads
+	entries, ok := two["c"].(*types.AttributeValueMemberM)
+	require.True(t, ok)
+
+	entries.Value["sibling"] = numAttr("4")
+	part := packed(hour1, flagA, writerA, numAttr("3"))
+	part["sk"] = strAttr(dynamoschema.CounterSK(writerA, 1))
+
+	fake := &fakeTable{items: []item{
+		two,
+		writerItem(hour1, hashFlag, writerA, "1000"),
+		writerItem(hour1, flagA, writerB, "7"),
+		part,
+		legacyItem(legacy1, flagA, "100"),
+		writerItem(hour1, flagB, writerB, "2"),
+		// not counters of a writer: a shared item of earlier versions in a partition of the writers has no map
+		legacyItem(hour1+dynamoschema.Shard(flagA), flagA, "9999"),
+	}}
+
+	tests := []struct {
+		want map[string][]int64
+		name string
+		keys []string
+	}{
+		{
+			name: "whole set", want: map[string][]int64{flagA: {115}, hashFlag: {1000}, flagB: {2}, "sibling": {4}},
+		},
+		{
+			name: "named keys",
+			keys: []string{flagA, hashFlag},
+			want: map[string][]int64{flagA: {115}, hashFlag: {1000}},
+		},
+		{
+			name: "one named key does not return the others of its shard",
+			keys: []string{hashFlag},
+			want: map[string][]int64{hashFlag: {1000}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), tt.keys)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, counts(got))
+		})
+	}
+}
+
+// A bucket read pages through the items of all writers: the total does not depend on the page size.
+func TestStore_Counts_Pages(t *testing.T) {
+	t.Parallel()
+
+	hour1 := hourBase(setName, hourStart(1))
+	fake := &fakeTable{page: 3}
+
+	for i := range 10 {
+		writer := fmt.Sprintf("%024x%08x", i, 0)
+		fake.items = append(fake.items, writerItem(hour1, flagA, writer, "2"))
+	}
+
+	got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]int64{flagA: {20}}, counts(got))
+}
+
+// The whole flag set of one bucket is the 256 shard partitions, one query each, and equals the reads of its flags.
+func TestStore_Counts_WholeSetEqualsFlags(t *testing.T) {
+	t.Parallel()
+
+	hour1 := hourBase(setName, hourStart(1))
+	fake := &fakeTable{}
+	want := map[string][]int64{}
+
+	for i := range 300 {
+		flag := fmt.Sprintf("flag-%03d", i)
+		fake.items = append(fake.items, writerItem(hour1, flag, writerA, strconv.Itoa(i+1)),
+			writerItem(hour1, flag, writerB, "1"))
+		want[flag] = []int64{int64(i + 2)}
+	}
+
+	reader := newStore(t, fake)
+
+	whole, err := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+	require.NoError(t, err)
+	assert.Equal(t, want, counts(whole))
+	assert.Len(t, fake.calls, dynamoschema.Shards+1, "one query for each shard and one for the shared partition")
+
+	for flag, series := range want {
+		one, readErr := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flag})
+		require.NoError(t, readErr)
+		assert.Equal(t, map[string][]int64{flag: series}, counts(one))
+	}
+}
+
+// partitionOf is the partition key a rendered query names.
+var partitionOf = regexp.MustCompile(`:p="([^"]+)"`)
+
+// A read of the whole flag set of one bucket is 257 queries (256 shards and the shared partition of earlier versions),
+// all the same but for the partition key, and at most 32 of them are in flight at once. The fake holds each call until
+// 32 are in flight, so a serial read never reaches the barrier (its context ends: the read fails), and a read with no
+// bound is seen in the peak.
+func TestStore_Counts_WholeSetCalls(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		from        time.Time
+		to          time.Time
+		name        string
+		res         store.Granularity
+		wantBuckets int
+	}{
+		{name: "one hour", res: store.Hour, from: hourStart(1), to: hourStart(2), wantBuckets: 1},
+		{name: "three days", res: store.Day, from: hourStart(5), to: hourStart(5).Add(48 * time.Hour), wantBuckets: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakeTable{barrier: 32, reached: make(chan struct{})}
+			ctx, cancel := context.WithTimeout(t.Context(), outerBound)
+
+			t.Cleanup(cancel)
+
+			_, err := newStore(t, fake).Counts(ctx, setName, tt.res, tt.from, tt.to, nil)
+			require.NoError(t, err)
+
+			calls := fake.sent()
+			assert.Len(t, calls, tt.wantBuckets*(dynamoschema.Shards+1))
+			assert.Equal(t, int32(32), fake.peak.Load(), "32 at once: not serial, not unbounded")
+
+			// every call but the partition key is the same
+			shapes := map[string]int{}
+			partitions := map[string]int{}
+
+			for _, call := range calls {
+				partition := partitionOf.FindStringSubmatch(call)
+				require.Len(t, partition, 2)
+
+				partitions[partition[1]]++
+				shapes[strings.ReplaceAll(call, partition[1], "<partition>")]++
+			}
+
+			assert.Len(t, partitions, len(calls), "no partition is read twice")
+			assert.Len(t, shapes, 1, "the calls of all buckets differ in the partition key only")
+		})
+	}
+}
+
+// The partitions of one bucket are the 256 shards (dynamoschema.ShardNames) and the shared partition.
+func TestStore_Counts_WholeSetPartitions(t *testing.T) {
+	t.Parallel()
+
+	fake := &fakeTable{}
+	_, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, hourStart(5), hourStart(6), nil)
+	require.NoError(t, err)
+
+	want := make([]string, 0, dynamoschema.Shards+1)
+	want = append(want, dynamoschema.LegacyDayPK(setName, hourStart(5)))
+
+	for _, shard := range dynamoschema.ShardNames() {
+		want = append(want, dynamoschema.DayPK(setName, hourStart(5), shard))
+	}
+
+	calls := fake.sent()
+	got := make([]string, 0, len(calls))
+
+	for _, call := range calls {
+		got = append(got, partitionOf.FindStringSubmatch(call)[1])
+	}
+
+	assert.ElementsMatch(t, want, got)
+}
+
+// One failing call ends the whole read with its error (no partial answer), and a cancelled context stops the rest of
+// the calls.
+func TestStore_Counts_WholeSetStops(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a failing call fails the read", func(t *testing.T) {
+		t.Parallel()
+
+		fake := &fakeTable{before: func(n int, _ string) error {
+			if n == 100 {
+				return hostile("AccessDeniedException")
+			}
+
+			return nil
+		}}
+
+		_, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+		require.ErrorIs(t, err, store.ErrReplied)
+
+		code, ok := store.ReplyCode(err)
+		assert.True(t, ok)
+		assert.Equal(t, "AccessDeniedException", code)
+	})
+
+	t.Run("cancellation stops the read", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		fake := &fakeTable{before: func(n int, _ string) error {
+			if n == 40 {
+				cancel()
+			}
+
+			return nil
+		}}
+
+		_, err := newStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
+		require.ErrorIs(t, err, context.Canceled)
+		assert.LessOrEqual(t, len(fake.sent()), 40+32, "no new call starts after the cancel, but the ones in flight")
 	})
 }

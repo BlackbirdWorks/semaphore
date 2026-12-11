@@ -88,7 +88,7 @@ func TestExporter_Export_Operations(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{}
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			if tt.mutate != nil {
 				tt.mutate(exp)
@@ -106,7 +106,7 @@ func TestExporter_Export_NothingToWrite(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{}
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 
 	require.NoError(t, exp.Export(t.Context(), nil))
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 0, now())}))
@@ -148,7 +148,7 @@ func TestExporter_Export_Refuses(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{}
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			if tt.mutate != nil {
 				tt.mutate(exp)
@@ -185,7 +185,7 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(8)
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = time.Minute
 
 		require.NoError(t, exp.Export(t.Context(), events))
@@ -196,10 +196,10 @@ func TestExporter_Export_FanOutBound(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(1000) // never reached: every call that is sent waits for the end of the flush
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = 100 * time.Millisecond
 
-		require.Error(t, exp.Export(t.Context(), events))
+		require.NoError(t, exp.Export(t.Context(), events))
 		assert.Less(t, int(client.peak.Load())*2, 40*3)
 	})
 }
@@ -215,14 +215,14 @@ func TestExporter_Export_Partial(t *testing.T) {
 
 	tests := []struct {
 		answer       func(key string, attempt int) error
-		wantErr      error
-		wantNotInErr string
 		name         string
+		wantInLog    string
+		wantNotInLog string
 		wantFailing  int
-		wantOthers   int
+		wantFailed   int
 	}{
 		{
-			name: "an item that fails once is sent again alone, the others once",
+			name: "an item that fails once is sent again by the next flush, the others once",
 			answer: func(key string, attempt int) error {
 				if key == failing && attempt == 1 {
 					return api("ProvisionedThroughputExceededException")
@@ -230,10 +230,10 @@ func TestExporter_Export_Partial(t *testing.T) {
 
 				return nil
 			},
-			wantFailing: 2, wantOthers: 1,
+			wantFailing: 2, wantFailed: 1, wantInLog: "ProvisionedThroughputExceededException",
 		},
 		{
-			name: "an item that fails twice fails the flush, the others were sent once",
+			name: "an item that keeps failing stays dirty and is sent once in each flush",
 			answer: func(key string, _ int) error {
 				if key == failing {
 					return api("ProvisionedThroughputExceededException")
@@ -241,7 +241,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 
 				return nil
 			},
-			wantErr: store.ErrReplied, wantFailing: 2, wantOthers: 1, wantNotInErr: "secret",
+			wantFailing: 2, wantFailed: 2, wantInLog: store.ErrReplied.Error(), wantNotInLog: "secret",
 		},
 		{
 			name: "a network error is unavailable",
@@ -252,7 +252,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 
 				return nil
 			},
-			wantErr: store.ErrUnavailable, wantFailing: 2, wantOthers: 1, wantNotInErr: "10.9.8.7",
+			wantFailing: 2, wantFailed: 2, wantInLog: store.ErrUnavailable.Error(), wantNotInLog: "10.9.8.7",
 		},
 		{
 			name: "an answer with a code that is no token is unexpected",
@@ -263,7 +263,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 
 				return nil
 			},
-			wantErr: store.ErrUnexpectedReply, wantFailing: 2, wantOthers: 1, wantNotInErr: "secret",
+			wantFailing: 2, wantFailed: 2, wantInLog: store.ErrUnexpectedReply.Error(), wantNotInLog: "secret",
 		},
 	}
 
@@ -272,19 +272,27 @@ func TestExporter_Export_Partial(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{answer: tt.answer}
-			err := newExporter(client).Export(t.Context(), events)
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
+			exp := newExporter(t, client)
 
-			if tt.wantErr == nil {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
-				assert.NotContains(t, err.Error(), tt.wantNotInErr)
-			}
+			require.NoError(t, exp.Export(ctx, events))
+			require.NoError(t, exp.Export(ctx, events))
 
 			assert.Equal(t, tt.wantFailing, client.tried(failing))
-			assert.Equal(t, tt.wantOthers, client.tried("u1#last#a | f1"))
-			assert.Equal(t, tt.wantOthers, client.tried("u1#last#a | f3"))
+			assert.Equal(t, tt.wantFailed, exp.Stats().Failed)
+			// the last use of the others is written once: the second flush is inside the interval
+
+			assert.Equal(t, 1, client.tried("u1#last#a | f1"))
+			assert.Equal(t, 1, client.tried("u1#last#a | f3"))
+
+			for _, entry := range logs.FilterMessageSnippet("could not write some counts").All() {
+				assert.Contains(t, fmt.Sprint(entry.ContextMap()), tt.wantInLog)
+
+				if tt.wantNotInLog != "" {
+					assert.NotContains(t, fmt.Sprint(entry.ContextMap()), tt.wantNotInLog)
+				}
+			}
 		})
 	}
 }
@@ -293,13 +301,19 @@ func TestExporter_Export_ErrorCode(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(string, int) error { return api("ProvisionedThroughputExceededException") }}
+	logger, logs := slogutil.NewObserver(-8)
+	exp := newExporter(t, client)
 
-	err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())})
-	require.ErrorIs(t, err, store.ErrReplied)
+	require.NoError(
+		t,
+		exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
+	)
 
-	code, ok := store.ReplyCode(err)
-	require.True(t, ok)
-	assert.Equal(t, "ProvisionedThroughputExceededException", code)
+	lines := logs.FilterMessageSnippet("could not write some counts")
+	require.Equal(t, 1, lines.Len())
+	assert.Contains(t, fmt.Sprint(lines.All()[0].ContextMap()), "ProvisionedThroughputExceededException")
+	assert.Equal(t, 3, exp.Stats().Failed)
+	assert.Equal(t, 2, exp.Stats().Dirty, "the hour and the day")
 }
 
 func TestExporter_Export_ConditionFailedIsNoError(t *testing.T) {
@@ -315,7 +329,7 @@ func TestExporter_Export_ConditionFailedIsNoError(t *testing.T) {
 
 	require.NoError(
 		t,
-		newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
+		newExporter(t, client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}),
 	)
 	assert.Equal(t, 3, client.seen(), "a failed condition is the answer of a newer stored use, and is not repeated")
 }
@@ -329,7 +343,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(key string, _ int) error {
-			if strings.HasSuffix(key, "| f2") && strings.HasPrefix(key, "u1#h#") {
+			if key == hourKey("f2") {
 				return api("ValidationException")
 			}
 
@@ -337,11 +351,12 @@ func TestExporter_Export_Drops(t *testing.T) {
 		}}
 		logger, logs := slogutil.NewObserver(-8)
 		ctx := logctx.With(t.Context(), logger)
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 
 		require.NoError(t, exp.Export(ctx, events))
-		require.NoError(t, exp.Export(ctx, events), "the same drop logs nothing more")
-		assert.Equal(t, 1, client.tried("u1#h#2099-06-15T12#a | f2")/2, "refused for good: sent once each flush")
+		require.NoError(t, exp.Export(ctx, events), "the counts since the drop go to a new part, which is written")
+		assert.Equal(t, 1, client.tried(hourKey("f2")), "the dropped part is sent once")
+		assert.Equal(t, 1, client.tried(hourKey("f2")+"#1"), "the new part of the flag")
 
 		lines := logs.FilterMessageSnippet("drops counts")
 		require.Equal(t, 1, lines.Len())
@@ -353,39 +368,15 @@ func TestExporter_Export_Drops(t *testing.T) {
 		assert.Equal(t, "ValidationException", lines.All()[0].ContextMap()["code"])
 	})
 
-	t.Run("every item refused for good fails the flush with the code", func(t *testing.T) {
+	t.Run("every item refused for good is no error: the batch is counted", func(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(string, int) error { return api("ValidationException") }}
-		err := newExporter(client).Export(t.Context(), events)
+		exp := newExporter(t, client)
 
-		require.ErrorIs(t, err, store.ErrReplied)
-		assert.NotContains(t, err.Error(), "secret")
+		require.NoError(t, exp.Export(t.Context(), events))
 		assert.Equal(t, 6, client.seen(), "refused for good: never sent again")
-	})
-
-	t.Run("the log says when it ends", func(t *testing.T) {
-		t.Parallel()
-
-		refuse := true
-		client := &fake{}
-		client.answer = func(key string, _ int) error {
-			if refuse && key == "u1#d#2099-06-15#a | f2" {
-				return api("ValidationException")
-			}
-
-			return nil
-		}
-		logger, logs := slogutil.NewObserver(-8)
-		ctx := logctx.With(t.Context(), logger)
-		exp := newExporter(client)
-
-		require.NoError(t, exp.Export(ctx, events))
-
-		refuse = false
-
-		require.NoError(t, exp.Export(ctx, events))
-		assert.Equal(t, 1, logs.FilterMessageSnippet("drops no counts again").Len())
+		assert.Equal(t, 4, exp.Stats().Refused)
 	})
 }
 
@@ -402,13 +393,12 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 	}}
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}
 
 	for range 2 {
-		err := exp.Export(ctx, events)
-		require.ErrorIs(t, err, dynamodbexporter.ErrMissingTable)
-		assert.NotContains(t, err.Error(), "secret")
+		require.NoError(t, exp.Export(ctx, events), "the batch is counted: the manager must not send it again")
+		assert.Positive(t, exp.Stats().Dirty)
 	}
 
 	assert.Equal(t, 1, logs.FilterMessageSnippet("finds no table to write to").Len(), "logged when it starts")
@@ -417,6 +407,7 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 
 	require.NoError(t, exp.Export(ctx, events))
 	assert.Equal(t, 1, logs.FilterMessageSnippet("finds its table again").Len())
+	assert.Zero(t, exp.Stats().Dirty, "every total is written, with all that was counted meanwhile")
 
 	for _, entry := range logs.All() {
 		assert.NotContains(t, entry.Message+fmt.Sprint(entry.ContextMap()), "secret")
@@ -431,26 +422,27 @@ func TestExporter_Export_Context(t *testing.T) {
 
 	events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}
 
-	t.Run("a canceled context passes through", func(t *testing.T) {
+	t.Run("a canceled context writes nothing and keeps the counts", func(t *testing.T) {
 		t.Parallel()
 
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		err := newExporter(&fake{}).Export(ctx, events)
-		require.ErrorIs(t, err, context.Canceled)
-		require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
+		exp := newExporter(t, &fake{})
+
+		require.NoError(t, exp.Export(ctx, events))
+		assert.Equal(t, 2, exp.Stats().Dirty, "nothing was written: the counts are kept")
 	})
 
-	t.Run("a deadline of the flush passes through and ends the calls", func(t *testing.T) {
+	t.Run("a deadline of the flush ends the calls and keeps the counts", func(t *testing.T) {
 		t.Parallel()
 
 		client := withBarrier(1000) // never reached: every call waits for the end of the flush
-		exp := newExporter(client)
+		exp := newExporter(t, client)
 		exp.Timeout = flushBound
 
-		err := exp.Export(t.Context(), events)
-		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NoError(t, exp.Export(t.Context(), events))
+		assert.Equal(t, 2, exp.Stats().Dirty)
 		// On a loaded runner the deadline may pass before any call starts (the exporter then sends none), so the
 		// relation is: no call that was made ran without the deadline. A flush that makes calls is shown to bound them
 		// in TestExporter_Export_Operations.
@@ -472,10 +464,15 @@ func TestExporter_Export_Panic(t *testing.T) {
 	}}
 	events := []exporter.ExportableEvent{usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now())}
 
-	err := newExporter(client).Export(t.Context(), events)
-	require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
-	assert.Contains(t, err.Error(), "panicked")
-	assert.NotContains(t, err.Error(), "secret")
+	logger, logs := slogutil.NewObserver(-8)
+
+	require.NoError(t, newExporter(t, client).Export(logctx.With(t.Context(), logger), events))
+
+	for _, entry := range logs.FilterMessageSnippet("could not write some counts").All() {
+		assert.Contains(t, fmt.Sprint(entry.ContextMap()), "panicked")
+		assert.NotContains(t, fmt.Sprint(entry.ContextMap()), "secret")
+	}
+
 	assert.Equal(t, 1, client.tried("u1#last#a | f1"))
-	assert.Equal(t, 1, client.tried("u1#d#2099-06-15#a | f1"))
+	assert.Equal(t, 1, client.tried(dayKey("f1")))
 }

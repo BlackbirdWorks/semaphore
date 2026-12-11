@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,16 +40,22 @@ type item = map[string]types.AttributeValue
 // table or on the index in key order, Limit as a count of evaluated items (the filter comes after it), a
 // LastEvaluatedKey where the service sets one, and a BatchGetItem that refuses more than 100 keys or a repeated key.
 type fakeTable struct {
-	// before is called at the start of each call with its number (from 1) and kind: a non-nil error is the answer.
-	before func(n int, kind string) error
+	// reached is closed when barrier calls are in flight at once; with a barrier each call waits for it (or for the
+	// end of its context), and peak keeps the most calls that were in flight at once.
+	reached chan struct{}
 	// leave is the number of the keys of a BatchGetItem that the call leaves unprocessed (from the end).
 	leave func(n int, keys int) int
-	items []item
-	calls []string
+	// before is called at the start of each call with its number (from 1) and kind: a non-nil error is the answer.
+	before func(n int, kind string) error
+	items  []item
+	calls  []string
 	// page is the most items that a query of the table evaluates in one answer; zero is all of them.
-	page   int
-	mu     sync.Mutex
-	nilOut bool
+	page     int
+	mu       sync.Mutex
+	peak     atomic.Int32
+	inflight atomic.Int32
+	barrier  int32
+	nilOut   bool
 	// block makes every call wait for the end of its context.
 	block bool
 	// boom makes every call panic.
@@ -248,6 +255,8 @@ func text(attr types.AttributeValue) string {
 		return strconv.Quote(value.Value)
 	case *types.AttributeValueMemberN:
 		return value.Value
+	case *types.AttributeValueMemberM:
+		return renderMap(value.Value)
 	}
 
 	return "?"
@@ -369,8 +378,41 @@ func numAttr(value string) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: value}
 }
 
-// bucketItem is a counter as the exporter writes it, with the count as the text of a DynamoDB number.
-func bucketItem(partition, flag, count string) item {
+// writerA and writerB are the writer parts of two exporters.
+const (
+	writerA = "aaaaaaaaaaaaaaaaaaaaaaaa00000000"
+	writerB = "bbbbbbbbbbbbbbbbbbbbbbbb00000000"
+)
+
+// bucketItem is the counter of one writer (writerA) as the exporter writes it, with the count as the text of a
+// DynamoDB number. The partition is the base of the bucket (the key of [dynamoschema.HourPK] with no shard, see
+// [hourBase]): the item goes to the shard of the flag.
+func bucketItem(base, flag, count string) item {
+	return writerItem(base, flag, writerA, count)
+}
+
+// hourBase is the key of the hour at start of the counters, without its shard: the end of the key of a partition.
+func hourBase(set string, start time.Time) string { return dynamoschema.HourPK(set, start, "") }
+
+// dayBase is the key of the day of the counters, without its shard.
+func dayBase(set string, start time.Time) string { return dynamoschema.DayPK(set, start, "") }
+
+// writerItem is the packed counter of the given writer with one flag in its map.
+func writerItem(base, flag, writer, count string) item {
+	return packed(base, flag, writer, numAttr(count))
+}
+
+// packed is an item of the shard of the flag whose map holds the one entry given (a number, or a damaged value).
+func packed(base, flag, writer string, entry types.AttributeValue) item {
+	return item{
+		"pk": strAttr(base + dynamoschema.Shard(flag)), "sk": strAttr(dynamoschema.CounterSK(writer, 0)),
+		"c": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{flag: entry}}, "v": numAttr("1"),
+		"exp": numAttr(farFuture),
+	}
+}
+
+// legacyItem is a counter that earlier versions wrote: the sort key is the flag key, all writers shared the item.
+func legacyItem(partition, flag, count string) item {
 	return item{"pk": strAttr(partition), "sk": strAttr(flag), "n": numAttr(count), "exp": numAttr(farFuture)}
 }
 
@@ -383,6 +425,19 @@ func lastItem(set, flag string, at int64) item {
 		"pk": strAttr(partition), "sk": strAttr(flag), "at": numAttr(strconv.FormatInt(at, 10)),
 		"gpk": strAttr(partition), "gsk": strAttr(gsk),
 	}
+}
+
+// withEntry is the item with the flag set to the count in its map (a new item when held is nil).
+func withEntry(held item, base, flag, count string) item {
+	out := writerItem(base, flag, writerA, count)
+
+	if packed, ok := held["c"].(*types.AttributeValueMemberM); ok {
+		entries := maps.Clone(packed.Value)
+		entries[flag] = numAttr(count)
+		out["c"] = &types.AttributeValueMemberM{Value: entries}
+	}
+
+	return out
 }
 
 func withAttr(held item, name string, value types.AttributeValue) item {
@@ -408,14 +463,19 @@ func (f *fakeTable) Add(flag usage.Flag, when time.Time, count int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	for _, partition := range []string{
-		dynamoschema.HourPK(flag.FlagSet, when.Truncate(time.Hour)),
-		dynamoschema.DayPK(flag.FlagSet, when.Truncate(24*time.Hour)),
+	for _, base := range []string{
+		hourBase(flag.FlagSet, when.Truncate(time.Hour)),
+		dayBase(flag.FlagSet, when.Truncate(24*time.Hour)),
 	} {
-		f.upsert(partition, flag.Key, func(held item) item {
-			total, _ := intValue(held["n"])
+		partition := base + dynamoschema.Shard(flag.Key)
 
-			return bucketItem(partition, flag.Key, strconv.FormatInt(total+count, 10))
+		f.upsert(partition, writerA, func(held item) item {
+			total := int64(0)
+			if packed, ok := held["c"].(*types.AttributeValueMemberM); ok {
+				total, _ = intValue(packed.Value[flag.Key])
+			}
+
+			return withEntry(held, base, flag.Key, strconv.FormatInt(total+count, 10))
 		})
 	}
 
@@ -457,11 +517,58 @@ func (f *fakeTable) enter(ctx context.Context, kind, text string) error {
 		return fmt.Errorf("blocked: %w", ctx.Err())
 	}
 
+	err := f.hold(ctx)
+	if err != nil {
+		return err
+	}
+
 	if before != nil {
 		return before(count, kind)
 	}
 
 	return nil
+}
+
+// hold counts the calls in flight at once and, with a barrier, holds each one until that many are in flight.
+func (f *fakeTable) hold(ctx context.Context) error {
+	now := f.inflight.Add(1)
+	defer f.inflight.Add(-1)
+
+	for {
+		old := f.peak.Load()
+		if now <= old || f.peak.CompareAndSwap(old, now) {
+			break
+		}
+	}
+
+	if f.barrier == 0 {
+		return nil
+	}
+
+	if now >= f.barrier {
+		f.mu.Lock()
+		select {
+		case <-f.reached:
+		default:
+			close(f.reached)
+		}
+		f.mu.Unlock()
+	}
+
+	select {
+	case <-f.reached:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("held: %w", ctx.Err())
+	}
+}
+
+// sent is the rendered calls, in no fixed order (the calls of one read run in parallel).
+func (f *fakeTable) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.calls)
 }
 
 // rendered is the calls of the fake, sorted: the buckets of one read run in parallel, in no fixed order.

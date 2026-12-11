@@ -1,7 +1,9 @@
 package dynamodbexporter_test
 
 import (
+	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
@@ -9,19 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const (
-	hourKeyF1 = "u1#h#2099-06-15T12#a | f1"
-	hourKeyF2 = "u1#h#2099-06-15T12#a | f2"
-)
-
-// counted is the sum of the counts that the calls of one item added: what the table would hold of it.
-func (f *fake) counted(key string) int {
+// counted is the total that the table would hold of an item: the largest total that a call of it set (a call whose
+// condition fails does not lower it).
+func (f *fake) counted(key, flag string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -32,39 +28,53 @@ func (f *fake) counted(key string) int {
 			continue
 		}
 
-		n, ok := input.ExpressionAttributeValues[":n"].(*types.AttributeValueMemberN)
+		totals, ok := input.ExpressionAttributeValues[":c"].(*types.AttributeValueMemberM)
+		if !ok {
+			continue
+		}
+
+		n, ok := totals.Value[flag].(*types.AttributeValueMemberN)
 		if !ok {
 			continue
 		}
 
 		value, err := strconv.Atoi(n.Value)
 		if err == nil {
-			total += value
+			total = max(total, value)
 		}
 	}
 
 	return total
 }
 
-// An item that the service APPLIED but whose answer was lost is sent again by the flush, which then succeeds: the item
-// is counted twice. This pins the documented at-least-once behaviour (the fake records a call as applied before it
-// answers), so that it does not change by accident.
-func TestExporter_Export_AnswerLostCountsTwice(t *testing.T) {
+// An item that the service APPLIED but whose answer was lost stays dirty: the next flush sets the same absolute total
+// again (plus what was counted meanwhile), so the item is counted once. Export returns nil: the batch is counted.
+func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(key string, attempt int) error {
-		if key == hourKeyF1 && attempt == 1 {
+		if key == hourKey("f1") && attempt == 1 {
 			return errRefused
 		}
 
 		return nil
 	}}
+	exp := newExporter(t, client)
 
-	err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())})
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())}))
+	assert.Equal(t, 1, exp.Stats().Dirty, "the hour of f1 stays dirty")
+	assert.Equal(t, 1, exp.Stats().Failed)
 
-	require.NoError(t, err)
-	assert.Equal(t, 10, client.counted(hourKeyF1), "5 sent, applied twice")
-	assert.Equal(t, 5, client.counted("u1#d#2099-06-15#a | f1"), "an item with no lost answer is counted once")
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 2, now())}))
+	assert.Equal(
+		t,
+		7,
+		client.counted(hourKey("f1"), "f1"),
+		"5 sent and applied, then set to 7 in one write: counted once",
+	)
+	assert.Equal(t, 2, client.tried(hourKey("f1")))
+	assert.Equal(t, 7, client.counted(dayKey("f1"), "f1"))
+	assert.Zero(t, exp.Stats().Dirty)
 }
 
 // A table that does not exist stops the sending: the calls that are not sent yet are not sent. The fake answers every
@@ -80,14 +90,14 @@ func TestExporter_Export_MissingTableStopsSending(t *testing.T) {
 
 	client := &fake{answer: func(string, int) error { return &types.ResourceNotFoundException{} }}
 
-	err := newExporter(client).Export(t.Context(), events)
+	err := newExporter(t, client).Export(t.Context(), events)
 
-	require.ErrorIs(t, err, dynamodbexporter.ErrMissingTable)
+	require.NoError(t, err)
 	assert.Less(t, client.seen()*2, 60*3, "far fewer calls than items")
 }
 
-// How each kind of answer for ONE item is settled: the answers that never change are dropped, the others fail the flush
-// after one repeat, and the items that did succeed are sent again by every repeat of the failing flush (documented).
+// How each kind of answer for ONE item is settled: the answers that never change are dropped, the others leave the key
+// dirty (logged, tried again by the next flush), and the flush returns nil.
 func TestExporter_Export_FailureClasses(t *testing.T) {
 	t.Parallel()
 
@@ -105,22 +115,22 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 		{
 			name: "ItemCollectionSizeLimitExceededException is dropped like a validation refusal",
 			code: "ItemCollectionSizeLimitExceededException", wantCode: "ItemCollectionSizeLimitExceededException",
-			wantFailing: 2, wantOthers: 2, wantDropLogs: 1,
+			wantFailing: 1, wantOthers: 2, wantDropLogs: 1,
 		},
 		{
 			name: "AccessDeniedException is a fault of the configuration: the flush fails",
 			code: "AccessDeniedException", wantCode: "AccessDeniedException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 		{
 			name: "UnrecognizedClientException is a fault of the configuration: the flush fails",
 			code: "UnrecognizedClientException", wantCode: "UnrecognizedClientException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 		{
 			name: "an unknown code is retried once and fails the flush",
 			code: "SomethingNewException", wantCode: "SomethingNewException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 	}
 
@@ -129,7 +139,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{answer: func(key string, _ int) error {
-				if key == hourKeyF2 {
+				if key == hourKey("f2") {
 					return api(tt.code)
 				}
 
@@ -137,70 +147,81 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			}}
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
-			exp := newExporter(client)
+			exp := newExporter(t, client)
 
 			for range 2 {
-				err := exp.Export(ctx, events)
-
-				if !tt.wantFail {
-					require.NoError(t, err)
-
-					continue
-				}
-
-				require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
-				require.ErrorIs(t, err, store.ErrReplied)
-
-				code, ok := store.ReplyCode(err)
-				require.True(t, ok)
-				assert.Equal(t, tt.wantCode, code)
-				assert.NotContains(t, err.Error(), "secret")
+				require.NoError(t, exp.Export(ctx, events))
 			}
 
-			// two flushes: the failing item is sent once or twice in each, the others once in each
-			assert.Equal(t, tt.wantFailing, client.tried(hourKeyF2))
-			assert.Equal(t, tt.wantOthers, client.tried(hourKeyF1))
+			// two flushes: each item is sent once in each
+			if tt.wantFail {
+				failures := logs.FilterMessageSnippet("could not write some counts")
+				require.Equal(t, 2, failures.Len())
+				assert.Contains(t, fmt.Sprint(failures.All()[0].ContextMap()), tt.wantCode)
+				assert.Equal(t, 1, exp.Stats().Dirty)
+			}
+
+			assert.Equal(t, tt.wantFailing, client.tried(hourKey("f2")))
+			assert.Equal(t, tt.wantOthers, client.tried(hourKey("f1")))
 			assert.Equal(t, tt.wantDropLogs, logs.FilterMessageSnippet("drops counts").Len())
 		})
 	}
 }
 
-// A flush that fails judges no change of the drops: the drop of a flush that completed is logged once, and a failed
-// flush in between neither says "no drops again" nor makes the next drop log again.
-func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
+// A drop is logged once, in the flush that made it, also when another write of that flush failed for a reason that
+// may pass; the later flushes log no drop again.
+func TestExporter_Export_DropLogOnceWithFailedWrite(t *testing.T) {
 	t.Parallel()
 
-	refusing := true
+	throttled := true
 	client := &fake{answer: func(key string, _ int) error {
-		if key != hourKeyF2 {
-			return nil
-		}
-
-		if refusing {
+		switch {
+		case key == hourKey("f2"):
 			return api("ValidationException")
+		case key == hourKey("f1") && throttled:
+			return api("ThrottlingException")
 		}
 
-		return api("ThrottlingException")
+		return nil
 	}}
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
-	exp := newExporter(client)
+	exp := newExporter(t, client)
 	events := []exporter.ExportableEvent{usageEvent("a", "f1", 1, now()), usageEvent("a", "f2", 1, now())}
 
 	require.NoError(t, exp.Export(ctx, events))
+	assert.Equal(t, 1, exp.Stats().Refused)
 
-	refusing = false
+	throttled = false
 
-	require.Error(t, exp.Export(ctx, events))
-
-	refusing = true
-
-	require.NoError(t, exp.Export(ctx, events))
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f1", 1, now())}))
 
 	assert.Equal(t, 1, logs.FilterMessageSnippet("drops counts").Len())
-	assert.Zero(t, logs.FilterMessageSnippet("drops no counts again").Len())
+	assert.Zero(t, exp.Stats().Dirty)
 
 	for _, entry := range logs.All() {
 		assert.NotContains(t, entry.Message, "secret")
 	}
+}
+
+// A counter write that the condition refuses is a success: a larger total of this writer is stored already. It is
+// written once, not repeated, and the key is clean.
+func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
+	t.Parallel()
+
+	client := &fake{answer: func(key string, _ int) error {
+		if strings.HasPrefix(key, "u3#h#") {
+			return &types.ConditionalCheckFailedException{Item: map[string]types.AttributeValue{
+				"n": &types.AttributeValueMemberN{Value: "9"},
+			}}
+		}
+
+		return nil
+	}}
+	exp := newExporter(t, client)
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
+	assert.Equal(t, 1, client.tried(hourKey("f")))
+	assert.Zero(t, exp.Stats().Dirty)
+	assert.Zero(t, exp.Stats().Failed)
 }
