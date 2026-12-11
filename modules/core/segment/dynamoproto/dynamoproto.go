@@ -191,15 +191,15 @@ type Meta struct {
 	Layout string
 	// Pending is the mark of an unannounced change, empty for none.
 	Pending string
+	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
+	// absent; empty for an item that is well formed.
+	Ignored []string
 	// Version grows by one for each change; 0 for an item that has none.
 	Version int64
 	// Members is the number of members; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that the item has a count.
 	HasMembers bool
-	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
-	// absent; empty for an item that is well formed.
-	Ignored []string
 }
 
 // HasVersion reports whether the writer announced a change: a hand-made item holds neither version nor time.

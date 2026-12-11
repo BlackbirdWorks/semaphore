@@ -60,15 +60,9 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
 
-	pong, pongErr := pings[0].ToString()
-
-	switch {
-	case isDenied(pongErr):
-		// the documented read-only user has no PING: the probes below tell that the store answers
-	case pongErr != nil:
-		return p.initFailed(ctx, res.classify(pongErr), "PING")
-	case pong != "PONG":
-		return p.initFailed(ctx, ClassProtocol, "")
+	pingErr := p.checkPong(ctx, &res, pings[0])
+	if pingErr != nil {
+		return pingErr
 	}
 
 	if len(cmds) > 0 {
@@ -91,6 +85,23 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	}
 
 	return p.finishInit(ctx, callCtx, &res)
+}
+
+// checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
+// not refused for it: the probes that follow tell that the store answers.
+func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.ValkeyResult) error {
+	pong, err := ping.ToString()
+
+	switch {
+	case isDenied(err):
+		return nil
+	case err != nil:
+		return p.initFailed(ctx, res.classify(err), "PING")
+	case pong != "PONG":
+		return p.initFailed(ctx, ClassProtocol, "")
+	}
+
+	return nil
 }
 
 // finishInit probes the read of the metadata, and records that the store works when Init found nothing wrong.

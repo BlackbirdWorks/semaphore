@@ -66,8 +66,8 @@ func TestConnectionsBind_Init(t *testing.T) {
 
 	tests := []struct {
 		initErr   error
-		name      string
 		wantErr   error
+		name      string
 		wantCalls int32
 		plain     bool
 		notYet    bool

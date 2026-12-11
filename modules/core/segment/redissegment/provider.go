@@ -923,7 +923,6 @@ func (p *Provider) probe(ctx context.Context) error {
 	ping := pipe.Do(callCtx, "ping")
 	checks := []initCheck{{ping, "PING", shapeNone}}
 	scripted := p.script
-	pinged := false
 
 	var scripts []initCheck
 
@@ -957,12 +956,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	_, execErr := pipe.Exec(callCtx)
 	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
 
-	// the documented read-only user has no PING: the other probes tell that the store answers
-	if isNoPerm(ping.Err()) {
-		checks = checks[1:]
-	} else {
-		pinged = true
-	}
+	checks, pinged := withoutDeniedPing(ping, checks)
 
 	err := p.initFailure(&res, checks)
 	if err != nil {
@@ -1070,6 +1064,16 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 	}
 
 	return nil
+}
+
+// withoutDeniedPing drops the PING check when the ACL refused it: the documented read-only user has no PING, and the
+// other probes tell that the store answers. The second value is true when the PING was not refused.
+func withoutDeniedPing(ping *redis.Cmd, checks []initCheck) ([]initCheck, bool) {
+	if isNoPerm(ping.Err()) {
+		return checks[1:], false
+	}
+
+	return checks, true
 }
 
 // isNoPerm reports whether the server refused a command for the ACL of the user.

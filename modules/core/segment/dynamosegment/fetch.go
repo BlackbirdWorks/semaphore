@@ -37,10 +37,10 @@ type itemKey struct{ pk, sk string }
 type item struct {
 	raw dynamoproto.Raw
 	ids []string
-	bad bool
 	// ignored are the informational attributes of a metadata item (mode, layout, pending) that have a type that
 	// cannot be read as text: they count as absent and do not make the item bad.
 	ignored []string
+	bad     bool
 	// idsBad is true when the item has an attribute ids that is not a String Set and not NULL. An absent attribute and a
 	// NULL are not bad: the service removes the attribute when its last member is deleted, and a writer may store NULL
 	// for an emptied set, so an item without ids is an empty set. An empty List is bad: a List is never a valid ids.
@@ -97,8 +97,10 @@ func keyOf(attrs map[string]types.AttributeValue) (itemKey, bool) {
 	return itemKey{pk: partition.Value, sk: sortKey.Value}, true
 }
 
-// informational are the attributes of a metadata item that never decide whether it is readable.
-var informational = []string{dynamoproto.AttrMode, dynamoproto.AttrLayout, dynamoproto.AttrPending}
+// isInformational reports whether an attribute of a metadata item never decides whether the item is readable.
+func isInformational(name string) bool {
+	return name == dynamoproto.AttrMode || name == dynamoproto.AttrLayout || name == dynamoproto.AttrPending
+}
 
 // itemOf reads an item of a response: the ids of its set, and its string and number attributes.
 func itemOf(attrs map[string]types.AttributeValue) item {
@@ -124,7 +126,7 @@ func itemOf(attrs map[string]types.AttributeValue) item {
 		case *types.AttributeValueMemberN:
 			out.raw.N[name] = typed.Value
 		default:
-			if slices.Contains(informational, name) {
+			if isInformational(name) {
 				out.ignored = append(out.ignored, name)
 			} else {
 				out.bad = true

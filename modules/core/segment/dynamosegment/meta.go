@@ -16,13 +16,13 @@ var _ segment.MetaWatcher = (*Provider)(nil)
 
 // metaEntry is what the provider read of the metadata item of one segment.
 type metaEntry struct {
-	meta dynamoproto.Meta
+	// ignored lists the informational attributes that have the wrong type and are read as absent, sorted.
+	ignored string
+	meta    dynamoproto.Meta
 	// found is true when the item exists and could be decoded.
 	found bool
 	// bad is true when the item exists and cannot be decoded: it is read as absent.
 	bad bool
-	// ignored lists the informational attributes that have the wrong type and are read as absent, sorted.
-	ignored string
 }
 
 func metaKeyOf(name string) itemKey {
@@ -211,7 +211,7 @@ func (p *Provider) readAllMeta(ctx context.Context) error {
 // probeKey is the key that Init reads when no segment follows the metadata: no segment can have it (a segment name
 // is never empty), so the read answers absent from a table that works. It warms the client (the connection, the
 // credentials) and tells a missing table or a denied read at the start.
-var probeKey = itemKey{pk: dynamoproto.MetaPK(""), sk: "init"}
+func probeKey() itemKey { return itemKey{pk: dynamoproto.MetaPK(""), sk: "init"} }
 
 // probe reads the table once, with a key that cannot exist, to tell at the start whether the table can be read, and
 // to warm the client. It keeps nothing.
@@ -228,7 +228,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	key := probeKey
+	key := probeKey()
 	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), []itemKey{key}, true)
 	p.record(res.class)
 

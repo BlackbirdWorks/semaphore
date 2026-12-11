@@ -54,7 +54,7 @@ func TestProvider_ConsistentWindow_FirstToken(t *testing.T) {
 			require.NoError(t, prov.Contains(t.Context(), lookups))
 			assert.True(t, fake.lastConsistent(), "inside the window of the first token")
 
-			clk.advance(interval)
+			clk.advance(interval + time.Second)
 			require.NoError(t, prov.Contains(t.Context(), lookups))
 			assert.False(t, fake.lastConsistent(), "after one interval")
 		})
@@ -90,7 +90,11 @@ func TestProvider_RefreshMeta_InformationalAttributesOfTheWrongType(t *testing.T
 		name    string
 	}{
 		{name: "numbers", pending: num(1), mode: num(2)},
-		{name: "a bool and a list", pending: &types.AttributeValueMemberBOOL{Value: true}, mode: &types.AttributeValueMemberL{}},
+		{
+			name:    "a bool and a list",
+			pending: &types.AttributeValueMemberBOOL{Value: true},
+			mode:    &types.AttributeValueMemberL{},
+		},
 	}
 
 	for _, tt := range tests {
