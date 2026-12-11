@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 )
 
 // TestRun_dynamoSyncStampOfAStaleWriter: the stamp of a source is written outside the port, after the call of the
@@ -22,16 +21,19 @@ func TestRun_dynamoSyncStampOfAStaleWriter(t *testing.T) {
 	args := []string{cmdSync, flagOnce, flagFrom, ddbListURL, flagSegment, ddbSnap}
 	done := false
 
-	world.mem.AfterCall("UNLOCK", func() { // the import has recorded and released its lock; its stamp is not written yet
-		if done {
-			return
-		}
+	world.mem.AfterCall(
+		"UNLOCK",
+		func() { // the import has recorded and released its lock; its stamp is not written yet
+			if done {
+				return
+			}
 
-		done = true
+			done = true
 
-		out := world.run(t, nil, "", cmdAdd, "zz", flagSegment, ddbSnap)
-		assert.NoError(t, out.err)
-	})
+			out := world.run(t, nil, "", cmdAdd, "zz", flagSegment, ddbSnap)
+			assert.NoError(t, out.err)
+		},
+	)
 
 	first := world.run(t, nil, "", args...)
 	require.NoError(t, first.err)
@@ -69,5 +71,4 @@ func TestRun_dynamoSyncForgetCostsARead(t *testing.T) {
 
 	assert.Greater(t, gets(world.s3), before, "no stamp, no skip")
 	assert.ElementsMatch(t, []string{"a", "b"}, world.mem.Members(refFor(ddbSnap)))
-
 }
