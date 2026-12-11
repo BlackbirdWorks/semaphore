@@ -152,7 +152,7 @@ DynamoDB removes the attribute `ids` when its last member is deleted. An item th
 set: every id is not a member. An emptied segment that has no item at all reads as a segment that does not exist, see
 `missingKey`. An `ids` that is present and is not a String Set (a string, a list, a number set) is an error, not an
 empty set: the lookups of that segment are unknown (`onError` applies), a snapshot pull fails and keeps its last good set,
-and the relay logs one warning for the segment. Valkey answers a key of another type the same way. A `lookup` segment of this layout reads the whole item for each evaluation. A small set (up to
+and the relay logs one warning for the segment. Valkey answers a key of another type the same way. An `ids` of type `NULL` is the same as no `ids`: an empty set, so every id is not a member (a writer or a hand edit may store `NULL` for an emptied set). An empty list is not: a list is never a valid `ids`. A `lookup` segment of this layout reads the whole item for each evaluation. A small set (up to
 `maxEntries` members) is held in memory by the relay and answered with no call, as on Valkey.
 
 ### Metadata and the version
@@ -178,9 +178,15 @@ one with no metadata (the cache time bounds the answers). A failed read of the m
 With the default `consistentRead: false` a lookup can see the new `version` before the changed member item is readable.
 So after the relay sees a new `version` of a segment, it reads the members of that segment with a consistent read for one
 more interval (5 seconds), and so is the whole request of an evaluation that also asks for other segments, because
-`BatchGetItem` sets the read for the table. These reads cost 1 read unit instead of 0.5 per item, only after a change. With `version.key: <pk value>` in the definition the relay
+`BatchGetItem` sets the read for the table. These reads cost 1 read unit instead of 0.5 per item, only after a change. The first version that the relay reads of a segment opens the same window, because a change may have landed while the relay was not reading (a start whose first read failed, or a reload that rebuilt the connection): so after every start and every reload the lookups of a segment that follows the metadata are read consistently for one metadata interval (5 seconds), once. With `version.key: <pk value>` in the definition the relay
 reads the attribute `version` (string or number) of the item with that partition key and the sort key `meta` instead,
 and ignores the metadata.
+
+The `version` and `updatedAt` of the metadata item decide whether the relay can read it. If `mode`, `layout` or `pending` has a type that is not a string, the relay ignores that attribute (it reads it as absent, so a `pending` of the wrong type is not a pending change), keeps following the `version`, and logs one warning for the segment while it lasts. A `version` or `updatedAt` that is not a whole number makes the whole item damaged: the relay reads the segment as one with no metadata.
+
+### At the start
+
+When a connection is up, the relay checks it once, off the request path, so that the first evaluation does not pay for it. For DynamoDB that is one consistent `BatchGetItem` (the metadata items of the segments that follow them, or a key that cannot exist): it warms the client (the connection to the service and the credentials) and tells a missing table or a denied read at once, as one warning in the log and in the health of the connection. The check runs under `timeouts.request` of the connection, never under `lookupTimeout`. The relay starts and serves flags whatever the result: a store that is down at the start answers the segment rules by their `onError`, and the check is tried again until it works.
 
 ### Options
 
@@ -188,7 +194,7 @@ and ignores the metadata.
 |---|---|---|---|
 | `table` | connection | `semaphore_flags` | The table of the flags and the segments |
 | `consistentRead` | connection | `false` | `true` makes the reads of the lookups and of the metadata strongly consistent: twice the read units, never older than the last write. An eventually consistent read is normally less than a second behind. The read of the set for a held set or a snapshot is always consistent |
-| `lookupTimeout` | connection | `100ms` | Bounds the `BatchGetItem` of the lookups of one evaluation (the re-asks included). A longer call ends as a timeout and the lookups are unknown. The metadata, version and snapshot reads use `timeouts.request` |
+| `lookupTimeout` | connection | `100ms` | Bounds the `BatchGetItem` of the lookups of one evaluation (the re-asks included). A longer call ends as a timeout and the lookups are unknown. The default is the one of Valkey: the client is warm after the check at the start, and a table in the region of the relay answers well within it. Raise it for a table in another region. The metadata, version and snapshot reads use `timeouts.request` |
 | `layout` | definition | see above | `keys` or `set` |
 | `key` | definition | not allowed | The items are named by the segment name |
 

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
@@ -16,7 +16,9 @@ var _ segment.MetaWatcher = (*Provider)(nil)
 
 // metaEntry is what the provider read of the metadata item of one segment.
 type metaEntry struct {
-	meta dynamoproto.Meta
+	// ignored lists the informational attributes that have the wrong type and are read as absent, sorted.
+	ignored string
+	meta    dynamoproto.Meta
 	// found is true when the item exists and could be decoded.
 	found bool
 	// bad is true when the item exists and cannot be decoded: it is read as absent.
@@ -68,6 +70,14 @@ func (p *Provider) applyMeta(names []string, res *fetched, callerDeadline bool) 
 				}
 			default:
 				entry.found, entry.meta = true, meta
+				entry.ignored = ignoredOf(meta.Ignored, held.ignored)
+
+				if entry.ignored != "" && entry.ignored != old.ignored {
+					errs = append(errs, fmt.Errorf(
+						"%w: segment %q: the attributes %s have the wrong type and are ignored",
+						ErrBadMeta, name, entry.ignored,
+					))
+				}
 			}
 		}
 
@@ -76,6 +86,14 @@ func (p *Provider) applyMeta(names []string, res *fetched, callerDeadline bool) 
 	}
 
 	return errs
+}
+
+// ignoredOf joins the names of the attributes that were ignored, sorted and without repeats.
+func ignoredOf(lists ...[]string) string {
+	all := slices.Concat(lists...)
+	slices.Sort(all)
+
+	return strings.Join(slices.Compact(all), ",")
 }
 
 // token is the version token of the entry: empty when the segment has no announced metadata.
@@ -90,13 +108,14 @@ func (e *metaEntry) token() string {
 // noteTokenLocked records the version token that a segment follows. A token that differs from the one seen before, in
 // either direction (a restored table lowers it, a deleted item removes it), opens the consistent window of the
 // segment: for one metadata interval its members are read with a consistent read, so that a version that is seen
-// implies members that are visible. The first token seen opens nothing: there is no cache under an older one. The
-// caller holds metaMu.
+// implies members that are visible. The first token a provider sees opens the window too: a start whose first read
+// failed, or a provider rebuilt on reload, may hold answers (in the resolver) filled under no version or an older one.
+// The caller holds metaMu.
 func (p *Provider) noteTokenLocked(name, token string) {
 	old, seen := p.tokens[name]
 	p.tokens[name] = token
 
-	if seen && old != token {
+	if !seen || old != token {
 		p.window[name] = p.now().Add(p.interval)
 	}
 }
@@ -189,8 +208,13 @@ func (p *Provider) readAllMeta(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// probe reads the table once, with the item of the first segment of the connection, to tell at the start whether the
-// table can be read. It keeps nothing.
+// probeKey is the key that Init reads when no segment follows the metadata: no segment can have it (a segment name
+// is never empty), so the read answers absent from a table that works. It warms the client (the connection, the
+// credentials) and tells a missing table or a denied read at the start.
+func probeKey() itemKey { return itemKey{pk: dynamoproto.MetaPK(""), sk: "init"} }
+
+// probe reads the table once, with a key that cannot exist, to tell at the start whether the table can be read, and
+// to warm the client. It keeps nothing.
 func (p *Provider) probe(ctx context.Context) error {
 	if len(p.segs) == 0 {
 		return nil
@@ -204,7 +228,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	key := metaKeyOf(slices.Sorted(maps.Keys(p.segs))[0])
+	key := probeKey()
 	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), []itemKey{key}, true)
 	p.record(res.class)
 

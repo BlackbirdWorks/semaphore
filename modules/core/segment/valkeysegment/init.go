@@ -10,7 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
+// Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
+// is not refused for it: the probes that follow tell that the store answers) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for the others, on the keys of the configured namespaces
 // (at most MaxInitProbes of them). It fails with ErrInit, naming the command that is missing, so an old or
 // restricted server is found at the start and not at the first request. When the calls run in a transaction (see
@@ -59,13 +60,9 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
 
-	pong, pongErr := pings[0].ToString()
-	if pongErr != nil {
-		return p.initFailed(ctx, res.classify(pongErr), "PING")
-	}
-
-	if pong != "PONG" {
-		return p.initFailed(ctx, ClassProtocol, "")
+	pingErr := p.checkPong(ctx, &res, pings[0])
+	if pingErr != nil {
+		return pingErr
 	}
 
 	if len(cmds) > 0 {
@@ -88,6 +85,23 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	}
 
 	return p.finishInit(ctx, callCtx, &res)
+}
+
+// checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
+// not refused for it: the probes that follow tell that the store answers.
+func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.ValkeyResult) error {
+	pong, err := ping.ToString()
+
+	switch {
+	case isDenied(err):
+		return nil
+	case err != nil:
+		return p.initFailed(ctx, res.classify(err), "PING")
+	case pong != "PONG":
+		return p.initFailed(ctx, ClassProtocol, "")
+	}
+
+	return nil
 }
 
 // finishInit probes the read of the metadata, and records that the store works when Init found nothing wrong.

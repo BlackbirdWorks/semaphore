@@ -16,6 +16,8 @@ const (
 	keyMembers = "members"
 	keyVersion = "version"
 	keyLayout  = "layout"
+	keyMode    = "mode"
+	keyPending = "pending"
 )
 
 func TestKeys(t *testing.T) {
@@ -165,7 +167,7 @@ func TestDecodeMeta(t *testing.T) {
 			name: "full",
 			raw: dynamoproto.Raw{
 				N: map[string]string{keyVersion: "7", "updatedAt": "1796119200000", keyMembers: strconv.Itoa(42)},
-				S: map[string]string{"mode": "snapshot", "pending": "c1"},
+				S: map[string]string{keyMode: "snapshot", keyPending: "c1"},
 			},
 			want: dynamoproto.Meta{
 				Version: 7, UpdatedAt: updated, Members: 42, HasMembers: true, Mode: "snapshot", Pending: "c1",
@@ -189,9 +191,22 @@ func TestDecodeMeta(t *testing.T) {
 		{name: "negative version", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "-1"}}, wantErr: true},
 		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "1.5"}}, wantErr: true},
 		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{keyMembers: "4"}}, wantErr: true},
-		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{"pending": "1"}}, wantErr: true},
-		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{"mode": "1"}}, wantErr: true},
-		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{keyLayout: "1"}}, wantErr: true},
+		// an informational attribute of the wrong type is ignored (read as absent) and named; version decides
+		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{keyPending: "1"}},
+			want: dynamoproto.Meta{Ignored: []string{keyPending}}},
+		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{keyMode: "1"}},
+			want: dynamoproto.Meta{Ignored: []string{keyMode}}},
+		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{keyLayout: "1"}},
+			want: dynamoproto.Meta{Ignored: []string{keyLayout}}},
+		{
+			name: "the version survives all three informational fields of the wrong type",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "7", keyMode: "1", keyLayout: "2", keyPending: "3"},
+				S: map[string]string{},
+			},
+			want:    dynamoproto.Meta{Version: 7, Ignored: []string{keyMode, keyLayout, keyPending}},
+			wantVer: "m:7",
+		},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
 	}
 

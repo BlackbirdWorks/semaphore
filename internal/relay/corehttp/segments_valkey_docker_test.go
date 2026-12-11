@@ -896,6 +896,12 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 
 				rig.awaitReady(t)
 
+				// the start-up probe (Init) ran through the connection: it sends PING, which the documented line does not
+				// grant, and the relay goes on with the commands that it does
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					assert.Contains(collect, aclDenied(t.Context(), store), "ping", "Init ran at the start")
+				}, 10*time.Second, 50*time.Millisecond)
+
 				assertRelayCannotWrite(t, store)
 			})
 
@@ -940,6 +946,24 @@ func awaitMetaSource(t *testing.T, rig *v2, want segmentruntime.VersionSource, m
 }
 
 // logACLDenials logs what the store refused when the test failed.
+func aclDenied(ctx context.Context, store *valkeyStore) []string {
+	entries, err := store.client.Do(ctx, store.client.B().Arbitrary("ACL", "LOG").Build()).ToArray()
+	if err != nil {
+		return nil
+	}
+
+	denied := make([]string, 0, len(entries))
+
+	for i := range entries {
+		fields, _ := entries[i].AsMap()
+		object := fields["object"]
+		text, _ := object.ToString()
+		denied = append(denied, text)
+	}
+
+	return denied
+}
+
 func logACLDenials(t *testing.T, store *valkeyStore) {
 	t.Helper()
 

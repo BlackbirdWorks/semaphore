@@ -45,8 +45,9 @@ func (Kind) Type() string { return bootstrap.TypeDynamoDB }
 func (Kind) Capabilities() segment.StoreCapabilities { return dynamosegment.Capabilities() }
 
 // Plan implements [segmentstore.Kind]: the dialer takes the client of the connection from the factory. The client is
-// made without a connection to the service, so the dial cannot fail for an outage; the provider checks the table when
-// the first generation binds it.
+// made without a connection to the service, so the dial cannot fail for an outage; the relay runs the Init of the
+// provider once the connection is up (off the request path): it warms the client and reports a missing table or a
+// denied read once.
 func (k Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Cloud.DynamoDB()
 	if cfg == nil || k.clients == nil {

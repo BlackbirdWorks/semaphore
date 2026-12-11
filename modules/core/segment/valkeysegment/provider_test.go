@@ -672,6 +672,15 @@ func TestInit(t *testing.T) {
 			wantReadyFlag: true,
 		},
 		{
+			name: "PING refused by the ACL: the other probes tell that the store answers",
+			arrange: func(s *stubServer) {
+				s.refuseWith("ping", "-NOPERM this user has no permissions to run the 'ping' command\r\n")
+			},
+			wantSMIS:      1,
+			wantExists:    2,
+			wantReadyFlag: true,
+		},
+		{
 			name:          "a missing key is not checked when it is a non-member",
 			opts:          func(o *valkeysegment.Options) { o.MissingKey = valkeysegment.MissingNotMember },
 			wantSMIS:      1,

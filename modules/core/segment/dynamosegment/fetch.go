@@ -37,9 +37,13 @@ type itemKey struct{ pk, sk string }
 type item struct {
 	raw dynamoproto.Raw
 	ids []string
-	bad bool
-	// idsBad is true when the item has an attribute ids that is not a String Set. An absent attribute is not bad: the
-	// service removes the attribute when its last member is deleted, so an item without ids is an empty set.
+	// ignored are the informational attributes of a metadata item (mode, layout, pending) that have a type that
+	// cannot be read as text: they count as absent and do not make the item bad.
+	ignored []string
+	bad     bool
+	// idsBad is true when the item has an attribute ids that is not a String Set and not NULL. An absent attribute and a
+	// NULL are not bad: the service removes the attribute when its last member is deleted, and a writer may store NULL
+	// for an emptied set, so an item without ids is an empty set. An empty List is bad: a List is never a valid ids.
 	idsBad bool
 }
 
@@ -93,16 +97,23 @@ func keyOf(attrs map[string]types.AttributeValue) (itemKey, bool) {
 	return itemKey{pk: partition.Value, sk: sortKey.Value}, true
 }
 
+// isInformational reports whether an attribute of a metadata item never decides whether the item is readable.
+func isInformational(name string) bool {
+	return name == dynamoproto.AttrMode || name == dynamoproto.AttrLayout || name == dynamoproto.AttrPending
+}
+
 // itemOf reads an item of a response: the ids of its set, and its string and number attributes.
 func itemOf(attrs map[string]types.AttributeValue) item {
 	out := item{raw: dynamoproto.Raw{S: map[string]string{}, N: map[string]string{}}}
 
 	for name, val := range attrs {
 		if name == dynamoproto.AttrIDs {
-			set, isSet := val.(*types.AttributeValueMemberSS)
-			if isSet {
-				out.ids = set.Value
-			} else {
+			switch typed := val.(type) {
+			case *types.AttributeValueMemberSS:
+				out.ids = typed.Value
+			case *types.AttributeValueMemberNULL:
+				// NULL is absent: a writer or a hand edit may store it for an emptied set
+			default:
 				out.bad, out.idsBad = true, true
 			}
 
@@ -110,14 +121,16 @@ func itemOf(attrs map[string]types.AttributeValue) item {
 		}
 
 		switch typed := val.(type) {
-		case *types.AttributeValueMemberSS:
-			out.bad = true
 		case *types.AttributeValueMemberS:
 			out.raw.S[name] = typed.Value
 		case *types.AttributeValueMemberN:
 			out.raw.N[name] = typed.Value
 		default:
-			out.bad = true
+			if isInformational(name) {
+				out.ignored = append(out.ignored, name)
+			} else {
+				out.bad = true
+			}
 		}
 	}
 

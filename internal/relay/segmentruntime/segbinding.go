@@ -471,7 +471,7 @@ func (b *segBinding) build(
 		b.openResolver(env, binding, key, segs, values)
 	}
 
-	if b.res != nil {
+	if binding.Provider != nil {
 		b.initer = binding.Provider.Capabilities().Initializer
 	}
 
