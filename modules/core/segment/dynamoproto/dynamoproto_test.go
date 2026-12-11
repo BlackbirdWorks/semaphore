@@ -15,6 +15,7 @@ import (
 const (
 	keyMembers = "members"
 	keyVersion = "version"
+	keyLayout  = "layout"
 )
 
 func TestKeys(t *testing.T) {
@@ -135,7 +136,7 @@ func TestDecodeMeta(t *testing.T) {
 			want: dynamoproto.Meta{HasMembers: true}},
 		{
 			name: "layout",
-			raw:  dynamoproto.Raw{S: map[string]string{"layout": "set"}},
+			raw:  dynamoproto.Raw{S: map[string]string{keyLayout: "set"}},
 			want: dynamoproto.Meta{Layout: "set"},
 		},
 		{name: "version as string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "7"}}, wantErr: true},
@@ -144,7 +145,7 @@ func TestDecodeMeta(t *testing.T) {
 		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{keyMembers: "4"}}, wantErr: true},
 		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{"pending": "1"}}, wantErr: true},
 		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{"mode": "1"}}, wantErr: true},
-		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{"layout": "1"}}, wantErr: true},
+		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{keyLayout: "1"}}, wantErr: true},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
 	}
 

@@ -57,7 +57,8 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 			return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
 		}
 
-		if ctxErr := ctx.Err(); ctxErr != nil {
+		ctxErr := ctx.Err()
+		if ctxErr != nil {
 			return "", fmt.Errorf("dynamodb segment: version of %q: %w", name, ctxErr)
 		}
 
