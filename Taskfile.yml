@@ -517,12 +517,8 @@ tasks:
           done
         done
 
+  # tools/lint is not in ALL_GO_MOD_DIRS on purpose: it holds only the tool pins, no Go package, so there is nothing to scan.
   vuln:
-    desc: Run govulncheck (pinned version) on every Go module of the repository; fails on a reachable vulnerability
-    cmds:
-      - task: vuln-check
-
-  vuln-check:
     desc: Run govulncheck (pinned version) on every Go module of the repository; fails on a reachable vulnerability
     cmds:
       - |

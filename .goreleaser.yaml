@@ -286,10 +286,13 @@ snapshot:
 sboms:
   - artifacts: archive
 
-# Keyless cosign signatures (Sigstore, GitHub OIDC identity of the release workflow, no key and
-# no secret). `checksums.txt` is signed as a bundle (checksums.txt.sigstore.json, uploaded to the
-# release) and every image manifest is signed in the registry. Archives are covered through
-# the signed checksums. Snapshot runs skip signing (`--skip=sign`).
+# Keyless cosign signature (Sigstore, GitHub OIDC identity of the release workflow, no key and
+# no secret) of `checksums.txt`, written as a bundle (checksums.txt.sigstore.json, uploaded to
+# the release). Archives are covered through the signed checksums. Snapshot runs skip signing
+# (`--skip=sign`).
+# The images are NOT signed here: `dockers_v2` makes one artifact per image tag, all with the same
+# digest, and `docker_signs` would sign that digest once per tag, in parallel. The release
+# workflow signs and attests every distinct image digest once (jobs `images` and `verify`).
 signs:
   - id: checksums
     cmd: cosign
@@ -302,19 +305,9 @@ signs:
       - ${artifact}
     output: true
 
-docker_signs:
-  - id: images
-    cmd: cosign
-    artifacts: manifests
-    args:
-      - sign
-      - --yes
-      - ${artifact}@${digest}
-    output: true
-
-# Archives and checksums are also attested with GitHub build provenance by the release workflow
-# (actions/attest-build-provenance, keyless, verified with `gh attestation verify`). There is
-# no detached GPG signature: the project has no signing key.
+# Archives (through the checksums) and every image digest are also attested with GitHub build
+# provenance by the release workflow (actions/attest-build-provenance, keyless, verified with
+# `gh attestation verify`). There is no detached GPG signature: the project has no signing key.
 
 release:
   github:

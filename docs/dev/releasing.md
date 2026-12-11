@@ -19,7 +19,8 @@ Every release is published by the workflow below; the Releases page of the repos
 | CLI archives | `semaphore-cli_<version>_<Os>_<arch>.tar.gz` | GitHub Release |
 | Checksums | `checksums.txt` | GitHub Release |
 | SBOMs | one SPDX JSON per archive (`*.sbom.json`, made with syft) | GitHub Release |
-| Build provenance | GitHub attestation for every file listed in `checksums.txt` | GitHub attestation store of this repository |
+| Checksum signature | `checksums.txt.sigstore.json` (keyless cosign bundle) | GitHub Release |
+| Build provenance | GitHub attestation for every file listed in `checksums.txt`, and for every image digest (also pushed to the registry) | GitHub attestation store of this repository |
 | Relay proxy images | `ghcr.io/blackbirdworks/semaphore:v<version>` and, for stable releases only, `:v<major>.<minor>`, `:v<major>`, `:latest` (distroless, linux/amd64, arm64); suffix `-bookworm`, `-trixie` (Debian slim) and `-fips` (amd64, arm64) for the variants | GitHub Container Registry |
 | CLI image | `ghcr.io/blackbirdworks/semaphore-cli:v<version>` (+ `v<major>.<minor>`, `v<major>`, `latest` for stable releases only) | GitHub Container Registry |
 | Documentation site | Built from `docs/userguide/` with VitePress (stable releases only, deployed in parallel with `release`) | GitHub Pages (`https://semaphore.blackbirdworks.dev/`) |
@@ -28,7 +29,7 @@ All images run as uid `65532` and use `/usr/local/bin/semaphore` as `ENTRYPOINT`
 
 - Pass arguments directly (`docker run IMAGE --config /path`), or override with `--entrypoint`.
 - Images carry `org.opencontainers.image.*` labels (`source` = this repository, `license`, `version`, `revision`).
-- Images are not attested or signed; release archives are (see below).
+- Every image digest is signed with keyless cosign and has a GitHub build provenance attestation and a buildx SBOM attestation; archives are covered through the signed and attested `checksums.txt` (see below).
 
 Not published (no destination owned by the project):
 
@@ -108,6 +109,34 @@ docker run --rm ghcr.io/blackbirdworks/semaphore:v$V --version
 
 The signatures of the images and of `checksums.txt` (keyless cosign, signed by this workflow) and the commands to check them are in the user guide: [Verify a release](../userguide/relay-proxy/install.md#verify-a-release). The dry run skips signing (`--skip=publish,sign`), so the signing steps are only proven by a real release.
 
+How the release signs and checks itself:
+
+- GoReleaser signs `checksums.txt` (`signs:` in `.goreleaser.yaml`).
+- It does not sign the images: `dockers_v2` makes one artifact per image tag, all with the same digest, and `docker_signs` would sign one digest once per tag, in parallel. The `images` job takes the distinct digests from `release/artifacts.json` (`.github/ci-scripts/release-images.sh`) and runs one matrix job per digest: `cosign sign` by digest, then `actions/attest-build-provenance` with `push-to-registry`.
+- The `verify` job then reads back what was published: it downloads `checksums.txt` and `checksums.txt.sigstore.json` from the GitHub Release and runs `cosign verify-blob`, and for every image digest runs `cosign verify` (certificate identity and issuer) and `gh attestation verify oci://...`. A missing or invalid signature, bundle or attestation fails the job, so the release run is red and a release with a lost signature is seen at once. Fix the cause and re-publish with `release_tag` (see below).
+
+## First signed release checklist
+
+The dry run does not sign or push, so these are proven only by the first real release (the `verify` job checks most of them; check the rest by hand, with `<tag>`, `<digest>` from the release):
+
+1. Image signatures exist on ghcr.io and verify: `cosign verify ghcr.io/blackbirdworks/semaphore@<digest> --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github\.com/BlackbirdWorks/semaphore/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'`. GitHub Container Registry may not serve the OCI referrers API; cosign then falls back to a `sha256-<digest>` tag. Check that it is listed: `cosign tree ghcr.io/blackbirdworks/semaphore@<digest>`.
+2. `checksums.txt.sigstore.json` is among the release assets: `gh release view <tag> --json assets --jq '.assets[].name' | grep sigstore`.
+3. The SBOM attestation is in the registry: `docker buildx imagetools inspect ghcr.io/blackbirdworks/semaphore:<tag> --format '{{ json .SBOM }}'` prints an SPDX document (the snapshot build does not pass `--attest`, so only a real push shows it).
+4. The provenance attestation of an image digest exists: `gh attestation verify oci://ghcr.io/blackbirdworks/semaphore@<digest> --repo BlackbirdWorks/semaphore`.
+5. The certificate identity strings are right: `cosign verify ... | jq '.[0].optional.Subject'` (or the certificate of the bundle) must show `https://github.com/BlackbirdWorks/semaphore/.github/workflows/release.yml@refs/heads/main` (bump run) or `...@refs/tags/<tag>` (pushed tag), matching the regexp in the workflow (`IDENTITY` in `release.yml`) and in the user guide.
+6. Parallel writes: the `images` jobs sign distinct digests, so referrer tags should not collide; confirm that every digest of the release has a signature (the `verify` job does this for all of them).
+7. On cosign v2.6 the user guide commands were tried only with test-key signatures; run the guide's image and `verify-blob` commands once with cosign v2.6.x against this release and update the guide if a flag is needed.
+
+## Tool pins to bump
+
+Release tools are pinned to exact versions in `.github/workflows/release.yml` (`env:` at the top). Dependabot cannot update them (they are plain values, not action or module versions), so bump them by hand, together with the checks below:
+
+| Tool | Where | When bumping |
+|---|---|---|
+| GoReleaser | `GORELEASER_VERSION` | run `goreleaser check` and a local snapshot (`goreleaser release --snapshot --clean --skip=publish,sign`) with that version. `ci.yml` keeps `~> v2` for its `goreleaser check`, which warns early about a newer version. |
+| cosign | `COSIGN_VERSION` | keep the user guide "cosign version" paragraph true (the signature format depends on it); `sigstore/cosign-installer` in the workflow is updated by Dependabot and its default cosign version is overridden by this pin. |
+| govulncheck | `GOVULNCHECK` in `Taskfile.yml` | `task vuln` |
+
 `semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit, build date, Go version and FIPS 140 mode, and exit without reading any configuration.
 
 - The version is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info` metric.
@@ -153,5 +182,8 @@ The workflow uses `secrets.GITHUB_TOKEN` only:
 - `plan` and `dry-run`: `contents: read`
 - `create tag`: `contents: write` (pushes the tag; the token is passed to that single `git push` and not stored in the checkout)
 - `release`: `contents: write` (creates release), `packages: write` (pushes images), `id-token: write` (keyless OIDC identity for the cosign signatures and the attestations), `attestations: write` (provenance attestations)
+- `images` (one job per image digest): `contents: read`, `packages: write` (the signature and the attestation are stored next to the image), `id-token: write`, `attestations: write`
+- `verify`: `contents: read`, `packages: read`
 - `deploy-docs`: runs in parallel with `release`, calling `.github/workflows/docs.yml` with `contents: read`, `pages: write`, and `id-token: write` to publish `docs/` to GitHub Pages for stable releases
+- `vuln.yml` (weekly `task vuln`): `contents: read`; the job that opens or updates the one "govulncheck: reachable vulnerability" issue has `issues: write` and nothing else
 - `ci.yml`: no secrets other than optional `CODECOV_TOKEN`

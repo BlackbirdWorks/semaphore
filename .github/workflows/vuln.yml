@@ -1,0 +1,63 @@
+name: Vulnerability scan
+
+# A new advisory can hit code that has not changed, and the `vulncheck` job of ci.yml runs only
+# when code changes. This workflow runs the same `task vuln` (govulncheck, pinned in Taskfile.yml,
+# every Go module) once a week and on demand. A failing run opens ONE issue titled
+# "govulncheck: reachable vulnerability", or adds a comment to it while it is open.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: vuln
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: $/.github/actions/setup-go
+      - run: task vuln
+
+  report:
+    name: report a failure
+    needs: [vuln]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write # open or update the one tracking issue
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: "govulncheck: reachable vulnerability"
+        run: |
+          set -euo pipefail
+          body="govulncheck found a reachable vulnerability (or failed to run): ${RUN_URL}"$'\n\n'"Run \`task vuln\` on main for the report. Close this issue when it is fixed."
+          number=$(gh issue list --repo "$REPO" --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" --repo "$REPO" --body "Still failing: ${RUN_URL}"
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body "$body"
+          fi

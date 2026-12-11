@@ -6,8 +6,11 @@ name: Release
 # run (a tag pushed with GITHUB_TOKEN does not start another workflow run, so the release job
 # is chained to the tag job here instead):
 #   - GitHub Release with the archives, checksums, SBOMs and the keyless cosign signature of the checksums (checksums.txt.sigstore.json),
-#   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli, each with a buildx SBOM attestation and a keyless cosign signature,
-#   - build provenance attestations (keyless, GitHub OIDC) for the release files (the archives, through checksums.txt).
+#   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli, each with a buildx SBOM attestation,
+#   - a keyless cosign signature and a build provenance attestation (keyless, GitHub OIDC) of every distinct image digest (job `images`, once per digest),
+#   - build provenance attestations for the release files (the archives, through checksums.txt),
+#   - a final check (job `verify`) that downloads the published signature of the checksums and verifies it, and verifies the signature
+#     and the provenance of every image digest: the run fails when any of them is missing.
 # Only the GITHUB_TOKEN is used: no other secret, no other registry, nothing is pushed to a
 # branch or to another repository.
 #
@@ -53,8 +56,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Version of GoReleaser (the config file uses the `version: 2` schema).
-  GORELEASER_VERSION: "~> v2"
+  # Exact tool versions of the release, the only place they are set (see "Tool pins to bump" in
+  # docs/dev/releasing.md). GoReleaser: the version `goreleaser check` was run with. cosign: the
+  # version that signs and verifies; v3 writes the bundle format and the registry layout that
+  # docs/userguide/relay-proxy/install.md ("Verify a release") describes.
+  GORELEASER_VERSION: "v2.20.5"
+  COSIGN_VERSION: "v3.1.5"
+  # Certificate identity of the signatures made by this workflow (the same regexp as in the user guide):
+  # this file on main (bump and dry_run=false runs) or on a release tag (pushed tag, release_tag runs).
+  IDENTITY: '^https://github\.com/BlackbirdWorks/semaphore/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'
 
 defaults:
   run:
@@ -175,6 +185,9 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.dry-run == 'false' && (needs.create-tag.result == 'success' || needs.create-tag.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      # JSON list of {name, digest} of the pushed images, one entry per distinct digest
+      images: ${{ steps.images.outputs.images }}
     # One job on purpose: GoReleaser pushes the images and creates the GitHub Release.
     permissions:
       contents: write # create the GitHub Release and upload its files
@@ -203,8 +216,10 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install syft (SBOMs)
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-      - name: Install cosign (keyless signatures)
+      - name: Install cosign (keyless signature of the checksums)
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
       - name: Release notes
         id: notes
         env:
@@ -233,6 +248,111 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: release/checksums.txt
+      - name: List the pushed images
+        id: images
+        run: |
+          # artifacts.json is written by GoReleaser after it published; fails when no image is listed.
+          images=$(.github/ci-scripts/release-images.sh release/artifacts.json)
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "$images" | jq -r '.[] | "image \(.name)@\(.digest)"'
+
+  # Signs and attests each distinct image digest once. `dockers_v2` makes one artifact per image
+  # tag, all with the same digest, so GoReleaser's own docker_signs would sign one digest several
+  # times in parallel; this matrix has one job per digest and signs and attests it exactly once.
+  images:
+    name: sign and attest ${{ matrix.image.digest }}
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.release.outputs.images) }}
+    permissions:
+      contents: read
+      packages: write # the signature and the attestation are stored in the registry next to the image
+      id-token: write # keyless OIDC identity
+      attestations: write # store the provenance attestation
+    steps:
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Sign the image digest (keyless)
+        env:
+          IMAGE: ${{ matrix.image.name }}
+          DIGEST: ${{ matrix.image.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+      - name: Attest the build provenance of the image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.image.name }}
+          subject-digest: ${{ matrix.image.digest }}
+          push-to-registry: true
+          # The storage record needs the artifact-metadata permission, which this job does not take.
+          create-storage-record: false
+
+  # The release is only complete when every signature exists: this job reads back what was
+  # published (not what the build wrote locally) and fails the run when anything is missing.
+  verify:
+    name: verify the published signatures
+    needs: [plan, release, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read # the images may still be private on the first release
+    steps:
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Verify the signature of the checksums
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The files come from the published GitHub Release: a bundle that was not uploaded fails here.
+          mkdir "$RUNNER_TEMP/release-files"
+          gh release download "$TAG" --repo "$REPO" --dir "$RUNNER_TEMP/release-files" \
+            --pattern checksums.txt --pattern checksums.txt.sigstore.json
+          cosign verify-blob "$RUNNER_TEMP/release-files/checksums.txt" \
+            --bundle "$RUNNER_TEMP/release-files/checksums.txt.sigstore.json" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            --certificate-identity-regexp "$IDENTITY"
+      - name: Verify the signature and the provenance of every image digest
+        env:
+          IMAGES: ${{ needs.release.outputs.images }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$(jq 'length' <<< "$IMAGES")" -lt 1 ]]; then
+            echo "::error::no published image to verify"; exit 1
+          fi
+          failed=0
+          while IFS= read -r ref; do
+            echo "== $ref"
+            cosign verify "$ref" \
+              --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+              --certificate-identity-regexp "$IDENTITY" > /dev/null || { echo "::error::no valid cosign signature for $ref"; failed=1; }
+            gh attestation verify "oci://$ref" --repo "$REPO" > /dev/null || { echo "::error::no valid provenance attestation for $ref"; failed=1; }
+          done < <(jq -r '.[] | "\(.name)@\(.digest)"' <<< "$IMAGES")
+          exit "$failed"
 
   # Build and publish the documentation site in parallel with the release artifacts for
   # stable releases (pre-releases keep the site pointing at the latest stable release).
