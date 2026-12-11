@@ -5,6 +5,7 @@ package segmenttest
 import (
 	"context"
 	"net"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -14,17 +15,21 @@ import (
 )
 
 const (
-	primaryPort = "6379"
-	replicaPort = "6380"
+	// serversInPair is the number of servers of the container: the primary and its replica.
+	serversInPair = 2
+	primaryPort   = "6379"
+	replicaPort   = "6380"
 	// replicaWaitMillis bounds the WAIT that lets the replica take the writes before the test reads.
 	replicaWaitMillis = "10000"
+	// replicaCount is the number of replicas that the WAIT of AwaitReplica asks for.
+	replicaCount = 1
 )
 
 // StartReplicaPair starts one container that runs a Valkey primary and a read-only replica of it, the way a secondary
 // region of a Global Datastore serves reads: a write sent to the replica is refused with READONLY. The two are
 // reached through the mapped ports of the host. Use [Server.AwaitReplica] after a write to the primary, before a read
 // from the replica.
-func StartReplicaPair(tb testing.TB) (primary, replica *Server) {
+func StartReplicaPair(tb testing.TB) (*Server, *Server) {
 	tb.Helper()
 
 	ctx := context.Background()
@@ -34,7 +39,7 @@ func StartReplicaPair(tb testing.TB) (primary, replica *Server) {
 	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		Image: ValkeyImage, Entrypoint: []string{"sh", "-c"}, Cmd: []string{script},
 		ExposedPorts: []string{primaryPort + "/tcp", replicaPort + "/tcp"},
-		WaitingFor:   wait.ForLog("Ready to accept connections").WithOccurrence(2),
+		WaitingFor:   wait.ForLog("Ready to accept connections").WithOccurrence(serversInPair),
 		Started:      true,
 	})
 	testcontainers.CleanupContainer(tb, node)
@@ -71,11 +76,11 @@ func (s *Server) AwaitReplica(tb testing.TB) {
 
 	results := client.DoMulti(context.Background(),
 		client.B().Set().Key("segmenttest:await").Value("1").Build(),
-		client.B().Arbitrary("WAIT").Args("1", replicaWaitMillis).Build(),
+		client.B().Arbitrary("WAIT").Args(strconv.Itoa(replicaCount), replicaWaitMillis).Build(),
 	)
 	require.NoError(tb, results[0].Error())
 
 	acked, err := results[1].AsInt64()
 	require.NoError(tb, err)
-	require.Equal(tb, int64(1), acked, "the replica took the writes")
+	require.Equal(tb, int64(replicaCount), acked, "the replica took the writes")
 }
