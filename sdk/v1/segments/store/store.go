@@ -25,8 +25,9 @@ var ErrNotReleased = errors.New("the swap happened, but the lock was not release
 // anything (a set that would not fit the store): the writer then clears its pending mark and raises no signal.
 var ErrRefused = errors.New("the store refused the change before writing")
 
-// ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because another token holds the lock (it
-// expired and was taken over): nothing was written, and the writer reports its lock as lost.
+// ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because another token holds the lock, and
+// by the error of [Locker.Renew] when the token does not hold a live lock (it expired, or was taken over): nothing was
+// written, and the writer reports its lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
 
 // Layout is how the members of a segment are stored.
@@ -129,6 +130,12 @@ type Locker interface {
 	// with the same token is answered true (a call whose reply was lost can be sent again), another token false. A lock
 	// that has lived its ttl is free.
 	Lock(ctx context.Context, ref *Ref, token string, ttl time.Duration) (held bool, err error)
+	// Renew pushes the end of the lock to ttl from now, and succeeds only when the token still holds the lock and the
+	// lock has not lived its ttl by the store's own reckoning. Otherwise it is an error that wraps [ErrLockNotHeld]
+	// and changes nothing. It is strict on purpose: a lock that has expired is not taken again, even when no other
+	// writer came in between (the writer cannot know that), because what the writer read while it was away may be
+	// stale. [Locker.Lock] with the same token is only for a call that is sent again when its reply was lost.
+	Renew(ctx context.Context, ref *Ref, token string, ttl time.Duration) error
 	// Unlock releases the lock if, and only if, it holds the token.
 	Unlock(ctx context.Context, ref *Ref, token string) error
 }

@@ -22,6 +22,7 @@ type Store struct {
 	client  valkey.Client
 	stage   *valkey.Lua
 	commit  *valkey.Lua
+	renew   *valkey.Lua
 	unlock  *valkey.Lua
 	edit    *valkey.Lua
 	lock    *valkey.Lua
@@ -43,6 +44,7 @@ func New(client valkey.Client) *Store {
 		unlock:  valkey.NewLuaScript(segmentadmin.UnlockScript),
 		edit:    valkey.NewLuaScript(segmentadmin.EditScript),
 		lock:    valkey.NewLuaScript(segmentadmin.LockScript),
+		renew:   valkey.NewLuaScript(segmentadmin.RenewScript),
 		claim:   valkey.NewLuaScript(segmentadmin.ClaimScript),
 		meta:    valkey.NewLuaScript(segmentadmin.MetaScript),
 		unpend:  valkey.NewLuaScript(segmentadmin.ClearPendingScript),
@@ -133,6 +135,18 @@ func (s *Store) Lock(ctx context.Context, key, token string, ttl time.Duration) 
 	args := []string{token, strconv.FormatInt(ttl.Milliseconds(), 10)}
 
 	held, err := s.lock.Exec(ctx, s.client, []string{key}, args).AsInt64()
+	if err != nil {
+		return false, storeErr("EVAL", err)
+	}
+
+	return held == 1, nil
+}
+
+// Renew implements [segmentadmin.Store].
+func (s *Store) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	args := []string{token, strconv.FormatInt(ttl.Milliseconds(), 10)}
+
+	held, err := s.renew.Exec(ctx, s.client, []string{key}, args).AsInt64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
 	}
@@ -492,6 +506,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 		strconv.FormatInt(meta.Members, 10),
 		segmentadmin.ScriptFlag(meta.HasMembers),
 		meta.ClearPending,
+		segmentadmin.ScriptFlag(meta.VersionOnly),
 	}
 
 	keys := []string{key}

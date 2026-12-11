@@ -269,6 +269,25 @@ func (f *Fake) Lock(ctx context.Context, key, token string, ttl time.Duration) (
 	return true, f.lose("LOCK")
 }
 
+// Renew implements [segmentadmin.Store]: only the holder's token pushes the life forward.
+func (f *Fake) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "RENEW", key)
+	if err != nil {
+		return false, err
+	}
+
+	if holder, held := f.strs[key]; !held || holder != token {
+		return false, nil
+	}
+
+	f.ttls[key] = ttl
+
+	return true, nil
+}
+
 // Claim implements [segmentadmin.Store]: it removes the stale key and records the last one only for the lock holder.
 func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
 	f.mu.Lock()
@@ -724,9 +743,14 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 
 	version := nextVersion(hash["version"])
 	hash["version"] = strconv.FormatInt(version, 10)
-	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
+	hash["updatedAt"] = meta.UpdatedAt
+
+	if !meta.VersionOnly { // a writer that lost its lock leaves the layout, mode and count of the holder
+		hash["layout"], hash["mode"] = meta.Layout, meta.Mode
+	}
 
 	switch {
+	case meta.VersionOnly:
 	case meta.CountKey != "":
 		hash["members"] = strconv.Itoa(len(f.sets[meta.CountKey]))
 	case meta.HasMembers:

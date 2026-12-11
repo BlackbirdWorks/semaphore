@@ -663,6 +663,8 @@ func (s *Stub) eval(args []string) string {
 	switch {
 	case strings.HasPrefix(args[1], "-- lock"):
 		reply = s.evalLock(keys, argv)
+	case strings.HasPrefix(args[1], "-- renew"):
+		reply = s.evalRenew(keys, argv)
 	case strings.HasPrefix(args[1], "-- claim"):
 		reply = s.evalClaim(keys, argv)
 	case strings.HasPrefix(args[1], "-- apply"):
@@ -702,6 +704,17 @@ func (s *Stub) evalLock(keys, argv []string) string {
 	}
 
 	return integer(0)
+}
+
+// evalRenew is the renew script: the ttl moves only while the key holds the token.
+func (s *Stub) evalRenew(keys, argv []string) string {
+	if s.strs[keys[0]] != argv[0] {
+		return integer(0)
+	}
+
+	s.ttl[keys[0]] = argv[1]
+
+	return integer(1)
 }
 
 func (s *Stub) evalApply(keys, argv []string) string {
@@ -758,9 +771,16 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 
 	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
-	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
+	hash["updatedAt"] = argv[0]
+
+	versionOnly := len(argv) > 6 && argv[6] == "1" // the writer lost its lock: the holder's record stays
+
+	if !versionOnly {
+		hash["layout"], hash["mode"] = argv[1], argv[2]
+	}
 
 	switch {
+	case versionOnly:
 	case len(keys) > 1:
 		hash["members"] = strconv.Itoa(len(s.sets[keys[1]]))
 	case argv[4] == "1":

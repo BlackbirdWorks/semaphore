@@ -40,8 +40,9 @@ func lockValues(token string, now int64, ttl time.Duration) map[string]types.Att
 	return values
 }
 
-// Lock takes the lock of the segment for the token, or renews it when the token already holds it: one conditional
-// update.
+// Lock takes the lock of the segment for the token: one conditional update. A lock that holds the token is answered
+// true and pushed forward, for a request that the SDK sent again after its reply was lost (the retryer of the caller
+// resends an UpdateItem); the writer renews with [Store.Renew], which does not take a lock that has ended.
 func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
 	name, err := refName(ref)
 	if err != nil {
@@ -56,6 +57,26 @@ func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time
 	})
 
 	return answer(err, "UpdateItem lock")
+}
+
+// Renew pushes the life of the lock forward only when the token holds it and it has not expired by the clock of the
+// writer (condMine): a lock that ended is not taken again, even when no one else took it.
+func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
+	name, err := refName(ref)
+	if err != nil {
+		return err
+	}
+
+	held, err := s.renew(ctx, name, token, ttl)
+	if err != nil {
+		return err
+	}
+
+	if !held {
+		return fmt.Errorf("renew the lock: %w", store.ErrLockNotHeld)
+	}
+
+	return nil
 }
 
 // Unlock releases the lock if, and only if, it holds the token.

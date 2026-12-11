@@ -144,6 +144,7 @@ func add(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref,
 func cases() []contractCase {
 	return []contractCase{
 		{name: "the lock is idempotent by its token and released by its holder only", run: caseLock},
+		{name: "renew extends only a live lock of its token", run: caseRenew},
 		{name: "apply changes members only while the lock holds the token", run: caseApply},
 		{name: "scan gives every member by cursor", run: caseScan},
 		{name: "contains answers each id in order", run: caseContains},
@@ -183,6 +184,40 @@ func caseLock(ctx context.Context, t *testing.T, backend *harness, ref *store.Re
 	freed, err := backend.Lock(ctx, ref, lockerB, lockTTL)
 	require.NoError(t, err)
 	assert.True(t, freed)
+	require.NoError(t, backend.Unlock(ctx, ref, lockerB))
+}
+
+// caseRenew: the renewal is strict. The owner renews a live lock; a wrong token, an expired lock (even when nobody took
+// it) and a lock that another writer took and released are refused with ErrLockNotHeld and change nothing.
+func caseRenew(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	require.ErrorIs(t, backend.Renew(ctx, ref, lockerA, lockTTL), store.ErrLockNotHeld, "no lock is held")
+
+	lock(ctx, t, backend, ref)
+
+	require.NoError(t, backend.Renew(ctx, ref, lockerA, lockTTL))
+	require.NoError(t, backend.Renew(ctx, ref, lockerA, lockTTL), "again and again")
+	require.ErrorIs(t, backend.Renew(ctx, ref, lockerB, lockTTL), store.ErrLockNotHeld, "a wrong token")
+
+	still, err := backend.Lock(ctx, ref, lockerB, lockTTL)
+	require.NoError(t, err)
+	assert.False(t, still, "the refused renewal did not give the lock away")
+
+	backend.expire(ctx, t, ref)
+
+	require.ErrorIs(t, backend.Renew(ctx, ref, lockerA, lockTTL), store.ErrLockNotHeld, "expired, nobody came")
+
+	free, err := backend.Lock(ctx, ref, lockerB, lockTTL)
+	require.NoError(t, err)
+	assert.True(t, free, "the refused renewal did not take the lock")
+
+	require.NoError(t, backend.Unlock(ctx, ref, lockerB))
+	require.ErrorIs(t, backend.Renew(ctx, ref, lockerA, lockTTL), store.ErrLockNotHeld, "taken and released by another")
+
+	taken, err := backend.Lock(ctx, ref, lockerB, lockTTL)
+	require.NoError(t, err)
+	assert.True(t, taken, "the lock is still free: nothing was taken by the refused renewal")
 	require.NoError(t, backend.Unlock(ctx, ref, lockerB))
 }
 
@@ -543,6 +578,14 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 		runMetaCount(t.Context(), t, backend, ref)
 	})
 
+	t.Run("a write that lost the lock raises the version and nothing else", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		runVersionOnly(t.Context(), t, backend, refOf(t, store.LayoutSet))
+	})
+
 	t.Run("the pending mark is kept until the write that saw it ends it", func(t *testing.T) {
 		t.Parallel()
 
@@ -550,6 +593,54 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		runPending(t.Context(), t, backend, metaKeyOf(refOf(t, store.LayoutSet)))
 	})
+}
+
+// runVersionOnly: a write with VersionOnly (the writer lost the lock) raises the version and sets the time; the layout,
+// the mode, the count, the pending mark of the holder and its lock stay as they were.
+func runVersionOnly(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	key := metaKeyOf(ref)
+	first := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	second := first.Add(time.Hour)
+
+	lock(ctx, t, backend, ref)
+
+	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt: first, Layout: store.LayoutSet, Mode: "snapshot", Members: 42, HasMembers: true,
+	})
+	require.NoError(t, err)
+
+	_, err = backend.SetPending(ctx, key, "holder-change")
+	require.NoError(t, err)
+
+	before, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	version, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt: second, Layout: store.LayoutKeys, Mode: modeLookup, VersionOnly: true,
+		ClearPending: "an-older-change", // not the holder's mark: it stays
+	})
+	require.NoError(t, err)
+	assert.Equal(t, before.Version+1, version)
+
+	after, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	require.True(t, found)
+
+	want := before
+	want.Version = before.Version + 1
+	want.UpdatedAt = second
+
+	assert.Equal(t, want, after, "only the version and the time moved")
+
+	stillMine, err := backend.Lock(ctx, ref, lockerA, lockTTL)
+	require.NoError(t, err)
+
+	other, err := backend.Lock(ctx, ref, lockerB, lockTTL)
+	require.NoError(t, err)
+	assert.Equal(t, [2]bool{true, false}, [2]bool{stillMine, other}, "the lock stays with its holder")
 }
 
 func runPending(ctx context.Context, t *testing.T, backend store.Store, key string) {

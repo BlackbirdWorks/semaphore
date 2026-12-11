@@ -121,6 +121,9 @@ type MetaWrite struct {
 	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is
 	// worse than none.
 	HasMembers bool
+	// VersionOnly says that the writer lost its lock: only the version and the time are set, and the layout, mode
+	// and count of the holder are left alone.
+	VersionOnly bool
 }
 
 // Field is one name and value of a hash.
@@ -218,6 +221,9 @@ type Locker interface {
 	// Lock takes the lock key with the token for ttl and tells whether it is the run's: it is idempotent by the token,
 	// so a call whose reply was lost can be sent again (a lock that holds this token is answered true).
 	Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error)
+	// Renew pushes the expiry of the lock key to ttl from now if, and only if, the key still holds the token, and tells
+	// whether it did. A key that expired is gone and is not taken again (this is not [Locker.Lock]).
+	Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error)
 	// Claim, if, and only if, the lock holds the token, removes the temporary key of a dead run (stale, may be empty)
 	// and records the name of the temporary key of this run in the last key. It tells whether the lock held.
 	Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error)

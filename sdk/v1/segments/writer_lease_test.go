@@ -92,15 +92,19 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			assert.Equal(t, 4, tries)
 			assert.Equal(t, 4, refused, "the second writer was refused at every step of the 100 s read")
 
-			locks := 0
+			locks, renews := 0, 0
 
 			for _, call := range mem.Calls() {
-				if call == lockVIP {
+				switch call {
+				case lockVIP:
 					locks++
+				case "RENEW vip":
+					renews++
 				}
 			}
 
-			assert.GreaterOrEqual(t, locks, 5+tries, "renewed after each 20 s that passed (the probes lock too)")
+			// taken once, and once more by each probe; renewed after each 20 s that passed
+			assert.Equal(t, [2]int{1 + tries, 4}, [2]int{locks, renews})
 		}
 	})
 }

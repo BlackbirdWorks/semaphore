@@ -191,24 +191,25 @@ func (r *run) start(ctx context.Context) error {
 }
 
 // keepLock renews the lock during a long read (the listing of the store, the reading of the input) once a third of its
-// life has passed since it was last taken or renewed, so that a healthy writer never loses it. Taking the lock again
-// with the same token is the renewal (the port answers true to it). A lock that another writer holds is
-// [ErrLockLost]: nothing was written yet in a read phase, and the call ends.
+// life has passed since it was last taken or renewed, so that a healthy writer never loses it. The renewal is strict
+// ([store.Locker.Renew]): a lock that has expired is not taken again, even when no other writer came in between,
+// because the members that the call has read may be stale by then. Such a lock is [ErrLockLost]: nothing was written
+// yet in a read phase (or the write phase finds out by its own fence), and the call ends.
 func (r *run) keepLock(ctx context.Context) error {
 	ttl := r.writer.cfg.lockTTL
 	if !r.locked || clock.Since(r.renewedAt) < ttl/lockRenewDivisor {
 		return nil
 	}
 
-	held, err := r.writer.store.Lock(ctx, &r.seg.ref, r.token, ttl)
-	if err != nil {
-		return fmt.Errorf("renew the lock: %w", err)
-	}
-
-	if !held {
+	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, ttl)
+	if errors.Is(err, store.ErrLockNotHeld) {
 		r.lostLock = true
 
 		return ErrLockLost
+	}
+
+	if err != nil {
+		return fmt.Errorf("renew the lock: %w", err)
 	}
 
 	r.renewedAt = clock.Start()

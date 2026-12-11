@@ -92,6 +92,10 @@ func StoreCases() []StoreCase {
 		},
 		{Name: "the lock is idempotent by its token", Want: "first=true again=true other=false", Run: caseLockAgain},
 		{
+			Name: "the renewal extends the lock of its token and takes no lock", Run: caseRenew,
+			Want: "none=false mine=true extended=true other=false gone=false taken=false",
+		},
+		{
 			Name: "a claim of a run without the lock removes nothing",
 			Want: "foreign=false stale=true owned=true after=false " + tmpKey,
 			Run:  caseClaim,
@@ -372,6 +376,39 @@ func caseLockAgain(ctx context.Context, tb testing.TB, store segmentadmin.Store)
 	require.NoError(tb, err)
 
 	return fmt.Sprintf("first=%t again=%t other=%t", first, again, other)
+}
+
+// caseRenew renews with no lock (refused, and nothing is taken), with the token (the life grows), with another token
+// (refused), and again after the lock key is gone, as a key that expired is (refused, and the key is not made again).
+func caseRenew(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	none, err := store.Renew(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	_, err = store.Lock(ctx, lockKey, runToken, time.Minute)
+	require.NoError(tb, err)
+
+	mine, err := store.Renew(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	_, ttl, err := store.KeyTTL(ctx, lockKey)
+	require.NoError(tb, err)
+
+	other, err := store.Renew(ctx, lockKey, "other", time.Hour)
+	require.NoError(tb, err)
+
+	// the key is gone, as if it had expired
+	require.NoError(tb, store.Unlock(ctx, lockKey, lastKey, committedKey, runToken))
+
+	gone, err := store.Renew(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	taken, _, err := store.KeyTTL(ctx, lockKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("none=%t mine=%t extended=%t other=%t gone=%t taken=%t",
+		none, mine, ttl > time.Minute, other, gone, taken)
 }
 
 // caseClaim claims with the lock, removing a stale key, then claims without it and removes nothing.

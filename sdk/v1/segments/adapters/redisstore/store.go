@@ -105,6 +105,25 @@ func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time
 	return held, nil
 }
 
+// Renew implements [store.Store]: the script pushes the life of the lock key forward only while the key holds the token.
+func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
+	keys, err := keysOf(ref, token)
+	if err != nil {
+		return err
+	}
+
+	held, err := s.admin.Renew(ctx, keys.Lock, token, ttl)
+	if err != nil {
+		return fmt.Errorf("renew the lock: %w", err)
+	}
+
+	if !held {
+		return fmt.Errorf("renew the lock: %w", store.ErrLockNotHeld)
+	}
+
+	return nil
+}
+
 // Unlock implements [store.Store].
 func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error {
 	keys, err := keysOf(ref, token)
@@ -368,6 +387,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 	write := &segmentadmin.MetaWrite{
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
+		VersionOnly: meta.VersionOnly,
 	}
 	if meta.CountSet != nil {
 		write.CountKey = meta.CountSet.Key

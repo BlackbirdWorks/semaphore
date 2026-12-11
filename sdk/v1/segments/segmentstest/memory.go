@@ -254,6 +254,28 @@ func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, ttl tim
 	return true, nil
 }
 
+// Renew implements [store.Store]: strict, the token must hold a lock that has not lived its ttl.
+func (m *Memory) Renew(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) error {
+	defer m.runAfter("RENEW")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "RENEW", ref.Name)
+	if err != nil {
+		return err
+	}
+
+	holder, held := m.holder(ref)
+	if !held || holder != token {
+		return fmt.Errorf("renew: %w", store.ErrLockNotHeld)
+	}
+
+	m.push(ref, ttl)
+
+	return nil
+}
+
 // Unlock implements [store.Store].
 func (m *Memory) Unlock(ctx context.Context, ref *store.Ref, token string) error {
 	defer m.runAfter("UNLOCK")

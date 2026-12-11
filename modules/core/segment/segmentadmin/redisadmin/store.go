@@ -22,6 +22,7 @@ type Store struct {
 	client  redis.UniversalClient
 	stage   *redis.Script
 	commit  *redis.Script
+	renew   *redis.Script
 	unlock  *redis.Script
 	edit    *redis.Script
 	lock    *redis.Script
@@ -43,6 +44,7 @@ func New(client redis.UniversalClient) *Store {
 		unlock:  redis.NewScript(segmentadmin.UnlockScript),
 		edit:    redis.NewScript(segmentadmin.EditScript),
 		lock:    redis.NewScript(segmentadmin.LockScript),
+		renew:   redis.NewScript(segmentadmin.RenewScript),
 		claim:   redis.NewScript(segmentadmin.ClaimScript),
 		apply:   redis.NewScript(segmentadmin.ApplyScript),
 		meta:    redis.NewScript(segmentadmin.MetaScript),
@@ -136,6 +138,16 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 // Lock implements [segmentadmin.Store].
 func (s *Store) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
 	held, err := s.lock.Run(ctx, s.client, []string{key}, token, ttl.Milliseconds()).Int64()
+	if err != nil {
+		return false, storeErr("EVAL", err)
+	}
+
+	return held == 1, nil
+}
+
+// Renew implements [segmentadmin.Store].
+func (s *Store) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	held, err := s.renew.Run(ctx, s.client, []string{key}, token, ttl.Milliseconds()).Int64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
 	}
@@ -494,7 +506,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Me
 	}
 
 	version, err := s.meta.Run(ctx, s.client, keys, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
-		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending).Int64()
+		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending, segmentadmin.ScriptFlag(meta.VersionOnly)).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
 	}
