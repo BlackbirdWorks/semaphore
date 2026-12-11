@@ -5,8 +5,8 @@ name: Release
 # tag, computes the next version, creates the annotated tag and publishes it, all in this one
 # run (a tag pushed with GITHUB_TOKEN does not start another workflow run, so the release job
 # is chained to the tag job here instead):
-#   - GitHub Release with the archives, checksums and SBOMs,
-#   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli,
+#   - GitHub Release with the archives, checksums, SBOMs and the keyless cosign signature of the checksums (checksums.txt.sigstore.json),
+#   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli, each with a buildx SBOM attestation and a keyless cosign signature,
 #   - build provenance attestations (keyless, GitHub OIDC) for the release files (the archives, through checksums.txt).
 # Only the GITHUB_TOKEN is used: no other secret, no other registry, nothing is pushed to a
 # branch or to another repository.
@@ -150,7 +150,7 @@ jobs:
         with:
           distribution: goreleaser
           version: ${{ env.GORELEASER_VERSION }}
-          args: release --snapshot --clean --skip=publish
+          args: release --snapshot --clean --skip=publish,sign
       - name: List the artifacts
         run: |
           ls -lh release/
@@ -179,7 +179,7 @@ jobs:
     permissions:
       contents: write # create the GitHub Release and upload its files
       packages: write # push the images to ghcr.io/blackbirdworks/*
-      id-token: write # keyless OIDC identity for the provenance attestations
+      id-token: write # keyless OIDC identity for the cosign signatures and the provenance attestations
       attestations: write # store the provenance attestations
     steps:
       - name: Checkout repository
@@ -203,6 +203,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install syft (SBOMs)
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+      - name: Install cosign (keyless signatures)
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Release notes
         id: notes
         env:

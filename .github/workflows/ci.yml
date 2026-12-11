@@ -183,7 +183,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: $/.github/actions/setup-go
-      - run: task vuln-check
+      - run: task vuln
 
   # Test types run as separate parallel jobs; each calls the Taskfile target a
   # developer runs locally. Every job writes a coverage profile (artifact, plus

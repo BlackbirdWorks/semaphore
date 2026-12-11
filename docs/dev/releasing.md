@@ -106,6 +106,8 @@ tar xzf semaphore_${V}_Linux_x86_64.tar.gz && go version -m ./semaphore | grep -
 docker run --rm ghcr.io/blackbirdworks/semaphore:v$V --version
 ```
 
+The signatures of the images and of `checksums.txt` (keyless cosign, signed by this workflow) and the commands to check them are in the user guide: [Verify a release](../userguide/relay-proxy/install.md#verify-a-release). The dry run skips signing (`--skip=publish,sign`), so the signing steps are only proven by a real release.
+
 `semaphore --version` (or `-v`) and `semaphore-cli --version` print the name and version, commit, build date, Go version and FIPS 140 mode, and exit without reading any configuration.
 
 - The version is also returned in the `X-SEMAPHORE-VERSION` response header and exposed by the `semaphore_build_info` metric.
@@ -150,6 +152,6 @@ The workflow uses `secrets.GITHUB_TOKEN` only:
 
 - `plan` and `dry-run`: `contents: read`
 - `create tag`: `contents: write` (pushes the tag; the token is passed to that single `git push` and not stored in the checkout)
-- `release`: `contents: write` (creates release), `packages: write` (pushes images), `id-token: write`, `attestations: write` (provenance attestations)
+- `release`: `contents: write` (creates release), `packages: write` (pushes images), `id-token: write` (keyless OIDC identity for the cosign signatures and the attestations), `attestations: write` (provenance attestations)
 - `deploy-docs`: runs in parallel with `release`, calling `.github/workflows/docs.yml` with `contents: read`, `pages: write`, and `id-token: write` to publish `docs/` to GitHub Pages for stable releases
 - `ci.yml`: no secrets other than optional `CODECOV_TOKEN`

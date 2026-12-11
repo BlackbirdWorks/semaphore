@@ -6,6 +6,7 @@ vars:
   ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/ ./examples/full/client/
   GO_TAG_SETS: none docker,bench pgo
   LINT_TOOLS_DIR: ./tools/lint/
+  GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
   TEST_PKG_SCRIPT: .github/ci-scripts/test-pkgs.sh
   PGO_SCRIPT: .github/ci-scripts/pgo.sh
@@ -516,22 +517,24 @@ tasks:
           done
         done
 
+  vuln:
+    desc: Run govulncheck (pinned version) on every Go module of the repository; fails on a reachable vulnerability
+    cmds:
+      - task: vuln-check
+
   vuln-check:
-    desc: Run govulncheck on all modules in the workspace
+    desc: Run govulncheck (pinned version) on every Go module of the repository; fails on a reachable vulnerability
     cmds:
       - |
-        which govulncheck > /dev/null 2>&1 || {{.GOCMD}} install golang.org/x/vuln/cmd/govulncheck@latest
         for module in {{.ALL_GO_MOD_DIRS}}; do
           echo "→ Checking vulnerabilities in $module"
-          (cd "$module" && GOWORK="{{.GOWORK_VAL}}" govulncheck ./...) || exit 1
+          (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} run {{.GOVULNCHECK}} ./...) || exit 1
         done
 
   vuln-check-relayproxy:
-    desc: Run govulncheck on the relay proxy only
+    desc: Run govulncheck (pinned version) on the relay proxy only
     cmds:
-      - |
-        which govulncheck > /dev/null 2>&1 || {{.GOCMD}} install golang.org/x/vuln/cmd/govulncheck@latest
-        GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/... ./internal/relay/...
+      - GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} run {{.GOVULNCHECK}} ./cmd/relayproxy/... ./internal/relay/...
 
   docs-schema:
     desc: Regenerate the schemas in .schema/ and the schema reference docs/reference/schema.md and docs/userguide/reference/schema.md (a test fails when they are stale)

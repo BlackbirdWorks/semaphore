@@ -25,7 +25,8 @@ sha256sum --ignore-missing -c checksums.txt
 gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore
 ```
 
-- Images are not attested or signed; the release archives are.
+- Images and `checksums.txt` are signed with keyless cosign signatures; see
+  [Verify a release](../userguide/relay-proxy/install.md#verify-a-release) for the commands.
 - There are no 32-bit builds.
 
 ## Docker
