@@ -39,6 +39,7 @@ segments:
 	ddbBootFile = "ddb.yaml"
 	ddbSegFile  = "ddbseg.yaml"
 	ddbSnap     = "vip"
+	ddbListURL  = "s3://bkt/ids/list.txt"
 	ddbKeys     = "cats"
 )
 
@@ -100,7 +101,12 @@ type fullAfterOne struct {
 
 func (f fullAfterOne) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
 	if f.applies.Add(1) == 1 {
-		return f.Store.Apply(ctx, ref, change)
+		changed, held, err := f.Store.Apply(ctx, ref, change)
+		if err != nil {
+			return changed, held, fmt.Errorf("inner apply: %w", err)
+		}
+
+		return changed, held, nil
 	}
 
 	return 0, true, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
@@ -337,7 +343,7 @@ func TestRun_dynamoSyncPendingWithoutVersion(t *testing.T) {
 	probe := newWorld()
 	probe.s3.put("ids/list.txt", "a\nb\n")
 
-	args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
+	args := []string{cmdSync, flagOnce, flagFrom, ddbListURL, flagSegment, ddbSnap}
 	require.NoError(t, probe.run(t, nil, "", args...).err)
 
 	world := newWorld()
@@ -396,7 +402,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			world := newWorld()
 			world.s3.put("ids/list.txt", "a\nb\n")
 
-			args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
+			args := []string{cmdSync, flagOnce, flagFrom, ddbListURL, flagSegment, ddbSnap}
 
 			first := world.run(t, nil, "", args...)
 			require.NoError(t, first.err)

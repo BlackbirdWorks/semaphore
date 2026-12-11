@@ -392,7 +392,9 @@ func (s *Store) SetPending(ctx context.Context, key, id string) (string, error) 
 }
 
 // Check implements [store.Store]: the server has no size limit that the adapter guards, so every plan is accepted.
-func (*Store) Check(context.Context, *store.Ref, *store.Plan) error { return nil }
+func (*Store) Check(context.Context, *store.Ref, iter.Seq[string], iter.Seq[string]) error {
+	return nil
+}
 
 // ClearPending implements [store.Store].
 func (s *Store) ClearPending(ctx context.Context, key, id string) error {

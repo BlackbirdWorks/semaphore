@@ -48,10 +48,10 @@ func TestCheckID(t *testing.T) {
 		name    string
 		id      string
 	}{
-		{name: "plain", id: "user-1"},
+		{name: namePlain, id: "user-1"},
 		{name: "hash", id: "a#b"},
 		{name: "longest", id: strings.Repeat("a", dynamoproto.MaxIDBytes)},
-		{name: "empty", id: "", wantErr: dynamoproto.ErrEmptyID},
+		{name: nameEmpty, id: "", wantErr: dynamoproto.ErrEmptyID},
 		{name: "not utf8", id: "\xff\xfe", wantErr: dynamoproto.ErrNotUTF8},
 		{name: "too long", id: strings.Repeat("a", dynamoproto.MaxIDBytes+1), wantErr: dynamoproto.ErrIDTooLong},
 	}
@@ -75,6 +75,11 @@ func TestCheckID(t *testing.T) {
 	}
 }
 
+const (
+	namePlain = "plain"
+	nameEmpty = "empty"
+)
+
 func TestCheckIndexedID(t *testing.T) {
 	t.Parallel()
 
@@ -83,12 +88,17 @@ func TestCheckIndexedID(t *testing.T) {
 		name    string
 		id      string
 	}{
-		{name: "plain", id: "user-1"},
+		{name: namePlain, id: "user-1"},
 		{name: "the sort key limit", id: strings.Repeat("a", dynamoproto.MaxIndexedIDBytes)},
-		{name: "one over the sort key", id: strings.Repeat("a", dynamoproto.MaxIndexedIDBytes+1), wantErr: dynamoproto.ErrIDTooLong},
-		{name: "partition key limit is too long for the index", id: strings.Repeat("a", dynamoproto.MaxIDBytes),
-			wantErr: dynamoproto.ErrIDTooLong},
-		{name: "empty", id: "", wantErr: dynamoproto.ErrEmptyID},
+		{
+			name: "one over the sort key", id: strings.Repeat("a", dynamoproto.MaxIndexedIDBytes+1),
+			wantErr: dynamoproto.ErrIDTooLong,
+		},
+		{
+			name: "partition key limit is too long for the index", id: strings.Repeat("a", dynamoproto.MaxIDBytes),
+			wantErr: dynamoproto.ErrIDTooLong,
+		},
+		{name: nameEmpty, id: "", wantErr: dynamoproto.ErrEmptyID},
 	}
 
 	for _, tt := range tests {
@@ -115,8 +125,8 @@ func TestCheckName(t *testing.T) {
 		segment string
 		wantErr bool
 	}{
-		{name: "plain", segment: "beta-users_2"},
-		{name: "empty", segment: "", wantErr: true},
+		{name: namePlain, segment: "beta-users_2"},
+		{name: nameEmpty, segment: "", wantErr: true},
 		{name: "hash", segment: "a#b", wantErr: true},
 		{name: "upper", segment: "Beta", wantErr: true},
 	}
@@ -161,10 +171,14 @@ func TestDecodeMeta(t *testing.T) {
 			},
 			wantVer: "m:7:2026-12-01T10:00:00Z",
 		},
-		{name: "version only", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "2"}},
-			want: dynamoproto.Meta{Version: 2}, wantVer: "m:2"},
-		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{keyMembers: "0"}},
-			want: dynamoproto.Meta{HasMembers: true}},
+		{
+			name: "version only", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "2"}},
+			want: dynamoproto.Meta{Version: 2}, wantVer: "m:2",
+		},
+		{
+			name: "empty count", raw: dynamoproto.Raw{N: map[string]string{keyMembers: "0"}},
+			want: dynamoproto.Meta{HasMembers: true},
+		},
 		{
 			name: "layout",
 			raw:  dynamoproto.Raw{S: map[string]string{"layout": "set"}},

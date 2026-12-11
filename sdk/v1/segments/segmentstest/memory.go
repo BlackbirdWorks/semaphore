@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strconv"
 	"sync"
@@ -55,8 +56,9 @@ var _ store.Store = (*Memory)(nil)
 // NewMemory returns an empty store.
 func NewMemory() *Memory {
 	return &Memory{
-		members: map[string]map[string]struct{}{}, locks: map[string]string{}, lockExp: map[string]time.Time{}, values: map[string]string{},
-		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
+		members: map[string]map[string]struct{}{}, locks: map[string]string{}, lockExp: map[string]time.Time{},
+		values: map[string]string{},
+		metas:  map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
 		seen: map[string]int{}, after: map[string]func(){},
 	}
 }
@@ -96,7 +98,7 @@ func (m *Memory) WithPageSize(n int, twice bool) {
 	m.pageSize, m.twice = n, twice
 }
 
-// WithLockExpiry makes the locks of the store live by the clock of the process (the elapsed reading of modules/core/clock, which a test drives
+// WithLockExpiry makes the locks of the store live by the elapsed reading of modules/core/clock (which a test drives
 // with clocktest), as a server does: a lock taken or renewed for a ttl is free once that time has passed, and a call
 // that carries a ttl (Lock, Apply) pushes the end forward when the token holds the lock. Without it a lock never ends
 // by itself (only [Memory.Expire] ends it), which is what most tests want. A lock set by [Memory.Hold] has no end.
@@ -105,30 +107,6 @@ func (m *Memory) WithLockExpiry() {
 	defer m.mu.Unlock()
 
 	m.expiry = true
-}
-
-// holder returns the token that holds the lock of the segment; an expired lock is free. The caller holds the mutex.
-func (m *Memory) holder(ref *store.Ref) (string, bool) {
-	token, held := m.locks[ref.Key]
-	if !held {
-		return "", false
-	}
-
-	if end, ends := m.lockExp[ref.Key]; m.expiry && ends && !clock.Mono().Before(end) {
-		delete(m.locks, ref.Key)
-		delete(m.lockExp, ref.Key)
-
-		return "", false
-	}
-
-	return token, true
-}
-
-// push moves the end of the lock of the segment to ttl from now. The caller holds the mutex.
-func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
-	if m.expiry && ttl > 0 {
-		m.lockExp[ref.Key] = clock.Mono().Add(ttl)
-	}
 }
 
 // Heal ends the failures that [Memory.Fail], [Memory.FailFrom] and [Memory.LoseReply] set for an operation.
@@ -576,7 +554,9 @@ func (m *Memory) SetPending(ctx context.Context, key, id string) (string, error)
 }
 
 // Check implements [store.Store]: the memory store holds any list.
-func (*Memory) Check(context.Context, *store.Ref, *store.Plan) error { return nil }
+func (*Memory) Check(context.Context, *store.Ref, iter.Seq[string], iter.Seq[string]) error {
+	return nil
+}
 
 // Mark sets the pending mark of a metadata key as another writer would, without a context and without failure
 // injection: a test sets up state with it.
@@ -697,5 +677,29 @@ func (m *Memory) runAfter(op string) {
 
 	if fn != nil {
 		fn()
+	}
+}
+
+// holder returns the token that holds the lock of the segment; an expired lock is free. The caller holds the mutex.
+func (m *Memory) holder(ref *store.Ref) (string, bool) {
+	token, held := m.locks[ref.Key]
+	if !held {
+		return "", false
+	}
+
+	if end, ends := m.lockExp[ref.Key]; m.expiry && ends && !clock.Mono().Before(end) {
+		delete(m.locks, ref.Key)
+		delete(m.lockExp, ref.Key)
+
+		return "", false
+	}
+
+	return token, true
+}
+
+// push moves the end of the lock of the segment to ttl from now. The caller holds the mutex.
+func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
+	if m.expiry && ttl > 0 {
+		m.lockExp[ref.Key] = clock.Mono().Add(ttl)
 	}
 }

@@ -91,10 +91,6 @@ type MetaWrite struct {
 	// are then not used): the count is true at the moment of the write, whoever wrote last. The set must lie in the slot
 	// of the metadata key. Nil counts nothing.
 	CountSet *Ref
-	// VersionOnly says that the writer no longer holds the lock (it was lost mid-call): the store raises the version
-	// (so that relays read again) and sets nothing else of the record, because the new holder's layout, mode and count
-	// win. A store that cannot do that may ignore it. The pending mark is still ended by [MetaWrite.ClearPending].
-	VersionOnly bool
 	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
 	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
 	ClearPending string
@@ -103,6 +99,10 @@ type MetaWrite struct {
 	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
 	// than none.
 	HasMembers bool
+	// VersionOnly says that the writer no longer holds the lock (it was lost mid-call): the store raises the version
+	// (so that relays read again) and sets nothing else of the record, because the new holder's layout, mode and count
+	// win. A store that cannot do that may ignore it. The pending mark is still ended by [MetaWrite.ClearPending].
+	VersionOnly bool
 }
 
 // Meta is the record of a segment that the writer keeps in the store.
@@ -121,14 +121,6 @@ type Meta struct {
 	Members int64
 	// HasMembers says that Members is known.
 	HasMembers bool
-}
-
-// Plan is the change that a writer is about to make to the members of a segment, as two lists of ids.
-type Plan struct {
-	// Adds are the ids that are not members yet.
-	Adds iter.Seq[string]
-	// Removes are the ids that are members and will go.
-	Removes iter.Seq[string]
 }
 
 // Locker is the lock that lets one writer of a segment at a time work.
@@ -169,10 +161,10 @@ type Writer interface {
 	// that call through, and the next call finds out.
 	Apply(ctx context.Context, ref *Ref, change *Change) (changed int64, held bool, err error)
 	// Check tells, before the writer has written anything, whether the store can hold the members that remain when the
-	// plan is done (the current members, less the removes, plus the adds). A store that has no limit on the size of a
+	// change is done (the current members, less the removes, plus the adds). A store that has no limit on the size of a
 	// segment answers nil. A store that has one refuses a list that would not fit with an error that wraps [ErrRefused],
 	// so that nothing is half applied: the writer calls it once for the whole call, on the final list.
-	Check(ctx context.Context, ref *Ref, plan *Plan) error
+	Check(ctx context.Context, ref *Ref, adds, removes iter.Seq[string]) error
 	// Replace makes the members exactly the ids, so that a reader sees the old list or the new one and never a part.
 	// It runs under the lock of the token: a lock that another token holds is an error and nothing changes; a free
 	// lock (the writer's has lived its ttl) is taken for the token, as Lock does. It releases the lock when it is done;

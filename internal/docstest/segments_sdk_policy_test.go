@@ -48,7 +48,7 @@ func TestSegmentsSDKPage_DynamoDBPolicyMatchesTheAdapter(t *testing.T) {
 	assert.Contains(t, doc.Statement[0].Resource[1], "/index/members_idx")
 }
 
-// The set size estimate and its two examples on the DynamoDB section are computed with the same function that the writer
+// The set size estimate and its two examples on the DynamoDB section are computed with the function that the writer
 // uses, so a change of the rule or of the limit fails here.
 func TestSegmentsSDKPage_DynamoDBSetEstimate(t *testing.T) {
 	t.Parallel()
@@ -63,8 +63,8 @@ func TestSegmentsSDKPage_DynamoDBSetEstimate(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		idBytes int
 		want    string
+		idBytes int
 	}{
 		{name: "a UUID", idBytes: 36, want: "at most 11,348 ids"},
 		{name: "twenty bytes", idBytes: 20, want: "at most 20,428 ids"},

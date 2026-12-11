@@ -170,7 +170,7 @@ func TestDocker_dynamoSync(t *testing.T) {
 	world := newEmulatorWorld(t)
 	world.s3.put("ids/list.txt", "a\nb\n")
 
-	args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
+	args := []string{cmdSync, flagOnce, flagFrom, ddbListURL, flagSegment, ddbSnap}
 
 	require.NoError(t, world.run(t, "", args...).err)
 

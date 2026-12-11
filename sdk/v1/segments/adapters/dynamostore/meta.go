@@ -190,6 +190,7 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 	if !meta.VersionOnly {
 		names["#l"], names["#m"], names["#n"] = dynamoproto.AttrLayout, dynamoproto.AttrMode, dynamoproto.AttrMembers
 		values[":l"], values[":m"] = str(string(meta.Layout)), str(meta.Mode)
+
 		sets = append(sets, "#l = :l", "#m = :m")
 
 		if known {

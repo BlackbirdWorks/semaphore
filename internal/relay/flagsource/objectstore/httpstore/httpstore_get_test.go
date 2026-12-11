@@ -994,8 +994,8 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 	}{
 		{name: "authorize and fetch inside the budget", timeout: time.Minute, wantServerRequests: 1},
 		{
-			name: "authorize used the whole budget: the fetch gets none and never reaches the server", timeout: 50 * time.Millisecond,
-			authUsesTheBudget: true, wantErr: true,
+			name:    "authorize used the whole budget: the fetch gets none and never reaches the server",
+			timeout: 50 * time.Millisecond, authUsesTheBudget: true, wantErr: true,
 		},
 	}
 

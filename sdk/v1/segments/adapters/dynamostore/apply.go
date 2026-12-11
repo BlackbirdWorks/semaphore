@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"slices"
 
@@ -119,18 +120,19 @@ func (s *Store) applyBatch(
 // less the removes, plus the adds, sized by [dynamoproto.SetItemBytes] with the room that the item keeps for its other
 // attributes. The keys layout has no such limit, but a member id over [dynamoproto.MaxIndexedIDBytes] is refused. The writer asks once for a whole call, so a list that does not fit
 // writes nothing, and a list that fits only after its removes is accepted.
-func (s *Store) Check(ctx context.Context, ref *store.Ref, plan *store.Plan) error {
+func (s *Store) Check(ctx context.Context, ref *store.Ref, adds, removes iter.Seq[string]) error {
 	name, err := refName(ref)
 	if err != nil {
 		return err
 	}
 
-	if ref.Layout == store.LayoutKeys { // no size limit, but an id that the index cannot hold is refused before a write
-		if plan.Adds == nil {
+	// the keys layout has no size limit, but an id that the index cannot hold is refused before a write
+	if ref.Layout == store.LayoutKeys {
+		if adds == nil {
 			return nil
 		}
 
-		for id := range plan.Adds {
+		for id := range adds {
 			idErr := dynamoproto.CheckIndexedID(id)
 			if idErr != nil {
 				return fmt.Errorf("%w: member id: %w", store.ErrRefused, idErr)
@@ -151,14 +153,14 @@ func (s *Store) Check(ctx context.Context, ref *store.Ref, plan *store.Plan) err
 		final[id] = struct{}{}
 	}
 
-	if plan.Removes != nil {
-		for id := range plan.Removes {
+	if removes != nil {
+		for id := range removes {
 			delete(final, id)
 		}
 	}
 
-	if plan.Adds != nil {
-		for id := range plan.Adds {
+	if adds != nil {
+		for id := range adds {
 			final[id] = struct{}{}
 		}
 	}

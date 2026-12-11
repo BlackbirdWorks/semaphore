@@ -2,6 +2,7 @@ package segments_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"testing"
 	"time"
@@ -44,11 +45,17 @@ func (p *probeSource) Next() (segmentadmin.Record, error) {
 func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.Source) (*segments.Report, error) {
 	t.Helper()
 
+	call := writer.AddFrom
 	if remove {
-		return writer.RemoveFrom(t.Context(), segVIP, src)
+		call = writer.RemoveFrom
 	}
 
-	return writer.AddFrom(t.Context(), segVIP, src)
+	rep, err := call(t.Context(), segVIP, src)
+	if err != nil {
+		return rep, fmt.Errorf("streaming call: %w", err)
+	}
+
+	return rep, nil
 }
 
 // TestWriter_streamingKeepsTheLock: a streaming call whose input takes 100 s keeps the one-minute lock by renewing it

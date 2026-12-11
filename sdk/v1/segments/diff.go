@@ -365,7 +365,7 @@ func (r *run) checkFit(ctx context.Context, changes int64) error {
 		}
 	}
 
-	err := r.writer.store.Check(ctx, &r.seg.ref, &store.Plan{Adds: pick(stateNew), Removes: pick(stateStale)})
+	err := r.writer.store.Check(ctx, &r.seg.ref, pick(stateNew), pick(stateStale))
 	if err != nil {
 		return fmt.Errorf("check the members: %w", err)
 	}
@@ -948,6 +948,31 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	return nil
 }
 
+// nextRecord reads one record of a streaming call: it stops for a context that ended and renews the lock first, because
+// the source may be slow and the lock lives a minute. The end of the input is [io.EOF], unwrapped.
+func (r *run) nextRecord(ctx context.Context, src Source) (segmentadmin.Record, error) {
+	err := ctx.Err()
+	if err != nil {
+		return segmentadmin.Record{}, fmt.Errorf("stopped: %w", err)
+	}
+
+	err = r.keepLock(ctx)
+	if err != nil {
+		return segmentadmin.Record{}, err
+	}
+
+	rec, err := src.Next()
+	if errors.Is(err, io.EOF) {
+		return rec, io.EOF
+	}
+
+	if err != nil {
+		return rec, fmt.Errorf("read the input: %w", err)
+	}
+
+	return rec, nil
+}
+
 // applyAll reads the list and applies it in batches, without reading the store.
 func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 	size := r.writer.cfg.batch * r.writer.cfg.pipeline
@@ -960,23 +985,13 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 	}
 
 	for {
-		err := ctx.Err()
-		if err != nil {
-			return r.partial(ctx, fmt.Errorf("stopped: %w", err))
-		}
-
-		err = r.keepLock(ctx) // the source may be slow: the lock lives a minute, so it is renewed as it is read
-		if err != nil {
-			return r.partial(ctx, err)
-		}
-
-		rec, err := src.Next()
+		rec, err := r.nextRecord(ctx, src)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 
 		if err != nil {
-			return r.partial(ctx, fmt.Errorf("read the input: %w", err))
+			return r.partial(ctx, err)
 		}
 
 		r.rep.Read++

@@ -88,8 +88,8 @@ const (
 const MaxIDBytes = maxPartitionKey - len(Namespace) - MaxNameLen - len("##")
 
 // MaxIndexedIDBytes is the longest member id that the writer puts in the keys layout: the id is also the sort key
-// ([AttrMID]) of the index [IndexMembers], and DynamoDB limits the value of a sort key to 1,024 bytes (a partition key to
-// 2,048, see "Service, account, and table quotas" in the DynamoDB developer guide). A longer id still reads (the lookup
+// ([AttrMID]) of the index [IndexMembers], and DynamoDB limits the value of a sort key to 1,024 bytes (a partition
+// key to 2,048, see "Service, account, and table quotas" in the DynamoDB developer guide). A longer id still reads (the lookup
 // uses the partition key only) but cannot be written by the SDK.
 const MaxIndexedIDBytes = 1024
 

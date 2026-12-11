@@ -44,7 +44,7 @@ func metaOf(members, layout, mode string) map[string]string {
 	}
 }
 
-// metaLost is the record that a writer that lost the lock leaves: the version moved, the new holder's fields are not set.
+// metaLost is the record that a writer that lost the lock leaves: the version moved, nothing else is set.
 func metaLost() map[string]string {
 	meta := metaOf("", "", "")
 	delete(meta, "members")

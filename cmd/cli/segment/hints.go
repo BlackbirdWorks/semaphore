@@ -72,6 +72,26 @@ func (s *session) unreadableLines(ctx context.Context, err error) []string {
 	}
 }
 
+// partialLines are the state and next step of a change that was applied in part. A set that filled up half way is not
+// cured by running the command again.
+func partialLines(partial, tooLarge bool) []string {
+	switch {
+	case partial && tooLarge:
+		return []string{
+			"state: the set does not fit in one item of the table, and the change was applied in part: the ids that " +
+				"fit before the limit were written (the counts are above)",
+			"next: use layout: keys for this segment in the segments file, then run the command again",
+		}
+	case partial:
+		return []string{
+			"state: the change was applied in part, or may have been: the segment may hold some of the ids",
+			"next: run the same command again, it finishes the work",
+		}
+	}
+
+	return nil
+}
+
 // hint adds to err the state and the next command of each failure of the writer that it holds (also when they are
 // joined): a change that was applied in part, a version key or a metadata record that was not written, a lock that was
 // not released. Any other error is returned as it is.
@@ -88,17 +108,7 @@ func (s *session) hint(ctx context.Context, err error) error {
 
 	tooLarge := errors.Is(err, dynamoproto.ErrSetTooLarge)
 	partial := errors.Is(err, segments.ErrPartial)
-
-	if partial && tooLarge {
-		lines = append(lines,
-			"state: the set does not fit in one item of the table, and the change was applied in part: the ids that "+
-				"fit before the limit were written (the counts are above)",
-			"next: use layout: keys for this segment in the segments file, then run the command again")
-	} else if partial {
-		lines = append(lines,
-			"state: the change was applied in part, or may have been: the segment may hold some of the ids",
-			"next: run the same command again, it finishes the work")
-	}
+	lines = append(lines, partialLines(partial, tooLarge)...)
 
 	if errors.Is(err, segments.ErrNotAnnounced) {
 		lines = append(lines,
