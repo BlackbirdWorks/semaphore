@@ -71,6 +71,12 @@ type Exporter struct {
 	// Ticks, when set, drives the background retry in place of a timer of [Exporter.RetryInterval]: each value is one
 	// pass. It is the seam of a test; leave it nil.
 	Ticks <-chan time.Time
+	// Roller folds the closed buckets this exporter counted in, from the background loop (see the package
+	// documentation); nil turns the roll-up off.
+	Roller Roller
+	// Jitter gives the random wait, up to its argument, added to the time a bucket is due for a pass; nil takes a random
+	// one. It is the seam of a test.
+	Jitter func(limit time.Duration) time.Duration
 	// stop ends the background retry, and idle is closed when it is over; both are nil while none runs.
 	stop context.CancelFunc
 	idle chan struct{}
@@ -97,6 +103,7 @@ type Exporter struct {
 	mu              sync.Mutex
 	skipping        bool
 	noTable         bool
+	rollFailing     bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -300,11 +307,18 @@ func (e *Exporter) stopRetry() {
 	<-idle
 }
 
-// retry is one background pass: it writes what the ledger holds dirty or due. It makes a root span of its own, never
-// under the span of an export, and only when there is something to write.
+// retry is one background pass: it writes what the ledger holds dirty or due, then makes the roll-up passes that are
+// due. Each part makes a root span of its own, never under the span of an export, and only when there is work.
 func (e *Exporter) retry(ctx context.Context) error {
+	e.retryWrites(ctx)
+	e.rollUpDuty(ctx)
+
+	return nil
+}
+
+func (e *Exporter) retryWrites(ctx context.Context) {
 	if !e.acquire(ctx) {
-		return nil
+		return
 	}
 
 	defer e.release()
@@ -316,15 +330,13 @@ func (e *Exporter) retry(ctx context.Context) error {
 	e.ledgerMu.Unlock()
 
 	if !due {
-		return nil
+		return
 	}
 
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, retryOperation)
 	defer span.End()
 
 	e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
-
-	return nil
 }
 
 // flush writes the plan of the ledger and settles the answers. The caller holds the write phase (see

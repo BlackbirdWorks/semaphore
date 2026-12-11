@@ -23,6 +23,7 @@ const (
 	AttrExp     = "exp"
 	AttrPass    = "pass"
 	AttrFinal   = "final"
+	AttrUntil   = "until"
 	AttrGPK     = "gpk"
 	AttrGSK     = "gsk"
 )
@@ -202,6 +203,16 @@ const (
 	// MarkerSK is the sort key of the marker of a folded bucket, the first item of its aggregate partition.
 	MarkerSK = "!"
 )
+
+// ClaimSK is the sort key of the claim item of a bucket, in its aggregate partition: after the marker and before every
+// flag item (it starts with the byte of the marker, which no flag item does). A relay that is about to fold the bucket
+// puts the time until which it does in [AttrUntil]; the claim only saves the other relays the work, the fold does
+// not depend on it.
+const ClaimSK = "!c"
+
+// ClaimLife is how long a claim of a bucket lasts: a relay that finds a live claim leaves the bucket alone for that
+// long.
+const ClaimLife = 10 * time.Minute
 
 // AggHourPK is the partition key of the aggregates of the hour that starts at start in a flag set: one item for each
 // flag ([AggSK]) and the marker ([MarkerSK]).

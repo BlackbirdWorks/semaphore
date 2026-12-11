@@ -61,6 +61,10 @@ type Exporter struct {
 	// DailyBuckets turns the daily buckets of a usage exporter off when false. Unset means on.
 	DailyBuckets *bool `json:"dailyBuckets,omitempty" validate:"-" yaml:"dailyBuckets,omitempty"`
 
+	// RollUp turns off, when false, the roll-up of closed usage buckets that the relay makes for a dynamodb usage
+	// exporter. Unset means on (the relay then needs more permissions on the table).
+	RollUp *bool `json:"rollUp,omitempty" validate:"-" yaml:"rollUp,omitempty"`
+
 	// KeyPrefix starts the keys of a usage exporter that has a key prefix (valkey, redis), or the names of the two
 	// collections of a mongodb one. Unset means semaphore:usage (semaphore_usage for mongodb).
 	KeyPrefix string `json:"keyPrefix,omitempty" validate:"-" yaml:"keyPrefix,omitempty"`

@@ -1,0 +1,259 @@
+package dynamodbexporter_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/smithy-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+// relay is a relay instance: an exporter driven by ticks, with a fixed jitter of zero (a bucket is due at its pass
+// time).
+type relay struct {
+	exp   *dynamodbexporter.Exporter
+	ticks chan time.Time
+}
+
+func (w *world) relayOn(t *testing.T, client dynamodbexporter.Client) *relay {
+	t.Helper()
+
+	ticks := make(chan time.Time)
+	exp := w.writer(t, client)
+	exp.Ticks = ticks
+	exp.Jitter = func(time.Duration) time.Duration { return 0 }
+
+	return &relay{exp: exp, ticks: ticks}
+}
+
+// tick runs one background pass and waits until it is over (the second tick is taken after the first pass ended).
+func (r *relay) tick(now time.Time) {
+	r.ticks <- now
+
+	r.ticks <- now
+}
+
+// count makes the relay count a flag in the hour of the start.
+func (w *world) count(t *testing.T, r *relay, flag string, n int64) {
+	t.Helper()
+
+	export(t, r.exp, w.record(flag, n))
+}
+
+type fleet struct {
+	east, west []*relay
+}
+
+func (f fleet) all() []*relay { return append(append([]*relay{}, f.east...), f.west...) }
+
+// A fleet of 3 relays in each of 2 regions counts one bucket; once it is due, each region folds it at most once, the
+// others find the marker or the claim, and the readers take the cheap path.
+func TestExporter_RollUpDuty_Fleet(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+
+	var fl fleet
+
+	for range 3 {
+		fl.east = append(fl.east, w.relayOn(t, w.table.Region(eastRegion)))
+		fl.west = append(fl.west, w.relayOn(t, w.table.Region(westRegion)))
+	}
+
+	for _, r := range fl.east {
+		r.exp.Roller = w.roller(t, w.table.Region(eastRegion))
+	}
+
+	for _, r := range fl.west {
+		r.exp.Roller = w.roller(t, w.table.Region(westRegion))
+	}
+
+	want := map[string]int64{}
+
+	for i, r := range fl.all() {
+		w.count(t, r, "flag-a", int64(i+1))
+		w.count(t, r, "flag-b", 2)
+
+		want["flag-a"] += int64(i + 1)
+		want["flag-b"] += 2
+	}
+
+	w.converge()
+
+	// nothing is due yet: no roll-up call
+	queries := w.table.Stats(eastRegion).Queries
+
+	for _, r := range fl.all() {
+		r.tick(w.table.Now())
+	}
+
+	w.table.Advance(firstPass())
+
+	for _, r := range fl.all() {
+		r.tick(w.table.Now())
+	}
+
+	passes := func(rs []*relay) (folded, byMarker, byClaim int) {
+		for _, r := range rs {
+			stats := r.exp.Stats()
+			folded += stats.RollUpPasses
+			byMarker += stats.RollUpSkippedMarker
+			byClaim += stats.RollUpSkippedClaim
+
+			assert.Zero(t, stats.RollUpFailed)
+		}
+
+		return
+	}
+
+	// the hour and the day: the day is not due yet, so the three relays of a region owe one pass for the hour
+	for name, rs := range map[string][]*relay{eastRegion: fl.east, westRegion: fl.west} {
+		folded, byMarker, byClaim := passes(rs)
+
+		assert.Equal(t, 1, folded, name+": one fold at most, and one at least (nobody else was ahead of the first)")
+		assert.Equal(t, 2, byMarker+byClaim, name+": the other two found the marker or the claim")
+	}
+
+	assert.Positive(t, w.table.Stats(eastRegion).Queries-queries)
+
+	w.converge()
+
+	before := w.table.Stats(westRegion)
+	assert.Equal(t, want, w.whole(t, westRegion))
+	assert.Equal(t, 1, w.table.Stats(westRegion).Queries-before.Queries, "the readers take the cheap path")
+}
+
+// A count that arrives after the first pass is in the aggregate after the final pass.
+func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	first := w.relayOn(t, w.table.Region(eastRegion))
+	first.exp.Roller = w.roller(t, w.table.Region(eastRegion))
+
+	w.count(t, first, "flag-a", 5)
+	w.table.Advance(firstPass())
+	first.tick(w.table.Now())
+
+	assert.Equal(t, 1, first.exp.Stats().RollUpPasses)
+
+	late := w.relayOn(t, w.table.Region(westRegion))
+	export(t, late.exp, usageEvent(globalSet, "flag-a", 7, hourOfStart().Add(time.Minute)))
+	w.converge()
+
+	w.table.Advance(dynamoschema.FinalPassAt(hourOfStart().Add(time.Hour)).Sub(w.table.Now()) + time.Minute)
+	first.tick(w.table.Now())
+
+	assert.Equal(t, 3, first.exp.Stats().RollUpPasses, "the final pass of the hour and the first of the day")
+	w.converge()
+	assert.Equal(t, map[string]int64{"flag-a": 12}, w.whole(t, eastRegion))
+}
+
+// denying refuses the queries of the fold, as a relay without the permission is refused.
+type denying struct {
+	*ddbglobal.Client
+}
+
+func (d denying) Query(
+	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
+) (*dynamodb.QueryOutput, error) {
+	return nil, &smithy.GenericAPIError{Code: "AccessDeniedException", Message: "ddbglobal"}
+}
+
+// A relay that may not query fails its passes with one log line, and reads stay right on the packed path.
+func TestExporter_RollUpDuty_AccessDenied(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+
+	r := w.relayOn(t, w.table.Region(eastRegion))
+	r.exp.Roller = w.roller(t, denying{Client: w.table.Region(eastRegion)})
+
+	require.NoError(t, r.exp.Export(ctx, []exporter.ExportableEvent{w.record("flag-a", 5)}))
+	w.table.Advance(firstPass())
+
+	for range 3 {
+		r.tick(w.table.Now())
+		w.table.Advance(dynamoschema.ClaimLife + time.Minute)
+	}
+
+	stats := r.exp.Stats()
+	assert.Equal(t, 3, stats.RollUpFailed)
+	assert.Zero(t, stats.RollUpPasses)
+	assert.Equal(t, 1, logs.FilterMessageSnippet("could not roll up").Len(), "one line, not one for each pass")
+
+	w.converge()
+	assert.Equal(t, map[string]int64{"flag-a": 5}, w.whole(t, eastRegion))
+}
+
+// With the roll-up off the relay makes no call for it.
+func TestExporter_RollUpDuty_Off(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	r := w.relayOn(t, w.table.Region(eastRegion))
+
+	w.count(t, r, "flag-a", 5)
+	w.table.Advance(firstPass())
+
+	before := w.table.Stats(eastRegion)
+
+	r.tick(w.table.Now())
+
+	after := w.table.Stats(eastRegion)
+	assert.Equal(t, before.Queries, after.Queries)
+	assert.Equal(t, before.Batches, after.Batches)
+	assert.Equal(t, before.BatchWrites, after.BatchWrites)
+	assert.Equal(t, dynamodbexporter.Stats{}.RollUpPasses, r.exp.Stats().RollUpPasses)
+}
+
+// hanging blocks the query of a fold until its context ends.
+type hanging struct {
+	*ddbglobal.Client
+
+	started chan struct{}
+	once    sync.Once
+}
+
+func (h *hanging) Query(
+	ctx context.Context, _ *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+) (*dynamodb.QueryOutput, error) {
+	h.once.Do(func() { close(h.started) })
+
+	<-ctx.Done()
+
+	return nil, wrapped(ctx.Err())
+}
+
+// Close ends a fold that is out: it returns, and no goroutine is left (the test binary checks that).
+func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	slow := &hanging{Client: w.table.Region(eastRegion), started: make(chan struct{})}
+	r := w.relayOn(t, w.table.Region(eastRegion))
+	r.exp.Roller = w.roller(t, slow)
+
+	w.count(t, r, "flag-a", 5)
+	w.table.Advance(firstPass())
+
+	r.ticks <- w.table.Now()
+
+	<-slow.started
+
+	require.NoError(t, r.exp.Close())
+	assert.Zero(t, r.exp.Stats().RollUpPasses)
+}
