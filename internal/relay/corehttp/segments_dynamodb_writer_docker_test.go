@@ -160,9 +160,8 @@ func TestE2E_DynamoDBWriterChangesReachTheRelay(t *testing.T) {
 }
 
 // A set segment that has lost its last member answers "not a member", with no error. The service deletes the attribute
-// of the set with its last element and leaves the item, which the row below reproduces with REMOVE: the writer's own
-// DELETE of the last element is tested on the in-memory fake, because the emulator refuses it
-// (https://github.com/BlackbirdWorks/gopherstack/issues/2576); enable the writer call here when that is fixed.
+// of the set with its last element and leaves the item; the writer's own DELETE of the last element does it here (the
+// emulator refused that DELETE until gopherstack 1.10.2, https://github.com/BlackbirdWorks/gopherstack/issues/2576).
 func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
 	t.Parallel()
 
@@ -170,15 +169,17 @@ func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
 
 	env.await(t, ddbFlagSet, ddbMemberA, true, "a member before")
 
-	_, err := env.tbl.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
-		TableName:        aws.String(env.tbl.name),
-		Key:              ddbKey(dynamoproto.MetaPK(ddbSetSeg), dynamoproto.SKSet),
-		UpdateExpression: aws.String("REMOVE " + dynamoproto.AttrIDs),
+	rep, err := env.writer.Remove(t.Context(), ddbSetSeg, []string{ddbMemberA, ddbMemberB})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), rep.Removed, "the only member")
+
+	got, err := env.tbl.client.GetItem(t.Context(), &dynamodb.GetItemInput{
+		TableName:      aws.String(env.tbl.name),
+		Key:            ddbKey(dynamoproto.MetaPK(ddbSetSeg), dynamoproto.SKSet),
+		ConsistentRead: aws.Bool(true),
 	})
 	require.NoError(t, err)
-
-	_, err = env.writer.Bump(t.Context(), ddbSetSeg)
-	require.NoError(t, err)
+	assert.NotContains(t, got.Item, dynamoproto.AttrIDs, "the service removed the attribute with the last element")
 
 	env.await(t, ddbFlagSet, ddbMemberA, false, "no member left")
 }

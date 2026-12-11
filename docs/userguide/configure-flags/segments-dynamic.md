@@ -68,7 +68,7 @@ db.versions.updateOne({ _id: "beta" }, { $set: { version: "2" } }, { upsert: tru
 The segments live in the table that holds the flags of the connection (`table`, default `semaphore_flags`). One table
 serves both: the flag items have `pk = v1#<file>`, the segment items have `pk = s1#<segment>...`, and the
 [flag source](../integrations/retrievers/dynamodb.md) never reads a segment item. This is tested against the gopherstack
-emulator of DynamoDB, not against AWS.
+emulator of DynamoDB (1.10.2), not against AWS.
 
 Create the table. It is the table of the flag source (key `pk`, `sk`, the index `changed`) plus the sparse index
 `members_idx`:
@@ -304,6 +304,9 @@ WARN DAX requests are failing: the lookups sent to DAX are unknown class=server 
 - A failing cluster does not make the relay unready: the flags still serve, and only the lookups sent to DAX are unknown.
 - If the cluster is not reachable at the start the relay starts anyway. The lookups that need DAX are unknown until the
   client finds the cluster members, which it retries on its own every few seconds: no restart is needed.
+- After an outage that closed the connections, a few lookups can fail once more (at most one for each connection of the
+  client): the library finds a closed connection only when it uses it, and does not retry that call. Those lookups are
+  unknown, never a wrong answer; then the lookups work again.
 
 If the cluster does not answer (unreachable, a timeout, throttled), the lookups of that evaluation are unknown and the
 rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the
@@ -330,9 +333,24 @@ This is accepted for segment data: the relay adds no settling wait.
 
 The writer SDK and the command line write to the table with a plain DynamoDB client, never through DAX.
 
-Checked against what: the routing, the window (replica lag included) and the failure behaviour are tested with fakes of
-the table and of a cluster that caches with a TTL and reads the table a little behind. The emulator we test with does not serve a DAX data plane that sees the tables of its
-DynamoDB endpoint, so no row has run against a real or emulated DAX cluster.
+Checked against what:
+
+- Against the gopherstack 1.10.2 emulator, with the real DAX client of the relay (`aws-dax-go-v2`) and the DAX data plane
+  of the emulator, which reads the tables of its DynamoDB endpoint: member, not a member and a missing key (`keys` and
+  `set` layouts); one evaluation that reads one segment from the table (inside its window) and another through DAX; a
+  cluster that goes away (the lookups are unknown, the table is not read in its place, the state is `failing`) and comes
+  back; and, with the item cache of the emulator on, the case this design exists for: DAX holds the answer "not a member",
+  the writer adds the member and raises the version, the segment with a version answers "member" at once from the table,
+  a segment without a version still answers "not a member" until the item TTL (the limit described above), and after the
+  window the relay is back on DAX and gets the new item, because the entry has expired.
+- One request of the lookups is changed for the emulator: it fails a `BatchGetItem` that carries a projection
+  ([gopherstack#2584](https://github.com/BlackbirdWorks/gopherstack/issues/2584)), so those rows send the request without
+  the projection. The relay itself still sends it, and no row has run the whole relay (the HTTP API with a `daxEndpoint`)
+  against the emulator yet.
+- With fakes of the table and of a cluster that caches with a TTL and reads the table a little behind: the routing, the
+  length of the window (replica lag included) and every failure class.
+- Not against a real DAX cluster: the item TTL of the emulator runs on real time and is short in the rows, a real cluster
+  has the TTL, node failover, throttling, TLS (`daxs://`) and IAM of AWS.
 
 ### Limits and costs
 
