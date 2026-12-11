@@ -320,10 +320,11 @@ func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets)
 		return nil, err
 	}
 
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) && s.startEnded() {
 		// the start deadline ended the read of an object that did not answer: the same cause, and the same reason, as the
 		// bound of the passes after the start (see timedOut), so that a hung file is not told twice with two reasons. The
-		// connection is not marked down: the object is slow, nothing says that the store is
+		// connection is not marked down: the object is slow, nothing says that the store is. A deadline of the store
+		// itself, before the start deadline or at a later pass, is a failed read as it was.
 		return startTimedOut(), nil
 	}
 

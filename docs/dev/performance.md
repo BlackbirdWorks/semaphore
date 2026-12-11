@@ -240,7 +240,7 @@ What the validation does now:
   check decoded with the engine loader, so it does not parse the file again and does not decode those flags again; it
   decodes only a flag that the check did not (one that passed at an earlier read), and the rest is taken over per flag.
 
-"Before" is the revision before the validation of #265, measured with test binaries built once (`-pgo=off`), pinned to
+"Before" is the revision before the pull request that made the reload validate a changed flag file once (`0bd745b25`; it already had the three whole-text readers of #265), measured with test binaries built once (`-pgo=off`), pinned to
 two cores (`taskset -c 2,3`), ten alternating rounds, `benchstat`. "Now" is the median of three runs of
 `BenchmarkReloadChanged` in `internal/relay/corehttp` on the revision of 2026-12-11 (`-pgo=off`, `-cpu 2`, a shared
 machine: read the times as indicative, the allocations are exact). The reload before the validation of #265 (`8575cf86c`,
@@ -257,8 +257,8 @@ the pull request #262) is in the last column, from the bisect of the performance
 
 A reload that changes little is one parse of the file (the validation; the build is handed its tree and the flags the
 check decoded) and the per-flag work of what changed. The table above includes the hand-over of the decoded flags (the
-next table is the step that made it). The check validates copies of the rules, so nothing it compiled (the compiled queries) reaches a served flag: the
-build resolves the rules against its own service.
+next table is the step that made it). The check validates copies of the rules, so nothing it compiled (the compiled
+queries) reaches a served flag: the build resolves the rules against its own service.
 
 `BenchmarkReloadChanged` before and after the hand-over (test binaries built once, `-cpu 2`, `-benchmem`, three runs; the
 allocations and bytes agree between runs within 0.1%):

@@ -49,6 +49,8 @@ const (
 	hangSlow
 	// hangSlowHonour answers what the store holds when the read began, after its delay, unless its context ends first.
 	hangSlowHonour
+	// hangDeadline answers at once with the deadline error of the store's own request timeout.
+	hangDeadline
 )
 
 // hangStore is a store whose reads of chosen keys hang.
@@ -108,6 +110,8 @@ func (h *hangStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 		case <-ctx.Done():
 			return objectstore.Object{}, fmt.Errorf("get: %w", context.Cause(ctx))
 		}
+	case hangDeadline:
+		return objectstore.Object{}, fmt.Errorf("get: %w", context.DeadlineExceeded)
 	case hangHonour:
 		h.memStore.gets.Add(1)
 		h.memStore.mu.Lock()
@@ -391,6 +395,32 @@ func TestSource_Run_ColdStartAHungFileHasOneReasonAtEveryPass(t *testing.T) {
 		for _, reason := range told {
 			assert.Equal(t, flagsource.ReasonTimeout, reason)
 		}
+
+		run.stop(t)
+	})
+}
+
+// A request timeout of the store itself is a failed read of the store (unavailable), at the start and after it, and
+// never the timeout of the start deadline: only a read that the start deadline ended is that.
+func TestSource_Run_AStoreDeadlineBeforeTheStartDeadlineIsAFailedRead(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.hang(fileB, hangDeadline, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		synctest.Wait()
+
+		events := run.drain()
+		both := setOf(events, "ab.yaml")
+		require.NotNil(t, both)
+		require.Len(t, both.Failed, 1)
+		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
+		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
+		assert.Contains(t, both.Failed[0].Detail, "the store could not be read now")
 
 		run.stop(t)
 	})
