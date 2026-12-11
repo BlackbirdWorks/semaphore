@@ -2,8 +2,11 @@ package segmenttest
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -62,11 +66,10 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 
 			// a record of another time: a call that rewrote it would show
 			planted := clock.Now().Add(-time.Hour).UTC()
-			_, err = backend.WriteMeta(ctx, segments.MetaKey("", ref.Name), &store.MetaWrite{
+			plant(ctx, t, backend, ref, &store.MetaWrite{
 				UpdatedAt: planted, Layout: first.Meta.Layout, Mode: first.Meta.Mode,
 				Members: first.Meta.Members, HasMembers: first.Meta.HasMembers,
 			})
-			require.NoError(t, err)
 
 			before, err := writer.Stat(ctx, ref.Name)
 			require.NoError(t, err)
@@ -111,14 +114,27 @@ type Raw interface {
 	Del(ctx context.Context, key string) error
 	// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
 	PTTL(ctx context.Context, key string) (int64, error)
+	// PTTLs reads the remaining life of several keys in ONE transaction of the server, so that every reading is taken
+	// against the same instant of the server's clock: a step of that clock moves them all the same way and cancels in
+	// a difference between two of them.
+	PTTLs(ctx context.Context, keys ...string) ([]int64, error)
 }
 
 // RunDamagedMeta pins what the writer does with a metadata record that was damaged on a real (or emulated) server: a
 // version that is not a number is rewritten by one bump, which sends one signal and leaves a record that the next
 // call reads; a key that holds a value that is not a hash is refused by every call with a typed error, nothing is
 // written (not a member, not the version key, not the record), and the value is still there.
-func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+//
+// A store whose records cannot hold a value of another type under the metadata key (DynamoDB: an item is a map of
+// attributes) passes [WithoutWrongType].
+func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), opts ...DamagedOption) {
 	t.Helper()
+
+	var cfg damagedConfig
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 
 	t.Run("a version that is not a number is repaired by one bump", func(t *testing.T) {
 		t.Parallel()
@@ -137,12 +153,43 @@ func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		)
 	}
 
+	t.Run("a first write that lost its lock leaves a record that the next write reads", func(t *testing.T) {
+		t.Parallel()
+
+		runLostFirstWrite(t, newStore)
+	})
+
+	t.Run("a swap that gets no answer, and sent nothing, writes nothing and leaves the mark", func(t *testing.T) {
+		t.Parallel()
+
+		runSwapNoAnswer(t, newStore)
+	})
+
+	if cfg.noWrongType {
+		return
+	}
+
+	t.Run("a record without layout and mode is repaired by one bump", func(t *testing.T) {
+		t.Parallel()
+
+		runNoLayout(t, newStore)
+	})
+
 	t.Run("a key of another type is refused with nothing written", func(t *testing.T) {
 		t.Parallel()
 
 		runWrongType(t, newStore)
 	})
 }
+
+// DamagedOption changes what [RunDamagedMeta] asks of a store.
+type DamagedOption func(*damagedConfig)
+
+type damagedConfig struct{ noWrongType bool }
+
+// WithoutWrongType leaves out the row of a metadata key that holds a value of another type: the store has no such
+// state.
+func WithoutWrongType() DamagedOption { return func(c *damagedConfig) { c.noWrongType = true } }
 
 func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	t.Helper()
@@ -211,6 +258,170 @@ func runLongVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	require.NoError(t, err)
 	require.NotNil(t, stat.Meta)
 	assert.Equal(t, int64(1), stat.Meta.Version, "the long version counts as zero")
+}
+
+// plant writes a record as a writer that holds the lock does, and gives the lock back.
+func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref, write *store.MetaWrite) {
+	t.Helper()
+
+	const token, life = "plant-token", time.Minute
+
+	own := *ref // the key of the segment as the writer derives it
+	if own.Key == "" {
+		own.Key = redisproto.DefaultKey("", ref.Name, redisproto.Layout(ref.Layout))
+	}
+
+	ref = &own
+
+	held, err := backend.Lock(ctx, ref, token, life)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, err = backend.WriteMeta(
+		ctx,
+		&store.Lease{Ref: ref, Token: token, TTL: life},
+		segments.MetaKey("", ref.Name),
+		write,
+	)
+	require.NoError(t, err)
+	require.NoError(t, backend.Unlock(ctx, ref, token))
+}
+
+// runLostFirstWrite: the signal of a first-ever write whose lock ended is a version-only write on a record that does
+// not exist. It must leave a record that decodes, so the next call of any writer goes through.
+func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, _ := newStore(t)
+	writer, ref := damagedWriter(t, backend)
+	ctx := t.Context()
+
+	plant(ctx, t, backend, ref, &store.MetaWrite{
+		UpdatedAt: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC), Layout: ref.Layout, Mode: "snapshot",
+		VersionOnly: true,
+	})
+
+	stat, err := writer.Stat(ctx, ref.Name)
+	require.NoError(t, err, "the relay's decoder reads the record")
+	require.NotNil(t, stat.Meta)
+	assert.Equal(t, int64(1), stat.Meta.Version)
+
+	const wantVersion = 2 // the version-only write counted one, this write counts the second
+
+	_, err = writer.Set(ctx, ref.Name, []string{"a", "b"})
+	require.NoError(t, err, "the next write goes through")
+
+	stat, err = writer.Stat(ctx, ref.Name)
+	require.NoError(t, err)
+	require.NotNil(t, stat.Meta)
+	assert.Equal(t, [2]any{int64(wantVersion), int64(wantVersion)}, [2]any{stat.Meta.Version, stat.Meta.Members})
+}
+
+// errNoAnswer is the failure of a call that got no answer (the network).
+var errNoAnswer = errors.New("no answer from the store")
+
+// replaceDown is a store whose swap can be made to fail with no answer, before anything was sent.
+type replaceDown struct {
+	store.Store
+
+	down atomic.Bool
+}
+
+func (r *replaceDown) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
+	if r.down.Load() {
+		return 0, errNoAnswer
+	}
+
+	writes, err := r.Store.Replace(ctx, ref, rep)
+	if err != nil {
+		return writes, fmt.Errorf("replace: %w", err)
+	}
+
+	return writes, nil
+}
+
+// runSwapNoAnswer: a writer whose swap gets no answer and sent nothing writes no member, leaves the pending mark it
+// set, returns the error as it is (nothing landed, so no ErrPartial and no ErrLockLost), and releases the lock by
+// token, so the next call goes through and ends the mark.
+func runSwapNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, _ := newStore(t)
+	wrapped := &replaceDown{Store: backend}
+	writer, ref := damagedWriter(t, wrapped)
+	ctx := t.Context()
+	metaKey := segments.MetaKey("", ref.Name)
+
+	before := []string{"a", "b"}
+
+	_, err := writer.Set(ctx, ref.Name, before)
+	require.NoError(t, err)
+
+	wrapped.down.Store(true)
+
+	_, err = writer.Set(ctx, ref.Name, []string{"c", "d"})
+	require.ErrorIs(t, err, errNoAnswer)
+	require.NotErrorIs(t, err, segments.ErrLockLost)
+	require.NotErrorIs(t, err, segments.ErrPartial)
+
+	got, ok, err := backend.Meta(ctx, metaKey)
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.NotEmpty(t, got.Pending, "the mark stays for the next writer")
+
+	members := 0
+
+	for id, memberErr := range writer.Members(ctx, ref.Name) {
+		require.NoError(t, memberErr)
+		assert.Contains(t, before, id)
+
+		members++
+	}
+
+	assert.Equal(t, len(before), members, "nothing was written")
+
+	wrapped.down.Store(false)
+
+	_, err = writer.Set(ctx, ref.Name, []string{"c", "d"})
+	require.NoError(t, err, "the lock was released by token")
+
+	got, _, err = backend.Meta(ctx, metaKey)
+	require.NoError(t, err)
+	assert.Empty(t, got.Pending)
+}
+
+// runNoLayout: a record with a version and a time but no layout and mode (left by a writer of an older release, or
+// by hand) is refused by a change like any damaged record, and one bump writes it whole.
+// storedVersion is the version that the damaged record of [runNoLayout] holds.
+const storedVersion = 3
+
+func runNoLayout(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	writer, ref := damagedWriter(t, backend)
+	ctx := t.Context()
+	metaKey := segments.MetaKey("", ref.Name)
+
+	require.NoError(t, raw.HSet(ctx, metaKey, "version", strconv.Itoa(storedVersion)))
+	require.NoError(t, raw.HSet(ctx, metaKey, "updatedAt", "2026-12-09T10:00:00Z"))
+
+	_, err := writer.Stat(ctx, ref.Name)
+	require.ErrorIs(t, err, segments.ErrBadMeta)
+
+	_, err = writer.Set(ctx, ref.Name, []string{"a"})
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable, "a change is refused before it writes")
+
+	_, err = writer.Bump(ctx, ref.Name)
+	require.NoError(t, err)
+
+	stat, err := writer.Stat(ctx, ref.Name)
+	require.NoError(t, err)
+	require.NotNil(t, stat.Meta)
+	assert.Equal(t, int64(storedVersion+1), stat.Meta.Version, "the bump counted on from the stored version")
+
+	_, err = writer.Set(ctx, ref.Name, []string{"a"})
+	require.NoError(t, err)
 }
 
 func runWrongType(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {

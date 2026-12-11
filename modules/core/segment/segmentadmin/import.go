@@ -71,7 +71,7 @@ type ImportOptions struct {
 	// caller that records a change of its own (a pending mark) sets it here, so that no other writer, which the same
 	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
 	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
-	AfterLock func(ctx context.Context) error
+	AfterLock func(ctx context.Context, token string) error
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
@@ -85,6 +85,11 @@ type ImportOptions struct {
 	TempTTL time.Duration
 	// AllowEmpty lets an input without a valid id empty the segment.
 	AllowEmpty bool
+	// Held says that the caller already holds the lock with Token and has read what its list is based on (the swap of
+	// the SDK writer): the run does not take the lock but renews it by token, strictly, and a lock that is not the
+	// token's, or has ended, is [ErrLockLost] with nothing written. False takes the lock at the start of the run, which
+	// is safe only for a caller that has read nothing yet (the CLI import).
+	Held bool
 	// DryRun reads and validates the input and writes nothing.
 	DryRun bool
 }
@@ -160,7 +165,6 @@ type importRun struct {
 	opts   ImportOptions
 	locked bool
 	staged bool
-	maybe  bool
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:
@@ -241,6 +245,10 @@ func (run *importRun) claim(ctx context.Context) error {
 		return fmt.Errorf("take the lock: %w", err)
 	}
 
+	if !held && run.opts.Held {
+		return ErrLockLost // the lock of the caller ended or was taken over: nothing is staged
+	}
+
 	if !held {
 		return ErrImportRunning
 	}
@@ -268,7 +276,7 @@ func (run *importRun) claim(ctx context.Context) error {
 	}
 
 	if run.opts.AfterLock != nil {
-		err = run.opts.AfterLock(ctx)
+		err = run.opts.AfterLock(ctx, run.token)
 		if err != nil {
 			return run.fail(ctx, err)
 		}
@@ -277,7 +285,8 @@ func (run *importRun) claim(ctx context.Context) error {
 	return nil
 }
 
-// lock takes the lock. The call is idempotent by the token, so it is sent again when its reply is lost.
+// lock takes the lock, or for a caller that holds it ([ImportOptions.Held]) renews it by token without taking it. The
+// call is idempotent by the token, so it is sent again when its reply is lost.
 func (run *importRun) lock(ctx context.Context) (bool, error) {
 	var (
 		held bool
@@ -285,7 +294,12 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 	)
 
 	for try := range tries {
-		held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		if run.opts.Held {
+			held, err = run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		} else {
+			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+		}
+
 		if err == nil || ctx.Err() != nil || try == tries-1 {
 			break
 		}
@@ -323,9 +337,14 @@ func (run *importRun) release(ctx context.Context, failure error) {
 		run.rep.CleanupFailed = err != nil // the ttl removes the key
 	}
 
+	run.locked = false
+
+	if run.opts.Held {
+		return // the caller owns the lock: it records the change under it and releases it
+	}
+
 	err := run.store.Unlock(cctx, run.keys.Lock, run.keys.Last, run.keys.Committed, run.token)
 	run.rep.CleanupFailed = run.rep.CleanupFailed || err != nil // the ttl removes the lock
-	run.locked = false
 }
 
 // fill reads the input and writes its ids to the temporary key in batches.

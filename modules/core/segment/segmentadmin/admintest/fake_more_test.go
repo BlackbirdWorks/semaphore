@@ -13,30 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 )
 
-func TestFake_editSet(t *testing.T) {
-	t.Parallel()
-
-	store := admintest.New()
-	ctx := t.Context()
-
-	added, locked, err := store.EditSet(ctx, lock, live, []string{"a", "b", "a"}, false)
-	require.NoError(t, err)
-
-	removed, _, err := store.EditSet(ctx, lock, live, []string{"a", "zz"}, true)
-	require.NoError(t, err)
-
-	_, _, err = store.EditSet(ctx, lock, live, []string{"b"}, true) // empties the set: the key goes
-	require.NoError(t, err)
-
-	store.Put(lock, token)
-
-	_, refused, err := store.EditSet(ctx, lock, live, []string{"c"}, false)
-	require.NoError(t, err)
-
-	assert.Equal(t, []any{int64(2), false, int64(1), true, []string(nil)},
-		[]any{added, locked, removed, refused, nonEmpty(store.Members(live))})
-}
-
 func nonEmpty(in []string) []string {
 	if len(in) == 0 {
 		return nil
@@ -62,16 +38,6 @@ func TestFake_lostReplies(t *testing.T) {
 
 			return nil
 		}, applied: func(store *admintest.Fake) bool { return len(store.Members(tmp)) == 1 }},
-		{name: "an edit", op: "EDIT", call: func(store *admintest.Fake) error {
-			store.Delete(lock) // no import runs
-
-			_, _, err := store.EditSet(t.Context(), lock, live, []string{"a"}, false)
-			if err != nil {
-				return fmt.Errorf("edit set: %w", err)
-			}
-
-			return nil
-		}, applied: func(store *admintest.Fake) bool { return len(store.Members(live)) == 1 }},
 		{name: "the swap", op: "SWAP", call: func(store *admintest.Fake) error {
 			_, _, err := store.Commit(t.Context(), commitEmpty())
 			if err != nil {
@@ -173,7 +139,7 @@ func TestFake_claim(t *testing.T) {
 	ctx := t.Context()
 
 	stale := "p:{s}:import:dead:new"
-	_, _ = store.SAdd(ctx, stale, []string{"junk"}, 0)
+	_, _ = store.Seed(ctx, stale, []string{"junk"}, 0)
 
 	foreign, err := store.Claim(ctx, lock, last, stale, tmp, token) // no lock yet
 	require.NoError(t, err)
@@ -212,9 +178,9 @@ func TestFake_afterCall(t *testing.T) {
 	store := admintest.New()
 	ran := make(chan struct{}, 1)
 
-	store.AfterCall("EDIT", func() { ran <- struct{}{} })
+	store.AfterCall("LOCK", func() { ran <- struct{}{} })
 
-	_, _, err := store.EditSet(t.Context(), lock, live, []string{"a"}, false)
+	_, err := store.Lock(t.Context(), lock, token, time.Hour)
 	require.NoError(t, err)
 
 	select {

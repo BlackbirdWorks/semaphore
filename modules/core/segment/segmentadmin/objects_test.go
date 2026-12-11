@@ -189,7 +189,7 @@ func TestObjectSourceImport(t *testing.T) {
 			t.Parallel()
 
 			store, objs := admintest.New(), admintest.NewObjects(2)
-			_, err := store.SAdd(t.Context(), liveKey, []string{memberJunk}, 0)
+			_, err := store.Seed(t.Context(), liveKey, []string{memberJunk}, 0)
 			require.NoError(t, err)
 
 			tt.setup(t, objs)

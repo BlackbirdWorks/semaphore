@@ -29,11 +29,7 @@ func maker() func(t *testing.T, addr string) segmentadmin.Store {
 func TestNewValkey(t *testing.T) {
 	t.Parallel()
 
-	admintest.RunStoreCases(t, func(t *testing.T) segmentadmin.Store {
-		t.Helper()
-
-		return maker()(t, admintest.StartStub(t, false).Addr())
-	})
+	admintest.RunStoreCases(t, maker())
 }
 
 func TestStore_unlinkFallback(t *testing.T) {
@@ -76,10 +72,10 @@ func TestStore_pageErrors(t *testing.T) {
 	t.Parallel()
 
 	srv := admintest.StartStub(t, false)
-	store := maker()(t, srv.Addr())
+	store := srv.Subject(maker()(t, srv.Addr()))
 	t.Cleanup(store.Close)
 
-	_, err := store.SAdd(t.Context(), "k:{s}", []string{"a"}, 0)
+	_, err := store.Seed(t.Context(), "k:{s}", []string{"a"}, 0)
 	require.NoError(t, err)
 
 	_, err = store.SetKeys(t.Context(), []string{"p:a"})

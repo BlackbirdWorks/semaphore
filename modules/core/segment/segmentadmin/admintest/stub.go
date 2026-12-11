@@ -2,6 +2,7 @@ package admintest
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -12,8 +13,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
 const (
@@ -118,6 +122,43 @@ func (s *Stub) RefuseUnlinkAt(nth int) {
 
 	s.refuseNth = nth
 }
+
+// Seed puts members in a set of the server, as the data of a test, and sets the expiry of the key when ttl is above
+// zero. It returns how many members were new.
+func (s *Stub) Seed(_ context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	added := s.sadd(append([]string{"SADD", key}, members...), false)
+	if ttl > 0 {
+		s.ttl[key] = strconv.FormatInt(ttl.Milliseconds(), 10)
+	}
+
+	count, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(added), ":"), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("stub: %w", err)
+	}
+
+	return count, nil
+}
+
+// Unseed takes members out of a set of the server, as the data of a test, and returns how many were there.
+func (s *Stub) Unseed(_ context.Context, key string, members []string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removed := s.srem(append([]string{"SREM", key}, members...))
+
+	count, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(removed), ":"), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("stub: %w", err)
+	}
+
+	return count, nil
+}
+
+// Subject is a store of the stub as a subject of the shared cases: the data of a case goes into the stub.
+func (s *Stub) Subject(store segmentadmin.Store) *Subject { return NewSubject(store, s.Seed, s.Unseed) }
 
 // Addr is the address that a client connects to.
 func (s *Stub) Addr() string { return s.ln.Addr().String() }
@@ -663,15 +704,15 @@ func (s *Stub) eval(args []string) string {
 	switch {
 	case strings.HasPrefix(args[1], "-- lock"):
 		reply = s.evalLock(keys, argv)
+	case strings.HasPrefix(args[1], "-- renew"):
+		reply = s.evalRenew(keys, argv)
 	case strings.HasPrefix(args[1], "-- claim"):
 		reply = s.evalClaim(keys, argv)
 	case strings.HasPrefix(args[1], "-- apply"):
 		reply = s.evalApply(keys, argv)
 	case strings.HasPrefix(args[1], "-- set pending"), strings.HasPrefix(args[1], "-- clear pending"),
-		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- source"):
+		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- announce"):
 		reply = s.evalRecord(args[1], keys, argv)
-	case strings.Contains(args[1], opSREM):
-		reply = s.evalEdit(keys, argv)
 	case strings.Contains(args[1], "UNLINK"):
 		reply = s.evalCommit(keys, argv)
 	case strings.Contains(args[1], "SADD"):
@@ -704,6 +745,27 @@ func (s *Stub) evalLock(keys, argv []string) string {
 	return integer(0)
 }
 
+// evalRenew is the renew script: the ttl moves only while the key holds the token.
+func (s *Stub) evalRenew(keys, argv []string) string {
+	if s.strs[keys[0]] != argv[0] {
+		return integer(0)
+	}
+
+	s.extend(keys[0], argv[1])
+
+	return integer(1)
+}
+
+// extend is the extend function of the scripts: the life of the key moves only when the new one is longer.
+func (s *Stub) extend(key, ms string) {
+	left, set := strconv.Atoi(s.ttl[key])
+	want, _ := strconv.Atoi(ms)
+
+	if set != nil || left < want { // a key without an expiry gets one
+		s.ttl[key] = ms
+	}
+}
+
 func (s *Stub) evalApply(keys, argv []string) string {
 	if s.strs[keys[0]] != argv[0] {
 		return integer(-1)
@@ -714,7 +776,7 @@ func (s *Stub) evalApply(keys, argv []string) string {
 		verb = opSREM
 	}
 
-	s.ttl[keys[0]] = argv[1]
+	s.extend(keys[0], argv[1])
 
 	return s.sadd(append([]string{verb, keys[1]}, argv[3:]...), verb == opSREM)
 }
@@ -745,31 +807,58 @@ func (s *Stub) scriptLoad(args []string) string {
 	return bulk(sha)
 }
 
+// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
+const versionOnlyArg = 7
+
+// setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
+// missing (HSETNX), so that the record always decodes.
+func setLayoutAndMode(hash map[string]string, layout, mode string, onlyIfMissing bool) {
+	for field, value := range map[string]string{"layout": layout, "mode": mode} {
+		if _, has := hash[field]; !onlyIfMissing || !has {
+			hash[field] = value
+		}
+	}
+}
+
+// refused tells whether a guarded script finds that the lock key does not hold the token: an empty token is no check.
+func (s *Stub) refused(key, token string) bool { return token != "" && s.strs[key] != token }
+
 func (s *Stub) evalMeta(keys, argv []string) string {
-	if s.isString(keys[0]) {
+	if s.refused(keys[0], argv[0]) {
+		return integer(-1)
+	}
+
+	meta, rest := keys[1], keys[2:]
+
+	if s.isString(meta) {
 		return errWrongType
 	}
 
-	hash := s.hashes[keys[0]]
+	hash := s.hashes[meta]
 	if hash == nil {
 		hash = map[string]string{}
-		s.hashes[keys[0]] = hash
+		s.hashes[meta] = hash
 	}
 
 	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
-	hash["updatedAt"], hash["layout"], hash["mode"] = argv[0], argv[1], argv[2]
+	hash["updatedAt"] = argv[1]
+
+	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer cannot prove its lock
+
+	setLayoutAndMode(hash, argv[2], argv[3], versionOnly)
 
 	switch {
-	case len(keys) > 1:
-		hash["members"] = strconv.Itoa(len(s.sets[keys[1]]))
-	case argv[4] == "1":
-		hash["members"] = argv[3]
+	case versionOnly:
+	case len(rest) > 0:
+		hash["members"] = strconv.Itoa(len(s.sets[rest[0]]))
+	case argv[5] == "1":
+		hash["members"] = argv[4]
 	default:
 		delete(hash, "members")
 	}
 
-	if len(argv) > 5 && argv[5] != "" && hash["pending"] == argv[5] {
+	if len(argv) > 6 && argv[6] != "" && hash["pending"] == argv[6] {
 		delete(hash, "pending")
 	}
 
@@ -783,6 +872,14 @@ func (s *Stub) evalRecord(script string, keys, argv []string) string {
 		return s.evalSetPending(keys, argv)
 	case strings.HasPrefix(script, "-- clear pending"):
 		return s.evalClearPending(keys, argv)
+	case strings.HasPrefix(script, "-- announce"):
+		if s.refused(keys[0], argv[0]) {
+			return integer(-1)
+		}
+
+		s.strs[keys[1]] = argv[1]
+
+		return integer(1)
 	}
 
 	return s.evalMeta(keys, argv)
@@ -800,29 +897,38 @@ func (s *Stub) hset(args []string) string {
 	return integer(1 - btoi(had))
 }
 
-// evalSetPending sets the pending field of a hash and answers with the id that it replaced.
+// evalSetPending sets the pending field of a hash and answers {1, the id that it replaced}, or {0, ""} when the lock
+// does not hold the token.
 func (s *Stub) evalSetPending(keys, argv []string) string {
-	if s.isString(keys[0]) {
+	if s.refused(keys[0], argv[0]) {
+		return "*2\r\n" + integer(0) + bulk("")
+	}
+
+	if s.isString(keys[1]) {
 		return errWrongType
 	}
 
-	if s.hashes[keys[0]] == nil {
-		s.hashes[keys[0]] = map[string]string{}
+	if s.hashes[keys[1]] == nil {
+		s.hashes[keys[1]] = map[string]string{}
 	}
 
-	previous := s.hashes[keys[0]]["pending"]
-	s.hashes[keys[0]]["pending"] = argv[0]
+	previous := s.hashes[keys[1]]["pending"]
+	s.hashes[keys[1]]["pending"] = argv[1]
 
-	return bulk(previous)
+	return "*2\r\n" + integer(1) + bulk(previous)
 }
 
-// evalClearPending removes the pending field of a hash when it holds the id.
+// evalClearPending removes the pending field of a hash when it holds the id, and the lock the token.
 func (s *Stub) evalClearPending(keys, argv []string) string {
-	if s.hashes[keys[0]]["pending"] != argv[0] {
+	if s.refused(keys[0], argv[0]) {
+		return integer(-1)
+	}
+
+	if s.hashes[keys[1]]["pending"] != argv[1] {
 		return integer(0)
 	}
 
-	delete(s.hashes[keys[0]], "pending")
+	delete(s.hashes[keys[1]], "pending")
 
 	return integer(1)
 }
@@ -860,19 +966,6 @@ func (s *Stub) evalUnlock(keys, argv []string) string {
 	return integer(removed)
 }
 
-func (s *Stub) evalEdit(keys, argv []string) string {
-	if s.exists(keys[0]) {
-		return integer(-1)
-	}
-
-	verb := "SADD"
-	if argv[0] == "rem" {
-		verb = opSREM
-	}
-
-	return s.sadd(append([]string{verb, keys[1]}, argv[1:]...), verb == opSREM)
-}
-
 func (s *Stub) evalStage(keys, argv []string) string {
 	switch {
 	case s.strs[keys[0]] != argv[0]:
@@ -882,7 +975,8 @@ func (s *Stub) evalStage(keys, argv []string) string {
 	}
 
 	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[3:]...), false)
-	s.ttl[keys[1]], s.ttl[keys[0]] = argv[1], argv[1]
+	s.ttl[keys[1]] = argv[1]
+	s.extend(keys[0], argv[1])
 
 	return reply
 }

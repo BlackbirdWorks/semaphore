@@ -79,7 +79,7 @@ func (f *Fake) FailFrom(op string, nth int) {
 	f.failFrom[op] = f.seen[op] + nth
 }
 
-// LoseReply makes the nth call of an operation ("SADD" of a batch, "SWAP", "EDIT") apply and then fail with
+// LoseReply makes the nth call of an operation ("SADD" of a batch, "SWAP") apply and then fail with
 // [ErrLostReply], as a call whose reply never came back. With always, every call from the nth on does.
 func (f *Fake) LoseReply(op string, nth int, always bool) {
 	f.mu.Lock()
@@ -165,8 +165,8 @@ func (f *Fake) Ping(ctx context.Context) error {
 	return f.enter(ctx, "PING", "")
 }
 
-// SAdd implements [segmentadmin.Store].
-func (f *Fake) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+// Seed puts members in a set, as the data of a test (the store has no such write).
+func (f *Fake) Seed(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -197,8 +197,8 @@ func (f *Fake) SAdd(ctx context.Context, key string, members []string, ttl time.
 	return added, nil
 }
 
-// SRem implements [segmentadmin.Store].
-func (f *Fake) SRem(ctx context.Context, key string, members []string) (int64, error) {
+// Unseed takes members out of a set, as the data of a test (the store has no such write).
+func (f *Fake) Unseed(ctx context.Context, key string, members []string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -223,6 +223,9 @@ func (f *Fake) SRem(ctx context.Context, key string, members []string) (int64, e
 
 	return removed, nil
 }
+
+// Subject is the fake as a subject of the shared cases: it seeds itself.
+func (f *Fake) Subject() *Subject { return NewSubject(f, f.Seed, f.Unseed) }
 
 // SetKeys implements [segmentadmin.Store].
 func (f *Fake) SetKeys(ctx context.Context, keys []string) (int64, error) {
@@ -269,6 +272,25 @@ func (f *Fake) Lock(ctx context.Context, key, token string, ttl time.Duration) (
 	return true, f.lose("LOCK")
 }
 
+// Renew implements [segmentadmin.Store]: only the holder's token pushes the life forward.
+func (f *Fake) Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "RENEW", key)
+	if err != nil {
+		return false, err
+	}
+
+	if holder, held := f.strs[key]; !held || holder != token {
+		return false, nil
+	}
+
+	f.ttls[key] = max(f.ttls[key], ttl) // never shortens
+
+	return true, nil
+}
+
 // Claim implements [segmentadmin.Store]: it removes the stale key and records the last one only for the lock holder.
 func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
 	f.mu.Lock()
@@ -294,7 +316,7 @@ func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) 
 	return true, nil
 }
 
-// AfterCall runs fn once the call of an operation ("LOCK", "SWAP", "EDIT") has been applied and answered, without the
+// AfterCall runs fn once the call of an operation ("LOCK", "SWAP") has been applied and answered, without the
 // lock of the fake held: it may use the fake, or cancel a context.
 func (f *Fake) AfterCall(op string, fn func()) {
 	f.mu.Lock()
@@ -362,55 +384,9 @@ func (f *Fake) StageAdd(
 		}
 	}
 
-	f.ttls[tmp], f.ttls[lock] = ttl, ttl
+	f.ttls[tmp], f.ttls[lock] = ttl, max(f.ttls[lock], ttl)
 
 	return added, segmentadmin.Staged, f.lose("SADD")
-}
-
-// EditSet implements [segmentadmin.Store]: refused while the import lock exists.
-func (f *Fake) EditSet(ctx context.Context, lock, key string, members []string, remove bool) (int64, bool, error) {
-	defer f.runAfter("EDIT")
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	err := f.enter(ctx, "EDIT", key)
-	if err != nil {
-		return 0, false, err
-	}
-
-	if _, held := f.strs[lock]; held {
-		return 0, true, nil
-	}
-
-	set := f.sets[key]
-	if set == nil && !remove {
-		set = map[string]struct{}{}
-		f.sets[key] = set
-	}
-
-	var changed int64
-
-	for _, member := range members {
-		_, present := set[member]
-
-		switch {
-		case remove && present:
-			delete(set, member)
-
-			changed++
-		case !remove && !present:
-			set[member] = struct{}{}
-
-			changed++
-		}
-	}
-
-	if len(set) == 0 {
-		delete(f.sets, key)
-	}
-
-	return changed, false, f.lose("EDIT")
 }
 
 // Commit implements [segmentadmin.Store]: the conditional swap, in one step as the script does it.
@@ -480,6 +456,26 @@ func (f *Fake) Unlink(ctx context.Context, keys ...string) (int64, bool, error) 
 	return removed, f.noUnlink, nil
 }
 
+// Announce implements [segmentadmin.Store].
+func (f *Fake) Announce(ctx context.Context, guard *segmentadmin.Guard, key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	err := f.enter(ctx, "ANNOUNCE", key)
+	if err != nil {
+		return err
+	}
+
+	err = f.checkGuard(guard)
+	if err != nil {
+		return err
+	}
+
+	f.strs[key] = value
+
+	return nil
+}
+
 // SetValue implements [segmentadmin.Store].
 func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 	f.mu.Lock()
@@ -493,6 +489,16 @@ func (f *Fake) SetValue(ctx context.Context, key, value string) error {
 	f.strs[key] = value
 
 	return nil
+}
+
+// Holder tells who holds a lock key: the token, and whether there is one. It reads without a call.
+func (f *Fake) Holder(key string) (string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	token, held := f.strs[key]
+
+	return token, held
 }
 
 // LinkMeta makes the store read the metadata hash of a segment from elsewhere (the in-memory store of the segment
@@ -670,7 +676,7 @@ func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, 
 			continue
 		}
 
-		f.ttls[apply.Lock] = apply.TTL
+		f.ttls[apply.Lock] = max(f.ttls[apply.Lock], apply.TTL)
 		set := f.sets[apply.Key]
 
 		for _, member := range batch {
@@ -707,11 +713,18 @@ func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, 
 }
 
 // WriteMeta implements [segmentadmin.Store].
-func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.MetaWrite) (int64, error) {
+func (f *Fake) WriteMeta(
+	ctx context.Context, guard *segmentadmin.Guard, key string, meta *segmentadmin.MetaWrite,
+) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "META", key)
+	if err != nil {
+		return 0, err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return 0, err
 	}
@@ -724,9 +737,23 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 
 	version := nextVersion(hash["version"])
 	hash["version"] = strconv.FormatInt(version, 10)
-	hash["updatedAt"], hash["layout"], hash["mode"] = meta.UpdatedAt, meta.Layout, meta.Mode
+	hash["updatedAt"] = meta.UpdatedAt
+
+	if !meta.VersionOnly { // a writer that lost its lock leaves the layout, mode and count of the holder
+		hash["layout"], hash["mode"] = meta.Layout, meta.Mode
+	} else {
+		// but a record without them gets the writer's, so that it decodes (HSETNX)
+		if _, has := hash["layout"]; !has {
+			hash["layout"] = meta.Layout
+		}
+
+		if _, has := hash["mode"]; !has {
+			hash["mode"] = meta.Mode
+		}
+	}
 
 	switch {
+	case meta.VersionOnly:
 	case meta.CountKey != "":
 		hash["members"] = strconv.Itoa(len(f.sets[meta.CountKey]))
 	case meta.HasMembers:
@@ -743,11 +770,16 @@ func (f *Fake) WriteMeta(ctx context.Context, key string, meta *segmentadmin.Met
 }
 
 // SetPending implements [segmentadmin.Store].
-func (f *Fake) SetPending(ctx context.Context, key, id string) (string, error) {
+func (f *Fake) SetPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "HSET", key)
+	if err != nil {
+		return "", err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return "", err
 	}
@@ -763,11 +795,16 @@ func (f *Fake) SetPending(ctx context.Context, key, id string) (string, error) {
 }
 
 // ClearPending implements [segmentadmin.Store].
-func (f *Fake) ClearPending(ctx context.Context, key, id string) error {
+func (f *Fake) ClearPending(ctx context.Context, guard *segmentadmin.Guard, key, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	err := f.enter(ctx, "UNPEND", key)
+	if err != nil {
+		return err
+	}
+
+	err = f.checkGuard(guard)
 	if err != nil {
 		return err
 	}
@@ -964,4 +1001,19 @@ func nextVersion(raw string) int64 {
 	}
 
 	return n + 1
+}
+
+// checkGuard is the check of the lock that the scripts of a server make in the step of the write; the caller holds the
+// lock of the double.
+func (f *Fake) checkGuard(guard *segmentadmin.Guard) error {
+	_, token, err := guard.Script("")
+	if err != nil {
+		return fmt.Errorf("guard: %w", err)
+	}
+
+	if token != "" && f.strs[guard.Lock] != token {
+		return segmentadmin.ErrNotHeld
+	}
+
+	return nil
 }

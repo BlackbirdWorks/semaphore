@@ -88,6 +88,12 @@ const (
 // the two separators.
 const MaxIDBytes = maxPartitionKey - len(Namespace) - MaxNameLen - len("##")
 
+// MaxIndexedIDBytes is the longest member id that the writer puts in the keys layout: the id is also the sort key
+// ([AttrMID]) of the index [IndexMembers], and DynamoDB limits the value of a sort key to 1,024 bytes (a partition
+// key to 2,048, see "Service, account, and table quotas" in the DynamoDB developer guide). A longer id still reads
+// (the lookup uses the partition key only) but cannot be written by the SDK.
+const MaxIndexedIDBytes = 1024
+
 // The errors of an id, a name and a metadata item.
 var (
 	// ErrEmptyID is the error for an empty member id: DynamoDB keeps no empty key, so it is no member.
@@ -117,6 +123,21 @@ func CheckID(id string) error {
 		return ErrNotUTF8
 	case len(id) > MaxIDBytes:
 		return fmt.Errorf("%d bytes, at most %d: %w", len(id), MaxIDBytes, ErrIDTooLong)
+	}
+
+	return nil
+}
+
+// CheckIndexedID is [CheckID] with the lower limit of [MaxIndexedIDBytes]: the check of an id that the writer puts in
+// the keys layout.
+func CheckIndexedID(id string) error {
+	err := CheckID(id)
+	if err != nil {
+		return err
+	}
+
+	if len(id) > MaxIndexedIDBytes {
+		return fmt.Errorf("%d bytes, at most %d for the keys layout: %w", len(id), MaxIndexedIDBytes, ErrIDTooLong)
 	}
 
 	return nil

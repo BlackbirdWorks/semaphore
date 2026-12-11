@@ -1,7 +1,7 @@
 # Segment
 
-`semaphore-cli segment` writes the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in a Valkey
-or Redis store. The relay only reads them. It reads the connection from the bootstrap file and the key and version key
+`semaphore-cli segment` writes the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in a Valkey,
+Redis or DynamoDB store. The relay only reads them. It reads the connection from the bootstrap file and the key and version key
 from the segment definition, so you do not type them again.
 
 `relay.yaml` is the bootstrap file with a `redis` or `valkey` connection, and `segments.yaml` holds the definition. Both
@@ -128,6 +128,23 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 | The metadata key holds a value that is not a hash (exit `1`) | Nothing was written: not the members, not the version key, not the record | Check what the key holds, remove it by hand (`DEL`), then run `semaphore-cli segment bump`. The tool never overwrites it |
 | An empty `import` could not take its pending mark away | A mark is left on the segment | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment`: the same command is refused as empty again |
 
+## DynamoDB
+
+A segment on a `dynamodb` connection takes every command above. The client is built from the connection like the
+relay's (region, endpoint, credentials, timeouts, retry), and the table is the connection's `table`.
+
+- `import` always writes the difference, with or without `--diff`: a `snapshot` `set` segment that changes much is
+  replaced in one write, any other change goes in place (removes first), a `keys` segment item by item. There is no temporary key, so `--temp-ttl` does not apply.
+- `--dry-run` writes nothing, not even the metadata.
+- `sync` keeps the fingerprint of the source in the segment's own item of the table, and skips a round only when no
+  writer has changed the segment since the import that stored it.
+- `stat` shows the count (`--scan-limit` bounds it), the version and the metadata. It has no lock or ttl lines.
+- A `set` segment that does not fit in one item is refused before any write: exit code `2`, "nothing was written" and
+  the hint to use `layout: keys`.
+- A streamed `add` that fills the item half way ends with exit code `4`: the ids before the limit were written (the
+  message gives the count) and the hint says so.
+- The IAM policy of the writer is in [the Go package page](../configure-flags/segments-sdk.md#dynamodb).
+
 ## Writer user ACL
 
 The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
@@ -154,7 +171,7 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap) |
+| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
 | `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
 | `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |

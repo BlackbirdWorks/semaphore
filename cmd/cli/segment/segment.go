@@ -12,6 +12,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -31,7 +32,7 @@ var ErrNoInput = errors.New("give at least one id, or --from <file|->")
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
-		"helpSegment": "Load and edit the members of a dynamic segment in its Valkey or Redis store",
+		"helpSegment": "Load and edit the members of a dynamic segment in its Valkey, Redis or DynamoDB store",
 		"helpSegImport": "Make the members of a segment the ids of a file, standard input or S3. A set layout segment is " +
 			"replaced with an atomic swap (a temporary key, then RENAME); with --diff, and for the keys layout, only the " +
 			"difference is written",
@@ -89,7 +90,8 @@ type Common struct {
 
 // session is a resolved segment and its connected store.
 type session struct {
-	store  segmentadmin.Store
+	store  segmentadmin.Store // nil on a store with no admin port: then plain is set
+	plain  Plain
 	seg    store.Store
 	res    *resolved
 	target *segmentadmin.Target
@@ -115,9 +117,14 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		return nil, fmt.Errorf("connection %q: %w", res.connName, err)
 	}
 
-	err = backend.Admin.Ping(ctx)
+	sess := &session{
+		store: backend.Admin, plain: backend.Plain, seg: backend.Segments, res: res, target: res.target, com: com,
+		log: logger, out: streams.Stdout, warn: streams.Stderr,
+	}
+
+	err = sess.ping(ctx)
 	if err != nil {
-		backend.Admin.Close()
+		sess.close()
 
 		return nil, fmt.Errorf("connection %q: %w", res.connName, err)
 	}
@@ -125,16 +132,90 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 	logger.LogAttrs(ctx, slog.LevelDebug, "segment resolved", slog.String("segment", com.Segment),
 		slog.String("connection", res.connName), slog.String("layout", string(res.target.Layout)))
 
-	return &session{
-		store:  backend.Admin,
-		seg:    backend.Segments,
-		res:    res,
-		target: res.target,
-		com:    com,
-		log:    logger,
-		out:    streams.Stdout,
-		warn:   streams.Stderr,
-	}, nil
+	return sess, nil
+}
+
+// ping checks the connection of whichever port the backend has.
+func (s *session) ping(ctx context.Context) error {
+	if s.store != nil {
+		err := s.store.Ping(ctx)
+		if err != nil {
+			return fmt.Errorf("ping: %w", err)
+		}
+
+		return nil
+	}
+
+	err := s.plain.Ping(ctx)
+	if err != nil {
+		return fmt.Errorf("ping: %w", err)
+	}
+
+	return nil
+}
+
+// close releases the client.
+func (s *session) close() {
+	if s.store != nil {
+		s.store.Close()
+
+		return
+	}
+
+	s.plain.Close()
+}
+
+// forgetFingerprint removes the fingerprint of the source that the members were written from.
+func (s *session) forgetFingerprint(ctx context.Context) error {
+	if s.plain != nil {
+		err := s.plain.ForgetFingerprint(ctx, s.target.Name)
+		if err != nil {
+			return fmt.Errorf("forget: %w", err)
+		}
+
+		return nil
+	}
+
+	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
+	if err != nil {
+		return fmt.Errorf("fingerprint key: %w", err)
+	}
+
+	_, _, err = s.store.Unlink(ctx, keys.Source)
+	if err != nil {
+		return fmt.Errorf("unlink: %w", err)
+	}
+
+	return nil
+}
+
+// putFingerprint stores the stamp of the fingerprint of a source.
+func (s *session) putFingerprint(ctx context.Context, stamp string) error {
+	if s.plain != nil {
+		err := s.plain.SetFingerprint(ctx, s.target.Name, stamp)
+		if err != nil {
+			return fmt.Errorf("store: %w", err)
+		}
+
+		return nil
+	}
+
+	keys, err := segmentadmin.ImportKeys(s.target.Key, "")
+	if err != nil {
+		return fmt.Errorf("fingerprint key: %w", err)
+	}
+
+	err = s.store.SetValue(ctx, keys.Source, stamp)
+	if err != nil {
+		return fmt.Errorf("set value: %w", err)
+	}
+
+	return nil
+}
+
+// plainRounds is what a sync round reads on a store with no admin port.
+func (s *session) plainRounds() *plainRounds {
+	return &plainRounds{plain: s.plain, name: s.target.Name, seg: s.seg}
 }
 
 // inputSource is the ids of one command: a file, standard input or the arguments.
@@ -191,13 +272,13 @@ func wrapErr(err error) error {
 		errors.Is(err, segmentadmin.ErrBadOptions), errors.Is(err, segmentadmin.ErrKeyOverlap),
 		errors.Is(err, segmentadmin.ErrObjectURL), errors.Is(err, segmentadmin.ErrTooManyObjects),
 		errors.Is(err, ErrSourceConnection), errors.Is(err, ErrNoSegmentsFile),
-		errors.Is(err, segments.ErrBadDefinition), errors.Is(err, segments.ErrUnknownSegment):
-		code = helper.ExitInvalid
+		errors.Is(err, segments.ErrBadDefinition), errors.Is(err, segments.ErrUnknownSegment),
+		errors.Is(err, dynamoproto.ErrSetTooLarge) && !errors.Is(err, segments.ErrPartial):
+		code = helper.ExitInvalid // a set refused before any write; one that fit in part is a partial result below
 	case errors.Is(err, segmentadmin.ErrImportRunning), errors.Is(err, segmentadmin.ErrLockLost),
 		errors.Is(err, segmentadmin.ErrTempGone), errors.Is(err, segmentadmin.ErrIncomplete),
 		errors.Is(err, segmentadmin.ErrSourceChanged), errors.Is(err, segmentadmin.ErrObjectChanged),
-		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost),
-		errors.Is(err, segments.ErrLockNotReleased):
+		errors.Is(err, segments.ErrWriterRunning), errors.Is(err, segments.ErrLockLost):
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
@@ -324,11 +405,11 @@ func (s *session) write(ctx context.Context, verb, text string, read, accepted, 
 }
 
 // writer is the writer of the segments of the connection, with the settings of the relay for the segment.
-func (s *session) writer(batch int) (*segments.Writer, error) {
-	opts := []segments.Option{
+func (s *session) writer(batch int, extra ...segments.Option) (*segments.Writer, error) {
+	opts := append([]segments.Option{
 		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(s.target.Normalize),
 		segments.WithMaxIDBytes(s.target.MaxIDBytes),
-	}
+	}, extra...)
 	if batch != 0 { // zero is the default; a negative size is refused by the writer
 		opts = append(opts, segments.WithBatchSize(batch))
 	}

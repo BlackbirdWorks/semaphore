@@ -20,8 +20,8 @@ var (
 	ErrStatic = errors.New("the segment is static (no connection): its members are in the document")
 	// ErrNoConnection is returned for a connection that the bootstrap file does not define.
 	ErrNoConnection = errors.New("the bootstrap file does not define the connection of the segment")
-	// ErrNotStore is returned for a connection that is neither valkey nor redis.
-	ErrNotStore = errors.New("the connection of the segment is not a valkey or redis connection")
+	// ErrNotStore is returned for a connection that is not a valkey, redis or dynamodb connection.
+	ErrNotStore = errors.New("the connection of the segment is not a valkey, redis or dynamodb connection")
 	// ErrAmbiguous is returned for a name that two segments documents define.
 	ErrAmbiguous = errors.New("more than one segments document defines this segment")
 )
@@ -78,9 +78,11 @@ func resolve(_ context.Context, com *Common, deps *Deps) (*resolved, error) {
 
 	target := targetOf(cfg, def, prefix)
 
-	err = checkOverlap(found.doc, def, target, cfg, prefix)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", found.label, err)
+	if conn.Cloud.DynamoDB() == nil { // the items of a segment of a table are named by its name: no key can meet another
+		err = checkOverlap(found.doc, def, target, cfg, prefix)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", found.label, err)
+		}
 	}
 
 	return &resolved{
@@ -195,6 +197,8 @@ func prefixOf(conn *bootstrap.Connection, name string) (string, error) {
 		return conn.Valkey.KeyPrefix, nil
 	case conn.Redis != nil:
 		return conn.Redis.KeyPrefix, nil
+	case conn.Cloud.DynamoDB() != nil:
+		return "", nil // the items of a table have no key prefix
 	}
 
 	return "", fmt.Errorf("%q: %w", name, ErrNotStore)

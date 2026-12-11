@@ -27,12 +27,30 @@ const writeTimeout = 30 * time.Second
 
 // Backend is a connected store, seen two ways: the commands of the admin port (the atomic swap import, the lock and
 // fingerprint keys, stat) and the port of the segment writer SDK (the diff, add, remove, bump and the metadata). Both
-// act on the one client, which Admin closes.
+// act on the one client, which Admin closes. A store that has no admin port in the shape of Redis commands (DynamoDB)
+// sets Plain in place of Admin: every command then goes through the writer.
 type Backend struct {
-	// Admin is the admin port. Closing it closes the client.
+	// Admin is the admin port. Closing it closes the client. Nil when Plain is set.
 	Admin segmentadmin.Store
+	// Plain is the connection of a store without an admin port. Nil when Admin is set.
+	Plain Plain
 	// Segments is the port of the segment writer SDK. It never closes the client.
 	Segments store.Store
+}
+
+// Plain is what the commands need of a store that has no admin port, besides the writer: the connection check and the
+// fingerprint of the source that a sync keeps next to the members. Each call names the segment.
+type Plain interface {
+	// Ping checks the connection.
+	Ping(ctx context.Context) error
+	// Close releases the client, when the connection owns one.
+	Close()
+	// Fingerprint reads the stamp stored for the segment; ok is false when there is none.
+	Fingerprint(ctx context.Context, segment string) (stamp string, ok bool, err error)
+	// SetFingerprint stores the stamp of the segment.
+	SetFingerprint(ctx context.Context, segment, stamp string) error
+	// ForgetFingerprint removes the stamp of the segment; a missing one is not an error.
+	ForgetFingerprint(ctx context.Context, segment string) error
 }
 
 // Connector connects to the store of a connection of the bootstrap file.
@@ -65,10 +83,16 @@ func DefaultDeps() Deps {
 	}
 }
 
+// NewConnector is the connector of the real command, with options for the connection factory of a dynamodb connection
+// (a round tripper that counts requests, for example).
+func NewConnector(options ...connection.Option) Connector { return connector(options...) }
+
 // connector connects with the client library of the type of the connection.
-func connector() Connector {
-	return func(_ context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions) (*Backend, error) {
+func connector(options ...connection.Option) Connector {
+	return func(ctx context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions) (*Backend, error) {
 		switch {
+		case conn.Cloud.DynamoDB() != nil:
+			return dynamoBackend(ctx, conn, secrets, options)
 		case conn.Valkey != nil:
 			opt, _, err := valkeydial.ClientOption(conn.Valkey, secrets)
 			if err != nil {

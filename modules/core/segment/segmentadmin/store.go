@@ -3,6 +3,7 @@ package segmentadmin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -41,6 +42,8 @@ var (
 	ErrKeyOverlap = errors.New("the keys of the segments overlap")
 	// ErrNoSlotTag is returned for a key that cannot get a temporary key in its cluster slot.
 	ErrNoSlotTag = errors.New("the key has a hash tag that cannot be shared by a temporary key")
+	// ErrNotHeld is returned by a guarded write whose token does not hold a live lock: nothing was written.
+	ErrNotHeld = errors.New("the lock does not hold the token: nothing was written")
 	// ErrBadOptions is returned for options out of their bounds.
 	ErrBadOptions = errors.New("invalid options")
 	// ErrSwapped is returned when the swap worked and a later step did not: the segment is the new one.
@@ -79,11 +82,6 @@ func PTTLOf(millis int64) (bool, time.Duration) {
 // Mutator is the commands that change a segment. Every method takes the keys it touches as they are; a method that
 // takes several keys of a cluster sends one command for each.
 type Mutator interface {
-	// SAdd adds members to a set and returns how many were new. With ttl > 0 it sets the expiry of the key in the same
-	// pipeline, so that every batch refreshes it.
-	SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error)
-	// SRem removes members from a set and returns how many were there.
-	SRem(ctx context.Context, key string, members []string) (int64, error)
 	// SetKeys creates the keys (one key for each member of the keys layout) and returns how many were new.
 	SetKeys(ctx context.Context, keys []string) (int64, error)
 	// Unlink removes keys without blocking the server (UNLINK) and returns how many existed. A server that has no
@@ -92,14 +90,31 @@ type Mutator interface {
 	// SetValue sets a string key.
 	SetValue(ctx context.Context, key, value string) error
 	// WriteMeta records a change in the metadata hash of a segment, in one step on the server: the version grows by
-	// one and the other fields are set (see [MetaWrite]). It returns the new version.
-	WriteMeta(ctx context.Context, key string, meta *MetaWrite) (version int64, err error)
+	// one and the other fields are set (see [MetaWrite]). It returns the new version. With a guard the step begins
+	// with the check of the lock: a lock that does not hold the token is [ErrNotHeld] and nothing is written.
+	WriteMeta(ctx context.Context, guard *Guard, key string, meta *MetaWrite) (version int64, err error)
 	// SetPending records in the metadata hash that a change is under way (field "pending", the id of the change),
 	// without touching the version. It returns the id that it replaced, empty when there was none, read and replaced
-	// in one step.
-	SetPending(ctx context.Context, key, id string) (previous string, err error)
-	// ClearPending removes the pending field if, and only if, it holds the id.
-	ClearPending(ctx context.Context, key, id string) error
+	// in one step, after the check of the lock (see [Mutator.WriteMeta]).
+	SetPending(ctx context.Context, guard *Guard, key, id string) (previous string, err error)
+	// ClearPending removes the pending field if, and only if, it holds the id, after the check of the lock.
+	ClearPending(ctx context.Context, guard *Guard, key, id string) error
+	// Announce sets the version key that the relays watch, after the check of the lock.
+	Announce(ctx context.Context, guard *Guard, key, value string) error
+}
+
+// Guard is the lock that a guarded write must find: the key of the lock and the token that it must hold. The check is
+// made in the same script as the write, so the lock key must lie in the slot of the keys that the write touches; when
+// it does not, the adapter of the store renews the lock right before the write instead and passes no guard to the
+// script ([Guard.Unchecked]).
+type Guard struct {
+	// Lock is the lock key.
+	Lock string
+	// Token is the token that the lock must hold. It is never empty.
+	Token string
+	// Unchecked says that the lock key lies in another slot than the keys of the write: the caller has renewed the
+	// lock with a command of its own, and the script of the write does not check it again.
+	Unchecked bool
 }
 
 // MetaWrite is what [Mutator.WriteMeta] records. The version is not given: the server counts it.
@@ -121,6 +136,9 @@ type MetaWrite struct {
 	// HasMembers says that Members is known. When it is false the field is removed from the hash: a stale count is
 	// worse than none.
 	HasMembers bool
+	// VersionOnly says that the writer lost its lock: only the version and the time are set, and the layout, mode
+	// and count of the holder are left alone.
+	VersionOnly bool
 }
 
 // Field is one name and value of a hash.
@@ -218,6 +236,9 @@ type Locker interface {
 	// Lock takes the lock key with the token for ttl and tells whether it is the run's: it is idempotent by the token,
 	// so a call whose reply was lost can be sent again (a lock that holds this token is answered true).
 	Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error)
+	// Renew pushes the expiry of the lock key to ttl from now if, and only if, the key still holds the token, and tells
+	// whether it did. A key that expired is gone and is not taken again (this is not [Locker.Lock]).
+	Renew(ctx context.Context, key, token string, ttl time.Duration) (bool, error)
 	// Claim, if, and only if, the lock holds the token, removes the temporary key of a dead run (stale, may be empty)
 	// and records the name of the temporary key of this run in the last key. It tells whether the lock held.
 	Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error)
@@ -229,14 +250,6 @@ type Locker interface {
 	// finds it missing writes nothing. A batch can be sent again: the members are a set.
 	StageAdd(ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool) (
 		added int64, result StageResult, err error)
-	// EditSet adds members to (or removes them from) the live set, if, and only if, no import holds the lock; locked
-	// is true when one does, and nothing was written. It is one step on the server.
-	EditSet(
-		ctx context.Context,
-		lock, key string,
-		members []string,
-		remove bool,
-	) (changed int64, locked bool, err error)
 	// ApplySet adds the batches to the live set (or removes them), each in one step on the server, if, and only if, the
 	// lock holds the token; held is false when it does not, and nothing was written by the batch that found out. The
 	// batches go out in one pipeline, so a lock that is lost in the middle ends every later batch the same way.
@@ -258,6 +271,21 @@ type Store interface {
 	Ping(ctx context.Context) error
 	// Close releases the client.
 	Close()
+}
+
+// Script gives the lock key and the token that a guarded script takes as its first key and first argument. A guard that
+// has no token is [ErrBadOptions]. An unchecked guard names the key of the write itself and an empty token, which the
+// scripts read as "no check": the lock was renewed by a command of its own.
+func (g *Guard) Script(key string) (string, string, error) {
+	if g == nil || g.Token == "" || g.Lock == "" {
+		return "", "", fmt.Errorf("%w: a guarded write needs the lock key and the token", ErrBadOptions)
+	}
+
+	if g.Unchecked {
+		return key, "", nil
+	}
+
+	return g.Lock, g.Token, nil
 }
 
 // globEscape escapes the characters of a SCAN MATCH pattern.
@@ -287,7 +315,7 @@ func ScriptFlag(on bool) string {
 	return "0"
 }
 
-// ScriptVerb is the first argument of the edit script.
+// ScriptVerb is the third argument of the apply script.
 func ScriptVerb(remove bool) string {
 	if remove {
 		return "rem"

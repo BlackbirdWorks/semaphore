@@ -1,7 +1,9 @@
 package segments_test
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -73,4 +75,27 @@ func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) 
 	require.NoError(t, err)
 
 	return writer
+}
+
+// markUnderLock sets a pending mark as the CLI import does: under the token of a lock that the caller holds (the
+// lock is taken here and given back after the mark), not through a lock of the writer's own.
+func markUnderLock(
+	t *testing.T, backend store.Store, writer *segments.Writer, name string,
+) (segments.PendingMark, error) {
+	t.Helper()
+
+	const owner = "mark-owner"
+
+	held, err := backend.Lock(t.Context(), refOf(name), owner, time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	defer func() { require.NoError(t, backend.Unlock(t.Context(), refOf(name), owner)) }()
+
+	mark, err := writer.MarkPending(t.Context(), name, owner)
+	if err != nil {
+		return mark, fmt.Errorf("mark: %w", err)
+	}
+
+	return mark, nil
 }

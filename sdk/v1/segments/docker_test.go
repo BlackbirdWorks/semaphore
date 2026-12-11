@@ -106,6 +106,16 @@ func TestDocker_writerSuites(t *testing.T) {
 
 		return backend, segmenttest.NewValkeyRaw(client)
 	}, true)
+
+	// a lock key without an expiry gets one from the next call of its holder
+	segmenttest.RunLockHealed(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+		t.Helper()
+
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		return backend, segmenttest.NewValkeyRaw(client)
+	})
 }
 
 func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
@@ -372,9 +382,9 @@ var errDied = errors.New("the process died")
 // dyingStore applies what a writer sends, and then neither announces nor records: the process of the writer died.
 type dyingStore struct{ store.Store }
 
-func (dyingStore) Announce(context.Context, string, string) error { return errDied }
+func (dyingStore) Announce(context.Context, *store.Lease, string, string) error { return errDied }
 
-func (dyingStore) WriteMeta(context.Context, string, *store.MetaWrite) (int64, error) {
+func (dyingStore) WriteMeta(context.Context, *store.Lease, string, *store.MetaWrite) (int64, error) {
 	return 0, errDied
 }
 
@@ -446,7 +456,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 	before, err := env.prov.Version(t.Context(), segVIP)
 	require.NoError(t, err)
 
-	mark, err := env.writer.MarkPending(t.Context(), segVIP)
+	mark, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
 	rep, err := env.writer.Record(t.Context(), segVIP, mark)
@@ -466,7 +476,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, after, unchanged, "a second record of the mark writes nothing")
 
-	next, err := env.writer.MarkPending(t.Context(), segVIP)
+	next, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
 	kept, err := env.writer.Record(t.Context(), segVIP, next, segments.WithKeyWritten())

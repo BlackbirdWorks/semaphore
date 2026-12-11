@@ -26,9 +26,16 @@ func (cmd *StatCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	if err != nil {
 		return wrapErr(err)
 	}
-	defer sess.store.Close()
+	defer sess.close()
 
-	stats, err := segmentadmin.Stat(ctx, sess.store, sess.target, cmd.ScanLimit)
+	var stats *segmentadmin.Stats
+
+	if sess.plain != nil {
+		stats, err = sess.plainStats(ctx, cmd.ScanLimit)
+	} else {
+		stats, err = segmentadmin.Stat(ctx, sess.store, sess.target, cmd.ScanLimit)
+	}
+
 	if err != nil {
 		return wrapErr(err)
 	}

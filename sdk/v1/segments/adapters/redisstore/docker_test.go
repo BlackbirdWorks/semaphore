@@ -94,6 +94,16 @@ func TestDocker_writerSuites(t *testing.T) {
 
 				return backend, segmenttest.NewRedisRaw(client)
 			}, true)
+
+			// a lock key without an expiry gets one from the next call of its holder
+			segmenttest.RunLockHealed(t, func(t *testing.T) (store.Store, segmenttest.Raw) {
+				t.Helper()
+
+				backend, err := redisstore.New(client)
+				require.NoError(t, err)
+
+				return backend, segmenttest.NewRedisRaw(client)
+			})
 		})
 	}
 }

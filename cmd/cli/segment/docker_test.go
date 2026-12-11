@@ -105,10 +105,10 @@ type hookStore struct {
 	armed   bool
 }
 
-func (h *hookStore) SetPending(ctx context.Context, key, id string) (string, error) {
+func (h *hookStore) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {
 	h.armed = true
 
-	previous, err := h.Store.SetPending(ctx, key, id)
+	previous, err := h.Store.SetPending(ctx, lease, key, id)
 	if err != nil {
 		return "", fmt.Errorf("set pending: %w", err)
 	}

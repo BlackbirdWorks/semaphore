@@ -9,6 +9,9 @@ import (
 	"github.com/valkey-io/valkey-go"
 )
 
+// multiExecFrame is the MULTI and the EXEC around the commands of a transaction.
+const multiExecFrame = 2
+
 // ValkeyRaw is a [Raw] over a valkey-go client.
 type ValkeyRaw struct{ client valkey.Client }
 
@@ -83,6 +86,62 @@ func (r *RedisRaw) PTTL(ctx context.Context, key string) (int64, error) {
 	reply, err := r.client.Do(ctx, "PTTL", key).Int64()
 
 	return reply, wrapRaw(err)
+}
+
+// PTTLs reads the remaining life of several keys inside one MULTI/EXEC.
+func (r *ValkeyRaw) PTTLs(ctx context.Context, keys ...string) ([]int64, error) {
+	cmds := make(valkey.Commands, 0, len(keys)+multiExecFrame)
+	cmds = append(cmds, r.client.B().Multi().Build())
+
+	for _, key := range keys {
+		cmds = append(cmds, r.client.B().Pttl().Key(key).Build())
+	}
+
+	cmds = append(cmds, r.client.B().Exec().Build())
+
+	replies := r.client.DoMulti(ctx, cmds...)
+
+	answers, err := replies[len(replies)-1].ToArray()
+	if err != nil {
+		return nil, wrapRaw(err)
+	}
+
+	out := make([]int64, len(answers))
+
+	for i, answer := range answers {
+		out[i], err = answer.AsInt64()
+		if err != nil {
+			return nil, wrapRaw(err)
+		}
+	}
+
+	return out, nil
+}
+
+// PTTLs reads the remaining life of several keys inside one MULTI/EXEC.
+func (r *RedisRaw) PTTLs(ctx context.Context, keys ...string) ([]int64, error) {
+	pipe := r.client.TxPipeline()
+	cmds := make([]*redis.Cmd, len(keys))
+
+	for i, key := range keys {
+		cmds[i] = pipe.Do(ctx, "PTTL", key)
+	}
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return nil, wrapRaw(err)
+	}
+
+	out := make([]int64, len(keys))
+
+	for i, cmd := range cmds {
+		out[i], err = cmd.Int64()
+		if err != nil {
+			return nil, wrapRaw(err)
+		}
+	}
+
+	return out, nil
 }
 
 func wrapRaw(err error) error {
