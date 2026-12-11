@@ -91,7 +91,7 @@ type Round struct {
 func SyncRound(
 	ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
 ) Round {
-	return syncRound(ctx, store, store, target, src, opts)
+	return runOneRound(ctx, store, store, target, src, opts)
 }
 
 // RoundStore is what a round reads of a store to decide whether the source changed: the stored fingerprint and the
@@ -111,10 +111,10 @@ func SyncRoundWith(ctx context.Context, rounds RoundStore, target *Target, src *
 		return Round{Outcome: OutcomeFailed, Err: errNeedApply}
 	}
 
-	return syncRound(ctx, rounds, nil, target, src, opts)
+	return runOneRound(ctx, rounds, nil, target, src, opts)
 }
 
-func syncRound(
+func runOneRound(
 	ctx context.Context, rounds RoundStore, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
 ) Round {
 	started := clock.Start()
@@ -251,7 +251,7 @@ func syncLoop(
 
 	// The end of ctx is the normal end of a sync; any other error is a loop that did not run.
 	err = poller.Run(ctx, cfg, func(ctx context.Context) error {
-		if syncRound(ctx, rounds, store, target, src, opts).Outcome == OutcomeFailed {
+		if runOneRound(ctx, rounds, store, target, src, opts).Outcome == OutcomeFailed {
 			return errRoundFailed
 		}
 

@@ -125,9 +125,11 @@ func (s *session) hint(ctx context.Context, err error) error {
 	}
 
 	if errors.Is(err, dynamoproto.ErrSetTooLarge) {
-		lines = append(lines,
+		lines = append(
+			lines,
 			"state: nothing was written: the set does not fit in one item of the table",
-			"next: use layout: keys for this segment in the segments file (one item for each member), then import again")
+			"next: use layout: keys for this segment in the segments file (one item for each member), then import again",
+		)
 	}
 
 	if len(lines) == 0 {

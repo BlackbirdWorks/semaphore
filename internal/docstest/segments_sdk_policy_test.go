@@ -1,12 +1,11 @@
 package docstest_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
-
-	jsonv2 "encoding/json/v2"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,9 +19,9 @@ var jsonBlock = regexp.MustCompile("(?s)```json\n(.*?)```")
 // policy is the shape of the IAM policy that the page shows.
 type policy struct {
 	Statement []struct {
-		Action   []string `json:"Action"`
-		Resource []string `json:"Resource"`
-	} `json:"Statement"`
+		Action   []string `json:"action"`
+		Resource []string `json:"resource"`
+	} `json:"statement"`
 }
 
 // The IAM policy on the DynamoDB section of the segments SDK page allows the actions that the adapter uses, and no

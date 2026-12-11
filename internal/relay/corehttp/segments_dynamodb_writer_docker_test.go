@@ -18,7 +18,15 @@ import (
 )
 
 // ddbWriterFlags names the flag that each segment of the writer rows is behind.
-var ddbWriterFlags = map[string]string{"f-keys": ddbKeysSeg, "f-set": ddbSetSeg, "f-snap": ddbSnapSeg}
+const (
+	ddbFlagKeys = "f-keys"
+	ddbFlagSet  = "f-set"
+	ddbFlagSnap = "f-snap"
+)
+
+func ddbWriterFlags() map[string]string {
+	return map[string]string{ddbFlagKeys: ddbKeysSeg, ddbFlagSet: ddbSetSeg, ddbFlagSnap: ddbSnapSeg}
+}
 
 // ddbWriterRig is a relay that serves the table that the SDK writer changes.
 type ddbWriterRig struct {
@@ -33,7 +41,7 @@ func newDDBWriterRig(t *testing.T) *ddbWriterRig {
 
 	tbl := newDDBTable(t)
 
-	for flag, seg := range ddbWriterFlags {
+	for flag, seg := range ddbWriterFlags() {
 		tbl.putFlag(t, flag, seg)
 	}
 
@@ -110,7 +118,7 @@ func TestE2E_DynamoDBWriterChangesReachTheRelay(t *testing.T) {
 
 	env := newDDBWriterRig(t)
 
-	for flag := range ddbWriterFlags {
+	for flag := range ddbWriterFlags() {
 		env.await(t, flag, ddbMemberA, true, flag+": a member")
 		env.await(t, flag, ddbMemberB, false, flag+": a non-member (cached for the lookups)")
 	}
@@ -142,13 +150,13 @@ func TestE2E_DynamoDBWriterChangesReachTheRelay(t *testing.T) {
 		assert.Equal(t, int64(1), rep.Removed, seg)
 	}
 
-	for flag := range ddbWriterFlags {
+	for flag := range ddbWriterFlags() {
 		env.await(t, flag, ddbMemberB, true, flag+": the added member")
 	}
 
-	env.await(t, "f-keys", ddbMemberA, false, "the removed member of the keys segment")
-	env.await(t, "f-set", ddbMemberA, false, "the removed member of the set segment")
-	env.await(t, "f-snap", ddbMemberA, true, "the snapshot segment kept its first member")
+	env.await(t, ddbFlagKeys, ddbMemberA, false, "the removed member of the keys segment")
+	env.await(t, ddbFlagSet, ddbMemberA, false, "the removed member of the set segment")
+	env.await(t, ddbFlagSnap, ddbMemberA, true, "the snapshot segment kept its first member")
 }
 
 // A set segment that has lost its last member answers "not a member", with no error. The service deletes the attribute
@@ -160,7 +168,7 @@ func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
 
 	env := newDDBWriterRig(t)
 
-	env.await(t, "f-set", ddbMemberA, true, "a member before")
+	env.await(t, ddbFlagSet, ddbMemberA, true, "a member before")
 
 	_, err := env.tbl.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:        aws.String(env.tbl.name),
@@ -172,5 +180,5 @@ func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
 	_, err = env.writer.Bump(t.Context(), ddbSetSeg)
 	require.NoError(t, err)
 
-	env.await(t, "f-set", ddbMemberA, false, "no member left")
+	env.await(t, ddbFlagSet, ddbMemberA, false, "no member left")
 }

@@ -213,13 +213,9 @@ func (s *session) putFingerprint(ctx context.Context, stamp string) error {
 	return nil
 }
 
-// rounds is what a sync round reads: the stored fingerprint and the metadata.
-func (s *session) rounds() segmentadmin.RoundStore {
-	if s.plain != nil {
-		return &plainRounds{plain: s.plain, name: s.target.Name, seg: s.seg}
-	}
-
-	return s.store
+// plainRounds is what a sync round reads on a store with no admin port.
+func (s *session) plainRounds() *plainRounds {
+	return &plainRounds{plain: s.plain, name: s.target.Name, seg: s.seg}
 }
 
 // inputSource is the ids of one command: a file, standard input or the arguments.

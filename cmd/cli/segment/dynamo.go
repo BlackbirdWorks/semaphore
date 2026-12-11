@@ -67,7 +67,7 @@ type dynamoPlain struct {
 	table string
 }
 
-func (d *dynamoPlain) key(segment string) map[string]types.AttributeValue {
+func fingerprintKey(segment string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{
 		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: dynamoproto.MetaPK(segment)},
 		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: dynamoproto.SKFingerprint},
@@ -87,7 +87,7 @@ func (*dynamoPlain) Close() {}
 // Fingerprint implements [Plain].
 func (d *dynamoPlain) Fingerprint(ctx context.Context, segment string) (string, bool, error) {
 	out, err := d.api.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String(d.table), Key: d.key(segment), ConsistentRead: aws.Bool(true),
+		TableName: aws.String(d.table), Key: fingerprintKey(segment), ConsistentRead: aws.Bool(true),
 	})
 	if err != nil {
 		return "", false, fmt.Errorf("read the fingerprint: %w", err)
@@ -104,7 +104,7 @@ func (d *dynamoPlain) Fingerprint(ctx context.Context, segment string) (string, 
 // SetFingerprint implements [Plain].
 func (d *dynamoPlain) SetFingerprint(ctx context.Context, segment, stamp string) error {
 	_, err := d.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(d.table), Key: d.key(segment), UpdateExpression: aws.String("SET #f = :f"),
+		TableName: aws.String(d.table), Key: fingerprintKey(segment), UpdateExpression: aws.String("SET #f = :f"),
 		ExpressionAttributeNames:  map[string]string{"#f": dynamoproto.AttrFingerprint},
 		ExpressionAttributeValues: map[string]types.AttributeValue{":f": &types.AttributeValueMemberS{Value: stamp}},
 	})
@@ -118,7 +118,7 @@ func (d *dynamoPlain) SetFingerprint(ctx context.Context, segment, stamp string)
 // ForgetFingerprint implements [Plain]. REMOVE of an attribute of an item that is not there writes no item.
 func (d *dynamoPlain) ForgetFingerprint(ctx context.Context, segment string) error {
 	_, err := d.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(d.table), Key: d.key(segment), UpdateExpression: aws.String("REMOVE #f"),
+		TableName: aws.String(d.table), Key: fingerprintKey(segment), UpdateExpression: aws.String("REMOVE #f"),
 		ConditionExpression:      aws.String("attribute_exists(#f)"),
 		ExpressionAttributeNames: map[string]string{"#f": dynamoproto.AttrFingerprint},
 	})

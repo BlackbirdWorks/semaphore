@@ -47,8 +47,8 @@ type memPlain struct {
 	mu     sync.Mutex
 }
 
-func (m *memPlain) Ping(context.Context) error { return nil }
-func (m *memPlain) Close()                     {}
+func (*memPlain) Ping(context.Context) error { return nil }
+func (*memPlain) Close()                     {}
 
 func (m *memPlain) Fingerprint(_ context.Context, name string) (string, bool, error) {
 	m.mu.Lock()
@@ -157,60 +157,73 @@ func TestRun_dynamoCommands(t *testing.T) {
 	tests := []struct {
 		name        string
 		segment     string
-		steps       [][]string
 		stdin       string
+		wantVersion string
+		steps       [][]string
 		wantMembers []string
 		wantOut     []string
-		wantVersion string
 	}{
 		{
 			name: "add and remove", segment: ddbSnap,
-			steps:       [][]string{{"add", "a", "b", "c"}, {"remove", "b", "zz"}},
-			wantMembers: []string{"a", "c"}, wantOut: []string{"removed: 1", "unchanged: 1"}, wantVersion: "2",
+			steps:       [][]string{{cmdAdd, "a", "b", "c"}, {cmdRemove, "b", "zz"}},
+			wantMembers: []string{"a", "c"}, wantOut: []string{wantRemoved1, wantUnchanged1}, wantVersion: "2",
 		},
 		{
 			name: "add on the keys layout", segment: ddbKeys,
-			steps:       [][]string{{"add", "x", "y"}},
+			steps:       [][]string{{cmdAdd, "x", "y"}},
 			wantMembers: []string{"x", "y"}, wantOut: []string{"added: 2"}, wantVersion: "1",
 		},
 		{
 			name: "add of members that are there changes nothing", segment: ddbSnap,
-			steps:       [][]string{{"add", "a"}, {"add", "a"}},
-			wantMembers: []string{"a"}, wantOut: []string{"added: 0", "unchanged: 1"}, wantVersion: "1",
+			steps:       [][]string{{cmdAdd, "a"}, {cmdAdd, "a"}},
+			wantMembers: []string{"a"}, wantOut: []string{"added: 0", wantUnchanged1}, wantVersion: "1",
 		},
 		{
-			name: "import replaces the members", segment: ddbSnap, stdin: "b\nc\n",
-			steps:       [][]string{{"add", "a", "b"}, {"import", "--from", "-"}},
-			wantMembers: []string{"b", "c"}, wantOut: []string{"added: 1", "removed: 1", "unchanged: 1"}, wantVersion: "2",
+			name:    "import replaces the members",
+			segment: ddbSnap,
+			stdin:   "b\nc\n",
+			steps:   [][]string{{cmdAdd, "a", "b"}, {cmdImport, flagFrom, "-"}},
+			wantMembers: []string{
+				"b",
+				"c",
+			},
+			wantOut:     []string{wantAdded1, wantRemoved1, wantUnchanged1},
+			wantVersion: "2",
 		},
 		{
 			name: "import with --diff on the keys layout", segment: ddbKeys, stdin: "b\nc\n",
-			steps:       [][]string{{"add", "a", "b"}, {"import", "--diff", "--from", "-"}},
-			wantMembers: []string{"b", "c"}, wantOut: []string{"added: 1", "removed: 1"}, wantVersion: "2",
+			steps:       [][]string{{cmdAdd, "a", "b"}, {cmdImport, "--diff", flagFrom, "-"}},
+			wantMembers: []string{"b", "c"}, wantOut: []string{wantAdded1, wantRemoved1}, wantVersion: "2",
 		},
 		{
 			name: "dry run writes nothing", segment: ddbSnap, stdin: "z\n",
-			steps:       [][]string{{"add", "a"}, {"import", "--dry-run", "--from", "-"}},
-			wantMembers: []string{"a"}, wantOut: []string{"dry run: nothing written", "added: 1", "removed: 1"}, wantVersion: "1",
+			steps:       [][]string{{cmdAdd, "a"}, {cmdImport, flagDry, flagFrom, "-"}},
+			wantMembers: []string{"a"}, wantOut: []string{wantDryRun, wantAdded1, wantRemoved1}, wantVersion: "1",
 		},
 		{
 			name: "dry run of the keys layout writes nothing", segment: ddbKeys, stdin: "z\n",
-			steps:       [][]string{{"add", "a"}, {"import", "--dry-run", "--from", "-"}},
-			wantMembers: []string{"a"}, wantOut: []string{"dry run: nothing written"}, wantVersion: "1",
+			steps:       [][]string{{cmdAdd, "a"}, {cmdImport, flagDry, flagFrom, "-"}},
+			wantMembers: []string{"a"}, wantOut: []string{wantDryRun}, wantVersion: "1",
 		},
 		{
 			name: "bump raises the version once", segment: ddbSnap,
-			steps:       [][]string{{"add", "a"}, {"bump"}},
+			steps:       [][]string{{cmdAdd, "a"}, {"bump"}},
 			wantMembers: []string{"a"}, wantOut: []string{"meta version: 2"}, wantVersion: "2",
 		},
 		{
-			name: "stat shows the members and the metadata", segment: ddbSnap,
-			steps:       [][]string{{"add", "a", "b"}, {"stat"}},
-			wantMembers: []string{"a", "b"}, wantOut: []string{"exists: true", "members: 2", "meta version: 1"}, wantVersion: "1",
+			name:    "stat shows the members and the metadata",
+			segment: ddbSnap,
+			steps:   [][]string{{cmdAdd, "a", "b"}, {cmdStat}},
+			wantMembers: []string{
+				"a",
+				"b",
+			},
+			wantOut:     []string{"exists: true", "members: 2", "meta version: 1"},
+			wantVersion: "1",
 		},
 		{
 			name: "stat of a segment nobody wrote", segment: ddbSnap,
-			steps:   [][]string{{"stat"}},
+			steps:   [][]string{{cmdStat}},
 			wantOut: []string{"exists: false", "members: 0"},
 		},
 	}
@@ -225,7 +238,7 @@ func TestRun_dynamoCommands(t *testing.T) {
 
 			for _, step := range tt.steps {
 				stdin := ""
-				if step[0] == "import" {
+				if step[0] == cmdImport {
 					stdin = tt.stdin
 				}
 
@@ -243,7 +256,8 @@ func TestRun_dynamoCommands(t *testing.T) {
 	}
 }
 
-// A set that does not fit in an item is refused with its own hint and the exit code of invalid input, and writes nothing.
+// A set that does not fit in an item is refused with its own hint and the exit code of invalid input, and writes
+// nothing.
 func TestRun_dynamoSetTooLarge(t *testing.T) {
 	t.Parallel()
 
@@ -251,8 +265,8 @@ func TestRun_dynamoSetTooLarge(t *testing.T) {
 		name string
 		args []string
 	}{
-		{name: "add", args: []string{"add", "a"}},
-		{name: "import", args: []string{"import", "--from", "-"}},
+		{name: cmdAdd, args: []string{cmdAdd, "a"}},
+		{name: "import", args: []string{cmdImport, flagFrom, "-"}},
 	}
 
 	for _, tt := range tests {
@@ -281,20 +295,25 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 		between     func(t *testing.T, world *ddbWorld)
 		name        string
 		wantMembers []string
-		wantOut     string
+		wantRead    bool
 	}{
-		{name: "nothing changed", between: func(*testing.T, *ddbWorld) {}, wantMembers: []string{"a", "b"}, wantOut: "unchanged"},
 		{
-			name: "a writer changed the members", wantMembers: []string{"a", "b"}, wantOut: "changed",
+			name:        "nothing changed",
+			between:     func(*testing.T, *ddbWorld) {},
+			wantMembers: []string{"a", "b"},
+			wantRead:    false,
+		},
+		{
+			name: "a writer changed the members", wantMembers: []string{"a", "b"}, wantRead: true,
 			between: func(t *testing.T, world *ddbWorld) {
 				t.Helper()
 
-				out := world.run(t, nil, "", "add", "extra", "--segment", ddbSnap)
+				out := world.run(t, nil, "", cmdAdd, "extra", "--segment", ddbSnap)
 				require.NoError(t, out.err)
 			},
 		},
 		{
-			name: "a pending mark is left", wantMembers: []string{"a", "b"}, wantOut: "changed",
+			name: "a pending mark is left", wantMembers: []string{"a", "b"}, wantRead: true,
 			between: func(t *testing.T, world *ddbWorld) {
 				t.Helper()
 
@@ -311,7 +330,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			world := newWorld()
 			world.s3.put("ids/list.txt", "a\nb\n")
 
-			args := []string{"sync", "--once", "--from", "s3://bkt/ids/list.txt", "--segment", ddbSnap}
+			args := []string{"sync", "--once", flagFrom, "s3://bkt/ids/list.txt", "--segment", ddbSnap}
 
 			first := world.run(t, nil, "", args...)
 			require.NoError(t, first.err)
@@ -320,34 +339,36 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 
 			tt.between(t, world)
 
-			gets := countCalls(world.s3, "GET ")
+			before := gets(world.s3)
 			second := world.run(t, nil, "", args...)
 			require.NoError(t, second.err)
 
 			assert.ElementsMatch(t, tt.wantMembers, world.mem.Members(refFor(ddbSnap)))
 
-			if tt.wantOut == "unchanged" {
-				assert.Equal(t, gets, countCalls(world.s3, "GET "), "an unchanged source is not read")
+			if tt.wantRead {
+				assert.Greater(t, gets(world.s3), before, "a stale stamp reads the source again")
 			} else {
-				assert.Greater(t, countCalls(world.s3, "GET "), gets, "a stale stamp reads the source again")
+				assert.Equal(t, before, gets(world.s3), "an unchanged source is not read")
 			}
 		})
 	}
 }
 
-func countCalls(client *fakeS3, prefix string) int {
+func gets(client *fakeS3) int {
+	const prefix = "GET "
+
 	client.mu.Lock()
 	defer client.mu.Unlock()
 
-	n := 0
+	count := 0
 
 	for _, call := range client.calls {
 		if strings.HasPrefix(call, prefix) {
-			n++
+			count++
 		}
 	}
 
-	return n
+	return count
 }
 
 // fingerprintOf is the fingerprint that the source of the object has: what follows the version in the stamp.
@@ -360,4 +381,3 @@ func fingerprintOf(t *testing.T, world *ddbWorld) string {
 
 	return fp
 }
-

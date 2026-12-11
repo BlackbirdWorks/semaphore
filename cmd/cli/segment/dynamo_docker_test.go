@@ -85,7 +85,10 @@ func (w *emulatorWorld) run(t *testing.T, stdin string, args ...string) *outcome
 func (w *emulatorWorld) items(t *testing.T) int {
 	t.Helper()
 
-	out, err := w.client.Scan(t.Context(), &dynamodb.ScanInput{TableName: aws.String(w.table), ConsistentRead: aws.Bool(true)})
+	out, err := w.client.Scan(
+		t.Context(),
+		&dynamodb.ScanInput{TableName: aws.String(w.table), ConsistentRead: aws.Bool(true)},
+	)
 	require.NoError(t, err)
 
 	return len(out.Items)
@@ -124,7 +127,7 @@ func TestDocker_dynamoCommands(t *testing.T) {
 
 			world := newEmulatorWorld(t)
 
-			for _, args := range [][]string{{"add", "a", "b", "c"}, {"remove", "c"}} {
+			for _, args := range [][]string{{cmdAdd, "a", "b", "c"}, {cmdRemove, "c"}} {
 				got := world.run(t, "", append(args, "--segment", seg)...)
 				require.NoError(t, got.err)
 			}
@@ -138,13 +141,13 @@ func TestDocker_dynamoCommands(t *testing.T) {
 
 			// a dry run writes nothing: the items and the version stay
 			before := world.items(t)
-			dry := world.run(t, "z\n", "import", "--dry-run", "--from", "-", "--segment", seg)
+			dry := world.run(t, "z\n", "import", "--dry-run", flagFrom, "-", "--segment", seg)
 			require.NoError(t, dry.err)
 			assert.Contains(t, dry.stdout, "dry run: nothing written")
 			assert.Equal(t, before, world.items(t))
 			assert.Equal(t, "2", world.attr(t, seg, dynamoproto.SKMeta, "version"))
 
-			imp := world.run(t, "b\nz\n", "import", "--diff", "--from", "-", "--segment", seg)
+			imp := world.run(t, "b\nz\n", "import", "--diff", flagFrom, "-", "--segment", seg)
 			require.NoError(t, imp.err)
 			assert.Contains(t, imp.stdout, "added: 1")
 			assert.Contains(t, imp.stdout, "removed: 1")
@@ -167,20 +170,20 @@ func TestDocker_dynamoSync(t *testing.T) {
 	world := newEmulatorWorld(t)
 	world.s3.put("ids/list.txt", "a\nb\n")
 
-	args := []string{"sync", "--once", "--from", "s3://bkt/ids/list.txt", "--segment", ddbSnap}
+	args := []string{"sync", "--once", flagFrom, "s3://bkt/ids/list.txt", "--segment", ddbSnap}
 
 	require.NoError(t, world.run(t, "", args...).err)
 
 	stamp := world.attr(t, ddbSnap, dynamoproto.SKFingerprint, dynamoproto.AttrFingerprint)
 	assert.True(t, strings.HasPrefix(stamp, "1|"), stamp)
 
-	gets := countCalls(world.s3, "GET ")
+	before := gets(world.s3)
 
 	require.NoError(t, world.run(t, "", args...).err)
-	assert.Equal(t, gets, countCalls(world.s3, "GET "), "the unchanged source is not read again")
+	assert.Equal(t, before, gets(world.s3), "the unchanged source is not read again")
 
-	require.NoError(t, world.run(t, "", "add", "extra", "--segment", ddbSnap).err)
+	require.NoError(t, world.run(t, "", cmdAdd, "extra", "--segment", ddbSnap).err)
 	require.NoError(t, world.run(t, "", args...).err)
-	assert.Greater(t, countCalls(world.s3, "GET "), gets, "a change by a writer makes the stamp stale")
+	assert.Greater(t, gets(world.s3), before, "a change by a writer makes the stamp stale")
 	assert.Equal(t, "3", world.attr(t, ddbSnap, dynamoproto.SKMeta, "version"))
 }

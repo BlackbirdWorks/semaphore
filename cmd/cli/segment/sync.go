@@ -67,11 +67,16 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 
 	opts.Apply = cmd.apply(sess)
 
-	if !cmd.Once {
-		return wrapErr(segmentadmin.SyncWith(ctx, sess.rounds(), sess.target, source, opts))
+	var rounds segmentadmin.RoundStore = sess.store // the admin port reads what a round needs
+	if sess.plain != nil {
+		rounds = sess.plainRounds()
 	}
 
-	return wrapErr(segmentadmin.SyncRoundWith(ctx, sess.rounds(), sess.target, source, opts).Err)
+	if !cmd.Once {
+		return wrapErr(segmentadmin.SyncWith(ctx, rounds, sess.target, source, opts))
+	}
+
+	return wrapErr(segmentadmin.SyncRoundWith(ctx, rounds, sess.target, source, opts).Err)
 }
 
 // apply is the import of a changed source: the diff or the swap, as an import decides.
