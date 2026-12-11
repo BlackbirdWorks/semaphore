@@ -47,6 +47,21 @@
 // dirty and makes the seals that are due, and only when there is something to write. Each pass has a root span of its
 // own, and a panic in it is caught and logged by the poller that runs it.
 //
+// The same loop rolls up the closed buckets this exporter counted in (when [Exporter.Roller] is set; the relay sets it
+// unless the entry says rollUp: false). For each such (flag set, kind, bucket) it owes the roll-up a first pass from
+// [dynamoschema.FirstPassAt] and a final one from [dynamoschema.FinalPassAt], each plus a random wait of up to
+// [MaxRollUpJitter] ([Exporter.Jitter] is the seam of a test). A pass reads the marker of the bucket (nothing to do
+// when it covers the pass: counted in [Stats.RollUpSkippedMarker]), then takes the claim item of the bucket with a
+// conditional write for [dynamoschema.ClaimLife] (a live claim of another relay: [Stats.RollUpSkippedClaim], and the
+// bucket is looked at again after the claim life), then folds that one bucket ([Stats.RollUpPasses]). The claim only
+// saves work: two regions may both take it and both fold, which the fold allows, because it is a pure function of the
+// packed items and writes absolute values. A failed pass ([Stats.RollUpFailed]) is tried again after the claim life,
+// and the loop logs one line when its passes start failing (and one when they work again), not one for each bucket.
+// What the exporter owes is kept in memory only: after a restart the other relays that counted the bucket cover it,
+// and the command line (semaphore-cli usage rollup) covers a bucket that no running relay remembers. [Exporter.Close]
+// cancels a fold that is out and does not wait for it to finish. The roll-up needs dynamodb:Query, BatchGetItem,
+// BatchWriteItem and UpdateItem on the table; without them a pass fails and reads stay right on the packed items.
+//
 // WHY ONE ITEM FOR EACH WRITER: on a DynamoDB global table each replica takes writes and a conflict keeps the later
 // write of the WHOLE item. Two relays that add to one shared item through two replicas then lose counts. Here an item
 // has one writer, and the writer sets the map to its running totals ("SET c = :c, v = :v"), never adds: the later

@@ -179,9 +179,15 @@ const (
 	// MaxDirtyAge is how long after the end of its bucket a writer may still write a total: older than that, a record
 	// is dropped and counted, and a total that is not written yet is dropped.
 	MaxDirtyAge = 24 * time.Hour
-	// SealDelay is the time a relay needs, after a bucket closes, to write its last totals: a few of the one minute
-	// passes of the background retry.
-	SealDelay = 5 * time.Minute
+	// RetryInterval is how often the background loop of a relay looks for totals that are not written yet and for
+	// seals that are due: the exporter's default interval.
+	RetryInterval = time.Minute
+	// SealAttempts is the number of passes of that loop that a relay is given to seal a closed bucket: the first one
+	// finds the seal due, and each failed write is tried again by the next.
+	SealAttempts = 5
+	// SealDelay is the time a relay needs, after a bucket closes, to write its last totals: [SealAttempts] passes of
+	// the background loop.
+	SealDelay = SealAttempts * RetryInterval
 	// ReplicationMargin is the time that a write of one region of a global table is given to reach the others.
 	ReplicationMargin = 15 * time.Minute
 )

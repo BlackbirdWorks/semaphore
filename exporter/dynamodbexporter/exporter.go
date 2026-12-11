@@ -51,7 +51,7 @@ const (
 	maxInFlight = 16
 	// DefaultRetryInterval is how often the background pass looks for counts that are not written yet (a failed write, a
 	// seal that is due) when the relay has no new records to flush: the manager calls Export only with events.
-	DefaultRetryInterval = time.Minute
+	DefaultRetryInterval = dynamoschema.RetryInterval
 	// retryOperation is the operation of the root span of one background pass.
 	retryOperation = "retry"
 	// closeOperation is the operation of the root span of the last flush of [Exporter.Close].

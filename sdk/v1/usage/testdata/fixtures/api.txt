@@ -170,6 +170,9 @@ var (
 
 ## sdk/v1/usage/adapters/dynamodbstore
 const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
+func (r *Roller) Marker(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, start "time".Time,
+) (Marker, error)
 func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
@@ -187,6 +190,11 @@ type Client interface {
 	BatchGetItem(
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
+}
+type Marker struct {
+	Pass	int64
+	Found	bool
+	Final	bool
 }
 type Option func(*config)
 type RollUpClient interface {
@@ -320,6 +328,7 @@ const (
 	AttrExp		= "exp"
 	AttrPass	= "pass"
 	AttrFinal	= "final"
+	AttrUntil	= "until"
 	AttrGPK		= "gpk"
 	AttrGSK		= "gsk"
 )
@@ -328,13 +337,19 @@ const (
 
 	MaxDirtyAge	= 24 * "time".Hour
 
-	SealDelay	= 5 * "time".Minute
+	RetryInterval	= "time".Minute
+
+	SealAttempts	= 5
+
+	SealDelay	= SealAttempts * RetryInterval
 
 	ReplicationMargin	= 15 * "time".Minute
 )
 const (
 	MarkerSK = "!"
 )
+const ClaimLife = 10 * "time".Minute
+const ClaimSK = "!c"
 const DefaultTable = "semaphore_usage"
 const LastIndex = "last-index"
 const MaxFlagBytes = 1003
