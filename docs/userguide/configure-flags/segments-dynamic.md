@@ -71,7 +71,7 @@ serves both: the flag items have `pk = v1#<file>`, the segment items have `pk = 
 emulator of DynamoDB, not against AWS.
 
 Create the table. It is the table of the flag source (key `pk`, `sk`, the index `changed`) plus the sparse index
-`segmembers`:
+`members_idx`:
 
 ```shell
 aws dynamodb create-table --region eu-west-1 --table-name semaphore_flags \
@@ -80,10 +80,10 @@ aws dynamodb create-table --region eu-west-1 --table-name semaphore_flags \
   --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE --billing-mode PAY_PER_REQUEST \
   --global-secondary-indexes \
     'IndexName=changed,KeySchema=[{AttributeName=pk,KeyType=HASH},{AttributeName=upd,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}' \
-    'IndexName=segmembers,KeySchema=[{AttributeName=seg,KeyType=HASH},{AttributeName=mid,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}'
+    'IndexName=members_idx,KeySchema=[{AttributeName=seg,KeyType=HASH},{AttributeName=mid,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}'
 ```
 
-The index `segmembers` (partition `seg`, sort `mid`, keys only) is sparse: only the member items that a segment writer
+The index `members_idx` (partition `seg`, sort `mid`, keys only) is sparse: only the member items that a segment writer
 creates are in it. The relay never reads it. It is for the writer SDK and CLI for DynamoDB, which arrive in a following
 change; if you manage the members by hand, you can leave it out.
 
@@ -184,7 +184,7 @@ The segment names are `a-z`, `0-9`, `_` and `-` (at most 64), so they never hold
 
 ### Permissions
 
-The relay only reads the table and not the index `segmembers`:
+The relay only reads the table and not the index `members_idx`:
 
 ```json
 {

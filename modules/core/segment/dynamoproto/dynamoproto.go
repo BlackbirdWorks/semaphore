@@ -61,7 +61,7 @@ const (
 	// IndexMembers is the name of the sparse global secondary index of the writer: partition [AttrSeg], sort
 	// [AttrMID], keys only. A member item of the keys layout is in it, nothing else is. The writer lists a keys segment
 	// with it (paged Query), never on the path of an evaluation; the relay needs no access to it.
-	IndexMembers = "segmembers"
+	IndexMembers = "members_idx"
 	// VersionPrefix starts the version token of an explicit version item, see [ExplicitVersion].
 	VersionPrefix = "v:"
 	// MetaVersionPrefix starts the version token that is made of the metadata of a segment.

@@ -22,7 +22,7 @@ import (
 )
 
 // emulatorTable is a table of the shared gopherstack emulator created as the user guide says: keys pk and sk, the index
-// changed of the flags, and the sparse index segmembers that only the writer queries.
+// changed of the flags, and the sparse index members_idx that only the writer queries.
 type emulatorTable struct {
 	client *dynamodb.Client
 	name   string
