@@ -74,6 +74,7 @@ packed in one map:
 | `hourlyBuckets`, `dailyBuckets` | boolean | `true` | `false` turns the hourly or daily counts off |
 | `hourlyRetention` | duration | `168h` (7 days) | How long after its end an hourly count stays |
 | `dailyRetention` | duration | `720h` (30 days) | How long after its end a daily count stays |
+| `rollUp` | boolean | `true` | `false` turns off the roll-up of closed buckets by this relay (see [Roll-up](#roll-up)) |
 | `lastUsedRetention` | duration | `8760h` (365 days) | How long after a flush a last use stays; `0` never removes it |
 
 Both bucket switches cannot be `false`. `timeouts.request` of the connection bounds a flush and each read (30 seconds by default); the relay also cuts a flush after the longest of `flushInterval`, `30s` and `retry.maxElapsed`. See also the [settings every exporter takes](README.md#settings-every-exporter-takes).
@@ -228,3 +229,68 @@ read is about one unit for each of the 257 calls:
 - Flags of 992 to 1003 bytes are now held by counters too: the key of a flag is no longer part of the key of a counter.
 
 Next: [Notifiers](../notifiers/README.md).
+
+## Roll-up
+
+A closed hour or day holds one packed item for each relay and shard, so reading the whole bucket costs a query for each of
+the 256 shards. The roll-up folds a closed bucket into one small item for each flag, and readers then read that.
+
+- The relays do it by themselves, in the background loop of the exporter. Nothing to deploy.
+- A bucket is folded about 1 h 20 min after it ends (1 h of lateness, 5 min for the last writes, 15 min for replication) and
+  a last time about 24 h 20 min after it ends. A random wait of up to 10 minutes is added, so that the relays do not all
+  start together.
+- The fold sums what the packed items hold and writes the totals. It deletes nothing, so a replay or a second region folding
+  the same bucket is harmless: the second one writes only what differs.
+- A relay first reads the marker of the bucket and takes a claim item (`!c`, kept 10 minutes) so that one relay of a
+  region folds while the others wait. The claim saves work; it is not a lock.
+
+What a reader gets:
+
+| Time | Read of a bucket |
+|---|---|
+| Before the first pass | The sum of the packed items (exact, a little more reads) |
+| Between the first and the final pass | The aggregates; a count that arrived after the first pass shows after the next pass |
+| After the final pass | The aggregates, final |
+
+A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
+exporter statistics): the final pass may have run.
+
+Turn it off in an entry (the CLI can then fold for you):
+
+```yaml
+exporters:
+  usage:
+    kind: dynamodb
+    connection: usage-db
+    eventType: usage
+    rollUp: false
+```
+
+The relay then needs these permissions on the table, besides the ones above: `dynamodb:Query`, `dynamodb:BatchGetItem`,
+`dynamodb:BatchWriteItem` and `dynamodb:UpdateItem`. Without them a pass fails with one log line (not one for each bucket)
+and reads stay right on the slower path.
+
+Fold by hand (for a table whose relays have the roll-up off, or to catch up old buckets):
+
+```sh
+semaphore-cli usage rollup --config relay.yml --connection usage-db --table semaphore_usage \
+  --flag-set default --from 2026-06-01 --until 2026-06-08 --kind hour --kind day
+```
+
+It prints counts only. A bucket that is not yet due is reported as waiting, and one that is final as done.
+
+Cost for one hourly bucket of 10,000 flags written by 50 relays (the counts of the model of a global table, strongly
+consistent reads, an aggregate is one write unit):
+
+| Step | Requests | Read units | Write units |
+|---|---|---|---|
+| Fold, first pass | 259 reads, 531 `BatchWriteItem` | 1,946 | 10,001 |
+| Fold again, nothing new | 259 reads, 0 writes | about 2,076 | 0 |
+| Whole set, before | 258 queries | 1,946 | |
+| Whole set, after | 1 query | 130 | |
+| One flag, before | 3 requests | 9 | |
+| One flag, after | 1 request | 2 | |
+
+The whole-set read is 15 times cheaper in units and 258 times fewer requests, and the gap grows with the number of relays:
+the aggregates do not. A fold costs about one whole-set read plus the writes, once for each bucket, not for each reader.
+Tested on a model of a global table and, for the calls, on an emulator; not on AWS.
