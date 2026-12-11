@@ -113,7 +113,7 @@ func TestDecodeMeta(t *testing.T) {
 	tests := []struct {
 		raw       dynamoproto.Raw
 		name      string
-		wantToken string
+		wantVer string
 		want      dynamoproto.Meta
 		wantErr   bool
 	}{
@@ -127,10 +127,10 @@ func TestDecodeMeta(t *testing.T) {
 			want: dynamoproto.Meta{
 				Version: 7, UpdatedAt: updated, Members: 42, HasMembers: true, Mode: "snapshot", Pending: "c1",
 			},
-			wantToken: "m:7:2026-12-01T10:00:00Z",
+			wantVer: "m:7:2026-12-01T10:00:00Z",
 		},
 		{name: "version only", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "2"}},
-			want: dynamoproto.Meta{Version: 2}, wantToken: "m:2"},
+			want: dynamoproto.Meta{Version: 2}, wantVer: "m:2"},
 		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{keyMembers: "0"}},
 			want: dynamoproto.Meta{HasMembers: true}},
 		{
@@ -161,8 +161,8 @@ func TestDecodeMeta(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 			assert.Equal(t, tt.want.Version != 0 || !tt.want.UpdatedAt.IsZero(), got.HasVersion())
 
-			if tt.wantToken != "" {
-				assert.Equal(t, tt.wantToken, got.Token())
+			if tt.wantVer != "" {
+				assert.Equal(t, tt.wantVer, got.Token())
 			}
 		})
 	}
@@ -174,11 +174,11 @@ func TestExplicitVersion(t *testing.T) {
 	tests := []struct {
 		name      string
 		raw       dynamoproto.Raw
-		wantToken string
+		wantVer string
 		wantOK    bool
 	}{
-		{name: "number", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "9"}}, wantToken: "v:9", wantOK: true},
-		{name: "string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "r2"}}, wantToken: "v:r2", wantOK: true},
+		{name: "number", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "9"}}, wantVer: "v:9", wantOK: true},
+		{name: "string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "r2"}}, wantVer: "v:r2", wantOK: true},
 		{name: "none", raw: dynamoproto.Raw{}},
 	}
 
@@ -188,7 +188,7 @@ func TestExplicitVersion(t *testing.T) {
 
 			token, ok := dynamoproto.ExplicitVersion(tt.raw)
 			assert.Equal(t, tt.wantOK, ok)
-			assert.Equal(t, tt.wantToken, token)
+			assert.Equal(t, tt.wantVer, token)
 		})
 	}
 }
