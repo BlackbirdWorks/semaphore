@@ -40,6 +40,9 @@ type SnapshotFixture struct {
 	// NoEmptySet is true for a store that cannot hold an empty segment (a Redis set does not exist without a
 	// member): seeding no member then removes the segment, and the suite expects it to be missing.
 	NoEmptySet bool
+	// MaxMembers (optional) is the most members that the store can hold in one segment (a DynamoDB item is 400 KB). The
+	// case that pulls a large set then pulls that many; zero means no limit.
+	MaxMembers int
 }
 
 func (f SnapshotFixture) options(opts snapshot.Options) snapshot.Options {
@@ -560,16 +563,21 @@ func wantMissing(fix SnapshotFixture) segment.State {
 func snapLargePulled(t caseT, fix SnapshotFixture) {
 	t.Helper()
 
-	ids := idsOf("member-", snapLarge)
+	size := snapLarge
+	if fix.MaxMembers > 0 && fix.MaxMembers < size {
+		size = fix.MaxMembers
+	}
+
+	ids := idsOf("member-", size)
 	require.NoError(t, fix.Seed("alpha", ids))
 
 	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{}))
 	require.NoError(t, holder.Refresh(context.Background()))
 
-	assert.Equal(t, snapLarge, holder.Status().Members)
+	assert.Equal(t, size, holder.Status().Members)
 	assert.Equal(t, segment.Member, holder.Lookup(ids[0]))
-	assert.Equal(t, segment.Member, holder.Lookup(ids[snapLarge/2]))
-	assert.Equal(t, segment.Member, holder.Lookup(ids[snapLarge-1]))
+	assert.Equal(t, segment.Member, holder.Lookup(ids[size/2]))
+	assert.Equal(t, segment.Member, holder.Lookup(ids[size-1]))
 	assert.Equal(t, segment.NotMember, holder.Lookup("member-absent"), "a name that was not seeded is not a member")
 }
 

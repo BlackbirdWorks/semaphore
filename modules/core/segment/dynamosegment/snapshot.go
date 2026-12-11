@@ -76,10 +76,13 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	p.record(res.class)
 
 	if _, failed := res.failed[key]; failed {
+		class := res.class
+		if class == ClassNone { // left unprocessed by the service after the re-asks
+			class = ClassUnavailable
+		}
+
 		return "", fmt.Errorf(
-			"dynamodb segment: version of %q: %w",
-			name,
-			sentinelOf(max(res.class, ClassUnavailable), false),
+			"dynamodb segment: version of %q: %w", name, sentinelOf(class, redisproto.CallerDeadline(ctx.Err())),
 		)
 	}
 

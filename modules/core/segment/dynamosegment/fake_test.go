@@ -3,8 +3,10 @@ package dynamosegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -24,6 +26,9 @@ type attrs = map[string]types.AttributeValue
 // the service that matter (100 keys for a BatchGetItem, a page size for Query) and faults a test arranges.
 type fakeClient struct {
 	failBatch   error
+	failSegs    map[string]bool
+	hold        chan struct{}
+	entered     chan struct{}
 	table       map[[2]string]attrs
 	leave       []int
 	batches     []int
@@ -33,7 +38,9 @@ type fakeClient struct {
 	sawTooBig   atomic.Bool
 }
 
-func newFake() *fakeClient { return &fakeClient{table: map[[2]string]attrs{}} }
+func newFake() *fakeClient {
+	return &fakeClient{table: map[[2]string]attrs{}, failSegs: map[string]bool{}}
+}
 
 // text is the string of a string attribute value, empty for any other.
 func text(val types.AttributeValue) string {
@@ -49,8 +56,13 @@ func num(n int) *types.AttributeValueMemberN {
 }
 
 func (f *fakeClient) BatchGetItem(
-	_ context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
+	err := f.waitIfHeld(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -76,7 +88,7 @@ func (f *fakeClient) BatchGetItem(
 	unprocessed := dynamodb.BatchGetItemOutput{UnprocessedKeys: map[string]types.KeysAndAttributes{}}
 
 	for i, key := range req.Keys {
-		if i >= len(req.Keys)-leave {
+		if i >= len(req.Keys)-leave || f.segFails(text(key[dynamoproto.AttrPK])) {
 			kept := unprocessed.UnprocessedKeys[testTable]
 			kept.Keys = append(kept.Keys, key)
 			unprocessed.UnprocessedKeys[testTable] = kept
@@ -95,10 +107,19 @@ func (f *fakeClient) BatchGetItem(
 }
 
 func (f *fakeClient) Query(
-	_ context.Context, input *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
+	err := f.waitIfHeld(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.failBatch != nil {
+		return nil, f.failBatch
+	}
 
 	f.queries++
 	if f.queries == f.failQueryAt {
@@ -146,4 +167,98 @@ func (f *fakeClient) set(segmentName string, ids ...string) {
 // meta writes the metadata item of a segment.
 func (f *fakeClient) meta(segmentName string, more attrs) {
 	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKMeta, more)
+}
+
+// segFails reports whether the partition belongs to a segment that Backend.FailSegment marked: the service leaves
+// every key of it unprocessed. The caller holds the lock.
+func (f *fakeClient) segFails(partition string) bool {
+	rest, ok := strings.CutPrefix(partition, dynamoproto.Namespace+"#")
+	if !ok {
+		return false
+	}
+
+	name, _, _ := strings.Cut(rest, "#")
+
+	return f.failSegs[name]
+}
+
+// waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
+func (f *fakeClient) waitIfHeld(ctx context.Context) error {
+	if err := ctx.Err(); err != nil { // the SDK does not send a request for an ended context
+		return fmt.Errorf("call: %w", err)
+	}
+
+	f.mu.Lock()
+	hold, entered := f.hold, f.entered
+	f.mu.Unlock()
+
+	if hold == nil {
+		return nil
+	}
+
+	entered <- struct{}{}
+
+	select {
+	case <-hold:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("held call: %w", ctx.Err())
+	}
+}
+
+// Fail makes every call fail until Heal (segmenttest.Backend).
+func (f *fakeClient) Fail() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.failBatch = errBoom
+}
+
+// FailSegment leaves every key of the segment unprocessed until Heal (segmenttest.Backend).
+func (f *fakeClient) FailSegment(name string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.failSegs[name] = true
+}
+
+// Hang makes the following calls wait until their context ends or Release (segmenttest.Backend).
+func (f *fakeClient) Hang() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.hold = make(chan struct{})
+	f.entered = make(chan struct{}, hangBuffer)
+
+	return f.entered
+}
+
+// Release lets the held calls go on and stops holding (segmenttest.Backend).
+func (f *fakeClient) Release() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.hold != nil {
+		close(f.hold)
+		f.hold = nil
+	}
+}
+
+// Heal undoes Fail and FailSegment (segmenttest.Backend).
+func (f *fakeClient) Heal() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.failBatch = nil
+	clear(f.failSegs)
+}
+
+const hangBuffer = 64
+
+// remove deletes an item of the fake table.
+func (f *fakeClient) remove(partition, sortKey string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.table, [2]string{partition, sortKey})
 }
