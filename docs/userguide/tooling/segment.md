@@ -43,8 +43,10 @@ dry run: nothing written
 `add`, `remove` and `bump` follow the mode of the segment, as the [Go package](../configure-flags/segments-sdk.md) does:
 
 - A `snapshot` segment with `version.key` is announced after the change: the version key gets a new value.
-- A `lookup` segment never gets a version key written by `add`, `remove` or `import`. Relays see the change when their
-  cache entry for the id expires (`lru.ttl`).
+- A `lookup` segment never gets a version key written by `add`, `remove` or `import`. The change raises the metadata
+  version, and a relay on Valkey or DynamoDB whose definition declares no `version` drops the cached answers of that segment within one
+  interval. A relay that watches a `version.key` of the segment does not see the change until `bump` writes it, and
+  waits for the cache time (`lru.ttl`) until then.
 - Each change records the metadata (see `stat` below).
 
 `bump` is an explicit action and has its own rules:
@@ -52,8 +54,9 @@ dry run: nothing written
 - A `snapshot` or `lookup` segment with `version.key`: it writes the version key (a relay that watches it drops its
   cached answers at once) and counts the metadata up.
 - A `lookup` segment without `version.key`: no relay watches a key for it. `bump` then only repairs the metadata, when
-  a change was left pending or no record exists. Otherwise it is refused: nothing to bump, cached answers expire by the
-  LRU TTL.
+  a change was left pending or no record exists. Otherwise the CLI refuses it: nothing to write. After a hand edit of
+  such a segment, call `Writer.Bump` of the [Go package](../configure-flags/segments-sdk.md): it counts the metadata up
+  and the relays drop their cached answers.
 - A `snapshot` segment without `version.key`: it counts the SDK metadata version up (a new `updatedAt`) and prints a note.
   Relays that follow the metadata version of such a segment pull its members again within their refresh interval. Use it
   after a hand edit of the members (an `SADD` by an operator).
@@ -163,8 +166,9 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 
 - `import` refuses an input with no valid id unless you pass `--allow-empty`, so a bad file cannot wipe a segment.
 - Only one writer of a segment can run at a time (an import, `add`, `remove` or the Go package). A second one fails.
-- A `snapshot` segment is seen by relays within one `version.interval`. A `lookup` segment is seen when the relay's
-  cache entry for the id expires.
+- A `snapshot` segment is seen by relays within one `version.interval`. A `lookup` segment that declares no `version` is
+  seen within one interval too: the relay drops its cached answers when the metadata version changes. A `lookup`
+  segment with a `version.key` is seen when `bump` writes the key, or when the cache entry for the id expires.
 - MongoDB segments are not written by this tool.
 - With a Redis connection the tool is verified against a single Redis node. Redis Cluster and Redis Sentinel are not
   tested.
