@@ -234,3 +234,70 @@ func TestE2E_SnapshotMetadataOutageIsStale(t *testing.T) {
 		}
 	}, sdkMetaWait, poll, "the change made during the outage is pulled")
 }
+
+// A lookup segment that declares no version follows what the SDK writer records too: the relay drops the cached
+// answers of that segment after one metadata poll, so a member that the writer added (and one that it removed) is
+// served within the version interval, with no version key and no wait for the cache to expire. The clock of this
+// package is frozen, so a cached answer never expires by itself: only the metadata can change it.
+func TestE2E_LookupFollowsTheSDKMetadata(t *testing.T) {
+	t.Parallel()
+
+	for _, layout := range []segments.Layout{segments.LayoutSet, segments.LayoutKeys} {
+		t.Run(string(layout), func(t *testing.T) {
+			t.Parallel()
+
+			store := startValkey(t)
+
+			backend, err := valkeystore.New(store.client)
+			require.NoError(t, err)
+
+			writer, err := segments.New(backend, []segments.Definition{
+				{Name: sdkSegment, Mode: segments.ModeLookup, Layout: layout},
+			})
+			require.NoError(t, err)
+
+			_, err = writer.Set(t.Context(), sdkSegment, []string{sdkAda})
+			require.NoError(t, err)
+
+			rig := newV2With(t, &v2Options{
+				connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], " +
+					"forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+				extra: resolverSection, cold: true,
+			})
+			rig.flags[dynFlagsObject] = []byte(sdkMetaFlagsYAML)
+			rig.segments = map[string][]byte{segObjectName: []byte(segHeaderYAML +
+				"  - name: vip\n    connection: audiences\n    mode: lookup\n    layout: " + string(layout) + "\n" +
+				"    lru: {hold: false}\n")}
+			rig.sets = valkeyRigSets()
+
+			rig.publish(t)
+			rig.poll(t)
+
+			await := func(key string, want bool, msg string) {
+				t.Helper()
+
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					got, evalErr := tryEval(rig, "f-vip", key)
+					if !assert.NoError(collect, evalErr, msg) {
+						return
+					}
+
+					assert.Equal(collect, want, isMember(got), "%s: %+v", msg, got)
+				}, sdkMetaWait, poll, msg)
+			}
+
+			await(sdkAda, true, "the member that the writer wrote")
+			await(sdkMember, false, "not a member yet: the negative answer is cached")
+
+			_, err = writer.Add(t.Context(), sdkSegment, []string{sdkMember})
+			require.NoError(t, err)
+
+			await(sdkMember, true, "the added member is served within the interval, though the negative answer was cached")
+
+			_, err = writer.Remove(t.Context(), sdkSegment, []string{sdkAda})
+			require.NoError(t, err)
+
+			await(sdkAda, false, "the removed member is served as gone within the interval")
+		})
+	}
+}
