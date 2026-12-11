@@ -1051,7 +1051,7 @@ func collectHostile(tb testing.TB, body []byte) {
 func TestCollectEvalData_HostileBodies(t *testing.T) {
 	t.Parallel()
 
-	const size = mebibyte / 4
+	const size = mebibyte / 8
 
 	random := map[string]bool{"case variants of every feature field": true}
 

@@ -1114,10 +1114,13 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // sequential: one container for each image
 func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
+	t.Parallel()
+
 	for _, image := range []string{valkeyImage, redisImage} {
-		t.Run(image, func(t *testing.T) { //nolint:paralleltest // see above
+		t.Run(image, func(t *testing.T) {
+			t.Parallel()
+
 			srv := startServerImage(t, image)
 			ctx := context.Background()
 

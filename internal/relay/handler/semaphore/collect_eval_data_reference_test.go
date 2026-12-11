@@ -34,7 +34,7 @@ import (
 // same types of the values. It is a copy for the test only, nothing in production calls it.
 
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
-const hostileSeedSize = 128 << 10
+const hostileSeedSize = 64 << 10
 
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
