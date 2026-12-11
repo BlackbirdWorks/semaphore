@@ -289,7 +289,10 @@ const (
 )
 const DefaultTable = "semaphore_usage"
 const LastIndex = "last-index"
-const MaxFlagBytes = 1003
+const MaxFlagBytes = 991
+const WriterWidth = 32
+func CounterRange(flag string) (string, string)
+func CounterSK(flag, writer string) string
 func DayPK(flagSet string, start "time".Time) string
 func ErrorCode(err error) (string, bool)
 func HoldableFlag(flag string) bool
@@ -297,7 +300,11 @@ func HoldableSet(flagSet string) bool
 func HourPK(flagSet string, start "time".Time) string
 func LastGSK(at int64, flag string) (string, bool)
 func LastPK(flagSet string) string
+func LegacyDayPK(flagSet string, start "time".Time) string
+func LegacyHourPK(flagSet string, start "time".Time) string
 func Reduce(err error) error
+func SplitCounterSK(sk string) (string, string, bool)
+func ValidWriter(writer string) bool
 
 ## sdk/v1/usage/layout
 const DefaultPrefix = "semaphore:usage"

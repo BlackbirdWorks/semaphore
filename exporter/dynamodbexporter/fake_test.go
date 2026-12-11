@@ -28,8 +28,11 @@ func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.Usa
 
 // callKey names the item of a call: its partition key and sort key.
 func callKey(input *dynamodb.UpdateItemInput) string {
-	return attr(input.Key["pk"]) + " | " + attr(input.Key["sk"])
+	return attr(input.Key["pk"]) + " | " + writerMask.ReplaceAllString(attr(input.Key["sk"]), "#<writer>/$1")
 }
+
+// writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.
+var writerMask = regexp.MustCompile(`#[0-9a-f]{24}([0-9a-f]{8})$`)
 
 func attr(value types.AttributeValue) string {
 	switch got := value.(type) {

@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	hourKeyF1 = "u1#h#2099-06-15T12#a | f1"
-	hourKeyF2 = "u1#h#2099-06-15T12#a | f2"
+	hourKeyF1 = "u2#h#2099-06-15T12#a | f1#<writer>/00000000"
+	hourKeyF2 = "u2#h#2099-06-15T12#a | f2#<writer>/00000000"
 )
 
-// counted is the sum of the counts that the calls of one item added: what the table would hold of it.
+// counted is the total that the table would hold of an item: the largest total that a call of it set (a call whose
+// condition fails does not lower it).
 func (f *fake) counted(key string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -39,17 +40,16 @@ func (f *fake) counted(key string) int {
 
 		value, err := strconv.Atoi(n.Value)
 		if err == nil {
-			total += value
+			total = max(total, value)
 		}
 	}
 
 	return total
 }
 
-// An item that the service APPLIED but whose answer was lost is sent again by the flush, which then succeeds: the item
-// is counted twice. This pins the documented at-least-once behaviour (the fake records a call as applied before it
-// answers), so that it does not change by accident.
-func TestExporter_Export_AnswerLostCountsTwice(t *testing.T) {
+// An item that the service APPLIED but whose answer was lost is sent again by the flush, which then succeeds: the call
+// sets the same absolute total, so the item is counted once (the fake records a call as applied before it answers).
+func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(key string, attempt int) error {
@@ -63,8 +63,9 @@ func TestExporter_Export_AnswerLostCountsTwice(t *testing.T) {
 	err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())})
 
 	require.NoError(t, err)
-	assert.Equal(t, 10, client.counted(hourKeyF1), "5 sent, applied twice")
-	assert.Equal(t, 5, client.counted("u1#d#2099-06-15#a | f1"), "an item with no lost answer is counted once")
+	assert.Equal(t, 5, client.counted(hourKeyF1), "5 sent, applied twice, set to the same total")
+	assert.Equal(t, 2, client.tried(hourKeyF1))
+	assert.Equal(t, 5, client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"), "an item with no lost answer is counted once")
 }
 
 // A table that does not exist stops the sending: the calls that are not sent yet are not sent. The fake answers every

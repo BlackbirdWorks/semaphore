@@ -42,7 +42,7 @@ func send(ctx context.Context, client Client, item item) outcome {
 			_, err = client.UpdateItem(ctx, item.input)
 		}
 
-		out = settle(item, err)
+		out = settle(err)
 	})
 	if panicErr != nil {
 		return outcome{state: stateRetry, class: errPanic}
@@ -52,7 +52,7 @@ func send(ctx context.Context, client Client, item item) outcome {
 }
 
 // settle sorts the error of one call.
-func settle(item item, err error) outcome {
+func settle(err error) outcome {
 	if err == nil {
 		return outcome{state: stateDone}
 	}
@@ -65,7 +65,7 @@ func settle(item item, err error) outcome {
 	}
 
 	switch {
-	case code == codeConditionFailed && item.last:
+	case code == codeConditionFailed:
 		return outcome{state: stateDone}
 	case code == codeNoTable:
 		return outcome{state: stateMissing, class: class}

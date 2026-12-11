@@ -27,22 +27,24 @@ const (
 	valGSK = ":gsk"
 )
 
-// The expressions. A counter is ADDed to (the one operation that is atomic on the server, so that relays that write
-// the same key lose nothing). A last use is set only when it is not older than the stored one, and all of its
-// attributes move together, the ones of the index too, in the one conditional update.
+// The expressions. A counter is SET to the absolute total of ONE writer (the key holds the writer), never added to: a
+// global table keeps the later write of an item whole, so the later write of one writer must be the larger total, and
+// a repeat of a write changes nothing. The condition keeps a total that arrives late (an older call of the same
+// writer) from taking the place of a larger one. A last use is set only when it is not older than the stored one, and
+// all of its attributes move together, the ones of the index too, in the one conditional update.
 const (
-	counterUpdate = "SET " + nameExp + " = " + valExp + " ADD " + nameN + " " + valN
-	lastSet       = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
-	lastUpdate    = lastSet + ", " + nameExp + " = " + valExp
-	lastUnbounded = lastSet + " REMOVE " + nameExp
-	lastCondition = "attribute_not_exists(" + nameAt + ") OR " + nameAt + " <= " + valAt
+	counterUpdate    = "SET " + nameN + " = " + valN + ", " + nameExp + " = " + valExp
+	counterCondition = "attribute_not_exists(" + nameN + ") OR " + nameN + " <= " + valN
+	lastSet          = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
+	lastUpdate       = lastSet + ", " + nameExp + " = " + valExp
+	lastUnbounded    = lastSet + " REMOVE " + nameExp
+	lastCondition    = "attribute_not_exists(" + nameAt + ") OR " + nameAt + " <= " + valAt
 )
 
-// item is one UpdateItem call of a flush.
+// item is one UpdateItem call of a flush. The condition of every item can fail for the one reason that a newer value
+// is stored, which is no failure.
 type item struct {
 	input *dynamodb.UpdateItemInput
-	// last is true for a last use, whose failed condition is no failure.
-	last bool
 }
 
 func strAttr(value string) *types.AttributeValueMemberS {
@@ -57,14 +59,14 @@ func key(partition, sort string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{dynamoschema.AttrPK: strAttr(partition), dynamoschema.AttrSK: strAttr(sort)}
 }
 
-// itemsOf builds the updates of one flush: the last uses first, then the hourly and the daily buckets, flag sets,
+// itemsOf builds the updates of one flush: the last uses first, then the hourly and the daily counters, flag sets,
 // buckets and flags in bytewise order, so that two flushes of the same keys issue the same calls. A flag set or flag
 // that DynamoDB cannot hold (see [dynamoschema.HoldableSet] and [dynamoschema.HoldableFlag]) is left out and counted
-// in skipped, once for each flag that has a last use.
-func itemsOf(table string, batch usagefold.Batch) ([]item, int) {
+// in skipped, once for each flag that has a last use. The counters come from the plan of the ledger.
+func itemsOf(table string, batch usagefold.Batch, counters []counter) ([]item, int) {
 	var (
-		last, hours, days []item
-		skipped           int
+		last    []item
+		skipped int
 	)
 
 	for _, name := range batch.SetNames() {
@@ -86,38 +88,32 @@ func itemsOf(table string, batch usagefold.Batch) ([]item, int) {
 
 			last = append(last, made)
 		}
-
-		hours = appendBuckets(hours, table, name, set.Hours, dynamoschema.HourPK)
-		days = appendBuckets(days, table, name, set.Days, dynamoschema.DayPK)
 	}
 
-	return append(append(last, hours...), days...), skipped
+	for _, c := range counters {
+		last = append(last, counterItem(table, c))
+	}
+
+	return last, skipped
 }
 
-func appendBuckets(
-	into []item, table, flagSet string, held []usagefold.Bucket, pkOf func(string, time.Time) string,
-) []item {
-	for _, bucket := range held {
-		partition := pkOf(flagSet, bucket.Start)
-
-		for _, flag := range bucket.FlagKeys() {
-			if !dynamoschema.HoldableFlag(flag) {
-				continue
-			}
-
-			into = append(into, item{input: &dynamodb.UpdateItemInput{
-				TableName:                aws.String(table),
-				Key:                      key(partition, flag),
-				UpdateExpression:         aws.String(counterUpdate),
-				ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
-				ExpressionAttributeValues: map[string]types.AttributeValue{
-					valN: numAttr(bucket.Counts[flag]), valExp: numAttr(bucket.ExpireAt.Unix()),
-				},
-			}})
-		}
+// counterItem is the conditional update that sets the total of one writer in one bucket.
+func counterItem(table string, c counter) item {
+	partition := dynamoschema.HourPK(c.key.set, time.Unix(c.key.start, 0))
+	if c.key.day {
+		partition = dynamoschema.DayPK(c.key.set, time.Unix(c.key.start, 0))
 	}
 
-	return into
+	return item{input: &dynamodb.UpdateItemInput{
+		TableName:                aws.String(table),
+		Key:                      key(partition, dynamoschema.CounterSK(c.key.flag, c.writer)),
+		UpdateExpression:         aws.String(counterUpdate),
+		ConditionExpression:      aws.String(counterCondition),
+		ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			valN: numAttr(c.total), valExp: numAttr(c.expire.Unix()),
+		},
+	}}
 }
 
 // lastItem is the conditional update of the last use of a flag; it is false for a flag that cannot be held or a use
@@ -142,7 +138,7 @@ func lastItem(table, flagSet, flag string, used int64, expires time.Time) (item,
 		values[valExp] = numAttr(expires.Unix())
 	}
 
-	return item{last: true, input: &dynamodb.UpdateItemInput{
+	return item{input: &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(table),
 		Key:                       key(partition, flag),
 		UpdateExpression:          aws.String(expression),

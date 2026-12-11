@@ -21,3 +21,27 @@ project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
 names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
 values: {:now=4085294400 :p="u1#d#2099-06-17#default"}
 consistent: true
+-- next call
+query
+key: #pk = :p
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:now=4085294400 :p="u2#d#2099-06-15#default"}
+consistent: true
+-- next call
+query
+key: #pk = :p
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:now=4085294400 :p="u2#d#2099-06-16#default"}
+consistent: true
+-- next call
+query
+key: #pk = :p
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:now=4085294400 :p="u2#d#2099-06-17#default"}
+consistent: true

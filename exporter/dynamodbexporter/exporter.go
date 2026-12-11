@@ -70,9 +70,12 @@ type Exporter struct {
 	Timeout time.Duration
 	// droppedTotal is the number of items dropped since the start (it is in the log record, there is no stat).
 	droppedTotal int
-	mu           sync.Mutex
-	skipping     bool
-	noTable      bool
+	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
+	ledger   ledger
+	flushMu  sync.Mutex
+	mu       sync.Mutex
+	skipping bool
+	noTable  bool
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -86,6 +89,15 @@ func CheckTable(name string) error {
 	}
 
 	return nil
+}
+
+// Tracked is the number of running totals that the exporter holds in memory: the flags of the buckets that are not
+// past their end plus one hour. It is bounded by the number of flags and does not grow with the evaluations.
+func (e *Exporter) Tracked() int {
+	e.flushMu.Lock()
+	defer e.flushMu.Unlock()
+
+	return e.ledger.tracked()
 }
 
 // Export writes the records: one UpdateItem for each last use and each bucket of each flag, with at most
@@ -116,17 +128,36 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return fmt.Errorf("dynamodbexporter: %w", err)
 	}
 
-	items, skipped := itemsOf(table, batch)
+	e.flushMu.Lock()
+	defer e.flushMu.Unlock()
+
+	counters, err := e.ledger.plan(now, batch)
+	if err != nil {
+		return err
+	}
+
+	items, skipped := itemsOf(table, batch, counters)
 	e.noteSkipped(ctx, skipped)
 
 	if len(items) == 0 {
+		e.ledger.commit(counters)
+
 		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
 
-	return e.write(ctx, items)
+	err = e.write(ctx, items)
+	if err != nil {
+		e.ledger.fail(counters)
+
+		return err
+	}
+
+	e.ledger.commit(counters)
+
+	return nil
 }
 
 func (e *Exporter) timeout() time.Duration {

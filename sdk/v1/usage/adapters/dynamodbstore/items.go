@@ -17,8 +17,11 @@ const (
 	valNow       = ":now"
 	keyCondition = "#gpk = :p AND #gsk < :end"
 	partitionEq  = "#pk = :p"
+	flagRange    = "#pk = :p AND #sk BETWEEN :lo AND :hi"
 	valP         = ":p"
 	valEnd       = ":end"
+	valLo        = ":lo"
+	valHi        = ":hi"
 )
 
 // names are the placeholders of the attribute names that the expressions use.
@@ -168,6 +171,25 @@ func readBucket(item map[string]types.AttributeValue, partition string, now int6
 	count, okN := number(item, dynamoschema.AttrN)
 
 	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) || !live(item, now) {
+		return bucketItem{}, false
+	}
+
+	return bucketItem{flag: flag, n: count}, true
+}
+
+// readWriterBucket reads an item of a counter of one writer at the partition: the sort key is a flag key and a writer, the
+// flag is storable, the count is a whole number that is not negative, the expiry is live.
+func readWriterBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
+	key, okPK := text(item, dynamoschema.AttrPK)
+	sk, okSK := text(item, dynamoschema.AttrSK)
+	count, okN := number(item, dynamoschema.AttrN)
+
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !live(item, now) {
+		return bucketItem{}, false
+	}
+
+	flag, _, ok := dynamoschema.SplitCounterSK(sk)
+	if !ok || !dynamoschema.HoldableFlag(flag) {
 		return bucketItem{}, false
 	}
 

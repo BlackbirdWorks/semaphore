@@ -329,7 +329,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(key string, _ int) error {
-			if strings.HasSuffix(key, "| f2") && strings.HasPrefix(key, "u1#h#") {
+			if strings.HasSuffix(key, "| f2#<writer>/00000000") && strings.HasPrefix(key, "u2#h#") {
 				return api("ValidationException")
 			}
 
@@ -341,7 +341,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 
 		require.NoError(t, exp.Export(ctx, events))
 		require.NoError(t, exp.Export(ctx, events), "the same drop logs nothing more")
-		assert.Equal(t, 1, client.tried("u1#h#2099-06-15T12#a | f2")/2, "refused for good: sent once each flush")
+		assert.Equal(t, 1, client.tried("u2#h#2099-06-15T12#a | f2#<writer>/00000000")/2, "refused for good: sent once each flush")
 
 		lines := logs.FilterMessageSnippet("drops counts")
 		require.Equal(t, 1, lines.Len())
@@ -370,7 +370,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		refuse := true
 		client := &fake{}
 		client.answer = func(key string, _ int) error {
-			if refuse && key == "u1#d#2099-06-15#a | f2" {
+			if refuse && key == "u2#d#2099-06-15#a | f2#<writer>/00000000" {
 				return api("ValidationException")
 			}
 
@@ -477,5 +477,5 @@ func TestExporter_Export_Panic(t *testing.T) {
 	assert.Contains(t, err.Error(), "panicked")
 	assert.NotContains(t, err.Error(), "secret")
 	assert.Equal(t, 1, client.tried("u1#last#a | f1"))
-	assert.Equal(t, 1, client.tried("u1#d#2099-06-15#a | f1"))
+	assert.Equal(t, 1, client.tried("u2#d#2099-06-15#a | f1#<writer>/00000000"))
 }

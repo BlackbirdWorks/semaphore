@@ -7,3 +7,35 @@ keys: 4
   {pk="u1#h#2099-06-15T01#default" sk="b"}
   {pk="u1#h#2099-06-15T02#default" sk="a"}
   {pk="u1#h#2099-06-15T02#default" sk="b"}
+-- next call
+query
+key: #pk = :p AND #sk BETWEEN :lo AND :hi
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:hi="a#ffffffffffffffffffffffffffffffff" :lo="a#00000000000000000000000000000000" :now=4085294400 :p="u2#h#2099-06-15T01#default"}
+consistent: true
+-- next call
+query
+key: #pk = :p AND #sk BETWEEN :lo AND :hi
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:hi="a#ffffffffffffffffffffffffffffffff" :lo="a#00000000000000000000000000000000" :now=4085294400 :p="u2#h#2099-06-15T02#default"}
+consistent: true
+-- next call
+query
+key: #pk = :p AND #sk BETWEEN :lo AND :hi
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:hi="b#ffffffffffffffffffffffffffffffff" :lo="b#00000000000000000000000000000000" :now=4085294400 :p="u2#h#2099-06-15T01#default"}
+consistent: true
+-- next call
+query
+key: #pk = :p AND #sk BETWEEN :lo AND :hi
+filter: attribute_not_exists(#exp) OR #exp > :now
+project: #pk, #sk, #n, #at, #exp, #gpk, #gsk
+names: [#at=at #exp=exp #gpk=gpk #gsk=gsk #n=n #pk=pk #sk=sk]
+values: {:hi="b#ffffffffffffffffffffffffffffffff" :lo="b#00000000000000000000000000000000" :now=4085294400 :p="u2#h#2099-06-15T02#default"}
+consistent: true

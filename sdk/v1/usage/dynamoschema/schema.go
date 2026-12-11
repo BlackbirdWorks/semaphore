@@ -36,18 +36,26 @@ const (
 // round number.
 const gsKeyPad = 20
 
-// MaxFlagBytes is the longest flag key that is stored: the sort key of the index is the padded time, a separator and
-// the flag key, and must fit the 1,024 bytes of a sort key.
-const MaxFlagBytes = maxSortKey - gsKeyPad - 1
+// WriterWidth is the width of the writer part of the sort key of a counter: 24 hexadecimal digits of the random
+// identity of one exporter plus 8 digits of its generation (see [WriterKey]).
+const WriterWidth = 32
+
+// MaxFlagBytes is the longest flag key that is stored: the sort key of a counter is the flag key, a separator and the
+// writer part ([WriterWidth]), and must fit the 1,024 bytes of a sort key (the sort key of the index is shorter).
+const MaxFlagBytes = maxSortKey - 1 - WriterWidth
 
 const (
-	version  = "u1"
-	sep      = "#"
-	lastTag  = "last"
-	hourTag  = "h"
-	dayTag   = "d"
-	hourForm = "2006-01-02T15"
-	dayForm  = "2006-01-02"
+	// legacyVersion is the version of the counters that all relays shared (written with ADD): still read, never written.
+	legacyVersion = "u1"
+	// version is the version of the counters of one writer each, and of the last uses, whose layout did not change.
+	version     = "u2"
+	lastVersion = "u1"
+	sep         = "#"
+	lastTag     = "last"
+	hourTag     = "h"
+	dayTag      = "d"
+	hourForm    = "2006-01-02T15"
+	dayForm     = "2006-01-02"
 )
 
 // longestPrefix is the longest part of a partition key that is not the flag set: the version, the resolution, the
@@ -60,8 +68,9 @@ func escape(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, "%", "%25"), "#", "%23")
 }
 
-// HourPK is the partition key of the counters of the hour that starts at start (UTC) in a flag set. The flag set is
-// escaped ("#" and "%"), so that no flag set can make the key of another.
+// HourPK is the partition key of the counters of the hour that starts at start (UTC) in a flag set: one item for each
+// flag and writer (see [CounterSK]). The flag set is escaped ("#" and "%"), so that no flag set can make the key of
+// another.
 func HourPK(flagSet string, start time.Time) string {
 	return version + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
 }
@@ -71,9 +80,63 @@ func DayPK(flagSet string, start time.Time) string {
 	return version + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
 }
 
+// LegacyHourPK is the partition key of the counters of the hour that earlier versions wrote: one item for each flag,
+// shared by all writers, the sort key is the flag key. It is read and never written.
+func LegacyHourPK(flagSet string, start time.Time) string {
+	return legacyVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
+}
+
+// LegacyDayPK is the partition key of the counters of the day that earlier versions wrote; see [LegacyHourPK].
+func LegacyDayPK(flagSet string, start time.Time) string {
+	return legacyVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
+}
+
+// ValidWriter reports whether writer is a writer part: exactly [WriterWidth] lowercase hexadecimal digits.
+func ValidWriter(writer string) bool {
+	if len(writer) != WriterWidth {
+		return false
+	}
+
+	for i := range len(writer) {
+		c := writer[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// CounterSK is the sort key of the counter of one flag written by one writer: the flag key, a separator and the
+// writer part. The writer part has a fixed width, so [SplitCounterSK] finds the flag key from the end whatever
+// characters it holds.
+func CounterSK(flag, writer string) string { return flag + sep + writer }
+
+// SplitCounterSK is the flag key and the writer of the sort key of a counter; false for a key that is not one.
+func SplitCounterSK(sk string) (string, string, bool) {
+	cut := len(sk) - WriterWidth - len(sep)
+	if cut < 1 || sk[cut:cut+len(sep)] != sep {
+		return "", "", false
+	}
+
+	writer := sk[cut+len(sep):]
+	if !ValidWriter(writer) {
+		return "", "", false
+	}
+
+	return sk[:cut], writer, true
+}
+
+// CounterRange is the lowest and the highest sort key that the counters of one flag can have: the sort keys of other
+// flags that start with the same bytes can fall in it too, so a reader keeps the ones that [SplitCounterSK] gives the
+// flag for.
+func CounterRange(flag string) (string, string) {
+	return flag + sep + strings.Repeat("0", WriterWidth), flag + sep + strings.Repeat("f", WriterWidth)
+}
+
 // LastPK is the partition key of the last uses of a flag set; the sort key is the flag key.
 func LastPK(flagSet string) string {
-	return version + sep + lastTag + sep + escape(flagSet)
+	return lastVersion + sep + lastTag + sep + escape(flagSet)
 }
 
 // LastGSK is the sort key of the index for a last use: the time in Unix seconds, zero padded to a fixed width, a

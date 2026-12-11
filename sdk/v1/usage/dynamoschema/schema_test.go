@@ -16,7 +16,10 @@ func hourOf() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC) }
 
 // keysOf are the partition keys of a flag set: of an hour, of a day and of its last uses.
 func keysOf(set string) []string {
-	return []string{dynamoschema.HourPK(set, hourOf()), dynamoschema.DayPK(set, hourOf()), dynamoschema.LastPK(set)}
+	return []string{
+		dynamoschema.HourPK(set, hourOf()), dynamoschema.DayPK(set, hourOf()), dynamoschema.LastPK(set),
+		dynamoschema.LegacyHourPK(set, hourOf()), dynamoschema.LegacyDayPK(set, hourOf()),
+	}
 }
 
 func TestKeys(t *testing.T) {
@@ -29,13 +32,15 @@ func TestKeys(t *testing.T) {
 		got  string
 		want string
 	}{
-		{name: "hour", got: dynamoschema.HourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
+		{name: "hour", got: dynamoschema.HourPK("web", hourOf()), want: "u2#h#2026-12-09T14#web"},
 		{
 			name: "hour in another zone is UTC",
 			got:  dynamoschema.HourPK("web", hourOf().In(local)),
-			want: "u1#h#2026-12-09T14#web",
+			want: "u2#h#2026-12-09T14#web",
 		},
-		{name: "day", got: dynamoschema.DayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
+		{name: "day", got: dynamoschema.DayPK("web", hourOf()), want: "u2#d#2026-12-09#web"},
+		{name: "legacy hour", got: dynamoschema.LegacyHourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
+		{name: "legacy day", got: dynamoschema.LegacyDayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
 		{name: "last", got: dynamoschema.LastPK("web"), want: "u1#last#web"},
 		{name: "separator and percent escaped", got: dynamoschema.LastPK("a#b%c"), want: "u1#last#a%23b%25c"},
 		{name: "empty set", got: dynamoschema.LastPK(""), want: "u1#last#"},
@@ -137,4 +142,56 @@ func TestHoldable(t *testing.T) {
 	longest := strings.Repeat("#", 600)
 	assert.True(t, dynamoschema.HoldableSet(longest))
 	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf())), 2048)
+}
+
+const writerOf = "0123456789abcdef0123456789abcdef"
+
+func TestCounterSK(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		sk         string
+		wantFlag   string
+		wantWriter string
+		wantOK     bool
+	}{
+		{name: "plain", sk: dynamoschema.CounterSK("f", writerOf), wantFlag: "f", wantWriter: writerOf, wantOK: true},
+		{
+			name: "a flag with the separator", sk: dynamoschema.CounterSK("a#b#c", writerOf), wantFlag: "a#b#c",
+			wantWriter: writerOf, wantOK: true,
+		},
+		{name: "no flag", sk: "#" + writerOf},
+		{name: "legacy key", sk: "flag"},
+		{name: "short writer", sk: "f#0123"},
+		{name: "upper case writer", sk: "f#0123456789ABCDEF0123456789abcdef"},
+		{name: "no separator", sk: "fx" + writerOf},
+		{name: "empty", sk: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flag, writer, ok := dynamoschema.SplitCounterSK(tt.sk)
+
+			assert.Equal(t, tt.wantOK, ok)
+			assert.Equal(t, tt.wantFlag, flag)
+			assert.Equal(t, tt.wantWriter, writer)
+		})
+	}
+}
+
+func TestCounterRange(t *testing.T) {
+	t.Parallel()
+
+	low, high := dynamoschema.CounterRange("f")
+
+	assert.Equal(t, "f#"+strings.Repeat("0", dynamoschema.WriterWidth), low)
+	assert.Equal(t, "f#"+strings.Repeat("f", dynamoschema.WriterWidth), high)
+	assert.GreaterOrEqual(t, dynamoschema.CounterSK("f", writerOf), low)
+	assert.LessOrEqual(t, dynamoschema.CounterSK("f", writerOf), high)
+	assert.LessOrEqual(
+		t, len(dynamoschema.CounterSK(strings.Repeat("f", dynamoschema.MaxFlagBytes), writerOf)), 1024,
+	)
 }

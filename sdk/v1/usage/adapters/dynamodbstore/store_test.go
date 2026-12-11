@@ -282,10 +282,12 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		hours     int
 		wantCalls int
 	}{
-		{name: "up to a hundred keys is one call", keys: 100, hours: 1, wantCalls: 1},
-		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2},
-		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2},
-		{name: "three chunks", keys: 250, hours: 1, wantCalls: 3},
+		// the shared counters of earlier versions are one batch get for each hundred keys; the counters of the writers are one
+		// query for each key and hour
+		{name: "up to a hundred keys is one batch get", keys: 100, hours: 1, wantCalls: 1 + 100},
+		{name: "a hundred and one is two", keys: 101, hours: 1, wantCalls: 2 + 101},
+		{name: "keys of several hours share chunks", keys: 60, hours: 2, wantCalls: 2 + 120},
+		{name: "three chunks", keys: 250, hours: 1, wantCalls: 3 + 250},
 	}
 
 	for _, tt := range chunks {
@@ -311,9 +313,9 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		t.Parallel()
 
 		fake := &fakeTable{
-			items: []item{bucketItem(dynamoschema.HourPK(setName, hourStart(1)), flagB, "6")},
-			leave: func(n, keys int) int {
-				if n == 1 {
+			items: []item{legacyItem(dynamoschema.LegacyHourPK(setName, hourStart(1)), flagB, "6")},
+			leave: func(_, keys int) int {
+				if keys == 2 {
 					return keys - 1
 				}
 
@@ -327,7 +329,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA, flagB})
 		require.NoError(t, err)
 		assert.Equal(t, map[string][]int64{flagA: {0}, flagB: {6}}, counts(got))
-		assert.Len(t, fake.calls, 2)
+		assert.Len(t, fake.calls, 2+2, "two batch gets and a query for each key")
 	})
 
 	t.Run("a remainder that stays unprocessed fails the read", func(t *testing.T) {
@@ -340,7 +342,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 			fake,
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
 		require.ErrorIs(t, err, store.ErrUnavailable)
-		assert.Len(t, fake.calls, 6, "bounded rounds")
+		assert.Len(t, fake.calls, 6+1, "bounded rounds, and the query of the key")
 	})
 
 	t.Run("a cancelled context ends the pause between rounds", func(t *testing.T) {
@@ -857,4 +859,64 @@ func TestStore_Contract(t *testing.T) {
 
 		return reader, fake
 	})
+}
+
+// The count of a flag in a bucket is the sum of the totals of its writers and of the shared item of earlier versions;
+// the flags whose keys start alike do not mix.
+func TestStore_Counts_SumsWriters(t *testing.T) {
+	t.Parallel()
+
+	hour1 := dynamoschema.HourPK(setName, hourStart(1))
+	legacy1 := dynamoschema.LegacyHourPK(setName, hourStart(1))
+
+	fake := &fakeTable{items: []item{
+		writerItem(hour1, flagA, writerA, "5"),
+		writerItem(hour1, flagA, writerB, "7"),
+		legacyItem(legacy1, flagA, "100"),
+		writerItem(hour1, "a#b", writerA, "1000"),
+		writerItem(hour1, flagB, writerB, "2"),
+		// not counters of a writer: a shared key in the partition of the writers, a bad writer part
+		legacyItem(hour1, flagA, "9999"),
+		item{"pk": strAttr(hour1), "sk": strAttr("a#XYZ"), "n": numAttr("8888")},
+	}}
+
+	tests := []struct {
+		want map[string][]int64
+		name string
+		keys []string
+	}{
+		{
+			name: "whole set", want: map[string][]int64{flagA: {112}, "a#b": {1000}, flagB: {2}},
+		},
+		{
+			name: "named keys", keys: []string{flagA, "a#b"}, want: map[string][]int64{flagA: {112}, "a#b": {1000}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), tt.keys)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, counts(got))
+		})
+	}
+}
+
+// A bucket read pages through the items of all writers: the total does not depend on the page size.
+func TestStore_Counts_Pages(t *testing.T) {
+	t.Parallel()
+
+	hour1 := dynamoschema.HourPK(setName, hourStart(1))
+	fake := &fakeTable{page: 3}
+
+	for i := range 10 {
+		writer := fmt.Sprintf("%024x%08x", i, 0)
+		fake.items = append(fake.items, writerItem(hour1, flagA, writer, "2"))
+	}
+
+	got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]int64{flagA: {20}}, counts(got))
 }

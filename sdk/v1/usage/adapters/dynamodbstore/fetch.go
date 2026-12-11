@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -86,6 +87,17 @@ func (s *Store) partitionQuery(partition string, now int64) *dynamodb.QueryInput
 // batchGet reads the keys in chunks of [keyChunk] (a task for each chunk, for [runAll]) and calls each with every item
 // that comes back. The keys that the service leaves unprocessed are sent again, at most [maxBatchRounds] times in all;
 // a remainder after that fails the read.
+// flagQuery is the query of the counters of one flag in one bucket, all writers.
+func (s *Store) flagQuery(partition, flag string, now int64) *dynamodb.QueryInput {
+	low, high := dynamoschema.CounterRange(flag)
+	input := s.partitionQuery(partition, now)
+	input.KeyConditionExpression = aws.String(flagRange)
+	input.ExpressionAttributeValues[valLo] = strAttr(low)
+	input.ExpressionAttributeValues[valHi] = strAttr(high)
+
+	return input
+}
+
 func (s *Store) batchGet(keys []item, each func(item)) []func(context.Context) error {
 	var tasks []func(context.Context) error
 

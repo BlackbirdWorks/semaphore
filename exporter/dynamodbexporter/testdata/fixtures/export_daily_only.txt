@@ -1,12 +1,4 @@
 table usage_table
-key u1#d#2099-06-15#a | f
-update SET #exp = :exp ADD #n :n
-name #exp = exp
-name #n = n
-value :exp = 4085258400
-value :n = 1
-
-table usage_table
 key u1#last#a | f
 update SET #at = :at, #gpk = :gpk, #gsk = :gsk, #exp = :exp
 condition attribute_not_exists(#at) OR #at <= :at
@@ -18,3 +10,12 @@ value :at = 4085207970
 value :exp = 4085218800
 value :gpk = u1#last#a
 value :gsk = 00000000004085207970#f
+
+table usage_table
+key u2#d#2099-06-15#a | f#<writer>/00000000
+update SET #n = :n, #exp = :exp
+condition attribute_not_exists(#n) OR #n <= :n
+name #exp = exp
+name #n = n
+value :exp = 4085258400
+value :n = 1
