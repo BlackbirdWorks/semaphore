@@ -97,7 +97,9 @@ type marker struct {
 
 func (marker) without() marker { return marker{} }
 
-func (e *Engine) newMarker(keys layout.Layout, name string, now time.Time) marker {
+// newMarker makes the marker of one transaction (chunk number idx of the flag set): a unique id, written to a key of its
+// own, so that the answer of each chunk can be asked for alone. Chunk 0 keeps the key of an unchunked set.
+func (e *Engine) newMarker(keys layout.Layout, name string, idx int, use bool) marker {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -107,8 +109,20 @@ func (e *Engine) newMarker(keys layout.Layout, name string, now time.Time) marke
 
 	e.markerSeq++
 	id := e.instance + "-" + strconv.FormatUint(e.markerSeq, 10)
+	instance := e.instance
 
-	return marker{id: id, key: keys.MarkerKey(name, e.instance), use: e.markerDue(now)}
+	if idx > 0 {
+		instance += "-" + strconv.Itoa(idx)
+	}
+
+	return marker{id: id, key: keys.MarkerKey(name, instance), use: use}
+}
+
+func (e *Engine) markersDue(now time.Time) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.markerDue(now)
 }
 
 func (e *Engine) markerDue(now time.Time) bool {
@@ -177,10 +191,12 @@ func (e *Engine) noteMarker(ctx context.Context, command markerCommand, refused 
 	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter writes its delivery markers again")
 }
 
+// attempt is one transaction whose answer was lost: the records it carried, and the key and id of its marker.
 type attempt struct {
 	records map[*exporter.UsageEvent]struct{}
 	at      time.Time
 	id      string
+	key     string
 }
 
 func (a attempt) counts() int64 {
@@ -193,16 +209,20 @@ func (a attempt) counts() int64 {
 	return sum
 }
 
-func (e *Engine) attemptOf(name string) (attempt, bool) {
+// nextAttempt is the first open attempt of the flag set, if any.
+func (e *Engine) nextAttempt(name string) (attempt, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	held, open := e.markers[name]
+	held := e.markers[name]
+	if len(held) == 0 {
+		return attempt{}, false
+	}
 
-	return held, open
+	return held[0], true
 }
 
-func (e *Engine) openMarker(name, id string, carried []exporter.ExportableEvent, sent time.Time) {
+func (e *Engine) openMarker(name string, mark marker, carried []exporter.ExportableEvent, sent time.Time) {
 	records := make(map[*exporter.UsageEvent]struct{}, len(carried))
 
 	for _, event := range carried {
@@ -215,10 +235,10 @@ func (e *Engine) openMarker(name, id string, carried []exporter.ExportableEvent,
 	defer e.mu.Unlock()
 
 	if e.markers == nil {
-		e.markers = map[string]attempt{}
+		e.markers = map[string][]attempt{}
 	}
 
-	e.markers[name] = attempt{id: id, records: records, at: sent}
+	e.markers[name] = append(e.markers[name], attempt{id: mark.id, key: mark.key, records: records, at: sent})
 }
 
 func (e *Engine) settleMarkers(done map[string]struct{}) {
@@ -230,19 +250,26 @@ func (e *Engine) settleMarkers(done map[string]struct{}) {
 	}
 }
 
-func (e *Engine) resolve(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
-) (bool, bool, error) {
+// closeAttempt removes the first open attempt of the flag set.
+func (e *Engine) closeAttempt(name string) {
 	e.mu.Lock()
-	prior, open := e.markers[name]
-	instance := e.instance
-	e.mu.Unlock()
+	defer e.mu.Unlock()
 
-	if !open {
-		return false, false, nil
+	if held := e.markers[name]; len(held) > 1 {
+		e.markers[name] = held[1:]
+
+		return
 	}
 
-	held, found, err := client.Get(ctx, keys.MarkerKey(name, instance))
+	delete(e.markers, name)
+}
+
+// resolve asks the store for the marker of the first open attempt and closes that attempt: delivered is true when the
+// marker holds its id (the transaction was applied); unknown is true when it does not and the marker may have expired.
+func (e *Engine) resolve(
+	ctx context.Context, cfg *Config, client Client, name string, prior attempt, now time.Time,
+) (bool, bool, error) {
+	held, found, err := client.Get(ctx, prior.key)
 	if err != nil {
 		if code, ok := replyCodeOf(err); ok && code == codeNoPerm {
 			e.noteMarker(ctx, markerGet, true, now)
@@ -263,10 +290,7 @@ func (e *Engine) resolve(
 	}
 
 	e.noteMarker(ctx, markerGet, false, now)
-
-	e.mu.Lock()
-	delete(e.markers, name)
-	e.mu.Unlock()
+	e.closeAttempt(name)
 
 	if held == prior.id {
 		return true, false, nil

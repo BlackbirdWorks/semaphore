@@ -84,14 +84,22 @@ func (c *fakeClient) Get(_ context.Context, key string) (string, bool, error) {
 	return val, ok, nil
 }
 
-func (c *fakeClient) Exec(_ context.Context, ops []kvusage.Op) kvusage.TxResult {
-	if c.execFn != nil {
-		return c.execFn(ops)
+func (c *fakeClient) Exec(_ context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
+	out := make([]kvusage.TxResult, 0, len(txs))
+
+	for _, ops := range txs {
+		if c.execFn != nil {
+			out = append(out, c.execFn(ops))
+
+			continue
+		}
+
+		c.apply(ops)
+
+		out = append(out, kvusage.TxResult{ExecElems: make([]error, len(ops))})
 	}
 
-	c.apply(ops)
-
-	return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	return out
 }
 
 func (c *fakeClient) apply(ops []kvusage.Op) {

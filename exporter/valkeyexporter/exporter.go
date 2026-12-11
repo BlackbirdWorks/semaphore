@@ -81,6 +81,11 @@ func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 // the number of flags. A refused marker, a resend and the reads of markers add calls.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
 
+// ReadOnly is true while the server answers the writes of the exporter with READONLY: its connection points at a
+// replica (on a Global Datastore, a cluster of a secondary region). It then sends one transaction in each flush, and
+// turns false with the first write that the server accepts.
+func (e *Exporter) ReadOnly() bool { return e.engine().ReadOnly() }
+
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return e.engine().Remembered() }
 
@@ -172,18 +177,47 @@ func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error)
 
 const multiExecOverhead = 2
 
-func (c valkeyClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
-	cmds := make([]valkey.Completed, 0, len(ops)+multiExecOverhead)
-	cmds = append(cmds, c.client.B().Multi().Build())
-
-	for i := range ops {
-		cmds = append(cmds, c.buildOp(&ops[i]))
+// Exec sends the transactions in one pipeline on one connection: MULTI, the commands and EXEC of each in turn. The
+// server runs them one after the other and reads other clients between them.
+func (c valkeyClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
+	total := 0
+	for _, ops := range txs {
+		total += len(ops) + multiExecOverhead
 	}
 
-	cmds = append(cmds, c.client.B().Exec().Build())
+	cmds := make([]valkey.Completed, 0, total)
+
+	for _, ops := range txs {
+		cmds = append(cmds, c.client.B().Multi().Build())
+
+		for i := range ops {
+			cmds = append(cmds, c.buildOp(&ops[i]))
+		}
+
+		cmds = append(cmds, c.client.B().Exec().Build())
+	}
 
 	replies := c.client.DoMulti(ctx, cmds...)
-	if len(replies) < len(ops)+multiExecOverhead {
+	out := make([]kvusage.TxResult, len(txs))
+	at := 0
+
+	for i, ops := range txs {
+		width := len(ops) + multiExecOverhead
+		if at+width > len(replies) {
+			out[i] = kvusage.TxResult{ExecErr: ErrUnavailable}
+
+			continue
+		}
+
+		out[i] = parseTx(replies[at:at+width], len(ops))
+		at += width
+	}
+
+	return out
+}
+
+func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
+	if len(replies) < ops+multiExecOverhead {
 		return kvusage.TxResult{ExecErr: ErrUnavailable}
 	}
 

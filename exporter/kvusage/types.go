@@ -102,7 +102,9 @@ type Client interface {
 	Close() error
 	Probe(ctx context.Context) error
 	Get(ctx context.Context, key string) (value string, found bool, err error)
-	Exec(ctx context.Context, ops []Op) TxResult
+	// Exec sends each transaction (MULTI, its commands, EXEC) in order on one connection and returns one result for
+	// each, in one round trip where the store allows it. A transaction is atomic; the group is not.
+	Exec(ctx context.Context, txs [][]Op) []TxResult
 }
 
 // Config configures one flush call on [Engine].

@@ -181,14 +181,15 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		code        string
-		wantDropped int64
-		wantErr     bool
+		code         string
+		wantDropped  int64
+		wantErr      bool
+		wantReadOnly bool
 	}{
 		{code: "NOPERM x", wantDropped: 5},
 		{code: "WRONGTYPE x", wantDropped: 5},
 		{code: "ERR x", wantDropped: 5},
-		{code: "READONLY x", wantErr: true},
+		{code: "READONLY x", wantErr: true, wantReadOnly: true},
 		{code: "MASTERDOWN x", wantErr: true},
 		{code: "LOADING x", wantErr: true},
 		{code: "BUSY x", wantErr: true},
@@ -215,7 +216,7 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
 			fake.InjectQueueReply(tt.code, 0)
 
-			if tt.wantErr {
+			if tt.wantErr && !tt.wantReadOnly {
 				fake.InjectQueueReply(tt.code, 0)
 			}
 
@@ -228,6 +229,7 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantDropped, exp.Dropped())
+			assert.Equal(t, tt.wantReadOnly, exp.ReadOnly(), "READONLY, and only it, is the read-only state")
 		})
 	}
 }

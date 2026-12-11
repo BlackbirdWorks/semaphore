@@ -49,10 +49,10 @@ func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) 
 	return value, found, nil
 }
 
-func (c *clientConn) Exec(ctx context.Context, ops []Op) TxResult {
+func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
 	c.trips.Add(1)
 
-	return c.Client.Exec(ctx, ops)
+	return c.Client.Exec(ctx, txs)
 }
 
 // Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
@@ -63,7 +63,7 @@ type Engine struct {
 	slow          map[string]struct{}
 	fails         map[string]failRun
 	openBatch     map[*exporter.UsageEvent]struct{}
-	markers       map[string]attempt
+	markers       map[string][]attempt
 	markerRetryAt time.Time
 	errPrefix     string
 	droppedCode   string
@@ -77,6 +77,7 @@ type Engine struct {
 	noTx          bool
 	droppedCounts bool
 	markerRefused atomic.Bool
+	readOnly      atomic.Bool
 	setRefused    bool
 	getRefused    bool
 	overFlushes   int
@@ -98,6 +99,12 @@ func (e *Engine) RoundTrips() int64 { return e.roundTrips.Load() }
 
 // MarkerRefused reports whether the store currently refuses delivery marker commands (SET/GET).
 func (e *Engine) MarkerRefused() bool { return e.markerRefused.Load() }
+
+// ReadOnly reports whether the store answered the last write with READONLY: the connection points at a replica (on a
+// Global Datastore, a cluster of a secondary region). While it is true each flush sends one transaction of one flag
+// set (the smallest write the flush makes anyway) and stops at once if the store still refuses; the state ends with the
+// first write that the store accepts.
+func (e *Engine) ReadOnly() bool { return e.readOnly.Load() }
 
 // Remembered returns the number of usage records currently remembered as written after a failed flush.
 func (e *Engine) Remembered() int { return int(e.remembered.Load()) }
@@ -245,9 +252,12 @@ func (e *Engine) flush(
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout(cfg))
 	defer cancel()
 
-	err = e.probe(ctx, cfg, client)
-	if err != nil {
-		return nil, nil, err
+	if !e.readOnly.Load() {
+		// a read-only store is asked with the first transaction itself: a probe would only add a round trip
+		err = e.probe(ctx, cfg, client)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	var (
@@ -256,7 +266,9 @@ func (e *Engine) flush(
 		pending = e.sendOrder(batch.SetNames())
 	)
 
-	for round := 0; round < rounds && len(pending) > 0; round++ {
+	state.trial = e.readOnly.Load()
+
+	for round := 0; round < rounds && len(pending) > 0 && !state.stopped; round++ {
 		var failed error
 
 		pending, failed = e.round(ctx, cfg, client, keys, pending, now, &state)
@@ -279,6 +291,10 @@ func (e *Engine) flush(
 	e.settleMarkers(done)
 
 	switch {
+	case len(pending) > 0 && state.stopped:
+		return done, state.sent, fmt.Errorf(
+			"%w: the store is read-only, %d of %d flag sets not written: %w", cfg.ErrBatch, len(pending),
+			len(batch.Sets), first)
 	case len(pending) > 0:
 		return done, state.sent, fmt.Errorf(
 			"%w: %d of %d flag sets not written: %w", cfg.ErrBatch, len(pending), len(batch.Sets), first)
@@ -342,7 +358,14 @@ func (e *Engine) round(
 
 	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
 	// do (the hash tag of the flag set)
-	for _, name := range pending {
+	for i, name := range pending {
+		if state.stopped {
+			// the store refused with READONLY: nothing more is sent in this flush
+			retry = append(retry, pending[i:]...)
+
+			break
+		}
+
 		again, failure := e.sendSet(ctx, cfg, client, keys, name, now, state)
 		if again {
 			retry = append(retry, name)
@@ -372,58 +395,12 @@ func (e *Engine) sendSet(
 		return false, nil
 	}
 
-	mark, res, live := e.transmit(ctx, cfg, client, keys, name, set, now, state)
-
-	if live && res.retry && ctx.Err() != nil {
-		// this call used up the deadline: the sets after it never got their turn
-		e.markSlow(name)
+	chunks, err := chunksOf(cfg, set, carried, now)
+	if err != nil {
+		return true, err
 	}
 
-	if res.ambiguous && live && mark.use {
-		e.openMarker(name, mark.id, carried, now)
-	}
-
-	state.lost.add(res)
-
-	if res.applied {
-		state.outage = cmpErr(state.outage, res.err)
-	}
-
-	return res.retry, res.err
-}
-
-func (e *Engine) transmit(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, set *usagefold.Set,
-	now time.Time, state *flushState,
-) (marker, verdict, bool) {
-	mark := e.newMarker(keys, name, now)
-	ops := buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
-	live := ctx.Err() == nil
-
-	if live {
-		state.sent[name] = struct{}{}
-	}
-
-	txRes := client.Exec(ctx, ops)
-	res := judge(cfg, &txRes, ops, mark.use)
-
-	if res.markerRefused {
-		e.noteMarker(ctx, markerSet, true, now)
-
-		mark = mark.without()
-		ops = buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
-		txRes = client.Exec(ctx, ops)
-		res = judge(cfg, &txRes, ops, false)
-	}
-
-	switch {
-	case res.markerDenied:
-		e.noteMarker(ctx, markerSet, true, now)
-	case res.committed && mark.use:
-		e.noteMarker(ctx, markerSet, false, now)
-	}
-
-	return mark, res, live
+	return e.transmit(ctx, cfg, client, keys, name, chunks, now, state)
 }
 
 func (e *Engine) settleEarlier(
@@ -431,35 +408,39 @@ func (e *Engine) settleEarlier(
 	state *flushState,
 ) (bool, error) {
 	live := ctx.Err() == nil
-	prior, _ := e.attemptOf(name)
 
-	delivered, unknown, err := e.resolve(ctx, cfg, client, keys, name, now)
-	if err != nil {
-		if live {
-			state.sent[name] = struct{}{}
-
-			if ctx.Err() != nil {
-				e.markSlow(name)
-			}
+	for {
+		prior, open := e.nextAttempt(name)
+		if !open {
+			return false, nil
 		}
 
-		return true, err
+		delivered, unknown, err := e.resolve(ctx, cfg, client, name, prior, now)
+		if err != nil {
+			if live {
+				state.sent[name] = struct{}{}
+
+				if ctx.Err() != nil {
+					e.markSlow(name)
+				}
+			}
+
+			return true, err
+		}
+
+		switch {
+		case delivered:
+			e.settleDelivered(prior)
+		case unknown:
+			// not sent again: a double count is worse than an honest, counted loss
+			e.settleDelivered(prior)
+			e.dropped.Add(prior.counts())
+
+			state.unconfirmed.sets++
+			state.unconfirmed.records += len(prior.records)
+			state.unconfirmed.counts += prior.counts()
+		}
 	}
-
-	switch {
-	case delivered:
-		e.settleDelivered(prior)
-	case unknown:
-		// not sent again: a double count is worse than an honest, counted loss
-		e.settleDelivered(prior)
-		e.dropped.Add(prior.counts())
-
-		state.unconfirmed.sets++
-		state.unconfirmed.records += len(prior.records)
-		state.unconfirmed.counts += prior.counts()
-	}
-
-	return false, nil
 }
 
 func (e *Engine) owed(
@@ -492,6 +473,8 @@ func refold(
 }
 
 type flushState struct {
+	stopped     bool
+	trial       bool
 	sent        map[string]struct{}
 	outage      error
 	bySet       map[string][]exporter.ExportableEvent

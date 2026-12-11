@@ -91,6 +91,10 @@ func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 // the number of flags. A refused marker, a resend and the reads of markers add calls.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
 
+// ReadOnly is true while the server answers the writes of the exporter with READONLY (its connection points at a
+// replica). It then sends one transaction in each flush, and turns false with the first write that the server accepts.
+func (e *Exporter) ReadOnly() bool { return e.engine().ReadOnly() }
+
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return e.engine().Remembered() }
 
@@ -231,10 +235,20 @@ func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) 
 	return "", false, classifyErr(err)
 }
 
-// Exec sends one flag set's transaction as MULTI, the commands and EXEC in one plain pipeline on one connection, and
+// Exec sends the transactions one after the other, each in its own round trip.
+func (c redisClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
+	out := make([]kvusage.TxResult, len(txs))
+	for i, ops := range txs {
+		out[i] = c.execOne(ctx, ops)
+	}
+
+	return out
+}
+
+// execOne sends one transaction as MULTI, the commands and EXEC in one plain pipeline on one connection, and
 // reads every reply of it. A TxPipeline would stop reading at the first reply when MULTI is refused (the commands that
 // follow then run on the server one by one, with their replies unread), so the adapter could only guess that they ran.
-func (c redisClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
+func (c redisClient) execOne(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
 	var pipe redis.Pipeliner
 
 	// on a cluster the transaction goes to the primary of the slot of its keys, which share one

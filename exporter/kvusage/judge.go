@@ -8,6 +8,7 @@ import (
 const (
 	codeExecAbort = "EXECABORT"
 	codeNoPerm    = "NOPERM"
+	codeReadOnly  = "READONLY"
 )
 
 // verdict is what the replies of one transaction say.
@@ -22,6 +23,7 @@ type verdict struct {
 	committed     bool
 	markerRefused bool
 	markerDenied  bool
+	readOnly      bool
 	applied       bool
 }
 
@@ -55,6 +57,10 @@ func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
 			continue
 		}
 
+		if code == codeReadOnly {
+			return verdict{retry: true, readOnly: true, err: replyOnly(cfg, err)}
+		}
+
 		if refusedForGood(code) {
 			var total int64
 			for idx := range ops {
@@ -65,6 +71,10 @@ func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
 		}
 
 		return verdict{retry: true, err: replyOnly(cfg, err)}
+	}
+
+	if code, ok := replyCodeOf(res.ExecErr); ok && code == codeReadOnly {
+		return verdict{retry: true, readOnly: true, err: replyOnly(cfg, res.ExecErr)}
 	}
 
 	return verdict{retry: true, err: execCause(cfg, res.ExecErr), ambiguous: !replied(res.ExecErr)}
