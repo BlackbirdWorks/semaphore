@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // stampedFlags is the part of the version 1 all flags answer that holds the instant of each state.
@@ -26,7 +27,11 @@ type stampedFlags struct {
 // the clock here, so a state that took the date of its set would show it) and not a fixed value. The clock is moved
 // between the requests, so a state that kept the first answer's instant is seen.
 func TestStatesWire_TimestampIsTheRequestInstant(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
 		rig := newV2With(t, &v2Options{flags: richFlagsYAML, raw: true})
 		ends := newEndpoints(corehttp.NewAdapter(rig.source))
 		// the flag with a null value is not part of the answer
@@ -35,9 +40,9 @@ func TestStatesWire_TimestampIsTheRequestInstant(t *testing.T) {
 		require.NotEmpty(t, names)
 
 		steps := []struct {
+			want time.Time
 			name string
 			step time.Duration
-			want time.Time
 		}{
 			{name: "at the pinned instant", step: 0, want: clocktest.Instant()},
 			{name: "a minute later", step: time.Minute, want: clocktest.Instant().Add(time.Minute)},
@@ -57,7 +62,7 @@ func TestStatesWire_TimestampIsTheRequestInstant(t *testing.T) {
 
 			var got stampedFlags
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got), tt.name)
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()), tt.name)
 
 			stamps := map[string]int64{}
 			wantStamps := map[string]int64{}

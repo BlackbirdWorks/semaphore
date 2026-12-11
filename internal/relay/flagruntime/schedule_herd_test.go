@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,10 +19,10 @@ func TestEngine_ScheduleTick_ManyFlagSetsStepAtOnce(t *testing.T) {
 
 	const flagsPerSet = 4
 
-	var flags string
+	var flags strings.Builder
 
 	for i := range flagsPerSet {
-		flags += fmt.Sprintf(`
+		fmt.Fprintf(&flags, `
 step-%d:
   variations: {a: 1, b: 2}
   defaultRule: {variation: a}
@@ -35,7 +36,7 @@ step-%d:
 	r.start()
 
 	r.feed(content(1, objs{
-		"f": obj(flagruntime.KindFlags, []byte(flags)),
+		"f": obj(flagruntime.KindFlags, []byte(flags.String())),
 		setsName: setsObj(t,
 			fset("a", src("f"), keyA), fset("b", src("f"), keyB), fset("c", src("f"), keyC)),
 	}))

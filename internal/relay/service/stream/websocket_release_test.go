@@ -57,8 +57,8 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 }
 
 // registerAndRemove registers the clients of one flag set, removes the ones named and hands back weak pointers to the
-// connections: of those that left and of those that stayed (by their number). The connections of the clients that stayed
-// are kept in the broker only.
+// connections: of those that left and of those that stayed (by their number). The connections of the clients that
+// stayed are kept in the broker only.
 func registerAndRemove(
 	svc *stream.WebsocketBroker, clients int, leaving []int,
 ) (map[int]weak.Pointer[mockConn], map[int]weak.Pointer[mockConn]) {

@@ -27,6 +27,8 @@ const (
 	spanTeamCore     = "core"
 	spanTenantHeader = "X-Tenant-Id"
 	spanClientName   = "x-client-name"
+
+	spanClientHeader = "X-Client-Name"
 )
 
 const (
@@ -97,7 +99,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 	}
 	headers := http.Header{
 		spanTenantHeader: {spanAcme},
-		"X-Client-Name":  {"a", "b"},
+		spanClientHeader: {"a", "b"},
 		"Authorization":  {"Bearer " + testsecret.Decode("c2VjcmV0")},
 	}
 
@@ -164,7 +166,7 @@ func TestFlagEval_ConfiguredSpanAttributesNotRecording(t *testing.T) {
 func TestAllFlags_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
-	headers := http.Header{spanTenantHeader: {spanAcme}, "X-Client-Name": {"a"}}
+	headers := http.Header{spanTenantHeader: {spanAcme}, spanClientHeader: {"a"}}
 	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}},
 		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{spanClientName}}})
@@ -207,13 +209,13 @@ func serveMissing(t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, hea
 	return exporter.GetSpans()
 }
 
-// A flag that is not found has the request headers of the bootstrap on its span, as in the OFREP evaluation: an operator
-// filters the traces by them for the failing evaluations most. The answer is the error code of the flag, there is no
-// flag metadata, and a span that does not record has nothing looked up for it.
+// A flag that is not found has the request headers of the bootstrap on its span, as in the OFREP evaluation: an
+// operator filters the traces by them for the failing evaluations most. The answer is the error code of the flag,
+// there is no flag metadata, and a span that does not record has nothing looked up for it.
 func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 	t.Parallel()
 
-	headers := http.Header{spanTenantHeader: {spanAcme}, "X-Client-Name": {"a"}}
+	headers := http.Header{spanTenantHeader: {spanAcme}, spanClientHeader: {"a"}}
 
 	notFound := []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "gone"),
