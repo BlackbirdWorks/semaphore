@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
@@ -108,6 +109,15 @@ func connectFactory(
 	return client, nil
 }
 
+// requestTimeout is the request timeout of the connection, or the default of the cloud stores.
+func requestTimeout(t *bootstrap.Timeouts) time.Duration {
+	if t == nil || t.Request == nil {
+		return storekit.DefaultCloudRequestTimeout
+	}
+
+	return time.Duration(*t.Request)
+}
+
 func parseTime(text string) (time.Time, error) {
 	// a time with no zone is UTC, as everywhere in the product
 	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
@@ -155,7 +165,13 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 		return fmt.Errorf("connection %q: %w", cmd.Connection, err)
 	}
 
-	roller, err := dynamodbstore.NewRoller(client, dynamoTable(cmd.Table), nowOption(deps)...)
+	// each call to DynamoDB has the request timeout of the connection; the fold as a whole has none
+	clientOpts := append(
+		nowOption(deps),
+		dynamodbstore.WithRequestTimeout(requestTimeout(conn.Cloud.DynamoDB().Timeouts)),
+	)
+
+	roller, err := dynamodbstore.NewRoller(client, dynamoTable(cmd.Table), clientOpts...)
 	if err != nil {
 		return fmt.Errorf("roll-up: %w", err)
 	}

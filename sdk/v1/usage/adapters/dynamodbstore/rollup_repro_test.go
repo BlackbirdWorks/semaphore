@@ -137,13 +137,17 @@ func TestStore_Counts_Repro_ConfirmedMarkerBeforeItsItem(t *testing.T) {
 	w := newReproWorld(t)
 	w.write(t, "east", "w1", rollFlag, 3, forever())
 
+	// late flag, written in the west before the exporter stops taking records (24 hours after the bucket), reaches the
+	// east after the final pass
+	w.slow[dynamoschema.HourPK(rollSet, rollHour(), dynamoschema.Shard(rollLate))+"|w3"] = 40 * time.Minute
+	w.advanceTo(rollEnd().Add(24*time.Hour - 5*time.Minute))
+	w.write(t, "west", "w3", rollLate, 5, forever())
+
 	w.advanceTo(dynamoschema.FinalPassAt(rollEnd()).Add(time.Minute))
 	w.fold(t)
 	w.advanceTo(w.table.Now().Add(time.Minute))
 
-	// late flag, written in the west just before the final pass, reaches the east after it
 	w.slow[shardItem(rollLate)] = 40 * time.Minute
-	w.write(t, "west", "w3", rollLate, 5, forever())
 	w.advanceTo(dynamoschema.ConfirmPassAt(rollEnd()).Add(time.Minute))
 	w.fold(t)
 	w.advanceTo(w.table.Now().Add(time.Minute))
@@ -274,23 +278,25 @@ func TestRoller_Markers_RepeatedBucketsKeepEveryPosition(t *testing.T) {
 	_, err := roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
 
-	refs := make([]dynamodbstore.BucketRef, 101)
-	for i := range refs {
+	// 101 distinct buckets (two requests of at most 100 keys), the folded one is the 101st; a 102nd position repeats it
+	refs := make([]dynamodbstore.BucketRef, 102)
+	for i := range 100 {
 		refs[i] = dynamodbstore.BucketRef{
 			FlagSet: rollSet,
 			Kind:    store.Hour,
-			Start:   rollHour().Add(-time.Duration(i) * time.Hour),
+			Start:   rollHour().Add(-time.Duration(i+1) * time.Hour),
 		}
 	}
 
-	refs[100] = refs[0]
+	refs[100] = dynamodbstore.BucketRef{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()}
+	refs[101] = refs[100]
 
 	got, err := roller.Markers(t.Context(), refs)
 	require.NoError(t, err)
 
-	assert.True(t, got[0].Found)
-	assert.True(t, got[100].Found)
-	assert.False(t, got[1].Found)
+	assert.True(t, got[100].Found, "the 101st distinct key, in the second request")
+	assert.True(t, got[101].Found, "its repeat")
+	assert.False(t, got[0].Found)
 }
 
 // A window that starts inside a bucket leaves that bucket out: From is inclusive of aligned starts only.

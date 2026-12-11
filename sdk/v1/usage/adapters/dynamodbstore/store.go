@@ -116,8 +116,9 @@ type Client interface {
 var _ Client = (*dynamodb.Client)(nil)
 
 type config struct {
-	now     func() time.Time
-	timeout time.Duration
+	now            func() time.Time
+	timeout        time.Duration
+	requestTimeout time.Duration
 }
 
 // Option changes how [New] builds the store.
@@ -139,6 +140,14 @@ func WithNow(now func() time.Time) Option {
 // bound.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
+}
+
+// WithRequestTimeout is for [NewRoller]: each call of the roller to DynamoDB (one Query, one BatchGetItem, one
+// BatchWriteItem or one UpdateItem, with the retries of the client) gets this deadline of its own, while the fold as a
+// whole stays unbounded (a big fold is a few hundred calls). Without it a call whose response stalls after the headers
+// holds the caller until its context ends. Zero or less sets no bound; [New] ignores it.
+func WithRequestTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.requestTimeout = max(timeout, 0) }
 }
 
 // Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.

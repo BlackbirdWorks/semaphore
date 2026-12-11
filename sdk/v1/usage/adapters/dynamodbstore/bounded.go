@@ -1,4 +1,4 @@
-package events
+package dynamodbstore
 
 import (
 	"context"
@@ -8,15 +8,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 )
 
-// boundedDynamoDB gives each call to DynamoDB its own deadline. The roll-up folds a bucket with a few hundred calls and
-// has no bound on the whole fold, but a call whose response stalls after the headers (the shared HTTP client has a
-// response header timeout and no total one) must not hold the loop until the process ends.
-type boundedDynamoDB struct {
-	client  *dynamodb.Client
+// boundedClient gives each call to DynamoDB its own deadline ([WithRequestTimeout]). The roll-up folds a bucket with a
+// few hundred calls and has no bound on the whole fold, but a call whose response stalls after the headers (the shared
+// HTTP client has a response header timeout and no total one) must not hold the loop until the process ends.
+type boundedClient struct {
+	client  RollUpClient
 	timeout time.Duration
 }
 
-func (b boundedDynamoDB) Query(
+func (b boundedClient) Query(
 	ctx context.Context, params *dynamodb.QueryInput, optFns ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
@@ -30,7 +30,7 @@ func (b boundedDynamoDB) Query(
 	return out, nil
 }
 
-func (b boundedDynamoDB) BatchGetItem(
+func (b boundedClient) BatchGetItem(
 	ctx context.Context, params *dynamodb.BatchGetItemInput, optFns ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
@@ -44,7 +44,7 @@ func (b boundedDynamoDB) BatchGetItem(
 	return out, nil
 }
 
-func (b boundedDynamoDB) UpdateItem(
+func (b boundedClient) UpdateItem(
 	ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)
@@ -58,7 +58,7 @@ func (b boundedDynamoDB) UpdateItem(
 	return out, nil
 }
 
-func (b boundedDynamoDB) BatchWriteItem(
+func (b boundedClient) BatchWriteItem(
 	ctx context.Context, params *dynamodb.BatchWriteItemInput, optFns ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
 	ctx, cancel := context.WithTimeout(ctx, b.timeout)

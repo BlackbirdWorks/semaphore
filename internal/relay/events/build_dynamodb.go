@@ -83,8 +83,8 @@ func (b Builder) dynamoExporter(
 		// the roll-up has no bound on a whole fold (it is a few hundred calls, so nothing cuts a big fold short); each
 		// call to AWS has the request timeout of the connection as its own deadline
 		written.Roller, err = dynamodbstore.NewRoller(
-			boundedDynamoDB{client: client, timeout: cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)}, table,
-			dynamodbstore.WithNow(b.Now),
+			client, table, dynamodbstore.WithNow(b.Now),
+			dynamodbstore.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
 		)
 		if err != nil {
 			return builtExporter{}, fmt.Errorf("usage roll-up: %w", err)

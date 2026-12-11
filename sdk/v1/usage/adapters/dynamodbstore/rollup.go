@@ -19,6 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// The codes of the answers of the service that are about the items of one bucket.
+const (
+	codeValidation     = "ValidationException"
+	codeItemCollection = "ItemCollectionSizeLimitExceededException"
+)
+
 // retainFloor is the time that a marker and its aggregates outlive the rounds that look at the bucket.
 const retainFloor = 24 * time.Hour
 
@@ -29,6 +35,9 @@ var (
 	// ErrNoFlagSets is returned by [Roller.RollUp] when the options name no flag set: this version does not discover
 	// them (the caller names them).
 	ErrNoFlagSets = errors.New("usage: roll-up needs the flag sets to fold")
+	// ErrInvalidFlagSet is returned by [Roller.RollUp] for a flag set name that cannot be stored (not UTF-8 or over 1,024
+	// bytes), before anything is folded.
+	ErrInvalidFlagSet = errors.New("usage: roll-up: a flag set name cannot be stored")
 	// ErrNilRollUpClient is returned by [NewRoller] when the client is nil.
 	ErrNilRollUpClient = errors.New("usage: nil dynamodb client for the roll-up")
 )
@@ -73,7 +82,8 @@ type RollUpReport struct {
 	ShardsFolded, ShardsSkipped int
 	// ItemsWritten is the number of items written (shard aggregates and markers).
 	ItemsWritten int
-	// Reads is the number of Query and BatchGetItem calls, Writes the number of BatchWriteItem calls.
+	// Reads is the number of reads: one for each marker read, each Query of a partition (whatever its pages) and each
+	// BatchGetItem of the marker, Writes the number of BatchWriteItem calls that were sent (a failed one included).
 	Reads, Writes int
 }
 
@@ -91,6 +101,15 @@ type Roller struct {
 func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, error) {
 	if client == nil {
 		return nil, ErrNilRollUpClient
+	}
+
+	cfg := config{}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	if cfg.requestTimeout > 0 {
+		client = boundedClient{client: client, timeout: cfg.requestTimeout}
 	}
 
 	reader, err := New(client, table, opts...)
@@ -123,6 +142,11 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 		return RollUpReport{}, wrap("roll-up", ErrNoFlagSets)
 	}
 
+	invalid := opts.check()
+	if invalid != nil {
+		return RollUpReport{}, wrap("roll-up", invalid)
+	}
+
 	now := r.store.instant()
 	until := opts.Until
 
@@ -141,20 +165,51 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 
 	run := &counters{}
 
-	for _, name := range opts.FlagSets {
-		if !dynamoschema.HoldableSet(name) {
-			continue
-		}
+	var failed error
 
+	for _, name := range opts.FlagSets {
 		for _, res := range kinds {
-			err := r.kind(ctx, run, name, res, opts, until, now)
+			skipped, err := r.kind(ctx, run, name, res, opts, until, now)
+			failed = errors.Join(failed, skipped)
+
 			if err != nil {
-				return run.report, wrap("roll-up", err)
+				return run.report, wrap("roll-up", errors.Join(failed, err))
 			}
 		}
 	}
 
+	if failed != nil {
+		return run.report, wrap("roll-up", failed)
+	}
+
 	return run.report, nil
+}
+
+// check refuses the options that name a flag set that cannot be stored or a kind that is neither hour nor day, before
+// anything is folded.
+func (o *RollUpOptions) check() error {
+	for i, name := range o.FlagSets {
+		if !dynamoschema.HoldableSet(name) {
+			return fmt.Errorf("%w: flag set %d of %d", ErrInvalidFlagSet, i+1, len(o.FlagSets))
+		}
+	}
+
+	for _, res := range o.Kinds {
+		if res != store.Hour && res != store.Day {
+			return store.ErrInvalidGranularity
+		}
+	}
+
+	return nil
+}
+
+// itemFailure is an answer of the service that is about the items of one bucket (a request it refuses as invalid, or an
+// item collection that is too big) and not about the run: the next bucket may go through. Anything else (no route,
+// access denied, throttling, a table that is missing, the end of the context) stops the run.
+func itemFailure(err error) bool {
+	code, replied := store.ReplyCode(err)
+
+	return replied && (code == codeValidation || code == codeItemCollection)
 }
 
 // Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass is the number
@@ -311,7 +366,9 @@ func boolean(held item, name string) bool {
 	return ok && flag != nil && flag.Value
 }
 
-// kind folds the buckets of one kind of the window.
+// kind folds the buckets of one kind of the window. A bucket that fails for a reason of its own items (see
+// [itemFailure]) is left without a marker and the next bucket is tried: its error comes back as the first result, and
+// the second one is an error that stops the run (the context ended, or a failure of the service or the route).
 func (r *Roller) kind(
 	ctx context.Context,
 	run *counters,
@@ -320,24 +377,31 @@ func (r *Roller) kind(
 	opts *RollUpOptions,
 	until time.Time,
 	now int64,
-) error {
-	if res != store.Hour && res != store.Day {
-		return store.ErrInvalidGranularity
-	}
-
+) (error, error) {
 	first, last := res.Align(opts.From, until)
 	if first.Before(opts.From) {
 		first = first.Add(res.Step())
 	}
 
+	var skipped error
+
 	for start := first; start.Before(last); start = start.Add(res.Step()) {
+		if ctx.Err() != nil {
+			return skipped, reduced(ctx.Err())
+		}
+
 		err := r.bucket(ctx, run, folding{set: set, res: res, start: start, now: now, force: opts.Force})
-		if err != nil {
-			return err
+
+		switch {
+		case err == nil:
+		case itemFailure(err):
+			skipped = errors.Join(skipped, err)
+		default:
+			return skipped, err
 		}
 	}
 
-	return nil
+	return skipped, nil
 }
 
 // folding names one bucket of one pass.
@@ -542,7 +606,7 @@ func (r *Roller) shard(
 
 	return shardPlan{
 		shard: shard, totals: totals, expire: expire, stored: len(held) > 0,
-		write: !complete || !maps.Equal(whole, totals),
+		write: !complete || !maps.Equal(whole, totals) || held.expiresBefore(expire),
 	}, nil
 }
 
@@ -558,6 +622,8 @@ func (r *Roller) writePlans(
 
 	var puts []item
 
+	folded := 0
+
 	for _, plan := range plans {
 		newest = max(newest, plan.expire)
 
@@ -568,11 +634,18 @@ func (r *Roller) writePlans(
 		}
 
 		puts = append(puts, r.shardItems(fold, pass, plan)...)
-
-		run.add(func(rep *RollUpReport) { rep.ShardsFolded++ })
+		folded++
 	}
 
-	return newest, r.put(ctx, run, puts)
+	err := r.put(ctx, run, puts)
+	if err != nil {
+		return newest, err
+	}
+
+	// a shard counts as folded when every one of its parts was accepted: the call that fails counts none
+	run.add(func(rep *RollUpReport) { rep.ShardsFolded += folded })
+
+	return newest, nil
 }
 
 // shardItems are the items of one shard aggregate: one, or more when the totals do not fit the size budget; all of one
@@ -639,20 +712,24 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 		},
 	})
 
-	var refused *types.ConditionalCheckFailedException
-	if err != nil && !errors.As(err, &refused) {
+	_, refused := errors.AsType[*types.ConditionalCheckFailedException](err)
+	if refused {
+		// a marker of a higher pass is there already (another fold got further): this call did not give the bucket one
+		run.add(func(rep *RollUpReport) { rep.BucketsDone++ })
+
+		return nil
+	}
+
+	if err != nil {
 		return reduced(err)
 	}
 
 	run.add(func(rep *RollUpReport) {
 		rep.BucketsFolded++
+		rep.ItemsWritten++
 
 		if pass >= dynamoschema.PassFinal {
 			rep.BucketsFinal++
-		}
-
-		if err == nil {
-			rep.ItemsWritten++
 		}
 	})
 
@@ -689,6 +766,9 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		out, err := r.client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
 			RequestItems: map[string][]types.WriteRequest{r.store.table: pending},
 		})
+
+		run.add(func(rep *RollUpReport) { rep.Writes++ })
+
 		if err != nil {
 			return reduced(err)
 		}
@@ -700,10 +780,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		left := out.UnprocessedItems[r.store.table]
 		written := len(pending) - len(left)
 
-		run.add(func(rep *RollUpReport) {
-			rep.Writes++
-			rep.ItemsWritten += written
-		})
+		run.add(func(rep *RollUpReport) { rep.ItemsWritten += written })
 
 		pending = left
 		if len(pending) == 0 {

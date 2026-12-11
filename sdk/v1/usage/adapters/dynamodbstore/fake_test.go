@@ -210,13 +210,13 @@ func (f *fakeTable) BatchGetItem(
 	seen := map[string]bool{}
 
 	if len(request.Keys) > 100 {
-		return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: "too many keys"}
+		return nil, &smithy.GenericAPIError{Code: codeValidation, Message: "too many keys"}
 	}
 
 	for _, key := range request.Keys {
 		id := str(key, "pk") + "\x00" + str(key, "sk")
 		if seen[id] {
-			return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: "duplicate key"}
+			return nil, &smithy.GenericAPIError{Code: codeValidation, Message: "duplicate key"}
 		}
 
 		seen[id] = true

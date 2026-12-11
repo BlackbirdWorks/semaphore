@@ -28,10 +28,6 @@ const (
 	// propMaxLag is the longest time that one write takes to reach the other region: inside the replication margin,
 	// the bound that the documentation states. A seed draws the lag of every single write (not of every key) below it.
 	propMaxLag = dynamoschema.ReplicationMargin - time.Minute
-	// propBigLag is the replication time bound of the seeds whose shard splits. Their replication in flight across
-	// the margin is an open finding (read from the aggregate of pass 2, see the report of the pull request): the bound
-	// is a few seconds, so that no read finds a split shard in flight.
-	propBigLag = 2 * time.Second
 	// propBigFlags is the number of flags of a seed whose shard splits: names of 900 bytes in one shard, so that the
 	// part count of the aggregate grows from one to three while the writes continue.
 	propBigFlags = 780
@@ -209,16 +205,36 @@ func (w *propWorld) write(t *testing.T, writer int, picks []string, add int64) {
 func (w *propWorld) fold(t *testing.T, region string) {
 	t.Helper()
 
+	before := w.stored(region)
+
 	_, err := w.rolls[region].RollUp(t.Context(), &dynamodbstore.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
+
+	// A fold keeps the greatest total of each flag over every part item that its region holds, whatever their gen:
+	// the part items of one write replicate one by one, and a flag moves between parts when the cut points change.
+	for flag, was := range before {
+		assert.GreaterOrEqual(
+			t,
+			w.stored(region)[flag],
+			was,
+			"(4) a fold in "+region+" lowered the stored "+shorten(flag),
+		)
+	}
 }
 
-// itemShards is the shards for which the replica of the region holds an aggregate item (any part).
-func (w *propWorld) itemShards(region string) map[string]bool {
+// aggItem is one part item of an aggregate that a replica holds.
+type aggItem struct {
+	counts map[string]types.AttributeValue
+	gen    string
+	parts  int
+}
+
+// aggParts are the part items of the aggregate of the bucket in a region, by shard and part number.
+func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 	partition := dynamoschema.AggHourPK(rollSet, rollHour())
-	out := map[string]bool{}
+	out := map[string]map[int]aggItem{}
 
 	for _, held := range w.table.Items(region) {
 		pk, _ := held[dynamoschema.AttrPK].(*types.AttributeValueMemberS)
@@ -228,8 +244,76 @@ func (w *propWorld) itemShards(region string) map[string]bool {
 			continue
 		}
 
-		if shard, _, ok := dynamoschema.ParseAggShardSK(sortKey.Value); ok {
-			out[shard] = true
+		shard, part, ok := dynamoschema.ParseAggShardSK(sortKey.Value)
+		if !ok {
+			continue
+		}
+
+		one := aggItem{}
+
+		if gen, isText := held[dynamoschema.AttrGen].(*types.AttributeValueMemberS); isText {
+			one.gen = gen.Value
+		}
+
+		if n, isNum := held[dynamoschema.AttrParts].(*types.AttributeValueMemberN); isNum {
+			one.parts, _ = strconv.Atoi(n.Value)
+		}
+
+		if counts, isMap := held[dynamoschema.AttrCounts].(*types.AttributeValueMemberM); isMap {
+			one.counts = counts.Value
+		}
+
+		if out[shard] == nil {
+			out[shard] = map[int]aggItem{}
+		}
+
+		out[shard][part] = one
+	}
+
+	return out
+}
+
+// itemShards is the shards for which the replica of the region holds a complete aggregate: part 0 and every part that
+// it counts, all of one write (one gen). A reader answers from nothing less; while the parts of a split shard are in
+// flight it reads the packed items, which are fresher than any aggregate.
+func (w *propWorld) itemShards(region string) map[string]bool {
+	out := map[string]bool{}
+
+	for shard, parts := range w.aggParts(region) {
+		base, ok := parts[0]
+		if !ok || base.parts < 1 {
+			continue
+		}
+
+		whole := true
+
+		for n := 1; n < base.parts; n++ {
+			other, held := parts[n]
+			whole = whole && held && other.gen == base.gen && other.parts == base.parts
+		}
+
+		out[shard] = whole
+	}
+
+	return out
+}
+
+// stored is the greatest total of each flag over every part item that the region holds, whatever its gen: what a fold
+// takes from the aggregate (the fold keeps the greater of that and what the packed items sum to).
+func (w *propWorld) stored(region string) map[string]int64 {
+	out := map[string]int64{}
+
+	for _, parts := range w.aggParts(region) {
+		for _, one := range parts {
+			for flag, value := range one.counts {
+				number, isNum := value.(*types.AttributeValueMemberN)
+				if !isNum {
+					continue
+				}
+
+				n, _ := strconv.ParseInt(number.Value, 10, 64)
+				out[flag] = max(out[flag], n)
+			}
 		}
 	}
 
@@ -262,6 +346,7 @@ type propRun struct {
 
 	last map[string]lastRead
 	owed map[string]bool
+	held map[string]map[string]int64
 }
 
 // step moves the clock to a random instant (or to a special one: the passes, the start of the quiet time before the
@@ -330,9 +415,9 @@ func (r *propRun) folds(t *testing.T, crossed bool) {
 	t.Helper()
 
 	carried := maps.Clone(r.owed)
+	regions := propRegions()
 
 	if crossed {
-		regions := propRegions()
 		if r.rng.IntN(2) == 0 {
 			slices.Reverse(regions)
 		}
@@ -348,7 +433,8 @@ func (r *propRun) folds(t *testing.T, crossed bool) {
 		}
 	}
 
-	for _, region := range propRegions() {
+	// in the sampled order: with equal times the later write of the model wins, so either region can win
+	for _, region := range regions {
 		if carried[region] {
 			r.fold(t, region)
 
@@ -359,8 +445,11 @@ func (r *propRun) folds(t *testing.T, crossed bool) {
 
 // check reads a named flag and the whole set in a region and asserts, whatever is in flight:
 //  1. a read is never more than what was written;
-//  2. a read does not go down between two reads in a region, except while the region holds no aggregate item of the
-//     shard of the flag (the reads before the first item come from the packed items and the marker may come first).
+//  2. a read does not go down between two reads in a region, except while the region holds no complete aggregate of
+//     the shard of the flag: before the first item, and while the part items of a split shard are in flight, the read
+//     comes from the packed items, which are fresher than any aggregate (see
+//     TestStore_Counts_SplitShardInFlightReadsLive);
+//  4. a fold keeps the greatest total of each flag over every part item that its region holds, whatever their gen.
 func (r *propRun) check(t *testing.T, region string) {
 	t.Helper()
 
@@ -440,15 +529,15 @@ func (r *propRun) finish(t *testing.T) {
 // writes up to the age cap, folds in both regions at the same instant and at others, reads at any instant whatever is
 // in flight, and in some seeds a shard that splits into one to three parts while the writes continue. For each seed:
 //  1. a read is never more than what was written;
-//  2. between two reads of a flag in a region the number does not go down, except while the region holds no aggregate
-//     item of the shard of the flag;
+//  2. between two reads of a flag in a region the number does not go down, except while the region holds no complete
+//     aggregate of the shard of the flag;
 //  3. after the confirm pass has replicated everywhere every read equals what was written.
 func TestStore_Counts_Property(t *testing.T) {
 	t.Parallel()
 
-	seeds, bigSeeds := 30, 1
+	seeds, bigSeeds := 30, 20
 	if raceBuild {
-		seeds, bigSeeds = 12, 1
+		seeds, bigSeeds = 12, 4
 	}
 
 	big := bigFlags(propBigFlags)
@@ -456,14 +545,19 @@ func TestStore_Counts_Property(t *testing.T) {
 	for seed := range seeds + bigSeeds {
 		flags, bound := propSmallFlags(), propMaxLag
 		if seed >= seeds {
-			flags, bound = big, propBigLag
+			flags, bound = big, propMaxLag
 		}
 
 		t.Run(fmt.Sprintf("seed %d with %d flags", seed, len(flags)), func(t *testing.T) {
 			t.Parallel()
 
 			world := newPropWorld(t, uint64(seed)+1, flags, newPropLag(uint64(seed)+1, bound).of)
-			run := &propRun{propWorld: world, last: map[string]lastRead{}, owed: map[string]bool{}}
+			run := &propRun{
+				propWorld: world,
+				last:      map[string]lastRead{},
+				owed:      map[string]bool{},
+				held:      map[string]map[string]int64{},
+			}
 			capAt := rollEnd().Add(dynamoschema.MaxDirtyAge - time.Minute)
 
 			for run.table.Now().Before(dynamoschema.ConfirmPassAt(rollEnd()).Add(time.Hour)) {
@@ -647,6 +741,71 @@ func TestStore_Counts_PartsOfTwoWritesAreReadPacked(t *testing.T) {
 
 	assert.Equal(t, want, world.count(t, propEast), "whole set")
 	assert.Equal(t, map[string]int64{flags[0]: 1}, world.count(t, propEast, flags[0]), "named")
+}
+
+// The part items of a split shard replicate one by one. While a region holds only some of the parts of a new write (or
+// parts of two writes) it reads the shard from the packed items, which hold what was written after the fold; once the
+// parts have arrived it reads the aggregate, the snapshot of the pass, which lacks that write until the next pass. So
+// a read can go down from the live number to the snapshot, once, for a flag written between two passes. Nothing is
+// lost: the final pass folds the write. Seeds 39, 42 and 44 of the property showed it before its check knew that the
+// reads of an incomplete split shard are live.
+func TestStore_Counts_SplitShardInFlightReadsLive(t *testing.T) {
+	t.Parallel()
+
+	end := rollEnd()
+	delay := false
+	flags := bigFlags(propBigFlags)
+	late := flags[0]
+	shard := dynamoschema.Shard(late)
+	aggregate := dynamoschema.AggHourPK(rollSet, rollHour())
+
+	world := newPropWorld(t, 1, flags, func(partition, sortKey string) (time.Duration, bool) {
+		_, part, ok := dynamoschema.ParseAggShardSK(sortKey)
+		if delay && ok && partition == aggregate && part > 0 {
+			return 20 * time.Minute, true
+		}
+
+		return 0, true
+	})
+
+	step := len(flags) / len(propWriters())
+	for writer := range propWriters() {
+		world.write(t, writer, flags[writer*step:(writer+1)*step], 5)
+	}
+
+	world.table.Advance(dynamoschema.FirstPassAt(end).Add(time.Minute).Sub(world.table.Now()))
+	world.fold(t, propEast)
+	world.table.Advance(time.Minute)
+	require.Greater(t, len(world.aggParts(propWest)[shard]), 1, "the shard is split into parts")
+	assert.Equal(t, int64(5), world.count(t, propWest, late)[late], "west, snapshot of the first pass")
+
+	// Another flag counts before the second pass, so that the second pass writes a new set of parts.
+	world.write(t, 1, []string{flags[1]}, 1)
+
+	delay = true
+
+	world.table.Advance(dynamoschema.SecondPassAt(end).Sub(world.table.Now()))
+	world.fold(t, propEast)
+	world.write(t, 0, []string{late}, 2)
+	world.table.Advance(time.Minute)
+
+	assert.False(t, world.itemShards(propWest)[shard], "west holds the first part of the new write and old parts")
+	assert.Equal(t, int64(7), world.count(t, propWest, late)[late], "west, parts in flight: packed items, live")
+	assert.Equal(t, int64(7), world.count(t, propWest)[late], "west, whole set, parts in flight")
+
+	world.table.Advance(20 * time.Minute)
+
+	assert.True(t, world.itemShards(propWest)[shard], "west holds every part of the second pass")
+	assert.Equal(t, int64(5), world.count(t, propWest, late)[late], "west, snapshot of the second pass")
+	assert.Equal(t, int64(5), world.count(t, propWest)[late], "west, whole set, snapshot of the second pass")
+
+	delay = false
+
+	world.table.Advance(dynamoschema.FinalPassAt(end).Sub(world.table.Now()))
+	world.fold(t, propEast)
+	world.table.Advance(time.Minute)
+
+	assert.Equal(t, int64(7), world.count(t, propWest, late)[late], "west, after the final pass")
 }
 
 func batchOf(items ...map[string]types.AttributeValue) *dynamodb.BatchWriteItemInput {

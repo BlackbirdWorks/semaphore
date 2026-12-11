@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -184,13 +185,34 @@ func TestRoller_RollUp_Options(t *testing.T) {
 			wantErr: store.ErrInvalidGranularity,
 		},
 		{
-			name: "a flag set that cannot be held is left out",
+			name: "a flag set that cannot be held is refused",
 			opts: func(w *rollWorld) *dynamodbstore.RollUpOptions {
 				opts := w.window()
 				opts.FlagSets = []string{"\xff"}
 
 				return opts
 			},
+			wantErr: dynamodbstore.ErrInvalidFlagSet,
+		},
+		{
+			name: "one flag set that cannot be held among good ones refuses the call before anything is folded",
+			opts: func(w *rollWorld) *dynamodbstore.RollUpOptions {
+				opts := w.window()
+				opts.FlagSets = []string{rollSet, strings.Repeat("s", 1025)}
+
+				return opts
+			},
+			wantErr: dynamodbstore.ErrInvalidFlagSet,
+		},
+		{
+			name: "a bad kind after a good one refuses the call before anything is folded",
+			opts: func(w *rollWorld) *dynamodbstore.RollUpOptions {
+				opts := w.window()
+				opts.Kinds = []store.Granularity{store.Hour, store.Granularity(99)}
+
+				return opts
+			},
+			wantErr: store.ErrInvalidGranularity,
 		},
 		{
 			name: "until now, both kinds: the hour is young, the day starts before From and is left out",

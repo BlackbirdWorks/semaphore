@@ -358,7 +358,8 @@ func TestExporter_Close_ReportsAgedOutTotals(t *testing.T) {
 
 	err := exp.Close()
 	require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
-	assert.Positive(t, exp.Stats().Lost)
+	// the daily total is dirty and the hourly one has aged out: the daily one alone would make it 1
+	assert.Equal(t, 2, exp.Stats().Lost)
 }
 
 // The exporter closes after the store is back: the final flush writes what was dirty.

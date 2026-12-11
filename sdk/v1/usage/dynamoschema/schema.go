@@ -344,7 +344,8 @@ func EntrySize(flag string, count int64) int {
 
 // SplitTotals cuts the totals of a shard into the maps of its parts: the flags in order, each map within
 // [MaxItemBytes]. It is a function of the totals only, so that a write is deterministic. There is always at least one
-// map (an empty one for no flags).
+// map (an empty one for no flags). A single entry cannot be cut: a flag whose key alone is over [MaxItemBytes] makes a
+// part that is too big, so the caller passes only keys that pass [HoldableFlag] (the roller does).
 func SplitTotals(totals map[string]int64) []map[string]int64 {
 	flags := make([]string, 0, len(totals))
 	for flag := range totals {

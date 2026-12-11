@@ -250,7 +250,7 @@ the 256 shards. The roll-up folds a closed bucket into one item for each shard (
     restart is folded by the first relay that counts in it, or by the command line below.
 - The fold sums what the packed items hold, takes for each flag the greater of that sum and the number already stored (a sum
   never goes down: packed items expire, and a replica can lag), and writes a shard only when its totals changed. It deletes
-  nothing, so a replay or a second region folding the same bucket is harmless.
+  nothing, so a replay or a second region folding the same bucket is harmless except for the limits on a global table below.
 - One item is one complete answer for its shard. Why: a global table replicates every item on its own and in any order, so
   an answer spread over many items (one for each flag, and a marker) can arrive in pieces; one item cannot.
 - A shard whose totals do not fit one item (300 KB, the size budget of the counts) is cut into parts of one write
@@ -283,7 +283,16 @@ A table where every relay has `rollUp: false` pays one more query for each old b
 
 The roll-up assumes that a write of one region reaches the other regions within 15 minutes (`ReplicationMargin`; the
 passes also wait 1 hour, `Lateness`, 5 minutes, `SealDelay`, and the confirm pass 1 hour after the final one, `ConfirmDelay`).
-Inside that, no read of a count goes down (except before the first shard item of a region). Outside it:
+Inside that, a read of a count does not go down, with these exceptions:
+
+- Before the first complete shard item of a region the read comes from the packed items, which can hold more than the
+  first item (a record written after the fold).
+- A late record written less than 15 minutes before a fold (the second bullet below) can make a count go down once.
+- A shard with very many flags is stored as several items (parts) that replicate one by one. While the parts of a new fold
+  are on their way, the read comes from the packed items; when they have arrived it comes from the fold, which lacks a
+  record written after it until the next pass. The count can go down once, and the next pass repairs it.
+
+Outside the 15 minutes:
 
 - A region that is cut off for longer than 15 minutes, and then folds, can write a lower total than another region
   wrote: the later write wins. The lower value stays until the next pass.

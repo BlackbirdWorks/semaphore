@@ -64,6 +64,18 @@ func (p shardParts) complete() (map[string]int64, bool) {
 	return out, true
 }
 
+// expiresBefore is true when a part of the shard expires before the instant: a fold that plans a later expiry rewrites
+// the shard, so that the aggregate does not expire while the fold says the bucket is kept.
+func (p shardParts) expiresBefore(expire int64) bool {
+	for _, part := range p {
+		if part.exp < expire {
+			return true
+		}
+	}
+
+	return false
+}
+
 // aggregates collects what the parallel reads find of the aggregates: the parts of each shard of each bucket, for each
 // position of the answer.
 type aggregates struct {
@@ -177,9 +189,20 @@ func (a *aggregates) commitWhole(found *tally, pos int) []string {
 func (a *aggregates) commitNamed(found *tally, pos int, keys []string) []string {
 	var missing []string
 
+	// each shard is assembled once, however many of its flags are named
+	assembled := map[string]map[string]int64{}
+	whole := map[string]bool{}
+
 	for _, key := range namedKeys(keys, dynamoschema.HoldableFlag) {
-		counts, ok := a.byPos[pos][dynamoschema.Shard(key)].complete()
-		if !ok {
+		shard := dynamoschema.Shard(key)
+
+		counts, seen := assembled[shard]
+		if !seen {
+			counts, whole[shard] = a.byPos[pos][shard].complete()
+			assembled[shard] = counts
+		}
+
+		if !whole[shard] {
 			missing = append(missing, key)
 
 			continue
@@ -216,8 +239,9 @@ func (a *aggregates) followUps() []item {
 	return keys
 }
 
-// maxParts bounds the parts that a read follows up (an item that says more is not believed).
-const maxParts = 64
+// maxParts bounds the parts that a read follows up (an item that says more is not believed): 1,024 parts hold about
+// 400 MB of totals.
+const maxParts = 1024
 
 // aggregateTasks are the reads of the aggregates of the buckets at the positions: for named flags one BatchGetItem
 // chain over the first part of the shard of each flag in each bucket, for a whole set one Query of the aggregate
