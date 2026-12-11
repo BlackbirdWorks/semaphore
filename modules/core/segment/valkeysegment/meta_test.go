@@ -40,18 +40,12 @@ func writeMeta(srv *stubServer, name string, version int, extra ...string) {
 	srv.setHash(metaKeyOf(name), append(pairs, extra...)...)
 }
 
-// generousTimeout is the time of one command for the rows that do not test the timeout. The default of the provider
-// is 100 ms, and under CPU starvation (the race detector, a busy host) the stub's first command after Heal has to open
-// the connection again (dial, handshake, command) and can take longer: a row that waits for that is not testing the
-// timeout. The stub never hangs, so a generous value costs nothing. A row that asserts timeout behaviour passes a short
-// timeout of its own.
-const generousTimeout = 5 * time.Second
-
-// metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata, and timeout is
-// the time that one command may take (zero is the default of the provider).
-func metaProvider(
-	tb testing.TB, srv *stubServer, timeout time.Duration, names ...string,
-) *valkeysegment.Provider {
+// metaProvider is a provider with the segments alpha ... (one for each name) that follow the metadata. Every command
+// gets the generous callTimeout, not the 100 ms default of the provider: no row here tests the timeout, and under CPU
+// starvation (the race detector, a busy host) the stub's first command after Heal has to open the connection again
+// (dial, handshake, command) and can take longer than the default. The stub never hangs, so the long timeout costs
+// nothing. A row that asserts timeout behaviour builds its provider with a short Timeout of its own.
+func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegment.Provider {
 	tb.Helper()
 
 	segs := map[string]valkeysegment.SegmentOptions{}
@@ -61,7 +55,7 @@ func metaProvider(
 
 	prov, err := valkeysegment.Dial(
 		srv.clientOption(),
-		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: timeout},
+		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout},
 	)
 	require.NoError(tb, err)
 
@@ -90,7 +84,7 @@ func TestProvider_RefreshMeta_Version(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 
 	steps := []struct {
 		act         func()
@@ -175,7 +169,7 @@ func TestProvider_RefreshMeta_OneRoundTrip(t *testing.T) {
 			t.Parallel()
 
 			srv := newStubServer(t)
-			prov := metaProvider(t, srv, generousTimeout, tt.names...)
+			prov := metaProvider(t, srv, tt.names...)
 
 			for i, name := range tt.names {
 				writeMeta(srv, name, i+1)
@@ -224,7 +218,7 @@ func TestProvider_RefreshMeta_BadMetadata(t *testing.T) {
 			t.Parallel()
 
 			srv := newStubServer(t)
-			prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+			prov := metaProvider(t, srv, snapAlpha)
 
 			tt.write(srv)
 
@@ -310,7 +304,7 @@ func TestProvider_RefreshMeta_Denied(t *testing.T) {
 			srv.refuse(nameHMGet)
 			writeMeta(srv, snapAlpha, 3)
 
-			prov := metaProvider(t, srv, generousTimeout, snapAlpha, "beta")
+			prov := metaProvider(t, srv, snapAlpha, "beta")
 			ctx, logs := loggedContext(t)
 
 			if tt.init {
@@ -358,7 +352,7 @@ func TestProvider_Init_ProbesTheMetadataRead(t *testing.T) {
 				srv.refuseWith(nameHMGet, tt.refuseRaw)
 			}
 
-			prov := metaProvider(t, srv, generousTimeout, snapAlpha, "beta")
+			prov := metaProvider(t, srv, snapAlpha, "beta")
 
 			err := prov.Init(t.Context())
 
@@ -380,7 +374,7 @@ func TestProvider_RefreshMeta_StoreFailure(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 	writeMeta(srv, snapAlpha, 3)
 
 	require.NoError(t, prov.RefreshMeta(t.Context()))
@@ -443,14 +437,14 @@ func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
 	assert.Zero(t, srv.count("hmget"))
 	require.NoError(t, prov.Shutdown(t.Context()))
 
-	closed := metaProvider(t, newStubServer(t), generousTimeout, snapAlpha)
+	closed := metaProvider(t, newStubServer(t), snapAlpha)
 	require.NoError(t, closed.Shutdown(t.Context()))
 	require.ErrorIs(t, closed.RefreshMeta(t.Context()), valkeysegment.ErrClosed)
 
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	live := metaProvider(t, newStubServer(t), generousTimeout, snapAlpha)
+	live := metaProvider(t, newStubServer(t), snapAlpha)
 	require.ErrorIs(t, live.RefreshMeta(canceled), context.Canceled)
 }
 
@@ -460,7 +454,7 @@ func TestProvider_RefreshMeta_BadMetadataSurvivesAFailure(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 
 	srv.setHash(metaKeyOf(snapAlpha), "version", "x")
 	require.ErrorIs(t, prov.RefreshMeta(t.Context()), redisproto.ErrBadMeta)
@@ -484,7 +478,7 @@ func TestProvider_RefreshMeta_FirstWriteIsPending(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 
 	srv.setHash(metaKeyOf(snapAlpha), "pending", "chg-1")
 	require.NoError(t, prov.RefreshMeta(t.Context()), "not reported")
@@ -548,7 +542,7 @@ func TestProvider_RefreshMeta_OneSegmentFailsAlone(t *testing.T) {
 			t.Parallel()
 
 			srv := newStubServer(t)
-			prov := metaProvider(t, srv, generousTimeout, snapAlpha, other)
+			prov := metaProvider(t, srv, snapAlpha, other)
 			ctx, logs := loggedContext(t)
 
 			writeMeta(srv, snapAlpha, 1)
@@ -618,7 +612,7 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 	t.Parallel()
 
 	srv := newStubServer(t)
-	prov := metaProvider(t, srv, generousTimeout, snapAlpha)
+	prov := metaProvider(t, srv, snapAlpha)
 	key := "seg:{" + snapAlpha + "}"
 
 	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})

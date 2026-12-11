@@ -276,13 +276,15 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 	require.NotNil(t, stat.Meta)
 	assert.Equal(t, int64(1), stat.Meta.Version)
 
+	const wantVersion = 2 // the version-only write counted one, this write counts the second
+
 	_, err = writer.Set(ctx, ref.Name, []string{"a", "b"})
 	require.NoError(t, err, "the next write goes through")
 
 	stat, err = writer.Stat(ctx, ref.Name)
 	require.NoError(t, err)
 	require.NotNil(t, stat.Meta)
-	assert.Equal(t, [2]any{int64(2), int64(2)}, [2]any{stat.Meta.Version, stat.Meta.Members})
+	assert.Equal(t, [2]any{int64(wantVersion), int64(wantVersion)}, [2]any{stat.Meta.Version, stat.Meta.Members})
 }
 
 // errNoAnswer is the failure of a call that got no answer (the network).
@@ -320,7 +322,9 @@ func runRenewNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Ra
 	ctx := t.Context()
 	metaKey := segments.MetaKey("", ref.Name)
 
-	_, err := writer.Set(ctx, ref.Name, []string{"a", "b"})
+	before := []string{"a", "b"}
+
+	_, err := writer.Set(ctx, ref.Name, before)
 	require.NoError(t, err)
 
 	wrapped.down.Store(true)
@@ -339,12 +343,12 @@ func runRenewNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Ra
 
 	for id, memberErr := range writer.Members(ctx, ref.Name) {
 		require.NoError(t, memberErr)
-		assert.Contains(t, []string{"a", "b"}, id)
+		assert.Contains(t, before, id)
 
 		members++
 	}
 
-	assert.Equal(t, 2, members, "nothing was written")
+	assert.Equal(t, len(before), members, "nothing was written")
 
 	wrapped.down.Store(false)
 

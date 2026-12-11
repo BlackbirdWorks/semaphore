@@ -148,13 +148,15 @@ if only then
   redis.call('HSETNX', KEYS[1], 'mode', ARGV[3])
 else
   redis.call('HSET', KEYS[1], 'layout', ARGV[2], 'mode', ARGV[3])
-  if KEYS[2] then
-    redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
-  elseif ARGV[5] == '1' then
-    redis.call('HSET', KEYS[1], 'members', ARGV[4])
-  else
-    redis.call('HDEL', KEYS[1], 'members')
-  end
+end
+if only then
+  -- the count of the holder stays
+elseif KEYS[2] then
+  redis.call('HSET', KEYS[1], 'members', redis.call('SCARD', KEYS[2]))
+elseif ARGV[5] == '1' then
+  redis.call('HSET', KEYS[1], 'members', ARGV[4])
+else
+  redis.call('HDEL', KEYS[1], 'members')
 end
 if ARGV[6] ~= '' and redis.call('HGET', KEYS[1], 'pending') == ARGV[6] then
   redis.call('HDEL', KEYS[1], 'pending')

@@ -26,8 +26,9 @@ var ErrNotReleased = errors.New("the swap happened, but the lock was not release
 var ErrRefused = errors.New("the store refused the change before writing")
 
 // ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because the token does not hold a live
-// lock (another token holds it, or it ended: a swap never takes a lock), and by the error of [Locker.Renew] when the token does not hold a live lock (it expired, or was taken over): nothing was
-// written, and the writer reports its lock as lost.
+// lock (another token holds it, or it ended: a swap never takes a lock), and by the error of [Locker.Renew] when the
+// token does not hold a live lock (it expired, or was taken over): nothing was written, and the writer reports its
+// lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
 
 // Layout is how the members of a segment are stored.

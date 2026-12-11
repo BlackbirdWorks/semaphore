@@ -761,6 +761,16 @@ func (s *Stub) scriptLoad(args []string) string {
 // versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
 const versionOnlyArg = 6
 
+// setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
+// missing (HSETNX), so that the record always decodes.
+func setLayoutAndMode(hash map[string]string, layout, mode string, onlyIfMissing bool) {
+	for field, value := range map[string]string{"layout": layout, "mode": mode} {
+		if _, has := hash[field]; !onlyIfMissing || !has {
+			hash[field] = value
+		}
+	}
+}
+
 func (s *Stub) evalMeta(keys, argv []string) string {
 	if s.isString(keys[0]) {
 		return errWrongType
@@ -778,11 +788,7 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 
 	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer lost its lock
 
-	for i, field := range []string{"layout", "mode"} {
-		if _, has := hash[field]; !versionOnly || !has { // HSETNX for a writer that lost its lock
-			hash[field] = argv[1+i]
-		}
-	}
+	setLayoutAndMode(hash, argv[1], argv[2], versionOnly)
 
 	switch {
 	case versionOnly:

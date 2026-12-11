@@ -74,11 +74,6 @@ type ImportOptions struct {
 	AfterLock func(ctx context.Context) error
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
-	// Held says that the caller already holds the lock with Token and has read what its list is based on (the swap of
-	// the SDK writer): the run does not take the lock but renews it by token, strictly, and a lock that is not the
-	// token's, or has ended, is [ErrLockLost] with nothing written. False takes the lock at the start of the run, which
-	// is safe only for a caller that has read nothing yet (the CLI import).
-	Held bool
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
 	// [RunKeys.Source] in the same step, so the record is there exactly when the set is live. Empty means an input
 	// without one (a file, standard input): the swap removes the record of an older input.
@@ -90,6 +85,11 @@ type ImportOptions struct {
 	TempTTL time.Duration
 	// AllowEmpty lets an input without a valid id empty the segment.
 	AllowEmpty bool
+	// Held says that the caller already holds the lock with Token and has read what its list is based on (the swap of
+	// the SDK writer): the run does not take the lock but renews it by token, strictly, and a lock that is not the
+	// token's, or has ended, is [ErrLockLost] with nothing written. False takes the lock at the start of the run, which
+	// is safe only for a caller that has read nothing yet (the CLI import).
+	Held bool
 	// DryRun reads and validates the input and writes nothing.
 	DryRun bool
 }

@@ -31,6 +31,7 @@ const (
 	allFive       = 5
 	replaceWrites = 3
 	modeLookup    = "lookup"
+	modeSnapshot  = "snapshot"
 	secondVersion = 2
 	counted       = 42
 )
@@ -638,7 +639,7 @@ func runVersionOnly(ctx context.Context, t *testing.T, backend store.Store, ref 
 	lock(ctx, t, backend, ref)
 
 	_, err := backend.WriteMeta(ctx, key, &store.MetaWrite{
-		UpdatedAt: first, Layout: store.LayoutSet, Mode: "snapshot", Members: counted, HasMembers: true,
+		UpdatedAt: first, Layout: store.LayoutSet, Mode: modeSnapshot, Members: counted, HasMembers: true,
 	})
 	require.NoError(t, err)
 
@@ -702,7 +703,7 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	assert.Equal(t, want, got)
 
 	version, err = backend.WriteMeta(ctx, key, &store.MetaWrite{
-		UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: "snapshot", Members: counted, HasMembers: true,
+		UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: modeSnapshot, Members: counted, HasMembers: true,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(secondVersion), version)
@@ -710,7 +711,7 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	got, _, err = backend.Meta(ctx, key)
 	require.NoError(t, err)
 	assert.Equal(t, store.Meta{
-		Version: secondVersion, UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: "snapshot",
+		Version: secondVersion, UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: modeSnapshot,
 		Members: counted, HasMembers: true, Pending: pending,
 	}, got, "a normal write sets everything")
 }
