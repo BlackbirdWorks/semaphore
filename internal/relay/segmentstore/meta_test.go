@@ -164,3 +164,43 @@ func TestConnectionsBind_Meta(t *testing.T) {
 		})
 	}
 }
+
+// layoutKind is a kind whose lookup segments are keys when the definition names no layout.
+type layoutKind struct{ fakeKind }
+
+func (layoutKind) Capabilities() segment.StoreCapabilities {
+	caps := fakeKind{}.Capabilities()
+	caps.LookupLayout = segment.LayoutKeys
+
+	return caps
+}
+
+// The binding tells the layout that the kind gives a lookup definition with no layout, whether or not the store is
+// connected yet.
+func TestConnectionsBind_LookupLayout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		kind segmentstore.Kind
+		name string
+		want segment.Layout
+	}{
+		{name: "a kind that says keys", kind: layoutKind{fakeKind{typ: kindRedis}}, want: segment.LayoutKeys},
+		{name: "a kind that says nothing", kind: fakeKind{typ: kindRedis}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
+				Kinds: kindsOf(t, tt.kind, fakeKind{typ: kindValkey}), RetryInterval: tick,
+			})
+
+			binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, binding.LookupLayout)
+		})
+	}
+}
