@@ -55,6 +55,64 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 
 `hourlyBuckets` and `dailyBuckets` cannot both be `false`. See [the settings every exporter takes](README.md#settings-every-exporter-takes).
 
+## Global Datastore (multi-region)
+
+On an ElastiCache Global Datastore only the primary region's cluster takes writes. A cluster in another region is a
+read-only replica and refuses every write with `READONLY`.
+
+- Reads (flags, segments) use the cluster of the region of the relay, through their own connection.
+- The usage exporter writes, so its connection must name the primary region's endpoint.
+
+```yaml
+version: 2
+connections:
+  local-valkey:
+    type: valkey
+    addresses: ["local.example.internal:6379"]
+    tls: {enable: true}
+    password: {fromEnv: LOCAL_VALKEY_PASSWORD}
+  primary-valkey:
+    type: valkey
+    addresses: ["primary.example.internal:6379"]
+    tls: {enable: true}
+    password: {fromEnv: PRIMARY_VALKEY_PASSWORD}
+flags:
+  sources:
+    - {connection: local-valkey, prefix: flags/}
+exporters:
+  usage:
+    kind: valkey
+    connection: primary-valkey
+    eventType: usage
+```
+
+The usage routes of the ops port read with the connection of the exporter too, so a relay in a secondary region reads
+usage from the primary region.
+
+### When the connection is read-only
+
+The relay finds out at the first flush, not at start: the check that runs first (`MULTI`) also works on a replica.
+
+- It logs one warning: the connection of the usage exporter points at a read-only endpoint. It logs one line when a write works again.
+- It sends nothing else in that flush. Each later flush sends one small transaction (the first 500 flags of one flag set) and stops if it is refused again.
+- The first write that the server accepts ends the state. Then the flush goes on as usual.
+- `Exporter.ReadOnly()` is true meanwhile. The relay stays ready and serves flags: a read-only exporter does not make it unready.
+- The counts wait in the queue of the exporter. It holds `4 x maxEventInMemory` events (400,000 by default, one event for each flag and window, so about 40 windows of 10,000 flags). Past that, `overflowPolicy` decides (`dropNewest` by default) and the dropped events are counted in the dropped events of the exporter.
+
+After a promotion, the old primary is a replica: the exporter reports it as above. Change `addresses` of the exporter's
+connection to the new primary and restart the relay. A reload (`SIGHUP`) does not apply a changed connection or
+exporter: the change shows in `pendingRestart` in `/info`. Connections that serve reads need no change.
+
+## Transaction size
+
+A flush is cut into transactions of at most 500 flags each (about 1,000 commands with hourly and daily counts). The
+server serves other clients between two transactions, so no flush blocks it for long.
+
+- A flag set of 10,000 flags is 20 transactions, sent eight to a round trip.
+- Each transaction has its own marker, so a lost answer is settled for each transaction alone and no count is added twice.
+- A transaction that failed is sent again; the ones that were applied are not.
+- Several marker keys exist for a big flag set (one for each transaction and relay); they expire after 2 hours.
+
 ## Credentials and permissions
 
 The relay sends `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREMRANGEBYSCORE`, `PERSIST`, `SET` and

@@ -2,7 +2,7 @@
 // [exporter.UsageEvent]) to Valkey or Redis as counters in time buckets, so that the usage of a flag over a period, a
 // series over time, and the flags that were not used since an instant can be read from the store with plain commands.
 //
-// For each flag set and each flush it writes, in one MULTI/EXEC transaction (all times UTC):
+// For each flag set and each flush it writes, in one MULTI/EXEC transaction for each 500 flags (all times UTC):
 //
 //	HINCRBY  <prefix>:{<flagSet>}:h:<YYYY-MM-DDTHH>  <flagKey> <count>   hourly bucket (when hourly retention is on)
 //	HINCRBY  <prefix>:{<flagSet>}:d:<YYYY-MM-DD>     <flagKey> <count>   daily bucket (when daily retention is on)
@@ -10,6 +10,11 @@
 //	ZADD     <prefix>:{<flagSet>}:last GT <unix seconds> <flagKey>        last use, only moves forward
 //	EXPIREAT <prefix>:{<flagSet>}:last <now + longest retention>
 //	ZREMRANGEBYSCORE <prefix>:{<flagSet>}:last -inf (<now - longest retention>
+//	SET      <prefix>:{<flagSet>}:m:<relay>[-<n>] <id> EX 7200            delivery marker of this transaction
+//
+// A flag set with more flags is several transactions, each with the housekeeping commands, its own marker (number n of
+// the transaction, none for the first) and the flags that sort in its range: up to eight go in one round trip. A
+// reply of READONLY (the connection points at a replica) puts the exporter in a read-only state: [Exporter.ReadOnly].
 //
 // The exporter keeps no state: no disk, and no coordination between relay replicas. Replicas only send atomic
 // increments, so the counts of replicas add up on the server.

@@ -3,6 +3,7 @@ package kvusage_test
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
@@ -38,14 +39,14 @@ func chunkOf(ops []kvusage.Op) int {
 		return -1
 	}
 
-	var n int
+	var num int
 
 	_, tail, found := strings.Cut(strings.TrimPrefix(ops[len(ops)-1].Key, "p:v1:{set}:m:"), "-")
 	if found {
-		_, _ = fmt.Sscanf(tail, "%d", &n)
+		_, _ = fmt.Sscanf(tail, "%d", &num)
 	}
 
-	return n
+	return num
 }
 
 // counted is every flag of the only counter hash with its count.
@@ -58,20 +59,15 @@ func counted(t *testing.T, client *fakeClient) map[string]int64 {
 	require.Len(t, client.hashes, 1, "one hourly hash")
 
 	for _, hash := range client.hashes {
-		out := make(map[string]int64, len(hash))
-		for flag, count := range hash {
-			out[flag] = count
-		}
-
-		return out
+		return maps.Clone(hash)
 	}
 
 	return nil
 }
 
-func wantCounts(from, to int, skip ...int) map[string]int64 {
+func wantCounts(to int, skip ...int) map[string]int64 {
 	out := map[string]int64{}
-	for i := from; i < to; i++ {
+	for i := range to {
 		out[flagName(i)] = int64(i%5 + 1)
 	}
 
@@ -100,30 +96,41 @@ func TestEngine_Export_ChunkedResends(t *testing.T) {
 	}{
 		{
 			name: "the answer of chunk 1 is lost, the repeat of the flush asks and finds it landed", failChunk: 1,
-			applied: true, wantCounted: wantCounts(0, flags),
+			applied: true, wantCounted: wantCounts(flags),
 		},
 		{
 			name: "chunk 1 fails and did not land, the repeat of the flush sends it again", failChunk: 1,
-			wantCounted: wantCounts(0, flags),
+			wantCounted: wantCounts(flags),
 		},
 		{
 			name: "the answer of chunk 1 is lost, the write landed", failChunk: 1, applied: true, getDown: true,
-			wantCounted: wantCounts(0, flags),
+			wantCounted: wantCounts(flags),
 		},
 		{
-			name: "chunk 1 fails and did not land", failChunk: 1, getDown: true, wantCounted: wantCounts(0, flags),
+			name: "chunk 1 fails and did not land", failChunk: 1, getDown: true, wantCounted: wantCounts(flags),
 		},
 		{
-			name: "the answer of chunk 2 is lost, the batch gained 10 flags", failChunk: 2, applied: true, added: 10, getDown: true,
-			wantCounted: wantCounts(0, flags+10),
+			name:        "the answer of chunk 2 is lost, the batch gained 10 flags",
+			failChunk:   2,
+			applied:     true,
+			added:       10,
+			getDown:     true,
+			wantCounted: wantCounts(flags + 10),
 		},
 		{
-			name: "chunk 1 fails, the manager dropped three of its flags", failChunk: 1, getDown: true, dropped: []int{500, 501, 999},
-			wantCounted: wantCounts(0, flags, 500, 501, 999),
+			name:        "chunk 1 fails, the manager dropped three of its flags",
+			failChunk:   1,
+			getDown:     true,
+			dropped:     []int{500, 501, 999},
+			wantCounted: wantCounts(flags, 500, 501, 999),
 		},
 		{
-			name: "the answer of chunk 1 is lost, the manager dropped three of its flags", failChunk: 1, applied: true, getDown: true,
-			dropped: []int{500, 501, 999}, wantCounted: wantCounts(0, flags),
+			name:        "the answer of chunk 1 is lost, the manager dropped three of its flags",
+			failChunk:   1,
+			applied:     true,
+			getDown:     true,
+			dropped:     []int{500, 501, 999},
+			wantCounted: wantCounts(flags),
 		},
 	}
 
@@ -132,85 +139,26 @@ func TestEngine_Export_ChunkedResends(t *testing.T) {
 			t.Parallel()
 
 			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
-			client := newFakeClient()
-
-			var (
-				mu    sync.Mutex
-				fired bool
-			)
-
-			client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
-				mu.Lock()
-				defer mu.Unlock()
-
-				if chunkOf(ops) == tt.failChunk && !fired {
-					fired = true
-
-					if tt.applied {
-						client.apply(ops)
-					}
-
-					return kvusage.TxResult{ExecErr: errConnLost}
-				}
-
-				client.apply(ops)
-
-				return kvusage.TxResult{ExecElems: make([]error, len(ops))}
-			}
-
-			if tt.getDown {
-				// the store cannot be asked about the marker in the first flush: the lost answer stays open to the next
-				var once sync.Once
-
-				client.getFn = func(key string) (string, bool, error) {
-					down := false
-
-					once.Do(func() { down = true })
-
-					if down {
-						return "", false, errConnLost
-					}
-
-					client.mu.Lock()
-					defer client.mu.Unlock()
-
-					val, ok := client.kv[key]
-
-					return val, ok, nil
-				}
-			}
-
+			client := faultyClient(tt.failChunk, tt.applied, tt.getDown)
 			first := flagEvents(now, 0, flags)
 			eng := kvusage.New()
 			cfg := testConfig(client, now)
 
-			if tt.getDown {
-				require.ErrorIs(t, eng.Export(t.Context(), cfg, asEvents(first...)), errFakeBatch)
-			} else {
-				require.NoError(t, eng.Export(t.Context(), cfg, asEvents(first...)), "the second round repeats the chunk")
-			}
-
 			if !tt.getDown {
+				require.NoError(
+					t,
+					eng.Export(t.Context(), cfg, asEvents(first...)),
+					"the second round repeats the chunk",
+				)
 				assert.Equal(t, tt.wantCounted, counted(t, client), "counted once by the repeat inside the flush")
 				assert.Zero(t, eng.Remembered())
 
 				return
 			}
 
-			second := make([]*exporter.UsageEvent, 0, len(first)+tt.added)
-			skip := map[int]struct{}{}
+			require.ErrorIs(t, eng.Export(t.Context(), cfg, asEvents(first...)), errFakeBatch)
 
-			for _, i := range tt.dropped {
-				skip[i] = struct{}{}
-			}
-
-			for i, rec := range first {
-				if _, gone := skip[i]; !gone {
-					second = append(second, rec)
-				}
-			}
-
-			second = append(second, flagEvents(now, flags, flags+tt.added)...)
+			second := resendOf(now, first, tt.dropped, tt.added)
 
 			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(second...)))
 			assert.Equal(t, tt.wantCounted, counted(t, client))
@@ -218,6 +166,77 @@ func TestEngine_Export_ChunkedResends(t *testing.T) {
 			assert.Zero(t, eng.Remembered(), "nothing is remembered after a flush that passed")
 		})
 	}
+}
+
+// faultyClient loses the answer of the first send of one chunk (the write landed when applied is set); with getDown the
+// first read of a marker fails too, so that the lost answer stays open to the next flush.
+func faultyClient(failChunk int, applied, getDown bool) *fakeClient {
+	var (
+		mu    sync.Mutex
+		fired bool
+	)
+
+	client := newFakeClient()
+
+	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if chunkOf(ops) == failChunk && !fired {
+			fired = true
+
+			if applied {
+				client.apply(ops)
+			}
+
+			return kvusage.TxResult{ExecErr: errConnLost}
+		}
+
+		client.apply(ops)
+
+		return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+	}
+
+	if getDown {
+		var once sync.Once
+
+		client.getFn = func(key string) (string, bool, error) {
+			down := false
+
+			once.Do(func() { down = true })
+
+			if down {
+				return "", false, errConnLost
+			}
+
+			client.mu.Lock()
+			defer client.mu.Unlock()
+
+			val, ok := client.kv[key]
+
+			return val, ok, nil
+		}
+	}
+
+	return client
+}
+
+// resendOf is the batch of the second flush: the first without the dropped flags, and some new ones.
+func resendOf(now time.Time, first []*exporter.UsageEvent, dropped []int, added int) []*exporter.UsageEvent {
+	skip := map[int]struct{}{}
+	for _, i := range dropped {
+		skip[i] = struct{}{}
+	}
+
+	out := make([]*exporter.UsageEvent, 0, len(first)+added)
+
+	for i, rec := range first {
+		if _, gone := skip[i]; !gone {
+			out = append(out, rec)
+		}
+	}
+
+	return append(out, flagEvents(now, len(first), len(first)+added)...)
 }
 
 // TestEngine_Export_ChunkedTotals: the transactions of a flush are the chunks of 500 flags, at most eight to a trip.
@@ -271,7 +290,10 @@ func TestEngine_Export_ChunkedTotals(t *testing.T) {
 			}
 
 			eng := kvusage.New()
-			require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(flagEvents(now, 0, tt.flags)...)))
+			require.NoError(
+				t,
+				eng.Export(t.Context(), testConfig(client, now), asEvents(flagEvents(now, 0, tt.flags)...)),
+			)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -279,7 +301,7 @@ func TestEngine_Export_ChunkedTotals(t *testing.T) {
 			assert.Equal(t, tt.wantTxs, txs)
 			assert.Equal(t, tt.wantMaxFlags, maxHinc, "the largest transaction")
 			assert.Equal(t, tt.wantRoundTrip, eng.RoundTrips())
-			assert.Equal(t, wantCounts(0, tt.flags), counted(t, client))
+			assert.Equal(t, wantCounts(tt.flags), counted(t, client))
 		})
 	}
 }
@@ -353,7 +375,9 @@ func TestEngine_Export_ReadOnlyMidFlush(t *testing.T) {
 
 	mu.Lock()
 	assert.Equal(t, 17, txs)
+
 	readOnly = false
+
 	mu.Unlock()
 
 	client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
@@ -364,7 +388,7 @@ func TestEngine_Export_ReadOnlyMidFlush(t *testing.T) {
 
 	require.NoError(t, eng.Export(ctx, cfg, events))
 	assert.False(t, eng.ReadOnly(), "the first accepted write ends the state")
-	assert.Equal(t, wantCounts(0, flags), counted(t, client), "every flag once")
+	assert.Equal(t, wantCounts(flags), counted(t, client), "every flag once")
 
 	assert.Equal(t, 1, logs.FilterMessageSnippet("read-only endpoint").Len(), "one warning on entering")
 	assert.Equal(t, 1, logs.FilterMessageSnippet("accepts writes again").Len(), "one line on leaving")
@@ -375,8 +399,8 @@ func TestEngine_Export_ReadOnlyRefusal(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		result       func(ops []kvusage.Op) kvusage.TxResult
+		name         string
 		wantReadOnly bool
 	}{
 		{name: "queue refusal", result: readOnlyResult, wantReadOnly: true},
@@ -426,21 +450,17 @@ func TestEngine_Export_ChunkedTwoRelays(t *testing.T) {
 	errs := make([]error, 2)
 
 	for relay := range errs {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			errs[relay] = kvusage.New().Export(
 				t.Context(), testConfig(client, now), asEvents(flagEvents(now, 0, flags)...))
-		}()
+		})
 	}
 
 	wg.Wait()
 
 	assert.Equal(t, []error{nil, nil}, errs)
 
-	want := wantCounts(0, flags)
+	want := wantCounts(flags)
 	for flag, count := range want {
 		want[flag] = 2 * count
 	}

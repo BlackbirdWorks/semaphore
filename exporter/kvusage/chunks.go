@@ -89,39 +89,45 @@ type setOutcome struct {
 	retry     bool
 }
 
-func (e *Engine) transmit(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, chunks []chunk, now time.Time,
-	state *flushState,
-) (bool, error) {
-	var (
-		out setOutcome
-		use = e.markersDue(now)
-	)
+// sender sends the transactions of one flag set.
+type sender struct {
+	eng    *Engine
+	cfg    *Config
+	client Client
+	state  *flushState
+	now    time.Time
+	keys   layout.Layout
+	name   string
+	out    setOutcome
+	use    bool
+}
 
-	for start := 0; start < len(chunks) && !state.stopped; {
+func (e *Engine) transmit(
+	ctx context.Context, snd *sender, chunks []chunk,
+) (bool, error) {
+	snd.use = e.markersDue(snd.now)
+
+	for start := 0; start < len(chunks) && !snd.state.stopped; {
 		size := transactionsPerTrip
-		if state.trial {
+		if snd.state.trial {
 			// the store refused the last flush: one transaction asks whether it accepts writes now
 			size = 1
 		}
 
 		end := min(start+size, len(chunks))
-		e.sendWave(ctx, cfg, client, keys, name, chunks[start:end], start, use, now, state, &out)
+		snd.wave(ctx, chunks[start:end], start)
 		start = end
 	}
 
-	if out.retry && len(out.committed) > 0 {
+	if snd.out.retry && len(snd.out.committed) > 0 {
 		// the set is sent again: what its committed transactions wrote is not
-		e.markWritten(out.committed)
+		e.markWritten(snd.out.committed)
 	}
 
-	return out.retry, out.err
+	return snd.out.retry, snd.out.err
 }
 
-func (e *Engine) sendWave(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, wave []chunk, first int,
-	use bool, now time.Time, state *flushState, out *setOutcome,
-) {
+func (s *sender) wave(ctx context.Context, wave []chunk, first int) {
 	var (
 		marks = make([]marker, len(wave))
 		txs   = make([][]Op, len(wave))
@@ -129,36 +135,36 @@ func (e *Engine) sendWave(
 	)
 
 	for i := range wave {
-		marks[i] = e.newMarker(keys, name, first+i, use)
-		txs[i] = buildOps(cfg.LastUsedRetention, keys, name, wave[i].set, now, marks[i])
+		marks[i] = s.eng.newMarker(s.keys, s.name, first+i, s.use)
+		txs[i] = buildOps(s.cfg.LastUsedRetention, s.keys, s.name, wave[i].set, s.now, marks[i])
 	}
 
 	if live {
-		state.sent[name] = struct{}{}
+		s.state.sent[s.name] = struct{}{}
 	}
 
-	results := settle(client.Exec(ctx, txs), len(wave), cfg)
+	results := settle(s.client.Exec(ctx, txs), len(wave), s.cfg)
 	verdicts := make([]verdict, len(wave))
 
 	var again []int
 
 	for i := range wave {
-		verdicts[i] = judge(cfg, &results[i], txs[i], marks[i].use)
+		verdicts[i] = judge(s.cfg, &results[i], txs[i], marks[i].use)
 		if verdicts[i].markerRefused {
 			again = append(again, i)
 		}
 	}
 
 	if len(again) > 0 {
-		e.noteMarker(ctx, markerSet, true, now)
-		e.resendUnmarked(ctx, cfg, client, keys, name, wave, again, now, marks, verdicts)
+		s.eng.noteMarker(ctx, markerSet, true, s.now)
+		s.resendUnmarked(ctx, wave, again, marks, verdicts)
 	}
 
 	for i := range wave {
-		e.account(ctx, name, &wave[i], marks[i], verdicts[i], live, now, state, out)
+		s.account(ctx, &wave[i], marks[i], verdicts[i], live)
 	}
 
-	e.noteWave(ctx, state, verdicts)
+	s.eng.noteWave(ctx, s.state, verdicts)
 }
 
 // settle gives a result to each transaction, an unavailable one to each that the client did not answer.
@@ -176,59 +182,52 @@ func settle(results []TxResult, want int, cfg *Config) []TxResult {
 }
 
 // resendUnmarked sends again, without a marker, the transactions whose last command (the marker) the store refused.
-func (e *Engine) resendUnmarked(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, wave []chunk,
-	again []int, now time.Time, marks []marker, verdicts []verdict,
-) {
+func (s *sender) resendUnmarked(ctx context.Context, wave []chunk, again []int, marks []marker, verdicts []verdict) {
 	txs := make([][]Op, len(again))
 
-	for n, i := range again {
+	for pos, i := range again {
 		marks[i] = marks[i].without()
-		txs[n] = buildOps(cfg.LastUsedRetention, keys, name, wave[i].set, now, marks[i])
+		txs[pos] = buildOps(s.cfg.LastUsedRetention, s.keys, s.name, wave[i].set, s.now, marks[i])
 	}
 
-	results := settle(client.Exec(ctx, txs), len(again), cfg)
+	results := settle(s.client.Exec(ctx, txs), len(again), s.cfg)
 
-	for n, i := range again {
-		verdicts[i] = judge(cfg, &results[n], txs[n], false)
+	for pos, i := range again {
+		verdicts[i] = judge(s.cfg, &results[pos], txs[pos], false)
 	}
-
 }
 
 // account applies the verdict of one transaction to the memory of the engine.
-func (e *Engine) account(
-	ctx context.Context, name string, c *chunk, mark marker, res verdict, live bool, now time.Time,
-	state *flushState, out *setOutcome,
-) {
+func (s *sender) account(ctx context.Context, part *chunk, mark marker, res verdict, live bool) {
 	switch {
 	case res.markerDenied:
-		e.noteMarker(ctx, markerSet, true, now)
+		s.eng.noteMarker(ctx, markerSet, true, s.now)
 	case res.committed && mark.use:
-		e.noteMarker(ctx, markerSet, false, now)
+		s.eng.noteMarker(ctx, markerSet, false, s.now)
 	}
 
 	if live && res.retry && ctx.Err() != nil {
 		// this call used up the deadline: the sets after it never got their turn
-		e.markSlow(name)
+		s.eng.markSlow(s.name)
 	}
 
 	if res.ambiguous && live && mark.use {
-		e.openMarker(name, mark, c.records, now)
+		s.eng.openMarker(s.name, mark, part.records, s.now)
 	}
 
-	state.lost.add(res)
+	s.state.lost.add(res)
 
 	if res.applied {
-		state.outage = cmpErr(state.outage, res.err)
+		s.state.outage = cmpErr(s.state.outage, res.err)
 	}
 
 	if res.committed {
-		out.committed = append(out.committed, c.records...)
+		s.out.committed = append(s.out.committed, part.records...)
 	}
 
 	if res.retry {
-		out.retry = true
-		out.err = cmpErr(out.err, res.err)
+		s.out.retry = true
+		s.out.err = cmpErr(s.out.err, res.err)
 	}
 }
 
@@ -255,14 +254,14 @@ func (e *Engine) noteWave(ctx context.Context, state *flushState, verdicts []ver
 	}
 }
 
-func (e *Engine) noteReadOnly(ctx context.Context, on bool) {
-	if e.readOnly.Swap(on) == on {
+func (e *Engine) noteReadOnly(ctx context.Context, entering bool) {
+	if e.readOnly.Swap(entering) == entering {
 		return
 	}
 
 	logger := logctx.Component(logctx.From(ctx), "exporter")
 
-	if on {
+	if entering {
 		logger.LogAttrs(ctx, slog.LevelWarn,
 			"the usage exporter's connection points at a read-only endpoint (a replica): nothing is written; "+
 				"point the exporter's connection at a writable endpoint (on a Global Datastore, the primary region's "+

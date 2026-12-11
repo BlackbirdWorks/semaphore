@@ -199,18 +199,18 @@ func (c valkeyClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.Tx
 
 	replies := c.client.DoMulti(ctx, cmds...)
 	out := make([]kvusage.TxResult, len(txs))
-	at := 0
+	offset := 0
 
 	for i, ops := range txs {
 		width := len(ops) + multiExecOverhead
-		if at+width > len(replies) {
+		if offset+width > len(replies) {
 			out[i] = kvusage.TxResult{ExecErr: ErrUnavailable}
 
 			continue
 		}
 
-		out[i] = parseTx(replies[at:at+width], len(ops))
-		at += width
+		out[i] = parseTx(replies[offset:offset+width], len(ops))
+		offset += width
 	}
 
 	return out

@@ -26,9 +26,9 @@ import (
 type txClient struct {
 	valkey.Client
 
-	mu      sync.Mutex
 	sizes   []int
 	lose    int
+	mu      sync.Mutex
 	applied bool
 }
 
@@ -84,7 +84,11 @@ func splitTransactions(multi []valkey.Completed) [][]valkey.Completed {
 	return out
 }
 
-func startedExporter(t *testing.T, srv *segmenttest.Server, wrap func(valkey.Client) valkey.Client) *valkeyexporter.Exporter {
+func startedExporter(
+	t *testing.T,
+	srv *segmenttest.Server,
+	wrap func(valkey.Client) valkey.Client,
+) *valkeyexporter.Exporter {
 	t.Helper()
 
 	exp := &valkeyexporter.Exporter{
@@ -121,7 +125,8 @@ func hourCounts(t *testing.T, srv *segmenttest.Server, used time.Time) map[strin
 
 	defer reader.Close()
 
-	counts, err := reader.Do(t.Context(), reader.B().Hgetall().Key(hourKey("u", "s", used.Format(hourText))).Build()).AsIntMap()
+	counts, err := reader.Do(t.Context(), reader.B().Hgetall().Key(hourKey("u", "s", used.Format(hourText))).Build()).
+		AsIntMap()
 	require.NoError(t, err)
 
 	return counts

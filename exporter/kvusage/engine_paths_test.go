@@ -123,7 +123,12 @@ func TestEngine_Export_RoundTripsGrowByChunksNotFlags(t *testing.T) {
 			require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(records...)))
 
 			assert.Equal(t, tt.want, eng.RoundTrips(), "one probe and one trip for each 8 transactions of a flag set")
-			assert.LessOrEqual(t, maxOps.Load(), int64(kvusage.FlagsPerTransaction+10), "no transaction holds more than a chunk")
+			assert.LessOrEqual(
+				t,
+				maxOps.Load(),
+				int64(kvusage.FlagsPerTransaction+10),
+				"no transaction holds more than a chunk",
+			)
 		})
 	}
 }
@@ -174,8 +179,17 @@ func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 			wantKinds: opTally{hIncrBy: flags, expireAt: 2 * chunks, zAdd: chunks, zRemRange: chunks, setEx: chunks},
 		},
 		{
-			name: "hourly and daily buckets, last use pruned", hourly: time.Hour, daily: time.Hour, lastUsed: time.Hour,
-			wantKinds: opTally{hIncrBy: 2 * flags, expireAt: 3 * chunks, zAdd: chunks, zRemRange: chunks, setEx: chunks},
+			name:     "hourly and daily buckets, last use pruned",
+			hourly:   time.Hour,
+			daily:    time.Hour,
+			lastUsed: time.Hour,
+			wantKinds: opTally{
+				hIncrBy:   2 * flags,
+				expireAt:  3 * chunks,
+				zAdd:      chunks,
+				zRemRange: chunks,
+				setEx:     chunks,
+			},
 		},
 		{
 			name: "daily buckets, last use kept for ever", daily: time.Hour,
@@ -362,7 +376,9 @@ func assertTenThousandData(t *testing.T, sent []kvusage.Op, now time.Time, hourl
 	keys := map[string]struct{}{}
 	values := map[string]struct{}{}
 
-	for _, marker := range got.markers {
+	for i := range got.markers {
+		marker := &got.markers[i]
+
 		assert.Equal(t, kvusage.OpSetEX, marker.Kind)
 		assert.Equal(t, int64(7200), marker.TTLSeconds)
 		assert.True(t, strings.HasPrefix(marker.Key, markerPrefix), marker.Key)

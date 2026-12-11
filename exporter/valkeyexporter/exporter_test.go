@@ -198,13 +198,13 @@ func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
 	// and the number of the transaction (the chunks of the one flag set are numbered in order)
 	instance := strings.TrimPrefix(slices.Min(markerKeys), "p:v1:{s}:m:")
 
-	for k := range chunks {
+	for idx := range chunks {
 		key := "p:v1:{s}:m:" + instance
-		if k > 0 {
-			key += "-" + strconv.Itoa(k)
+		if idx > 0 {
+			key += "-" + strconv.Itoa(idx)
 		}
 
-		want[key] = entry{Text: instance + "-" + strconv.Itoa(k+1), ExpireAt: now().Add(2 * time.Hour).Unix()}
+		want[key] = entry{Text: instance + "-" + strconv.Itoa(idx+1), ExpireAt: now().Add(2 * time.Hour).Unix()}
 	}
 
 	assert.Equal(t, want, snap)

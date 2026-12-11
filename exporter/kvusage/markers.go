@@ -97,8 +97,8 @@ type marker struct {
 
 func (marker) without() marker { return marker{} }
 
-// newMarker makes the marker of one transaction (chunk number idx of the flag set): a unique id, written to a key of its
-// own, so that the answer of each chunk can be asked for alone. Chunk 0 keeps the key of an unchunked set.
+// newMarker makes the marker of one transaction (chunk number idx of the flag set): a unique id, written to a key of
+// its own, so that the answer of each chunk can be asked for alone. Chunk 0 keeps the key of an unchunked set.
 func (e *Engine) newMarker(keys layout.Layout, name string, idx int, use bool) marker {
 	e.mu.Lock()
 	defer e.mu.Unlock()

@@ -380,7 +380,7 @@ func (e *Engine) sendSet(
 	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
 	state *flushState,
 ) (bool, error) {
-	stop, err := e.settleEarlier(ctx, cfg, client, keys, name, now, state)
+	stop, err := e.settleEarlier(ctx, cfg, client, name, now, state)
 	if stop {
 		return err != nil, err
 	}
@@ -400,12 +400,13 @@ func (e *Engine) sendSet(
 		return true, err
 	}
 
-	return e.transmit(ctx, cfg, client, keys, name, chunks, now, state)
+	snd := &sender{eng: e, cfg: cfg, client: client, state: state, keys: keys, name: name, now: now}
+
+	return e.transmit(ctx, snd, chunks)
 }
 
 func (e *Engine) settleEarlier(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
-	state *flushState,
+	ctx context.Context, cfg *Config, client Client, name string, now time.Time, state *flushState,
 ) (bool, error) {
 	live := ctx.Err() == nil
 
@@ -473,14 +474,14 @@ func refold(
 }
 
 type flushState struct {
-	stopped     bool
-	trial       bool
 	sent        map[string]struct{}
 	outage      error
 	bySet       map[string][]exporter.ExportableEvent
 	batch       usagefold.Batch
 	lost        lossTally
 	unconfirmed unconfirmedTally
+	stopped     bool
+	trial       bool
 }
 
 type unconfirmedTally struct {
