@@ -289,7 +289,8 @@ segments:
   - Without any one command (`hello` and `hmget` excepted, see below) the feature that needs it answers `STORE_ERROR`
     for a value that is in no set, and the relay stays ready.
   - Without `hmget` the relay does not answer `STORE_ERROR`: it logs one warning, stops following the SDK metadata of the
-    segments, and loads the members of a `snapshot` segment with no `version` at every refresh.
+    segments, loads the members of a `snapshot` segment with no `version` at every refresh, and a `lookup` segment with a
+    cache keeps its cached answers until their time-to-live.
   - A value that is in the set is a member whatever the existence check says (`SMISMEMBER` answered).
 
   `valkey` (replace `<password>`; the relay reads it from a `fromEnv` or `fromFile` reference):
@@ -311,8 +312,10 @@ segments:
   | `exists` | the `keys` layout, and `missingKey: unknown` |
   | `sscan`, `get` | the `snapshot` mode: the members, and the version key |
   | `scard` | `valkey` only: the member count that decides whether the relay can hold a set (`lru` with `hold`). Without it the relay logs the failure and looks ids up one at a time (one log line per change of the error, so two held segments of one connection with different refresh periods can log it again when their errors alternate) |
-  | `hmget` | `valkey` only: the SDK metadata that a `snapshot` segment with no `version` follows. Without it the segment is loaded at every refresh (one warning) |
+  | `hmget` | `valkey` only: the SDK metadata that a `snapshot` segment, and a `lookup` segment with a cache, with no `version` follow. Without it a snapshot segment is loaded at every refresh and a lookup segment keeps its answers until their time-to-live (one warning) |
   | `multi`, `exec` | the existence check of `missingKey: unknown` is one transaction (`atomic`, on by default, `redis` and `valkey`) |
+
+  The relay checks each connection once when it is up (the start-up probe). It sends `PING` first: the lines above do not grant it, and a refusal is no failure, because the probes of the commands that follow already tell that the store answers. It then sends one probe of each command that the segments need and, for `valkey` with `hmget` granted, one read of the metadata. A user with the full line gets no warning from it, and a missing optional command (`hmget`, `multi`, `exec`) gives the one warning that the table above describes.
 
   Narrow `~*` to your key patterns (for example `~segments:*`) when the store is shared. A `redis` connection with `script: true` needs `+evalsha +eval` (or `+evalsha_ro +eval_ro`) instead of `+multi +exec`, see [the Redis page](segments-redis.md).
 - **TLS.** `tls.enable: true` with `tls.caBundleFile` (and `tls.serverName` when the address is not the name of the

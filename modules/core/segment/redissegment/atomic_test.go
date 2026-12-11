@@ -887,10 +887,17 @@ func TestInitStatusAndShutdown(t *testing.T) {
 		{
 			name: "the reply is an error of the store",
 			store: &fakeStore{reply: func([]any) *fakeReply {
-				return &fakeReply{err: serverError{msg: "NOPERM"}}
+				return &fakeReply{err: serverError{msg: "ERR the store cannot answer"}}
 			}},
 			wantErr:    redissegment.ErrServer,
 			wantStatus: redissegment.Status{LastFailure: redissegment.ClassServer},
+		},
+		{
+			name: "PING refused by the ACL and nothing else to probe: the store is not refused for it",
+			store: &fakeStore{reply: func([]any) *fakeReply {
+				return &fakeReply{err: serverError{msg: "NOPERM"}}
+			}},
+			wantStatus: redissegment.Status{Ready: true},
 		},
 	}
 

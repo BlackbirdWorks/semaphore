@@ -223,7 +223,8 @@ connections:
 func TestPlan_ClientSectionError(t *testing.T) {
 	t.Parallel()
 
-	plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["secret-host:1"], client: {bogus: 1}`), segmentstore.Env{})
+	plan := valkeydial.New().
+		Plan(valkeyConn(t, `addresses: ["secret-host:1"], client: {bogus: 1}`), &segmentstore.Env{})
 
 	_, err := plan.Dial(t.Context())
 	require.ErrorIs(t, err, optyaml.ErrSetting)
@@ -278,7 +279,7 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 				conn := valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true, client: `+
 					clientSection(t, reflect.TypeFor[valkey.ClientOption](), path, value))
 
-				handle, err := valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+				handle, err := valkeydial.New().Plan(conn, &segmentstore.Env{}).Dial(t.Context())
 				require.NoError(t, err)
 				require.NoError(t, handle.Close())
 			})

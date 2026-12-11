@@ -39,7 +39,7 @@ func (memoryKind) Capabilities() segment.StoreCapabilities {
 	return segment.StoreCapabilities{Provider: lookupCaps{}, Source: snapshotCaps{}, Versioner: snapshotCaps{}}
 }
 
-func (k memoryKind) Plan(*bootstrap.Connection, segmentstore.Env) segmentstore.Plan {
+func (k memoryKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
 	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return memoryHandle(k), nil }}
 }
 

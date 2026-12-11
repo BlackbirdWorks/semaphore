@@ -2,6 +2,9 @@
 
 Reads flags from one DynamoDB table: one item for each flag, and a flag file is the items of one partition.
 
+The same table can also hold [dynamic segments](../../configure-flags/segments-dynamic.md#dynamodb), under their own
+partition keys (`s1#...`); the flag source never reads them.
+
 ## Example
 
 ```yaml

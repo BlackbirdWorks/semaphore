@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -378,20 +379,27 @@ func newHungStore(tb testing.TB) *hungStore {
 }
 
 // serve answers the handshake commands of one connection (HELLO, CLIENT and PING) with an error, which is all that the
-// relay needs to take the store for reachable, and holds every other command: the lookups.
+// relay needs to take the store for reachable, and holds every other command: the lookups. The start-up probe of the
+// relay (Init) is a pipeline of its own that names the probe id; the commands of that pipeline are held too, but they
+// are not lookups and do not signal.
 func (s *hungStore) serve(conn net.Conn) {
 	reader := bufio.NewReader(conn)
+	probing := false
 
 	for {
-		command, err := readCommand(reader)
+		command, probe, err := readCommand(reader)
 		if err != nil {
 			return
 		}
 
+		probing = probe || (probing && reader.Buffered() > 0)
+
 		if !slices.ContainsFunc([]string{"HELLO", "CLIENT", "PING"}, func(name string) bool {
 			return strings.EqualFold(command, name)
 		}) {
-			s.held <- struct{}{}
+			if !probing {
+				s.held <- struct{}{}
+			}
 
 			continue
 		}
@@ -403,44 +411,50 @@ func (s *hungStore) serve(conn net.Conn) {
 	}
 }
 
-// readCommand reads one command of the protocol of the store and returns its name.
-func readCommand(reader *bufio.Reader) (string, error) {
+// readCommand reads one command of the protocol of the store and returns its name, and whether one of its arguments
+// holds the id that the start-up probe looks up.
+func readCommand(reader *bufio.Reader) (string, bool, error) {
 	header, err := reader.ReadString('\n')
 	if err != nil {
-		return "", fmt.Errorf("read a command: %w", err)
+		return "", false, fmt.Errorf("read a command: %w", err)
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(header, "*")))
 	if err != nil {
-		return "", fmt.Errorf("read the size of a command: %w", err)
+		return "", false, fmt.Errorf("read the size of a command: %w", err)
 	}
 
-	var name string
+	var (
+		name  string
+		probe bool
+	)
 
 	for i := range count {
 		sizeLine, readErr := reader.ReadString('\n')
 		if readErr != nil {
-			return "", fmt.Errorf("read an argument: %w", readErr)
+			return "", false, fmt.Errorf("read an argument: %w", readErr)
 		}
 
 		size, convErr := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(sizeLine, "$")))
 		if convErr != nil {
-			return "", fmt.Errorf("read the size of an argument: %w", convErr)
+			return "", false, fmt.Errorf("read the size of an argument: %w", convErr)
 		}
 
 		arg := make([]byte, size+2)
 
 		_, readErr = io.ReadFull(reader, arg)
 		if readErr != nil {
-			return "", fmt.Errorf("read an argument: %w", readErr)
+			return "", false, fmt.Errorf("read an argument: %w", readErr)
 		}
 
 		if i == 0 {
 			name = string(arg[:size])
 		}
+
+		probe = probe || strings.Contains(string(arg[:size]), redisproto.ProbeID)
 	}
 
-	return name, nil
+	return name, probe, nil
 }
 
 // connection is the line of the bootstrap file of a redis store at the address, with timeouts that no test reaches.

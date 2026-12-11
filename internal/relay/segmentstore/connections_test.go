@@ -1164,7 +1164,7 @@ func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
 func TestNewConnections_Plan(t *testing.T) {
 	t.Parallel()
 
-	got := make(chan segmentstore.Env, 3)
+	got := make(chan *segmentstore.Env, 3)
 	providers := tracing.New(sdktrace.NewTracerProvider(), nil, nil)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{

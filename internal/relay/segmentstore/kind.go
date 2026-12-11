@@ -19,11 +19,13 @@ type Kind interface {
 	Capabilities() segment.StoreCapabilities
 	// Plan says how to connect conn, a connection of this Type. It opens nothing: the dialer of the plan does, when
 	// the connection is first needed.
-	Plan(conn *bootstrap.Connection, env Env) Plan
+	Plan(conn *bootstrap.Connection, env *Env) Plan
 }
 
 // Env is what the process gives every kind to build its clients with.
 type Env struct {
+	// Connection is the name of the connection that the plan is for.
+	Connection string
 	// Tracing are the OpenTelemetry providers that the client is built with; the zero value is tracing off.
 	Tracing tracing.Providers
 	// Secrets reads the secrets and the files of the connection.

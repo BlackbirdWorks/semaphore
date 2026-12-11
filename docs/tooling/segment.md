@@ -162,7 +162,8 @@ semaphore-cli segment remove --config relay.yaml --segments segments.yaml --segm
 
 Small edits of the live key (`SADD` and `SREM` for the `set` layout, `SET NX` and `UNLINK` of `<key><id>` for `keys`),
 then, for a snapshot segment, the version bump. A lookup segment is changed in place and its version key is not
-written: relays see the change when their cached answers expire.
+written. It raises the metadata version: a relay on Valkey or DynamoDB whose definition declares no `version` drops the cached answers of the
+segment within one interval, and one that watches a `version.key` sees the change when its cached answers expire.
 
 - The ids are normalised like an import.
 - An edit of a set is refused while an import of the segment holds the lock (exit 3). The check and the write are one

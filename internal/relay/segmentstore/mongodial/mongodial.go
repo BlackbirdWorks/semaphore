@@ -81,7 +81,7 @@ func (Kind) Capabilities() segment.StoreCapabilities {
 }
 
 // Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.request.
-func (Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Cloud.MongoDB()
 	if cfg == nil {
 		return segmentstore.Plan{}
@@ -211,7 +211,9 @@ func (h *handle) Bind(
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]segmentOptions, len(defs))
 
-	for _, def := range defs {
+	for i := range defs {
+		def := &defs[i]
+
 		opts, err := h.optionsOf(def)
 		if err != nil {
 			return nil, err
@@ -248,7 +250,7 @@ func (h *handle) Close() error {
 	return nil
 }
 
-func (h *handle) optionsOf(def segmentruntime.BoundDefinition) (segmentOptions, error) {
+func (h *handle) optionsOf(def *segmentruntime.BoundDefinition) (segmentOptions, error) {
 	collection := def.Key
 	if collection == "" {
 		collection = def.Name

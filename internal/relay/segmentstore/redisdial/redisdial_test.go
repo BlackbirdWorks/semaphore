@@ -87,7 +87,7 @@ func TestDialer_Plan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			plan := redisdial.New().Plan(redisConn(t, tt.body), segmentstore.Env{})
+			plan := redisdial.New().Plan(redisConn(t, tt.body), &segmentstore.Env{})
 
 			assert.Equal(t, tt.wantDialBound, plan.DialBound)
 		})
@@ -174,7 +174,7 @@ func TestDialer_Dial_Context(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), segmentstore.Env{})
+	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), &segmentstore.Env{})
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -194,7 +194,7 @@ func TestHandle_Bind(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), segmentstore.Env{})
+	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), &segmentstore.Env{})
 
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)

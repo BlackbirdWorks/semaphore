@@ -40,37 +40,39 @@ type bindKey struct {
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
 	tracing        tracing.Providers
+	source         segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
 	versioner      segment.Versioner
 	meta           segment.MetaWatcher
-	sources        map[string]VersionSource
-	source         segment.SnapshotSource
-	apply          func()
 	lastClass      map[string]snapshot.Class
+	apply          func()
+	sources        map[string]VersionSource
 	lastOK         map[string]time.Time
 	res            *resolver.Resolver
 	ids            map[string]string
 	holders        map[string]*snapshot.Holder
 	srcs           map[string]*switchSource
 	refused        map[string]error
-	holdErr        string
+	versionKeys    map[string]bool
 	metaErr        string
 	connection     string
 	probeErr       string
+	holdErr        string
 	holds          []string
 	lookups        []string
 	snapshots      []string
-	next           atomic.Int64
-	lookupInterval time.Duration
-	snapInterval   time.Duration
 	pullTimeout    time.Duration
+	snapInterval   time.Duration
+	lookupInterval time.Duration
 	snapNext       atomic.Int64
 	lookupNext     atomic.Int64
+	next           atomic.Int64
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool
 	versioned      bool
+	metaLookups    bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -111,14 +113,21 @@ type carriedLookup struct {
 // breaker and version. That includes an lru that changes nothing: adding `lru: {}` or `lru: {ttl: 30s}` (the default)
 // is a change of the text and resets the object. For a snapshot definition the interval of the version does not
 // count: the interval is the one of the binding.
-func defIdentity(def *flagspec.SegmentDefinition) string {
+func defIdentity(def *flagspec.SegmentDefinition, lookupLayout segment.Layout) string {
 	same := *def
 	same.Name, same.OnError = "", ""
 	same.Mode = string(segment.Mode(def.Mode).Effective())
 	same.MissingKey = string(segment.MissingKey(def.MissingKey).Effective())
 
+	// an omitted layout is the layout that the store binds: a snapshot segment is a set on every store, a lookup segment
+	// is what the kind of the store says (the set on Redis and Valkey, the keys layout on DynamoDB), so writing out the
+	// layout that applies keeps the cache and any effective change drops it
 	if same.Layout == "" {
-		same.Layout = string(segment.LayoutSet) // an omitted layout is the set layout
+		same.Layout = string(segment.LayoutSet)
+
+		if !isSnapshot(def) && lookupLayout != "" {
+			same.Layout = string(lookupLayout)
+		}
 	}
 
 	if isSnapshot(def) {
@@ -208,7 +217,7 @@ func NewCache(
 	for _, defs := range cache.defs {
 		for _, def := range defs {
 			if isSnapshot(def) {
-				snapshots[def.Name] = defIdentity(def)
+				snapshots[def.Name] = defIdentity(def, "")
 			}
 		}
 	}
@@ -275,10 +284,26 @@ func isSnapshot(def *flagspec.SegmentDefinition) bool {
 	return segment.Mode(def.Mode).Effective() == segment.ModeSnapshot
 }
 
+// boundDefinitions are what the binder is told of the definitions of a connection.
+func (e *Env) boundDefinitions(defs []*flagspec.SegmentDefinition) []BoundDefinition {
+	bounds := make([]BoundDefinition, 0, len(defs))
+
+	for _, def := range defs {
+		noCache := e.tuning(def.LRU).NoCache
+
+		bounds = append(bounds, BoundDefinition{
+			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
+			VersionKey:  versionKey(def),
+			MetaVersion: followsMeta(def, noCache),
+		})
+	}
+
+	return bounds
+}
+
 func (e *Env) bindObject(
 	key bindKey, defs []*flagspec.SegmentDefinition, carried *carry,
 ) (*segBinding, error) {
-	bounds := make([]BoundDefinition, 0, len(defs))
 	segs := map[string]resolver.SegmentOptions{}
 	out := &segBinding{
 		connection:  key.connection,
@@ -293,18 +318,18 @@ func (e *Env) bindObject(
 	values := map[string]string{}
 	reuse := map[string]carriedHolder{}
 
-	for _, def := range defs {
-		bounds = append(bounds, BoundDefinition{
-			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), VersionKey: versionKey(def),
-			MetaVersion: followsMeta(def),
-		})
+	binding, err := e.Binder.Bind(key.connection, key.missing, e.boundDefinitions(defs))
+	if err != nil {
+		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
+	}
 
+	for _, def := range defs {
 		interval := pollInterval(def)
 		if def.Version == nil || def.Version.Key == "" {
 			interval = DefaultVersionInterval
 		}
 
-		id := defIdentity(def)
+		id := defIdentity(def, binding.LookupLayout)
 		out.ids[def.Name] = id
 
 		if isSnapshot(def) {
@@ -334,8 +359,7 @@ func (e *Env) bindObject(
 		out.lookups = append(out.lookups, def.Name)
 
 		if opts.Versioned {
-			out.versioned = true
-			out.lookupInterval = minInterval(out.lookupInterval, interval)
+			out.markVersioned(def.Name, interval)
 		}
 
 		if def.Version != nil && def.Version.Value != "" {
@@ -343,41 +367,62 @@ func (e *Env) bindObject(
 		}
 	}
 
-	binding, err := e.Binder.Bind(key.connection, key.missing, bounds)
-	if err != nil {
-		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
-	}
-
 	slices.Sort(out.lookups)
 	slices.Sort(out.snapshots)
 
 	out.arm(segs, binding)
-	out.followMeta(defs, binding)
+	out.followMeta(defs, binding, segs)
 
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
 }
 
-// followMeta records where the version of each snapshot segment comes from. A definition that declares a key or a
-// value keeps it: the metadata of the segment writer is the version only of a snapshot segment that declares none, on
-// a store that reads it.
-func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Binding) {
+// markVersioned records that the lookup segment declares a version key that the poll reads every interval.
+func (b *segBinding) markVersioned(name string, interval time.Duration) {
+	if b.versionKeys == nil {
+		b.versionKeys = map[string]bool{}
+	}
+
+	b.versionKeys[name] = true
+	b.versioned = true
+	b.lookupInterval = minInterval(b.lookupInterval, interval)
+}
+
+// followMeta records where the version of each segment that declares none comes from, on a store that reads the
+// metadata of the segment writer. A definition that declares a key or a value keeps it. A snapshot segment follows
+// the metadata to know when to pull; a lookup segment with a cache follows it to drop its cached answers and its held
+// set when the writer says that the members changed.
+func (b *segBinding) followMeta(
+	defs []*flagspec.SegmentDefinition, binding *Binding, segs map[string]resolver.SegmentOptions,
+) {
 	b.sources = map[string]VersionSource{}
 
 	for _, def := range defs {
-		if !isSnapshot(def) {
-			continue
-		}
+		snapshotDef := isSnapshot(def)
 
 		switch {
-		case versionKey(def) != "":
+		case snapshotDef && versionKey(def) != "":
 			b.sources[def.Name] = VersionFromKey
-		case versionOf(def).Value != "":
+		case snapshotDef && versionOf(def).Value != "":
 			// a snapshot segment does not use a version value: it is pulled at every refresh, so it has no source
-		case binding.Meta != nil:
+		case binding.Meta == nil, declaresVersion(def):
+		case snapshotDef:
 			b.sources[def.Name] = VersionFromSDK
 			b.meta = binding.Meta
+		default:
+			opts, ok := segs[def.Name]
+			if !ok || opts.NoCache {
+				continue
+			}
+
+			opts.Versioned = true
+			segs[def.Name] = opts
+			b.sources[def.Name] = VersionFromSDK
+			b.meta = binding.Meta
+			b.metaLookups = true
+			b.versioned = true
+			b.lookupInterval = minInterval(b.lookupInterval, DefaultVersionInterval)
 		}
 	}
 }
@@ -426,7 +471,7 @@ func (b *segBinding) build(
 		b.openResolver(env, binding, key, segs, values)
 	}
 
-	if b.res != nil {
+	if binding.Provider != nil {
 		b.initer = binding.Provider.Capabilities().Initializer
 	}
 
@@ -708,12 +753,14 @@ func (e *pollEnv) alive() {
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
 	errs := b.probe(ctx, env)
+	metaRead := false
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		pass := span.SpanContext()
 
 		failures := append(b.refreshMeta(spanCtx), b.refreshHolders(spanCtx, env)...)
+		metaRead = b.meta != nil
 
 		b.endSpan(ctx, span, errors.Join(failures...))
 
@@ -734,11 +781,22 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
 		// connection that the lookups share with it would fail those lookups too. The holders are refreshed first, so a
 		// slow read of a version never keeps a snapshot set of the connection waiting.
+		// the metadata of the writer is read first (one call for all the segments of the connection), unless the snapshot
+		// pass above has just read it; a failed read leaves each segment on its version, so nothing is dropped
+		var metaErrs []error
+		if b.metaLookups && !metaRead {
+			metaErrs = b.refreshMeta(spanCtx)
+		}
+
 		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
 		b.endSpan(ctx, span, err)
+
+		for _, failure := range metaErrs {
+			errs = append(errs, &passError{err: failure, span: pass})
+		}
 
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 

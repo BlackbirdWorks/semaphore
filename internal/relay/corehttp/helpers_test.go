@@ -193,6 +193,9 @@ type v2 struct {
 	flags   map[string][]byte
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
+	// flagLines are more entries (YAML flow mappings, one per line) of the flags list of every flag set file that
+	// publish writes: flag files that name a connection of their own.
+	flagLines []string
 	// flagsExt is the extension, and so the format, of the flag files that publish writes.
 	flagsExt string
 	ready    *corehttp.Readiness
@@ -268,29 +271,7 @@ func (rig *v2) write(tb testing.TB) bool {
 	for i := range rig.sets {
 		set := &rig.sets[i]
 
-		var doc strings.Builder
-
-		_, _ = doc.WriteString("name: " + set.Name + "\n")
-
-		if len(set.APIKeys) > 0 {
-			_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
-		}
-
-		_, _ = doc.WriteString("flags:\n")
-
-		for _, source := range set.Sources {
-			_, _ = doc.WriteString("  - {key: flags/" + source + "." + rig.flagsExt + "}\n")
-		}
-
-		if len(set.SegmentSources) > 0 {
-			_, _ = doc.WriteString("segments:\n")
-
-			for _, source := range set.SegmentSources {
-				_, _ = doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
-			}
-		}
-
-		put("flagsets/"+set.Name+".yaml", []byte(doc.String()))
+		put("flagsets/"+set.Name+".yaml", []byte(rig.flagSetDoc(set)))
 	}
 
 	// a file that the rig no longer has is removed from the store
@@ -304,6 +285,37 @@ func (rig *v2) write(tb testing.TB) bool {
 	}
 
 	return changed
+}
+
+// flagSetDoc is the flag set file of the set: its flag files, then the entries of flagLines, and its segments files.
+func (rig *v2) flagSetDoc(set *flagspec.FlagSet) string {
+	var doc strings.Builder
+
+	_, _ = doc.WriteString("name: " + set.Name + "\n")
+
+	if len(set.APIKeys) > 0 {
+		_, _ = doc.WriteString("apiKeys: [" + strings.Join(set.APIKeys, ", ") + "]\n")
+	}
+
+	_, _ = doc.WriteString("flags:\n")
+
+	for _, source := range set.Sources {
+		_, _ = doc.WriteString("  - {key: flags/" + source + "." + rig.flagsExt + "}\n")
+	}
+
+	for _, line := range rig.flagLines {
+		_, _ = doc.WriteString("  - " + line + "\n")
+	}
+
+	if len(set.SegmentSources) > 0 {
+		_, _ = doc.WriteString("segments:\n")
+
+		for _, source := range set.SegmentSources {
+			_, _ = doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+		}
+	}
+
+	return doc.String()
 }
 
 // refreshWithoutChange writes the files and asks the relay for a pass, for content that the relay must not take as a
@@ -604,13 +616,10 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			},
 			BeforeSwap: opts.beforeSwap,
 		},
-		TunePolling: func(pc *polling.Config) {
-			pc.Concurrency = 1
+		TunePolling: func(cfg *polling.Config) {
+			cfg.Concurrency = 1
 
-			for name, backend := range pc.Backends {
-				backend.Lister = &heldLister{Lister: backend.Lister, open: firstLook}
-				pc.Backends[name] = backend
-			}
+			holdFirstLook(cfg, firstLook)
 		},
 	}
 
@@ -669,6 +678,18 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	rig.handler = srv.Handler()
 
 	return rig
+}
+
+// holdFirstLook makes the stores that can list wait for open before their first look.
+func holdFirstLook(cfg *polling.Config, open <-chan struct{}) {
+	for name, backend := range cfg.Backends {
+		if backend.Lister == nil {
+			continue // a store that cannot list (DynamoDB) has no first look to hold
+		}
+
+		backend.Lister = &heldLister{Lister: backend.Lister, open: open}
+		cfg.Backends[name] = backend
+	}
 }
 
 // testClient returns an HTTP client with a transport of its own, closed when the test ends.

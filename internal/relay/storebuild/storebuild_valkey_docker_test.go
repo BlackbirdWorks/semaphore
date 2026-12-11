@@ -57,7 +57,7 @@ func TestValkey_FlagsAndSegmentsOnOneConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 
-	handle, err := valkeydial.New().Plan(&conn, segmentstore.Env{}).Dial(t.Context())
+	handle, err := valkeydial.New().Plan(&conn, &segmentstore.Env{}).Dial(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, handle.Close()) })
 
@@ -115,7 +115,7 @@ func TestValkey_ClientSectionsPerConnection(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes), "the flag source reads database 0")
 
-	handle, err := valkeydial.New().Plan(&segs, segmentstore.Env{}).Dial(t.Context())
+	handle, err := valkeydial.New().Plan(&segs, &segmentstore.Env{}).Dial(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, handle.Close()) })
 

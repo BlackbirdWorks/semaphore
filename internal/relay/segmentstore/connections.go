@@ -171,7 +171,8 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 		var plan Plan
 
 		if k, ok := opts.Kinds[kind]; ok {
-			plan = k.Plan(&conn, env)
+			env.Connection = name
+			plan = k.Plan(&conn, &env)
 		}
 
 		dial := opts.Dialers[name]
@@ -220,7 +221,10 @@ func (c *Connections) Bind(
 
 	lazy := &lazyBinding{conn: conn, missing: missing, defs: defs}
 
-	binding := &segmentruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}
+	binding := &segmentruntime.Binding{
+		Provider: lazy, Versioner: lazy, Source: lazy,
+		LookupLayout: c.StoreTable[connection].Capabilities.LookupLayout, // the layout of a definition that names none
+	}
 	if c.StoreTable[connection].Capabilities.Sizer != nil {
 		binding.Sizer = lazy // only a kind that can count a set: the others are looked up one id at a time
 	}
@@ -345,6 +349,7 @@ var (
 	_ segment.Versioner      = (*lazyBinding)(nil)
 	_ segment.Sizer          = (*lazyBinding)(nil)
 	_ segment.MetaWatcher    = (*lazyBinding)(nil)
+	_ segment.Initializer    = (*lazyBinding)(nil)
 )
 
 // Contains implements [segment.Provider].
@@ -454,9 +459,43 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 	}
 }
 
-// Capabilities implements [segment.Provider]: the binding reports the health of the store behind it. It does not
-// start or stop the store: the connection owns it.
-func (l *lazyBinding) Capabilities() segment.Capabilities { return segment.Capabilities{Health: l} }
+// Capabilities implements [segment.Provider]: the binding reports the health of the store behind it and forwards its
+// Init, which the relay runs once off the request path (see [lazyBinding.Init]). It does not stop the store: the
+// connection owns it.
+func (l *lazyBinding) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Initializer: l, Health: l}
+}
+
+// Init implements [segment.Initializer]: it runs the Init of the store behind the binding when it has one (the
+// start-up probe of the store: its commands, its table, a warm client), and does nothing for a store that has none.
+// A connection that is not connected yet answers [ErrNotConnected] at once, without the wait of a lookup: the relay
+// asks again at its next poll, and the start never waits for it.
+func (l *lazyBinding) Init(ctx context.Context) error {
+	if l.inner.Load() == nil && l.conn.handle.Load() == nil {
+		return ErrNotConnected
+	}
+
+	b, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+
+	if b.Provider == nil {
+		return nil // a store that serves snapshots only has no provider of lookups
+	}
+
+	init := b.Provider.Capabilities().Initializer
+	if init == nil {
+		return nil
+	}
+
+	err = init.Init(ctx)
+	if err != nil {
+		return fmt.Errorf("the segment store check: %w", err)
+	}
+
+	return nil
+}
 
 // Health implements [segment.HealthReporter].
 func (l *lazyBinding) Health() segment.Health {

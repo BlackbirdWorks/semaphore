@@ -785,3 +785,70 @@ func TestLifetime_AChangedSegmentIsServedByTheNewProvider(t *testing.T) {
 	assert.Equal(t, 0, askOne(t, next, newSource, segLRUB), "the neighbour answers from its entries")
 	assert.Equal(t, 2, oldSource.Calls(segmenttest.OpContains), "the old store is not asked again")
 }
+
+// layoutBinder is a store that says which layout a lookup definition with no layout gets.
+type layoutBinder struct {
+	inner  *memBinder
+	layout segment.Layout
+}
+
+func (b *layoutBinder) Bind(
+	connection string, missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	binding, err := b.inner.Bind(connection, missing, defs)
+	if err != nil {
+		return nil, err
+	}
+
+	binding.LookupLayout = b.layout
+
+	return binding, nil
+}
+
+// An omitted layout is the layout that the store binds (the set on Redis and Valkey, the keys on DynamoDB): writing
+// that layout out keeps the object and its cache, and any change of the effective layout drops it.
+func TestLifetime_AnOmittedLayoutIsTheLayoutOfTheStore(t *testing.T) {
+	t.Parallel()
+
+	const (
+		setText  = "    layout: set\n"
+		keysText = "    layout: keys\n"
+	)
+
+	tests := []struct {
+		name      string
+		store     segment.Layout
+		next      string
+		wantEmpty bool
+	}{
+		{name: "valkey: omitted to set", store: "", next: setText},
+		{name: "valkey: omitted to keys", store: "", next: keysText, wantEmpty: true},
+		{name: "valkey, set named: omitted to keys", store: segment.LayoutSet, next: keysText, wantEmpty: true},
+		{name: "dynamodb: omitted to keys", store: segment.LayoutKeys, next: keysText},
+		{name: "dynamodb: omitted to set", store: segment.LayoutKeys, next: setText, wantEmpty: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := lifeSource()
+			binder := &layoutBinder{inner: &memBinder{source: source}, layout: tt.store}
+			builder := viewBuilderWith(t, lifeEnv(binder))
+
+			view := buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, lifeV1)))).
+				Runtime.FlagSets["a"].Segments.View
+			askOne(t, view, source, segLRUA)
+
+			status := buildAndCommit(t, builder, revisionContent(t, 2, lifeDoc(lifeSeg(segLRUA, lifeV1+tt.next)))).
+				Runtime.FlagSets["a"].Segments.View.LookupStatus()[segLRUA]
+
+			want := 1
+			if tt.wantEmpty {
+				want = 0
+			}
+
+			assert.Equal(t, want, status.Entries, "entries")
+		})
+	}
+}

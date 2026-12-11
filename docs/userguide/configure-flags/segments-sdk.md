@@ -85,7 +85,7 @@ The mode of the segment decides, not the caller.
 
 | Mode | What `Set` does | When a relay sees it |
 |---|---|---|
-| `lookup` | Changes the members in place. Writes no version key | When its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
+| `lookup` | Changes the members in place. Writes no version key, and raises the metadata version | Within one version interval, when the segment declares no `version` and the store keeps the metadata for the relay (Valkey, DynamoDB): the relay drops the cached answers of the segment. On Redis they wait for `lru.ttl`. With a `version.key`: when `Bump` writes it, or when its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
 | `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
 
 - A `snapshot` segment with no `version` in its definition follows the metadata of the SDK on a `valkey` connection:
@@ -100,8 +100,9 @@ The mode of the segment decides, not the caller.
 - The share that counts as large is the ids to add and to remove, of all ids in the store and in your list: half or
   more. Change it with `segments.WithSwapShare` (`0` never replaces whole).
 - The same list again writes nothing and announces nothing.
-- A `lookup` change updates the members in place, never replaces the set whole and never writes the version key: the
-  relay's cache entries simply expire. The metadata is still written (it is the writer's own record).
+- A `lookup` change updates the members in place, never replaces the set whole and never writes the version key. It
+  raises the metadata version, which every relay on Valkey or DynamoDB whose definition declares no `version` follows: it drops the cached
+  answers of that segment within one interval.
 - `Bump` is the one call that writes the version key of a `lookup` segment that declares `version.key`. It is an explicit
   act: a relay watches that key and drops its cached answers when it changes.
 
@@ -236,8 +237,8 @@ every command is a client span.
 ## What was checked
 
 - Against a real Valkey and a real Valkey cluster (container tests): the store contract for both layouts, and a relay
-  resolver and provider reading what the writer wrote. A lookup change is seen after its cache time; a snapshot change
-  is seen at the version key.
+  resolver and provider reading what the writer wrote. A lookup change and a snapshot change are seen within one
+  metadata interval (5 s); a hand edit needs the version raised, or waits for the cache time.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
 - Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
   Redis sentinel set are not tested.

@@ -78,7 +78,7 @@ func dialIn(t *testing.T, uri, db, extra string) (*dialed, error) {
 	conn, opts := connectionIn(t, db, extra)
 	opts.LookupEnv = func(name string) (string, bool) { return uri, name == uriEnv }
 
-	plan := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts})
+	plan := mongodial.New().Plan(conn, &segmentstore.Env{Secrets: opts})
 	require.NotNil(t, plan.Dial)
 
 	handle, err := plan.Dial(t.Context())
@@ -238,7 +238,7 @@ func TestKind_Plan(t *testing.T) {
 				conn = &bootstrap.Connection{}
 			}
 
-			plan := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts})
+			plan := mongodial.New().Plan(conn, &segmentstore.Env{Secrets: opts})
 
 			if tt.wantNoPlan {
 				assert.Nil(t, plan.Dial)
@@ -546,7 +546,7 @@ func TestDial_EndedContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
+	_, err := mongodial.New().Plan(conn, &segmentstore.Env{Secrets: opts}).Dial(ctx)
 	require.ErrorIs(t, err, context.Canceled)
 }
 
@@ -643,7 +643,7 @@ func TestDial_CABundle(t *testing.T) {
 			opts.LookupEnv = func(name string) (string, bool) { return "mongodb://127.0.0.1:1", name == uriEnv }
 			opts.ReadFile = tt.read
 
-			_, err := mongodial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(t.Context())
+			_, err := mongodial.New().Plan(conn, &segmentstore.Env{Secrets: opts}).Dial(t.Context())
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "tls.caBundleFile")
 		})

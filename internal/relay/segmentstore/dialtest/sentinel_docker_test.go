@@ -65,7 +65,7 @@ func sentinelPlan(
 
 	conn := cfg.Connections["c"]
 
-	return tt.kind.Plan(&conn, segmentstore.Env{Secrets: opts})
+	return tt.kind.Plan(&conn, &segmentstore.Env{Secrets: opts})
 }
 
 // A sentinel connection of either kind serves the lookups of a segment through the sentinels, rides out the failover of

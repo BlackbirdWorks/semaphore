@@ -52,10 +52,17 @@ type DynamoDBConnection struct {
 	AWS          `yaml:",inline"`
 	RequestLimit `yaml:",inline"`
 
+	// LookupTimeout bounds the requests of the lookups of one evaluation to the dynamic segments in the table. Unset
+	// means 100ms. The metadata, version and snapshot reads use timeouts.request.
+	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
+
 	Type string `json:"type" jsonschema:"enum=dynamodb" validate:"-" yaml:"type"`
 	// Table is the name of the table with the partition key pk, the sort key sk and the index changed. Defaults to
 	// semaphore_flags.
 	Table string `json:"table,omitempty" jsonschema:"default=semaphore_flags" validate:"-" yaml:"table,omitempty"`
+	// ConsistentRead makes the reads of the dynamic segments that live in the table strongly consistent. An
+	// eventually consistent read (the default) costs half and is normally less than a second behind the last write.
+	ConsistentRead bool `json:"consistentRead,omitempty" validate:"-" yaml:"consistentRead,omitempty"`
 }
 
 // validate checks the connection at the path: the settings of every AWS connection, and the region, which a table

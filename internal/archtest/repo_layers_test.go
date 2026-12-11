@@ -88,6 +88,7 @@ const (
 	pkgRedis     = "modules/core/segment/redissegment"
 	pkgValkey    = "modules/core/segment/valkeysegment"
 	pkgRedisAdm  = "modules/core/segment/segmentadmin/redisadmin"
+	pkgDynamo    = "modules/core/segment/dynamosegment"
 	pkgValkeyAdm = "modules/core/segment/segmentadmin/valkeyadmin"
 	pkgSegStore  = "internal/relay/segmentstore"
 	pkgPolling   = "internal/relay/flagsource/polling"
@@ -105,6 +106,7 @@ const (
 	// states the provider's own capabilities and error classes.
 	unitRedisSegment  = "redis-segment"
 	unitValkeySegment = "valkey-segment"
+	unitDynamoSegment = "dynamodb-segment"
 	// The admin store over valkey-go and the public writer adapter that is built on it are one adapter.
 	unitValkeyAdmin = "valkey-segmentadmin"
 	// The same for go-redis.
@@ -170,6 +172,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},
 		{Path: "modules/core/segment/redisproto", Layer: layerSupport},
+		{Path: "modules/core/segment/dynamoproto", Layer: layerSupport},
 
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},
 		{Path: "exporter/...", Layer: layerAdapter, PerChild: true},
@@ -178,6 +181,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: pkgSegStore + "/redisdial", Layer: layerAdapter, Unit: unitRedisSegment},
 		{Path: pkgValkey, Layer: layerAdapter, Unit: unitValkeySegment},
 		{Path: pkgSegStore + "/valkeydial", Layer: layerAdapter, Unit: unitValkeySegment},
+		{Path: pkgDynamo, Layer: layerAdapter, Unit: unitDynamoSegment},
+		{Path: pkgSegStore + "/dynamodial", Layer: layerAdapter, Unit: unitDynamoSegment},
 		{Path: pkgRedisAdm, Layer: layerAdapter, Unit: unitRedisAdmin},
 		{Path: pkgValkeyAdm, Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},

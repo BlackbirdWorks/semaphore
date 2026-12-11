@@ -496,6 +496,9 @@
                 "maxRequestsPerSecond": {
                     "type": "integer"
                 },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -505,6 +508,9 @@
                 "table": {
                     "type": "string",
                     "default": "semaphore_flags"
+                },
+                "consistentRead": {
+                    "type": "boolean"
                 }
             },
             "additionalProperties": false,

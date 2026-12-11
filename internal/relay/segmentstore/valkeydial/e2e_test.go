@@ -111,7 +111,7 @@ func TestRingScaleEachConn_RealServer(t *testing.T) {
 			`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: `+scale+`}`,
 		)
 
-		_, err = valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+		_, err = valkeydial.New().Plan(conn, &segmentstore.Env{}).Dial(t.Context())
 		require.ErrorIs(t, err, optyaml.ErrSetting, scale)
 		require.ErrorContains(
 			t,
@@ -125,7 +125,7 @@ func TestRingScaleEachConn_RealServer(t *testing.T) {
 		`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: 14, pipelineMultiplex: 4}`,
 	)
 
-	handle, err := valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+	handle, err := valkeydial.New().Plan(conn, &segmentstore.Env{}).Dial(t.Context())
 	require.NoError(t, err)
 	require.NoError(t, handle.Close())
 }

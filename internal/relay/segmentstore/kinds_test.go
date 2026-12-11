@@ -44,7 +44,7 @@ func (fakeKind) Capabilities() segment.StoreCapabilities {
 	return segment.StoreCapabilities{Provider: source, Source: source, Versioner: source, Sizer: source}
 }
 
-func (fakeKind) Plan(conn *bootstrap.Connection, _ segmentstore.Env) segmentstore.Plan {
+func (fakeKind) Plan(conn *bootstrap.Connection, _ *segmentstore.Env) segmentstore.Plan {
 	plan := segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) { return nil, errDial }}
 
 	switch {
@@ -70,13 +70,13 @@ func (k noStoreKind) Type() string { return k.typ }
 
 func (noStoreKind) Capabilities() segment.StoreCapabilities { return segment.StoreCapabilities{} }
 
-func (noStoreKind) Plan(*bootstrap.Connection, segmentstore.Env) segmentstore.Plan {
+func (noStoreKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
 	return segmentstore.Plan{}
 }
 
 // envKind is a kind that gives the environment of its plan to the test.
 type envKind struct {
-	got chan<- segmentstore.Env
+	got chan<- *segmentstore.Env
 }
 
 var _ segmentstore.Kind = envKind{}
@@ -85,7 +85,7 @@ func (envKind) Type() string { return bootstrap.TypeRedis }
 
 func (envKind) Capabilities() segment.StoreCapabilities { return segment.StoreCapabilities{} }
 
-func (k envKind) Plan(_ *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (k envKind) Plan(_ *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	k.got <- env
 
 	return segmentstore.Plan{}

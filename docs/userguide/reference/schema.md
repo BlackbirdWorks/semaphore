@@ -82,7 +82,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.flagFiles[].key` | string | yes |  | restart |  |  |
 | `connections.<name>.flagFiles[].prefix` | string |  |  | restart |  |  |
 | `connections.<name>.keyPrefix` | string |  |  | restart |  | Only for `redis`, `valkey`. |
-| `connections.<name>.lookupTimeout` | duration |  |  | restart |  | Only for `redis`, `valkey`. |
+| `connections.<name>.lookupTimeout` | duration |  |  | restart |  | Only for `dynamodb`, `redis`, `valkey`. |
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
@@ -107,6 +107,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.columns.config` | string |  |  | restart |  |  |
 | `connections.<name>.columns.flagName` | string |  |  | restart |  |  |
 | `connections.<name>.columns.flagset` | string |  |  | restart |  |  |
+| `connections.<name>.consistentRead` | boolean |  |  | restart |  | Only for `dynamodb`. |
 | `connections.<name>.table` | string |  | `semaphore_flags` | restart |  | Only for `dynamodb`. |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |
@@ -368,7 +369,7 @@ A segments file, named by a flag set file. File: `.schema/segments-schema.json`.
 | `segments` | list of object | yes |  |  | Segments are the definitions. |
 | `segments[].connection` | string |  |  |  | Connection names a connection of the relay bootstrap file: a dynamic segment. |
 | `segments[].key` | string |  |  |  | Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store. |
-| `segments[].layout` | string |  |  |  | Layout is "set" (default) or "keys". The keys layout is lookup only. |
+| `segments[].layout` | string |  |  |  | Layout is "set" or "keys". The keys layout is lookup only. Unset means "set" on a Redis or Valkey connection and on a snapshot segment, and "keys" for a lookup segment on a DynamoDB connection. |
 | `segments[].lru` | object |  |  |  | LRU is the cache of a lookup segment: the settings to override, and enabled: false for no cache. `lru:` with no value (null) is the same as leaving it out. |
 | `segments[].lru.enabled` | boolean |  |  |  | Enabled turns the cache of the segment on or off. Default true. |
 | `segments[].lru.hold` | boolean |  |  |  | Hold turns on holding the whole set in memory for a segment of the set layout whose members fit in maxEntries: every lookup is then answered from memory, and the set is read again every ttl (or negativeTtl, when shorter). Default true. `hold: false` keeps one lookup per id in the cache. The keys layout is never held. |

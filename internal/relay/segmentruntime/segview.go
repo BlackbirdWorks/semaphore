@@ -31,8 +31,10 @@ type BoundDefinition struct {
 	VersionKey string
 	// Layout is how the members are stored.
 	Layout segment.Layout
-	// MetaVersion is true for a snapshot segment whose definition declares no version: a store that reads the metadata
-	// of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
+	// Mode is how the segment is served; a store whose default layout depends on it (DynamoDB) reads it.
+	Mode segment.Mode
+	// MetaVersion is true for a segment (snapshot, or lookup with a cache) whose definition declares no version: a store
+	// that reads the metadata of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
 	MetaVersion bool
 }
 
@@ -319,9 +321,14 @@ func versionOf(def *flagspec.SegmentDefinition) *flagspec.SegmentVersion {
 func versionKey(def *flagspec.SegmentDefinition) string { return versionOf(def).Key }
 
 // followsMeta reports whether a definition takes its version from the metadata of the segment writer, on a store that
-// reads it: a snapshot segment that declares no version.
-func followsMeta(def *flagspec.SegmentDefinition) bool {
-	return isSnapshot(def) && !declaresVersion(def)
+// reads it: a segment that declares no version. A lookup segment that has no cache has nothing for a version to drop,
+// so it does not follow.
+func followsMeta(def *flagspec.SegmentDefinition, noCache bool) bool {
+	if declaresVersion(def) {
+		return false
+	}
+
+	return isSnapshot(def) || !noCache
 }
 
 // declaresVersion reports whether the definition says where its version is: a key or a value.
@@ -445,6 +452,34 @@ func (v *View) LookupStatus() map[string]resolver.SegmentStatus {
 
 		for _, name := range group.lookups {
 			out[name] = status.Segments[name]
+		}
+	}
+
+	return out
+}
+
+// LookupVersionSources returns where the version of each served lookup segment that has one comes from: "key" for a
+// declared version key, "sdk" for the metadata of the segment writer. A segment with neither is left out. It calls no
+// store.
+func (v *View) LookupVersionSources() map[string]VersionSource {
+	var out map[string]VersionSource
+
+	if v == nil {
+		return out
+	}
+
+	for _, group := range v.groups {
+		for _, name := range group.lookups {
+			source := group.bind.lookupSource(name)
+			if source == "" {
+				continue
+			}
+
+			if out == nil {
+				out = map[string]VersionSource{}
+			}
+
+			out[name] = source
 		}
 	}
 
