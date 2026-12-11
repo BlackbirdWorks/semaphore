@@ -117,6 +117,88 @@ func TestExporter_Export_Commands(t *testing.T) {
 	}, withoutMarker(t, fake.Commands(), "p:v1:{s}:m:", "EX", "7200"))
 }
 
+// TestExporter_Export_TenThousandFlagsCommands: a flush of 10,000 flags of one set costs a probe and ONE transaction
+// (RoundTrips), and the server sees one HINCRBY for each flag in each kept bucket and ONE ZADD for the last-use set
+// (one command for the flush: 10,000 flags are far below what Valkey takes in one command). A write of one command
+// for each flag, or of one ZADD for each flag, fails here; so does a wrong count, bucket, expiry or score: the
+// hourly and the daily hash, the last-use set and the marker are compared whole with what the test builds from its
+// own events.
+func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
+	t.Parallel()
+
+	const flags = 10_000
+
+	store, fake := fakeEnv(t)
+	exp := &valkeyexporter.Exporter{
+		Dial: store.dial, Now: now, KeyPrefix: "p", HourlyRetention: time.Hour, DailyRetention: time.Hour,
+		LastUsedRetention: time.Hour,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	used := now().Add(-time.Minute)
+	events := make([]exporter.ExportableEvent, 0, flags)
+
+	for i := range flags {
+		events = append(events, usage("s", "flag-"+strconv.Itoa(i), countOf(i), used))
+	}
+
+	require.NoError(t, exp.Export(t.Context(), events))
+
+	verbs := map[string]int{}
+
+	for _, command := range fake.Commands() {
+		verbs[strings.Fields(command)[0]]++
+	}
+
+	wantVerbs := map[string]int{"HINCRBY": 2 * flags, "EXPIREAT": 3, "ZADD": 1, "ZREMRANGEBYSCORE": 1, "SET": 1}
+
+	assert.Equal(t, wantVerbs, verbs)
+	assert.Equal(t, int64(2), exp.RoundTrips(), "the probe and one transaction, however many flags")
+	assert.Equal(t, 0, exp.Remembered(), "a flush that succeeded remembers nothing")
+	assert.Zero(t, exp.Dropped())
+
+	wantCounts := make(map[string]int64, flags)
+	wantLast := make(map[string]int64, flags)
+
+	for i := range flags {
+		wantCounts["flag-"+strconv.Itoa(i)] = countOf(i)
+		wantLast["flag-"+strconv.Itoa(i)] = used.Unix()
+	}
+
+	hourKey := "p:v1:{s}:h:" + used.Format(hourText)
+	dayKey := "p:v1:{s}:d:" + used.Format(dayText)
+	lastKey := "p:v1:{s}:last"
+
+	snap := fake.Snapshot()
+
+	var markerKeys []string
+
+	for key := range snap {
+		if strings.HasPrefix(key, "p:v1:{s}:m:") {
+			markerKeys = append(markerKeys, key)
+		}
+	}
+
+	require.Len(t, markerKeys, 1)
+
+	want := map[string]entry{
+		hourKey: {Hash: wantCounts, ExpireAt: used.Truncate(time.Hour).Add(2 * time.Hour).Unix()},
+		dayKey:  {Hash: wantCounts, ExpireAt: used.Truncate(24 * time.Hour).Add(25 * time.Hour).Unix()},
+		lastKey: {ZSet: wantLast, ExpireAt: now().Add(time.Hour).Unix()},
+		markerKeys[0]: {
+			Text:     strings.TrimPrefix(markerKeys[0], "p:v1:{s}:m:") + "-1",
+			ExpireAt: now().Add(2 * time.Hour).Unix(),
+		},
+	}
+
+	assert.Equal(t, want, snap)
+}
+
+// countOf is the count of the flag number i of the ten-thousand-flag test: it varies, so that a count written to the
+// wrong flag or summed over the flags is seen.
+func countOf(i int) int64 { return int64(i%7 + 1) }
+
 // TestExporter_Export_RollingRetention: replicas of two settings write to one store during a rolling change. A
 // replica that never prunes removes the expiry of the last-use key with every flush, so an expiry that a replica of
 // the old setting put back goes at the next flush of the new one and does not outlive the old replicas.

@@ -1,0 +1,33 @@
+const (
+	Limit2		= 1000
+	Name		= "v1"
+	Timeout		= 3 * "time".Second
+	Pair, Triple	= 2, 3
+)
+const (
+	Off	Mode	= 5
+	On	Mode	= 6
+	Auto	Mode	= 7
+)
+const Limit = 3
+const LinuxOnly = 2
+func (*session) Close() error
+func (*session) Handle() *handle
+func (b *Box[T]) Get() T
+func (handle) Read()
+func (p *Public) Do(x int) error
+func Generic[T any](v T) T
+func Open() *session
+type Box[T any] struct{ V T }
+type Clients struct {
+	Rows	"github.com/jackc/pgx/v5".Rows
+	Redis	"github.com/redis/go-redis/v9".UniversalClient
+	Valkey	"github.com/valkey-io/valkey-go".Client
+	Doc	"gopkg.in/yaml.v3".Node
+}
+type Mode int
+type Public struct {
+	Client	*"net/http".Client
+	Node	"gopkg.in/yaml.v3".Node
+	// contains filtered or unexported fields
+}

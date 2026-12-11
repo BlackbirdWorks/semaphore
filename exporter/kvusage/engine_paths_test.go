@@ -3,7 +3,10 @@ package kvusage_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -123,6 +126,233 @@ func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
 			assert.GreaterOrEqual(t, maxOps.Load(), int64(tt.flags/tt.sets), "the flags of a set share one transaction")
 		})
 	}
+}
+
+// opTally counts the commands of a flush by kind.
+type opTally struct {
+	hIncrBy, expireAt, zAdd, persist, zRemRange, setEx int
+}
+
+func (o *opTally) add(kind kvusage.OpKind) {
+	switch kind {
+	case kvusage.OpHIncrBy:
+		o.hIncrBy++
+	case kvusage.OpExpireAt:
+		o.expireAt++
+	case kvusage.OpZAddGT:
+		o.zAdd++
+	case kvusage.OpPersist:
+		o.persist++
+	case kvusage.OpZRemRangeByScore:
+		o.zRemRange++
+	case kvusage.OpSetEX:
+		o.setEx++
+	}
+}
+
+// TestEngine_Export_CommandsOfTenThousandFlags pins what one flush of 10,000 flags of one set sends: each flag costs
+// one HINCRBY in each bucket that is kept, and the last-use set is written by ONE ZADD that carries every flag, so the
+// number of commands of the other kinds does not grow with the flags. The commands are read too: the counts of every
+// flag in each bucket, the expiry of each key, the members and scores of the ZADD, the prune cutoff and the marker.
+func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
+	t.Parallel()
+
+	const flags = 10_000
+
+	tests := []struct {
+		name      string
+		wantKinds opTally
+		hourly    time.Duration
+		daily     time.Duration
+		lastUsed  time.Duration
+	}{
+		{
+			name: "hourly buckets, last use pruned", hourly: time.Hour, lastUsed: time.Hour,
+			wantKinds: opTally{hIncrBy: flags, expireAt: 2, zAdd: 1, zRemRange: 1, setEx: 1},
+		},
+		{
+			name: "hourly and daily buckets, last use pruned", hourly: time.Hour, daily: time.Hour, lastUsed: time.Hour,
+			wantKinds: opTally{hIncrBy: 2 * flags, expireAt: 3, zAdd: 1, zRemRange: 1, setEx: 1},
+		},
+		{
+			name: "daily buckets, last use kept for ever", daily: time.Hour,
+			wantKinds: opTally{hIncrBy: flags, expireAt: 1, zAdd: 1, persist: 1, setEx: 1},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+			client := newFakeClient()
+
+			var (
+				mu       sync.Mutex
+				kinds    opTally
+				execs    int
+				zaddSize int
+				sent     []kvusage.Op
+			)
+
+			client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+				mu.Lock()
+				defer mu.Unlock()
+
+				execs++
+
+				sent = append(sent, ops...)
+
+				for i := range ops {
+					kinds.add(ops[i].Kind)
+
+					if ops[i].Kind == kvusage.OpZAddGT {
+						zaddSize += len(ops[i].Members)
+					}
+				}
+
+				return kvusage.TxResult{ExecElems: make([]error, len(ops))}
+			}
+
+			records := make([]*exporter.UsageEvent, 0, flags)
+			for i := range flags {
+				records = append(records, usageAt(now, "set", "flag-"+strconv.Itoa(i), tenThousandCount(i)))
+			}
+
+			cfg := testConfig(client, now)
+			cfg.HourlyRetention = tt.hourly
+			cfg.DailyRetention = tt.daily
+			cfg.LastUsedRetention = tt.lastUsed
+
+			eng := kvusage.New()
+			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(records...)))
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			assert.Equal(t, tt.wantKinds, kinds)
+			assert.Equal(t, 1, execs, "one transaction for the one flag set")
+			assert.Equal(t, flags, zaddSize, "the one ZADD carries every flag")
+			assert.Equal(t, int64(2), eng.RoundTrips(), "the probe and the transaction")
+
+			assertTenThousandData(t, sent, now, tt.hourly, tt.daily, tt.lastUsed)
+		})
+	}
+}
+
+// tenThousandCount is the count of the flag number i: it varies, so that a count written to the wrong flag is seen.
+func tenThousandCount(i int) int64 { return int64(i%5 + 1) }
+
+// sentOps is what a flush sent, by kind.
+type sentOps struct {
+	hashes  map[string]map[string]int64
+	expiry  map[string]int64
+	members []kvusage.ZMember
+	ranges  []kvusage.Op
+	persist []kvusage.Op
+	marker  kvusage.Op
+}
+
+// byMember sorts the members of a ZADD by name, the order of the test.
+func byMember(a, b kvusage.ZMember) int { return strings.Compare(a.Member, b.Member) }
+
+// sortOps reads what the flush sent: the count of every flag of each key, the expiry of each key and the rest.
+func sortOps(t *testing.T, sent []kvusage.Op, lastKey string) sentOps {
+	t.Helper()
+
+	got := sentOps{hashes: map[string]map[string]int64{}, expiry: map[string]int64{}}
+
+	for i := range sent {
+		cmd := &sent[i]
+
+		switch cmd.Kind {
+		case kvusage.OpHIncrBy:
+			if got.hashes[cmd.Key] == nil {
+				got.hashes[cmd.Key] = map[string]int64{}
+			}
+
+			got.hashes[cmd.Key][cmd.Field] += cmd.Increment
+		case kvusage.OpExpireAt:
+			got.expiry[cmd.Key] = cmd.Timestamp
+		case kvusage.OpZAddGT:
+			assert.Equal(t, lastKey, cmd.Key)
+
+			got.members = slices.Clone(cmd.Members)
+		case kvusage.OpZRemRangeByScore:
+			got.ranges = append(got.ranges, *cmd)
+		case kvusage.OpPersist:
+			got.persist = append(got.persist, *cmd)
+		case kvusage.OpSetEX:
+			got.marker = *cmd
+		}
+	}
+
+	slices.SortFunc(got.members, byMember)
+
+	return got
+}
+
+// assertTenThousandData compares what a flush of the ten thousand flags sent with what the test builds from its own
+// events and clock: the hash of each kept bucket whole, the expiry of each key, the whole ZADD, the prune or the
+// persist of the last-use key, and the marker.
+func assertTenThousandData(t *testing.T, sent []kvusage.Op, now time.Time, hourly, daily, lastUsed time.Duration) {
+	t.Helper()
+
+	const markerPrefix = "p:v1:{set}:m:"
+
+	used := now.Add(-time.Minute)
+	lastKey := "p:v1:{set}:last"
+	counts := make(map[string]int64, len(sent))
+	wantMembers := make([]kvusage.ZMember, 0, len(sent))
+
+	for i := range 10_000 {
+		flag := "flag-" + strconv.Itoa(i)
+		counts[flag] = tenThousandCount(i)
+		wantMembers = append(wantMembers, kvusage.ZMember{Member: flag, Score: float64(used.Unix())})
+	}
+
+	slices.SortFunc(wantMembers, byMember)
+
+	wantHashes := map[string]map[string]int64{}
+	wantExpiry := map[string]int64{}
+
+	if hourly > 0 {
+		key := "p:v1:{set}:h:" + used.Format("2006-01-02T15")
+		wantHashes[key] = counts
+		wantExpiry[key] = used.Truncate(time.Hour).Add(time.Hour + hourly).Unix()
+	}
+
+	if daily > 0 {
+		key := "p:v1:{set}:d:" + used.Format("2006-01-02")
+		wantHashes[key] = counts
+		wantExpiry[key] = used.Truncate(24 * time.Hour).Add(24*time.Hour + daily).Unix()
+	}
+
+	if lastUsed > 0 {
+		wantExpiry[lastKey] = now.Add(lastUsed).Unix()
+	}
+
+	got := sortOps(t, sent, lastKey)
+
+	assert.Equal(t, wantHashes, got.hashes, "the count of every flag in each kept bucket")
+	assert.Equal(t, wantExpiry, got.expiry, "the expiry of each key, from the clock of the engine, in UTC")
+	assert.Equal(t, wantMembers, got.members, "every flag with the last-use time of the clock, in Unix seconds")
+
+	wantRange, wantPersist := []kvusage.Op(nil), []kvusage.Op(nil)
+
+	if lastUsed > 0 {
+		cutoff := strconv.FormatInt(now.Add(-lastUsed).Unix(), 10)
+		wantRange = []kvusage.Op{{Kind: kvusage.OpZRemRangeByScore, Key: lastKey, Min: "-inf", Max: "(" + cutoff}}
+	} else {
+		wantPersist = []kvusage.Op{{Kind: kvusage.OpPersist, Key: lastKey}}
+	}
+
+	assert.Equal(t, wantRange, got.ranges)
+	assert.Equal(t, wantPersist, got.persist)
+	assert.Equal(t, kvusage.OpSetEX, got.marker.Kind)
+	assert.Equal(t, int64(7200), got.marker.TTLSeconds)
+	assert.True(t, strings.HasPrefix(got.marker.Key, markerPrefix), got.marker.Key)
+	assert.Equal(t, strings.TrimPrefix(got.marker.Key, markerPrefix)+"-1", got.marker.Value, "first transaction")
 }
 
 func TestEngine_Export_MultiRefused(t *testing.T) {

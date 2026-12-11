@@ -46,9 +46,9 @@ const (
 	CodeUndeclaredVariation	Code	= "undeclared-variation"
 )
 const (
-	DefaultMaxObjectBytes	int64	= 16 << 20
+	DefaultMaxObjectBytes	int64	= 16777216
 
-	DefaultMaxTotalBytes	int64	= 1 << 30
+	DefaultMaxTotalBytes	int64	= 1073741824
 )
 const (
 	EntryDocument	EntryKind	= "document"
@@ -68,9 +68,9 @@ const (
 	LRUKeyShards		= "shards"
 )
 const (
-	MaxSegmentMembers	= 100_000
+	MaxSegmentMembers	= 100000
 
-	MaxSegmentMemberBytes	= 4 << 20
+	MaxSegmentMemberBytes	= 4194304
 
 	MaxSegmentMemberLen	= 4096
 
@@ -96,7 +96,7 @@ const (
 	SegmentMissingUnknown	= "unknown"
 )
 const DefaultMaxObjects = 20000
-const DurationPattern = `^\+?(?=.*[1-9])(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`
+const DurationPattern = "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
 const NoIndex = -1
 func (*DecodeError) Is(target error) bool
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
