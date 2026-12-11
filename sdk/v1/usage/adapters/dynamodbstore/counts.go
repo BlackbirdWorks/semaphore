@@ -87,11 +87,11 @@ func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
 }
 
 // fillCounts reads the counts of the buckets into found. A bucket that the roll-up may have folded (see
-// [dynamoschema.FirstPassAt]) is read from its aggregates when it has a marker that is old enough (see
-// [bucketAggregate.trusted]); a named flag with no aggregate in a bucket that is not confirmed is read from its packed
-// items; any other bucket, and one with no usable marker, from the packed items: the count of a flag is then the sum
-// of the totals of the writers (the maps of the items of the partition of its shard) and of the shared item of
-// earlier versions, if there is one.
+// [dynamoschema.FirstPassAt]) is read from its aggregates when it has a marker (a whole set only when the partition
+// holds as many flag items as the marker says); a named flag with no aggregate in a bucket that is not confirmed is
+// read from its packed items; any other bucket, and one with no usable marker, from the packed items: the count of a
+// flag is then the sum of the totals of the writers (the maps of the items of the partition of its shard) and of the
+// shared item of earlier versions, if there is one.
 func (s *Store) fillCounts(
 	ctx context.Context, found *tally, flagSet string, res store.Granularity, starts []time.Time, keys []string,
 ) error {
@@ -116,7 +116,7 @@ func (s *Store) fillCounts(
 		return err
 	}
 
-	again := aggs.commit(found, old, keys, now)
+	again := aggs.commit(found, old, keys)
 
 	var rest []func(context.Context) error
 

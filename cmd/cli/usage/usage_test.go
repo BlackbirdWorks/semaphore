@@ -30,14 +30,15 @@ connections:
   ddb: {type: dynamodb, region: us-east-1}
   src: {type: s3, region: us-east-1, bucket: bkt}
 `
-	flagSet = "set"
-	connDDB = "ddb"
-	day15   = "2099-06-15"
-	bootCfg = "relay.yml"
-	hour10  = "2099-06-15T10:00:00Z"
-	hour11  = "2099-06-15T11:00:00Z"
-	day16   = "2099-06-16"
-	kindHr  = "hour"
+	flagSet         = "set"
+	connDDB         = "ddb"
+	day15           = "2099-06-15"
+	bootCfg         = "relay.yml"
+	oneBucketFolded = "buckets folded: 1"
+	hour10          = "2099-06-15T10:00:00Z"
+	hour11          = "2099-06-15T11:00:00Z"
+	day16           = "2099-06-16"
+	kindHr          = "hour"
 )
 
 func start() time.Time { return time.Date(2099, 6, 15, 10, 10, 0, 0, time.UTC) }
@@ -100,7 +101,16 @@ func TestRollupCmd_Run(t *testing.T) {
 				Connection: connDDB, From: hour10, Until: hour11,
 				FlagSets: []string{flagSet}, Kinds: []string{kindHr},
 			},
-			wantLines: []string{"buckets folded: 1", "items written: 3"},
+			wantLines: []string{oneBucketFolded, "items written: 3"},
+			wantAggs:  2,
+		},
+		{
+			name: "a time without a zone is UTC",
+			cmd: usage.RollupCmd{
+				Connection: connDDB, From: "2099-06-15T10:00:00", Until: "2099-06-15T11:00:00",
+				FlagSets: []string{flagSet}, Kinds: []string{kindHr},
+			},
+			wantLines: []string{oneBucketFolded, "items written: 3"},
 			wantAggs:  2,
 		},
 		{
@@ -120,7 +130,7 @@ func TestRollupCmd_Run(t *testing.T) {
 				FlagSets:   []string{flagSet},
 				Kinds:      []string{"day"},
 			},
-			wantLines: []string{"buckets folded: 1", "buckets done: 0"},
+			wantLines: []string{oneBucketFolded, "buckets done: 0"},
 		},
 		{
 			name: "until now",
@@ -220,7 +230,7 @@ func TestRollupCmd_Run_Force(t *testing.T) {
 
 	out, err := run(t, table, &window)
 	require.NoError(t, err)
-	assert.Contains(t, out, "buckets folded: 1")
+	assert.Contains(t, out, oneBucketFolded)
 
 	again := window
 
@@ -234,7 +244,7 @@ func TestRollupCmd_Run_Force(t *testing.T) {
 
 	out, err = run(t, table, &forced)
 	require.NoError(t, err)
-	assert.Contains(t, out, "buckets folded: 1")
+	assert.Contains(t, out, oneBucketFolded)
 	assert.Contains(t, out, "buckets done: 0")
 	assert.Contains(t, out, "items written: 1", "only the marker differs")
 }
@@ -251,7 +261,7 @@ func TestRollupCmd_Run_EmptyTable(t *testing.T) {
 		FlagSets: []string{flagSet}, Kinds: []string{kindHr},
 	})
 	require.NoError(t, err)
-	assert.Contains(t, out, "buckets folded: 1")
+	assert.Contains(t, out, oneBucketFolded)
 	assert.Contains(t, out, "items written: 1")
 }
 

@@ -155,6 +155,9 @@ type Stats struct {
 	RollUpSkippedMarker int
 	// RollUpSkippedClaim is the number of passes it did not make because another relay held the claim of the bucket.
 	RollUpSkippedClaim int
+	// RollUpMarkerReads is the number of marker keys it asked for (eventually consistent reads): only for buckets whose
+	// pass that is due it has not seen covered.
+	RollUpMarkerReads int
 	// RollUpFailed is the number of passes that failed (marker, claim or fold): each is tried again later.
 	RollUpFailed int
 }
@@ -171,10 +174,20 @@ type ledger struct {
 	lateGen map[itemKey]uint32
 	// sets is the flag sets this exporter has counted in since it started: the roll-up looks at the closed buckets of
 	// these. It is memory only and never shrinks (a relay serves a bounded number of flag sets).
-	sets       map[string]struct{}
+	sets map[string]struct{}
+	// covered is, for each closed bucket in the horizon, the highest pass this exporter has seen covered by a marker
+	// (read, or written by its own fold); a bucket is not asked about again until a higher pass is due.
+	covered    map[bucketRef]int64
 	writer     string
 	stats      Stats
 	generation uint32
+}
+
+// bucketRef names a bucket in the memory of the covered passes.
+type bucketRef struct {
+	set   string
+	start int64
+	day   bool
 }
 
 // identity is the random part of the writer keys, made on first use.

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
@@ -105,10 +106,10 @@ func TestExporter_RollUpDuty_Fleet(t *testing.T) {
 
 	for i, r := range fleet.all() {
 		w.count(t, r, flagA, int64(i+1))
-		w.count(t, r, "flag-b", 2)
+		w.count(t, r, flagB, 2)
 
 		want[flagA] += int64(i + 1)
-		want["flag-b"] += 2
+		want[flagB] += 2
 	}
 
 	w.converge()
@@ -178,9 +179,11 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	w.table.Advance(firstPass())
 	first.tick(w.table.Now())
 
-	marker, err := first.exp.Roller.Marker(t.Context(), globalSet, store.Hour, hourOfStart())
+	markers, err := first.exp.Roller.PeekMarkers(t.Context(), []dynamodbstore.BucketRef{
+		{FlagSet: globalSet, Kind: store.Hour, Start: hourOfStart()},
+	})
 	require.NoError(t, err)
-	assert.Equal(t, dynamoschema.PassFirst, int(marker.Pass))
+	assert.Equal(t, dynamoschema.PassFirst, int(markers[0].Pass))
 
 	late := w.relayOn(t, w.table.Region(westRegion))
 	export(t, late.exp, usageEvent(globalSet, flagA, 7, hourOfStart().Add(time.Minute)))
@@ -200,8 +203,7 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 		w.table.Advance(row.at.Sub(w.table.Now()) + time.Minute)
 		first.tick(w.table.Now())
 
-		marker, err = first.exp.Roller.Marker(t.Context(), globalSet, store.Hour, hourOfStart())
-		require.NoError(t, err, row.name)
+		marker := markerAt(t, first.exp.Roller, store.Hour, hourOfStart())
 		assert.Equal(t, row.wantPass, int(marker.Pass), row.name)
 		assert.Equal(t, row.wantFinal, marker.Final, row.name)
 		assert.Equal(t, row.wantConf, marker.Confirmed, row.name)
@@ -220,7 +222,7 @@ type denying struct {
 func (denying) Query(
 	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
-	return nil, &smithy.GenericAPIError{Code: accessDenied, Message: "ddbglobal"}
+	return nil, &smithy.GenericAPIError{Code: accessDenied, Message: modelMessage}
 }
 
 // A relay that may not query fails its passes with one log line, and reads stay right on the packed path.
@@ -243,7 +245,7 @@ func TestExporter_RollUpDuty_AccessDenied(t *testing.T) {
 	}
 
 	stats := r.exp.Stats()
-	assert.Equal(t, 3, stats.RollUpFailed)
+	assert.GreaterOrEqual(t, stats.RollUpFailed, 3, "every round fails, and a failing bucket does not stop the others")
 	assert.Zero(t, stats.RollUpPasses)
 	assert.Equal(t, 1, logs.FilterMessageSnippet("could not roll up").Len(), "one line, not one for each pass")
 
@@ -308,4 +310,20 @@ func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
 
 	require.NoError(t, r.exp.Close())
 	assert.Zero(t, r.exp.Stats().RollUpPasses)
+}
+
+// markerAt is the marker of one bucket, read as the duty reads it.
+func markerAt(
+	t *testing.T, roller dynamodbexporter.Roller, res store.Granularity, start time.Time,
+) dynamodbstore.Marker {
+	t.Helper()
+
+	got, err := roller.PeekMarkers(
+		t.Context(),
+		[]dynamodbstore.BucketRef{{FlagSet: globalSet, Kind: res, Start: start}},
+	)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+
+	return got[0]
 }

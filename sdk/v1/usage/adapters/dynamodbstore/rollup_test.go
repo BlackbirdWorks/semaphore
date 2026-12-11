@@ -23,6 +23,9 @@ const (
 	rollSet   = "prod"
 	rollFlag  = "flag-a"
 	rollRegn  = "r1"
+	rollFlagB = "flag-b"
+	rollLate  = "late"
+	rollFlagC = "flag-c"
 )
 
 var errWrite = errors.New("write refused")
@@ -248,9 +251,11 @@ func TestRoller_Markers(t *testing.T) {
 	assert.False(t, got[1].Confirmed)
 	assert.Equal(t, w.table.Now().Unix(), got[1].At.Unix())
 
-	one, err := roller.Marker(t.Context(), rollSet, store.Hour, rollHour())
+	peeked, err := roller.PeekMarkers(t.Context(), []dynamodbstore.BucketRef{
+		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
+	})
 	require.NoError(t, err)
-	assert.Equal(t, got[1], one)
+	assert.Equal(t, got[1], peeked[0], "the eventually consistent read finds the same marker")
 }
 
 // The passes of one bucket, as the marker and the reads show them.
@@ -259,7 +264,7 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 
 	w := newRollWorld()
 	roller := w.roller(t, w.client)
-	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3, "flag-b": 1})
+	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3, rollFlagB: 1})
 	w.packed(t, store.Hour, "w2", map[string]int64{rollFlag: 4})
 
 	// a count of an earlier version, shared by the writers
@@ -268,7 +273,7 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 		dynamoschema.AttrN: nattr(5), dynamoschema.AttrExp: nattr(rollEnd().Add(1000 * time.Hour).Unix()),
 	})
 
-	want := map[string]int64{rollFlag: 7, "flag-b": 1, "old": 5}
+	want := map[string]int64{rollFlag: 7, rollFlagB: 1, "old": 5}
 
 	report, err := roller.RollUp(t.Context(), w.window())
 	require.NoError(t, err)
@@ -283,7 +288,7 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 	assert.Equal(t, 4, report.ItemsWritten, "three aggregates and the marker")
 	assert.Zero(t, report.BucketsFinal)
 
-	assert.Equal(t, want, w.counts(t), "a marker that is too young is not trusted: packed")
+	assert.Equal(t, want, w.counts(t), "the aggregates, at once: the marker has no age test")
 
 	w.table.Advance(dynamoschema.ReplicationMargin + time.Minute)
 
@@ -296,10 +301,10 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 
 	// a late record: the flag with an aggregate waits for the next pass, a flag without one is read at once
-	w.packed(t, store.Hour, "w3", map[string]int64{rollFlag: 2, "late": 9})
+	w.packed(t, store.Hour, "w3", map[string]int64{rollFlag: 2, rollLate: 9})
 
 	assert.Equal(t, int64(7), w.counts(t, rollFlag)[rollFlag], "stale until the next pass")
-	assert.Equal(t, int64(9), w.counts(t, "late")["late"], "no aggregate: the packed items")
+	assert.Equal(t, int64(9), w.counts(t, rollLate)[rollLate], "no aggregate: the packed items")
 	assert.Equal(t, int64(0), w.counts(t, "never")["never"])
 
 	w.advanceTo(dynamoschema.SecondPassAt(rollEnd()).Add(time.Minute))
@@ -320,16 +325,15 @@ func TestRoller_RollUp_Passes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, report.BucketsFolded)
 
-	marker, err := roller.Marker(t.Context(), rollSet, store.Hour, rollHour())
-	require.NoError(t, err)
+	marker := markerOf(t, roller)
 	assert.True(t, marker.Final)
 	assert.True(t, marker.Confirmed)
 	assert.Equal(t, int64(dynamoschema.PassConfirm), marker.Pass)
 
 	w.table.Advance(dynamoschema.ReplicationMargin + time.Minute)
 
-	assert.Equal(t, int64(9), w.counts(t, "late")["late"])
-	assert.Equal(t, int64(9), w.counts(t)["late"])
+	assert.Equal(t, int64(9), w.counts(t, rollLate)[rollLate])
+	assert.Equal(t, int64(9), w.counts(t)[rollLate])
 
 	forced := w.window()
 	forced.Force = true
@@ -407,10 +411,22 @@ func TestRoller_RollUp_WriteFailures(t *testing.T) {
 			_, err := w.roller(t, batchFault{Client: w.client, answer: row.answer}).RollUp(t.Context(), w.window())
 			require.ErrorIs(t, err, row.wantErr)
 
-			marker, err := w.roller(t, w.client).Marker(t.Context(), rollSet, store.Hour, rollHour())
-			require.NoError(t, err)
+			marker := markerOf(t, w.roller(t, w.client))
 			assert.False(t, marker.Found, "no marker: the bucket is read from the packed items")
 			assert.Equal(t, map[string]int64{rollFlag: 3}, w.counts(t))
 		})
 	}
+}
+
+// markerOf is the marker of the bucket of the rows.
+func markerOf(t *testing.T, roller *dynamodbstore.Roller) dynamodbstore.Marker {
+	t.Helper()
+
+	got, err := roller.Markers(t.Context(), []dynamodbstore.BucketRef{
+		{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+
+	return got[0]
 }

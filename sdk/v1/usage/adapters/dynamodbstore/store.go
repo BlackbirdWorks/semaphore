@@ -31,12 +31,18 @@
 // one shared item for each flag.
 //
 // Roll-up: [Roller.RollUp] folds closed buckets into one item for each flag ("u4#<h|d>#<bucket>#<flag set>", sort key
-// "f" and the flag key) and a marker ("!", written last, with the time and the number of the pass and whether it is
-// final). The fold is a pure function of the packed items: the sum of the flag over all of them, plus the shared item
-// of earlier versions; it never changes or deletes a packed item. A bucket is read from its aggregates only when it is
-// past the first pass ([dynamoschema.FirstPassAt]) and has a marker; any other bucket is read from the packed items, so
-// a read never depends on the roll-up having run. Between the first and the final pass ([dynamoschema.FinalPassAt])
-// the aggregate misses what a relay writes late, until the next pass.
+// "f" and the flag key) and a marker ("!", written last, with the time of its write, the number of the pass, whether it
+// is final or confirmed, and the number of flag items that the partition holds). The fold is a pure function of the
+// packed items: the sum of the flag over all of them, plus the shared item of earlier versions; it never changes or
+// deletes a packed item. A bucket is read from its aggregates only when it is past the first pass
+// ([dynamoschema.FirstPassAt]) and has a marker; any other bucket is read from the packed items, so a read never
+// depends on the roll-up having run. The marker has no age test: a named flag is read from its aggregate when it has
+// one (else, while the marker is not confirmed, from its packed items), a whole set from the aggregate partition when
+// it holds at least the marker's number of flag items (else from the packed items). Aggregates only grow, so a number
+// does not go down from pass to pass; the two cases that remain are that a reader that was reading packed items can see
+// a drop by the late records written between the fold's read and its first marker (they are back at the next pass), and
+// that a flag counted only by late records is missing from a whole-set read until the next pass. Between the first and
+// the final pass ([dynamoschema.FinalPassAt]) the aggregate misses what a relay writes late, until the next pass.
 //
 // Cost: counts are, for each bucket, one Query of the shard partition of a flag for all its named flags of that shard
 // (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that

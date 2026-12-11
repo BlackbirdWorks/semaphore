@@ -26,8 +26,11 @@ var (
 	ErrNotDynamoDB = errors.New("the connection is not a dynamodb connection")
 	// ErrNoConnection is the failure of a connection name that the bootstrap file does not have.
 	ErrNoConnection = errors.New("the bootstrap file has no such connection")
-	// ErrBadTime is the failure of a --from or --until that is not an RFC 3339 time or a date.
-	ErrBadTime = errors.New("not an RFC 3339 time or a date (2006-01-02)")
+	// ErrBadTime is the failure of a --from or --until that is not an RFC 3339 time, a date-time without a zone
+	// (read as UTC) or a date.
+	ErrBadTime = errors.New(
+		"not an RFC 3339 time, a time without a zone (2006-01-02T15:04:05, UTC) or a date (2006-01-02)",
+	)
 )
 
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
@@ -106,7 +109,8 @@ func connectFactory(
 }
 
 func parseTime(text string) (time.Time, error) {
-	for _, layout := range []string{time.RFC3339, "2006-01-02"} {
+	// a time with no zone is UTC, as everywhere in the product
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02"} {
 		got, err := time.Parse(layout, text)
 		if err == nil {
 			return got.UTC(), nil

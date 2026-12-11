@@ -24,6 +24,9 @@ import (
 const (
 	flagA        = "flag-a"
 	accessDenied = "AccessDeniedException"
+	// modelMessage is the text of the errors that the tests make the model answer.
+	modelMessage = "ddbglobal"
+	flagB        = "flag-b"
 )
 
 // firstPass is the time of the tests when the hour of the start is due for its first roll-up pass (it ended at 11h):
@@ -298,7 +301,7 @@ func (f *failingWrites) BatchWriteItem(
 		for _, request := range requests {
 			sortKey, _ := request.PutRequest.Item["sk"].(*types.AttributeValueMemberS)
 			if f.fail.Load() && sortKey != nil && sortKey.Value == dynamoschema.AggSK(f.flag) {
-				return nil, &smithy.GenericAPIError{Code: "InternalServerError", Message: "ddbglobal"}
+				return nil, &smithy.GenericAPIError{Code: "InternalServerError", Message: modelMessage}
 			}
 		}
 	}
@@ -561,6 +564,23 @@ func TestRollUp_Cost(t *testing.T) {
 	assert.Equal(t, report.Writes, fold.BatchWrites)
 	assert.Equal(t, 1+1+dynamoschema.Shards+1, report.Reads, "marker, stored aggregates, legacy, 256 shards")
 	assert.Less(t, afterWhole.Queries, 12)
+
+	if !raceBuild {
+		// the figures of the table of the documentation (docs/userguide/integrations/exporters/dynamodb.md)
+		assert.Equal(t, 531, fold.BatchWrites, "fold: BatchWriteItem calls")
+		assert.Equal(t, 258, fold.Queries, "fold: queries (stored aggregates, legacy, 256 shards)")
+		assert.Equal(t, 12800, fold.Items, "fold: items read")
+		assert.InDelta(t, 1946, fold.ReadUnits, 0.5, "fold: read units")
+		assert.Equal(t, 10001, fold.WriteUnits, "fold: write units")
+		assert.Equal(t, 258, beforeWhole.Queries, "whole set before: queries")
+		assert.InDelta(t, 1946, beforeWhole.ReadUnits, 0.5, "whole set before: read units")
+		assert.Equal(t, 1, afterWhole.Queries, "whole set after: queries")
+		assert.Equal(t, 10001, afterWhole.Items, "whole set after: items")
+		assert.InDelta(t, 130, afterWhole.ReadUnits, 0.5, "whole set after: read units")
+		assert.InDelta(t, 9, beforeOne.ReadUnits, 0.5, "one flag before: read units")
+		assert.InDelta(t, 2, afterOne.ReadUnits, 0.5, "one flag after: read units")
+	}
+
 	assert.Equal(t, 1, afterOne.Batches, "marker and flag in one request")
 	assert.Zero(t, afterOne.Queries)
 	assert.Less(t, afterWhole.ReadUnits, beforeWhole.ReadUnits)

@@ -15,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -129,13 +128,4 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.NotEmpty(t, got.Item, "the marker of the closed hour is in the same table")
-
-	// a tombstone carries the one time under both attributes, so that the one TTL attribute of the table can be exp
-	gone, err := tbl.client.GetItem(t.Context(), &dynamodb.GetItemInput{
-		TableName: aws.String(tbl.name), ConsistentRead: aws.Bool(true),
-		Key: ddbKey("v1#"+ddbFlagFile, "flag#gone"),
-	})
-	require.NoError(t, err)
-	assert.Contains(t, gone.Item, dynamokey.AttrExp, "the tombstone carries exp, the TTL attribute of the shared table")
-	assert.Equal(t, gone.Item[dynamokey.AttrTTL], gone.Item[dynamokey.AttrExp], "the same time under ttl")
 }

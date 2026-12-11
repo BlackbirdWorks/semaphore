@@ -40,10 +40,7 @@ const (
 // Roller is what the exporter needs of the roll-up of closed buckets: [dynamodbstore.Roller] is one. A nil Roller
 // turns the roll-up of the exporter off.
 type Roller interface {
-	Marker(
-		ctx context.Context, flagSet string, res store.Granularity, start time.Time,
-	) (dynamodbstore.Marker, error)
-	Markers(ctx context.Context, refs []dynamodbstore.BucketRef) ([]dynamodbstore.Marker, error)
+	PeekMarkers(ctx context.Context, refs []dynamodbstore.BucketRef) ([]dynamodbstore.Marker, error)
 	RollUp(ctx context.Context, opts *dynamodbstore.RollUpOptions) (dynamodbstore.RollUpReport, error)
 }
 
@@ -123,12 +120,12 @@ func dueBuckets(set string, now time.Time) []dynamodbstore.BucketRef {
 	return refs
 }
 
-// rollRound is one round of the roll-up: for every flag set this exporter knows it reads the markers of the buckets
-// that are due ([dueBuckets]) in batches, and folds each bucket whose marker does not cover the pass that is due now
-// ([dynamoschema.PassDue]). Which buckets are looked at depends on the time only, never on what this relay counted,
-// so a fleet that was replaced since the buckets were counted still folds them. It makes a root span of its own, and
-// only when there is a flag set. The fold has no bound of its own, but each call keeps the request timeout of the
-// connection.
+// rollRound is one round of the roll-up: for every flag set this exporter knows it asks for the markers (eventually
+// consistent reads, in batches) of the buckets that are due ([dueBuckets]) and whose due pass it has not seen covered,
+// and folds each one whose marker does not cover the pass that is due now ([dynamoschema.PassDue]). Which buckets are
+// looked at depends on the time only, never on what this relay counted, so a fleet that was replaced since the
+// buckets were counted still folds them. It makes a root span of its own, and only when there is a flag set. The fold
+// has no bound of its own, but each call keeps the request timeout of the connection.
 func (e *Exporter) rollRound(ctx context.Context) error {
 	defer e.rollCount(func(s *Stats) { s.RollUpRounds++ })
 
@@ -141,63 +138,131 @@ func (e *Exporter) rollRound(ctx context.Context) error {
 	defer span.End()
 
 	now := e.clockNow()
+	e.forgetCovered(now)
 
-	var failure error
+	var failures []error
 
 	for _, set := range sets {
 		if ctx.Err() != nil {
 			return nil
 		}
 
-		err := e.rollSet(ctx, set, now)
-		if err != nil && ctx.Err() == nil {
-			failure = err
+		errs := e.rollSet(ctx, set, now)
+		if ctx.Err() == nil {
+			failures = append(failures, errs...)
 		}
 	}
 
-	e.noteRollUp(ctx, failure)
+	e.noteRollUp(ctx, failures)
 
 	return nil
 }
 
-// rollSet makes the passes of one flag set that are due.
-func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) error {
-	refs := dueBuckets(set, now)
+// forgetCovered drops what the memory holds of buckets that left the horizon.
+func (e *Exporter) forgetCovered(now time.Time) {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
 
-	markers, err := e.Roller.Markers(ctx, refs)
-	if err != nil {
-		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
-
-		return fmt.Errorf("roll-up markers: %w", err)
-	}
-
-	for i, ref := range refs {
-		if ctx.Err() != nil {
-			return fmt.Errorf("roll-up: %w", ctx.Err())
+	for ref := range e.ledger.covered {
+		if bucketEnd(itemKey{start: ref.start, day: ref.day}).Before(now.Add(-dynamoschema.RollUpHorizon)) {
+			delete(e.ledger.covered, ref)
 		}
+	}
+}
 
-		due := dynamoschema.PassDue(bucketEnd(itemKey{start: ref.Start.Unix(), day: ref.Kind == store.Day}), now)
-		if due == 0 || (markers[i].Found && markers[i].Pass >= int64(due)) {
-			if due > 0 {
-				e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ })
-			}
+func refKey(ref dynamodbstore.BucketRef) bucketRef {
+	return bucketRef{set: ref.FlagSet, start: ref.Start.Unix(), day: ref.Kind == store.Day}
+}
 
+// notCovered are the buckets whose due pass this exporter has not seen covered.
+func (e *Exporter) notCovered(refs []dynamodbstore.BucketRef, now time.Time) ([]dynamodbstore.BucketRef, []int) {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	var (
+		asked []dynamodbstore.BucketRef
+		due   []int
+	)
+
+	for _, ref := range refs {
+		pass := dueFor(ref, now)
+		if pass == 0 {
 			continue
 		}
 
-		err = e.rollOne(ctx, ref, now)
+		if e.ledger.covered[refKey(ref)] >= int64(pass) {
+			continue
+		}
+
+		asked = append(asked, ref)
+		due = append(due, pass)
+	}
+
+	return asked, due
+}
+
+func dueFor(ref dynamodbstore.BucketRef, now time.Time) int {
+	return dynamoschema.PassDue(bucketEnd(itemKey{start: ref.Start.Unix(), day: ref.Kind == store.Day}), now)
+}
+
+// see notes that a marker covers the pass of the bucket.
+func (e *Exporter) see(ref dynamodbstore.BucketRef, pass int64) {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	if e.ledger.covered == nil {
+		e.ledger.covered = map[bucketRef]int64{}
+	}
+
+	key := refKey(ref)
+	e.ledger.covered[key] = max(e.ledger.covered[key], pass)
+}
+
+// rollSet makes the passes of one flag set that are due. A bucket that fails does not stop the newer ones: the
+// failures are returned and the buckets that failed are asked about again next round.
+func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) []error {
+	refs, due := e.notCovered(dueBuckets(set, now), now)
+	if len(refs) == 0 {
+		return nil
+	}
+
+	e.rollCount(func(s *Stats) { s.RollUpMarkerReads += len(refs) })
+
+	markers, err := e.Roller.PeekMarkers(ctx, refs)
+	if err != nil {
+		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
+
+		return []error{fmt.Errorf("roll-up markers: %w", err)}
+	}
+
+	var failures []error
+
+	for i, ref := range refs {
+		if ctx.Err() != nil {
+			return append(failures, fmt.Errorf("roll-up: %w", ctx.Err()))
+		}
+
+		if markers[i].Found {
+			e.see(ref, markers[i].Pass)
+
+			if markers[i].Pass >= int64(due[i]) {
+				e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ })
+
+				continue
+			}
+		}
+
+		err = e.rollOne(ctx, ref, now, due[i])
 		if err != nil {
-			// the class of failure is the same for the other buckets (a missing permission, a table that is down): the
-			// next round tries again
-			return err
+			failures = append(failures, err)
 		}
 	}
 
-	return nil
+	return failures
 }
 
 // rollOne takes the claim of one bucket and folds it.
-func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time) error {
+func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time, pass int) error {
 	taken, err := e.claim(ctx, ref, now)
 	if err != nil {
 		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
@@ -221,6 +286,7 @@ func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now
 		return fmt.Errorf("roll-up fold: %w", err)
 	}
 
+	e.see(ref, int64(pass))
 	e.rollCount(func(s *Stats) { s.RollUpPasses++ })
 
 	return nil
@@ -273,28 +339,66 @@ func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef, now t
 	return false, fmt.Errorf("claim: %w", err)
 }
 
-// noteRollUp logs the failure of the passes of the duty: one record when they start failing (with the class of the
-// failure), one when they work again, nothing in between.
-func (e *Exporter) noteRollUp(ctx context.Context, failure error) {
-	e.mu.Lock()
-	changed := (failure != nil) != e.rollFailing
-	e.rollFailing = failure != nil
-	e.mu.Unlock()
+// noteRollUp logs the failures of the passes of the duty: one record for each class of failure (the reduced error)
+// when it first shows, one when a round works again, nothing in between. A round that fails in another class logs that
+// class once, and the classes are forgotten when a round works.
+func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
+	classes := map[string]error{}
 
-	if !changed {
-		return
+	for _, failure := range failures {
+		// an error of the fold has been reduced by the store already (its code is in it); a claim has not
+		reduced := dynamoschema.Reduce(failure)
+
+		class, replied := store.ReplyCode(failure)
+		if !replied {
+			class, replied = store.ReplyCode(reduced)
+		}
+
+		if !replied {
+			class = reduced.Error()
+		} else {
+			reduced = store.Replied(class)
+		}
+
+		classes[class] = reduced
 	}
+
+	var fresh []string
+
+	e.mu.Lock()
+
+	for class := range classes {
+		if _, known := e.rollClasses[class]; !known {
+			fresh = append(fresh, class)
+		}
+	}
+
+	recovered := len(classes) == 0 && len(e.rollClasses) > 0
+
+	if len(classes) == 0 {
+		e.rollClasses = nil
+	} else {
+		if e.rollClasses == nil {
+			e.rollClasses = map[string]struct{}{}
+		}
+
+		for _, class := range fresh {
+			e.rollClasses[class] = struct{}{}
+		}
+	}
+
+	e.mu.Unlock()
 
 	logger := logctx.Component(logctx.From(ctx), componentExporter)
 
-	if failure != nil {
+	for _, class := range slices.Sorted(slices.Values(fresh)) {
 		logger.LogAttrs(ctx, slog.LevelWarn,
 			"the usage exporter could not roll up a closed bucket: reads of it stay right on the slower path, and the "+
 				"pass is tried again (the roll-up needs dynamodb:Query, BatchGetItem, BatchWriteItem and UpdateItem on the table)",
-			slogkit.Err(dynamoschema.Reduce(failure)))
-
-		return
+			slogkit.Err(classes[class]))
 	}
 
-	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter rolls up closed buckets again")
+	if recovered {
+		logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter rolls up closed buckets again")
+	}
 }

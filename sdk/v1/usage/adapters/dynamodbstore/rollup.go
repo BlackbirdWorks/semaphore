@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -13,6 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
+
+// retainFloor is the time that a marker and its aggregates outlive the rounds that look at the bucket.
+const retainFloor = 24 * time.Hour
 
 // putChunk is the most puts of one BatchWriteItem (the limit of DynamoDB).
 const putChunk = 25
@@ -148,10 +153,13 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 
 // Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass is the number
 // of the last pass that did ([dynamoschema.PassFirst] to [dynamoschema.PassConfirm]), Final that the final pass ran
-// and Confirmed that the confirm pass did (nothing folds the bucket after it). At is when the marker was written.
+// and Confirmed that the confirm pass did (nothing folds the bucket after it). Items is the number of flag items that
+// the aggregate partition held after that pass: a reader that finds fewer has not received them all yet. At is when the
+// marker was written (for operators: no read depends on it).
 type Marker struct {
 	At        time.Time
 	Pass      int64
+	Items     int64
 	Found     bool
 	Final     bool
 	Confirmed bool
@@ -164,22 +172,21 @@ type BucketRef struct {
 	Kind    store.Granularity
 }
 
-// Marker reads the marker of the bucket of the kind that starts at start, in one request.
-func (r *Roller) Marker(
-	ctx context.Context, flagSet string, res store.Granularity, start time.Time,
-) (Marker, error) {
-	got, err := r.Markers(ctx, []BucketRef{{FlagSet: flagSet, Kind: res, Start: start}})
-	if err != nil {
-		return Marker{}, err
-	}
-
-	return got[0], nil
+// Markers reads the markers of the buckets, strongly consistently, in batches of up to 100 keys (BatchGetItem); the
+// answer is in the order of the buckets. Each request keeps the timeout of the connection: there is no bound on the
+// whole call.
+func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
+	return r.readMarkers(ctx, refs, true)
 }
 
-// Markers reads the markers of the buckets, in batches of up to 100 keys (BatchGetItem); the answer is in the order
-// of the buckets. It is how a caller learns which buckets need a pass before it spends the reads of one. Each request
-// keeps the timeout of the connection: there is no bound on the whole call.
-func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
+// PeekMarkers is [Roller.Markers] with eventually consistent reads (half the read units). It is how a caller learns
+// which buckets may need a pass before it spends the reads of one: a marker that has not reached the replica yet only
+// delays the answer by a round, or costs one claim that finds the bucket folded (the fold reads the marker strongly).
+func (r *Roller) PeekMarkers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
+	return r.readMarkers(ctx, refs, false)
+}
+
+func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent bool) ([]Marker, error) {
 	out := make([]Marker, len(refs))
 	keys := make([]item, 0, len(refs))
 	byPartition := make(map[string]int, len(refs))
@@ -200,7 +207,7 @@ func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error
 	}
 
 	now := r.store.instant()
-	tasks := r.store.batchGet(keys, func(held item) {
+	tasks := r.store.batchGetRead(keys, consistent, func(held item) {
 		partition, _ := text(held, dynamoschema.AttrPK)
 
 		pos, ok := byPartition[partition]
@@ -221,9 +228,10 @@ func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error
 func markerOf(held item) Marker {
 	at, _ := number(held, dynamoschema.AttrAt)
 	pass, _ := number(held, dynamoschema.AttrPass)
+	items, _ := number(held, dynamoschema.AttrItems)
 
 	return Marker{
-		Found: true, Pass: pass, At: time.Unix(at, 0).UTC(),
+		Found: true, Pass: pass, Items: items, At: time.Unix(at, 0).UTC(),
 		Final:     boolean(held, dynamoschema.AttrFinal),
 		Confirmed: boolean(held, dynamoschema.AttrConfirmed),
 	}
@@ -272,6 +280,17 @@ type folding struct {
 
 func (f folding) end() time.Time { return f.start.Add(f.res.Step()) }
 
+// retainUntil is the least expiry (Unix seconds) of an aggregate and of a marker: it does not depend on the packed
+// items, so that a bucket with none (an empty one, or one whose items have expired) still keeps its marker for as long
+// as rounds look at it ([dynamoschema.RollUpHorizon] after its end, and a day more), however late the fold runs. The
+// marker and every aggregate share it, so that neither outlives the other by more than the retention of the packed
+// items.
+func (f folding) retainUntil() int64 {
+	endSec := f.end().Add(dynamoschema.RollUpHorizon + retainFloor).Unix()
+
+	return max(endSec, f.now+int64(retainFloor/time.Second))
+}
+
 func (f folding) aggregate() string { return aggregateOf(f.res, f.set, f.start) }
 
 // bucket folds one bucket with the highest pass that is due: the marker is written only when every shard is.
@@ -307,9 +326,14 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 	}
 
 	var (
-		newest  int64
+		newest  = fold.retainUntil()
+		flags   = map[string]struct{}{}
 		newestM sync.Mutex
 	)
+
+	for flag := range stored {
+		flags[flag] = struct{}{}
+	}
 
 	tasks := make([]func(context.Context) error, 0, dynamoschema.Shards)
 
@@ -325,6 +349,10 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 
 			newest = max(newest, result.expire)
 
+			for _, flag := range result.flags {
+				flags[flag] = struct{}{}
+			}
+
 			return nil
 		})
 	}
@@ -334,7 +362,7 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 		return err
 	}
 
-	return r.writeMarker(ctx, run, fold, pass, newest)
+	return r.writeMarker(ctx, run, fold, pass, newest, len(flags))
 }
 
 // readStored reads what each flag of the bucket has stored: one Query of the aggregate partition. Every pass compares
@@ -399,6 +427,7 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 
 // shardResult is what one shard of one pass did.
 type shardResult struct {
+	flags  []string
 	expire int64
 }
 
@@ -410,7 +439,7 @@ func (r *Roller) shard(
 ) (shardResult, error) {
 	partition := partitionOf(fold.res, fold.set, fold.start, shard)
 	sums := map[string]int64{}
-	expire := int64(0)
+	expire := fold.retainUntil()
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
@@ -438,11 +467,13 @@ func (r *Roller) shard(
 		expire = max(expire, legacy.expire)
 	}
 
+	flags := slices.Collect(maps.Keys(sums))
+
 	puts := aggregatePuts(fold, sums, expire, stored)
 	if len(puts) == 0 {
 		run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
 
-		return shardResult{expire: expire}, nil
+		return shardResult{expire: expire, flags: flags}, nil
 	}
 
 	err = r.put(ctx, run, puts)
@@ -452,7 +483,7 @@ func (r *Roller) shard(
 
 	run.add(func(rep *RollUpReport) { rep.ShardsFolded++ })
 
-	return shardResult{expire: expire}, nil
+	return shardResult{expire: expire, flags: flags}, nil
 }
 
 // aggregatePuts are the aggregate items of the flags of a shard whose stored count differs from the sum.
@@ -475,9 +506,10 @@ func aggregatePuts(fold folding, sums map[string]int64, expire int64, stored map
 }
 
 // writeMarker writes the marker, last: its presence says that every shard of the bucket was folded by the pass. It is
-// written by every pass, so that the relays that look at the bucket after it see which passes ran.
+// written by every pass, so that the relays that look at the bucket after it see which passes ran. Its time is the time
+// of the write, and items is the number of flag items that the aggregate partition holds now.
 func (r *Roller) writeMarker(
-	ctx context.Context, run *counters, fold folding, pass int, expire int64,
+	ctx context.Context, run *counters, fold folding, pass int, expire int64, items int,
 ) error {
 	run.add(func(rep *RollUpReport) {
 		rep.BucketsFolded++
@@ -489,10 +521,11 @@ func (r *Roller) writeMarker(
 
 	return r.put(ctx, run, []item{{
 		dynamoschema.AttrPK: strAttr(fold.aggregate()), dynamoschema.AttrSK: strAttr(dynamoschema.MarkerSK),
-		dynamoschema.AttrAt: numAttr(fold.now), dynamoschema.AttrPass: numAttr(int64(pass)),
+		dynamoschema.AttrAt: numAttr(r.store.instant()), dynamoschema.AttrPass: numAttr(int64(pass)),
+		dynamoschema.AttrItems:     numAttr(int64(items)),
 		dynamoschema.AttrFinal:     &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassFinal},
 		dynamoschema.AttrConfirmed: &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassConfirm},
-		dynamoschema.AttrExp:       numAttr(max(expire, fold.now)),
+		dynamoschema.AttrExp:       numAttr(max(expire, fold.retainUntil())),
 	}})
 }
 

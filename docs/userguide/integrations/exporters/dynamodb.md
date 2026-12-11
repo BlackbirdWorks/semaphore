@@ -239,8 +239,13 @@ the 256 shards. The roll-up folds a closed bucket into one small item for each f
   - The loop is separate from the one that writes counts and seals buckets, so a long fold never delays the writes of the relay.
 - It goes by the clock, not by what a relay counted: a fleet that was replaced since the buckets were counted still folds them.
   - A round runs every 5 minutes, spread by a random wait so that the relays do not all start together.
-  - A round reads the markers of the hourly and daily buckets that are due (about 50 keys for each flag set, in one
-    `BatchGetItem` of up to 100 keys), and folds each bucket whose marker does not cover the pass that is due.
+  - A round asks for the markers of the hourly and daily buckets that are due and whose due pass this relay has not
+    already seen covered (one `BatchGetItem` of up to 100 keys, eventually consistent), and folds each bucket whose marker
+    does not cover the pass that is due.
+  - A relay remembers, for each bucket of the last three days or so, the highest pass it has seen covered (in a marker it
+    read, or by its own fold). It does not ask for that bucket again until a higher pass is due, and never for a bucket
+    seen `confirmed`.
+  - A marker read that is stale only delays the answer by a round, or costs one claim that finds the bucket folded.
   - The flag sets are the ones this relay has counted in since it started. A flag set that no relay serves after a
     restart is folded by the first relay that counts in it, or by the command line below.
 - The fold sums what the packed items hold and writes the totals. It deletes nothing, so a replay or a second region folding
@@ -268,20 +273,26 @@ The passes of a bucket (`end` is the end of the bucket):
 - A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
   exporter statistics): the final pass may have run.
 
-What a reader sees between the passes (it never depends on the order in which a global table replicates items):
+What a reader sees (it never depends on the order in which a global table replicates items). The marker of a bucket says
+which pass ran (`pass`), whether it is `final` or `confirmed`, how many flag items the aggregate partition held after the
+pass (`items`), and when the marker was written (`at`, for operators: no read depends on it).
 
-| Time | Read of a bucket |
-|---|---|
-| Before the first pass | The sum of the packed items (exact, a little more reads) |
-| The first 15 minutes after a pass | The sum of the packed items: a marker younger than the replication margin is not trusted, because the aggregates it covers may not have reached this region yet |
-| After that, not yet `confirmed` | The aggregates. A flag with no aggregate is read from its packed items (one query for its shard), so a flag that only a late record counted is right at once |
-| After that, a flag with an aggregate | The aggregate, which can miss a late count until the next pass: up to about 4 h 40 min after the first pass, and until the final pass for a record after the second |
-| `confirmed` | The aggregates; a flag with no aggregate is zero |
+| Time | Named flags | Whole set |
+|---|---|---|
+| Before the first pass, or no marker | The packed items of the flag | The packed items of the bucket (258 queries) |
+| A marker, not `confirmed` | The aggregate if its item is there, else the packed items of that flag (one query for its shard) | The aggregate partition if it holds at least `items` flag items, else the packed items of the bucket |
+| `confirmed` | The aggregate if its item is there, else zero | The same rule as above |
 
-- A whole-set read takes the aggregates once the marker is old enough; a flag that only a late record counted appears after the next pass.
+- There is no age test on a marker: a read takes the aggregates as soon as it finds the marker. Aggregates only grow (a fold
+  writes a sum, nothing deletes one), so a number does not go down from one pass to the next.
+- Between passes an aggregate can miss a late count until the next pass: up to about 4 h 40 min after the first pass, and
+  until the final pass for a record after the second.
+- Two cases remain, and nothing more:
+  - At the moment a bucket gets its first marker, a reader that had been reading the packed items can see a number drop by the late
+    records written between the read of the fold and that moment. They are back at the next pass.
+  - A flag that only late records counted is missing from a whole-set read until the next pass (a named read of it is
+    right at once, from its packed items).
 - The common case costs one request for each flag over all the buckets of a read (`BatchGetItem`) and one query for each bucket of a whole-set read.
-- After a pass a bucket can read a little lower than the packed sum for 15 minutes if a late count came in that window: it
-  is back after the next pass. On a table that has converged and gets no late record, the number never goes down.
 
 Turn it off in an entry (the CLI can then fold for you):
 
@@ -308,9 +319,15 @@ semaphore-cli usage rollup --config relay.yml --connection usage-db --table sema
 - It prints counts only. A bucket that is not yet due is reported as waiting, and one the marker covers as done.
 - `--force` folds every bucket of the window whatever its marker says, even a confirmed one.
 
-What the marker checks cost: about 50 marker keys for each flag set and round, one `BatchGetItem` of up to 100 keys for
-each flag set, every 5 minutes: about 25 keys, 12.5 read units (eventually consistent reads cost half) for each flag set
-and round, and a few thousand a day. A bucket that has no counts at all is folded to an empty marker once for each pass.
+What the marker checks cost: a relay asks for the marker of a bucket only when a pass is due that it has not seen covered,
+so for each flag set about 4 to 8 marker keys an hour (4.2 an hour measured on the model over a simulated day), plus the
+buckets that no relay has folded yet, which are asked about again each round until one does. That is eventually consistent
+reads (half a read unit for each key), a few hundred keys a day for each flag set and relay, not 50 keys every 5 minutes.
+
+A bucket with no counts at all is still folded (once for each pass), to a marker with `items` zero, because a marker saves
+every reader the packed read of 258 queries. The fold of an empty bucket costs about 259 reads and one write; four passes
+and 25 buckets a day make about 26,000 read units a day for a flag set that is idle, in each region that folds it. A flag
+set that no relay counted in since it started is not folded by the relays.
 
 Cost for one hourly bucket of 10,000 flags written by 50 relays (the counts of the model of a global table, strongly
 consistent reads, an aggregate is one write unit):

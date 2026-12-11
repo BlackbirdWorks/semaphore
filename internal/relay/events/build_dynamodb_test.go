@@ -317,3 +317,39 @@ func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
 		require.NoError(t, dynamodbexporter.CheckTable(""))
 	})
 }
+
+// The roll-up of closed usage buckets is on unless the entry says rollUp: false: the built exporter has a roller
+// (and so runs the duty) or has none.
+func TestBuilder_DynamoDBExporter_RollUp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       string
+		wantRoller bool
+	}{
+		{name: "no rollUp setting: on", body: "{kind: dynamodb, connection: ddb, eventType: usage}", wantRoller: true},
+		{
+			name:       "rollUp true",
+			body:       "{kind: dynamodb, connection: ddb, eventType: usage, rollUp: true}",
+			wantRoller: true,
+		},
+		{name: "rollUp false: off", body: "{kind: dynamodb, connection: ddb, eventType: usage, rollUp: false}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: "+tt.body+"\n", dynamoEnv())
+
+			built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
+				Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			got := inner[*dynamodbexporter.Exporter](t, &built[0])
+			assert.Equal(t, tt.wantRoller, got.Roller != nil)
+		})
+	}
+}

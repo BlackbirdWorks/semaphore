@@ -170,10 +170,8 @@ var (
 
 ## sdk/v1/usage/adapters/dynamodbstore
 const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
-func (r *Roller) Marker(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, start "time".Time,
-) (Marker, error)
 func (r *Roller) Markers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
+func (r *Roller) PeekMarkers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
 func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
@@ -200,6 +198,7 @@ type Client interface {
 type Marker struct {
 	At		"time".Time
 	Pass		int64
+	Items		int64
 	Found		bool
 	Final		bool
 	Confirmed	bool
@@ -337,6 +336,8 @@ const (
 	AttrAt		= "at"
 	AttrExp		= "exp"
 	AttrPass	= "pass"
+
+	AttrItems	= "items"
 	AttrFinal	= "final"
 
 	AttrConfirmed	= "confirmed"

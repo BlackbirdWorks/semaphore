@@ -91,6 +91,8 @@ type Exporter struct {
 	gate chan struct{}
 	// Table is the name of the table; empty means [DefaultTable].
 	Table string
+	// rollClasses are the classes of failure of the roll-up that were logged and have not stopped since.
+	rollClasses map[string]struct{}
 	// ledger holds the running totals of this writer; ledgerMu guards it (a short lock: no call to the store is made
 	// under it).
 	ledger ledger
@@ -107,7 +109,6 @@ type Exporter struct {
 	mu              sync.Mutex
 	skipping        bool
 	noTable         bool
-	rollFailing     bool
 }
 
 // IsBulk reports true: the records are written once for each flush.

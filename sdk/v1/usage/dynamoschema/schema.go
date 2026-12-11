@@ -22,7 +22,10 @@ const (
 	AttrAt      = "at"
 	AttrExp     = "exp"
 	AttrPass    = "pass"
-	AttrFinal   = "final"
+	// AttrItems is the attribute of the marker that holds the number of flag items in the aggregate partition after the
+	// pass that wrote the marker.
+	AttrItems = "items"
+	AttrFinal = "final"
 	// AttrConfirmed is the attribute of the marker that says the confirm pass ran: nothing folds the bucket after it.
 	AttrConfirmed = "confirmed"
 	AttrUntil     = "until"

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,7 +32,7 @@ func rollSeed(t *testing.T, seed exporterSeeder) {
 
 	seed.Add(usage.Flag{FlagSet: rollSet, Key: flagA}, at, 4)
 	seed.Add(usage.Flag{FlagSet: rollSet, Key: flagA}, at, 3)
-	seed.Add(usage.Flag{FlagSet: rollSet, Key: "flag-b"}, at, 5)
+	seed.Add(usage.Flag{FlagSet: rollSet, Key: flagB}, at, 5)
 }
 
 // The fold on the emulator: real BatchWriteItem, the aggregate partition read by the reader, one query.
@@ -66,7 +68,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 		got[one.Key] = one.Buckets[0].Count
 	}
 
-	assert.Equal(t, map[string]int64{flagA: 7, "flag-b": 5}, got)
+	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, got)
 
 	// a second pass over the unchanged bucket writes nothing
 	again, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
@@ -75,6 +77,65 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Zero(t, again.ItemsWritten)
+
+	// the aggregate path: a number written into an aggregate directly is the number the reads return, named (the
+	// BatchGetItem of the marker and the flag items, with the projection of the reader) and whole (the Query of the
+	// aggregate partition), so the answer cannot come from the packed items
+	tbl.put(t, map[string]types.AttributeValue{
+		"pk": strAttr(dynamoschema.AggHourPK(rollSet, rollHour())), "sk": strAttr(dynamoschema.AggSK(flagA)),
+		dynamoschema.AttrN: numAttr(99), dynamoschema.AttrExp: numAttr(readNow().Add(24 * time.Hour).Unix()),
+	})
+
+	named, err := reader.Counts(
+		t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), []string{flagA, flagB},
+	)
+	require.NoError(t, err)
+	require.Len(t, named, 2)
+	assert.Equal(t, int64(99), named[0].Buckets[0].Count, "named read: the aggregate, not the packed 7")
+	assert.Equal(t, int64(5), named[1].Buckets[0].Count)
+
+	whole, err := reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int64{flagA: 99, flagB: 5}, countsOf(whole), "whole set: the aggregate partition")
+
+	// a flag item that is missing while the marker says two: the whole set falls back to the packed items and returns
+	// the true numbers; the named read of the flag does too
+	_, err = tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{
+		TableName: aws.String(tbl.name),
+		Key: map[string]types.AttributeValue{
+			"pk": strAttr(dynamoschema.AggHourPK(rollSet, rollHour())), "sk": strAttr(dynamoschema.AggSK(flagB)),
+		},
+	})
+	require.NoError(t, err)
+
+	whole, err = reader.Counts(t.Context(), rollSet, store.Hour, rollHour(), rollHour().Add(time.Hour), nil)
+	require.NoError(t, err)
+	assert.Equal(
+		t,
+		map[string]int64{flagA: 7, flagB: 5},
+		countsOf(whole),
+		"the packed items: fewer flags than the marker says",
+	)
+
+	named, err = reader.Counts(
+		t.Context(),
+		rollSet,
+		store.Hour,
+		rollHour(),
+		rollHour().Add(time.Hour),
+		[]string{flagB},
+	)
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), named[0].Buckets[0].Count, "a flag with no aggregate: its packed items")
+}
+
+func countsOf(series []store.KeySeries) map[string]int64 {
+	out := map[string]int64{}
+	for _, one := range series {
+		out[one.Key] = one.Buckets[0].Count
+	}
+
+	return out
 }
 
 func putClaim(t *testing.T, tbl table, until time.Time) {

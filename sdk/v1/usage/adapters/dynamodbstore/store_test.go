@@ -259,10 +259,10 @@ func TestStore_Counts(t *testing.T) {
 				expired(
 					bucketItem(hour1, "gone", "1"),
 				),
-				withAttr(bucketItem(hour1, "late", "2"), "exp", numAttr("4085294401")),
+				withAttr(bucketItem(hour1, rollLate, "2"), "exp", numAttr("4085294401")),
 				withAttr(bucketItem(hour1, "forever", "3"), "exp", nil),
 			},
-			want: map[string][]int64{"late": {2, 0}, "forever": {3, 0}},
+			want: map[string][]int64{rollLate: {2, 0}, "forever": {3, 0}},
 		},
 	}
 

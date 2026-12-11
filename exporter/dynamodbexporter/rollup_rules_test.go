@@ -170,16 +170,14 @@ func TestExporter_RollUpDuty_FleetReplaced(t *testing.T) {
 	w.count(t, fresh, "other-flag", 1)
 	fresh.tick(w.table.Now())
 
-	marker, err := fresh.exp.Roller.Marker(t.Context(), globalSet, store.Hour, hourOfStart())
-	require.NoError(t, err)
+	marker := markerAt(t, fresh.exp.Roller, store.Hour, hourOfStart())
 	assert.True(t, marker.Found, "the hour was folded by a relay that never counted it")
 
 	day := hourOfStart().Truncate(24 * time.Hour)
 	w.table.Advance(dynamoschema.FirstPassAt(day.Add(24*time.Hour)).Sub(w.table.Now()) + time.Minute)
 	fresh.tick(w.table.Now())
 
-	marker, err = fresh.exp.Roller.Marker(t.Context(), globalSet, store.Day, day)
-	require.NoError(t, err)
+	marker = markerAt(t, fresh.exp.Roller, store.Day, day)
 	assert.True(t, marker.Found, "the day was folded by a relay that never counted it")
 }
 

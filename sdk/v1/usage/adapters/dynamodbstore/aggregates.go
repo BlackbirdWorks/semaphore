@@ -31,13 +31,6 @@ type bucketAggregate struct {
 	marker Marker
 }
 
-// trusted reports whether the aggregates may be used: the marker is there and was written at least
-// [dynamoschema.ReplicationMargin] ago. A younger marker may have reached this region before the aggregates it covers
-// (the items of a global table replicate on their own, in no order), so it counts as none.
-func (b *bucketAggregate) trusted(now int64) bool {
-	return b.marker.Found && now-b.marker.At.Unix() >= int64(dynamoschema.ReplicationMargin/time.Second)
-}
-
 // aggregates collects what the parallel reads find of the aggregates, for each position of the answer.
 type aggregates struct {
 	byPos map[int]*bucketAggregate
@@ -80,24 +73,26 @@ func (a *aggregates) take(pos int, partition string, held item, now int64) {
 	}
 }
 
-// readAgain is what has to be read from the packed items after the aggregates were taken: whole buckets (no trusted
-// marker) and flags of the buckets that have one.
+// readAgain is what has to be read from the packed items after the aggregates were taken: whole buckets (no marker,
+// or a partition with fewer flag items than the marker says) and flags of the buckets that have one.
 type readAgain struct {
 	partial map[int][]string
 	missing []int
 }
 
-// commit adds the aggregates of the buckets whose marker is trusted to the answer. It returns the positions of the
-// buckets that have to be read from the packed items (no trusted marker), and for the named flags (keys) the flags of
-// the other buckets that have no aggregate while the marker is not confirmed: the aggregate may not have reached this
-// region, or the flag may have been counted by a late record only, so its packed items are read.
-func (a *aggregates) commit(found *tally, positions []int, keys []string, now int64) readAgain {
+// commit adds the aggregates of the buckets that have a marker to the answer, whatever its age (an aggregate only
+// grows: the sum of a fold never goes down, and nothing deletes one). It returns the positions of the buckets that have
+// to be read from the packed items: those with no marker, and for a whole set those whose partition holds fewer flag
+// items than the marker says (the aggregates have not all reached this region). For the named flags (keys) it returns
+// the flags of the other buckets that have no aggregate while the marker is not confirmed: the aggregate may not have
+// reached this region, or the flag may have been counted by late records only, so its packed items are read.
+func (a *aggregates) commit(found *tally, positions []int, keys []string) readAgain {
 	again := readAgain{partial: map[int][]string{}}
 	named := namedKeys(keys, dynamoschema.HoldableFlag)
 
 	for _, pos := range positions {
 		held := a.byPos[pos]
-		if held == nil || !held.trusted(now) {
+		if held == nil || !held.marker.Found || (len(keys) == 0 && int64(len(held.counts)) < held.marker.Items) {
 			again.missing = append(again.missing, pos)
 
 			continue

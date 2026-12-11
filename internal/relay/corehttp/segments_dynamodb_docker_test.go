@@ -167,7 +167,7 @@ func (d *ddbTable) putTombstone(t *testing.T, flag string) {
 	item[dynamokey.AttrDel] = &types.AttributeValueMemberBOOL{Value: true}
 	item[dynamokey.AttrUpd] = &types.AttributeValueMemberN{Value: "1796000000001"}
 	item[dynamokey.AttrTTL] = expiry
-	item[dynamokey.AttrExp] = expiry
+	item[dynamoschema.AttrExp] = expiry
 
 	d.put(t, item)
 }
