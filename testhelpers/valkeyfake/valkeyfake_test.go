@@ -370,3 +370,46 @@ func TestStore_LostExecFiresOnTheNextExec(t *testing.T) {
 	assert.NotContains(t, last.Error().Error(), "EXECABORT", "the answer was lost, not given")
 	assert.Zero(t, fake.Pending(), "the fault is used up by that EXEC")
 }
+
+const roleMaster = "master"
+
+func TestStore_Role(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		role     string
+		wantRole string
+		wantLen  int
+	}{
+		"a primary by default":  {role: "", wantRole: roleMaster, wantLen: 3},
+		"a replica":             {role: "slave", wantRole: "slave", wantLen: 5},
+		"a primary set by name": {role: roleMaster, wantRole: roleMaster, wantLen: 3},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := valkeyfake.Start(t, time.Now)
+
+			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			if tt.role != "" {
+				fake.SetRole(tt.role)
+			}
+
+			reply, err := client.Do(t.Context(), client.B().Role().Build()).ToArray()
+			require.NoError(t, err)
+			require.Len(t, reply, tt.wantLen)
+
+			role, err := reply[0].ToString()
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRole, role)
+			assert.Empty(t, fake.Commands(), "ROLE is not logged")
+		})
+	}
+}

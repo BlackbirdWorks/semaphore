@@ -2,7 +2,7 @@
 // [exporter.UsageEvent]) to Valkey or Redis as counters in time buckets, so that the usage of a flag over a period, a
 // series over time, and the flags that were not used since an instant can be read from the store with plain commands.
 //
-// For each flag set and each flush it writes, in one MULTI/EXEC transaction (all times UTC):
+// For each flag set and each flush it writes, in one MULTI/EXEC transaction for each 500 flags (all times UTC):
 //
 //	HINCRBY  <prefix>:{<flagSet>}:h:<YYYY-MM-DDTHH>  <flagKey> <count>   hourly bucket (when hourly retention is on)
 //	HINCRBY  <prefix>:{<flagSet>}:d:<YYYY-MM-DD>     <flagKey> <count>   daily bucket (when daily retention is on)
@@ -10,6 +10,11 @@
 //	ZADD     <prefix>:{<flagSet>}:last GT <unix seconds> <flagKey>        last use, only moves forward
 //	EXPIREAT <prefix>:{<flagSet>}:last <now + longest retention>
 //	ZREMRANGEBYSCORE <prefix>:{<flagSet>}:last -inf (<now - longest retention>
+//	SET      <prefix>:{<flagSet>}:m:<relay>[-<n>] <id> EX 7200            delivery marker of this transaction
+//
+// A flag set with more flags is several transactions, each with the housekeeping commands, its own marker (number n of
+// the transaction, none for the first) and the flags that sort in its range: up to eight go in one round trip. A
+// reply of READONLY (the connection points at a replica) puts the exporter in a read-only state: [Exporter.ReadOnly].
 //
 // The exporter keeps no state: no disk, and no coordination between relay replicas. Replicas only send atomic
 // increments, so the counts of replicas add up on the server.
@@ -56,9 +61,15 @@
 // to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
 // fails.
 //
-// A flush makes one call for the probe of the transaction and one for each flag set, whatever the number of flags in
-// it; [Exporter.RoundTrips] counts the calls (a flush of 10,000 flags of one set that the server takes at the first
-// try is two calls; a refused marker, a resend and the reads of markers add calls).
+// A flush costs the probe of the transaction and one transaction for each 500 flags of a flag set, up to eight
+// transactions of a flag set in one round trip, whatever the number of flags; [Exporter.RoundTrips] counts the round
+// trips, with the read of the role at the first connection (a flush of 10,000 flags of one set that the server takes
+// at the first try is five: the role, the probe and three trips; a refused marker, a resend and the reads of markers
+// add trips).
+//
+// At the first connection the exporter reads ROLE of a client that is not in cluster mode: a replica makes the first
+// flush send one transaction before the rest. The read-only state ([Exporter.ReadOnly]) and its warning come only
+// when that write is refused with READONLY: a replica that accepts writes logs nothing. A failed ROLE is ignored.
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
 // batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for

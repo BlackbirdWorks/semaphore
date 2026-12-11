@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -151,10 +153,19 @@ func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
 		verbs[strings.Fields(command)[0]]++
 	}
 
-	wantVerbs := map[string]int{"HINCRBY": 2 * flags, "EXPIREAT": 3, "ZADD": 1, "ZREMRANGEBYSCORE": 1, "SET": 1}
+	const chunks = flags / kvusage.FlagsPerTransaction
+
+	wantVerbs := map[string]int{
+		"HINCRBY": 2 * flags, "EXPIREAT": 3 * chunks, "ZADD": chunks, "ZREMRANGEBYSCORE": chunks, "SET": chunks,
+	}
 
 	assert.Equal(t, wantVerbs, verbs)
-	assert.Equal(t, int64(2), exp.RoundTrips(), "the probe and one transaction, however many flags")
+	assert.Equal(
+		t,
+		int64(5),
+		exp.RoundTrips(),
+		"the role, the probe and three trips of up to eight transactions of 500 flags",
+	)
 	assert.Equal(t, 0, exp.Remembered(), "a flush that succeeded remembers nothing")
 	assert.Zero(t, exp.Dropped())
 
@@ -180,16 +191,25 @@ func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
 		}
 	}
 
-	require.Len(t, markerKeys, 1)
+	require.Len(t, markerKeys, chunks, "a marker for each transaction")
 
 	want := map[string]entry{
 		hourKey: {Hash: wantCounts, ExpireAt: used.Truncate(time.Hour).Add(2 * time.Hour).Unix()},
 		dayKey:  {Hash: wantCounts, ExpireAt: used.Truncate(24 * time.Hour).Add(25 * time.Hour).Unix()},
 		lastKey: {ZSet: wantLast, ExpireAt: now().Add(time.Hour).Unix()},
-		markerKeys[0]: {
-			Text:     strings.TrimPrefix(markerKeys[0], "p:v1:{s}:m:") + "-1",
-			ExpireAt: now().Add(2 * time.Hour).Unix(),
-		},
+	}
+
+	// the marker of chunk 0 is named by the instance, that of chunk k by the instance and k; its value is the instance
+	// and the number of the transaction (the chunks of the one flag set are numbered in order)
+	instance := strings.TrimPrefix(slices.Min(markerKeys), "p:v1:{s}:m:")
+
+	for idx := range chunks {
+		key := "p:v1:{s}:m:" + instance
+		if idx > 0 {
+			key += "-" + strconv.Itoa(idx)
+		}
+
+		want[key] = entry{Text: instance + "-" + strconv.Itoa(idx+1), ExpireAt: now().Add(2 * time.Hour).Unix()}
 	}
 
 	assert.Equal(t, want, snap)
@@ -467,10 +487,11 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			leaks: []string{prefix},
 		},
 		{
-			name:  "a code that is not a word of codes",
-			reply: "tenant:" + prefix + " too many",
-			code:  "ERR",
-			leaks: []string{"tenant", prefix},
+			name:    "a code that is not a word of codes is owed, not lost",
+			reply:   "tenant:" + prefix + " too many",
+			code:    "UNKNOWN",
+			retried: true,
+			leaks:   []string{"tenant", prefix},
 		},
 	}
 

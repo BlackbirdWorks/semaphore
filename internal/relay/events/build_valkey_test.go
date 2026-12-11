@@ -92,6 +92,8 @@ func TestBuilder_ValkeyExporter(t *testing.T) {
 			assert.Equal(t, tt.wantEventType, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterValkey, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
+			require.NotNil(t, built[0].ReadOnly, "the kind tells its read-only state")
+			assert.Equal(t, got.ReadOnly(), built[0].ReadOnly())
 		})
 	}
 }

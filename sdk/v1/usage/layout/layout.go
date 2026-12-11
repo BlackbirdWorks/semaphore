@@ -90,9 +90,10 @@ func (l Layout) LastKey(flagSet string) string { return l.tag(flagSet) + "last" 
 
 // MarkerKey is the key of the delivery marker of one exporter instance for a flag set: a short-lived string that each
 // transaction of that instance writes (its own id) in the same slot as the other keys of the flag set, so that a writer
-// whose answer was lost can ask whether its last transaction was applied. The instance name is chosen by the writer;
-// there is one key for each flag set and writer, not one for each transaction. Only the Valkey exporter writes and
-// reads it; the readers of the usage never do, and no reader may scan the keys of a flag set.
+// whose answer was lost can ask whether its last transaction was applied. The instance name is chosen by the writer. A
+// flag set that is written in several transactions has one key for each: the writer adds the number of the transaction
+// to its instance name, and a key holds only the id of the last transaction written to it. Only the Valkey exporter
+// writes and reads it; the readers of the usage never do, and no reader may scan the keys of a flag set.
 func (l Layout) MarkerKey(flagSet, instance string) string { return l.tag(flagSet) + "m:" + instance }
 
 func (l Layout) tag(flagSet string) string {

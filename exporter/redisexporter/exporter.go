@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -86,10 +85,14 @@ func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
 // minutes and turns false when the server accepts the marker.
 func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
-// RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
-// transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
-// the number of flags. A refused marker, a resend and the reads of markers add calls.
+// RoundTrips is the number of round trips that this exporter made to the server since it was built: the read of the
+// role at the first connection, the probe of the transaction, the reads of delivery markers and one trip for each
+// transaction (go-redis sends them one after the other), so it does not grow with the number of flags.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
+
+// ReadOnly is true while the server answers the writes of the exporter with READONLY (its connection points at a
+// replica). It then sends one transaction in each flush, and turns false with the first write that the server accepts.
+func (e *Exporter) ReadOnly() bool { return e.engine().ReadOnly() }
 
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return e.engine().Remembered() }
@@ -157,6 +160,7 @@ func (e *Exporter) config() *kvusage.Config {
 		LastUsedRetention:      e.LastUsedRetention,
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
+		SequentialExec:         true,
 	}
 }
 
@@ -218,6 +222,36 @@ func probePipeline(ctx context.Context, cmdable redis.Cmdable) error {
 	return classifyErr(err)
 }
 
+// Replica reads ROLE of the node. A cluster client is not asked: the node that answers is not the one that a key goes
+// to, so it reports false.
+func (c redisClient) Replica(ctx context.Context) (bool, error) {
+	if _, isCluster := c.client.(*redis.ClusterClient); isCluster {
+		return false, nil
+	}
+
+	// a pipeline, like every other call of the exporter: it keeps to the one connection
+	pipe := c.client.Pipeline()
+	answer := pipe.Do(ctx, "ROLE")
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	reply, err := answer.Slice()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	if len(reply) == 0 {
+		return false, nil
+	}
+
+	role, _ := reply[0].(string)
+
+	return role == "slave" || role == "replica", nil
+}
+
 func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) {
 	held, err := c.client.Get(ctx, key).Result()
 	if err == nil {
@@ -231,10 +265,20 @@ func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) 
 	return "", false, classifyErr(err)
 }
 
-// Exec sends one flag set's transaction as MULTI, the commands and EXEC in one plain pipeline on one connection, and
+// Exec sends the transactions one after the other, each in its own round trip.
+func (c redisClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
+	out := make([]kvusage.TxResult, len(txs))
+	for i, ops := range txs {
+		out[i] = c.execOne(ctx, ops)
+	}
+
+	return out
+}
+
+// execOne sends one transaction as MULTI, the commands and EXEC in one plain pipeline on one connection, and
 // reads every reply of it. A TxPipeline would stop reading at the first reply when MULTI is refused (the commands that
 // follow then run on the server one by one, with their replies unread), so the adapter could only guess that they ran.
-func (c redisClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
+func (c redisClient) execOne(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
 	var pipe redis.Pipeliner
 
 	// on a cluster the transaction goes to the primary of the slot of its keys, which share one
@@ -334,7 +378,7 @@ func classifyErr(err error) error {
 	}
 
 	if reply, ok := errors.AsType[redis.Error](err); ok {
-		return fmt.Errorf("%w", kvusage.NewServerError(replycode.Of(reply.Error()), reply.Error()))
+		return fmt.Errorf("%w", kvusage.NewReplyError(reply.Error()))
 	}
 
 	return fmt.Errorf("%w", err)

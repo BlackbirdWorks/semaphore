@@ -181,14 +181,15 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		code        string
-		wantDropped int64
-		wantErr     bool
+		code         string
+		wantDropped  int64
+		wantErr      bool
+		wantReadOnly bool
 	}{
 		{code: "NOPERM x", wantDropped: 5},
 		{code: "WRONGTYPE x", wantDropped: 5},
 		{code: "ERR x", wantDropped: 5},
-		{code: "READONLY x", wantErr: true},
+		{code: "READONLY x", wantErr: true, wantReadOnly: true},
 		{code: "MASTERDOWN x", wantErr: true},
 		{code: "LOADING x", wantErr: true},
 		{code: "BUSY x", wantErr: true},
@@ -201,6 +202,8 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 		{code: "NOAUTH x", wantErr: true},
 		{code: "WRONGPASS x", wantErr: true},
 		{code: "FOOBAR x", wantErr: true},
+		{code: "upstream timeout", wantErr: true},
+		{code: "-", wantErr: true},
 	}
 
 	for _, tt := range tests {
@@ -215,7 +218,7 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
 			fake.InjectQueueReply(tt.code, 0)
 
-			if tt.wantErr {
+			if tt.wantErr && !tt.wantReadOnly {
 				fake.InjectQueueReply(tt.code, 0)
 			}
 
@@ -227,6 +230,65 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 				require.NoError(t, err)
 			}
 
+			assert.Equal(t, tt.wantDropped, exp.Dropped())
+			assert.Equal(t, tt.wantReadOnly, exp.ReadOnly(), "READONLY, and only it, is the read-only state")
+		})
+	}
+}
+
+// TestExporter_Export_ReplyWithoutCodeIsOwed: a queue-time reply that begins with no code word (the text of a proxy in
+// front of the server) is a passing condition, not a refusal for good: the flush fails, nothing is counted as lost,
+// and the records are sent again and counted once when the server is back. A reply that really begins with ERR is
+// dropped once.
+func TestExporter_Export_ReplyWithoutCodeIsOwed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		reply       string
+		wantErr     bool
+		wantDropped int64
+		wantCounted int64
+	}{
+		{name: "a proxy's text", reply: "upstream timeout", wantErr: true, wantCounted: 5},
+		{name: "a real ERR reply", reply: "ERR unknown command", wantDropped: 5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake := fakeEnv(t)
+			exp := hourOnly(store)
+
+			t.Cleanup(func() { _ = exp.Close() })
+
+			used := now().Add(-time.Minute)
+			events := []exporter.ExportableEvent{usage("s", "a", 5, used)}
+
+			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
+			fake.InjectQueueReply(tt.reply, 0)
+
+			if tt.wantErr {
+				fake.InjectQueueReply(tt.reply, 0)
+			}
+
+			err := exp.Export(t.Context(), events)
+			if tt.wantErr {
+				require.ErrorIs(t, err, valkeyexporter.ErrBatch)
+				assert.Contains(t, err.Error(), "store replied UNKNOWN")
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantDropped, exp.Dropped())
+
+			if tt.wantErr {
+				require.NoError(t, exp.Export(t.Context(), events), "the server is back: the batch that stayed goes")
+			}
+
+			hash, _ := fake.Hash(hourKey("p", "s", hourOf(used)))
+			assert.Equal(t, tt.wantCounted, hash["a"], "counted once, or never for a refusal for good")
 			assert.Equal(t, tt.wantDropped, exp.Dropped())
 		})
 	}

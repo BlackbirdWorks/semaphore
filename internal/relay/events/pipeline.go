@@ -210,25 +210,34 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 // back to the engine manager, which keeps the events.
 func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err error) error {
 	keep := !c.pipe.Retry.Drop
+	class := classify(err)
 
 	logger := logctx.From(ctx)
 	attrs := []slog.Attr{
-		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(classify(err))),
+		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(class)),
 		slogkit.Err(err),
 	}
 
-	if keep {
+	verdict := c.failures.note(class, err.Error(), c.now())
+
+	switch {
+	case verdict.kind == failureQuiet:
+		// the same failure as the last line: its counters (drops, flush failures) carry the rest
+	case verdict.kind == failureReminder:
+		attrs = append(attrs, slog.Int("failedFlushes", verdict.failed))
+		logger.LogAttrs(ctx, failureLevel(keep), "the export still fails: the failure goes on", attrs...)
+	case keep:
 		logger.LogAttrs(
 			ctx,
 			slog.LevelWarn,
 			"a batch is kept for the next flush: the export failed through every attempt",
-			attrs...)
-	} else {
+			append(attrs, slog.Bool("messageChanged", verdict.kind == failureChanged))...)
+	default:
 		logger.LogAttrs(
 			ctx,
 			slog.LevelError,
 			"a batch is dropped: the export failed through every attempt",
-			attrs...)
+			append(attrs, slog.Bool("messageChanged", verdict.kind == failureChanged))...)
 	}
 
 	if keep {
@@ -241,4 +250,14 @@ func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err
 	c.name.exhausted.Add(dropped)
 
 	return nil
+}
+
+// failureLevel is the level of the log of a failure that goes on: a batch that is kept is a warning, one that is
+// dropped is an error.
+func failureLevel(keep bool) slog.Level {
+	if keep {
+		return slog.LevelWarn
+	}
+
+	return slog.LevelError
 }

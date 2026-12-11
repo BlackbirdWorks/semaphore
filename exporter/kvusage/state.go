@@ -256,16 +256,28 @@ func (e *Engine) forgetEvicted(events []exporter.ExportableEvent) {
 }
 
 func (e *Engine) pruneAttempts(held map[*exporter.UsageEvent]struct{}) {
-	for name, att := range e.markers {
-		for rec := range att.records {
-			if _, ok := held[rec]; !ok {
-				delete(att.records, rec)
+	for name, atts := range e.markers {
+		kept := atts[:0]
+
+		for _, att := range atts {
+			for rec := range att.records {
+				if _, ok := held[rec]; !ok {
+					delete(att.records, rec)
+				}
+			}
+
+			if len(att.records) > 0 {
+				kept = append(kept, att)
 			}
 		}
 
-		if len(att.records) == 0 {
+		if len(kept) == 0 {
 			delete(e.markers, name)
+
+			continue
 		}
+
+		e.markers[name] = kept
 	}
 }
 

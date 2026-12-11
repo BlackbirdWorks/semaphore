@@ -25,6 +25,8 @@ type clientConn struct {
 	Client
 
 	trips *atomic.Int64
+	// sequential is set for a client that sends the transactions of one call one after the other: each is a trip.
+	sequential bool
 }
 
 func (c *clientConn) Probe(ctx context.Context) error {
@@ -38,6 +40,17 @@ func (c *clientConn) Probe(ctx context.Context) error {
 	return nil
 }
 
+func (c *clientConn) Replica(ctx context.Context) (bool, error) {
+	c.trips.Add(1)
+
+	replica, err := c.Client.Replica(ctx)
+	if err != nil {
+		return false, fmt.Errorf("role: %w", err)
+	}
+
+	return replica, nil
+}
+
 func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) {
 	c.trips.Add(1)
 
@@ -49,10 +62,14 @@ func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) 
 	return value, found, nil
 }
 
-func (c *clientConn) Exec(ctx context.Context, ops []Op) TxResult {
-	c.trips.Add(1)
+func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
+	if c.sequential {
+		c.trips.Add(int64(len(txs)))
+	} else {
+		c.trips.Add(1)
+	}
 
-	return c.Client.Exec(ctx, ops)
+	return c.Client.Exec(ctx, txs)
 }
 
 // Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
@@ -63,7 +80,7 @@ type Engine struct {
 	slow          map[string]struct{}
 	fails         map[string]failRun
 	openBatch     map[*exporter.UsageEvent]struct{}
-	markers       map[string]attempt
+	markers       map[string][]attempt
 	markerRetryAt time.Time
 	errPrefix     string
 	droppedCode   string
@@ -77,8 +94,11 @@ type Engine struct {
 	noTx          bool
 	droppedCounts bool
 	markerRefused atomic.Bool
+	readOnly      atomic.Bool
+	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
 	setRefused    bool
 	getRefused    bool
+	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
 	overFlushes   int
 	markerSeq     uint64
 }
@@ -91,13 +111,20 @@ func New() *Engine {
 // Dropped returns the sum of increments lost for good due to permanent refusals or retry limits.
 func (e *Engine) Dropped() int64 { return e.dropped.Load() }
 
-// RoundTrips returns the number of calls that the engine made to the store since it was built: the probe of the
-// transaction, the reads of delivery markers and the transaction of each flag set (one pipeline, however many flags the
-// set holds). It does not grow with the number of flags of a flush.
+// RoundTrips returns the number of round trips that the engine made to the store since it was built: the probe of the
+// transaction, the reads of delivery markers and the transactions of the flag sets: up to eight transactions of one
+// flag set share a trip, or one trip each for a client that sends them one by one ([Config.SequentialExec]). It does
+// not grow with the number of flags of a flush, only with the number of transactions.
 func (e *Engine) RoundTrips() int64 { return e.roundTrips.Load() }
 
 // MarkerRefused reports whether the store currently refuses delivery marker commands (SET/GET).
 func (e *Engine) MarkerRefused() bool { return e.markerRefused.Load() }
+
+// ReadOnly reports whether the store answered the last write with READONLY: the connection points at a replica (on a
+// Global Datastore, a cluster of a secondary region). While it is true each flush sends one transaction of one flag
+// set (the smallest write the flush makes anyway) and stops at once if the store still refuses; the state ends with the
+// first write that the store accepts.
+func (e *Engine) ReadOnly() bool { return e.readOnly.Load() }
 
 // Remembered returns the number of usage records currently remembered as written after a failed flush.
 func (e *Engine) Remembered() int { return int(e.remembered.Load()) }
@@ -226,9 +253,10 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
 	}
 
-	wrapped := &clientConn{Client: client, trips: &e.roundTrips}
+	wrapped := &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
 	e.errPrefix = cfg.ErrorPrefix
 	e.client = wrapped
+	e.checkRole = true
 
 	return wrapped, nil
 }
@@ -245,7 +273,7 @@ func (e *Engine) flush(
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout(cfg))
 	defer cancel()
 
-	err = e.probe(ctx, cfg, client)
+	err = e.prepare(ctx, cfg, client)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -256,7 +284,9 @@ func (e *Engine) flush(
 		pending = e.sendOrder(batch.SetNames())
 	)
 
-	for round := 0; round < rounds && len(pending) > 0; round++ {
+	state.trial = e.readOnly.Load() || e.suspect.Load()
+
+	for round := 0; round < rounds && len(pending) > 0 && !state.stopped; round++ {
 		var failed error
 
 		pending, failed = e.round(ctx, cfg, client, keys, pending, now, &state)
@@ -279,6 +309,10 @@ func (e *Engine) flush(
 	e.settleMarkers(done)
 
 	switch {
+	case len(pending) > 0 && state.stopped:
+		return done, state.sent, fmt.Errorf(
+			"%w: %w, %d of %d flag sets not written: %w", cfg.ErrBatch, exporter.ErrReadOnly, len(pending),
+			len(batch.Sets), first)
 	case len(pending) > 0:
 		return done, state.sent, fmt.Errorf(
 			"%w: %d of %d flag sets not written: %w", cfg.ErrBatch, len(pending), len(batch.Sets), first)
@@ -287,6 +321,18 @@ func (e *Engine) flush(
 	}
 
 	return done, state.sent, nil
+}
+
+// prepare reads the role of a new connection and probes the store. A read-only or suspected store is asked with the
+// first transaction itself: a probe would only add a round trip.
+func (e *Engine) prepare(ctx context.Context, cfg *Config, client Client) error {
+	e.startupRole(ctx, client)
+
+	if e.readOnly.Load() || e.suspect.Load() {
+		return nil
+	}
+
+	return e.probe(ctx, cfg, client)
 }
 
 func (e *Engine) probe(ctx context.Context, cfg *Config, client Client) error {
@@ -342,7 +388,14 @@ func (e *Engine) round(
 
 	// one pipeline for each flag set: on a cluster the commands of one call must share a slot, and a transaction's keys
 	// do (the hash tag of the flag set)
-	for _, name := range pending {
+	for i, name := range pending {
+		if state.stopped {
+			// the store refused with READONLY: nothing more is sent in this flush
+			retry = append(retry, pending[i:]...)
+
+			break
+		}
+
 		again, failure := e.sendSet(ctx, cfg, client, keys, name, now, state)
 		if again {
 			retry = append(retry, name)
@@ -357,7 +410,7 @@ func (e *Engine) sendSet(
 	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
 	state *flushState,
 ) (bool, error) {
-	stop, err := e.settleEarlier(ctx, cfg, client, keys, name, now, state)
+	stop, err := e.settleEarlier(ctx, cfg, client, name, now, state)
 	if stop {
 		return err != nil, err
 	}
@@ -372,94 +425,53 @@ func (e *Engine) sendSet(
 		return false, nil
 	}
 
-	mark, res, live := e.transmit(ctx, cfg, client, keys, name, set, now, state)
-
-	if live && res.retry && ctx.Err() != nil {
-		// this call used up the deadline: the sets after it never got their turn
-		e.markSlow(name)
-	}
-
-	if res.ambiguous && live && mark.use {
-		e.openMarker(name, mark.id, carried, now)
-	}
-
-	state.lost.add(res)
-
-	if res.applied {
-		state.outage = cmpErr(state.outage, res.err)
-	}
-
-	return res.retry, res.err
-}
-
-func (e *Engine) transmit(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, set *usagefold.Set,
-	now time.Time, state *flushState,
-) (marker, verdict, bool) {
-	mark := e.newMarker(keys, name, now)
-	ops := buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
-	live := ctx.Err() == nil
-
-	if live {
-		state.sent[name] = struct{}{}
-	}
-
-	txRes := client.Exec(ctx, ops)
-	res := judge(cfg, &txRes, ops, mark.use)
-
-	if res.markerRefused {
-		e.noteMarker(ctx, markerSet, true, now)
-
-		mark = mark.without()
-		ops = buildOps(cfg.LastUsedRetention, keys, name, set, now, mark)
-		txRes = client.Exec(ctx, ops)
-		res = judge(cfg, &txRes, ops, false)
-	}
-
-	switch {
-	case res.markerDenied:
-		e.noteMarker(ctx, markerSet, true, now)
-	case res.committed && mark.use:
-		e.noteMarker(ctx, markerSet, false, now)
-	}
-
-	return mark, res, live
-}
-
-func (e *Engine) settleEarlier(
-	ctx context.Context, cfg *Config, client Client, keys layout.Layout, name string, now time.Time,
-	state *flushState,
-) (bool, error) {
-	live := ctx.Err() == nil
-	prior, _ := e.attemptOf(name)
-
-	delivered, unknown, err := e.resolve(ctx, cfg, client, keys, name, now)
+	chunks, err := chunksOf(cfg, set, carried, now)
 	if err != nil {
-		if live {
-			state.sent[name] = struct{}{}
-
-			if ctx.Err() != nil {
-				e.markSlow(name)
-			}
-		}
-
 		return true, err
 	}
 
-	switch {
-	case delivered:
-		e.settleDelivered(prior)
-	case unknown:
-		// not sent again: a double count is worse than an honest, counted loss
-		e.settleDelivered(prior)
-		e.dropped.Add(prior.counts())
+	snd := &sender{eng: e, cfg: cfg, client: client, state: state, keys: keys, name: name, now: now}
 
-		state.unconfirmed.sets++
-		state.unconfirmed.records += len(prior.records)
-		state.unconfirmed.counts += prior.counts()
+	return e.transmit(ctx, snd, chunks)
+}
+
+func (e *Engine) settleEarlier(
+	ctx context.Context, cfg *Config, client Client, name string, now time.Time, state *flushState,
+) (bool, error) {
+	live := ctx.Err() == nil
+
+	for {
+		prior, open := e.nextAttempt(name)
+		if !open {
+			return false, nil
+		}
+
+		delivered, unknown, err := e.resolve(ctx, cfg, client, name, prior, now)
+		if err != nil {
+			if live {
+				state.sent[name] = struct{}{}
+
+				if ctx.Err() != nil {
+					e.markSlow(name)
+				}
+			}
+
+			return true, err
+		}
+
+		switch {
+		case delivered:
+			e.settleDelivered(prior)
+		case unknown:
+			// not sent again: a double count is worse than an honest, counted loss
+			e.settleDelivered(prior)
+			e.dropped.Add(prior.counts())
+
+			state.unconfirmed.sets++
+			state.unconfirmed.records += len(prior.records)
+			state.unconfirmed.counts += prior.counts()
+		}
 	}
-
-	return false, nil
 }
 
 func (e *Engine) owed(
@@ -498,6 +510,8 @@ type flushState struct {
 	batch       usagefold.Batch
 	lost        lossTally
 	unconfirmed unconfirmedTally
+	stopped     bool
+	trial       bool
 }
 
 type unconfirmedTally struct {

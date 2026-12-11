@@ -2,7 +2,12 @@ package exporter
 
 import (
 	"context"
+	"errors"
 )
+
+// ErrReadOnly is wrapped by the error of an exporter whose destination refuses writes because it is read-only (a
+// replica, a secondary region of a global datastore). The relay gives such a flush its own error class, readOnly.
+var ErrReadOnly = errors.New("the store is read-only")
 
 // Exporter sends evaluation events to a destination. It is the one interface of the exporter port: every exporter
 // of the module implements it, and so does a custom exporter.

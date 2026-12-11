@@ -80,6 +80,8 @@ func TestBuilder_RedisExporter(t *testing.T) {
 			assert.Equal(t, bootstrap.ExporterRedis, built[0].Kind)
 			assert.Same(t, got, built[0].Closer)
 			assert.NotNil(t, built[0].Usage, "the kind serves the usage read routes")
+			require.NotNil(t, built[0].ReadOnly, "the kind tells its read-only state")
+			assert.False(t, built[0].ReadOnly())
 		})
 	}
 }

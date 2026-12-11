@@ -134,11 +134,19 @@ When a drain is cut, what still waits is counted as dropped at once; the context
 | `semaphore_events_dropped_total` | `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`) |
 | `semaphore_exporter_queued_events`, `semaphore_exporter_waiting_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
 | `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`) |
+| `semaphore_exporter_read_only` | `exporter`, `kind` (`1` while the destination of the exporter is read-only, `0` otherwise and for the kinds that cannot tell; only the valkey and redis usage exporters tell) |
 | `semaphore_exporter_state` | `exporter`, `kind`, `state` (`running`, `draining`, `stopped`, `cut`) |
 | `semaphore_notifier_queued_changes` | `notifier`, `kind` |
 | `semaphore_notifier_changes_total` | `notifier`, `kind`, `result` (`delivered`, `error`, `panic`, `dropped`) |
 
 The `events` section of `/info` shows the state, the policy and the
-counters of each exporter.
+counters of each exporter. `lastError` is the class of the last failed flush: `none`, `timeout`, `canceled`, `panic`,
+`readOnly` (the destination is a replica) or `other`. `readOnly` is `true` while the destination refuses writes.
+
+A failure that goes on logs one line for its class, one when its class changes, one when the error text changes (the
+first 64 bytes are compared; at most one such line a minute, so a text that carries a port or a request id cannot log
+one line for each flush), a reminder every 15 minutes with the class, the current error and the number of flushes that
+failed since the last line, and one line when the exporter exports again; `flushFailures` and the drop counters carry
+the rest.
 
 The `flagSets` selector of an exporter is reserved and not implemented.

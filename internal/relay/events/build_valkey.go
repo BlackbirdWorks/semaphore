@@ -69,6 +69,7 @@ func (b Builder) valkeyExporter(
 		Exporter: built,
 		closer:   built,
 		usage:    ret.source(openValkeyStore(built), b.Now, b.tracing()),
+		readOnly: built.ReadOnly,
 	}, nil
 }
 

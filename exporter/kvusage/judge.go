@@ -8,6 +8,7 @@ import (
 const (
 	codeExecAbort = "EXECABORT"
 	codeNoPerm    = "NOPERM"
+	codeReadOnly  = "READONLY"
 )
 
 // verdict is what the replies of one transaction say.
@@ -22,6 +23,7 @@ type verdict struct {
 	committed     bool
 	markerRefused bool
 	markerDenied  bool
+	readOnly      bool
 	applied       bool
 }
 
@@ -45,6 +47,25 @@ func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
 		return judgeCommitted(cfg, res.ExecElems, ops, marked)
 	}
 
+	queued, refused := judgeQueue(cfg, res, ops)
+	if refused {
+		return queued
+	}
+
+	if code, ok := replyCodeOf(res.ExecErr); ok && code == codeReadOnly {
+		return readOnlyVerdict(cfg, res.ExecErr)
+	}
+
+	return verdict{retry: true, err: execCause(cfg, res.ExecErr), ambiguous: !replied(res.ExecErr)}
+}
+
+// readOnlyVerdict is the verdict of a reply of READONLY: the store is a replica; the flush stops and tries again later.
+func readOnlyVerdict(cfg *Config, err error) verdict {
+	return verdict{retry: true, readOnly: true, err: replyOnly(cfg, err)}
+}
+
+// judgeQueue is the verdict of a command that the server refused when it was queued, if one was.
+func judgeQueue(cfg *Config, res *TxResult, ops []Op) (verdict, bool) {
 	for i, err := range res.QueueErrs {
 		if i >= len(ops) {
 			break
@@ -55,19 +76,23 @@ func judge(cfg *Config, res *TxResult, ops []Op, marked bool) verdict {
 			continue
 		}
 
+		if code == codeReadOnly {
+			return readOnlyVerdict(cfg, err), true
+		}
+
 		if refusedForGood(code) {
 			var total int64
 			for idx := range ops {
 				total += ops[idx].Weight
 			}
 
-			return verdict{code: code, command: ops[i].Verb(), lost: total, refused: len(ops)}
+			return verdict{code: code, command: ops[i].Verb(), lost: total, refused: len(ops)}, true
 		}
 
-		return verdict{retry: true, err: replyOnly(cfg, err)}
+		return verdict{retry: true, err: replyOnly(cfg, err)}, true
 	}
 
-	return verdict{retry: true, err: execCause(cfg, res.ExecErr), ambiguous: !replied(res.ExecErr)}
+	return verdict{}, false
 }
 
 func markerRefusedOnly(queueErrs []error, opCount int) bool {
