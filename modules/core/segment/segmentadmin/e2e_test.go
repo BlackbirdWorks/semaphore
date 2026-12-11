@@ -966,8 +966,9 @@ func TestE2EWriterACL(t *testing.T) {
 }
 
 // notNeeded are the commands of the line that no path of this store needs. The SDK paths run on a single node only (a
-// cluster was not verified), so on a cluster the commands that only they send are not needed (the apply script of the writer is the only sender of SREM); and +script|load is what
-// valkey-go sends to load a script on a single node, where go-redis sends EVAL again.
+// cluster was not verified), so on a cluster the commands that only they send are not needed (SREM is sent only by the
+// apply script of the writer); and +script|load is what valkey-go sends to load a script on a single node, where
+// go-redis sends EVAL again.
 func notNeeded(maker string, srv *segmenttest.Server) []string {
 	var none []string
 
