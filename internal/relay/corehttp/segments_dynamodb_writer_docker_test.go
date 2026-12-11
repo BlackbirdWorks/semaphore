@@ -1,0 +1,176 @@
+//go:build docker
+
+package corehttp_test
+
+import (
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+)
+
+// ddbWriterFlags names the flag that each segment of the writer rows is behind.
+var ddbWriterFlags = map[string]string{"f-keys": ddbKeysSeg, "f-set": ddbSetSeg, "f-snap": ddbSnapSeg}
+
+// ddbWriterRig is a relay that serves the table that the SDK writer changes.
+type ddbWriterRig struct {
+	rig    *v2
+	tbl    *ddbTable
+	backed *dynamostore.Store
+	writer *segments.Writer
+}
+
+func newDDBWriterRig(t *testing.T) *ddbWriterRig {
+	t.Helper()
+
+	tbl := newDDBTable(t)
+
+	for flag, seg := range ddbWriterFlags {
+		tbl.putFlag(t, flag, seg)
+	}
+
+	backend, err := dynamostore.New(tbl.client, tbl.name)
+	require.NoError(t, err)
+
+	writer, err := segments.New(backend, []segments.Definition{
+		{Name: ddbKeysSeg, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: ddbSetSeg, Mode: segments.ModeLookup, Layout: segments.LayoutSet},
+		{Name: ddbSnapSeg, Mode: segments.ModeSnapshot, Layout: segments.LayoutSet},
+	})
+	require.NoError(t, err)
+
+	for _, seg := range []string{ddbKeysSeg, ddbSetSeg, ddbSnapSeg} {
+		_, err = writer.Set(t.Context(), seg, []string{ddbMemberA})
+		require.NoError(t, err)
+	}
+
+	env := map[string]string{"E2E_DDB_AK": gopherstack.AccessKey, "E2E_DDB_SK": gopherstack.SecretKey}
+
+	rig := newV2With(t, &v2Options{
+		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
+			tbl.endpoint + "\n    table: " + tbl.name + "\n    consistentRead: true\n" +
+			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
+			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
+		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+			value, ok := env[name]
+
+			return value, ok
+		}},
+		extra: resolverSection, cold: true,
+	})
+	rig.flagLines = []string{"{connection: " + ddbConn + ", key: " + ddbFlagFile + ".json}"}
+	rig.sets = valkeyRigSets()
+	rig.sets[0].Sources = nil
+	rig.segments = map[string][]byte{segObjectName: []byte(ddbSegmentsYAML)}
+
+	rig.publish(t)
+	rig.poll(t)
+
+	return &ddbWriterRig{rig: rig, tbl: tbl, backed: backend, writer: writer}
+}
+
+// await waits for the relay to answer as wanted: the answer changes within the metadata interval.
+func (d *ddbWriterRig) await(t *testing.T, flag, key string, want bool, msg string) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		got, evalErr := tryEval(d.rig, flag, key)
+		if !assert.NoError(collect, evalErr, msg) {
+			return
+		}
+
+		assert.Equal(collect, want, isMember(got), "%s: %+v", msg, got)
+	}, sdkMetaWait, poll, msg)
+}
+
+// version is the metadata version of a segment as the table holds it.
+func (d *ddbWriterRig) version(t *testing.T, name string) int64 {
+	t.Helper()
+
+	meta, found, err := d.backed.Meta(t.Context(), segments.MetaKey("", name))
+	require.NoError(t, err)
+	require.True(t, found, name)
+
+	return meta.Version
+}
+
+// The SDK writer over the DynamoDB adapter changes a keys lookup segment (with its LRU), a set lookup segment and a set
+// snapshot segment, and the relay answers differently within one metadata interval with no step on the relay side. A
+// call that changes nothing raises no version.
+func TestE2E_DynamoDBWriterChangesReachTheRelay(t *testing.T) {
+	t.Parallel()
+
+	env := newDDBWriterRig(t)
+
+	for flag := range ddbWriterFlags {
+		env.await(t, flag, ddbMemberA, true, flag+": a member")
+		env.await(t, flag, ddbMemberB, false, flag+": a non-member (cached for the lookups)")
+	}
+
+	before := map[string]int64{}
+
+	for _, seg := range []string{ddbKeysSeg, ddbSetSeg, ddbSnapSeg} {
+		before[seg] = env.version(t, seg)
+	}
+
+	// no change: the same members again
+	for _, seg := range []string{ddbKeysSeg, ddbSetSeg, ddbSnapSeg} {
+		rep, err := env.writer.Set(t.Context(), seg, []string{ddbMemberA})
+		require.NoError(t, err)
+		assert.Zero(t, rep.Added+rep.Removed, seg)
+		assert.Equal(t, before[seg], env.version(t, seg), "%s: a call that changed nothing raised the version", seg)
+	}
+
+	// a change of each: bob joins, and alice leaves the lookup segments (the sets keep one member: see the last row)
+	for _, seg := range []string{ddbKeysSeg, ddbSetSeg, ddbSnapSeg} {
+		_, err := env.writer.Add(t.Context(), seg, []string{ddbMemberB})
+		require.NoError(t, err)
+		assert.Equal(t, before[seg]+1, env.version(t, seg), "%s: one raise for the changing call", seg)
+	}
+
+	for _, seg := range []string{ddbKeysSeg, ddbSetSeg} {
+		rep, err := env.writer.Remove(t.Context(), seg, []string{ddbMemberA})
+		require.NoError(t, err)
+		assert.Equal(t, int64(1), rep.Removed, seg)
+	}
+
+	for flag := range ddbWriterFlags {
+		env.await(t, flag, ddbMemberB, true, flag+": the added member")
+	}
+
+	env.await(t, "f-keys", ddbMemberA, false, "the removed member of the keys segment")
+	env.await(t, "f-set", ddbMemberA, false, "the removed member of the set segment")
+	env.await(t, "f-snap", ddbMemberA, true, "the snapshot segment kept its first member")
+}
+
+// A set segment that has lost its last member answers "not a member", with no error. The service deletes the attribute
+// of the set with its last element and leaves the item, which the row below reproduces with REMOVE: the writer's own
+// DELETE of the last element is tested on the in-memory fake, because the emulator refuses it
+// (https://github.com/BlackbirdWorks/gopherstack/issues/2576); enable the writer call here when that is fixed.
+func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
+	t.Parallel()
+
+	env := newDDBWriterRig(t)
+
+	env.await(t, "f-set", ddbMemberA, true, "a member before")
+
+	_, err := env.tbl.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
+		TableName:        aws.String(env.tbl.name),
+		Key:              ddbKey(dynamoproto.MetaPK(ddbSetSeg), dynamoproto.SKSet),
+		UpdateExpression: aws.String("REMOVE " + dynamoproto.AttrIDs),
+	})
+	require.NoError(t, err)
+
+	_, err = env.writer.Bump(t.Context(), ddbSetSeg)
+	require.NoError(t, err)
+
+	env.await(t, "f-set", ddbMemberA, false, "no member left")
+}
