@@ -323,10 +323,44 @@ func (f *fakeDynamo) UpdateItem(
 		out.Attributes = pick(item, touched)
 	case types.ReturnValueUpdatedOld:
 		out.Attributes = pick(before, touched)
-	case types.ReturnValueNone, types.ReturnValueAllOld, types.ReturnValueAllNew:
+	case types.ReturnValueAllNew:
+		out.Attributes = maps.Clone(item)
+	case types.ReturnValueNone, types.ReturnValueAllOld:
 	}
 
 	return out, nil
+}
+
+func (f *fakeDynamo) DeleteItem(
+	ctx context.Context, input *dynamodb.DeleteItemInput, _ ...func(*dynamodb.Options),
+) (*dynamodb.DeleteItemOutput, error) {
+	err := f.enter(ctx, "DeleteItem", "DeleteItem")
+	if err != nil {
+		return nil, err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	item := f.items[keyText(input.Key)]
+
+	ok, err := holds(
+		aws.ToString(input.ConditionExpression),
+		input.ExpressionAttributeNames,
+		input.ExpressionAttributeValues,
+		item,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	if !ok {
+		return nil, &types.ConditionalCheckFailedException{Message: aws.String("The conditional request failed")}
+	}
+
+	delete(f.items, keyText(input.Key))
+
+	return &dynamodb.DeleteItemOutput{}, nil
 }
 
 func pick(item attrs, names []string) attrs {

@@ -182,6 +182,31 @@ func TestWriter_sizeRule(t *testing.T) {
 			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 0, wantVersion: 0,
 		},
 		{
+			name: "an in-memory add that crosses the limit is refused whole with nothing written",
+			call: func(t *testing.T, env *unit) error {
+				t.Helper()
+
+				_, err := env.writer(t).Add(t.Context(), segSet, idsOfLen(0, 40000))
+
+				return err
+			},
+			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 0, wantVersion: 0,
+		},
+		{
+			name: "an in-memory add that crosses the limit on a segment that holds members leaves them as they were",
+			call: func(t *testing.T, env *unit) error {
+				t.Helper()
+
+				_, err := env.writer(t).Add(t.Context(), segSet, idsOfLen(0, 10000))
+				require.NoError(t, err)
+
+				_, err = env.writer(t).Add(t.Context(), segSet, idsOfLen(10000, 40000))
+
+				return err
+			},
+			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 10000, wantVersion: 1,
+		},
+		{
 			name: "a streamed add that crosses the limit midway stops before the batch and tells what landed",
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()

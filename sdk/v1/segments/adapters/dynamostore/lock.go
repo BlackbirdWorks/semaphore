@@ -79,21 +79,48 @@ func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl tim
 	return nil
 }
 
-// Unlock releases the lock if, and only if, it holds the token.
+// condBare is the condition of the delete of a metadata item that holds nothing: no owner (a new owner has not taken
+// the lock since it was released), no version and no pending mark.
+const condBare = "attribute_not_exists(#o) AND attribute_not_exists(#v) AND attribute_not_exists(#p)"
+
+// Unlock releases the lock if, and only if, it holds the token. The lock lives in the metadata item, which a first Lock
+// creates; when the release leaves an item with nothing but its keys (a call that was refused or changed nothing on
+// a segment that has no record), the item is deleted, so that such a call leaves the table as it found it. The delete
+// is conditional on the item still being bare (no owner, version or pending mark), so it never removes a record or the
+// lock of a writer that came in after the release.
 func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error {
 	name, err := refName(ref)
 	if err != nil {
 		return err
 	}
 
-	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	out, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(s.table), Key: metaKeyOf(name),
 		ConditionExpression: aws.String("#o = :me"), UpdateExpression: aws.String(updateRelease),
 		ExpressionAttributeNames:  lockNames(),
 		ExpressionAttributeValues: map[string]types.AttributeValue{":me": str(token)},
+		ReturnValues:              types.ReturnValueAllNew,
+	})
+	if failedCondition(err) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("UpdateItem unlock: %w", err)
+	}
+
+	if len(out.Attributes) > len(metaKeyOf(name)) {
+		return nil // the item holds a record or a mark
+	}
+
+	_, err = s.api.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name), ConditionExpression: aws.String(condBare),
+		ExpressionAttributeNames: map[string]string{
+			"#o": dynamoproto.AttrLockOwner, "#v": dynamoproto.AttrVersion, "#p": dynamoproto.AttrPending,
+		},
 	})
 	if err != nil && !failedCondition(err) {
-		return fmt.Errorf("UpdateItem unlock: %w", err)
+		return fmt.Errorf("DeleteItem unlock: %w", err)
 	}
 
 	return nil

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"maps"
 	"slices"
 	"strings"
 	"unicode"
@@ -115,28 +116,32 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 	return r.rep, errors.Join(err, r.lockErr)
 }
 
-// Add adds members to the segment and leaves the others as they are.
+// Add adds members to the segment and leaves the others as they are. The list is in memory, so the store judges the
+// final list once, before the first write, as it does for [Writer.Set]: a list that would not fit (a store with a
+// limit on the size of a segment) is refused whole, and nothing is written.
 func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, NewSource(members), false, opts)
+	return w.change(ctx, name, NewSource(members), false, opts, members)
 }
 
 // AddFrom is [Writer.Add] for a source that streams the members.
 func (w *Writer) AddFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, src, false, opts)
+	return w.change(ctx, name, src, false, opts, nil)
 }
 
 // Remove takes members out of the segment and leaves the others as they are.
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, NewSource(members), true, opts)
+	return w.change(ctx, name, NewSource(members), true, opts, nil)
 }
 
 // RemoveFrom is [Writer.Remove] for a source that streams the members.
 func (w *Writer) RemoveFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, src, true, opts)
+	return w.change(ctx, name, src, true, opts, nil)
 }
 
+// change applies a list that is added or removed in batches. listed is the list of an in-memory add, which the store
+// can judge before the first write; a streaming call (nil) cannot know its final size.
 func (w *Writer) change(
-	ctx context.Context, name string, src Source, remove bool, opts []CallOption,
+	ctx context.Context, name string, src Source, remove bool, opts []CallOption, listed []string,
 ) (*Report, error) {
 	r, err := w.begin(name, opts)
 	if err != nil {
@@ -150,9 +155,44 @@ func (w *Writer) change(
 
 	defer func() { _ = r.unlock(ctx) }()
 
+	err = r.checkList(ctx, listed)
+	if err != nil {
+		return r.rep, err
+	}
+
 	err = r.applyAll(ctx, src, remove)
 
 	return r.rep, err
+}
+
+// checkList asks the store, once and before the first write, whether the members that remain after an in-memory add
+// fit: the members of the store plus the accepted ids of the list. A list that does not fit is refused whole.
+func (r *run) checkList(ctx context.Context, listed []string) error {
+	if r.call.dryRun || len(listed) == 0 {
+		return nil
+	}
+
+	adds := make(map[string]struct{}, len(listed))
+
+	for _, member := range listed {
+		id, reason := r.writer.accept(r.seg, &segmentadmin.Record{ID: member})
+		if reason == "" {
+			adds[id] = struct{}{}
+		}
+	}
+
+	if len(adds) == 0 {
+		return nil
+	}
+
+	none := func(func(string) bool) {}
+
+	err := r.writer.store.Check(ctx, &r.seg.ref, maps.Keys(adds), none)
+	if err != nil {
+		return fmt.Errorf("check the members: %w", err)
+	}
+
+	return nil
 }
 
 // start takes the lock (not for a dry run: nothing is written).

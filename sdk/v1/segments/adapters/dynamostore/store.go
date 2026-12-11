@@ -77,6 +77,9 @@ type API interface {
 	UpdateItem(
 		ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 	) (*dynamodb.UpdateItemOutput, error)
+	DeleteItem(
+		ctx context.Context, in *dynamodb.DeleteItemInput, opts ...func(*dynamodb.Options),
+	) (*dynamodb.DeleteItemOutput, error)
 	BatchWriteItem(
 		ctx context.Context, in *dynamodb.BatchWriteItemInput, opts ...func(*dynamodb.Options),
 	) (*dynamodb.BatchWriteItemOutput, error)
