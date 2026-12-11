@@ -284,7 +284,8 @@ the start of that connection (a connection that no segment uses is not dialled a
   the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
   - `idle`: no request was sent yet.
   - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
-    becomes `failing`, class `timeout`.
+    becomes `failing`, class `timeout`. The state is checked at each metadata pass; a connection whose segments all have a
+    fixed `version.value` or a `version.key` has no such pass and changes state at its first lookup.
   - `ok`: the last request worked.
   - `failing`: the last request failed.
 - The log has one `WARN` line for each failure class since the last recovery, and one `INFO` line when DAX works again,
