@@ -24,7 +24,7 @@ type ImportCmd struct {
 	Column           int           `default:"1"            help:"${helpSegColumn}"  name:"column"`
 	BatchSize        int           `default:"1000"         help:"${helpSegBatch}"   name:"batch-size"`
 	MaxLineBytes     int           `default:"65536"        help:"${helpSegMaxLine}" name:"max-line-bytes"`
-	TempTTL          time.Duration `default:"1m"           help:"${helpSegTTL}"     name:"temp-ttl"`
+	TempTTL          time.Duration `default:"1h"           help:"${helpSegTTL}"     name:"temp-ttl"`
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
 	DryRun           bool          `help:"${helpSegDry}"   name:"dry-run"`
 	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`

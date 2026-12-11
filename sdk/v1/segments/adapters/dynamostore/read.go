@@ -10,7 +10,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -19,8 +18,7 @@ import (
 var errStopCount = errors.New("stop counting")
 
 // Scan gives every member id a page at a time. A set segment is one consistent read of its item. A keys segment is a
-// paged Query of the index members_idx, which is eventually consistent: it waits until the settle time has passed
-// since the last recorded change, so that the previous writer's last writes are in the index.
+// paged Query of the index members_idx.
 func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string) error) error {
 	name, err := refName(ref)
 	if err != nil {
@@ -43,11 +41,6 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 		return nil
 	}
 
-	err = s.settleIndex(ctx, name)
-	if err != nil {
-		return err
-	}
-
 	return s.queryIndex(ctx, name, false, func(items []map[string]types.AttributeValue, _ int32) error {
 		ids := make([]string, 0, len(items))
 
@@ -63,36 +56,6 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 
 		return page(ids)
 	})
-}
-
-// settleIndex waits for what is left of the settle time after the last recorded change of the segment.
-func (s *Store) settleIndex(ctx context.Context, name string) error {
-	if s.settle <= 0 {
-		return nil
-	}
-
-	item, err := s.getItem(ctx, metaKeyOf(name))
-	if err != nil {
-		return err
-	}
-
-	meta, err := decodeMeta(item)
-	if err != nil {
-		return err
-	}
-
-	if meta.UpdatedAt.IsZero() {
-		return nil
-	}
-
-	now := clock.Now()
-
-	until := meta.UpdatedAt.Add(s.settle)
-	if !now.Before(until) {
-		return nil
-	}
-
-	return s.wait(ctx, min(until.Sub(now), s.settle))
 }
 
 // queryIndex runs the paged Query of the index for the segment and hands each page (items, or only the count) to fn;

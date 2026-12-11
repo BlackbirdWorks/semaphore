@@ -28,9 +28,7 @@ import (
 )
 
 var (
-	// ErrNilClient is returned by [New] for a nil client.
-	ErrNilClient = errors.New("segments: nil dynamodb client")
-	// ErrBadOptions is returned by [New] for a missing table name or an option out of its bounds.
+	// ErrBadOptions is returned by [New] for a nil client, a missing table name or an option out of its bounds.
 	ErrBadOptions = errors.New("segments: invalid dynamodb store options")
 	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
 	// layout.
@@ -46,10 +44,6 @@ var (
 )
 
 const (
-	// DefaultIndexSettle is how long after the last recorded change a listing of a keys segment waits, so that the
-	// previous writer's last writes are in the (eventually consistent) index.
-	DefaultIndexSettle = 2 * time.Second
-
 	maxUnprocessedTries = 6
 	unprocessedDelay    = 50 * time.Millisecond
 	batchGetLimit       = 100
@@ -86,7 +80,6 @@ type Store struct {
 	api    API
 	wait   func(ctx context.Context, delay time.Duration) error
 	table  string
-	settle time.Duration
 }
 
 var _ store.Store = (*Store)(nil)
@@ -94,36 +87,29 @@ var _ store.Store = (*Store)(nil)
 // Option changes a [Store].
 type Option func(*Store)
 
-// WithIndexSettle sets how long after the last recorded change the listing of a keys segment waits (default
-// [DefaultIndexSettle]); zero never waits.
-func WithIndexSettle(settle time.Duration) Option { return func(s *Store) { s.settle = settle } }
-
-// WithWait sets the pause of the adapter (the settle time, the pause before a batch is asked again). A test passes one
+// WithWait sets the pause of the adapter (the pause before a batch is asked again). A test passes one
 // that returns at once.
 func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
 	return func(s *Store) { s.wait = wait }
 }
 
-// New returns a store over the client and the table of the relay.
+// New returns a store over the client and the table of the relay. The client is the caller's: the store builds no
+// client, reads no AWS configuration or environment and never closes it. A nil client is refused with [ErrBadOptions].
 func New(client API, table string, opts ...Option) (*Store, error) {
 	if client == nil {
-		return nil, ErrNilClient
+		return nil, fmt.Errorf("%w: the client is nil", ErrBadOptions)
 	}
 
 	if table == "" {
 		return nil, fmt.Errorf("%w: the table name is empty", ErrBadOptions)
 	}
 
-	out := &Store{api: client, table: table, settle: DefaultIndexSettle, wait: ctxwait.Sleep}
+	out := &Store{api: client, table: table, wait: ctxwait.Sleep}
 
 	for _, opt := range opts {
 		if opt != nil {
 			opt(out)
 		}
-	}
-
-	if out.settle < 0 {
-		return nil, fmt.Errorf("%w: the settle time must not be negative", ErrBadOptions)
 	}
 
 	return out, nil
