@@ -9,6 +9,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +27,8 @@ import (
 
 const (
 	cleanPath = "/clean"
+	// closeFailureBound is how long a failing run waits for a connection that stayed open.
+	closeFailureBound = 30 * time.Second
 )
 
 var errRefused = &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
@@ -287,9 +290,15 @@ func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
 	// the connection is idle: closing the idle connections of the client reaches the transport below the wrapper
 	client.CloseIdleConnections()
 
-	for state := range states {
-		if state == http.StateClosed {
-			break
+	// a failing run ends at the bound; a passing one does not wait for it
+	bound := time.After(closeFailureBound)
+
+	for closed := false; !closed; {
+		select {
+		case state := <-states:
+			closed = state == http.StateClosed
+		case <-bound:
+			require.FailNow(t, "the connection stayed open after CloseIdleConnections")
 		}
 	}
 
