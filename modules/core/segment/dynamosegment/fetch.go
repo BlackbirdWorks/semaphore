@@ -222,7 +222,7 @@ func (p *Provider) fetchChunk(
 		if round > 0 {
 			err := p.wait(call, p.backoff(round))
 			if err != nil {
-				return chunkLost(&out, pending, classify(err))
+				return chunkLost(&out, keys, pending, malformed, classify(err))
 			}
 		}
 
@@ -230,7 +230,7 @@ func (p *Provider) fetchChunk(
 		out.trips++
 
 		if err != nil {
-			return chunkLost(&out, pending, classify(err))
+			return chunkLost(&out, keys, pending, malformed, classify(err))
 		}
 
 		var bad bool
@@ -292,11 +292,22 @@ func (p *Provider) takeResponse(resp *dynamodb.BatchGetItemOutput, out *fetched)
 }
 
 // chunkLost is the outcome of a chunk whose call failed: the keys that are asked now are failed, the items that an
-// earlier round read are kept.
-func chunkLost(out *fetched, pending []itemKey, class Class) fetched {
+// earlier round read are kept. When an earlier response was malformed too, every key of the chunk without an item is
+// failed, as for a chunk that ends normally.
+func chunkLost(out *fetched, keys, pending []itemKey, malformed bool, class Class) fetched {
 	failed := lost(pending, class)
 	failed.trips = out.trips
 	maps.Copy(failed.items, out.items)
+
+	if malformed {
+		for _, key := range keys {
+			if _, answered := failed.items[key]; !answered {
+				failed.failed[key] = struct{}{}
+			}
+		}
+
+		failed.class = max(failed.class, ClassProtocol)
+	}
 
 	return failed
 }

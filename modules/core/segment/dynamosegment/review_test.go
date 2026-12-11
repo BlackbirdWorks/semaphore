@@ -550,3 +550,24 @@ func TestProvider_Members_RecordsRecovery(t *testing.T) {
 	assert.Equal(t, []string{memAlice}, ids)
 	assert.Equal(t, segment.Health{Ready: true}, prov.Health())
 }
+
+// A malformed response in one round and a failure in the next: the key that was never answered is Unknown, not absent.
+func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
+	t.Parallel()
+
+	fake := newFake()
+	fake.member(segBeta, "zzz")
+	fake.leave = []int{1}
+	fake.extraItems = []attrs{{"other": &types.AttributeValueMemberS{Value: "x"}}}
+
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{
+		Segments: keysOnly(segBeta),
+		Wait:     func(context.Context, time.Duration) error { return context.DeadlineExceeded },
+	})
+	lookups := []segment.Lookup{{Segment: segBeta, ID: "aaa"}, {Segment: segBeta, ID: "zzz"}}
+
+	err := prov.Contains(t.Context(), lookups)
+
+	require.ErrorIs(t, err, dynamosegment.ErrProtocol)
+	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
+}

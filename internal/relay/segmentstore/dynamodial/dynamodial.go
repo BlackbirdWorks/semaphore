@@ -128,7 +128,9 @@ func (h *handle) Bind(
 		return nil, fmt.Errorf("dynamodb provider: %w", err)
 	}
 
-	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov}, nil
+	return &segmentruntime.Binding{
+		Provider: prov, Versioner: prov, Source: prov, Sizer: prov, Meta: prov, LookupLayout: segment.LayoutKeys,
+	}, nil
 }
 
 // Close implements [segmentstore.Handle]: the client belongs to the connection factory, which closes it.

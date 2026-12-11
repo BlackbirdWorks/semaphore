@@ -221,7 +221,10 @@ func (c *Connections) Bind(
 
 	lazy := &lazyBinding{conn: conn, missing: missing, defs: defs}
 
-	binding := &segmentruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}
+	binding := &segmentruntime.Binding{
+		Provider: lazy, Versioner: lazy, Source: lazy,
+		LookupLayout: c.StoreTable[connection].Capabilities.LookupLayout, // the layout of a definition that names none
+	}
 	if c.StoreTable[connection].Capabilities.Sizer != nil {
 		binding.Sizer = lazy // only a kind that can count a set: the others are looked up one id at a time
 	}

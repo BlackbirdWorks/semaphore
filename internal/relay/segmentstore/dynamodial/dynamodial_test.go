@@ -328,6 +328,7 @@ func TestHandle_BindBehaviours(t *testing.T) {
 	assert.NotNil(t, bind.Versioner)
 	assert.NotNil(t, bind.Sizer)
 	assert.NotNil(t, bind.Meta)
+	assert.Equal(t, segment.LayoutKeys, bind.LookupLayout)
 }
 
 func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {

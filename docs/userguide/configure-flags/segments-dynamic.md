@@ -158,7 +158,7 @@ and the relay logs one warning for the segment. Valkey answers a key of another 
 ### Metadata and the version
 
 The item `pk = s1#<segment>`, `sk = meta` is optional. A writer keeps in it the attribute `version` (a number that only
-grows) and `updatedAt` (Unix milliseconds, UTC). Every 5 seconds the relay reads, with one consistent `BatchGetItem`,
+grows) and `updatedAt` (Unix milliseconds, UTC). Every 5 seconds (more often when a snapshot segment of the connection has a shorter `version.interval`) the relay reads, with one consistent `BatchGetItem`,
 the metadata items of the segments that follow it: a `snapshot` segment, and a `lookup` segment with a cache, that
 declares no `version`. A segment with a `version.key`, or with no cache, has its item left alone. When the `version` of a segment that declares no `version` in its definition changes,
 the relay pulls a `snapshot` segment again and drops the cached answers of a `lookup` segment. Any new
