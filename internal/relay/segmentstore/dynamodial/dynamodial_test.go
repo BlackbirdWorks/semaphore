@@ -3,7 +3,7 @@ package dynamodial_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -90,7 +91,7 @@ func (r *recorder) asked(t *testing.T) keyOf {
 		}
 	}
 
-	require.NoError(t, json.Unmarshal(reqs[0], &doc))
+	require.NoError(t, json.Unmarshal(reqs[0], &doc, jsonkit.Lenient()))
 	require.Len(t, doc.RequestItems, 1)
 
 	for table, items := range doc.RequestItems {
