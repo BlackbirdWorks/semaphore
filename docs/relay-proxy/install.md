@@ -22,10 +22,12 @@ V=<version>   # a release without the leading v, see the Releases page
 curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/checksums.txt
 curl -fLO https://github.com/BlackbirdWorks/semaphore/releases/download/v$V/semaphore_${V}_Linux_x86_64.tar.gz
 sha256sum --ignore-missing -c checksums.txt
-gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore
+gh attestation verify semaphore_${V}_Linux_x86_64.tar.gz -R BlackbirdWorks/semaphore \
+  --signer-workflow BlackbirdWorks/semaphore/.github/workflows/release.yml
 ```
 
-- Images are not attested or signed; the release archives are.
+- Images and `checksums.txt` are signed with keyless cosign signatures; see
+  [Verify a release](../userguide/relay-proxy/install.md#verify-a-release) for the commands.
 - There are no 32-bit builds.
 
 ## Docker

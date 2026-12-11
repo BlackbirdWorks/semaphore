@@ -66,11 +66,100 @@ semaphore --version        # also -v
 semaphore-cli --version
 ```
 
+## Verify a release
+
+Releases are signed without a key: the release workflow signs with its own GitHub identity (Sigstore keyless
+signing), and you check that identity. Install [cosign](https://docs.sigstore.dev/cosign/system_config/installation/)
+and the [GitHub CLI](https://cli.github.com/). In the commands below, `<version>` is the release without the leading
+`v` (for example `1.2.3`) and `<tag>` is the tag (`v1.2.3`).
+
+A release is published in steps. The images and the GitHub Release appear first; the signatures and the attestations
+are made by later jobs of the same workflow run, some minutes afterwards. In that window the commands below fail
+for the newest release. A release is complete only when its workflow run is green (the run ends with a job that
+checks every signature and attestation); wait for that before you rely on them.
+
+What each release carries:
+
+| What | Signed with cosign | SBOM | Build provenance (GitHub attestation) |
+|---|---|---|---|
+| Archives (`.tar.gz`, `.zip`) | through `checksums.txt` | `<archive>.sbom.json` in the release assets | yes (one attestation per archive, made from the files listed in `checksums.txt`) |
+| `checksums.txt` | yes (`checksums.txt.sigstore.json`) | no | no (its cosign signature covers it) |
+| Container images (every tag and variant, by digest) | yes | yes, a buildx SBOM attestation stored with the image | yes |
+
+The SBOM files of the archives have no signature of their own and no attestation: they are release assets next to the
+archives, so treat them as unsigned.
+
+**cosign version.** The release is signed with cosign v3 (the new Sigstore bundle format, and image signatures
+stored as OCI referring artifacts). Use cosign v3 or newer.
+
+- cosign v2.6 can read this format too. It was tried with v2.6.6 on signatures of the same format made with a test
+  key, which it verified without extra flags; not yet on a real release. If `cosign verify` says "no signatures
+  found" on v2.6, add `--new-bundle-format=true`: that is the flag the
+  [cosign v2.6.0 release notes](https://github.com/sigstore/cosign/blob/main/CHANGELOG.md) give for verifying
+  images signed this way.
+- cosign older than v2.6 does not have that support: upgrade it.
+
+The identity of the release workflow, used by every command that follows:
+
+```shell
+ISSUER=https://token.actions.githubusercontent.com
+IDENTITY='^https://github\.com/BlackbirdWorks/semaphore/\.github/workflows/release\.yml@refs/(heads/main|tags/v.+)$'
+```
+
+Container image (the signature is stored in the registry next to the image):
+
+```shell
+cosign verify ghcr.io/blackbirdworks/semaphore:<tag> \
+  --certificate-oidc-issuer "$ISSUER" \
+  --certificate-identity-regexp "$IDENTITY"
+```
+
+To pin exactly the image you run, verify by digest (`ghcr.io/blackbirdworks/semaphore@sha256:<digest>`). The
+`semaphore-cli` image and every variant tag (`-fips`, `-bookworm`, `-trixie`) are signed the same way.
+
+Build provenance of an image digest (which commit and workflow run built it):
+
+```shell
+gh attestation verify oci://ghcr.io/blackbirdworks/semaphore@sha256:<digest> --repo BlackbirdWorks/semaphore \
+  --signer-workflow BlackbirdWorks/semaphore/.github/workflows/release.yml
+```
+
+Archives: the signed file is `checksums.txt`, which lists the hash of every archive.
+
+```shell
+BASE=https://github.com/BlackbirdWorks/semaphore/releases/download/<tag>
+curl -fLO $BASE/checksums.txt
+curl -fLO $BASE/checksums.txt.sigstore.json
+cosign verify-blob checksums.txt \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-oidc-issuer "$ISSUER" \
+  --certificate-identity-regexp "$IDENTITY"
+curl -fLO $BASE/semaphore_<version>_Linux_x86_64.tar.gz
+sha256sum --ignore-missing -c checksums.txt
+```
+
+Build provenance of an archive (which commit and workflow run built it). The attestations are for the archives, so
+give the archive file, not `checksums.txt` (that file is covered by its cosign signature above):
+
+```shell
+gh attestation verify semaphore_<version>_Linux_x86_64.tar.gz --repo BlackbirdWorks/semaphore \
+  --signer-workflow BlackbirdWorks/semaphore/.github/workflows/release.yml
+```
+
+SBOM (software bill of materials):
+
+- Each archive has an SPDX SBOM next to it in the release assets (`<archive>.sbom.json`).
+- Each image carries an SBOM attestation in the registry:
+  `docker buildx imagetools inspect ghcr.io/blackbirdworks/semaphore:<tag> --format '{{ json .SBOM }}'`.
+
+These checks work for releases published after the signing was added to the release workflow; earlier releases
+carry the archive attestation only. The release workflow runs the signature and provenance checks itself after
+publishing and fails when one of them does not pass.
+
 ## Limits
 
 - There are no 32-bit builds.
-- The release archives are signed with an attestation (`gh attestation verify <archive> -R BlackbirdWorks/semaphore`);
-  the images are not.
+- Release signatures, SBOMs and build provenance: see the table in [Verify a release](#verify-a-release).
 - For FIPS 140-3 cryptography (needed only if your rules require it) use the `semaphore-fips` archive (Linux only) or a
   `-fips` image.
 
