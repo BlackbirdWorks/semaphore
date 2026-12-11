@@ -39,8 +39,10 @@ type fakeClient struct {
 	batches     []int
 	failQueryAt int
 	queries     int
-	mu          sync.Mutex
-	sawTooBig   atomic.Bool
+	// hook (optional) runs at the start of each BatchGetItem, before the lock.
+	hook      func()
+	mu        sync.Mutex
+	sawTooBig atomic.Bool
 }
 
 func newFake() *fakeClient {
@@ -67,6 +69,10 @@ const hangBuffer = 64
 func (f *fakeClient) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
+	if f.hook != nil {
+		f.hook()
+	}
+
 	err := f.waitIfHeld(ctx)
 	if err != nil {
 		return nil, err

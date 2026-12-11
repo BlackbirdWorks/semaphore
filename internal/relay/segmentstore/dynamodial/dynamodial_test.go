@@ -112,10 +112,21 @@ func (r *recorder) asked(t *testing.T) keyOf {
 
 // clients gives the DynamoDB client of the factory.
 type clients struct {
-	client *dynamodb.Client
-	err    error
-	names  []string
-	mu     sync.Mutex
+	client   *dynamodb.Client
+	accel    *dynamodb.Client
+	err      error
+	daxErr   error
+	names    []string
+	daxNames []string
+	mu       sync.Mutex
+}
+
+func (c *clients) DAX(_ context.Context, name string) (*dynamodb.Client, error) {
+	c.mu.Lock()
+	c.daxNames = append(c.daxNames, name)
+	c.mu.Unlock()
+
+	return c.accel, c.daxErr
 }
 
 func (c *clients) DynamoDB(_ context.Context, name string) (*dynamodb.Client, error) {
@@ -151,7 +162,7 @@ func ddbConn(t *testing.T, body string) *bootstrap.Connection {
 }
 
 // planOf is the plan of the kind for the connection.
-func planOf(t *testing.T, kind dynamodial.Kind, conn *bootstrap.Connection) segmentstore.Plan {
+func planOf(t *testing.T, kind dynamodial.Kind[*dynamodb.Client], conn *bootstrap.Connection) segmentstore.Plan {
 	t.Helper()
 
 	plan := kind.Plan(conn, &segmentstore.Env{Connection: connName})
@@ -166,7 +177,7 @@ func bindOne(
 ) *segmentruntime.Binding {
 	t.Helper()
 
-	plan := planOf(t, dynamodial.New(&clients{client: newClient(rec)}), ddbConn(t, body))
+	plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{client: newClient(rec)}), ddbConn(t, body))
 
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
@@ -188,7 +199,7 @@ func contains(t *testing.T, bind *segmentruntime.Binding) {
 func TestKind_TypeAndCapabilities(t *testing.T) {
 	t.Parallel()
 
-	kind := dynamodial.New(&clients{})
+	kind := dynamodial.New[*dynamodb.Client](&clients{})
 
 	assert.Equal(t, bootstrap.TypeDynamoDB, kind.Type())
 	assert.Equal(t, dynamosegment.Capabilities(), kind.Capabilities())
@@ -199,7 +210,7 @@ func TestKind_Plan(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		clients  dynamodial.Provider
+		clients  dynamodial.Provider[*dynamodb.Client]
 		conn     *bootstrap.Connection
 		name     string
 		wantDial bool
@@ -213,7 +224,7 @@ func TestKind_Plan(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			plan := dynamodial.New(tt.clients).Plan(tt.conn, &segmentstore.Env{Connection: connName})
+			plan := dynamodial.New[*dynamodb.Client](tt.clients).Plan(tt.conn, &segmentstore.Env{Connection: connName})
 
 			assert.Equal(t, tt.wantDial, plan.Dial != nil)
 		})
@@ -229,7 +240,7 @@ func TestKind_Dial(t *testing.T) {
 		rec := &recorder{}
 		fac := &clients{client: newClient(rec)}
 
-		plan := planOf(t, dynamodial.New(fac), ddbConn(t, ""))
+		plan := planOf(t, dynamodial.New[*dynamodb.Client](fac), ddbConn(t, ""))
 
 		handle, err := plan.Dial(t.Context())
 		require.NoError(t, err)
@@ -247,7 +258,7 @@ func TestKind_Dial(t *testing.T) {
 		t.Parallel()
 
 		fac := &clients{err: errNoClient}
-		plan := dynamodial.New(fac).Plan(ddbConn(t, ""), &segmentstore.Env{Connection: connName})
+		plan := dynamodial.New[*dynamodb.Client](fac).Plan(ddbConn(t, ""), &segmentstore.Env{Connection: connName})
 
 		handle, err := plan.Dial(t.Context())
 
@@ -334,7 +345,7 @@ func TestHandle_BindBehaviours(t *testing.T) {
 func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {
 	t.Parallel()
 
-	plan := planOf(t, dynamodial.New(&clients{client: newClient(&recorder{})}), ddbConn(t, ""))
+	plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{client: newClient(&recorder{})}), ddbConn(t, ""))
 
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
@@ -408,7 +419,7 @@ func TestHandle_LookupTimeout(t *testing.T) {
 					Region: "us-east-1", BaseEndpoint: aws.String("http://dynamodb.test"), HTTPClient: hangDoer{},
 					Credentials: aws.AnonymousCredentials{}, RetryMaxAttempts: 1,
 				})
-				plan := planOf(t, dynamodial.New(&clients{client: client}), ddbConn(t, tt.body))
+				plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{client: client}), ddbConn(t, tt.body))
 
 				handle, err := plan.Dial(t.Context())
 				require.NoError(t, err)
@@ -427,6 +438,75 @@ func TestHandle_LookupTimeout(t *testing.T) {
 				assert.Equal(t, tt.want, time.Since(started))
 				assert.Equal(t, segment.Unknown, lookups[0].State)
 			})
+		})
+	}
+}
+
+func TestKind_Dial_DAX(t *testing.T) {
+	t.Parallel()
+
+	const daxBody = ", daxEndpoint: \"dax://cluster.test:8111\""
+
+	tests := []struct {
+		name          string
+		body          string
+		def           segmentruntime.BoundDefinition
+		daxErr        error
+		wantPlain     int
+		wantAccel     int
+		wantDaxNames  []string
+		wantDialError error
+	}{
+		{
+			name: "no daxEndpoint: the cluster is never asked", body: "",
+			def:       segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
+			wantPlain: 1,
+		},
+		{
+			name: "a lookup of a segment with no version goes through the cluster", body: daxBody,
+			def:       segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
+			wantAccel: 1, wantDaxNames: []string{connName},
+		},
+		{
+			name: "a lookup of a segment that follows a version not read yet reads the table", body: daxBody,
+			def: segmentruntime.BoundDefinition{
+				Name: segName, Mode: segment.ModeLookup, MetaVersion: true,
+			},
+			wantPlain: 1, wantDaxNames: []string{connName},
+		},
+		{
+			name: "the cluster cannot be built", body: daxBody, daxErr: errNoClient,
+			def:           segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
+			wantDaxNames:  []string{connName},
+			wantDialError: errNoClient,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plainRec, accelRec := &recorder{}, &recorder{}
+			fac := &clients{client: newClient(plainRec), accel: newClient(accelRec), daxErr: tt.daxErr}
+			plan := planOf(t, dynamodial.New[*dynamodb.Client](fac), ddbConn(t, tt.body))
+
+			handle, err := plan.Dial(t.Context())
+			if tt.wantDialError != nil {
+				require.ErrorIs(t, err, tt.wantDialError)
+				assert.Equal(t, tt.wantDaxNames, fac.daxNames)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
+			require.NoError(t, err)
+
+			contains(t, bind)
+			assert.Len(t, plainRec.requests(), tt.wantPlain)
+			assert.Len(t, accelRec.requests(), tt.wantAccel)
+			assert.Equal(t, tt.wantDaxNames, fac.daxNames)
 		})
 	}
 }

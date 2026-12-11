@@ -201,7 +201,7 @@ func (c *Core) newEngine(
 	segmentKinds := deps.SegmentKinds
 	if segmentKinds == nil {
 		segmentKinds = []segmentstore.Kind{
-			redisdial.New(), valkeydial.New(), mongodial.New(), dynamodial.New(c.factory),
+			redisdial.New(), valkeydial.New(), mongodial.New(), dynamodial.New[*connection.DAXClient](c.factory),
 		}
 	}
 

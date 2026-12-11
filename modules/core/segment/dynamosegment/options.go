@@ -55,6 +55,8 @@ const (
 	// UnprocessedBackoff is the wait before the first re-ask of unprocessed keys; each further re-ask doubles it. The
 	// wait is scaled by a jitter and ended by the deadline of the call.
 	UnprocessedBackoff = 25 * time.Millisecond
+	// DefaultAcceleratedItemTTL is the item TTL of a DAX cluster when none is set (the default of DAX).
+	DefaultAcceleratedItemTTL = 5 * time.Minute
 	// DefaultMetaInterval is the interval of the metadata read when Options.MetaInterval is zero.
 	DefaultMetaInterval = 5 * time.Second
 )
@@ -103,6 +105,15 @@ type Options struct {
 	// lookups of that segment read with a consistent read for one such interval (see the package documentation); zero
 	// means [DefaultMetaInterval].
 	MetaInterval time.Duration
+	// Accelerated (optional) is the client of a DAX cluster: the lookups of the members of a segment that is not in its
+	// consistent window are read through it (eventually consistent, served by its item cache). The metadata, the
+	// version, the snapshot and the lookups of a segment in its window use the plain client. A failure of the
+	// accelerated client is a failure of the lookup: there is no fallback to the plain client. Not with ConsistentRead.
+	Accelerated Client
+	// AcceleratedItemTTL is the item TTL of the DAX cluster: the consistent window of a segment whose version changed
+	// lasts max(MetaInterval, AcceleratedItemTTL), because the cluster may still hold the old items or their absence.
+	// Zero means [DefaultAcceleratedItemTTL]. Only with Accelerated.
+	AcceleratedItemTTL time.Duration
 	// ConsistentRead makes the reads of the lookups and of the metadata strongly consistent: twice the cost of an
 	// eventually consistent read, and an answer that is never older than the last write (an eventually consistent read
 	// is normally less than a second behind).
@@ -128,6 +139,10 @@ func (o *Options) validate() error {
 		return fmt.Errorf("%w: no table", ErrInvalidOptions)
 	case o.MissingKey != "" && o.MissingKey != MissingNotMember && o.MissingKey != MissingUnknown:
 		return fmt.Errorf("%w: missing key must be unknown or notMember", ErrInvalidOptions)
+	case o.Accelerated != nil && o.ConsistentRead:
+		return fmt.Errorf("%w: an accelerated client with consistent reads: DAX never serves a consistent read", ErrInvalidOptions)
+	case o.AcceleratedItemTTL < 0:
+		return fmt.Errorf("%w: a negative item TTL", ErrInvalidOptions)
 	case o.Timeout < 0, o.MaxIDBytes < 0, o.MetaInterval < 0, o.LookupTimeout < 0:
 		return fmt.Errorf("%w: a negative timeout, interval or size", ErrInvalidOptions)
 	}

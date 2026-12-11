@@ -116,7 +116,7 @@ func (p *Provider) noteTokenLocked(name, token string) {
 	p.tokens[name] = token
 
 	if !seen || old != token {
-		p.window[name] = p.now().Add(p.interval)
+		p.window[name] = p.now().Add(p.windowLen)
 	}
 }
 

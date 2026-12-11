@@ -26,6 +26,7 @@ type segmentConfig struct {
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
 type Provider struct {
 	client     Client
+	accel      Client
 	observer   Observer
 	names      map[string]string
 	segs       map[string]*segmentConfig
@@ -45,6 +46,7 @@ type Provider struct {
 	maxID      int
 	timeout    time.Duration
 	interval   time.Duration
+	windowLen  time.Duration
 	lookupWait time.Duration
 	callSeq    uint64
 	admitMu    sync.Mutex
@@ -52,6 +54,8 @@ type Provider struct {
 	statusMu   sync.Mutex
 	closed     atomic.Bool
 	lastFail   Class
+	accelFail  Class
+	accelReady bool
 	swept      bool
 	ready      bool
 	consistent bool
@@ -99,6 +103,12 @@ func New(client Client, opts *Options) (*Provider, error) {
 		wait:       opts.Wait,
 		jitter:     opts.Jitter,
 		interval:   cmp.Or(opts.MetaInterval, DefaultMetaInterval),
+		accel:      opts.Accelerated,
+	}
+
+	prov.windowLen = prov.interval
+	if prov.accel != nil {
+		prov.windowLen = max(prov.interval, cmp.Or(opts.AcceleratedItemTTL, DefaultAcceleratedItemTTL))
 	}
 
 	prov.defaultSeams()
@@ -151,7 +161,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	obs := Observation{Lookups: len(lookups)}
 	err := p.lookup(ctx, lookups, &obs)
 
-	if obs.RoundTrips > 0 {
+	if obs.RoundTrips > 0 && p.accel == nil {
 		p.record(obs.Failure) // a call that sent nothing says nothing of the store
 	}
 
@@ -172,6 +182,13 @@ type Status struct {
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
+	// Accelerated is true when the provider has a DAX client.
+	Accelerated bool
+	// AcceleratorFailure is the class of the failure of the last request to the DAX client, ClassNone when it
+	// succeeded or none was sent: the state of the cluster apart from the table.
+	AcceleratorFailure Class
+	// AcceleratorReady is true once a request to the DAX client succeeded.
+	AcceleratorReady bool
 }
 
 // Status returns a snapshot of the health of the provider.
@@ -179,7 +196,10 @@ func (p *Provider) Status() Status {
 	p.statusMu.Lock()
 	defer p.statusMu.Unlock()
 
-	return Status{LastFailure: p.lastFail, Ready: p.ready, Closed: p.closed.Load()}
+	return Status{
+		LastFailure: p.lastFail, Ready: p.ready, Closed: p.closed.Load(),
+		Accelerated: p.accel != nil, AcceleratorFailure: p.accelFail, AcceleratorReady: p.accelReady,
+	}
 }
 
 // Capabilities implements [segment.Provider]: the provider checks its table at the start, stops its calls on
@@ -313,6 +333,22 @@ func (p *Provider) record(failure Class) {
 
 	if failure == ClassNone {
 		p.ready = true
+	}
+}
+
+// recordAccelerator keeps the outcome of the last request to the DAX client for Status.
+func (p *Provider) recordAccelerator(failure Class) {
+	if failure == ClassCanceled {
+		return
+	}
+
+	p.statusMu.Lock()
+	defer p.statusMu.Unlock()
+
+	p.accelFail = failure
+
+	if failure == ClassNone {
+		p.accelReady = true
 	}
 }
 
