@@ -1,7 +1,7 @@
 # Segment
 
-`semaphore-cli segment` writes the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in a Valkey
-or Redis store. The relay only reads them. It reads the connection from the bootstrap file and the key and version key
+`semaphore-cli segment` writes the members of a [dynamic segment](../configure-flags/segments-dynamic.md) in a Valkey,
+Redis or DynamoDB store. The relay only reads them. It reads the connection from the bootstrap file and the key and version key
 from the segment definition, so you do not type them again.
 
 `relay.yaml` is the bootstrap file with a `redis` or `valkey` connection, and `segments.yaml` holds the definition. Both
@@ -127,6 +127,20 @@ and exits with a non-zero code (`4` when the store failed, `3` for a lock).
 | The metadata record could not be read (exit `4`) | The command wrote nothing after the failed read (a swap import that was done says that its members and version key are written, and names `bump`) | Run the same command again; for a damaged record (for example a `version` that is not a number) run `semaphore-cli segment bump`: it rewrites the record and signals once |
 | The metadata key holds a value that is not a hash (exit `1`) | Nothing was written: not the members, not the version key, not the record | Check what the key holds, remove it by hand (`DEL`), then run `semaphore-cli segment bump`. The tool never overwrites it |
 | An empty `import` could not take its pending mark away | A mark is left on the segment | `semaphore-cli segment bump` with the same `--config`, `--segments` and `--segment`: the same command is refused as empty again |
+
+## DynamoDB
+
+A segment on a `dynamodb` connection takes every command above. The client is built from the connection like the
+relay's (region, endpoint, credentials, timeouts, retry), and the table is the connection's `table`.
+
+- `import` always writes the difference, with or without `--diff`: a `set` segment is replaced in one write, a `keys`
+  segment item by item. There is no temporary key, so `--temp-ttl` does not apply.
+- `--dry-run` writes nothing, not even the metadata.
+- `sync` keeps the fingerprint of the source in the segment's own item of the table, and skips a round only when no
+  writer has changed the segment since the import that stored it.
+- `stat` shows the count (`--scan-limit` bounds it), the version and the metadata. It has no lock or ttl lines.
+- A `set` segment that does not fit in one item fails with exit code `2` and the hint to use `layout: keys`.
+- The IAM policy of the writer is in [the Go package page](../configure-flags/segments-sdk.md#dynamodb).
 
 ## Writer user ACL
 

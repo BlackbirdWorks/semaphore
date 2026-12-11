@@ -222,6 +222,101 @@ metadata is in the slot of the default key of a set.
 
 - Reports, errors and logs hold counts only, never an id.
 
+## DynamoDB
+
+The same writer works on the table of a [DynamoDB connection](segments-dynamic.md). You build the DynamoDB client; the
+adapter takes it and builds nothing, so your credentials, region, retries and tracing are yours.
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+)
+
+func main() {
+	ctx := context.Background()
+
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	store, err := dynamostore.New(dynamodb.NewFromConfig(cfg), "<table>")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	writer, err := segments.New(store, []segments.Definition{
+		{Name: "beta-testers", Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+		{Name: "vip", Mode: segments.ModeSnapshot},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = writer.Set(ctx, "vip", []string{"ada", "linus"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	_, err = writer.Add(ctx, "beta-testers", []string{"grace"})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+`Set`, `Add`, `Remove` and `Bump` work as above. Each call that changes something raises the metadata version once, and
+a call that changes nothing raises nothing. A relay reads the version within one metadata interval and drops its cached
+answers, so there is no step on the relay side.
+
+- The lock is per segment, so writers of different segments never wait for each other. It lasts one minute and is
+  renewed while the call writes. The writers' clocks must agree within a few seconds.
+- A `set` segment is one item of the table, so it holds about 400 KB of ids (roughly 9000 ids of 36 characters). A larger
+  list is refused before anything is written with `dynamoproto.ErrSetTooLarge`: use `layout: keys`, which has one item
+  for each member.
+- The table needs the index `members_idx` (partition key `seg`, sort key `mid`, keys only) for `keys` segments: the
+  writer lists the members through it. The relay does not use it.
+- A `Set` of a `set` segment replaces the item in one transaction.
+
+The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamostore.RequiredActions()` lists
+them):
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:BatchGetItem",
+        "dynamodb:Query",
+        "dynamodb:UpdateItem",
+        "dynamodb:PutItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:TransactWriteItems"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:<region>:<account>:table/<table>",
+        "arn:aws:dynamodb:<region>:<account>:table/<table>/index/members_idx"
+      ]
+    }
+  ]
+}
+```
+
+Checked against an emulator, and against a fake table. Not checked against the AWS service.
+
 ## Memory
 
 `Set` keeps every distinct id of the store and of your list once, in one map. Plan on the size of the ids plus a few
