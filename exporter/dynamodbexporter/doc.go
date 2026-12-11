@@ -66,18 +66,19 @@
 // is in two parts. The reader sums every item of the partition and needs no knowledge of parts.
 //
 // A closed bucket (its end plus one hour) is SEALED: before a clean item of it is forgotten it is written once more.
-// That heals a delayed older request that reached another replica later and overwrote a newer version by
-// last-writer-wins (or a replica with a clock that is behind). A seal that fails keeps the item. A dirty item is never
-// forgotten, except by the age cap: an item that stayed unwritten for more than 24 hours after its bucket closed is
-// dropped, logged with the count, and counted in [Stats.Aged], so that a store that stays down does not grow the
-// memory for ever (about 100 bytes for each flag and bucket).
+// That heals a delayed older request that reached another replica before the seal and overwrote a newer version by
+// last-writer-wins (or a replica with a clock that is behind). It does not heal a request that is delayed past the
+// seal. A seal that fails keeps the item. A dirty item is never forgotten, except by the age cap: an item that stayed
+// unwritten for more than 24 hours after its bucket closed is dropped, logged with the count, and counted in
+// [Stats.Aged], so that a store that stays down does not grow the memory for ever (about 100 bytes for each flag and
+// bucket).
 //
 // Late records: a record of a bucket that is past its end plus one hour and has no item in memory goes to a late item
 // under the writer key of the next generation (8 hex characters of a counter): ONE item for each (bucket, kind,
 // shard) in the process, written through the same mechanism (absolute totals, rising version) and kept in memory
-// until it is clean and has had no record for an hour (or the age cap), so a stream of late records rewrites that
-// item instead of making one for each batch. After it is forgotten, a later late record makes a new one. A late item
-// is not sealed.
+// until it is clean, has had no record for an hour and is sealed (or the age cap), so a stream of late records
+// rewrites that item instead of making one for each batch. After it is forgotten, a later late record makes a new one.
+// A late item is sealed once it has had no record for an hour, like a closed bucket.
 //
 // Close stops the background loop, writes every dirty item and last use one last time (no seal: the totals are
 // current) and returns an error and logs a count when some could not be written. The relay calls it after the manager

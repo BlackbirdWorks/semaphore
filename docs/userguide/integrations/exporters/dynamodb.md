@@ -108,7 +108,9 @@ How a count gets to the table:
 - A record that comes more than one hour after its bucket ended goes to a late item, one for each bucket, kind and shard
   while the relay holds it (until an hour after its last record). A stream of late records rewrites that one item.
 - One hour after a bucket ends, the relay writes each of its items once more and forgets it. That write also
-  corrects a total that a delayed older request left on another replica.
+  corrects a total that a delayed older request left on another replica, or that a replica with a clock that runs ahead
+  kept. A late item gets the same write after an hour without a record. A request that is delayed until after that write
+  is not corrected.
 - A relay that stops cleanly writes what is left. If the table is down then, it logs how many writes it could not make.
 - A crash or a kill loses the counts that were not written yet, as any in-memory buffer does: at most one flush interval
   of counts, or everything since the last successful write while the table is down.
@@ -163,7 +165,9 @@ one endpoint name that reaches different replicas, or relays in several regions.
 - Last use: one shared item for each flag; the later write wins, not the later time. It is written at most once in 10 minutes
   for each flag and relay, so across regions it can be off by 10 minutes plus one flush interval plus the replication lag.
   Use it for "unused for days", not for exact times.
-- Old data stays readable: `u1` items from earlier versions are summed with the new ones, and old and new relays can run at the same time.
+- Old data stays readable: `u1` items from earlier versions are summed with the new ones. A relay of an earlier version reads only
+  `u1` items, so it does not see the counts that upgraded relays write (`u3`). Upgrade every relay that serves usage reads before
+  you rely on the numbers it reports, or send usage reads only to upgraded relays once the first one writes.
 What it costs. Requests and units are different things: a request is one call, a write unit is 1 KB of an item (rounded up for each
 item), a read unit is 4 KB of what a query reads. These are worst cases: 10,000 flags with 24 byte keys, every flag used on
 every relay in every flush (`flushInterval` 60 s). Only the flags used since the last flush change an item, so a real fleet

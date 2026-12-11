@@ -340,6 +340,23 @@ func (r *recorder) UpdateItem(
 	return out, wrapped(err)
 }
 
+// hourlyCounter is the counter request of the hour among the calls: the calls of one flush go out at the same time, so
+// their order of arrival says nothing; the request is found by its partition key and its payload.
+func hourlyCounter(t *testing.T, calls []*dynamodb.UpdateItemInput) *dynamodb.UpdateItemInput {
+	t.Helper()
+
+	for _, call := range calls {
+		_, packed := call.ExpressionAttributeValues[":c"]
+		if packed && strings.HasPrefix(attr(call.Key["pk"]), "u3#h#") {
+			return call
+		}
+	}
+
+	require.FailNow(t, "no hourly counter request")
+
+	return nil
+}
+
 // (e) An older call of a writer that arrives after a newer one does not lower the total.
 func TestGlobalTable_OutOfOrderArrival(t *testing.T) {
 	t.Parallel()
@@ -350,7 +367,7 @@ func TestGlobalTable_OutOfOrderArrival(t *testing.T) {
 
 	w.flush(t, exp, "f1", 5)
 	rec.mu.Lock()
-	older := rec.calls[len(rec.calls)-1]
+	older := hourlyCounter(t, rec.calls)
 	rec.mu.Unlock()
 
 	w.table.Advance(time.Second)
