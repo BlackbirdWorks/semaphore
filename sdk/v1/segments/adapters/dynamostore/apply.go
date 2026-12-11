@@ -167,8 +167,8 @@ func checkSetSize(name string, ids []string) error {
 }
 
 func tooLarge(members, size int) error {
-	return fmt.Errorf("%w: %d members, about %d bytes of %d: use the keys layout",
-		dynamoproto.ErrSetTooLarge, members, size, dynamoproto.MaxItemBytes)
+	return fmt.Errorf("%w: %w: %d members, about %d bytes of %d: use the keys layout",
+		store.ErrRefused, dynamoproto.ErrSetTooLarge, members, size, dynamoproto.MaxItemBytes)
 }
 
 // applyKeys puts the missing member items, or deletes the present ones, 25 to a BatchWriteItem.

@@ -632,6 +632,12 @@ func (r *run) partial(ctx context.Context, err error) error {
 		return err
 	}
 
+	if errors.Is(err, store.ErrRefused) && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
+		r.dropPending(ctx) // the store refused the call before it wrote anything: nothing to announce
+
+		return err
+	}
+
 	r.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
 
 	signalErr := r.signal(ctx)

@@ -21,6 +21,10 @@ var ErrMaybeChanged = errors.New("the store may have changed")
 // that fails too.
 var ErrNotReleased = errors.New("the swap happened, but the lock was not released")
 
+// ErrRefused is wrapped by an error of [Writer.Apply] or [Writer.Replace] that refused the change before it wrote
+// anything (a set that would not fit the store): the writer then clears its pending mark and raises no signal.
+var ErrRefused = errors.New("the store refused the change before writing")
+
 // Layout is how the members of a segment are stored.
 type Layout string
 
