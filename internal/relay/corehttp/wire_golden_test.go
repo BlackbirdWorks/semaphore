@@ -106,13 +106,13 @@ func wireRequests() []wireRequest {
 	}
 }
 
-// wireVolatile are the response headers that differ from one request to the next.
-var wireVolatile = []string{"Date", "X-Request-Id"}
-
 // wireExchange sends the request on a new connection to the server and renders what the client reads: the status
 // line, the headers except the volatile ones (sorted, with every value) and the body.
 func wireExchange(tb testing.TB, base string, request *wireRequest) string {
 	tb.Helper()
+
+	// volatile are the response headers that differ from one request to the next.
+	volatile := []string{"Date", "X-Request-Id"}
 
 	target, err := url.Parse(base)
 	require.NoError(tb, err)
@@ -168,7 +168,7 @@ func wireExchange(tb testing.TB, base string, request *wireRequest) string {
 	names := make([]string, 0, len(resp.Header))
 
 	for name := range resp.Header {
-		if !slices.Contains(wireVolatile, name) {
+		if !slices.Contains(volatile, name) {
 			names = append(names, name)
 		}
 	}
@@ -197,15 +197,9 @@ func TestServer_OFREPWireGolden(t *testing.T) {
 	requests := wireRequests()
 	got := make([]string, len(requests))
 
-	t.Run("exchanges", func(t *testing.T) {
-		for i := range requests {
-			t.Run(requests[i].name, func(t *testing.T) {
-				t.Parallel()
-
-				got[i] = wireExchange(t, rig.url, &requests[i])
-			})
-		}
-	})
+	for i := range requests {
+		got[i] = wireExchange(t, rig.url, &requests[i])
+	}
 
 	var out strings.Builder
 
