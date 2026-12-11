@@ -23,10 +23,13 @@
 //     or [AttrRev] on every write so that no tie arises (the rule is that of the delta set of the store adapters).
 //   - [AttrDel]: true on a tombstone, the item of a deleted flag. A tombstone keeps its key and its [AttrUpd] so that a
 //     delta read through the index sees the delete.
-//   - [AttrTTL]: the time to live of the item in Unix SECONDS (not milliseconds), the TTL attribute of the table. A
-//     writer sets it on a tombstone only. A tombstone without it lives for ever, which is harmless. The retention
-//     must exceed the longest time a relay can go without a full read: the relay reads in full every reconcile
-//     period (default 10 minutes), so 7 days is far above it.
+//   - [AttrTTL] and [AttrExp]: the time to live of the item in Unix SECONDS (not milliseconds), the same number in
+//     both. A table has one TTL attribute: [AttrTTL] is the one of a table that holds flags only, [AttrExp] the one
+//     of a table that is shared with the usage counters (which expire on it). A writer sets both on a tombstone, so
+//     that either choice removes it. The relay reads neither. A writer sets them on a tombstone only. A tombstone
+//     without them lives for ever, which is harmless. The retention must exceed the longest time a relay can go
+//     without a full read: the relay reads in full every reconcile period (default 10 minutes), so 7 days is far
+//     above it.
 package dynamokey
 
 import (
@@ -57,6 +60,9 @@ const (
 	AttrDel = "del"
 	// AttrTTL is the time to live of a tombstone in Unix seconds: the TTL attribute of the table.
 	AttrTTL = "ttl"
+	// AttrExp is the same time as [AttrTTL] under the name that the usage counters use for the TTL attribute of the
+	// table, so that one shared table can set its TTL on it.
+	AttrExp = "exp"
 )
 
 const (

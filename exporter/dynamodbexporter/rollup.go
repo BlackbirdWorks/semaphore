@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/big"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
@@ -26,9 +28,11 @@ import (
 const (
 	// rollUpOperation is the operation of the root span of one background pass that folds buckets.
 	rollUpOperation = "rollup"
-	// MaxRollUpJitter bounds the random wait that a relay adds to the time a bucket is due, so that the relays that
-	// counted it do not all look at it in the same second.
-	MaxRollUpJitter = 10 * time.Minute
+	// RollUpInterval is the time between rounds of the roll-up loop of a relay (see [Exporter.rollRound]), before the
+	// random spread ([Exporter.Jitter]) that keeps the relays of a fleet from looking at the table in the same second.
+	RollUpInterval = 5 * time.Minute
+	// rollUpSpread is the part of the interval that the spread moves a round by, either way.
+	rollUpSpread = 0.5
 	// claimKeep is how long after its end a claim item stays in the table (the table's expiry removes it).
 	claimKeep = time.Hour
 )
@@ -39,108 +43,56 @@ type Roller interface {
 	Marker(
 		ctx context.Context, flagSet string, res store.Granularity, start time.Time,
 	) (dynamodbstore.Marker, error)
+	Markers(ctx context.Context, refs []dynamodbstore.BucketRef) ([]dynamodbstore.Marker, error)
 	RollUp(ctx context.Context, opts *dynamodbstore.RollUpOptions) (dynamodbstore.RollUpReport, error)
 }
 
-// bucketRef names one bucket this exporter counted in.
-type bucketRef struct {
-	set   string
-	start int64
-	day   bool
-}
-
-func (b bucketRef) end() time.Time { return bucketEnd(itemKey{start: b.start, day: b.day}) }
-
-func (b bucketRef) kind() store.Granularity {
-	if b.day {
-		return store.Day
+// know notes that this exporter counted in the flag set: the roll-up looks at its closed buckets.
+func (l *ledger) know(set string) {
+	if l.sets == nil {
+		l.sets = map[string]struct{}{}
 	}
 
-	return store.Hour
+	l.sets[set] = struct{}{}
 }
 
-// owing is what the exporter still owes a closed bucket: the first pass and the final one. The times are drawn on the
-// first look (the due time of the bucket and a random jitter).
-type owing struct {
-	firstAt, finalAt, retryAt time.Time
-	firstDone                 bool
+// knownSets is the flag sets this exporter counted in since it started, sorted.
+func (e *Exporter) knownSets() []string {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	return slices.Sorted(maps.Keys(e.ledger.sets))
 }
 
-// rollTask is one pass that is due.
-type rollTask struct {
-	ref   bucketRef
-	final bool
-}
-
-// owe notes that this exporter counted in the bucket: it owes it a pass when its time comes.
-func (l *ledger) owe(ref bucketRef) {
-	if l.owed == nil {
-		l.owed = map[bucketRef]*owing{}
-	}
-
-	if l.owed[ref] == nil {
-		l.owed[ref] = &owing{}
-	}
-}
-
-// rollTasks are the passes that are due at now; the first look at a bucket draws its jitter.
-func (l *ledger) rollTasks(now time.Time, jitter func() time.Duration) []rollTask {
-	var tasks []rollTask
-
-	for ref, held := range l.owed {
-		if held.firstAt.IsZero() {
-			held.firstAt = dynamoschema.FirstPassAt(ref.end()).Add(jitter())
-			held.finalAt = dynamoschema.FinalPassAt(ref.end()).Add(jitter())
-		}
-
-		if now.Before(held.retryAt) {
-			continue
-		}
-
-		switch {
-		case !now.Before(held.finalAt):
-			tasks = append(tasks, rollTask{ref: ref, final: true})
-		case !held.firstDone && !now.Before(held.firstAt):
-			tasks = append(tasks, rollTask{ref: ref})
-		}
-	}
-
-	slices.SortFunc(tasks, func(a, b rollTask) int {
-		return cmp.Or(
-			cmp.Compare(a.ref.start, b.ref.start), cmp.Compare(a.ref.set, b.ref.set), compareBool(a.ref.day, b.ref.day),
-		)
-	})
-
-	return tasks
-}
-
-// rolled settles a task: a final pass ends the debt, a first one marks that part of it as paid.
-func (l *ledger) rolled(task rollTask) {
-	if task.final {
-		delete(l.owed, task.ref)
-
+// startRollUp starts the background loop of the roll-up: a loop of its own, so that a long fold cannot delay the writes
+// of this relay. Called with the lock of the exporter held, by [Exporter.startRetry], and ended with the same context.
+// A pass that panics is logged and the loop goes on ([poller.Run]).
+func (e *Exporter) startRollUp(ctx context.Context) {
+	if e.Roller == nil {
 		return
 	}
 
-	if held := l.owed[task.ref]; held != nil {
-		held.firstDone = true
+	cfg := &poller.Config{
+		Interval: RollUpInterval, Spread: rollUpSpread, StartSpread: RollUpInterval, Ticks: e.RollUpTicks,
+		Rand: func() float64 { return float64(e.jitter()) / float64(RollUpInterval) },
 	}
+
+	go func() {
+		err := poller.Run(ctx, cfg, e.rollRound)
+		if poller.Refused(err) {
+			logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelError,
+				"the usage exporter could not start its background roll-up", slogkit.Err(err))
+		}
+	}()
 }
 
-// rollLater makes the bucket wait until at before it is looked at again.
-func (l *ledger) rollLater(task rollTask, at time.Time) {
-	if held := l.owed[task.ref]; held != nil {
-		held.retryAt = at
-	}
-}
-
-// jitter is the random wait of the first look at a bucket: the injected source, or a random one.
+// jitter is a random part of the roll-up loop: the injected source, or a random one, between zero and [RollUpInterval].
 func (e *Exporter) jitter() time.Duration {
 	if e.Jitter != nil {
-		return min(max(e.Jitter(MaxRollUpJitter), 0), MaxRollUpJitter)
+		return min(max(e.Jitter(RollUpInterval), 0), RollUpInterval)
 	}
 
-	n, err := rand.Int(rand.Reader, big.NewInt(int64(MaxRollUpJitter)))
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(RollUpInterval)))
 	if err != nil {
 		return 0
 	}
@@ -148,111 +100,146 @@ func (e *Exporter) jitter() time.Duration {
 	return time.Duration(n.Int64())
 }
 
-// rollUpDuty makes the passes that are due. It makes a root span of its own and only when there is a pass to make.
-// A pass that is refused (a claim that is held, a marker that covers it) costs one or two requests; a fold costs what
-// the roll-up costs. The duty is sequential: the buckets one after the other.
-func (e *Exporter) rollUpDuty(ctx context.Context) {
-	if e.Roller == nil {
-		return
+// dueBuckets are the hourly and daily buckets of the flag set that a round looks at: those that ended after
+// now - [dynamoschema.RollUpHorizon] and at least until the first pass is due.
+func dueBuckets(set string, now time.Time) []dynamodbstore.BucketRef {
+	var refs []dynamodbstore.BucketRef
+
+	oldestEnd := now.Add(-dynamoschema.RollUpHorizon)
+	newestEnd := now.Add(-dynamoschema.FirstPassAge)
+
+	for _, res := range []store.Granularity{store.Hour, store.Day} {
+		step := res.Step()
+
+		for start := oldestEnd.UTC().Truncate(step); !start.Add(step).After(newestEnd); start = start.Add(step) {
+			if start.Add(step).Before(oldestEnd) {
+				continue
+			}
+
+			refs = append(refs, dynamodbstore.BucketRef{FlagSet: set, Kind: res, Start: start})
+		}
 	}
 
-	now := e.clockNow()
+	return refs
+}
 
-	e.ledgerMu.Lock()
-	tasks := e.ledger.rollTasks(now, e.jitter)
-	e.ledgerMu.Unlock()
+// rollRound is one round of the roll-up: for every flag set this exporter knows it reads the markers of the buckets
+// that are due ([dueBuckets]) in batches, and folds each bucket whose marker does not cover the pass that is due now
+// ([dynamoschema.PassDue]). Which buckets are looked at depends on the time only, never on what this relay counted,
+// so a fleet that was replaced since the buckets were counted still folds them. It makes a root span of its own, and
+// only when there is a flag set. The fold has no bound of its own, but each call keeps the request timeout of the
+// connection.
+func (e *Exporter) rollRound(ctx context.Context) error {
+	defer e.rollCount(func(s *Stats) { s.RollUpRounds++ })
 
-	if len(tasks) == 0 {
-		return
+	sets := e.knownSets()
+	if len(sets) == 0 {
+		return nil
 	}
 
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, rollUpOperation)
 	defer span.End()
 
+	now := e.clockNow()
+
 	var failure error
 
-	for _, task := range tasks {
+	for _, set := range sets {
 		if ctx.Err() != nil {
-			return
+			return nil
 		}
 
-		err := e.rollOne(ctx, task, now)
+		err := e.rollSet(ctx, set, now)
 		if err != nil && ctx.Err() == nil {
 			failure = err
 		}
 	}
 
 	e.noteRollUp(ctx, failure)
+
+	return nil
 }
 
-// rollOne makes one pass: the marker, then the claim, then the fold.
-func (e *Exporter) rollOne(ctx context.Context, task rollTask, now time.Time) error {
-	ref := task.ref
+// rollSet makes the passes of one flag set that are due.
+func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) error {
+	refs := dueBuckets(set, now)
 
-	marker, err := e.Roller.Marker(ctx, ref.set, ref.kind(), time.Unix(ref.start, 0))
+	markers, err := e.Roller.Markers(ctx, refs)
 	if err != nil {
-		e.rollFailed(task, now)
+		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
-		return fmt.Errorf("roll-up marker: %w", err)
+		return fmt.Errorf("roll-up markers: %w", err)
 	}
 
-	if marker.Found && (marker.Final || !task.final) {
-		e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ }, func(l *ledger) { l.rolled(task) })
+	for i, ref := range refs {
+		if ctx.Err() != nil {
+			return fmt.Errorf("roll-up: %w", ctx.Err())
+		}
 
-		return nil
+		due := dynamoschema.PassDue(bucketEnd(itemKey{start: ref.Start.Unix(), day: ref.Kind == store.Day}), now)
+		if due == 0 || (markers[i].Found && markers[i].Pass >= int64(due)) {
+			if due > 0 {
+				e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ })
+			}
+
+			continue
+		}
+
+		err = e.rollOne(ctx, ref, now)
+		if err != nil {
+			// the class of failure is the same for the other buckets (a missing permission, a table that is down): the
+			// next round tries again
+			return err
+		}
 	}
 
+	return nil
+}
+
+// rollOne takes the claim of one bucket and folds it.
+func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time) error {
 	taken, err := e.claim(ctx, ref, now)
 	if err != nil {
-		e.rollFailed(task, now)
+		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
 		return fmt.Errorf("roll-up claim: %w", err)
 	}
 
 	if !taken {
-		e.rollCount(func(s *Stats) { s.RollUpSkippedClaim++ }, func(l *ledger) {
-			l.rollLater(task, now.Add(dynamoschema.ClaimLife))
-		})
+		e.rollCount(func(s *Stats) { s.RollUpSkippedClaim++ })
 
 		return nil
 	}
 
 	_, err = e.Roller.RollUp(ctx, &dynamodbstore.RollUpOptions{
-		From: time.Unix(ref.start, 0), Until: ref.end(), FlagSets: []string{ref.set},
-		Kinds: []store.Granularity{ref.kind()},
+		From: ref.Start, Until: ref.Start.Add(ref.Kind.Step()), FlagSets: []string{ref.FlagSet},
+		Kinds: []store.Granularity{ref.Kind},
 	})
 	if err != nil {
-		e.rollFailed(task, now)
+		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
 		return fmt.Errorf("roll-up fold: %w", err)
 	}
 
-	e.rollCount(func(s *Stats) { s.RollUpPasses++ }, func(l *ledger) { l.rolled(task) })
+	e.rollCount(func(s *Stats) { s.RollUpPasses++ })
 
 	return nil
 }
 
-func (e *Exporter) rollCount(count func(*Stats), settle func(*ledger)) {
+func (e *Exporter) rollCount(count func(*Stats)) {
 	e.ledgerMu.Lock()
 	defer e.ledgerMu.Unlock()
 
 	count(&e.ledger.stats)
-	settle(&e.ledger)
-}
-
-func (e *Exporter) rollFailed(task rollTask, now time.Time) {
-	e.rollCount(func(s *Stats) { s.RollUpFailed++ }, func(l *ledger) {
-		l.rollLater(task, now.Add(dynamoschema.ClaimLife))
-	})
 }
 
 // claim puts the claim item of the bucket for [dynamoschema.ClaimLife], unless a live claim is there. It reports
 // whether this exporter holds the claim. The claim is only an economy: two regions may both take it (the replicas
 // have not met yet) and then both fold, which the fold allows.
-func (e *Exporter) claim(ctx context.Context, ref bucketRef, now time.Time) (bool, error) {
-	partition := dynamoschema.AggHourPK(ref.set, time.Unix(ref.start, 0))
-	if ref.day {
-		partition = dynamoschema.AggDayPK(ref.set, time.Unix(ref.start, 0))
+func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time) (bool, error) {
+	partition := dynamoschema.AggHourPK(ref.FlagSet, ref.Start)
+	if ref.Kind == store.Day {
+		partition = dynamoschema.AggDayPK(ref.FlagSet, ref.Start)
 	}
 
 	number := func(at time.Time) types.AttributeValue {

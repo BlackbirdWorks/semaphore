@@ -87,9 +87,11 @@ func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
 }
 
 // fillCounts reads the counts of the buckets into found. A bucket that the roll-up may have folded (see
-// [dynamoschema.FirstPassAt]) is read from its aggregates when it has a marker; any other bucket, and one with no
-// marker, from the packed items: the count of a flag is then the sum of the totals of the writers (the maps of the
-// items of the partition of its shard) and of the shared item of earlier versions, if there is one.
+// [dynamoschema.FirstPassAt]) is read from its aggregates when it has a marker that is old enough (see
+// [bucketAggregate.trusted]); a named flag with no aggregate in a bucket that is not confirmed is read from its packed
+// items; any other bucket, and one with no usable marker, from the packed items: the count of a flag is then the sum
+// of the totals of the writers (the maps of the items of the partition of its shard) and of the shared item of
+// earlier versions, if there is one.
 func (s *Store) fillCounts(
 	ctx context.Context, found *tally, flagSet string, res store.Granularity, starts []time.Time, keys []string,
 ) error {
@@ -114,12 +116,19 @@ func (s *Store) fillCounts(
 		return err
 	}
 
-	missing := aggs.commit(found, old)
-	if len(missing) == 0 {
-		return nil
+	again := aggs.commit(found, old, keys, now)
+
+	var rest []func(context.Context) error
+
+	if len(again.missing) > 0 {
+		rest = s.packedTasks(found, flagSet, res, starts, again.missing, keys, now)
 	}
 
-	return runAll(ctx, s.packedTasks(found, flagSet, res, starts, missing, keys, now))
+	for _, pos := range slices.Sorted(maps.Keys(again.partial)) {
+		rest = append(rest, s.packedTasks(found, flagSet, res, starts, []int{pos}, again.partial[pos], now)...)
+	}
+
+	return runAll(ctx, rest)
 }
 
 // packedTasks are the reads of the packed items (and of the shared items of earlier versions) of the buckets at the

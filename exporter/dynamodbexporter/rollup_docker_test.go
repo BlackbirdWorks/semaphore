@@ -52,7 +52,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 
 	marker := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.MarkerSK)
 	require.NotNil(t, marker)
-	assert.EqualValues(t, 1, intOf(t, marker, "pass"))
+	assert.EqualValues(t, dynamoschema.PassDue(rollHour().Add(time.Hour), readNow()), intOf(t, marker, "pass"))
 
 	flag := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.AggSK(flagA))
 	require.NotNil(t, flag)
@@ -98,7 +98,6 @@ func TestDocker_RollUpClaim(t *testing.T) {
 		name       string
 		wantUntil  int64
 		wantClaim  int
-		wantPasses int
 		wantMarker bool
 	}{
 		{
@@ -106,7 +105,7 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			wantUntil: readNow().Add(5 * time.Minute).Unix(),
 		},
 		{
-			name: "expired claim", until: readNow().Add(-time.Minute), wantPasses: 1,
+			name: "expired claim", until: readNow().Add(-time.Minute),
 			wantUntil: readNow().Add(dynamoschema.ClaimLife).Unix(), wantMarker: true,
 		},
 	}
@@ -122,22 +121,25 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			require.NoError(t, err)
 
 			ticks := make(chan time.Time)
+			rollTicks := make(chan time.Time)
 			exp := tbl.exporter(t)
 			exp.Now = readNow
 			exp.Ticks = ticks
+			exp.RollUpTicks = rollTicks
 			exp.Roller = roller
 			exp.Jitter = func(time.Duration) time.Duration { return 0 }
 
 			at := rollHour().Add(30 * time.Minute)
 			send(t, exp, exporter.NewUsageEvent(rollSet, flagA, 4, at, at.Add(-time.Minute), at))
 
-			ticks <- readNow()
+			rollTicks <- readNow()
 
-			ticks <- readNow()
+			require.Eventually(t, func() bool { return exp.Stats().RollUpRounds > 0 }, time.Minute, time.Millisecond)
 
+			// the round folds every bucket that is due: only the claimed one is a question here
 			stats := exp.Stats()
 			assert.Equal(t, row.wantClaim, stats.RollUpSkippedClaim)
-			assert.Equal(t, row.wantPasses, stats.RollUpPasses)
+			assert.Positive(t, stats.RollUpPasses, "the other due buckets are folded")
 			assert.Zero(t, stats.RollUpFailed)
 
 			claim := tbl.get(t, dynamoschema.AggHourPK(rollSet, rollHour()), dynamoschema.ClaimSK)

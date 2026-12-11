@@ -43,6 +43,8 @@ func HelpVars() kong.Vars {
 		"helpUsageFrom":       "Start of the window: the buckets that start at or after it (RFC 3339 or 2006-01-02, UTC)",
 		"helpUsageUntil":      "End of the window: the buckets that start before it (default now)",
 		"helpUsageKind":       "Bucket kind to fold: hour or day; repeat the flag for both (default both)",
+		"helpUsageForce": "Fold the buckets of the window whatever their marker says, even a confirmed one (the remedy " +
+			"for a replication outage longer than the confirm delay)",
 	}
 }
 
@@ -60,6 +62,7 @@ type RollupCmd struct {
 	Until      string   `help:"${helpUsageUntil}"      name:"until"`
 	FlagSets   []string `help:"${helpUsageFlagSet}"    name:"flag-set"         required:"true"`
 	Kinds      []string `enum:"hour,day"               help:"${helpUsageKind}" name:"kind"`
+	Force      bool     `help:"${helpUsageForce}"      name:"force"`
 }
 
 // Deps are the parts of the outside world that the command uses.
@@ -169,7 +172,7 @@ func (cmd *RollupCmd) options() (*dynamodbstore.RollUpOptions, error) {
 		return nil, fmt.Errorf("%w: --from: %w", helper.ErrUsage, err)
 	}
 
-	opts := &dynamodbstore.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets)}
+	opts := &dynamodbstore.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
 
 	if cmd.Until != "" {
 		opts.Until, err = parseTime(cmd.Until)

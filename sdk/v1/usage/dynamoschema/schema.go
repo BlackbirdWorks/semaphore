@@ -23,9 +23,11 @@ const (
 	AttrExp     = "exp"
 	AttrPass    = "pass"
 	AttrFinal   = "final"
-	AttrUntil   = "until"
-	AttrGPK     = "gpk"
-	AttrGSK     = "gsk"
+	// AttrConfirmed is the attribute of the marker that says the confirm pass ran: nothing folds the bucket after it.
+	AttrConfirmed = "confirmed"
+	AttrUntil     = "until"
+	AttrGPK       = "gpk"
+	AttrGSK       = "gsk"
 )
 
 // LastIndex is the name of the global secondary index on gpk and gsk.
@@ -192,14 +194,71 @@ const (
 	ReplicationMargin = 15 * time.Minute
 )
 
+// The passes of the roll-up over one bucket. A relay runs the highest pass that is due and that the marker does not
+// cover (see [PassDue]); the marker's pass number says which passes ran.
+//
+//	pass 1  [PassFirst]    at [FirstPassAt]: bucket end + lateness + seal delay + replication margin
+//	pass 2  [PassSecond]   at [SecondPassAt]: bucket end + 6 h
+//	pass 3  [PassFinal]    at [FinalPassAt]: bucket end + the age cap + seal delay + replication margin; sets final
+//	pass 4  [PassConfirm]  at [ConfirmPassAt]: [FinalPassAt] + 1 h; runs although the marker says final; sets confirmed
+const (
+	PassFirst   = 1
+	PassSecond  = 2
+	PassFinal   = 3
+	PassConfirm = 4
+)
+
+const (
+	// SecondPassAge is how long after the end of its bucket the second pass is due.
+	SecondPassAge = 6 * time.Hour
+	// ConfirmDelay is how long after the final pass the confirm pass is due: the time a replication backlog of the
+	// final pass has to clear. A replication outage longer than that leaves the final aggregates as the regions wrote
+	// them; the command line (`usage rollup --force`) folds the window again.
+	ConfirmDelay = time.Hour
+)
+
+// FirstPassAge is how long after its end a bucket is due for its first pass.
+const FirstPassAge = Lateness + SealDelay + ReplicationMargin
+
 // FirstPassAt is the time from which the roll-up folds a bucket that ends at end for the first time: every writer has
 // sealed it, and what they wrote has reached every region.
-func FirstPassAt(end time.Time) time.Time { return end.Add(Lateness + SealDelay + ReplicationMargin) }
+func FirstPassAt(end time.Time) time.Time { return end.Add(FirstPassAge) }
 
-// FinalPassAt is the time from which the roll-up folds a bucket for the last time: no writer writes it any more.
+// SecondPassAt is the time of the second pass of a bucket that ends at end.
+func SecondPassAt(end time.Time) time.Time { return end.Add(SecondPassAge) }
+
+// FinalPassAt is the time from which the roll-up folds a bucket for the last time but one: no writer writes it any
+// more, and the pass marks the aggregates final.
 func FinalPassAt(end time.Time) time.Time {
 	return end.Add(MaxDirtyAge + SealDelay + ReplicationMargin)
 }
+
+// ConfirmPassAt is the time of the confirm pass: it folds the bucket again on the converged table, and marks it
+// confirmed.
+func ConfirmPassAt(end time.Time) time.Time { return FinalPassAt(end).Add(ConfirmDelay) }
+
+// PassDue is the highest pass of a bucket that ends at end that is due at now; zero when none is.
+func PassDue(end, now time.Time) int {
+	switch {
+	case !now.Before(ConfirmPassAt(end)):
+		return PassConfirm
+	case !now.Before(FinalPassAt(end)):
+		return PassFinal
+	case !now.Before(SecondPassAt(end)):
+		return PassSecond
+	case !now.Before(FirstPassAt(end)):
+		return PassFirst
+	default:
+		return 0
+	}
+}
+
+// RollUpSlack is the time that a round of the roll-up looks back beyond the last pass of a bucket, so that a relay
+// that was down (or a pass that kept failing) is made up for.
+const RollUpSlack = 24 * time.Hour
+
+// RollUpHorizon is how long after its end a bucket stays in the rounds of the roll-up.
+const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
 
 // aggPrefix and markerSK make the sort keys of an aggregate partition. Every flag item has a sort key that starts
 // with [aggPrefix] and the marker's is [MarkerSK]: they differ in the first byte whatever the flag key is, and the

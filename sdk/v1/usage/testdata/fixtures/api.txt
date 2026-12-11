@@ -173,6 +173,7 @@ const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamosch
 func (r *Roller) Marker(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, start "time".Time,
 ) (Marker, error)
+func (r *Roller) Markers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
 func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
@@ -183,6 +184,11 @@ func New(client Client, table string, opts ...Option) (*Store, error)
 func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, error)
 func WithNow(now func() "time".Time) Option
 func WithReadTimeout(timeout "time".Duration) Option
+type BucketRef struct {
+	Start	"time".Time
+	FlagSet	string
+	Kind	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity
+}
 type Client interface {
 	Query(
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
@@ -192,9 +198,11 @@ type Client interface {
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
 }
 type Marker struct {
-	Pass	int64
-	Found	bool
-	Final	bool
+	At		"time".Time
+	Pass		int64
+	Found		bool
+	Final		bool
+	Confirmed	bool
 }
 type Option func(*config)
 type RollUpClient interface {
@@ -209,6 +217,8 @@ type RollUpOptions struct {
 	FlagSets	[]string
 
 	Kinds	[]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity
+
+	Force	bool
 }
 type RollUpReport struct {
 	BucketsFolded, BucketsFinal, BucketsDone, BucketsWaiting	int
@@ -328,6 +338,8 @@ const (
 	AttrExp		= "exp"
 	AttrPass	= "pass"
 	AttrFinal	= "final"
+
+	AttrConfirmed	= "confirmed"
 	AttrUntil	= "until"
 	AttrGPK		= "gpk"
 	AttrGSK		= "gsk"
@@ -348,15 +360,30 @@ const (
 const (
 	MarkerSK = "!"
 )
+const (
+	PassFirst	= 1
+	PassSecond	= 2
+	PassFinal	= 3
+	PassConfirm	= 4
+)
+const (
+	SecondPassAge	= 6 * "time".Hour
+
+	ConfirmDelay	= "time".Hour
+)
 const ClaimLife = 10 * "time".Minute
 const ClaimSK = "!c"
 const DefaultTable = "semaphore_usage"
+const FirstPassAge = Lateness + SealDelay + ReplicationMargin
 const LastIndex = "last-index"
 const MaxFlagBytes = 1003
+const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
+const RollUpSlack = 24 * "time".Hour
 const Shards = 256
 func AggDayPK(flagSet string, start "time".Time) string
 func AggHourPK(flagSet string, start "time".Time) string
 func AggSK(flag string) string
+func ConfirmPassAt(end "time".Time) "time".Time
 func CounterSK(writer string, part int) string
 func DayPK(flagSet string, start "time".Time, shard string) string
 func ErrorCode(err error) (string, bool)
@@ -370,7 +397,9 @@ func LastGSK(at int64, flag string) (string, bool)
 func LastPK(flagSet string) string
 func LegacyDayPK(flagSet string, start "time".Time) string
 func LegacyHourPK(flagSet string, start "time".Time) string
+func PassDue(end, now "time".Time) int
 func Reduce(err error) error
+func SecondPassAt(end "time".Time) "time".Time
 func Shard(flag string) string
 func ShardNames() []string
 

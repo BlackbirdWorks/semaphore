@@ -146,6 +146,8 @@ type Stats struct {
 	TooLate int
 	// Lost is the number of totals that the last Close could not write.
 	Lost int
+	// RollUpRounds is the number of rounds of the roll-up loop that ended (a round that finds nothing to do counts).
+	RollUpRounds int
 	// RollUpPasses is the number of folds this exporter made of a closed bucket (a first or a final pass).
 	RollUpPasses int
 	// RollUpSkippedMarker is the number of passes it did not make because the marker of the bucket already covered them
@@ -167,8 +169,9 @@ type ledger struct {
 	// lateGen is the generation of the late item of each (bucket, kind, shard) that is held in memory (the key has
 	// generation 0); generation is the last number given.
 	lateGen map[itemKey]uint32
-	// owed is the buckets this exporter counted in and owes a roll-up pass; it is not kept across restarts.
-	owed       map[bucketRef]*owing
+	// sets is the flag sets this exporter has counted in since it started: the roll-up looks at the closed buckets of
+	// these. It is memory only and never shrinks (a relay serves a bounded number of flag sets).
+	sets       map[string]struct{}
 	writer     string
 	stats      Stats
 	generation uint32
@@ -383,7 +386,7 @@ func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bu
 				continue
 			}
 
-			l.owe(bucketRef{set: set, start: key.start, day: day})
+			l.know(set)
 
 			held := l.items[key]
 			if held == nil && closed(key, now) {

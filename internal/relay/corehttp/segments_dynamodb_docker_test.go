@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
@@ -151,6 +152,22 @@ func (d *ddbTable) putFlag(t *testing.T, flag, segmentName string) {
 	item["flag"] = ddbS(flag)
 	item["def"] = &types.AttributeValueMemberM{Value: def}
 	item["upd"] = &types.AttributeValueMemberN{Value: "1796000000000"}
+
+	d.put(t, item)
+}
+
+// putTombstone writes the tombstone of a deleted flag as a writer does: del, a new upd and the time to live under both
+// attributes, the usual one and the one that a table shared with the usage counters uses.
+func (d *ddbTable) putTombstone(t *testing.T, flag string) {
+	t.Helper()
+
+	expiry := &types.AttributeValueMemberN{Value: "4102444800"}
+	item := ddbKey("v1#"+ddbFlagFile, "flag#"+flag)
+	item[dynamokey.AttrFlag] = ddbS(flag)
+	item[dynamokey.AttrDel] = &types.AttributeValueMemberBOOL{Value: true}
+	item[dynamokey.AttrUpd] = &types.AttributeValueMemberN{Value: "1796000000001"}
+	item[dynamokey.AttrTTL] = expiry
+	item[dynamokey.AttrExp] = expiry
 
 	d.put(t, item)
 }

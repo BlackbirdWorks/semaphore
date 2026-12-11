@@ -133,6 +133,8 @@ func TestRollUp_DayBucket(t *testing.T) {
 	assert.Equal(t, 1, report.BucketsFolded)
 	assert.Equal(t, len(want)+1, report.ItemsWritten)
 
+	w.pastMargin()
+
 	before := w.table.Stats(eastRegion)
 
 	assert.Equal(t, want, read())

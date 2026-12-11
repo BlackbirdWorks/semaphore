@@ -193,3 +193,56 @@ func TestCounterSK(t *testing.T) {
 	assert.Equal(t, writer+"#1", dynamoschema.CounterSK(writer, 1))
 	assert.Equal(t, writer+"#12", dynamoschema.CounterSK(writer, 12))
 }
+
+func TestPassDue(t *testing.T) {
+	t.Parallel()
+
+	end := hourOf().Add(time.Hour)
+
+	tests := []struct {
+		at   time.Time
+		name string
+		want int
+	}{
+		{dynamoschema.FirstPassAt(end).Add(-time.Second), "before the first pass", 0},
+		{dynamoschema.FirstPassAt(end), "the first pass", dynamoschema.PassFirst},
+		{dynamoschema.SecondPassAt(end).Add(-time.Second), "between the first and the second", dynamoschema.PassFirst},
+		{dynamoschema.SecondPassAt(end), "the second pass", dynamoschema.PassSecond},
+		{dynamoschema.FinalPassAt(end), "the final pass", dynamoschema.PassFinal},
+		{dynamoschema.ConfirmPassAt(end).Add(-time.Second), "before the confirm pass", dynamoschema.PassFinal},
+		{dynamoschema.ConfirmPassAt(end), "the confirm pass", dynamoschema.PassConfirm},
+		{dynamoschema.ConfirmPassAt(end).Add(1000 * time.Hour), "long after", dynamoschema.PassConfirm},
+	}
+
+	for _, row := range tests {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, row.want, dynamoschema.PassDue(end, row.at))
+		})
+	}
+
+	assert.Equal(t, 6*time.Hour, dynamoschema.SecondPassAt(end).Sub(end))
+	assert.Equal(t, dynamoschema.FirstPassAge, dynamoschema.FirstPassAt(end).Sub(end))
+	assert.Equal(t, dynamoschema.ConfirmDelay, dynamoschema.ConfirmPassAt(end).Sub(dynamoschema.FinalPassAt(end)))
+}
+
+func TestAggregateKeys(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "u4#h#2026-12-09T14#web", dynamoschema.AggHourPK("web", hourOf()))
+	assert.Equal(t, "u4#d#2026-12-09#web", dynamoschema.AggDayPK("web", hourOf()))
+	assert.Equal(t, "u4#h#2026-12-09T14#a%23b", dynamoschema.AggHourPK("a#b", hourOf()))
+
+	for _, flag := range []string{"x", "!", "f", "f!"} {
+		got, ok := dynamoschema.FlagOfAggSK(dynamoschema.AggSK(flag))
+		assert.True(t, ok, flag)
+		assert.Equal(t, flag, got)
+	}
+
+	_, ok := dynamoschema.FlagOfAggSK(dynamoschema.MarkerSK)
+	assert.False(t, ok, "the marker is no flag")
+
+	_, ok = dynamoschema.FlagOfAggSK(dynamoschema.ClaimSK)
+	assert.False(t, ok, "the claim is no flag")
+}

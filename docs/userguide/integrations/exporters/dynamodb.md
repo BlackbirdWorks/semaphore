@@ -235,25 +235,53 @@ Next: [Notifiers](../notifiers/README.md).
 A closed hour or day holds one packed item for each relay and shard, so reading the whole bucket costs a query for each of
 the 256 shards. The roll-up folds a closed bucket into one small item for each flag, and readers then read that.
 
-- The relays do it by themselves, in the background loop of the exporter. Nothing to deploy.
-- A bucket is folded about 1 h 20 min after it ends (1 h of lateness, 5 min for the last writes, 15 min for replication) and
-  a last time about 24 h 20 min after it ends. A random wait of up to 10 minutes is added, so that the relays do not all
-  start together.
+- The relays do it by themselves, in a background loop of their own. Nothing to deploy.
+  - The loop is separate from the one that writes counts and seals buckets, so a long fold never delays the writes of the relay.
+- It goes by the clock, not by what a relay counted: a fleet that was replaced since the buckets were counted still folds them.
+  - A round runs every 5 minutes, spread by a random wait so that the relays do not all start together.
+  - A round reads the markers of the hourly and daily buckets that are due (about 50 keys for each flag set, in one
+    `BatchGetItem` of up to 100 keys), and folds each bucket whose marker does not cover the pass that is due.
+  - The flag sets are the ones this relay has counted in since it started. A flag set that no relay serves after a
+    restart is folded by the first relay that counts in it, or by the command line below.
 - The fold sums what the packed items hold and writes the totals. It deletes nothing, so a replay or a second region folding
   the same bucket is harmless: the second one writes only what differs.
-- A relay first reads the marker of the bucket and takes a claim item (`!c`, kept 10 minutes) so that one relay of a
-  region folds while the others wait. The claim saves work; it is not a lock.
+- A relay takes a claim item (`!c`, kept 10 minutes) before a fold, so that one relay of a region folds while the others
+  wait. The claim saves work; it is not a lock.
 
-What a reader gets:
+The passes of a bucket (`end` is the end of the bucket):
+
+| Pass | Due at | What it does |
+|---|---|---|
+| 1 | `end` + 1 h 20 min (1 h lateness, 5 min seal, 15 min replication) | First fold |
+| 2 | `end` + 6 h | Takes in the records that came late |
+| 3 (final) | `end` + 24 h 20 min | Last fold of a table that has converged; marks the marker `final` |
+| 4 (confirm) | `end` + 25 h 20 min | Folds again although the marker says `final`, writes what differs, marks it `confirmed` |
+
+- A relay makes the highest pass that is due and that the marker (`pass`) does not cover. Only `confirmed` ends the passes.
+- Why the confirm pass: two regions that wrote the final pass from different views (a replication backlog) are corrected
+  by it, on the converged table.
+- Limit: a replication outage longer than the hour between the final and the confirm pass leaves the aggregates as the
+  regions wrote them. Fold the window again with `--force` (below).
+- Timing budget: the seal delay (5 min) and the replication margin (15 min) are the whole room for clock skew between
+  relays and for a slow tick of the loop. A relay whose clock is more than that wrong, or that is down for its tick, can
+  write a count after the first pass; the next pass takes it in.
+- A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
+  exporter statistics): the final pass may have run.
+
+What a reader sees between the passes (it never depends on the order in which a global table replicates items):
 
 | Time | Read of a bucket |
 |---|---|
 | Before the first pass | The sum of the packed items (exact, a little more reads) |
-| Between the first and the final pass | The aggregates; a count that arrived after the first pass shows after the next pass |
-| After the final pass | The aggregates, final |
+| The first 15 minutes after a pass | The sum of the packed items: a marker younger than the replication margin is not trusted, because the aggregates it covers may not have reached this region yet |
+| After that, not yet `confirmed` | The aggregates. A flag with no aggregate is read from its packed items (one query for its shard), so a flag that only a late record counted is right at once |
+| After that, a flag with an aggregate | The aggregate, which can miss a late count until the next pass: up to about 4 h 40 min after the first pass, and until the final pass for a record after the second |
+| `confirmed` | The aggregates; a flag with no aggregate is zero |
 
-A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
-exporter statistics): the final pass may have run.
+- A whole-set read takes the aggregates once the marker is old enough; a flag that only a late record counted appears after the next pass.
+- The common case costs one request for each flag over all the buckets of a read (`BatchGetItem`) and one query for each bucket of a whole-set read.
+- After a pass a bucket can read a little lower than the packed sum for 15 minutes if a late count came in that window: it
+  is back after the next pass. On a table that has converged and gets no late record, the number never goes down.
 
 Turn it off in an entry (the CLI can then fold for you):
 
@@ -267,30 +295,38 @@ exporters:
 ```
 
 The relay then needs these permissions on the table, besides the ones above: `dynamodb:Query`, `dynamodb:BatchGetItem`,
-`dynamodb:BatchWriteItem` and `dynamodb:UpdateItem`. Without them a pass fails with one log line (not one for each bucket)
+`dynamodb:BatchWriteItem` and `dynamodb:UpdateItem`. Without them a round fails with one log line (not one for each bucket)
 and reads stay right on the slower path.
 
-Fold by hand (for a table whose relays have the roll-up off, or to catch up old buckets):
+Fold by hand (for a table whose relays have the roll-up off, to catch up old buckets, or after a long replication outage):
 
 ```sh
 semaphore-cli usage rollup --config relay.yml --connection usage-db --table semaphore_usage \
   --flag-set default --from 2026-06-01 --until 2026-06-08 --kind hour --kind day
 ```
 
-It prints counts only. A bucket that is not yet due is reported as waiting, and one that is final as done.
+- It prints counts only. A bucket that is not yet due is reported as waiting, and one the marker covers as done.
+- `--force` folds every bucket of the window whatever its marker says, even a confirmed one.
+
+What the marker checks cost: about 50 marker keys for each flag set and round, one `BatchGetItem` of up to 100 keys for
+each flag set, every 5 minutes: about 25 keys, 12.5 read units (eventually consistent reads cost half) for each flag set
+and round, and a few thousand a day. A bucket that has no counts at all is folded to an empty marker once for each pass.
 
 Cost for one hourly bucket of 10,000 flags written by 50 relays (the counts of the model of a global table, strongly
 consistent reads, an aggregate is one write unit):
 
 | Step | Requests | Read units | Write units |
 |---|---|---|---|
-| Fold, first pass | 259 reads, 531 `BatchWriteItem` | 1,946 | 10,001 |
-| Fold again, nothing new | 259 reads, 0 writes | about 2,076 | 0 |
+| Fold, pass 1 | 259 reads, 531 `BatchWriteItem` | 1,946 | 10,001 |
+| Each later pass (2, 3, 4): every shard is read again | 259 reads, writes only what differs and the marker | about 2,076 | 1 plus the changed flags |
+| All four passes of a bucket | | about 8,200 | about 10,004 plus the changes |
 | Whole set, before | 258 queries | 1,946 | |
 | Whole set, after | 1 query | 130 | |
 | One flag, before | 3 requests | 9 | |
 | One flag, after | 1 request | 2 | |
 
 The whole-set read is 15 times cheaper in units and 258 times fewer requests, and the gap grows with the number of relays:
-the aggregates do not. A fold costs about one whole-set read plus the writes, once for each bucket, not for each reader.
-Tested on a model of a global table and, for the calls, on an emulator; not on AWS.
+the aggregates do not. A fold costs about one whole-set read plus the writes, once for each pass and bucket, not for each reader.
+Tested on a model of a global table and, for the calls, on an emulator; not on AWS. CI runs the cost test at a tenth of
+the size (every CI job uses the race detector); the figures come from the full-size run:
+`go test -count=1 -run TestRollUp_Cost -v ./exporter/dynamodbexporter`.

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -23,26 +24,46 @@ import (
 // relay is a relay instance: an exporter driven by ticks, with a fixed jitter of zero (a bucket is due at its pass
 // time).
 type relay struct {
-	exp   *dynamodbexporter.Exporter
-	ticks chan time.Time
+	t         *testing.T
+	exp       *dynamodbexporter.Exporter
+	ticks     chan time.Time
+	rollTicks chan time.Time
 }
 
 func (w *world) relayOn(t *testing.T, client dynamodbexporter.Client) *relay {
 	t.Helper()
 
 	ticks := make(chan time.Time)
+	rollTicks := make(chan time.Time)
 	exp := w.writer(t, client)
 	exp.Ticks = ticks
+	exp.RollUpTicks = rollTicks
 	exp.Jitter = func(time.Duration) time.Duration { return 0 }
 
-	return &relay{exp: exp, ticks: ticks}
+	return &relay{t: t, exp: exp, ticks: ticks, rollTicks: rollTicks}
 }
 
-// tick runs one background pass and waits until it is over (the second tick is taken after the first pass ended).
+// tick runs one background pass of the retry loop and one round of the roll-up loop (when it runs), and waits until
+// they are over (the second tick is taken after the first pass ended).
 func (r *relay) tick(now time.Time) {
 	r.ticks <- now
 
 	r.ticks <- now
+
+	r.roll(now)
+}
+
+// roll runs one round of the roll-up loop of the relay, if it has a roller.
+func (r *relay) roll(now time.Time) {
+	if r.exp.Roller == nil {
+		return
+	}
+
+	rounds := r.exp.Stats().RollUpRounds
+
+	r.rollTicks <- now
+
+	require.Eventually(r.t, func() bool { return r.exp.Stats().RollUpRounds > rounds }, time.Minute, time.Millisecond)
 }
 
 // count makes the relay count a flag in the hour of the start.
@@ -121,23 +142,31 @@ func TestExporter_RollUpDuty_Fleet(t *testing.T) {
 	}
 
 	// the hour and the day: the day is not due yet, so the three relays of a region owe one pass for the hour
+	perRegion := make([]int, 0, 2)
+
 	for name, rs := range map[string][]*relay{eastRegion: fleet.east, westRegion: fleet.west} {
 		folded, byMarker, byClaim := passes(rs)
 
-		assert.Equal(t, 1, folded, name+": one fold at most, and one at least (nobody else was ahead of the first)")
-		assert.Equal(t, 2, byMarker+byClaim, name+": the other two found the marker or the claim")
+		perRegion = append(perRegion, folded)
+
+		assert.Positive(t, folded, name+": the first relay folds the buckets that are due")
+		assert.Equal(t, 2*folded, byMarker+byClaim, name+": the other two find every marker or claim of the first")
 	}
+
+	assert.Equal(t, perRegion[0], perRegion[1], "both regions fold the same buckets (nothing replicated between them)")
 
 	assert.Positive(t, w.table.Stats(eastRegion).Queries-queries)
 
 	w.converge()
+	w.pastMargin()
 
 	before := w.table.Stats(westRegion)
 	assert.Equal(t, want, w.whole(t, westRegion))
 	assert.Equal(t, 1, w.table.Stats(westRegion).Queries-before.Queries, "the readers take the cheap path")
 }
 
-// A count that arrives after the first pass is in the aggregate after the final pass.
+// A count that arrives after the first pass is in the aggregate after the next pass; the final pass and the confirm
+// pass mark the marker, the confirm one last.
 func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	t.Parallel()
 
@@ -149,17 +178,37 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	w.table.Advance(firstPass())
 	first.tick(w.table.Now())
 
-	assert.Equal(t, 1, first.exp.Stats().RollUpPasses)
+	marker, err := first.exp.Roller.Marker(t.Context(), globalSet, store.Hour, hourOfStart())
+	require.NoError(t, err)
+	assert.Equal(t, dynamoschema.PassFirst, int(marker.Pass))
 
 	late := w.relayOn(t, w.table.Region(westRegion))
 	export(t, late.exp, usageEvent(globalSet, flagA, 7, hourOfStart().Add(time.Minute)))
 	w.converge()
 
-	w.table.Advance(dynamoschema.FinalPassAt(hourOfStart().Add(time.Hour)).Sub(w.table.Now()) + time.Minute)
-	first.tick(w.table.Now())
+	for _, row := range []struct {
+		at        time.Time
+		name      string
+		wantPass  int
+		wantFinal bool
+		wantConf  bool
+	}{
+		{dynamoschema.SecondPassAt(hourEnd()), "second", dynamoschema.PassSecond, false, false},
+		{dynamoschema.FinalPassAt(hourEnd()), "final", dynamoschema.PassFinal, true, false},
+		{dynamoschema.ConfirmPassAt(hourEnd()), "confirm", dynamoschema.PassConfirm, true, true},
+	} {
+		w.table.Advance(row.at.Sub(w.table.Now()) + time.Minute)
+		first.tick(w.table.Now())
 
-	assert.Equal(t, 3, first.exp.Stats().RollUpPasses, "the final pass of the hour and the first of the day")
+		marker, err = first.exp.Roller.Marker(t.Context(), globalSet, store.Hour, hourOfStart())
+		require.NoError(t, err, row.name)
+		assert.Equal(t, row.wantPass, int(marker.Pass), row.name)
+		assert.Equal(t, row.wantFinal, marker.Final, row.name)
+		assert.Equal(t, row.wantConf, marker.Confirmed, row.name)
+	}
+
 	w.converge()
+	w.table.Advance(dynamoschema.ReplicationMargin + time.Minute)
 	assert.Equal(t, map[string]int64{flagA: 12}, w.whole(t, eastRegion))
 }
 
@@ -253,7 +302,7 @@ func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
 	w.count(t, r, flagA, 5)
 	w.table.Advance(firstPass())
 
-	r.ticks <- w.table.Now()
+	r.rollTicks <- w.table.Now()
 
 	<-slow.started
 

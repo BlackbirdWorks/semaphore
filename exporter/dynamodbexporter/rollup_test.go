@@ -135,6 +135,7 @@ func TestRollUp_EqualsPackedRead(t *testing.T) {
 	assert.Zero(t, report.BucketsFinal)
 
 	w.converge()
+	w.pastMargin()
 
 	before = w.table.Stats(westRegion)
 	assert.Equal(t, want, w.whole(t, westRegion), "after the fold")
@@ -169,11 +170,18 @@ func TestRollUp_TwiceIsTheSame(t *testing.T) {
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
 
-	assert.Equal(t, dynamodbstore.RollUpReport{
-		ShardsSkipped: dynamoschema.Shards, Reads: report.Reads,
-	}, report)
+	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 	assert.Len(t, w.table.Items(eastRegion), items)
 	assert.Equal(t, stats.Writes, w.table.Stats(eastRegion).Writes, "no write at all")
+
+	forced, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+		From: hourOfStart(), Until: hourOfStart().Add(time.Hour), FlagSets: []string{globalSet},
+		Kinds: []store.Granularity{store.Hour}, Force: true,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, dynamoschema.Shards, forced.ShardsSkipped, "forced: every shard is read, none differs")
+	assert.Equal(t, 1, forced.ItemsWritten, "only the marker")
+	assert.Equal(t, 1, forced.BucketsFolded)
 	assert.Equal(t, want, w.whole(t, eastRegion))
 }
 
@@ -203,13 +211,15 @@ func TestRollUp_TwoRegionsDifferentViews(t *testing.T) {
 	assert.Equal(t, int64(5), w.read(t, westRegion, flagA), "west sees its own fold and its own item")
 
 	w.table.Settle()
+	w.table.Advance(dynamoschema.SecondPassAt(hourEnd()).Sub(w.table.Now()) + time.Minute)
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, 1, report.ShardsFolded, "one ordinary pass that sees everything puts the aggregate right")
+	assert.Equal(t, 1, report.ShardsFolded, "the second pass sees everything and puts the aggregate right")
 
 	w.converge()
 	w.table.Settle()
+	w.pastMargin()
 	w.both(t, flagA, 15)
 	assert.Equal(t, map[string]int64{flagA: 15}, w.whole(t, westRegion))
 }
@@ -232,6 +242,7 @@ func TestRollUp_LateWriteRewritesOneShard(t *testing.T) {
 		late.Export(t.Context(), exportable(usageEvent(globalSet, "flag-7", 100, hourOfStart().Add(time.Minute)))),
 	)
 	w.converge()
+	w.table.Advance(dynamoschema.SecondPassAt(hourEnd()).Sub(w.table.Now()) + time.Minute)
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
@@ -245,6 +256,8 @@ func TestRollUp_LateWriteRewritesOneShard(t *testing.T) {
 		report.ItemsWritten,
 		"the one flag that changed, the marker",
 	)
+
+	w.pastMargin()
 	assert.Equal(t, want, w.whole(t, eastRegion))
 }
 
@@ -447,6 +460,19 @@ func TestRollUp_FinalPass(t *testing.T) {
 	report, err = w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
 	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report)
+
+	w.table.Advance(dynamoschema.ConfirmDelay)
+
+	report, err = w.rollUp(t, w.table.Region(eastRegion))
+	require.NoError(t, err)
+	assert.Equal(t, 1, report.BucketsFolded, "the confirm pass runs although the marker says final")
+	assert.Zero(t, report.ItemsWritten-1, "nothing but the marker differs")
+
+	report, err = w.rollUp(t, w.table.Region(eastRegion))
+	require.NoError(t, err)
+	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "only confirmed stops the passes")
+
+	w.pastMargin()
 	assert.Equal(t, want, w.whole(t, eastRegion))
 }
 
@@ -454,8 +480,10 @@ func TestRollUp_FinalPass(t *testing.T) {
 func TestRollUp_Cost(t *testing.T) {
 	t.Parallel()
 
-	// The figures of the documentation are 10,000 flags written by 50 relays. Under the race detector the same code
-	// path runs at a tenth of that size (the full size takes about a minute there).
+	// The figures of the documentation are 10,000 flags written by 50 relays. Every job of CI runs with the race
+	// detector (no job runs the bench tag with tests), so CI runs the same code path at a tenth of that size. The full
+	// size runs without the detector and takes a few seconds: the figures of the documentation come from this local
+	// run: go test -count=1 -run TestRollUp_Cost -v ./exporter/dynamodbexporter
 	flags, writers, batch := 10000, 50, 2500
 	if raceBuild {
 		flags, writers, batch = 1000, 10, 500
@@ -518,6 +546,8 @@ func TestRollUp_Cost(t *testing.T) {
 		report, err = w.rollUp(t, w.table.Region(eastRegion))
 		require.NoError(t, err)
 	})
+
+	w.pastMargin()
 
 	afterOne, afterWhole := delta(oneFlag), delta(wholeSet)
 
