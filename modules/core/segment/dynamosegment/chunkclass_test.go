@@ -26,8 +26,14 @@ func TestProvider_Contains_ChunkClassesMergeBySeverity(t *testing.T) {
 		failKeys map[string]error
 		name     string
 	}{
-		{name: "the caller leaves in the first chunk", failKeys: map[string]error{first: context.Canceled, last: errBoom}},
-		{name: "the caller leaves in the second chunk", failKeys: map[string]error{first: errBoom, last: context.Canceled}},
+		{
+			name:     "the caller leaves in the first chunk",
+			failKeys: map[string]error{first: context.Canceled, last: errBoom},
+		},
+		{
+			name:     "the caller leaves in the second chunk",
+			failKeys: map[string]error{first: errBoom, last: context.Canceled},
+		},
 	}
 
 	for _, tt := range tests {

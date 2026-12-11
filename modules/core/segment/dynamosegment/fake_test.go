@@ -84,8 +84,8 @@ func (f *fakeClient) BatchGetItem(
 	}
 
 	for _, key := range req.Keys {
-		if err, ok := f.failKeys[text(key[dynamoproto.AttrPK])]; ok {
-			return nil, err
+		if failure, ok := f.failKeys[text(key[dynamoproto.AttrPK])]; ok {
+			return nil, failure
 		}
 	}
 
