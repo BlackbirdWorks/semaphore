@@ -2,6 +2,10 @@ package dynamodbexporter
 
 import (
 	"context"
+	"errors"
+	"strconv"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
@@ -20,6 +24,9 @@ const (
 	// of the configuration (AccessDeniedException, UnrecognizedClientException) is NOT one: it normally hits every item,
 	// so it fails the flush (stateRetry).
 	stateRefused
+	// stateConflict is the answer that the condition of a write failed. For a last use it is a success (a newer one is
+	// stored); for a counter it may carry the stored total, which the exporter writes on top of.
+	stateConflict
 	// stateMissing is the answer that the table does not exist.
 	stateMissing
 )
@@ -29,6 +36,9 @@ type outcome struct {
 	class error
 	code  string
 	state state
+	// stored is the total that the refusal of a counter write returned, valid when hasStored is set.
+	stored    int64
+	hasStored bool
 }
 
 // send is one UpdateItem call. A panic of the client is that item's failure and nothing else: [panicguard] logs its
@@ -66,7 +76,9 @@ func settle(err error) outcome {
 
 	switch {
 	case code == codeConditionFailed:
-		return outcome{state: stateDone}
+		stored, has := storedTotal(err)
+
+		return outcome{state: stateConflict, stored: stored, hasStored: has}
 	case code == codeNoTable:
 		return outcome{state: stateMissing, class: class}
 	case code == codeValidation, code == codeCollectionFull:
@@ -74,4 +86,21 @@ func settle(err error) outcome {
 	}
 
 	return outcome{state: stateRetry, class: class}
+}
+
+// storedTotal is the total that the refusal of a counter write carries (the item as it was), if it does.
+func storedTotal(err error) (int64, bool) {
+	var refused *types.ConditionalCheckFailedException
+	if !errors.As(err, &refused) {
+		return 0, false
+	}
+
+	held, ok := refused.Item[dynamoschema.AttrN].(*types.AttributeValueMemberN)
+	if !ok {
+		return 0, false
+	}
+
+	total, parseErr := strconv.ParseInt(held.Value, 10, 64)
+
+	return total, parseErr == nil
 }

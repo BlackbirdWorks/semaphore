@@ -75,7 +75,12 @@ func (c *Client) UpdateItem(
 		if !ok {
 			t.stats[region].Refused++
 
-			return nil, apiError("ConditionalCheckFailedException")
+			refused := &types.ConditionalCheckFailedException{Message: aws.String("ddbglobal")}
+			if in.ReturnValuesOnConditionCheckFailure == types.ReturnValuesOnConditionCheckFailureAllOld && have != nil {
+				refused.Item = clone(have)
+			}
+
+			return nil, refused
 		}
 	}
 

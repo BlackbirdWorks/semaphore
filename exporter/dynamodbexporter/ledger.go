@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
@@ -28,18 +30,25 @@ type bucketKey struct {
 	set   string
 	flag  string
 	start int64
-	day   bool
+	// generation is 0 for the normal writer key and the number of the late write for the late way.
+	generation uint32
+	day        bool
 }
 
-// counter is one write of a flush: the absolute total of this writer in one bucket and the key part that names the
-// writer.
+// counter is one write of a flush: the absolute total of this writer in one bucket, which is base (what the writer has
+// counted and the store holds) plus delta (the count of this delivery), and the key part that names the writer.
 type counter struct {
 	expire time.Time
-	writer string
-	key    bucketKey
-	total  int64
-	late   bool
+	// delivery names the delivery of the flush: a hash of its first record. A repeat of the flush starts with the same
+	// record, so it has the same name; a flush after the records were dropped starts with another.
+	delivery string
+	writer   string
+	key      bucketKey
+	base     int64
+	delta    int64
 }
+
+func (c *counter) late() bool { return c.key.generation != 0 }
 
 // ledger is what one exporter knows of what it wrote: the running total of each flag in each bucket that is not past
 // its end plus [lateness]. Its methods are called under the lock of the exporter's flush.
@@ -80,13 +89,25 @@ func (l *ledger) writerKey(generation uint32) string {
 // tracked is the number of running totals held.
 func (l *ledger) tracked() int { return len(l.totals) }
 
-// evict drops the totals of the buckets that are past their end plus [lateness].
+// evict drops the totals of the buckets that are past their end plus [lateness]. The keys of a failed flush stay (the
+// repeat starts from them), and so do the late ones (they are dropped when their flush is committed).
 func (l *ledger) evict(now time.Time) {
 	for k := range l.totals {
-		if !now.Before(bucketEnd(k).Add(lateness)) {
+		_, failed := l.failed[k]
+		if k.generation == 0 && !failed && !now.Before(bucketEnd(k).Add(lateness)) {
 			delete(l.totals, k)
 		}
 	}
+}
+
+// rebase takes a total that the store holds and this writer has not counted (a write of a flush whose records were
+// dropped afterwards) as counted: later writes start from it.
+func (l *ledger) rebase(k bucketKey, stored int64) {
+	if l.totals == nil {
+		l.totals = map[bucketKey]int64{}
+	}
+
+	l.totals[k] = stored
 }
 
 func bucketEnd(k bucketKey) time.Time {
@@ -103,7 +124,7 @@ func bucketEnd(k bucketKey) time.Time {
 // is past its end plus [lateness] and that no earlier failed flush wrote is the late way: the count alone is written
 // under a writer key of the next generation, which no write of this writer has used, and nothing of it is kept.
 // Nothing changes in the ledger until [ledger.commit].
-func (l *ledger) plan(now time.Time, batch usagefold.Batch) ([]counter, error) {
+func (l *ledger) plan(now time.Time, batch usagefold.Batch, delivery string) ([]counter, error) {
 	_, err := l.identity()
 	if err != nil {
 		return nil, err
@@ -119,15 +140,15 @@ func (l *ledger) plan(now time.Time, batch usagefold.Batch) ([]counter, error) {
 		}
 
 		set := batch.Sets[name]
-		out = l.planBuckets(out, now, name, set.Hours, false)
-		out = l.planBuckets(out, now, name, set.Days, true)
+		out = l.planBuckets(out, now, delivery, name, set.Hours, false)
+		out = l.planBuckets(out, now, delivery, name, set.Days, true)
 	}
 
 	return out, nil
 }
 
 func (l *ledger) planBuckets(
-	out []counter, now time.Time, set string, buckets []usagefold.Bucket, day bool,
+	out []counter, now time.Time, delivery, set string, buckets []usagefold.Bucket, day bool,
 ) []counter {
 	for _, bucket := range buckets {
 		for _, flag := range bucket.FlagKeys() {
@@ -136,15 +157,15 @@ func (l *ledger) planBuckets(
 			}
 
 			key := bucketKey{set: set, flag: flag, start: bucket.Start.Unix(), day: day}
-			made := counter{key: key, expire: bucket.ExpireAt, total: bucket.Counts[flag]}
 			_, retry := l.failed[key]
 
 			if !retry && !now.Before(bucketEnd(key).Add(lateness)) {
-				made.late = true
-				made.writer = l.writerKey(l.generation + 1)
-			} else {
-				made.total += l.totals[key]
-				made.writer = l.writerKey(firstGeneration)
+				key.generation = l.generation + 1
+			}
+
+			made := counter{
+				key: key, expire: bucket.ExpireAt, delta: bucket.Counts[flag], delivery: delivery,
+				base: l.totals[key], writer: l.writerKey(key.generation),
 			}
 
 			out = append(out, made)
@@ -154,7 +175,7 @@ func (l *ledger) planBuckets(
 	return out
 }
 
-// commit takes a plan whose flush succeeded into the ledger.
+// commit takes a plan whose flush succeeded into the ledger. The late ones keep nothing.
 func (l *ledger) commit(plan []counter) {
 	if l.totals == nil {
 		l.totals = map[bucketKey]int64{}
@@ -162,18 +183,25 @@ func (l *ledger) commit(plan []counter) {
 
 	late := false
 
-	for _, c := range plan {
-		if c.late {
+	for i := range plan {
+		c := &plan[i]
+		if c.late() {
 			late = true
 
 			continue
 		}
 
-		l.totals[c.key] = c.total
+		l.totals[c.key] = c.base + c.delta
 	}
 
 	if late {
 		l.generation++
+
+		for k := range l.totals {
+			if k.generation != 0 {
+				delete(l.totals, k)
+			}
+		}
 	}
 
 	l.failed = nil
@@ -185,9 +213,20 @@ func (l *ledger) fail(plan []counter) {
 		l.failed = map[bucketKey]struct{}{}
 	}
 
-	for _, c := range plan {
-		if !c.late {
-			l.failed[c.key] = struct{}{}
+	for i := range plan {
+		if !plan[i].late() {
+			l.failed[plan[i].key] = struct{}{}
 		}
 	}
+}
+
+// deliveryOf names the delivery of a flush by its first record: the manager keeps the records in order and sends the
+// ones that failed again at the head of the next batch, so a repeat starts with the same record, while a flush after
+// the manager dropped records starts with another one.
+func deliveryOf(first exporter.ExportableEvent) string {
+	sum := fnv.New64a()
+
+	_, _ = fmt.Fprintf(sum, "%d\x00%s\x00%s", first.GetCreationDate(), first.GetUserKey(), first.GetKey())
+
+	return fmt.Sprintf("%016x", sum.Sum64())
 }

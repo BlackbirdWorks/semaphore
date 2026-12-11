@@ -2,7 +2,9 @@ package dynamodbexporter_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -406,4 +408,117 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 	w.converge()
 
 	assert.Equal(t, int64(5+1+4+4), w.read(t, "west", "f1"))
+}
+
+// outage is a client that fails the counter writes of one flag ("" for every flag): not applied (the request never
+// arrived) or applied with a lost answer.
+type outage struct {
+	client dynamodbexporter.Client
+	flag   string
+	mu     sync.Mutex
+	mode   outageMode
+}
+
+type outageMode int
+
+const (
+	outageNone outageMode = iota
+	outageNotApplied
+	outageLostAnswer
+)
+
+func (o *outage) set(flag string, mode outageMode) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.flag, o.mode = flag, mode
+}
+
+func (o *outage) UpdateItem(
+	ctx context.Context, in *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
+) (*dynamodb.UpdateItemOutput, error) {
+	o.mu.Lock()
+	mode, flag := o.mode, o.flag
+	o.mu.Unlock()
+
+	sk := attr(in.Key["sk"])
+	counter := strings.Contains(sk, "#")
+	hit := counter && mode != outageNone && (flag == "" || strings.HasPrefix(sk, flag+"#"))
+
+	if hit && mode == outageNotApplied {
+		return nil, errRefused
+	}
+
+	out, err := o.client.UpdateItem(ctx, in, opts...)
+	if hit && err == nil {
+		return nil, errRefused
+	}
+
+	return out, err
+}
+
+// The five ways a flush can end that the manager answers with a repeat or with a drop: the stored sum is what the
+// manager delivered, plus what landed of a flush that it dropped afterwards, never less than what landed and never
+// counted twice.
+func TestGlobalTable_FailureThenRepeatOrDrop(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// first is the flag whose writes fail in the first flush ("" every flag) and how
+		flag string
+		mode outageMode
+		// drop: the manager drops the records of the failed flush; they are sent again otherwise, with a new one
+		drop bool
+		// next is the count of the new record of f1
+		next                 int64
+		wantF1, wantF2       int64
+		wantFirstExportFails bool
+	}{
+		{name: "partial failure, then the repeat", flag: "f2", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
+		{name: "partial failure, then a drop", flag: "f2", mode: outageNotApplied, drop: true, next: 2, wantF1: 7, wantF2: 0},
+		{name: "total failure, then the repeat", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
+		{name: "lost answer, then the repeat", mode: outageLostAnswer, next: 2, wantF1: 7, wantF2: 7},
+		{name: "lost answer, then a drop", mode: outageLostAnswer, drop: true, next: 2, wantF1: 7, wantF2: 7},
+		{name: "lost answer, then a drop and a larger count", mode: outageLostAnswer, drop: true, next: 9, wantF1: 14, wantF2: 7},
+		{name: "lost answer of one flag, then a drop", flag: "f1", mode: outageLostAnswer, drop: true, next: 9, wantF1: 14, wantF2: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			w := newWorld()
+			lossy := &outage{client: w.table.Region("east")}
+			exp := w.writer(lossy)
+
+			first := []exporter.ExportableEvent{
+				usageEvent(globalSet, "f1", 5, w.table.Now()), usageEvent(globalSet, "f2", 7, w.table.Now()),
+			}
+
+			lossy.set(tt.flag, tt.mode)
+			require.Error(t, exp.Export(t.Context(), first))
+			lossy.set("", outageNone)
+
+			w.table.Advance(time.Second)
+
+			next := usageEvent(globalSet, "f1", tt.next, w.table.Now())
+			again := append(slices.Clone(first), next)
+
+			if tt.drop {
+				again = []exporter.ExportableEvent{next}
+			}
+
+			require.NoError(t, exp.Export(t.Context(), again))
+			w.converge()
+
+			for _, region := range []string{"east", "west"} {
+				assert.Equal(t, tt.wantF1, w.read(t, region, "f1"), region+" f1")
+			}
+
+			if tt.wantF2 != 0 || !tt.drop {
+				assert.Equal(t, tt.wantF2, w.read(t, "west", "f2"), "f2")
+			}
+		})
+	}
 }

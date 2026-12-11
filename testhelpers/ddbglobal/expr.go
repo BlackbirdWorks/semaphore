@@ -76,7 +76,23 @@ func (s scope) holds(condition string, held Item) (bool, error) {
 	return false, nil
 }
 
+// atom is one term of the OR: a comparison, attribute_not_exists, or a parenthesised group of those joined by AND.
 func (s scope) atom(atom string, held Item) (bool, error) {
+	if inner, ok := strings.CutPrefix(atom, "("); ok && strings.HasSuffix(inner, ")") {
+		for part := range strings.SplitSeq(strings.TrimSuffix(inner, ")"), " AND ") {
+			ok, err := s.term(strings.TrimSpace(part), held)
+			if err != nil || !ok {
+				return false, err
+			}
+		}
+
+		return true, nil
+	}
+
+	return s.term(atom, held)
+}
+
+func (s scope) term(atom string, held Item) (bool, error) {
 	if m := notExists.FindStringSubmatch(atom); m != nil {
 		name, err := s.name(m[1])
 		if err != nil {
@@ -106,6 +122,12 @@ func (s scope) atom(atom string, held Item) (bool, error) {
 	have, ok := held[name]
 	if !ok {
 		return false, nil
+	}
+
+	if str, isStr := have.(*types.AttributeValueMemberS); isStr && m[2] == "=" {
+		other, ok := want.(*types.AttributeValueMemberS)
+
+		return ok && other.Value == str.Value, nil
 	}
 
 	left, okL := number(have)

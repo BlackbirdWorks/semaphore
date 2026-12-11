@@ -9,6 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -41,6 +43,10 @@ var (
 
 // errPanic is the failure of one write that panicked in the client, under [ErrWrite].
 var errPanic = errors.New("dynamodbexporter: a write panicked")
+
+// errConflict is the failure of a counter write that found a stored total it had not counted, when the flush had no
+// round left to write on top of it: the repeat of the flush does.
+var errConflict = errors.New("dynamodbexporter: a stored total was not counted yet")
 
 const (
 	// DefaultTable is the table of an entry that sets none.
@@ -131,7 +137,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	e.flushMu.Lock()
 	defer e.flushMu.Unlock()
 
-	counters, err := e.ledger.plan(now, batch)
+	counters, err := e.ledger.plan(now, batch, deliveryOf(events[0]))
 	if err != nil {
 		return err
 	}
@@ -198,6 +204,11 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 				return e.missing(ctx)
 			}
 
+			if got.state == stateConflict {
+				got = e.settleConflict(&items[i], got)
+				results[i] = got
+			}
+
 			if got.state == stateRetry {
 				again = append(again, i)
 			}
@@ -232,6 +243,24 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	}
 
 	return nil
+}
+
+// settleConflict is the answer to a refused write. A last use that is refused is done. A counter that is refused
+// because the store holds a total that this writer has not counted (the flush that wrote it failed, and its records
+// were dropped by the manager afterwards) takes that total as counted and is written again on top of it: the total is
+// the stored one plus the count of this delivery, so that nothing that landed is lost and nothing is counted twice.
+// A refusal that carries no total is done, as before.
+func (e *Exporter) settleConflict(it *item, got outcome) outcome {
+	c := it.counter
+	if c == nil || !got.hasStored {
+		return outcome{state: stateDone}
+	}
+
+	e.ledger.rebase(c.key, got.stored)
+	c.base = got.stored
+	*it = counterItem(aws.ToString(it.input.TableName), c)
+
+	return outcome{state: stateRetry, class: errConflict}
 }
 
 // fanOut sends the pending items with at most 16 in flight and waits for all workers before it returns. A

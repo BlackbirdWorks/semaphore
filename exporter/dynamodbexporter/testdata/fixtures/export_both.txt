@@ -39,54 +39,72 @@ value :gsk = 00000000004085207970#g
 
 table usage_table
 key u2#d#2099-06-15#a%25x | $f1#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085258400
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 7
 
 table usage_table
 key u2#d#2099-06-15#a%25x | f2.x#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085258400
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 2
 
 table usage_table
 key u2#d#2099-06-15#b%231 | g#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085258400
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 1
 
 table usage_table
 key u2#h#2099-06-15T11#a%25x | $f1#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085211600
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 7
 
 table usage_table
 key u2#h#2099-06-15T11#a%25x | f2.x#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085211600
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 2
 
 table usage_table
 key u2#h#2099-06-15T11#b%231 | g#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+update SET #n = :n, #exp = :exp, #f = :f
+condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
 name #exp = exp
+name #f = f
 name #n = n
 value :exp = 4085211600
+value :f = f7c78ffc3f1cb3b0
+value :m = 0
 value :n = 1

@@ -12,17 +12,23 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
+// attrDelivery is the attribute that names the delivery of the write: a short hash of its first record.
+const attrDelivery = "f"
+
 // The names that the update expressions use (placeholders, so that no attribute name can be a reserved word).
 const (
 	nameN   = "#n"
 	nameAt  = "#at"
 	nameExp = "#exp"
+	nameF   = "#f"
 	nameGPK = "#gpk"
 	nameGSK = "#gsk"
 
 	valN   = ":n"
 	valAt  = ":at"
 	valExp = ":exp"
+	valF   = ":f"
+	valM   = ":m"
 	valGPK = ":gpk"
 	valGSK = ":gsk"
 )
@@ -33,8 +39,13 @@ const (
 // writer) from taking the place of a larger one. A last use is set only when it is not older than the stored one, and
 // all of its attributes move together, the ones of the index too, in the one conditional update.
 const (
-	counterUpdate    = "SET " + nameN + " = " + valN + ", " + nameExp + " = " + valExp
-	counterCondition = "attribute_not_exists(" + nameN + ") OR " + nameN + " <= " + valN
+	counterUpdate = "SET " + nameN + " = " + valN + ", " + nameExp + " = " + valExp + ", " + nameF + " = " + valF
+	// counterCondition lets a write through when the stored total is not above what this writer has counted (valM,
+	// which is lower than the stored one only while a replica lags), or when it is the earlier attempt of the same
+	// delivery (the same first record, valF), which can only be lower than the repeat. Anything else is a total that an
+	// attempt left that the writer did not count: the exporter reads it back from the refusal and writes on top of it.
+	counterCondition = "attribute_not_exists(" + nameN + ") OR " + nameN + " <= " + valM + " OR (" + nameF + " = " + valF +
+		" AND " + nameN + " <= " + valN + ")"
 	lastSet          = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
 	lastUpdate       = lastSet + ", " + nameExp + " = " + valExp
 	lastUnbounded    = lastSet + " REMOVE " + nameExp
@@ -45,6 +56,9 @@ const (
 // is stored, which is no failure.
 type item struct {
 	input *dynamodb.UpdateItemInput
+	// counter is the plan entry of a counter item, nil for a last use; the exporter changes its base when the answer
+	// shows a stored total that it did not count.
+	counter *counter
 }
 
 func strAttr(value string) *types.AttributeValueMemberS {
@@ -90,15 +104,15 @@ func itemsOf(table string, batch usagefold.Batch, counters []counter) ([]item, i
 		}
 	}
 
-	for _, c := range counters {
-		last = append(last, counterItem(table, c))
+	for i := range counters {
+		last = append(last, counterItem(table, &counters[i]))
 	}
 
 	return last, skipped
 }
 
 // counterItem is the conditional update that sets the total of one writer in one bucket.
-func counterItem(table string, c counter) item {
+func counterItem(table string, c *counter) item {
 	partition := dynamoschema.HourPK(c.key.set, time.Unix(c.key.start, 0))
 	if c.key.day {
 		partition = dynamoschema.DayPK(c.key.set, time.Unix(c.key.start, 0))
@@ -109,11 +123,15 @@ func counterItem(table string, c counter) item {
 		Key:                      key(partition, dynamoschema.CounterSK(c.key.flag, c.writer)),
 		UpdateExpression:         aws.String(counterUpdate),
 		ConditionExpression:      aws.String(counterCondition),
-		ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
-		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valN: numAttr(c.total), valExp: numAttr(c.expire.Unix()),
+		ExpressionAttributeNames: map[string]string{
+			nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp, nameF: attrDelivery,
 		},
-	}}
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			valN: numAttr(c.base + c.delta), valExp: numAttr(c.expire.Unix()), valF: strAttr(c.delivery),
+			valM: numAttr(c.base),
+		},
+		ReturnValuesOnConditionCheckFailure: types.ReturnValuesOnConditionCheckFailureAllOld,
+	}, counter: c}
 }
 
 // lastItem is the conditional update of the last use of a flag; it is false for a flag that cannot be held or a use

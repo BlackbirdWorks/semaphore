@@ -2,8 +2,10 @@ package dynamodbexporter_test
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -203,5 +205,56 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 
 	for _, entry := range logs.All() {
 		assert.NotContains(t, entry.Message, "secret")
+	}
+}
+
+// A counter write that is refused with a stored total the writer did not count is written again on top of it, once;
+// a refusal that carries no total is final.
+func TestExporter_Export_StoredTotalNotCounted(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		item map[string]types.AttributeValue
+		// wantCalls is the number of calls for the hour counter, wantN the :n of the last one
+		wantCalls int
+		wantN     string
+	}{
+		{
+			name:      "a stored total",
+			item:      map[string]types.AttributeValue{"n": &types.AttributeValueMemberN{Value: "9"}},
+			wantCalls: 2, wantN: "10",
+		},
+		{name: "no total in the refusal", wantCalls: 1, wantN: "1"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &fake{answer: func(key string, attempt int) error {
+				if attempt == 1 && strings.HasPrefix(key, "u2#h#") {
+					return &types.ConditionalCheckFailedException{Item: tt.item}
+				}
+
+				return nil
+			}}
+
+			err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{
+				usageEvent("a", "f", 1, now()),
+			})
+			require.NoError(t, err)
+
+			var hourly []*dynamodb.UpdateItemInput
+
+			for _, call := range client.calls {
+				if strings.HasPrefix(attr(call.Key["pk"]), "u2#h#") {
+					hourly = append(hourly, call)
+				}
+			}
+
+			require.Len(t, hourly, tt.wantCalls)
+			assert.Equal(t, tt.wantN, attr(hourly[len(hourly)-1].ExpressionAttributeValues[":n"]))
+		})
 	}
 }
