@@ -102,7 +102,7 @@ func TestSource_Run_ColdStartWaitsForTheStartDeadlineAsMainDoes(t *testing.T) {
 	}{
 		{name: "a slow healthy store", wantAt: 30 * time.Second, wantKind: flagsource.KindSet},
 		{name: "a dead connection", dead: true, wantAt: startBound, wantKind: flagsource.KindUnreadable,
-			wantReason: flagsource.ReasonUnavailable},
+			wantReason: flagsource.ReasonTimeout},
 	}
 
 	for _, tt := range tests {

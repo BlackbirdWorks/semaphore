@@ -414,6 +414,16 @@ func (s *lane) timedOut() *entry {
 	}
 }
 
+// startTimedOut is the entry of an object whose read the start deadline ended: the same failed file, with the same
+// reason, as [lane.timedOut] gives at the passes after the start. Whoever acts on it sees one reason, whether the pass
+// that told it ran before or after the start.
+func startTimedOut() *entry {
+	return &entry{
+		problem:   problemf(flagsource.ReasonTimeout, "the read took longer than the start deadline allowed"),
+		transient: true,
+	}
+}
+
 // endRead frees the object and the reader slot of a read that answered within the wait of the pass.
 func (s *lane) endRead(key string) {
 	s.mu.Lock()

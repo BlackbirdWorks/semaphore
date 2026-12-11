@@ -240,23 +240,24 @@ What the validation does now:
   check decoded with the engine loader, so it does not parse the file again and does not decode those flags again; it
   decodes only a flag that the check did not (one that passed at an earlier read), and the rest is taken over per flag.
 
-Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
-`benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `internal/relay/corehttp`). The base
-is the revision before the change; the reload before the validation of #265 (`8575cf86c`, the pull request #262) is
-in the last column, from the bisect of the performance run of 2026-12-01 (the allocations are exact):
+"Before" is the revision before the validation of #265, measured with test binaries built once (`-pgo=off`), pinned to
+two cores (`taskset -c 2,3`), ten alternating rounds, `benchstat`. "Now" is the median of three runs of
+`BenchmarkReloadChanged` in `internal/relay/corehttp` on the revision of 2026-12-11 (`-pgo=off`, `-cpu 2`, a shared
+machine: read the times as indicative, the allocations are exact). The reload before the validation of #265 (`8575cf86c`,
+the pull request #262) is in the last column, from the bisect of the performance run of 2026-12-01:
 
 | Row | Before | Now | Change | #262 |
 |---|---|---|---|---|
-| Reload, 1,000 flags, 0% changed | 62.7 ms, 410.0k allocations | 23.5 ms, 137.9k | -62.5% | 12.2 ms, 69.0k |
-| Reload, 1,000 flags, 1% changed | 62.8 ms, 410.9k | 23.4 ms, 139.8k | -62.8% | |
-| Reload, 1,000 flags, all changed | 72.5 ms, 491.4k | 44.7 ms, 325.0k | -38.4% | |
-| Reload, 10,000 flags, 0% changed | 1,645 ms, 4.088M | 239 ms, 1.368M | -85.4% | 125 ms |
-| Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 242 ms, 1.387M | -85.3% | |
-| Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 464 ms, 3.238M | -73.5% | |
+| Reload, 1,000 flags, 0% changed | 62.7 ms, 410.0k allocations | 14.7 ms, 69.7k | -76.6% | 12.2 ms, 69.0k |
+| Reload, 1,000 flags, 1% changed | 62.8 ms, 410.9k | 15.7 ms, 71.1k | -75.0% | |
+| Reload, 1,000 flags, all changed | 72.5 ms, 491.4k | 31.2 ms, 205.3k | -57.0% | |
+| Reload, 10,000 flags, 0% changed | 1,645 ms, 4.088M | 147 ms, 685.0k | -91.1% | 125 ms |
+| Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 153 ms, 698.7k | -90.7% | |
+| Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 324 ms, 2.018M | -81.5% | |
 
 A reload that changes little is one parse of the file (the validation; the build is handed its tree and the flags the
-check decoded) and the per-flag work of what changed. The table above was measured before the hand-over of the decoded
-flags. The check validates copies of the rules, so nothing it compiled (the compiled queries) reaches a served flag: the
+check decoded) and the per-flag work of what changed. The table above includes the hand-over of the decoded flags (the
+next table is the step that made it). The check validates copies of the rules, so nothing it compiled (the compiled queries) reaches a served flag: the
 build resolves the rules against its own service.
 
 `BenchmarkReloadChanged` before and after the hand-over (test binaries built once, `-cpu 2`, `-benchmem`, three runs; the

@@ -64,18 +64,29 @@ func refusals() []refusal {
 		{
 			"a flag with no variations",
 			"a:\n  defaultRule: {variation: v}\n",
-			invalid + "2 problems, first problem: missing-value",
+			invalid + "2 problems, first problem: missing-value, in flags \"a\"",
 		},
 		{
 			"a flag with an empty name",
 			"\"\":\n  variations: {v: 1}\n  defaultRule: {variation: v}\n",
-			invalid + "1 problems, first problem: invalid-name",
+			invalid + "1 problems, first problem: invalid-name, in flags \"\"",
 		},
-		{"a flag that the flag check refuses", badQuery, invalid + "1 flags do not pass the flag check"},
+		{"a flag that the flag check refuses", badQuery, invalid + "1 flags do not pass the flag check: \"a\""},
 		{
 			"a flag that is one of many bad ones",
 			goodFlagMore + "c:\n  variations: {}\n",
-			invalid + "2 problems, first problem: missing-value",
+			invalid + "2 problems, first problem: missing-value, in flags \"c\"",
+		},
+		{
+			"five flags with no variations name three and count the rest",
+			goodFlagMore + "c:\n  variations: {}\nd:\n  variations: {}\ne:\n  variations: {}\nf:\n  variations: {}\n" +
+				"g:\n  variations: {}\n",
+			invalid + "10 problems, first problem: missing-value, in flags \"c\", \"d\", \"e\" and 2 more",
+		},
+		{
+			"a flag key that is very long is cut",
+			strings.Repeat("k", 100) + ":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"" + strings.Repeat("k", 79) + "…\"",
 		},
 		{"a too deep value", deep, prefix},
 		{"json that is not valid", "{\"a\": ", prefix + " at line 1"},

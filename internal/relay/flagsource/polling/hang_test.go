@@ -351,9 +351,46 @@ func TestSource_Run_ColdStartAHangingFileHoldsThePassUntilTheStartDeadline(t *te
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(both))
 		require.Len(t, both.Failed, 1)
 		assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, both.Failed[0].Ref)
-		assert.Equal(t, flagsource.ReasonUnavailable, both.Failed[0].Reason)
+		assert.Equal(t, flagsource.ReasonTimeout, both.Failed[0].Reason)
 		assert.Equal(t, map[string]string{fileC: flagFile(3)}, filesOf(other))
 		assert.Empty(t, other.Failed)
+
+		run.stop(t)
+	})
+}
+
+// A flag file that hangs for ever at a cold start is told as a timeout at the start deadline and as a timeout at the
+// passes after it: one cause, one reason, so that an operator is not sent first to the store and then to the file.
+func TestSource_Run_ColdStartAHungFileHasOneReasonAtEveryPass(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		begin := time.Now()
+		store := newHangStore(hangFiles())
+		store.hang(fileB, hangHonour, "")
+
+		run := runHang(t, store, begin.Add(startBound))
+
+		var told []flagsource.Reason
+
+		for range 8 {
+			time.Sleep(startBound / 2)
+			synctest.Wait()
+
+			for _, event := range run.drain() {
+				for _, failed := range event.Failed {
+					assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: fileB}, failed.Ref)
+
+					told = append(told, failed.Reason)
+				}
+			}
+		}
+
+		require.NotEmpty(t, told, "the hung file is told")
+
+		for _, reason := range told {
+			assert.Equal(t, flagsource.ReasonTimeout, reason)
+		}
 
 		run.stop(t)
 	})
@@ -837,7 +874,7 @@ func TestSource_Run_ColdStartAHangingSegmentsFileIsAFailedFileAtTheStartDeadline
 		assert.Equal(t, map[string]string{fileA: flagFile(1)}, filesOf(event))
 		require.Len(t, event.Failed, 1)
 		assert.Equal(t, flagsource.FileSegments, event.Failed[0].Kind)
-		assert.Equal(t, flagsource.ReasonUnavailable, event.Failed[0].Reason)
+		assert.Equal(t, flagsource.ReasonTimeout, event.Failed[0].Reason)
 
 		run.stop(t)
 	})

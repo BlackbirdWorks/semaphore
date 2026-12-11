@@ -338,7 +338,17 @@ func redact(err error) error {
 			first = ", first problem: " + string(valid.Problems[0].Code)
 		}
 
-		return problemf("the object is not valid: %d problems%s", len(valid.Problems), first)
+		flags := make([]string, 0, len(valid.Problems))
+
+		for i := range valid.Problems {
+			if valid.Problems[i].Kind == flagspec.EntryFlag {
+				flags = append(flags, valid.Problems[i].Name)
+			}
+		}
+
+		return problemf(
+			"the object is not valid: %d problems%s%s", len(valid.Problems), first, namedFlags(", in flags", flags),
+		)
 	}
 
 	if keys, ok := errors.AsType[*flagcheck.CaseVariantKeyError](err); ok {
@@ -347,9 +357,14 @@ func redact(err error) error {
 	}
 
 	if checkErr, ok := errors.AsType[*flagcheck.Error](err); ok {
+		flags := make([]string, len(checkErr.Problems))
+		for i := range checkErr.Problems {
+			flags[i] = checkErr.Problems[i].Flag
+		}
+
 		return problemf(
-			"the object is not valid: %d flags do not pass the flag check",
-			len(checkErr.Problems),
+			"the object is not valid: %d flags do not pass the flag check%s",
+			len(checkErr.Problems), namedFlags(":", flags),
 		)
 	}
 
@@ -366,9 +381,45 @@ func redact(err error) error {
 }
 
 const (
+	maxNamedFlags        = 3
+	maxFlagName          = 80
 	maxRedactPath        = 200
 	timestampExpectation = "expected a timestamp:"
 )
+
+// namedFlags is the text that names the flags of a refusal: the first few keys, each on one line and cut, and how many
+// more there are, so that an operator knows which flags to look at. A flag key is a name that the author wrote, not a
+// value of the flag, and the same key is already in the rejection record of the running relay. Nothing is named when
+// there is no key. Repeated keys are named once, in the order of the refusal.
+func namedFlags(lead string, flags []string) string {
+	seen := make(map[string]struct{}, len(flags))
+	named := make([]string, 0, maxNamedFlags)
+	total := 0
+
+	for _, key := range flags {
+		if _, repeated := seen[key]; repeated {
+			continue
+		}
+
+		seen[key] = struct{}{}
+		total++
+
+		if len(named) < maxNamedFlags {
+			named = append(named, fmt.Sprintf("%q", stringsx.TruncateRunes(stringsx.SingleLine(key), maxFlagName)))
+		}
+	}
+
+	if total == 0 {
+		return ""
+	}
+
+	text := lead + " " + strings.Join(named, ", ")
+	if total > len(named) {
+		text += fmt.Sprintf(" and %d more", total-len(named))
+	}
+
+	return text
+}
 
 func safePath(pathText string) string {
 	return stringsx.TruncateRunes(stringsx.SingleLine(pathText), maxRedactPath)
