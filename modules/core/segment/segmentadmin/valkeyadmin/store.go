@@ -24,7 +24,6 @@ type Store struct {
 	commit   *valkey.Lua
 	renew    *valkey.Lua
 	unlock   *valkey.Lua
-	edit     *valkey.Lua
 	lock     *valkey.Lua
 	claim    *valkey.Lua
 	meta     *valkey.Lua
@@ -43,7 +42,6 @@ func New(client valkey.Client) *Store {
 		stage:    valkey.NewLuaScript(segmentadmin.StageScript),
 		commit:   valkey.NewLuaScript(segmentadmin.CommitScript),
 		unlock:   valkey.NewLuaScript(segmentadmin.UnlockScript),
-		edit:     valkey.NewLuaScript(segmentadmin.EditScript),
 		lock:     valkey.NewLuaScript(segmentadmin.LockScript),
 		renew:    valkey.NewLuaScript(segmentadmin.RenewScript),
 		claim:    valkey.NewLuaScript(segmentadmin.ClaimScript),
@@ -203,20 +201,6 @@ func (s *Store) StageAdd(
 	adds, result := segmentadmin.StageOf(added)
 
 	return adds, result, nil
-}
-
-// EditSet implements [segmentadmin.Store].
-func (s *Store) EditSet(
-	ctx context.Context, lock, key string, members []string, remove bool,
-) (int64, bool, error) {
-	args := append([]string{segmentadmin.ScriptVerb(remove)}, members...)
-
-	changed, err := s.edit.Exec(ctx, s.client, []string{lock, key}, args).AsInt64()
-	if err != nil {
-		return 0, false, storeErr("EVAL", err)
-	}
-
-	return max(changed, 0), changed < 0, nil
 }
 
 // Commit implements [segmentadmin.Store].

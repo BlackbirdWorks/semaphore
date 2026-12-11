@@ -396,7 +396,7 @@ func TestRun_dryRunWritesNothing(t *testing.T) {
 
 			writers := regexp.MustCompile(`^(LOCK|UNLOCK|APPLY|REPLACE|ANNOUNCE|WRITEMETA|SETPENDING|CLEARPENDING) `)
 			admin := regexp.MustCompile(
-				`^(SADD|SREM|SETKEYS|SWAP|LOCK|UNLOCK|CLAIM|STAGEADD|EDITSET|COMMIT|UNLINK|SET|DEL|PUT)\b`,
+				`^(SADD|SREM|SETKEYS|SWAP|LOCK|UNLOCK|CLAIM|STAGEADD|COMMIT|UNLINK|SET|DEL|PUT)\b`,
 			)
 
 			for _, call := range mem.Calls() {

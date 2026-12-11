@@ -165,7 +165,6 @@ type importRun struct {
 	opts   ImportOptions
 	locked bool
 	staged bool
-	maybe  bool
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:

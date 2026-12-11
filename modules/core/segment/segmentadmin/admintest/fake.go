@@ -79,7 +79,7 @@ func (f *Fake) FailFrom(op string, nth int) {
 	f.failFrom[op] = f.seen[op] + nth
 }
 
-// LoseReply makes the nth call of an operation ("SADD" of a batch, "SWAP", "EDIT") apply and then fail with
+// LoseReply makes the nth call of an operation ("SADD" of a batch, "SWAP") apply and then fail with
 // [ErrLostReply], as a call whose reply never came back. With always, every call from the nth on does.
 func (f *Fake) LoseReply(op string, nth int, always bool) {
 	f.mu.Lock()
@@ -313,7 +313,7 @@ func (f *Fake) Claim(ctx context.Context, lock, last, stale, tmp, token string) 
 	return true, nil
 }
 
-// AfterCall runs fn once the call of an operation ("LOCK", "SWAP", "EDIT") has been applied and answered, without the
+// AfterCall runs fn once the call of an operation ("LOCK", "SWAP") has been applied and answered, without the
 // lock of the fake held: it may use the fake, or cancel a context.
 func (f *Fake) AfterCall(op string, fn func()) {
 	f.mu.Lock()
@@ -384,52 +384,6 @@ func (f *Fake) StageAdd(
 	f.ttls[tmp], f.ttls[lock] = ttl, ttl
 
 	return added, segmentadmin.Staged, f.lose("SADD")
-}
-
-// EditSet implements [segmentadmin.Store]: refused while the import lock exists.
-func (f *Fake) EditSet(ctx context.Context, lock, key string, members []string, remove bool) (int64, bool, error) {
-	defer f.runAfter("EDIT")
-
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	err := f.enter(ctx, "EDIT", key)
-	if err != nil {
-		return 0, false, err
-	}
-
-	if _, held := f.strs[lock]; held {
-		return 0, true, nil
-	}
-
-	set := f.sets[key]
-	if set == nil && !remove {
-		set = map[string]struct{}{}
-		f.sets[key] = set
-	}
-
-	var changed int64
-
-	for _, member := range members {
-		_, present := set[member]
-
-		switch {
-		case remove && present:
-			delete(set, member)
-
-			changed++
-		case !remove && !present:
-			set[member] = struct{}{}
-
-			changed++
-		}
-	}
-
-	if len(set) == 0 {
-		delete(f.sets, key)
-	}
-
-	return changed, false, f.lose("EDIT")
 }
 
 // Commit implements [segmentadmin.Store]: the conditional swap, in one step as the script does it.

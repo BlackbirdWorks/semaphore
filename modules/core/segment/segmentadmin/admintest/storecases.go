@@ -88,11 +88,6 @@ func StoreCases() []StoreCase {
 			Run: caseStageLater,
 		},
 		{
-			Name: "an edit is refused while the import lock is held",
-			Want: "2 false 1 refused=true card=1",
-			Run:  caseEdit,
-		},
-		{
 			Name: "a swap sent again after the lock was taken is still answered already committed",
 			Want: "0 then 4", Run: caseCommitAfterTakeover,
 		},
@@ -325,28 +320,6 @@ func caseStageLater(ctx context.Context, tb testing.TB, store segmentadmin.Store
 	require.NoError(tb, err)
 
 	return fmt.Sprintf("later=%d exists=%t again=%d", later, exists, again)
-}
-
-// caseEdit edits the live set, then again while the import lock is held.
-func caseEdit(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
-	tb.Helper()
-
-	added, locked, err := store.EditSet(ctx, lockKey, liveKey, []string{"a", "b"}, false)
-	require.NoError(tb, err)
-
-	removed, _, err := store.EditSet(ctx, lockKey, liveKey, []string{"a", "zz"}, true)
-	require.NoError(tb, err)
-
-	_, err = store.Lock(ctx, lockKey, runToken, time.Hour)
-	require.NoError(tb, err)
-
-	_, refused, err := store.EditSet(ctx, lockKey, liveKey, []string{"c"}, false)
-	require.NoError(tb, err)
-
-	card, err := store.SCard(ctx, liveKey)
-	require.NoError(tb, err)
-
-	return fmt.Sprintf("%d %t %d refused=%t card=%d", added, locked, removed, refused, card)
 }
 
 // caseCommitAfterTakeover sends the swap of a run again after its lock was taken by another Run: the answer is still
@@ -1062,9 +1035,6 @@ func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 	_, err = store.Claim(ctx, lockKey, lastKey, "", tmpKey, runToken)
-	require.ErrorIs(t, err, segmentadmin.ErrStore)
-
-	_, _, err = store.EditSet(ctx, lockKey, liveKey, []string{"a"}, true)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 	nothing := func([]string) error { return nil }

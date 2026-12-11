@@ -255,14 +255,6 @@ type Locker interface {
 	// finds it missing writes nothing. A batch can be sent again: the members are a set.
 	StageAdd(ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool) (
 		added int64, result StageResult, err error)
-	// EditSet adds members to (or removes them from) the live set, if, and only if, no import holds the lock; locked
-	// is true when one does, and nothing was written. It is one step on the server.
-	EditSet(
-		ctx context.Context,
-		lock, key string,
-		members []string,
-		remove bool,
-	) (changed int64, locked bool, err error)
 	// ApplySet adds the batches to the live set (or removes them), each in one step on the server, if, and only if, the
 	// lock holds the token; held is false when it does not, and nothing was written by the batch that found out. The
 	// batches go out in one pipeline, so a lock that is lost in the middle ends every later batch the same way.
@@ -328,7 +320,7 @@ func ScriptFlag(on bool) string {
 	return "0"
 }
 
-// ScriptVerb is the first argument of the edit script.
+// ScriptVerb is the third argument of the apply script.
 func ScriptVerb(remove bool) string {
 	if remove {
 		return "rem"

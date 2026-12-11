@@ -24,7 +24,6 @@ type Store struct {
 	commit   *redis.Script
 	renew    *redis.Script
 	unlock   *redis.Script
-	edit     *redis.Script
 	lock     *redis.Script
 	claim    *redis.Script
 	apply    *redis.Script
@@ -43,7 +42,6 @@ func New(client redis.UniversalClient) *Store {
 		stage:    redis.NewScript(segmentadmin.StageScript),
 		commit:   redis.NewScript(segmentadmin.CommitScript),
 		unlock:   redis.NewScript(segmentadmin.UnlockScript),
-		edit:     redis.NewScript(segmentadmin.EditScript),
 		lock:     redis.NewScript(segmentadmin.LockScript),
 		renew:    redis.NewScript(segmentadmin.RenewScript),
 		claim:    redis.NewScript(segmentadmin.ClaimScript),
@@ -202,20 +200,6 @@ func (s *Store) StageAdd(
 	adds, result := segmentadmin.StageOf(added)
 
 	return adds, result, nil
-}
-
-// EditSet implements [segmentadmin.Store].
-func (s *Store) EditSet(
-	ctx context.Context, lock, key string, members []string, remove bool,
-) (int64, bool, error) {
-	args := append([]any{segmentadmin.ScriptVerb(remove)}, toAny(members)...)
-
-	changed, err := s.edit.Run(ctx, s.client, []string{lock, key}, args...).Int64()
-	if err != nil {
-		return 0, false, storeErr("EVAL", err)
-	}
-
-	return max(changed, 0), changed < 0, nil
 }
 
 // Commit implements [segmentadmin.Store].

@@ -672,8 +672,6 @@ func (s *Stub) eval(args []string) string {
 	case strings.HasPrefix(args[1], "-- set pending"), strings.HasPrefix(args[1], "-- clear pending"),
 		strings.HasPrefix(args[1], "-- meta"), strings.HasPrefix(args[1], "-- announce"):
 		reply = s.evalRecord(args[1], keys, argv)
-	case strings.Contains(args[1], opSREM):
-		reply = s.evalEdit(keys, argv)
 	case strings.Contains(args[1], "UNLINK"):
 		reply = s.evalCommit(keys, argv)
 	case strings.Contains(args[1], "SADD"):
@@ -915,19 +913,6 @@ func (s *Stub) evalUnlock(keys, argv []string) string {
 	}
 
 	return integer(removed)
-}
-
-func (s *Stub) evalEdit(keys, argv []string) string {
-	if s.exists(keys[0]) {
-		return integer(-1)
-	}
-
-	verb := "SADD"
-	if argv[0] == "rem" {
-		verb = opSREM
-	}
-
-	return s.sadd(append([]string{verb, keys[1]}, argv[1:]...), verb == opSREM)
 }
 
 func (s *Stub) evalStage(keys, argv []string) string {

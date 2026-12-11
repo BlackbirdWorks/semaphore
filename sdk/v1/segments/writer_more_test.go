@@ -2,11 +2,13 @@ package segments_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -62,6 +64,12 @@ func TestWriter_AddRemove(t *testing.T) {
 			wantMeta: metaOf("2", layoutKeys, "lookup"),
 			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaVersion: 1},
 		},
+		{
+			name: "a lookup keys remove counts the members that were there", segment: segCats,
+			seed: []string{"a", "b"}, input: []string{"b", "z"}, remove: true, wantMembers: []string{"a"},
+			wantWrites: []string{applyCats, "WRITEMETA " + catsMeta}, wantMeta: metaOf("1", layoutKeys, "lookup"),
+			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
 	}
 
 	for _, tt := range tests {
@@ -107,18 +115,80 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 
 	tests := []struct {
 		wantErr error
-		prepare func(mem *segmentstest.Memory)
+		prepare func(mem *segmentstest.Memory, segment string)
 		name    string
 	}{
 		{
 			name:    "locked",
-			prepare: func(mem *segmentstest.Memory) { mem.Hold(refOf(segVIP), otherToken) },
+			prepare: func(mem *segmentstest.Memory, segment string) { mem.Hold(refOf(segment), otherToken) },
 			wantErr: segments.ErrWriterRunning,
 		},
 		{
 			name:    "batch fails",
-			prepare: func(mem *segmentstest.Memory) { mem.Fail("APPLY", 1) },
+			prepare: func(mem *segmentstest.Memory, _ string) { mem.Fail("APPLY", 1) },
 			wantErr: segments.ErrPartial,
+		},
+	}
+
+	for _, tt := range tests {
+		for _, segment := range []string{segVIP, segCats} {
+			for _, remove := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s on %s remove=%t", tt.name, segment, remove), func(t *testing.T) {
+					t.Parallel()
+
+					mem := segmentstest.NewMemory()
+					mem.Seed(refOf(segment), "a")
+					tt.prepare(mem, segment)
+
+					var err error
+					if remove {
+						_, err = newWriter(t, mem).Remove(t.Context(), segment, []string{"a"})
+					} else {
+						_, err = newWriter(t, mem).Add(t.Context(), segment, []string{"b"})
+					}
+
+					require.ErrorIs(t, err, tt.wantErr)
+					assert.Equal(t, []string{"a"}, mem.Members(refOf(segment)), "the members are kept")
+
+					_, err = newWriter(t, mem).Add(t.Context(), segNope, []string{"a"})
+					require.ErrorIs(t, err, segments.ErrUnknownSegment)
+				})
+			}
+		}
+	}
+}
+
+// TestWriter_AddRemove_normalised pins that an add and a remove judge ids by their normal form, on both layouts: two
+// spellings of one id are one member.
+func TestWriter_AddRemove_normalised(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		seed        []string
+		input       []string
+		wantMembers []string
+		want        segments.Report
+		remove      bool
+	}{
+		{
+			name: "set add", segment: segVIP, input: []string{spacedA, "a", "B"}, wantMembers: []string{"a", "b"},
+			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
+		{
+			name: "set remove", segment: segVIP, seed: []string{"a", "b"}, input: []string{spacedA, "a"}, remove: true,
+			wantMembers: []string{"b"},
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
+		{
+			name: "keys add", segment: segCats, input: []string{spacedA, "a", "B"}, wantMembers: []string{"a", "b"},
+			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+		},
+		{
+			name: "keys remove", segment: segCats, seed: []string{"a", "b"}, input: []string{spacedA, "a"}, remove: true,
+			wantMembers: []string{"b"},
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
 		},
 	}
 
@@ -127,13 +197,28 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			tt.prepare(mem)
+			ref := refOf(tt.segment)
+			mem.Seed(ref, tt.seed...)
 
-			_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
-			require.ErrorIs(t, err, tt.wantErr)
+			writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
 
-			_, err = newWriter(t, mem).Add(t.Context(), segNope, []string{"a"})
-			require.ErrorIs(t, err, segments.ErrUnknownSegment)
+			var (
+				rep *segments.Report
+				err error
+			)
+
+			if tt.remove {
+				rep, err = writer.Remove(t.Context(), tt.segment, tt.input)
+			} else {
+				rep, err = writer.Add(t.Context(), tt.segment, tt.input)
+			}
+
+			require.NoError(t, err)
+
+			rep.Version = ""
+
+			assert.Equal(t, tt.want, *rep)
+			assert.Equal(t, tt.wantMembers, mem.Members(ref))
 		})
 	}
 }

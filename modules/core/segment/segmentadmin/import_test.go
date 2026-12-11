@@ -29,7 +29,6 @@ const (
 	opSET        = "SET"
 	opUnlink     = "UNLINK"
 	opGET        = "GET"
-	opEDIT       = "EDIT"
 	opSWAP       = "SWAP"
 	opSREM       = "SREM"
 	inputAB      = "a\nb\n"

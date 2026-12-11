@@ -89,23 +89,6 @@ record()
 return 0
 `
 
-	// EditScript: KEYS lock, key. ARGV "add" or "rem", members. Returns -1 when an import holds the lock.
-	EditScript = `
-if redis.call('EXISTS', KEYS[1]) == 1 then return -1 end
-local changed = 0
-local first = 2
-while first <= #ARGV do
-  local last = math.min(first + 999, #ARGV)
-  if ARGV[1] == 'add' then
-    changed = changed + redis.call('SADD', KEYS[2], unpack(ARGV, first, last))
-  else
-    changed = changed + redis.call('SREM', KEYS[2], unpack(ARGV, first, last))
-  end
-  first = last + 1
-end
-return changed
-`
-
 	// ApplyScript: KEYS lock, key. ARGV token, ttl in ms, "add" or "rem", members. Returns -1 when the lock does not
 	// hold the token, else the members that changed. It refreshes the lock.
 	ApplyScript = `-- apply

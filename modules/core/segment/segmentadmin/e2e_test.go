@@ -129,9 +129,9 @@ func TestE2E(t *testing.T) {
 				t.Parallel()
 				e2eFingerprint(t, back)
 			})
-			t.Run("add, remove and stat", func(t *testing.T) {
+			t.Run("stat counts both layouts", func(t *testing.T) {
 				t.Parallel()
-				e2eEdits(t, back)
+				e2eStat(t, back)
 			})
 		})
 	}
@@ -392,55 +392,35 @@ func e2eInterrupted(t *testing.T, back *backend) {
 	assert.False(t, exists, "the temporary key is removed")
 }
 
-func e2eEdits(t *testing.T, back *backend) {
+func e2eStat(t *testing.T, back *backend) {
 	t.Helper()
 
 	ctx := t.Context()
 	set := e2eTarget(segEdit, redissegment.LayoutSet)
 	keys := e2eTarget(segFlags, redissegment.LayoutKeys)
 
+	_, err := back.store.SAdd(ctx, set.Key, []string{"ann", "ben"}, 0)
+	require.NoError(t, err)
+
+	_, err = back.store.SetKeys(ctx, []string{segFlags + "ann", segFlags + "ben"})
+	require.NoError(t, err)
+
 	for _, target := range []*segmentadmin.Target{set, keys} {
-		rep, err := segmentadmin.Edit(
-			ctx,
-			back.store,
-			target,
-			newReader(t, stringsReader("Ann\nBen\nann\n")),
-			false,
-			segmentadmin.EditOptions{},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, int64(2), rep.Added)
-		assert.NotEmpty(t, rep.Version)
+		stat, statErr := segmentadmin.Stat(ctx, back.store, target, 100)
+		require.NoError(t, statErr)
+		assert.Equal(t, int64(2), stat.Count)
+		assert.True(t, stat.Exists)
 	}
 
-	name := map[*segmentadmin.Target]string{set: "edit", keys: "flags"}
+	_, err = back.store.SRem(ctx, set.Key, []string{"ann"})
+	require.NoError(t, err)
+
+	_, _, err = back.store.Unlink(ctx, segFlags+"ann")
+	require.NoError(t, err)
 
 	for _, target := range []*segmentadmin.Target{set, keys} {
-		got, err := states(ctx, back.provider, name[target], "ann", "BEN", "cat")
-		require.NoError(t, err)
-		assert.Equal(t, []segment.State{segment.Member, segment.Member, segment.NotMember}, got)
-
-		stat, err := segmentadmin.Stat(ctx, back.store, target, 100)
-		require.NoError(t, err)
-		assert.Equal(t, int64(2), stat.Count)
-
-		rep, err := segmentadmin.Edit(
-			ctx,
-			back.store,
-			target,
-			newReader(t, stringsReader("ann\nzed\n")),
-			true,
-			segmentadmin.EditOptions{},
-		)
-		require.NoError(t, err)
-		assert.Equal(t, int64(1), rep.Removed)
-
-		got, err = states(ctx, back.relay, name[target], "ann", "ben")
-		require.NoError(t, err)
-		assert.Equal(t, []segment.State{segment.NotMember, segment.Member}, got)
-
-		stat, err = segmentadmin.Stat(ctx, back.store, target, 1)
-		require.NoError(t, err)
+		stat, statErr := segmentadmin.Stat(ctx, back.store, target, 1)
+		require.NoError(t, statErr)
 		assert.Equal(t, int64(1), stat.Count)
 	}
 }
@@ -533,29 +513,6 @@ func e2eProtocol(t *testing.T, back *backend) {
 		}, 5, segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrIncomplete)
 		liveIntact(t)
-	})
-
-	t.Run("an edit is refused while an import holds the lock, and applied after", func(t *testing.T) {
-		seed(t)
-
-		locked, err := back.store.Lock(ctx, rowsLock, rowsToken(), time.Hour)
-		require.NoError(t, err)
-		require.True(t, locked)
-
-		_, err = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("added\n")), false,
-			segmentadmin.EditOptions{})
-		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
-		liveIntact(t)
-
-		require.NoError(t, back.store.Unlock(ctx, rowsLock, rowsLast, rowsDone, rowsToken()))
-
-		_, err = segmentadmin.Edit(ctx, back.store, target, newReader(t, stringsReader("added\n")), false,
-			segmentadmin.EditOptions{})
-		require.NoError(t, err)
-
-		card, err := back.store.SCard(ctx, segRows)
-		require.NoError(t, err)
-		assert.Equal(t, int64(3), card)
 	})
 
 	t.Run("a temporary key deleted before the swap is not swapped in", func(t *testing.T) {
@@ -706,8 +663,8 @@ func sdkDefinitions() []segments.Definition {
 	}
 }
 
-// writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import and the
-// edit of the admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
+// writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import of the
+// admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
 // diff in place and by swap, an add, a remove, a dry run, a bump, a record, the metadata read, and a keys layout).
 func writerPaths(ctx context.Context, back *backend) error {
 	set := e2eTarget(segEdit, redissegment.LayoutSet)
@@ -730,16 +687,6 @@ func writerPaths(ctx context.Context, back *backend) error {
 
 	for _, target := range []*segmentadmin.Target{set, keys} {
 		steps = append(steps, func() error {
-			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\ntwo\n")), false,
-				segmentadmin.EditOptions{})
-
-			return wrapStep("add", err)
-		}, func() error {
-			_, err := segmentadmin.Edit(ctx, back.store, target, mustReader(stringsReader("one\n")), true,
-				segmentadmin.EditOptions{})
-
-			return wrapStep("remove", err)
-		}, func() error {
 			_, err := segmentadmin.Stat(ctx, back.store, target, 100)
 
 			return wrapStep("stat", err)
