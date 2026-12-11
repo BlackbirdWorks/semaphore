@@ -3,6 +3,8 @@ package dynamodbstore
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +24,8 @@ const (
 	// maxBatchRounds is the most times one chunk of keys is sent: the first time and the repeats of the keys that the
 	// service did not process.
 	maxBatchRounds = 6
+	// maxProjected is the most flags of one shard that a read of named keys projects: with more, it reads the whole map.
+	maxProjected = 16
 	// batchPause is the wait before the first repeat of a chunk; it grows with each round.
 	batchPause = 25 * time.Millisecond
 )
@@ -84,20 +88,32 @@ func (s *Store) partitionQuery(partition string, now int64) *dynamodb.QueryInput
 	}
 }
 
+// projectFlags makes the query return, of the counters, only the entries of the flags (at most [maxProjected]: more
+// than that reads the whole map, so that the expression stays short). The placeholders that the projection does not use
+// are dropped, as DynamoDB refuses a request with a name it does not use.
+func projectFlags(input *dynamodb.QueryInput, flags []string) {
+	if len(flags) > maxProjected {
+		return
+	}
+
+	paths := make([]string, len(flags))
+	attrNames := map[string]string{
+		"#pk": dynamoschema.AttrPK, nameCounts: dynamoschema.AttrCounts, nameCondExp: dynamoschema.AttrExp,
+	}
+
+	for i, flag := range flags {
+		placeholder := "#f" + strconv.Itoa(i)
+		attrNames[placeholder] = flag
+		paths[i] = nameCounts + "." + placeholder
+	}
+
+	input.ProjectionExpression = aws.String("#pk, #exp, " + strings.Join(paths, ", "))
+	input.ExpressionAttributeNames = attrNames
+}
+
 // batchGet reads the keys in chunks of [keyChunk] (a task for each chunk, for [runAll]) and calls each with every item
 // that comes back. The keys that the service leaves unprocessed are sent again, at most [maxBatchRounds] times in all;
 // a remainder after that fails the read.
-// flagQuery is the query of the counters of one flag in one bucket, all writers.
-func (s *Store) flagQuery(partition, flag string, now int64) *dynamodb.QueryInput {
-	low, high := dynamoschema.CounterRange(flag)
-	input := s.partitionQuery(partition, now)
-	input.KeyConditionExpression = aws.String(flagRange)
-	input.ExpressionAttributeValues[valLo] = strAttr(low)
-	input.ExpressionAttributeValues[valHi] = strAttr(high)
-
-	return input
-}
-
 func (s *Store) batchGet(keys []item, each func(item)) []func(context.Context) error {
 	var tasks []func(context.Context) error
 

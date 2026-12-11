@@ -15,14 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const (
-	hourKeyF1 = "u2#h#2099-06-15T12#a | f1#<writer>/00000000"
-	hourKeyF2 = "u2#h#2099-06-15T12#a | f2#<writer>/00000000"
-)
-
 // counted is the total that the table would hold of an item: the largest total that a call of it set (a call whose
 // condition fails does not lower it).
-func (f *fake) counted(key string) int {
+func (f *fake) counted(key, flag string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -33,7 +28,12 @@ func (f *fake) counted(key string) int {
 			continue
 		}
 
-		n, ok := input.ExpressionAttributeValues[":n"].(*types.AttributeValueMemberN)
+		totals, ok := input.ExpressionAttributeValues[":c"].(*types.AttributeValueMemberM)
+		if !ok {
+			continue
+		}
+
+		n, ok := totals.Value[flag].(*types.AttributeValueMemberN)
 		if !ok {
 			continue
 		}
@@ -53,7 +53,7 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(key string, attempt int) error {
-		if key == hourKeyF1 && attempt == 1 {
+		if key == hourKey("a", "f1") && attempt == 1 {
 			return errRefused
 		}
 
@@ -66,9 +66,9 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	assert.Equal(t, 1, exp.Stats().Failed)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 2, now())}))
-	assert.Equal(t, 7, client.counted(hourKeyF1), "5 sent and applied, then set to 7 in one write: counted once")
-	assert.Equal(t, 2, client.tried(hourKeyF1))
-	assert.Equal(t, 7, client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"))
+	assert.Equal(t, 7, client.counted(hourKey("a", "f1"), "f1"), "5 sent and applied, then set to 7 in one write: counted once")
+	assert.Equal(t, 2, client.tried(hourKey("a", "f1")))
+	assert.Equal(t, 7, client.counted(dayKey("a", "f1"), "f1"))
 	assert.Zero(t, exp.Stats().Dirty)
 }
 
@@ -134,7 +134,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{answer: func(key string, _ int) error {
-				if key == hourKeyF2 {
+				if key == hourKey("a", "f2") {
 					return api(tt.code)
 				}
 
@@ -156,8 +156,8 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 				assert.Equal(t, 1, exp.Stats().Dirty)
 			}
 
-			assert.Equal(t, tt.wantFailing, client.tried(hourKeyF2))
-			assert.Equal(t, tt.wantOthers, client.tried(hourKeyF1))
+			assert.Equal(t, tt.wantFailing, client.tried(hourKey("a", "f2")))
+			assert.Equal(t, tt.wantOthers, client.tried(hourKey("a", "f1")))
 			assert.Equal(t, tt.wantDropLogs, logs.FilterMessageSnippet("drops counts").Len())
 		})
 	}
@@ -170,7 +170,7 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 
 	refusing := true
 	client := &fake{answer: func(key string, _ int) error {
-		if key != hourKeyF2 {
+		if key != hourKey("a", "f2") {
 			return nil
 		}
 
@@ -209,7 +209,7 @@ func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(key string, _ int) error {
-		if strings.HasPrefix(key, "u2#h#") {
+		if strings.HasPrefix(key, "u3#h#") {
 			return &types.ConditionalCheckFailedException{Item: map[string]types.AttributeValue{
 				"n": &types.AttributeValueMemberN{Value: "9"},
 			}}
@@ -220,7 +220,7 @@ func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
 	exp := newExporter(client)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
-	assert.Equal(t, 1, client.tried("u2#h#2099-06-15T12#a | f#<writer>/00000000"))
+	assert.Equal(t, 1, client.tried(hourKey("a", "f")))
 	assert.Zero(t, exp.Stats().Dirty)
 	assert.Zero(t, exp.Stats().Failed)
 }

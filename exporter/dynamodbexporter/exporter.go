@@ -14,7 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -47,6 +49,11 @@ const (
 	DefaultTable = dynamoschema.DefaultTable
 	// maxInFlight is the number of UpdateItem calls of one flush that run at once.
 	maxInFlight = 16
+	// DefaultRetryInterval is how often the background pass looks for counts that are not written yet (a failed write, a
+	// seal that is due) when the relay has no new records to flush: the manager calls Export only with events.
+	DefaultRetryInterval = time.Minute
+	// retryOperation is the operation of the root span of one background pass.
+	retryOperation = "retry"
 )
 
 const componentExporter = "exporter"
@@ -58,6 +65,16 @@ type Exporter struct {
 	Now    func() time.Time
 	// Table is the name of the table; empty means [DefaultTable].
 	Table string
+	// Ticks, when set, drives the background retry in place of a timer of [Exporter.RetryInterval]: each value is one
+	// pass. It is the seam of a test; leave it nil.
+	Ticks <-chan time.Time
+	// Tracing starts the root span of each background pass; the zero value traces nothing.
+	Tracing tracing.Providers
+	// RetryInterval is the time between background passes; zero means [DefaultRetryInterval].
+	RetryInterval time.Duration
+	// stop ends the background retry, and idle is closed when it is over; both are nil while none runs.
+	stop context.CancelFunc
+	idle chan struct{}
 	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
 	droppedCode string
 	// logger is the logger that the last export carried, for [Exporter.Close], which has no context.
@@ -146,13 +163,74 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	e.logger = logctx.From(ctx)
 	e.mu.Unlock()
 
+	e.startRetry(ctx)
+
 	return e.flush(ctx, table, now, false)
+}
+
+// startRetry starts the background retry with the first Export. The manager calls Export only when there are new
+// records, so a relay that goes quiet would never write the counts of a failed flush: the loop writes them (and makes
+// the seals that are due) every [Exporter.RetryInterval], and only when there is something to write. It runs until
+// [Exporter.Close].
+func (e *Exporter) startRetry(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.stop != nil {
+		return
+	}
+
+	loopCtx, stop := context.WithCancel(logctx.With(context.WithoutCancel(ctx), logctx.From(ctx)))
+	idle := make(chan struct{})
+	e.stop, e.idle = stop, idle
+
+	go func() {
+		defer close(idle)
+
+		_ = poller.Run(loopCtx, &poller.Config{
+			Interval: cmp.Or(e.RetryInterval, DefaultRetryInterval), Ticks: e.Ticks,
+		}, e.retry)
+	}()
+}
+
+// stopRetry ends the background retry and waits for its pass to end.
+func (e *Exporter) stopRetry() {
+	e.mu.Lock()
+	stop, idle := e.stop, e.idle
+	e.stop, e.idle = nil, nil
+	e.mu.Unlock()
+
+	if stop == nil {
+		return
+	}
+
+	stop()
+	<-idle
+}
+
+// retry is one background pass: it writes what the ledger holds dirty or due. It makes a root span of its own, never
+// under the span of an export, and only when there is something to write.
+func (e *Exporter) retry(ctx context.Context) error {
+	e.flushMu.Lock()
+	defer e.flushMu.Unlock()
+
+	now := e.clockNow()
+	if !e.ledger.due(now) {
+		return nil
+	}
+
+	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, retryOperation)
+	defer span.End()
+
+	return e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
 }
 
 // Close writes what is still dirty, one last time, and reports what could not be written. The relay calls it after
 // the manager stopped and flushed (see the package documentation). A crash or a kill loses the counts that were
 // absorbed since the last successful write of their keys, as any in-memory buffer does.
 func (e *Exporter) Close() error {
+	e.stopRetry()
+
 	e.flushMu.Lock()
 	defer e.flushMu.Unlock()
 

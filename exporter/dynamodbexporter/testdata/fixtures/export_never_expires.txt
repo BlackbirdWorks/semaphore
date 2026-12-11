@@ -11,19 +11,23 @@ value :gpk = u1#last#a
 value :gsk = 00000000004085207970#f
 
 table semaphore_usage
-key u2#d#2099-06-15#a | f#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+key u3#d#2099-06-15#a#99 | <writer>/00000000
+update SET #c = :c, #v = :v, #exp = :exp
+condition attribute_not_exists(#v) OR #v <= :v
+name #c = c
 name #exp = exp
-name #n = n
+name #v = v
+value :c = {f=1}
 value :exp = 4085258400
-value :n = 1
+value :v = 1
 
 table semaphore_usage
-key u2#h#2099-06-15T11#a | f#<writer>/00000000
-update SET #n = :n, #exp = :exp
-condition attribute_not_exists(#n) OR #n <= :n
+key u3#h#2099-06-15T11#a#99 | <writer>/00000000
+update SET #c = :c, #v = :v, #exp = :exp
+condition attribute_not_exists(#v) OR #v <= :v
+name #c = c
 name #exp = exp
-name #n = n
+name #v = v
+value :c = {f=1}
 value :exp = 4085211600
-value :n = 1
+value :v = 1

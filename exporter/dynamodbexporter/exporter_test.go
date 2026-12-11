@@ -343,7 +343,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		t.Parallel()
 
 		client := &fake{answer: func(key string, _ int) error {
-			if strings.HasSuffix(key, "| f2#<writer>/00000000") && strings.HasPrefix(key, "u2#h#") {
+			if key == hourKey("a", "f2") {
 				return api("ValidationException")
 			}
 
@@ -358,7 +358,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		assert.Equal(
 			t,
 			1,
-			client.tried("u2#h#2099-06-15T12#a | f2#<writer>/00000000")/2,
+			client.tried(hourKey("a", "f2"))/2,
 			"refused for good: sent once each flush",
 		)
 
@@ -389,7 +389,7 @@ func TestExporter_Export_Drops(t *testing.T) {
 		refuse := true
 		client := &fake{}
 		client.answer = func(key string, _ int) error {
-			if refuse && key == "u2#d#2099-06-15#a | f2#<writer>/00000000" {
+			if refuse && key == dayKey("a", "f2") {
 				return api("ValidationException")
 			}
 
@@ -502,5 +502,5 @@ func TestExporter_Export_Panic(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, client.tried("u1#last#a | f1"))
-	assert.Equal(t, 1, client.tried("u2#d#2099-06-15#a | f1#<writer>/00000000"))
+	assert.Equal(t, 1, client.tried(dayKey("a", "f1")))
 }

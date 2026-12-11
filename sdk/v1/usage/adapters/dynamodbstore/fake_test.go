@@ -248,6 +248,8 @@ func text(attr types.AttributeValue) string {
 		return strconv.Quote(value.Value)
 	case *types.AttributeValueMemberN:
 		return value.Value
+	case *types.AttributeValueMemberM:
+		return renderMap(value.Value)
 	}
 
 	return "?"
@@ -376,15 +378,28 @@ const (
 )
 
 // bucketItem is the counter of one writer (writerA) as the exporter writes it, with the count as the text of a
-// DynamoDB number.
-func bucketItem(partition, flag, count string) item {
-	return writerItem(partition, flag, writerA, count)
+// DynamoDB number. The partition is the base of the bucket (the key of [dynamoschema.HourPK] with no shard, see
+// [hourBase]): the item goes to the shard of the flag.
+func bucketItem(base, flag, count string) item {
+	return writerItem(base, flag, writerA, count)
 }
 
-// writerItem is the counter of the given writer.
-func writerItem(partition, flag, writer, count string) item {
+// hourBase is the key of the hour at start of the counters, without its shard: the end of the key of a partition.
+func hourBase(set string, start time.Time) string { return dynamoschema.HourPK(set, start, "") }
+
+// dayBase is the key of the day of the counters, without its shard.
+func dayBase(set string, start time.Time) string { return dynamoschema.DayPK(set, start, "") }
+
+// writerItem is the packed counter of the given writer with one flag in its map.
+func writerItem(base, flag, writer, count string) item {
+	return packed(base, flag, writer, numAttr(count))
+}
+
+// packed is an item of the shard of the flag whose map holds the one entry given (a number, or a damaged value).
+func packed(base, flag, writer string, entry types.AttributeValue) item {
 	return item{
-		"pk": strAttr(partition), "sk": strAttr(dynamoschema.CounterSK(flag, writer)), "n": numAttr(count),
+		"pk": strAttr(base + dynamoschema.Shard(flag)), "sk": strAttr(dynamoschema.CounterSK(writer, 0)),
+		"c": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{flag: entry}}, "v": numAttr("1"),
 		"exp": numAttr(farFuture),
 	}
 }
@@ -403,6 +418,19 @@ func lastItem(set, flag string, at int64) item {
 		"pk": strAttr(partition), "sk": strAttr(flag), "at": numAttr(strconv.FormatInt(at, 10)),
 		"gpk": strAttr(partition), "gsk": strAttr(gsk),
 	}
+}
+
+// withEntry is the item with the flag set to the count in its map (a new item when held is nil).
+func withEntry(held item, base, flag, count string) item {
+	out := writerItem(base, flag, writerA, count)
+
+	if packed, ok := held["c"].(*types.AttributeValueMemberM); ok {
+		entries := maps.Clone(packed.Value)
+		entries[flag] = numAttr(count)
+		out["c"] = &types.AttributeValueMemberM{Value: entries}
+	}
+
+	return out
 }
 
 func withAttr(held item, name string, value types.AttributeValue) item {
@@ -428,14 +456,19 @@ func (f *fakeTable) Add(flag usage.Flag, when time.Time, count int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	for _, partition := range []string{
-		dynamoschema.HourPK(flag.FlagSet, when.Truncate(time.Hour)),
-		dynamoschema.DayPK(flag.FlagSet, when.Truncate(24*time.Hour)),
+	for _, base := range []string{
+		hourBase(flag.FlagSet, when.Truncate(time.Hour)),
+		dayBase(flag.FlagSet, when.Truncate(24*time.Hour)),
 	} {
-		f.upsert(partition, dynamoschema.CounterSK(flag.Key, writerA), func(held item) item {
-			total, _ := intValue(held["n"])
+		partition := base + dynamoschema.Shard(flag.Key)
 
-			return bucketItem(partition, flag.Key, strconv.FormatInt(total+count, 10))
+		f.upsert(partition, writerA, func(held item) item {
+			total := int64(0)
+			if packed, ok := held["c"].(*types.AttributeValueMemberM); ok {
+				total, _ = intValue(packed.Value[flag.Key])
+			}
+
+			return withEntry(held, base, flag.Key, strconv.FormatInt(total+count, 10))
 		})
 	}
 
@@ -517,7 +550,7 @@ func (f *fakeTable) queryRows(params *dynamodb.QueryInput) []item {
 	for _, held := range f.items {
 		inIndex := indexed && str(held, "gpk") == partition &&
 			str(held, "gsk") < strOf(params.ExpressionAttributeValues[":end"])
-		inTable := !indexed && str(held, "pk") == partition && inRange(params, str(held, "sk"))
+		inTable := !indexed && str(held, "pk") == partition
 
 		if inIndex || inTable {
 			rows = append(rows, held)
@@ -539,14 +572,4 @@ func (f *fakeTable) queryRows(params *dynamodb.QueryInput) []item {
 	}
 
 	return rows
-}
-
-// inRange is the sort key condition of the query: none, or BETWEEN :lo AND :hi.
-func inRange(params *dynamodb.QueryInput, sortKey string) bool {
-	low, ok := params.ExpressionAttributeValues[":lo"]
-	if !ok {
-		return true
-	}
-
-	return sortKey >= strOf(low) && sortKey <= strOf(params.ExpressionAttributeValues[":hi"])
 }

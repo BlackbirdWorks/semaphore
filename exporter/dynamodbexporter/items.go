@@ -13,28 +13,30 @@ import (
 
 // The names that the update expressions use (placeholders, so that no attribute name can be a reserved word).
 const (
-	nameN   = "#n"
+	nameC   = "#c"
+	nameV   = "#v"
 	nameAt  = "#at"
 	nameExp = "#exp"
 	nameGPK = "#gpk"
 	nameGSK = "#gsk"
 
-	valN   = ":n"
+	valC   = ":c"
+	valV   = ":v"
 	valAt  = ":at"
 	valExp = ":exp"
 	valGPK = ":gpk"
 	valGSK = ":gsk"
 )
 
-// The expressions. A counter is SET to the absolute total of ONE writer (the key holds the writer), never added to: a
-// global table keeps the later write of an item whole, so the later write of one writer must be the larger total, and
-// a repeat of a write changes nothing. The condition keeps a total that arrives late (an older call of the same
-// writer) from taking the place of a larger one; its refusal is a success, a larger total of this writer is stored. A
-// last use is set only when it is not older than the stored one, and all of its attributes move together, the ones of
-// the index too, in the one conditional update.
+// The expressions. A counter item is SET whole: the map of the absolute totals of every flag that this writer counted in
+// the shard, never added to. A global table keeps the later write of an item whole, so the later write of one writer
+// must be the newer version, and a repeat of a write changes nothing. The condition keeps a version that arrives late
+// (an older call of the same writer) from taking the place of a newer one; its refusal is a success, a newer version
+// of this writer's item is stored. A last use is set only when it is not older than the stored one, and all of its
+// attributes move together, the ones of the index too, in the one conditional update.
 const (
-	counterUpdate    = "SET " + nameN + " = " + valN + ", " + nameExp + " = " + valExp
-	counterCondition = "attribute_not_exists(" + nameN + ") OR " + nameN + " <= " + valN
+	counterUpdate    = "SET " + nameC + " = " + valC + ", " + nameV + " = " + valV + ", " + nameExp + " = " + valExp
+	counterCondition = "attribute_not_exists(" + nameV + ") OR " + nameV + " <= " + valV
 	lastSet          = "SET " + nameAt + " = " + valAt + ", " + nameGPK + " = " + valGPK + ", " + nameGSK + " = " + valGSK
 	lastUpdate       = lastSet + ", " + nameExp + " = " + valExp
 	lastUnbounded    = lastSet + " REMOVE " + nameExp
@@ -78,27 +80,30 @@ func itemsOf(table, identity string, counters []write, lasts []lastWrite) []item
 	}
 
 	for i := range counters {
-		out = append(out, counterItem(table, writerKey(identity, counters[i].key.generation), &counters[i]))
+		out = append(out, counterItem(table, identity, &counters[i]))
 	}
 
 	return out
 }
 
-// counterItem is the conditional update that sets the total of one writer in one bucket.
-func counterItem(table, writer string, cnt *write) item {
-	partition := dynamoschema.HourPK(cnt.key.set, time.Unix(cnt.key.start, 0))
-	if cnt.key.day {
-		partition = dynamoschema.DayPK(cnt.key.set, time.Unix(cnt.key.start, 0))
+// counterItem is the conditional update that sets the map of the totals of one writer in one part of one shard of one
+// bucket.
+func counterItem(table, identity string, cnt *write) item {
+	totals := make(map[string]types.AttributeValue, len(cnt.counts))
+	for flag, count := range cnt.counts {
+		totals[flag] = numAttr(count)
 	}
+
+	sortKey := dynamoschema.CounterSK(writerKey(identity, cnt.key.generation), cnt.part)
 
 	return item{input: &dynamodb.UpdateItemInput{
 		TableName:                aws.String(table),
-		Key:                      key(partition, dynamoschema.CounterSK(cnt.key.flag, writer)),
+		Key:                      key(partitionOf(cnt.key), sortKey),
 		UpdateExpression:         aws.String(counterUpdate),
 		ConditionExpression:      aws.String(counterCondition),
-		ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
+		ExpressionAttributeNames: map[string]string{nameC: dynamoschema.AttrCounts, nameV: dynamoschema.AttrVersion, nameExp: dynamoschema.AttrExp},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valN: numAttr(cnt.total), valExp: numAttr(cnt.expire),
+			valC: &types.AttributeValueMemberM{Value: totals}, valV: numAttr(cnt.version), valExp: numAttr(cnt.expire),
 		},
 	}, counter: cnt}
 }

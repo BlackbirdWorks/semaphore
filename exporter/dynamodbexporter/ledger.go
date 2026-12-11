@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
@@ -27,25 +28,57 @@ const (
 	writerBytes = 12
 	// hoursPerDay is the length of a daily bucket.
 	hoursPerDay = 24
+	// maxItemBytes is the size budget of one counter item: DynamoDB refuses an item over 400 KB, and the totals of a
+	// shard that would pass this go to a further item (part) of the same writer. The room up to the limit is for the
+	// growth of the totals themselves (a total grows by a few digits) and for the estimate of the sizes.
+	maxItemBytes = 300 * 1024
+	// writerBytesLen is the length of the writer part of a sort key (see [writerKey]), maxParts the most parts the
+	// estimate counts digits for, numberSize the size of a number attribute at most, mapOverhead the overhead of the map
+	// and entryOverhead the one of an entry of it.
+	writerBytesLen = 32
+	maxParts       = 99999
+	numberSize     = 21
+	mapOverhead    = 3
+	entryOverhead  = 3
 )
 
-// bucketKey is one running total: a flag in one bucket of one flag set.
-type bucketKey struct {
+// itemKey is one counter item of this writer: one shard of one bucket of one flag set. The flags of a shard share the
+// item (more than one item when they do not fit the size budget, see [packed]).
+type itemKey struct {
 	set   string
-	flag  string
+	shard string
 	start int64
 	// generation is 0 for the normal writer key and the number of the late write for the late way.
 	generation uint32
 	day        bool
 }
 
-// total is the running total of one key. Clean means the store holds it (or a larger total of this writer).
-type total struct {
+// counter is one item (a part) of this writer in a shard: the running total of each flag it holds. Clean means the
+// store holds it, or a newer version of it.
+type counter struct {
+	counts map[string]int64
+	// size is the encoded size of the item in bytes, kept up to date as totals are added.
+	size int
+	// version is the version of the last write attempt of this item; it grows by one for every attempt whose content
+	// differs from the one before, so a repeat of an attempt (same content) keeps it.
+	version int64
+	dirty   bool
+	// changed is set when the content changed since the version was taken.
+	changed bool
+	// sealed is set when the seal of this part was written.
+	sealed bool
+}
+
+// packed is what one writer holds of one shard of one bucket: the parts, and the part each flag is in. A flag keeps its
+// part for the life of the bucket in the process, so no flag is in two parts.
+type packed struct {
 	expire time.Time
-	// since is when the key was made in memory: with the end of its bucket it dates the age cap.
-	since time.Time
-	count int64
-	dirty bool
+	// since is when the item was made in memory: with the end of its bucket it dates the age cap.
+	since  time.Time
+	placed map[string]int
+	parts  []*counter
+	// base is the size of an item with no flag: its keys, the names and the fixed attributes.
+	base int
 }
 
 // lastKey names the last use of one flag.
@@ -64,13 +97,16 @@ type lastUse struct {
 	dirty       bool
 }
 
-// write is one counter write of a flush: the absolute total of one key. A seal is the last write of a closed bucket.
+// write is one counter write of a flush: the whole map of one part of one item. A seal is the last write of a closed
+// bucket.
 type write struct {
-	key bucketKey
+	counts map[string]int64
+	key    itemKey
 	// expire is the expiry of the item in Unix seconds.
-	expire int64
-	total  int64
-	seal   bool
+	expire  int64
+	version int64
+	part    int
+	seal    bool
 }
 
 // lastWrite is one last-use write of a flush.
@@ -100,12 +136,12 @@ type Stats struct {
 	Lost int
 }
 
-// ledger is what one exporter knows of what it counted: the running total of each flag in each bucket that is not past
-// its end plus [lateness], whether the store holds it, and the last uses not written yet. The exporter owns the
-// counts: a record is absorbed once, whatever happens to the writes. Its methods are called under the lock of the
-// exporter's flush.
+// ledger is what one exporter knows of what it counted: the running totals of the flags in each bucket that is not past
+// its end plus [lateness], packed in one item for each shard, whether the store holds them, and the last uses not
+// written yet. The exporter owns the counts: a record is absorbed once, whatever happens to the writes. Its methods are
+// called under the lock of the exporter's flush.
 type ledger struct {
-	totals map[bucketKey]*total
+	items  map[itemKey]*packed
 	last   map[lastKey]*lastUse
 	writer string
 	stats  Stats
@@ -138,14 +174,17 @@ func writerKey(identity string, generation uint32) string {
 
 func (l *ledger) snapshot() Stats {
 	out := l.stats
-	out.Tracked = len(l.totals)
+
+	for _, held := range l.items {
+		out.Tracked += len(held.parts)
+	}
 
 	out.Dirty = l.remaining()
 
 	return out
 }
 
-func bucketEnd(key bucketKey) time.Time {
+func bucketEnd(key itemKey) time.Time {
 	span := time.Hour
 	if key.day {
 		span = hoursPerDay * time.Hour
@@ -154,10 +193,86 @@ func bucketEnd(key bucketKey) time.Time {
 	return time.Unix(key.start, 0).Add(span)
 }
 
-func closed(key bucketKey, now time.Time) bool { return !now.Before(bucketEnd(key).Add(lateness)) }
+func closed(key itemKey, now time.Time) bool { return !now.Before(bucketEnd(key).Add(lateness)) }
 
-// absorb counts every record of the batch into the running totals and marks the keys dirty. A bucket that is closed
-// and has no total in memory takes the late way: a fresh key under the next generation, which no write of this writer
+// partitionOf is the partition key of an item.
+func partitionOf(key itemKey) string {
+	start := time.Unix(key.start, 0)
+	if key.day {
+		return dynamoschema.DayPK(key.set, start, key.shard)
+	}
+
+	return dynamoschema.HourPK(key.set, start, key.shard)
+}
+
+// baseSize is the size of an item of this key with no flag: the sizes of the key and of the names and numbers that are
+// always there.
+func baseSize(key itemKey) int {
+	sortKey := writerBytesLen + len("#") + len(strconv.Itoa(maxParts))
+
+	return len(partitionOf(key)) + sortKey + len(dynamoschema.AttrPK) + len(dynamoschema.AttrSK) +
+		len(dynamoschema.AttrCounts) + len(dynamoschema.AttrVersion) + len(dynamoschema.AttrExp) +
+		3*numberSize + mapOverhead
+}
+
+// entrySize is the size of one flag in the map: its key, the digits of its total and the overhead of an entry.
+func entrySize(flag string, count int64) int {
+	return len(flag) + len(strconv.FormatInt(count, 10)) + entryOverhead
+}
+
+// add counts delta into the total of the flag, in the part the flag is in; a flag that is new goes to the first part
+// with room for it, and to a new part when there is none.
+func (p *packed) add(flag string, delta int64) {
+	index, placed := p.placed[flag]
+	if !placed {
+		index = p.room(entrySize(flag, delta))
+		p.placed[flag] = index
+	}
+
+	part := p.parts[index]
+	before, held := part.counts[flag]
+	after := before + delta
+
+	if held {
+		part.size += len(strconv.FormatInt(after, 10)) - len(strconv.FormatInt(before, 10))
+	} else {
+		part.size += entrySize(flag, after)
+	}
+
+	part.counts[flag] = after
+	part.dirty = true
+	part.changed = true
+	part.sealed = false
+}
+
+// room is the index of the first part that has room for an entry of the size, and a new part when none has.
+func (p *packed) room(entry int) int {
+	for i, part := range p.parts {
+		if part.size+entry <= maxItemBytes {
+			return i
+		}
+	}
+
+	p.parts = append(p.parts, &counter{counts: map[string]int64{}, size: p.base})
+
+	return len(p.parts) - 1
+}
+
+// dirty is the number of parts not written.
+func (p *packed) dirty() int {
+	count := 0
+
+	for _, part := range p.parts {
+		if part.dirty {
+			count++
+		}
+	}
+
+	return count
+}
+
+// absorb counts every record of the batch into the running totals and marks the items dirty. A bucket that is closed
+// and has no item in memory takes the late way: a fresh item under the next generation, which no write of this writer
 // has used. It returns the number of flags that DynamoDB cannot hold (left out).
 func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 	_, err := l.identity()
@@ -165,8 +280,8 @@ func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 		return 0, err
 	}
 
-	if l.totals == nil {
-		l.totals = map[bucketKey]*total{}
+	if l.items == nil {
+		l.items = map[itemKey]*packed{}
 		l.last = map[lastKey]*lastUse{}
 	}
 
@@ -237,43 +352,53 @@ func (l *ledger) absorbBuckets(
 				continue
 			}
 
-			key := bucketKey{set: set, flag: flag, start: bucket.Start.Unix(), day: day}
+			key := itemKey{set: set, shard: dynamoschema.Shard(flag), start: bucket.Start.Unix(), day: day}
 
-			held := l.totals[key]
+			held := l.items[key]
 			if held == nil && closed(key, now) {
 				key.generation = late
 				usedLate = true
-				held = l.totals[key]
+				held = l.items[key]
 			}
 
 			if held == nil {
-				held = &total{since: now}
-				l.totals[key] = held
+				held = &packed{since: now, placed: map[string]int{}, base: baseSize(key)}
+				l.items[key] = held
 			}
 
-			held.count += bucket.Counts[flag]
 			held.expire = bucket.ExpireAt
-			held.dirty = true
+			held.add(flag, bucket.Counts[flag])
 		}
 	}
 
 	return usedLate
 }
 
-// plan lists what a flush writes: every dirty total, the seal of every closed clean total, and the last uses that are
-// due. It first drops the totals that are past the age cap. With final set (the close of the exporter) every dirty
-// last use is due, and no seal is made.
+// plan lists what a flush writes: every dirty part, the seal of every closed clean part, and the last uses that are
+// due. It first drops the items that are past the age cap. With final set (the close of the exporter) every dirty last
+// use is due, and no seal is made.
 func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 	l.age(now)
 
 	var writes []write
 
-	for key, held := range l.totals {
-		switch {
-		case held.dirty:
-			writes = append(writes, write{key: key, total: held.count, expire: held.expire.Unix()})
-		case !final && key.generation == 0 && closed(key, now):
-			writes = append(writes, write{key: key, total: held.count, expire: held.expire.Unix(), seal: true})
+	for key, held := range l.items {
+		for index, part := range held.parts {
+			switch {
+			case part.dirty:
+				if part.changed {
+					part.version++
+					part.changed = false
+				}
+
+				writes = append(writes, write{
+					key: key, part: index, counts: part.counts, version: part.version, expire: held.expire.Unix(),
+				})
+			case !final && key.generation == 0 && closed(key, now) && !part.sealed:
+				writes = append(writes, write{
+					key: key, part: index, counts: part.counts, version: part.version, expire: held.expire.Unix(), seal: true,
+				})
+			}
 		}
 	}
 
@@ -298,10 +423,31 @@ func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 	return writes, lasts
 }
 
+// due reports whether a flush has something to write: a dirty part, the seal of a closed part, or a last use that is
+// due. The background retry uses it to start no pass (and no span) when there is nothing to do.
+func (l *ledger) due(now time.Time) bool {
+	for key, held := range l.items {
+		for _, part := range held.parts {
+			if part.dirty || (key.generation == 0 && closed(key, now) && !part.sealed) {
+				return true
+			}
+		}
+	}
+
+	for _, held := range l.last {
+		if held.dirty && (!held.everWritten || now.Sub(held.written) >= lastUseInterval) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func compareWrites(a, b write) int {
 	return cmp.Or(
 		cmp.Compare(a.key.set, b.key.set), compareBool(a.key.day, b.key.day), cmp.Compare(a.key.start, b.key.start),
-		cmp.Compare(a.key.flag, b.key.flag), cmp.Compare(a.key.generation, b.key.generation),
+		cmp.Compare(a.key.shard, b.key.shard), cmp.Compare(a.key.generation, b.key.generation),
+		cmp.Compare(a.part, b.part),
 	)
 }
 
@@ -316,10 +462,11 @@ func compareBool(a, b bool) int {
 	return 1
 }
 
-// age drops the dirty totals whose bucket closed, and which were held, for longer than [maxDirtyAge].
+// age drops the items that have dirty parts whose bucket closed, and which were held, for longer than [maxDirtyAge].
 func (l *ledger) age(now time.Time) {
-	for key, held := range l.totals {
-		if !held.dirty {
+	for key, held := range l.items {
+		dirty := held.dirty()
+		if dirty == 0 {
 			continue
 		}
 
@@ -329,34 +476,57 @@ func (l *ledger) age(now time.Time) {
 		}
 
 		if now.Sub(from) >= maxDirtyAge {
-			delete(l.totals, key)
-			l.stats.Aged++
+			delete(l.items, key)
+			l.stats.Aged += dirty
 		}
 	}
 }
 
-// settleCounter takes the answer to one counter write. ok is true when the store holds the total (or a larger total of
-// this writer); gone is true when the item was refused for good and is dropped.
+// settleCounter takes the answer to one counter write. ok is true when the store holds the item (or a newer version of
+// it); gone is true when the item was refused for good and is dropped.
 func (l *ledger) settleCounter(done *write, ok, gone bool) {
-	held := l.totals[done.key]
-	if held == nil {
+	held := l.items[done.key]
+	if held == nil || done.part >= len(held.parts) {
 		return
 	}
 
+	part := held.parts[done.part]
+
 	switch {
 	case gone:
-		delete(l.totals, done.key)
+		part.counts = map[string]int64{}
+		part.size = held.base
+		part.dirty = false
+		part.changed = false
 
 		l.stats.Refused++
 	case !ok:
-		held.dirty = true
-	case done.seal || done.key.generation != 0:
-		// the total that was written is the one the key holds, unless a record came in meanwhile (not possible under the
-		// lock of the flush)
-		delete(l.totals, done.key)
+		part.dirty = true
+	case done.seal:
+		part.sealed = true
+
+		if held.allSealed() {
+			delete(l.items, done.key)
+		}
 	default:
-		held.dirty = false
+		// the content that was written is the one the part holds: a record cannot come in under the lock of the flush
+		part.dirty = false
+
+		if done.key.generation != 0 && held.dirty() == 0 {
+			delete(l.items, done.key)
+		}
 	}
+}
+
+// allSealed reports whether every part was sealed after its last change.
+func (p *packed) allSealed() bool {
+	for _, part := range p.parts {
+		if !part.sealed || part.dirty {
+			return false
+		}
+	}
+
+	return true
 }
 
 // settleLast takes the answer to one last-use write.
@@ -371,7 +541,7 @@ func (l *ledger) settleLast(done lastWrite, ok bool, now time.Time) {
 	held.written = now
 }
 
-// unwritten is the number of totals and last uses that are still dirty.
+// unwritten is the number of parts and last uses that are still dirty.
 func (l *ledger) unwritten() int {
 	count := 0
 
@@ -384,14 +554,12 @@ func (l *ledger) unwritten() int {
 	return count + l.remaining()
 }
 
-// remaining is the number of totals that are still dirty.
+// remaining is the number of parts that are still dirty.
 func (l *ledger) remaining() int {
 	count := 0
 
-	for _, held := range l.totals {
-		if held.dirty {
-			count++
-		}
+	for _, held := range l.items {
+		count += held.dirty()
 	}
 
 	return count

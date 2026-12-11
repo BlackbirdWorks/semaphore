@@ -58,10 +58,28 @@ func validationError() error {
 func sizeOf(attrs Item) int {
 	size := 0
 	for name, value := range attrs {
-		size += len(name) + len(text(value))
+		size += len(name) + valueSize(value)
 	}
 
 	return size
+}
+
+// mapEntryOverhead is the bytes that the model adds for each entry of a map attribute, as the service does.
+const mapEntryOverhead = 3
+
+// valueSize is the size of an attribute value: the text of a string or number, and the sum of the names and values of
+// the entries of a map.
+func valueSize(value types.AttributeValue) int {
+	if packed, ok := value.(*types.AttributeValueMemberM); ok {
+		size := 0
+		for name, entry := range packed.Value {
+			size += len(name) + valueSize(entry) + mapEntryOverhead
+		}
+
+		return size
+	}
+
+	return len(text(value))
 }
 
 // UpdateItem applies the update on the replica, checking the condition against what that replica holds.

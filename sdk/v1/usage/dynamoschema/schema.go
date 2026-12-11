@@ -2,21 +2,27 @@ package dynamoschema
 
 import (
 	"fmt"
+	"hash/fnv"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
 // The attributes of the items. pk and sk are the key of the table; gpk and gsk are the key of the index [LastIndex],
-// and only the items of last uses have them, so the index holds no counter.
+// and only the items of last uses have them, so the index holds no counter. A packed counter item (see [HourPK]) has
+// [AttrCounts] (flag key to the total of one writer), [AttrVersion] and [AttrExp]; a shared counter item of earlier
+// versions has [AttrN] and [AttrExp].
 const (
-	AttrPK  = "pk"
-	AttrSK  = "sk"
-	AttrN   = "n"
-	AttrAt  = "at"
-	AttrExp = "exp"
-	AttrGPK = "gpk"
-	AttrGSK = "gsk"
+	AttrPK      = "pk"
+	AttrSK      = "sk"
+	AttrN       = "n"
+	AttrCounts  = "c"
+	AttrVersion = "v"
+	AttrAt      = "at"
+	AttrExp     = "exp"
+	AttrGPK     = "gpk"
+	AttrGSK     = "gsk"
 )
 
 // LastIndex is the name of the global secondary index on gpk and gsk.
@@ -36,24 +42,20 @@ const (
 // round number.
 const gsKeyPad = 20
 
-// WriterWidth is the width of the writer part of the sort key of a counter: 24 hexadecimal digits of the random
-// identity of one exporter plus 8 digits of its generation (see [WriterKey]).
-const WriterWidth = 32
+// MaxFlagBytes is the longest flag key that is stored: a counter holds the flag key as the name of an entry of a map, and
+// a last use holds it in the sort key of the index (the time, a separator and the flag key within the 1,024 bytes of a
+// sort key), which is the shorter bound. Shared counters of earlier versions had the same bound.
+const MaxFlagBytes = maxSortKey - 1 - gsKeyPad
 
-// MaxFlagBytes is the longest flag key that is stored: the sort key of a counter is the flag key, a separator and the
-// writer part ([WriterWidth]), and must fit the 1,024 bytes of a sort key (the sort key of the index is shorter).
-const MaxFlagBytes = maxSortKey - 1 - WriterWidth
-
-// MaxLegacyFlagBytes is the longest flag key that earlier versions stored: the sort key of the index of a last use is
-// the time ([LastGSK]), a separator and the flag key. Counters of the shared layout and last uses of that length are
-// still read ([LegacyHoldableFlag]); no counter of that length is written any more.
-const MaxLegacyFlagBytes = maxSortKey - 1 - gsKeyPad
+// Shards is the number of partitions of the counters of one bucket: a flag is in the partition [Shard] names.
+const Shards = 256
 
 const (
 	// legacyVersion is the version of the counters that all relays shared (written with ADD): still read, never written.
 	legacyVersion = "u1"
-	// version is the version of the counters of one writer each, and of the last uses, whose layout did not change.
-	version     = "u2"
+	// version is the version of the packed counters: one item for each writer, bucket and shard, with the totals of
+	// many flags in a map. The unreleased version "u2" (one item for each flag and writer) is gone and not read.
+	version     = "u3"
 	lastVersion = "u1"
 	sep         = "#"
 	lastTag     = "last"
@@ -65,7 +67,10 @@ const (
 
 // longestPrefix is the longest part of a partition key that is not the flag set: the version, the resolution, the
 // longest time (a five digit year, to be safe) and the separators.
-const longestPrefix = len(version+sep+hourTag+sep) + len("12345-01-02T15") + len(sep)
+const longestPrefix = len(version+sep+hourTag+sep) + len("12345-01-02T15") + len(sep) + len(sep) + shardWidth
+
+// shardWidth is the length of the shard in a partition key: two hexadecimal digits.
+const shardWidth = 2
 
 // escape writes the characters that the key syntax uses in their percent form ("%" first, so that the "%" of an escape
 // is not escaped again), so that two flag sets never make the same key.
@@ -73,16 +78,49 @@ func escape(name string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(name, "%", "%25"), "#", "%23")
 }
 
-// HourPK is the partition key of the counters of the hour that starts at start (UTC) in a flag set: one item for each
-// flag and writer (see [CounterSK]). The flag set is escaped ("#" and "%"), so that no flag set can make the key of
-// another.
-func HourPK(flagSet string, start time.Time) string {
-	return version + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
+// Shard is the shard of a flag key: two lowercase hexadecimal digits of the FNV-1a hash (32 bits) of the key, modulo
+// [Shards]. The writer of a counter and the reader use this one function, and its values are part of the stored format:
+// changing it makes the stored counters unreachable.
+func Shard(flag string) string {
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(flag))
+
+	return shardName(int(hash.Sum32() % Shards))
 }
 
-// DayPK is the partition key of the counters of the day that starts at start (UTC) in a flag set.
-func DayPK(flagSet string, start time.Time) string {
-	return version + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
+// ShardNames is every shard, in order: a read of a whole flag set queries each of them.
+func ShardNames() []string {
+	out := make([]string, Shards)
+	for i := range out {
+		out[i] = shardName(i)
+	}
+
+	return out
+}
+
+func shardName(i int) string { return fmt.Sprintf("%0*x", shardWidth, i) }
+
+// HourPK is the partition key of the counters of one shard (see [Shard]) of the hour that starts at start (UTC) in a
+// flag set: one item for each writer (more than one when the totals of the writer do not fit one item, see
+// [CounterSK]). The flag set is escaped ("#" and "%"), so that no flag set can make the key of another.
+func HourPK(flagSet string, start time.Time, shard string) string {
+	return version + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet) + sep + shard
+}
+
+// DayPK is the partition key of the counters of one shard of the day that starts at start (UTC) in a flag set.
+func DayPK(flagSet string, start time.Time, shard string) string {
+	return version + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet) + sep + shard
+}
+
+// CounterSK is the sort key of a counter item: the writer (32 hexadecimal digits) for the first item of a writer in a
+// shard, and the writer, a separator and the number of the part when the totals of the writer in that shard do not fit
+// one item. A reader never parses it: it sums every item of the partition.
+func CounterSK(writer string, part int) string {
+	if part <= 0 {
+		return writer
+	}
+
+	return writer + sep + strconv.Itoa(part)
 }
 
 // LegacyHourPK is the partition key of the counters of the hour that earlier versions wrote: one item for each flag,
@@ -94,49 +132,6 @@ func LegacyHourPK(flagSet string, start time.Time) string {
 // LegacyDayPK is the partition key of the counters of the day that earlier versions wrote; see [LegacyHourPK].
 func LegacyDayPK(flagSet string, start time.Time) string {
 	return legacyVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
-}
-
-// ValidWriter reports whether writer is a writer part: exactly [WriterWidth] lowercase hexadecimal digits.
-func ValidWriter(writer string) bool {
-	if len(writer) != WriterWidth {
-		return false
-	}
-
-	for i := range len(writer) {
-		c := writer[i]
-		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-
-	return true
-}
-
-// CounterSK is the sort key of the counter of one flag written by one writer: the flag key, a separator and the
-// writer part. The writer part has a fixed width, so [SplitCounterSK] finds the flag key from the end whatever
-// characters it holds.
-func CounterSK(flag, writer string) string { return flag + sep + writer }
-
-// SplitCounterSK is the flag key and the writer of the sort key of a counter; false for a key that is not one.
-func SplitCounterSK(sortKey string) (string, string, bool) {
-	cut := len(sortKey) - WriterWidth - len(sep)
-	if cut < 1 || sortKey[cut:cut+len(sep)] != sep {
-		return "", "", false
-	}
-
-	writer := sortKey[cut+len(sep):]
-	if !ValidWriter(writer) {
-		return "", "", false
-	}
-
-	return sortKey[:cut], writer, true
-}
-
-// CounterRange is the lowest and the highest sort key that the counters of one flag can have: the sort keys of other
-// flags that start with the same bytes can fall in it too, so a reader keeps the ones that [SplitCounterSK] gives the
-// flag for.
-func CounterRange(flag string) (string, string) {
-	return flag + sep + strings.Repeat("0", WriterWidth), flag + sep + strings.Repeat("f", WriterWidth)
 }
 
 // LastPK is the partition key of the last uses of a flag set; the sort key is the flag key.
@@ -155,17 +150,10 @@ func LastGSK(at int64, flag string) (string, bool) {
 	return fmt.Sprintf("%0*d", gsKeyPad, at) + sep + flag, true
 }
 
-// HoldableFlag reports whether a flag key can be stored: not empty (a key of DynamoDB cannot be), valid UTF-8, and at
-// most [MaxFlagBytes] bytes, so that both its sort key and the one of the index fit. The exporter leaves any other
-// flag out, so none is ever stored.
+// HoldableFlag reports whether a flag key can be stored: not empty, valid UTF-8, and at most [MaxFlagBytes] bytes, so
+// that the sort key of the index of its last use fits. The exporter leaves any other flag out, so none is ever stored.
 func HoldableFlag(flag string) bool {
 	return flag != "" && len(flag) <= MaxFlagBytes && utf8.ValidString(flag)
-}
-
-// LegacyHoldableFlag is [HoldableFlag] for what earlier versions stored: flags of up to [MaxLegacyFlagBytes] bytes. The
-// reader accepts it for the shared counters and the last uses.
-func LegacyHoldableFlag(flag string) bool {
-	return flag != "" && len(flag) <= MaxLegacyFlagBytes && utf8.ValidString(flag)
 }
 
 // HoldableSet reports whether a flag set name can be stored: valid UTF-8, at most 1,024 bytes (the bound of the other

@@ -175,7 +175,7 @@ func TestGlobalTable_DelayedOlderRequestIsHealedBySeal(t *testing.T) {
 	var older int
 
 	for i, call := range rec.calls {
-		if strings.HasPrefix(attr(call.Key["pk"]), "u2#h#") {
+		if strings.HasPrefix(attr(call.Key["pk"]), "u3#h#") {
 			older = i
 		}
 	}
@@ -240,11 +240,17 @@ func TestGlobalTable_ReplicatedDeleteBeforeNextWrite(t *testing.T) {
 	export(t, exp, w.record("f1", 5))
 	w.table.Advance(time.Second)
 
+	deleted := 0
+
 	for _, item := range w.table.Items(eastRegion) {
-		if strings.HasPrefix(attr(item["pk"]), "u2#h#") {
+		if strings.HasPrefix(attr(item["pk"]), "u3#h#") {
 			require.True(t, w.table.Delete(eastRegion, attr(item["pk"]), attr(item["sk"])))
+
+			deleted++
 		}
 	}
+
+	require.Equal(t, 1, deleted, "the one hourly item of f1")
 
 	w.table.Advance(time.Second)
 	route.set(westRegion)

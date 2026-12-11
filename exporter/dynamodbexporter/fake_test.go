@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
 // now is the one instant of the tests.
@@ -28,11 +29,21 @@ func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.Usa
 
 // callKey names the item of a call: its partition key and sort key.
 func callKey(input *dynamodb.UpdateItemInput) string {
-	return attr(input.Key["pk"]) + " | " + writerMask.ReplaceAllString(attr(input.Key["sk"]), "#<writer>/$1")
+	return attr(input.Key["pk"]) + " | " + writerMask.ReplaceAllString(attr(input.Key["sk"]), "<writer>/$1$2")
+}
+
+// hourKey is the call key of the hourly item of the flag's shard in the hour of the tests (the 15th of June 2099, 12h),
+// and dayKey the one of the day, for the first writer part of a writer: what [callKey] gives for it.
+func hourKey(set, flag string) string {
+	return "u3#h#2099-06-15T12#" + set + "#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
+}
+
+func dayKey(set, flag string) string {
+	return "u3#d#2099-06-15#" + set + "#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
 }
 
 // writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.
-var writerMask = regexp.MustCompile(`#[0-9a-f]{24}([0-9a-f]{8})$`)
+var writerMask = regexp.MustCompile(`^[0-9a-f]{24}([0-9a-f]{8})(#\d+)?$`)
 
 func attr(value types.AttributeValue) string {
 	switch got := value.(type) {
@@ -40,6 +51,13 @@ func attr(value types.AttributeValue) string {
 		return got.Value
 	case *types.AttributeValueMemberN:
 		return got.Value
+	case *types.AttributeValueMemberM:
+		parts := make([]string, 0, len(got.Value))
+		for _, name := range slices.Sorted(maps.Keys(got.Value)) {
+			parts = append(parts, name+"="+attr(got.Value[name]))
+		}
+
+		return "{" + strings.Join(parts, " ") + "}"
 	}
 
 	return fmt.Sprintf("%T", value)

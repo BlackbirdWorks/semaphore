@@ -76,6 +76,7 @@ func (b Builder) dynamoExporter(
 		DailyRetention:    ret.daily,
 		LastUsedRetention: ret.lastUsed,
 		Now:               b.Now,
+		Tracing:           b.tracing(),
 	}
 
 	return builtExporter{

@@ -460,9 +460,8 @@ func (o *outage) UpdateItem(
 	mode, flag := o.mode, o.flag
 	o.mu.Unlock()
 
-	sk := attr(req.Key["sk"])
-	counter := strings.Contains(sk, "#")
-	hit := counter && mode != outageNone && (flag == "" || strings.HasPrefix(sk, flag+"#"))
+	counter := strings.HasPrefix(attr(req.Key["pk"]), "u3#")
+	hit := counter && mode != outageNone && (flag == "" || holds(req, flag))
 
 	if hit && mode == outageNotApplied {
 		return nil, errRefused
@@ -481,4 +480,16 @@ func (o *outage) set(flag string, mode outageMode) {
 	defer o.mu.Unlock()
 
 	o.flag, o.mode = flag, mode
+}
+
+// holds reports whether the totals of the write have an entry for the flag.
+func holds(req *dynamodb.UpdateItemInput, flag string) bool {
+	totals, ok := req.ExpressionAttributeValues[":c"].(*types.AttributeValueMemberM)
+	if !ok {
+		return false
+	}
+
+	_, has := totals.Value[flag]
+
+	return has
 }

@@ -12,22 +12,21 @@ import (
 // The names of the expression placeholders, and the expressions that the reads send.
 const (
 	nameCondExp  = "#exp"
-	nameProject  = "#pk, #sk, #n, #at, #exp, #gpk, #gsk"
+	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk"
+	nameCounts   = "#c"
 	filterLive   = "attribute_not_exists(#exp) OR #exp > :now"
 	valNow       = ":now"
 	keyCondition = "#gpk = :p AND #gsk < :end"
 	partitionEq  = "#pk = :p"
-	flagRange    = "#pk = :p AND #sk BETWEEN :lo AND :hi"
 	valP         = ":p"
 	valEnd       = ":end"
-	valLo        = ":lo"
-	valHi        = ":hi"
 )
 
 // names are the placeholders of the attribute names that the expressions use.
 func names() map[string]string {
 	return map[string]string{
-		"#pk": dynamoschema.AttrPK, "#sk": dynamoschema.AttrSK, "#n": dynamoschema.AttrN, "#at": dynamoschema.AttrAt,
+		"#pk": dynamoschema.AttrPK, "#sk": dynamoschema.AttrSK, "#n": dynamoschema.AttrN, nameCounts: dynamoschema.AttrCounts,
+		"#at": dynamoschema.AttrAt,
 		nameCondExp: dynamoschema.AttrExp, "#gpk": dynamoschema.AttrGPK, "#gsk": dynamoschema.AttrGSK,
 	}
 }
@@ -171,7 +170,7 @@ func readBucket(item map[string]types.AttributeValue, partition string, now int6
 	flag, okSK := text(item, dynamoschema.AttrSK)
 	count, okN := number(item, dynamoschema.AttrN)
 
-	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.LegacyHoldableFlag(flag) ||
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) ||
 		!live(item, now) {
 		return bucketItem{}, false
 	}
@@ -179,23 +178,34 @@ func readBucket(item map[string]types.AttributeValue, partition string, now int6
 	return bucketItem{flag: flag, n: count}, true
 }
 
-// readWriterBucket reads an item of a counter of one writer at the partition: the sort key is a flag key and a writer,
-// the flag is storable, the count is a whole number that is not negative, the expiry is live.
-func readWriterBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
+// readPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose key
+// is the partition and whose expiry is live. An entry that is not a whole number that is not negative, or whose flag
+// cannot be stored, is skipped (the exporter did not write it); so is an item with no map.
+func readPacked(item map[string]types.AttributeValue, partition string, now int64) map[string]int64 {
 	key, okPK := text(item, dynamoschema.AttrPK)
-	sortKey, okSK := text(item, dynamoschema.AttrSK)
-	count, okN := number(item, dynamoschema.AttrN)
+	totals, okC := item[dynamoschema.AttrCounts].(*types.AttributeValueMemberM)
 
-	if !okPK || !okSK || !okN || key != partition || count < 0 || !live(item, now) {
-		return bucketItem{}, false
+	if !okPK || !okC || totals == nil || key != partition || !live(item, now) {
+		return nil
 	}
 
-	flag, _, ok := dynamoschema.SplitCounterSK(sortKey)
-	if !ok || !dynamoschema.HoldableFlag(flag) {
-		return bucketItem{}, false
+	out := make(map[string]int64, len(totals.Value))
+
+	for flag, raw := range totals.Value {
+		held, ok := raw.(*types.AttributeValueMemberN)
+		if !ok || held == nil || !dynamoschema.HoldableFlag(flag) {
+			continue
+		}
+
+		count, whole := wholeNumber(held.Value)
+		if !whole || count < 0 {
+			continue
+		}
+
+		out[flag] = count
 	}
 
-	return bucketItem{flag: flag, n: count}, true
+	return out
 }
 
 // lastItem is a last use of the exporter.
@@ -214,7 +224,7 @@ func readLast(item map[string]types.AttributeValue, flagSet string, now int64) (
 	usedAt, okAt := number(item, dynamoschema.AttrAt)
 
 	if !okPK || !okSK || !okGPK || !okGSK || !okAt || key != partition || gpk != partition ||
-		!dynamoschema.LegacyHoldableFlag(flag) || !live(item, now) {
+		!dynamoschema.HoldableFlag(flag) || !live(item, now) {
 		return lastItem{}, false
 	}
 

@@ -17,7 +17,7 @@ func hourOf() time.Time { return time.Date(2026, 12, 9, 14, 0, 0, 0, time.UTC) }
 // keysOf are the partition keys of a flag set: of an hour, of a day and of its last uses.
 func keysOf(set string) []string {
 	return []string{
-		dynamoschema.HourPK(set, hourOf()), dynamoschema.DayPK(set, hourOf()), dynamoschema.LastPK(set),
+		dynamoschema.HourPK(set, hourOf(), "0a"), dynamoschema.DayPK(set, hourOf(), "0a"), dynamoschema.LastPK(set),
 		dynamoschema.LegacyHourPK(set, hourOf()), dynamoschema.LegacyDayPK(set, hourOf()),
 	}
 }
@@ -32,13 +32,13 @@ func TestKeys(t *testing.T) {
 		got  string
 		want string
 	}{
-		{name: "hour", got: dynamoschema.HourPK("web", hourOf()), want: "u2#h#2026-12-09T14#web"},
+		{name: "hour", got: dynamoschema.HourPK("web", hourOf(), "0a"), want: "u3#h#2026-12-09T14#web#0a"},
 		{
 			name: "hour in another zone is UTC",
-			got:  dynamoschema.HourPK("web", hourOf().In(local)),
-			want: "u2#h#2026-12-09T14#web",
+			got:  dynamoschema.HourPK("web", hourOf().In(local), "0a"),
+			want: "u3#h#2026-12-09T14#web#0a",
 		},
-		{name: "day", got: dynamoschema.DayPK("web", hourOf()), want: "u2#d#2026-12-09#web"},
+		{name: "day", got: dynamoschema.DayPK("web", hourOf(), "0a"), want: "u3#d#2026-12-09#web#0a"},
 		{name: "legacy hour", got: dynamoschema.LegacyHourPK("web", hourOf()), want: "u1#h#2026-12-09T14#web"},
 		{name: "legacy day", got: dynamoschema.LegacyDayPK("web", hourOf()), want: "u1#d#2026-12-09#web"},
 		{name: "last", got: dynamoschema.LastPK("web"), want: "u1#last#web"},
@@ -141,57 +141,55 @@ func TestHoldable(t *testing.T) {
 	// the longest set that is held makes a key within the limit
 	longest := strings.Repeat("#", 600)
 	assert.True(t, dynamoschema.HoldableSet(longest))
-	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf())), 2048)
+	assert.LessOrEqual(t, len(dynamoschema.HourPK(longest, hourOf(), "ff")), 2048)
 }
 
-const writerOf = "0123456789abcdef0123456789abcdef"
-
-func TestCounterSK(t *testing.T) {
+func TestShard(t *testing.T) {
 	t.Parallel()
 
+	// the values are part of the stored format: a writer and a reader on different versions must agree on them
 	tests := []struct {
-		name       string
-		sk         string
-		wantFlag   string
-		wantWriter string
-		wantOK     bool
+		flag string
+		want string
 	}{
-		{name: "plain", sk: dynamoschema.CounterSK("f", writerOf), wantFlag: "f", wantWriter: writerOf, wantOK: true},
-		{
-			name: "a flag with the separator", sk: dynamoschema.CounterSK("a#b#c", writerOf), wantFlag: "a#b#c",
-			wantWriter: writerOf, wantOK: true,
-		},
-		{name: "no flag", sk: "#" + writerOf},
-		{name: "legacy key", sk: "flag"},
-		{name: "short writer", sk: "f#0123"},
-		{name: "upper case writer", sk: "f#0123456789ABCDEF0123456789abcdef"},
-		{name: "no separator", sk: "fx" + writerOf},
-		{name: "empty sort key", sk: ""},
+		{flag: "a", want: "2c"},
+		{flag: "checkout", want: "39"},
+		{flag: "new-ui", want: "8e"},
+		{flag: "flag-0", want: "1a"},
+		{flag: "flag-1", want: "ad"},
+		{flag: "\u65e5\u672c\u8a9e", want: "e7"},
+		{flag: "a#b", want: "6d"},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+		t.Run(tt.flag, func(t *testing.T) {
 			t.Parallel()
 
-			flag, writer, ok := dynamoschema.SplitCounterSK(tt.sk)
-
-			assert.Equal(t, tt.wantOK, ok)
-			assert.Equal(t, tt.wantFlag, flag)
-			assert.Equal(t, tt.wantWriter, writer)
+			assert.Equal(t, tt.want, dynamoschema.Shard(tt.flag))
 		})
 	}
 }
 
-func TestCounterRange(t *testing.T) {
+func TestShardNames(t *testing.T) {
 	t.Parallel()
 
-	low, high := dynamoschema.CounterRange("f")
+	names := dynamoschema.ShardNames()
 
-	assert.Equal(t, "f#"+strings.Repeat("0", dynamoschema.WriterWidth), low)
-	assert.Equal(t, "f#"+strings.Repeat("f", dynamoschema.WriterWidth), high)
-	assert.GreaterOrEqual(t, dynamoschema.CounterSK("f", writerOf), low)
-	assert.LessOrEqual(t, dynamoschema.CounterSK("f", writerOf), high)
-	assert.LessOrEqual(
-		t, len(dynamoschema.CounterSK(strings.Repeat("f", dynamoschema.MaxFlagBytes), writerOf)), 1024,
-	)
+	require.Len(t, names, dynamoschema.Shards)
+	assert.Equal(t, "00", names[0])
+	assert.Equal(t, "ff", names[len(names)-1])
+
+	for _, flag := range []string{"a", "b", "c", "checkout", "x/y"} {
+		assert.Contains(t, names, dynamoschema.Shard(flag))
+	}
+}
+
+func TestCounterSK(t *testing.T) {
+	t.Parallel()
+
+	writer := "0123456789abcdef0123456789abcdef"
+
+	assert.Equal(t, writer, dynamoschema.CounterSK(writer, 0))
+	assert.Equal(t, writer+"#1", dynamoschema.CounterSK(writer, 1))
+	assert.Equal(t, writer+"#12", dynamoschema.CounterSK(writer, 12))
 }

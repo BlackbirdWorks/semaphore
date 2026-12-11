@@ -74,7 +74,7 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 	}
 
 	partition := dynamoschema.LastPK(flagSet)
-	named := namedKeys(keys, dynamoschema.LegacyHoldableFlag)
+	named := namedKeys(keys, dynamoschema.HoldableFlag)
 	wanted := make([]item, len(named))
 
 	for i, key := range named {
