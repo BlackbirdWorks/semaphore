@@ -24,17 +24,28 @@ const (
 	decimalBits            = 64
 )
 
-func bindOFREPRequest(w http.ResponseWriter, r *http.Request, target *model.OFREPEvalFlagRequest) error {
+// bindOFREPRequest reads and decodes the body of a request. It returns the request by value: the fast path builds it
+// with no heap block of its own, only the fallback decoder needs an addressable one.
+func bindOFREPRequest(w http.ResponseWriter, r *http.Request) (model.OFREPEvalFlagRequest, error) {
 	if r.ContentLength == 0 {
-		return nil
+		return model.OFREPEvalFlagRequest{}, nil
 	}
 
+	data, err := readOFREPBody(w, r)
+	if err != nil {
+		return model.OFREPEvalFlagRequest{}, err
+	}
+
+	return decodeOFREPRequest(data)
+}
+
+func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.ContentLength > MaxBodyBytes {
-		return fmt.Errorf("%w: %d bytes, the limit is %d", ErrBodyTooLarge, r.ContentLength, MaxBodyBytes)
+		return nil, fmt.Errorf("%w: %d bytes, the limit is %d", ErrBodyTooLarge, r.ContentLength, MaxBodyBytes)
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
-		return fmt.Errorf(
+		return nil, fmt.Errorf(
 			"%w",
 			helper.NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType)),
 		)
@@ -47,37 +58,35 @@ func bindOFREPRequest(w http.ResponseWriter, r *http.Request, target *model.OFRE
 	data, err := boundedio.ReadSized(r.Body, r.ContentLength, MaxBodyBytes)
 	if err != nil {
 		if boundedio.TooLarge(err) {
-			return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
+			return nil, fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
 		}
 
 		var sc interface{ StatusCode() int }
 		if errors.As(err, &sc) {
-			return fmt.Errorf("%w", err)
+			return nil, fmt.Errorf("%w", err)
 		}
 
-		return fmt.Errorf("%w", helper.WrapHTTPError(http.StatusBadRequest, err))
+		return nil, fmt.Errorf("%w", helper.WrapHTTPError(http.StatusBadRequest, err))
 	}
 
-	return decodeOFREPRequest(data, target)
+	return data, nil
 }
 
 // decodeOFREPRequest fast-paths plain flat {"context":{...}} bodies with unescaped ASCII keys and flat scalar values,
 // falling back to [helper.DecodeJSON] on any escape, non-ASCII byte, nested container, or syntax irregularity.
-func decodeOFREPRequest(data []byte, target *model.OFREPEvalFlagRequest) error {
+func decodeOFREPRequest(data []byte) (model.OFREPEvalFlagRequest, error) {
 	if ctx, ok := parseFlatOFREPContext(data); ok {
-		target.Context = ctx
-
-		return nil
+		return model.OFREPEvalFlagRequest{Context: ctx}, nil
 	}
 
-	target.Context = nil
+	var decoded model.OFREPEvalFlagRequest
 
-	err := helper.DecodeJSON(data, target)
+	err := helper.DecodeJSON(data, &decoded)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return model.OFREPEvalFlagRequest{}, fmt.Errorf("%w", err)
 	}
 
-	return nil
+	return decoded, nil
 }
 
 func parseFlatOFREPContext(data []byte) (map[string]any, bool) {

@@ -1,0 +1,778 @@
+## success/boolean/no-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\"}\n"
+
+## success/boolean/no-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\"}\n"
+
+## success/boolean/no-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\"}\n"
+
+## success/boolean/no-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\"}\n"
+
+## success/boolean/cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/rule-name/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/rule-name/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/rule-name/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/rule-name/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/boolean/own-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata-cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata-cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata-cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/boolean/own-metadata-cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/boolean/stale-segment/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/boolean/stale-segment/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/boolean/stale-segment/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/boolean/stale-segment/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/string/no-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\"}\n"
+
+## success/string/no-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\"}\n"
+
+## success/string/no-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\"}\n"
+
+## success/string/no-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\"}\n"
+
+## success/string/cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/rule-name/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/rule-name/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/rule-name/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/rule-name/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/string/own-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata-cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata-cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata-cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/string/own-metadata-cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/string/stale-segment/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/string/stale-segment/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/string/stale-segment/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/string/stale-segment/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":\"blue\",\"reason\":\"TARGETING_MATCH\",\"variant\":\"color\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/int/no-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\"}\n"
+
+## success/int/no-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\"}\n"
+
+## success/int/no-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\"}\n"
+
+## success/int/no-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\"}\n"
+
+## success/int/cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/rule-name/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/rule-name/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/rule-name/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/rule-name/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/int/own-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata-cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata-cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata-cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/int/own-metadata-cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/int/stale-segment/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/int/stale-segment/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/int/stale-segment/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/int/stale-segment/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":42,\"reason\":\"TARGETING_MATCH\",\"variant\":\"answer\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/float/no-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
+
+## success/float/no-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
+
+## success/float/no-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
+
+## success/float/no-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\"}\n"
+
+## success/float/cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/rule-name/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/rule-name/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/rule-name/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/rule-name/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/float/own-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata-cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata-cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata-cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/float/own-metadata-cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/float/stale-segment/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/float/stale-segment/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/float/stale-segment/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/float/stale-segment/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":1.5,\"reason\":\"TARGETING_MATCH\",\"variant\":\"rate\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/object/no-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\"}\n"
+
+## success/object/no-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\"}\n"
+
+## success/object/no-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\"}\n"
+
+## success/object/no-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\"}\n"
+
+## success/object/cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/rule-name/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/rule-name/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/rule-name/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/rule-name/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## success/object/own-metadata/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"rank\":2,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata-cacheable/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata-cacheable/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata-cacheable/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/object/own-metadata-cacheable/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## success/object/stale-segment/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/object/stale-segment/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/object/stale-segment/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/object/stale-segment/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":{\"a\":1,\"b\":[\"x\",\"y\"]},\"reason\":\"TARGETING_MATCH\",\"variant\":\"obj\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_segmentStatus\":\"STALE\"}}\n"
+
+## success/disabled-flag/keyed
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"reason\":\"DISABLED\",\"variant\":\"off\"}\n"
+
+## success/disabled-flag/public
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"reason\":\"DISABLED\",\"variant\":\"off\"}\n"
+
+## success/disabled-flag/public-unknown-length
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"reason\":\"DISABLED\",\"variant\":\"off\"}\n"
+
+## success/disabled-flag/escaped-context
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"reason\":\"DISABLED\",\"variant\":\"off\"}\n"
+
+## error/flag-not-found/keyed
+status: 404
+header Content-Type: application/json
+body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: f\",\"key\":\"f\"}\n"
+
+## error/flag-not-found/public
+status: 404
+header Content-Type: application/json
+body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: f\",\"key\":\"f\"}\n"
+
+## error/flag-not-found/public-unknown-length
+status: 404
+header Content-Type: application/json
+body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: f\",\"key\":\"f\"}\n"
+
+## error/flag-not-found/escaped-context
+status: 404
+header Content-Type: application/json
+body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: f\",\"key\":\"f\"}\n"
+
+## error/targeting-key-missing/keyed
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/targeting-key-missing/public
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/targeting-key-missing/public-unknown-length
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/targeting-key-missing/escaped-context
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/parse-error/keyed
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"PARSE_ERROR\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/parse-error/public
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"PARSE_ERROR\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/parse-error/public-unknown-length
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"PARSE_ERROR\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/parse-error/escaped-context
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"PARSE_ERROR\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/type-mismatch/keyed
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TYPE_MISMATCH\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/type-mismatch/public
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TYPE_MISMATCH\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/type-mismatch/public-unknown-length
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TYPE_MISMATCH\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/type-mismatch/escaped-context
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"TYPE_MISMATCH\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/general/keyed
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/general/public
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/general/public-unknown-length
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## error/general/escaped-context
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"Error while evaluating the flag: f\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/invalid-json
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/wrong-type
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within \\\"/context\\\"\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/no-context
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/empty-body
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"Semaphore requires an evaluation context in the request.\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/text-plain
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=415, message=Unsupported Media Type\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/no-targeting-key
+status: 200
+header Content-Type: application/json
+body: "{\"key\":\"f\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## refusal/over-the-limit
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: 1048577 bytes, the limit is 1048576\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+
+## refusal/no-flag-key
+status: 400
+header Content-Type: application/json
+body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"No key provided in the URL\",\"reason\":\"ERROR\",\"key\":\"\"}\n"
+
+## refusal/admin-key
+status: 200
+body: ""
+error: getting the flag set of the evaluation: refusing the key: code=403, message=the API key does not give access to a flag set
+error status: 403
+
+## refusal/flag-set-not-ready
+status: 200
+body: ""
+error: getting the flag set of the evaluation: code=400, message=error while getting flagset: the flag set is not loaded yet
+error status: 400
+
+## refusal/unauthorised
+status: 200
+body: ""
+error: getting the flag set of the evaluation: code=400, message=error while getting flagset: no flag set for the API key
+error status: 400
+

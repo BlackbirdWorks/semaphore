@@ -366,6 +366,23 @@ the times are only comparable with each other. 100 flags, the median of ten. The
 - What is left in the chain is the request logger, the access log and the panic recovery of `huma-middleware` (one
   allocation each, 4 of 22 in a 304), the two contexts of the key check, and the routing of `net/http`.
 
+## Single evaluation: what a request still allocates
+
+`BenchmarkHotPaths/ofrep-single-static/flags=100/200/serial` (whole chain, no network, `-pgo=off`) allocated 23 times
+and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared machine, 3.3 to 4.1 µs on both sides).
+
+- Gone: the `Content-Type` slice (made once when the controller is built), the typed metadata of the answer (it
+  escaped with the value of the answer; the encoder takes it as a parameter now) and the request body struct (the
+  decoder returns it by value, only the general decoder needs a heap block).
+- Already done at reload: the metadata of every outcome, so an answer that adds no key shares it (`singleMetadata`).
+- Left, request data: the body buffer, the decoded context map and its boxed strings, the evaluation context, the
+  encoded answer. Left, the router and the chain: the standard multiplexer's path match, the request copy of the key
+  authentication and the value that carries the flag set in the context, the status writers of the panic recovery and of
+  the metrics (a pool for request data is not allowed).
+- Left, the logging library: the state of the request logger and the logger of the access log record are built by
+  `huma-middleware` for every request, also when the line is not written; a check of the level before the build
+  belongs in that library.
+
 ## Hostile collector bodies
 
 One request of the collector can be as large as `server.collector.maxBodySize` (16 MiB by default) and its keys ship in
