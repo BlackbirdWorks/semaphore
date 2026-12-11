@@ -377,10 +377,14 @@ func (l *ledger) absorbBuckets(
 // plan lists what a flush writes: every dirty part, the seal of every closed clean part, and the last uses that are
 // due. It first drops the items that are past the age cap. With final set (the close of the exporter) every dirty last
 // use is due, and no seal is made.
-func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
+func (l *ledger) plan(now time.Time, final bool) ([]*write, []lastWrite) {
 	l.age(now)
 
-	var writes []write
+	return l.planCounters(now, final), l.planLasts(now, final)
+}
+
+func (l *ledger) planCounters(now time.Time, final bool) []*write {
+	var writes []*write
 
 	for key, held := range l.items {
 		for index, part := range held.parts {
@@ -391,12 +395,17 @@ func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 					part.changed = false
 				}
 
-				writes = append(writes, write{
+				writes = append(writes, &write{
 					key: key, part: index, counts: part.counts, version: part.version, expire: held.expire.Unix(),
 				})
 			case !final && key.generation == 0 && closed(key, now) && !part.sealed:
-				writes = append(writes, write{
-					key: key, part: index, counts: part.counts, version: part.version, expire: held.expire.Unix(), seal: true,
+				writes = append(writes, &write{
+					key:     key,
+					part:    index,
+					counts:  part.counts,
+					version: part.version,
+					expire:  held.expire.Unix(),
+					seal:    true,
 				})
 			}
 		}
@@ -404,6 +413,10 @@ func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 
 	slices.SortFunc(writes, compareWrites)
 
+	return writes
+}
+
+func (l *ledger) planLasts(now time.Time, final bool) []lastWrite {
 	var lasts []lastWrite
 
 	for key, held := range l.last {
@@ -420,7 +433,7 @@ func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 		return cmp.Or(cmp.Compare(a.key.set, b.key.set), cmp.Compare(a.key.flag, b.key.flag))
 	})
 
-	return writes, lasts
+	return lasts
 }
 
 // due reports whether a flush has something to write: a dirty part, the seal of a closed part, or a last use that is
@@ -443,7 +456,7 @@ func (l *ledger) due(now time.Time) bool {
 	return false
 }
 
-func compareWrites(a, b write) int {
+func compareWrites(a, b *write) int {
 	return cmp.Or(
 		cmp.Compare(a.key.set, b.key.set), compareBool(a.key.day, b.key.day), cmp.Compare(a.key.start, b.key.start),
 		cmp.Compare(a.key.shard, b.key.shard), cmp.Compare(a.key.generation, b.key.generation),

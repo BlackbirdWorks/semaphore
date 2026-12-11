@@ -42,16 +42,17 @@ const (
 // round number.
 const gsKeyPad = 20
 
-// MaxFlagBytes is the longest flag key that is stored: a counter holds the flag key as the name of an entry of a map, and
-// a last use holds it in the sort key of the index (the time, a separator and the flag key within the 1,024 bytes of a
-// sort key), which is the shorter bound. Shared counters of earlier versions had the same bound.
+// MaxFlagBytes is the longest flag key that is stored: a counter holds the flag key as the name of an entry of a map,
+// and a last use holds it in the sort key of the index (the time, a separator and the flag key within the 1,024 bytes
+// of a sort key), which is the shorter bound. Shared counters of earlier versions had the same bound.
 const MaxFlagBytes = maxSortKey - 1 - gsKeyPad
 
 // Shards is the number of partitions of the counters of one bucket: a flag is in the partition [Shard] names.
 const Shards = 256
 
 const (
-	// legacyVersion is the version of the counters that all relays shared (written with ADD): still read, never written.
+	// legacyVersion is the version of the counters that all relays shared (written with ADD): still read, never
+	// written.
 	legacyVersion = "u1"
 	// version is the version of the packed counters: one item for each writer, bucket and shard, with the totals of
 	// many flags in a map. The unreleased version "u2" (one item for each flag and writer) is gone and not read.
@@ -79,8 +80,8 @@ func escape(name string) string {
 }
 
 // Shard is the shard of a flag key: two lowercase hexadecimal digits of the FNV-1a hash (32 bits) of the key, modulo
-// [Shards]. The writer of a counter and the reader use this one function, and its values are part of the stored format:
-// changing it makes the stored counters unreachable.
+// [Shards]. The writer of a counter and the reader use this one function, and its values are part of the stored
+// format: changing it makes the stored counters unreachable.
 func Shard(flag string) string {
 	hash := fnv.New32a()
 	_, _ = hash.Write([]byte(flag))

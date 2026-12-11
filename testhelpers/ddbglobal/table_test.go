@@ -1,6 +1,7 @@
 package ddbglobal_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -381,5 +382,45 @@ func TestTable_Skew(t *testing.T) {
 		held, ok := items[0]["n"].(*types.AttributeValueMemberN)
 		require.True(t, ok)
 		assert.Equal(t, "5", held.Value, region+": the later write in time lost")
+	}
+}
+
+// A map attribute is billed by the sizes of its entries (name, value and a few bytes each), so that many small counters
+// in one item cost by the item and not by the counter.
+func TestClient_UpdateItem_MapWriteUnits(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		entries   int
+		wantUnits int
+	}{
+		{name: "few entries fit one unit", entries: 5, wantUnits: 1},
+		{name: "a hundred entries of 30 bytes", entries: 100, wantUnits: 3},
+		{name: "a thousand entries", entries: 1000, wantUnits: 28},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			entries := make(map[string]types.AttributeValue, tt.entries)
+			for i := range tt.entries {
+				entries[fmt.Sprintf("flag-%019d", i)] = number(1)
+			}
+
+			table := ddbglobal.New(start(), east)
+			_, err := table.Region(east).UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
+				TableName:                aws.String(rows),
+				Key:                      map[string]types.AttributeValue{"pk": text("p"), "sk": text("w")},
+				UpdateExpression:         aws.String("SET #c = :c"),
+				ExpressionAttributeNames: map[string]string{"#c": "c"},
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":c": &types.AttributeValueMemberM{Value: entries},
+				},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantUnits, table.Stats(east).WriteUnits)
+		})
 	}
 }

@@ -7,34 +7,38 @@
 // the actions dynamodb:Query and dynamodb:BatchGetItem on the table, and dynamodb:Query alone on its index
 // "last-index".
 //
-// A read for a flag set or a flag key that can never be stored (a flag key of more than 991 bytes, an empty one, or
+// A read for a flag set or a flag key that can never be stored (a flag key of more than 1,003 bytes, an empty one, or
 // one that is not valid UTF-8) is answered as absent, without a call.
 //
-// Expiry is exact at the time of the read. DynamoDB removes items whose "exp" has passed up to days late, so every read
-// leaves them out by the clock of the adapter ([WithNow]): a Query carries the filter that "exp" is absent or in the
-// future, and a BatchGetItem, which has no filter, is checked here. An item without "exp" (a last use with a
+// Expiry is exact at the time of the read. DynamoDB removes items whose "exp" has passed up to days late, so every
+// read leaves them out by the clock of the adapter ([WithNow]): a Query carries the filter that "exp" is absent or in
+// the future, and a BatchGetItem, which has no filter, is checked here. An item without "exp" (a last use with a
 // retention of 0) never expires.
 //
-// Consistency: the counters and the last uses of named flags are read from the table with strongly consistent reads
-// (a read unit is 4 KB for a strongly consistent read, twice the price of an eventually consistent one). Scan reads the
+// Consistency: the counters and the last uses of named flags are read from the table with strongly consistent reads (a
+// read unit is 4 KB for a strongly consistent read, twice the price of an eventually consistent one). Scan reads the
 // global secondary index "last-index", and an index can only be read eventually consistent: a flag that was used a
 // moment ago can still be listed as unused with its older last use, and a page can show a last use that the table has
-// already moved forward. The entry that Scan returns is always one whole index entry (its time and its flag key agree);
-// the table is not read again to check it, because that check would race with the next write just the same. The
-// pages of one scan never repeat or skip an entry that did not change; the cursor is a position, not a rank.
+// already moved forward. The entry that Scan returns is always one whole index entry (its time and its flag key
+// agree); the table is not read again to check it, because that check would race with the next write just the same.
+// The pages of one scan never repeat or skip an entry that did not change; the cursor is a position, not a rank.
 //
-// Layout: a counter is one item for each WRITER (a relay instance), sk = <flag>#<writer>, in the partition "u2#..."
-// of its bucket, and the count of a flag in a bucket is the sum over its writers, plus the shared item of earlier
-// versions ("u1#...", written by ADD, read until it expires). A last use is one shared item for each flag.
+// Layout: the counters of a bucket are in 256 partitions, "u3#<h|d>#<bucket>#<flag set>#<shard>", the shard being a
+// stable hash of the flag key (see [dynamoschema.Shard]). An item is the totals of one WRITER (a relay instance) for
+// the flags of that shard, in a map (attribute "c"); a writer with very many flags in one shard has further items,
+// which the reader treats like any other. The count of a flag in a bucket is the sum over the items of its shard
+// partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A last use is
+// one shared item for each flag.
 //
-// Cost: counts are, for each bucket, one Query of a key range for each named flag (all writers of that flag are
-// adjacent), or one Query of the whole partition for a whole flag set (it pages through every flag times every
-// writer: flags x writers items), and in both cases one BatchGetItem (named) or Query (whole) for the shared items of
-// earlier versions (at most 32 buckets run at once); LastUsed is one BatchGetItem for 100 keys or one Query; a page of
-// Scan is one Query on
-// the index, more only when the filter or a foreign item takes up the page (see [Store.Scan]). Counts takes any
-// period, like the other adapters (the usage client clamps it to its bucket limit first): a direct caller that asks for
-// a very long period or many keys allocates all of its buckets and key items before the first call.
+// Cost: counts are, for each bucket, one Query of the shard partition of a flag for all its named flags of that shard
+// (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that
+// come back, not the read units, which bill the size of the items read), and one BatchGetItem for the shared items of
+// earlier versions; or, for a whole flag set, one Query for each of the 256 shard partitions (each pages through every
+// writer in it) and one for the shared partition of earlier versions. At most 32 calls run at once. LastUsed is one
+// BatchGetItem for 100 keys or one Query; a page of Scan is one Query on the index, more only when the filter or a
+// foreign item takes up the page (see [Store.Scan]). Counts takes any period, like the other adapters (the usage
+// client clamps it to its bucket limit first): a direct caller that asks for a very long period or many keys allocates
+// all of its buckets and key items before the first call.
 //
 // An item that the exporter could not have written is skipped by every read (Counts, LastUsed and Scan alike), with no
 // error and no trace: an attribute of another type, a count or use time that is not a whole number of 64 bits (a

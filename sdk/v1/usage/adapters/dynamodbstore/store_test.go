@@ -1,12 +1,12 @@
 package dynamodbstore_test
 
 import (
-	"strconv"
 	"context"
 	"embed"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -894,7 +894,10 @@ func TestStore_Counts_SumsWriters(t *testing.T) {
 
 	two := packed(hour1, flagA, writerA, numAttr("5"))
 	// a second entry in the item of a flag: the reader sums every entry of the maps of the partition it reads
-	two["c"].(*types.AttributeValueMemberM).Value["sibling"] = numAttr("4")
+	entries, ok := two["c"].(*types.AttributeValueMemberM)
+	require.True(t, ok)
+
+	entries.Value["sibling"] = numAttr("4")
 	part := packed(hour1, flagA, writerA, numAttr("3"))
 	part["sk"] = strAttr(dynamoschema.CounterSK(writerA, 1))
 
@@ -980,8 +983,8 @@ func TestStore_Counts_WholeSetEqualsFlags(t *testing.T) {
 	assert.Len(t, fake.calls, dynamoschema.Shards+1, "one query for each shard and one for the shared partition")
 
 	for flag, series := range want {
-		one, err := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flag})
-		require.NoError(t, err)
+		one, readErr := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flag})
+		require.NoError(t, readErr)
 		assert.Equal(t, map[string][]int64{flag: series}, counts(one))
 	}
 }

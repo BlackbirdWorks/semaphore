@@ -25,9 +25,14 @@ const (
 // names are the placeholders of the attribute names that the expressions use.
 func names() map[string]string {
 	return map[string]string{
-		"#pk": dynamoschema.AttrPK, "#sk": dynamoschema.AttrSK, "#n": dynamoschema.AttrN, nameCounts: dynamoschema.AttrCounts,
-		"#at": dynamoschema.AttrAt,
-		nameCondExp: dynamoschema.AttrExp, "#gpk": dynamoschema.AttrGPK, "#gsk": dynamoschema.AttrGSK,
+		"#pk":       dynamoschema.AttrPK,
+		"#sk":       dynamoschema.AttrSK,
+		"#n":        dynamoschema.AttrN,
+		nameCounts:  dynamoschema.AttrCounts,
+		"#at":       dynamoschema.AttrAt,
+		nameCondExp: dynamoschema.AttrExp,
+		"#gpk":      dynamoschema.AttrGPK,
+		"#gsk":      dynamoschema.AttrGSK,
 	}
 }
 
@@ -59,7 +64,8 @@ func number(item map[string]types.AttributeValue, name string) (int64, bool) {
 	return wholeNumber(got.Value)
 }
 
-// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short exponent.
+// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short
+// exponent.
 const maxNumberText = 64
 
 // maxShift is the largest power of ten that is applied to read a whole number: an int64 has 19 digits.
@@ -178,9 +184,9 @@ func readBucket(item map[string]types.AttributeValue, partition string, now int6
 	return bucketItem{flag: flag, n: count}, true
 }
 
-// readPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose key
-// is the partition and whose expiry is live. An entry that is not a whole number that is not negative, or whose flag
-// cannot be stored, is skipped (the exporter did not write it); so is an item with no map.
+// readPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose
+// key is the partition and whose expiry is live. An entry that is not a whole number that is not negative, or whose
+// flag cannot be stored, is skipped (the exporter did not write it); so is an item with no map.
 func readPacked(item map[string]types.AttributeValue, partition string, now int64) map[string]int64 {
 	key, okPK := text(item, dynamoschema.AttrPK)
 	totals, okC := item[dynamoschema.AttrCounts].(*types.AttributeValueMemberM)

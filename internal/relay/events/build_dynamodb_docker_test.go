@@ -108,7 +108,9 @@ exporters:
 		TableName: aws.String(table), ConsistentRead: aws.Bool(true),
 		KeyConditionExpression: aws.String("pk = :p"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":p": &types.AttributeValueMemberS{Value: dynamoschema.HourPK("s", used.Truncate(time.Hour), dynamoschema.Shard("secret-flag-key"))},
+			":p": &types.AttributeValueMemberS{
+				Value: dynamoschema.HourPK("s", used.Truncate(time.Hour), dynamoschema.Shard("secret-flag-key")),
+			},
 		},
 	})
 	require.NoError(t, err)

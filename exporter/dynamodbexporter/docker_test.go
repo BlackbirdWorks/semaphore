@@ -151,8 +151,8 @@ func (tb table) total(t *testing.T, base, flag string) (int64, int) {
 			}
 
 			if held, has := totals.Value[flag].(*types.AttributeValueMemberN); has {
-				count, err := strconv.ParseInt(held.Value, 10, 64)
-				require.NoError(t, err)
+				count, parseErr := strconv.ParseInt(held.Value, 10, 64)
+				require.NoError(t, parseErr)
 
 				sum += count
 				found++

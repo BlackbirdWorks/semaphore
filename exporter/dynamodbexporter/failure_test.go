@@ -53,7 +53,7 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	client := &fake{answer: func(key string, attempt int) error {
-		if key == hourKey("a", "f1") && attempt == 1 {
+		if key == hourKey("f1") && attempt == 1 {
 			return errRefused
 		}
 
@@ -66,9 +66,14 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	assert.Equal(t, 1, exp.Stats().Failed)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 2, now())}))
-	assert.Equal(t, 7, client.counted(hourKey("a", "f1"), "f1"), "5 sent and applied, then set to 7 in one write: counted once")
-	assert.Equal(t, 2, client.tried(hourKey("a", "f1")))
-	assert.Equal(t, 7, client.counted(dayKey("a", "f1"), "f1"))
+	assert.Equal(
+		t,
+		7,
+		client.counted(hourKey("f1"), "f1"),
+		"5 sent and applied, then set to 7 in one write: counted once",
+	)
+	assert.Equal(t, 2, client.tried(hourKey("f1")))
+	assert.Equal(t, 7, client.counted(dayKey("f1"), "f1"))
 	assert.Zero(t, exp.Stats().Dirty)
 }
 
@@ -134,7 +139,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			t.Parallel()
 
 			client := &fake{answer: func(key string, _ int) error {
-				if key == hourKey("a", "f2") {
+				if key == hourKey("f2") {
 					return api(tt.code)
 				}
 
@@ -156,8 +161,8 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 				assert.Equal(t, 1, exp.Stats().Dirty)
 			}
 
-			assert.Equal(t, tt.wantFailing, client.tried(hourKey("a", "f2")))
-			assert.Equal(t, tt.wantOthers, client.tried(hourKey("a", "f1")))
+			assert.Equal(t, tt.wantFailing, client.tried(hourKey("f2")))
+			assert.Equal(t, tt.wantOthers, client.tried(hourKey("f1")))
 			assert.Equal(t, tt.wantDropLogs, logs.FilterMessageSnippet("drops counts").Len())
 		})
 	}
@@ -170,7 +175,7 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 
 	refusing := true
 	client := &fake{answer: func(key string, _ int) error {
-		if key != hourKey("a", "f2") {
+		if key != hourKey("f2") {
 			return nil
 		}
 
@@ -220,7 +225,7 @@ func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
 	exp := newExporter(t, client)
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
-	assert.Equal(t, 1, client.tried(hourKey("a", "f")))
+	assert.Equal(t, 1, client.tried(hourKey("f")))
 	assert.Zero(t, exp.Stats().Dirty)
 	assert.Zero(t, exp.Stats().Failed)
 }

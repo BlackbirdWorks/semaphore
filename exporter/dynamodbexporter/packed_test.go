@@ -73,8 +73,8 @@ func sizeOfItem(held map[string]types.AttributeValue) int {
 	return size
 }
 
-// Two flags of one shard share the item of a writer: a write of the item carries the whole map, so the flag that was not
-// counted in a flush keeps its total.
+// Two flags of one shard share the item of a writer: a write of the item carries the whole map, so the flag that was
+// not counted in a flush keeps its total.
 func TestGlobalTable_TwoFlagsOfOneShardInDifferentFlushes(t *testing.T) {
 	t.Parallel()
 
@@ -97,8 +97,8 @@ func TestGlobalTable_TwoFlagsOfOneShardInDifferentFlushes(t *testing.T) {
 	}
 }
 
-// Many flags of one shard with long names do not fit one item: the later ones go to further items of the same writer, no
-// item passes the limit of DynamoDB, a flag is in one item, and the sum is exact.
+// Many flags of one shard with long names do not fit one item: the later ones go to further items of the same writer,
+// no item passes the limit of DynamoDB, a flag is in one item, and the sum is exact.
 func TestGlobalTable_PartsWhenTheShardIsLarge(t *testing.T) {
 	t.Parallel()
 
@@ -135,7 +135,10 @@ func TestGlobalTable_PartsWhenTheShardIsLarge(t *testing.T) {
 	for _, held := range items {
 		assert.Less(t, sizeOfItem(held), maxStoredItem)
 
-		for flag := range held["c"].(*types.AttributeValueMemberM).Value {
+		totals, ok := held["c"].(*types.AttributeValueMemberM)
+		require.True(t, ok)
+
+		for flag := range totals.Value {
 			seen[flag]++
 		}
 	}
@@ -216,7 +219,9 @@ func TestExporter_BackgroundRetry(t *testing.T) {
 	bad.set("", outageNone)
 
 	ticks <- w.table.Now()
+
 	ticks <- w.table.Now()
+
 	assert.Zero(t, exp.Stats().Dirty)
 
 	w.converge()
@@ -226,14 +231,18 @@ func TestExporter_BackgroundRetry(t *testing.T) {
 	writes := w.table.Stats(eastRegion).Writes
 
 	ticks <- w.table.Now()
+
 	ticks <- w.table.Now()
+
 	assert.Equal(t, writes, w.table.Stats(eastRegion).Writes)
 
 	// the hour is over by more than the lateness: the pass seals it and forgets it
 	w.table.Advance(2 * time.Hour)
 
 	ticks <- w.table.Now()
+
 	ticks <- w.table.Now()
+
 	assert.Equal(t, writes+1, w.table.Stats(eastRegion).Writes, "the seal of the hour")
 	assert.Equal(t, 1, exp.Stats().Tracked, "the day is held")
 }
@@ -257,8 +266,11 @@ func TestExporter_BackgroundRetry_Close(t *testing.T) {
 	}
 
 	export(t, exp, w.record("f1", 2))
+
 	ticks <- w.table.Now()
+
 	ticks <- w.table.Now()
+
 	require.NoError(t, exp.Close())
 	w.converge()
 	w.both(t, "f1", 3)

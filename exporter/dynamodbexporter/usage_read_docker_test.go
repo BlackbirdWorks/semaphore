@@ -3,10 +3,10 @@
 package dynamodbexporter_test
 
 import (
-	"strings"
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,6 +190,9 @@ func TestStore_ScanPagesEmulator(t *testing.T) {
 }
 
 // An item that has expired but is not deleted yet (the time to live of the service is lazy) is invisible to every read.
+// goneFlag is the flag of the item that expired but was not deleted.
+const goneFlag = "gone"
+
 func TestStore_LazyExpiryEmulator(t *testing.T) {
 	t.Parallel()
 
@@ -198,11 +201,11 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 	gone := readNow().Unix() - 1
 
 	seed.Add(usage.Flag{FlagSet: "web", Key: liveFlag}, hour, 4)
-	tbl.put(t, lastRow("web", "gone", hour.Unix(), gone))
-	expired := dynamoschema.HourPK("web", hour, dynamoschema.Shard("gone"))
+	tbl.put(t, lastRow("web", goneFlag, hour.Unix(), gone))
+	expired := dynamoschema.HourPK("web", hour, dynamoschema.Shard(goneFlag))
 	tbl.put(t, map[string]types.AttributeValue{
 		"pk": strAttr(expired), "sk": strAttr(dynamoschema.CounterSK(strings.Repeat("0", 32), 0)),
-		"c":   &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{"gone": numAttr(9)}},
+		"c":   &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{goneFlag: numAttr(9)}},
 		"v":   numAttr(1),
 		"exp": numAttr(gone),
 	})
@@ -217,12 +220,12 @@ func TestStore_LazyExpiryEmulator(t *testing.T) {
 	require.Len(t, series, 1)
 	assert.Equal(t, liveFlag, series[0].Key)
 
-	named, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), []string{"gone", liveFlag})
+	named, err := reader.Counts(ctx, "web", store.Hour, hour, hour.Add(time.Hour), []string{goneFlag, liveFlag})
 	require.NoError(t, err)
 	assert.EqualValues(t, 0, named[0].Buckets[0].Count)
 	assert.EqualValues(t, 4, named[1].Buckets[0].Count)
 
-	last, err := reader.LastUsed(ctx, "web", []string{"gone", liveFlag})
+	last, err := reader.LastUsed(ctx, "web", []string{goneFlag, liveFlag})
 	require.NoError(t, err)
 	assert.False(t, last[0].Seen)
 	assert.True(t, last[1].Seen)

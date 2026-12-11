@@ -33,14 +33,15 @@ func callKey(input *dynamodb.UpdateItemInput) string {
 	return attr(input.Key["pk"]) + " | " + writerMask.ReplaceAllString(attr(input.Key["sk"]), "<writer>/$1$2")
 }
 
-// hourKey is the call key of the hourly item of the flag's shard in the hour of the tests (the 15th of June 2099, 12h),
-// and dayKey the one of the day, for the first writer part of a writer: what [callKey] gives for it.
-func hourKey(set, flag string) string {
-	return "u3#h#2099-06-15T12#" + set + "#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
+// hourKey is the call key of the hourly item of the flag's shard in the flag set "a" in the hour of the tests (the
+// 15th of June 2099, 12h), and dayKey the one of the day, for the first writer part of a writer: what [callKey] gives
+// for it.
+func hourKey(flag string) string {
+	return "u3#h#2099-06-15T12#a#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
 }
 
-func dayKey(set, flag string) string {
-	return "u3#d#2099-06-15#" + set + "#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
+func dayKey(flag string) string {
+	return "u3#d#2099-06-15#a#" + dynamoschema.Shard(flag) + " | <writer>/00000000"
 }
 
 // writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.

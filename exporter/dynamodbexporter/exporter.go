@@ -61,26 +61,26 @@ const componentExporter = "exporter"
 // Exporter writes usage records to DynamoDB. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
 type Exporter struct {
-	Client Client
-	Now    func() time.Time
-	// Table is the name of the table; empty means [DefaultTable].
-	Table string
+	// Tracing starts the root span of each background pass; the zero value traces nothing.
+	Tracing tracing.Providers
+	Client  Client
+	Now     func() time.Time
 	// Ticks, when set, drives the background retry in place of a timer of [Exporter.RetryInterval]: each value is one
 	// pass. It is the seam of a test; leave it nil.
 	Ticks <-chan time.Time
-	// Tracing starts the root span of each background pass; the zero value traces nothing.
-	Tracing tracing.Providers
-	// RetryInterval is the time between background passes; zero means [DefaultRetryInterval].
-	RetryInterval time.Duration
 	// stop ends the background retry, and idle is closed when it is over; both are nil while none runs.
 	stop context.CancelFunc
 	idle chan struct{}
-	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
-	droppedCode string
 	// logger is the logger that the last export carried, for [Exporter.Close], which has no context.
 	logger *slog.Logger
+	// Table is the name of the table; empty means [DefaultTable].
+	Table string
+	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
+	droppedCode string
 	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
-	ledger            ledger
+	ledger ledger
+	// RetryInterval is the time between background passes; zero means [DefaultRetryInterval].
+	RetryInterval     time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
@@ -168,6 +168,43 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return e.flush(ctx, table, now, false)
 }
 
+// Close writes what is still dirty, one last time, and reports what could not be written. The relay calls it after
+// the manager stopped and flushed (see the package documentation). A crash or a kill loses the counts that were
+// absorbed since the last successful write of their keys, as any in-memory buffer does.
+func (e *Exporter) Close() error {
+	e.stopRetry()
+
+	e.flushMu.Lock()
+	defer e.flushMu.Unlock()
+
+	if e.Client == nil {
+		return nil
+	}
+
+	e.mu.Lock()
+	logger := e.logger
+	e.mu.Unlock()
+
+	ctx := context.Background()
+	if logger != nil {
+		ctx = logctx.With(ctx, logger)
+	}
+
+	flushErr := e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
+
+	left := e.ledger.unwritten()
+	if left == 0 {
+		return flushErr
+	}
+
+	e.ledger.stats.Lost += left
+
+	logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelError,
+		"the usage exporter stops with counts that DynamoDB did not take: they are lost", slog.Int("writes", left))
+
+	return fmt.Errorf("%w: %d writes were not made when the exporter closed", ErrWrite, left)
+}
+
 // startRetry starts the background retry with the first Export. The manager calls Export only when there are new
 // records, so a relay that goes quiet would never write the counts of a failed flush: the loop writes them (and makes
 // the seals that are due) every [Exporter.RetryInterval], and only when there is something to write. It runs until
@@ -223,43 +260,6 @@ func (e *Exporter) retry(ctx context.Context) error {
 	defer span.End()
 
 	return e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
-}
-
-// Close writes what is still dirty, one last time, and reports what could not be written. The relay calls it after
-// the manager stopped and flushed (see the package documentation). A crash or a kill loses the counts that were
-// absorbed since the last successful write of their keys, as any in-memory buffer does.
-func (e *Exporter) Close() error {
-	e.stopRetry()
-
-	e.flushMu.Lock()
-	defer e.flushMu.Unlock()
-
-	if e.Client == nil {
-		return nil
-	}
-
-	e.mu.Lock()
-	logger := e.logger
-	e.mu.Unlock()
-
-	ctx := context.Background()
-	if logger != nil {
-		ctx = logctx.With(ctx, logger)
-	}
-
-	flushErr := e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
-
-	left := e.ledger.unwritten()
-	if left == 0 {
-		return flushErr
-	}
-
-	e.ledger.stats.Lost += left
-
-	logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelError,
-		"the usage exporter stops with counts that DynamoDB did not take: they are lost", slog.Int("writes", left))
-
-	return fmt.Errorf("%w: %d writes were not made when the exporter closed", ErrWrite, left)
 }
 
 // flush writes the plan of the ledger and settles the answers.

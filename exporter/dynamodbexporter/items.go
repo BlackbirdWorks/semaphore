@@ -28,12 +28,12 @@ const (
 	valGSK = ":gsk"
 )
 
-// The expressions. A counter item is SET whole: the map of the absolute totals of every flag that this writer counted in
-// the shard, never added to. A global table keeps the later write of an item whole, so the later write of one writer
-// must be the newer version, and a repeat of a write changes nothing. The condition keeps a version that arrives late
-// (an older call of the same writer) from taking the place of a newer one; its refusal is a success, a newer version
-// of this writer's item is stored. A last use is set only when it is not older than the stored one, and all of its
-// attributes move together, the ones of the index too, in the one conditional update.
+// The expressions. A counter item is SET whole: the map of the absolute totals of every flag that this writer counted
+// in the shard, never added to. A global table keeps the later write of an item whole, so the later write of one
+// writer must be the newer version, and a repeat of a write changes nothing. The condition keeps a version that
+// arrives late (an older call of the same writer) from taking the place of a newer one; its refusal is a success, a
+// newer version of this writer's item is stored. A last use is set only when it is not older than the stored one, and
+// all of its attributes move together, the ones of the index too, in the one conditional update.
 const (
 	counterUpdate    = "SET " + nameC + " = " + valC + ", " + nameV + " = " + valV + ", " + nameExp + " = " + valExp
 	counterCondition = "attribute_not_exists(" + nameV + ") OR " + nameV + " <= " + valV
@@ -66,7 +66,7 @@ func key(partition, sort string) map[string]types.AttributeValue {
 
 // itemsOf builds the updates of one flush: the last uses first, then the counters (the order of the plan, so that two
 // flushes of the same keys issue the same calls). A last use that cannot be built is left out.
-func itemsOf(table, identity string, counters []write, lasts []lastWrite) []item {
+func itemsOf(table, identity string, counters []*write, lasts []lastWrite) []item {
 	out := make([]item, 0, len(counters)+len(lasts))
 
 	for i := range lasts {
@@ -80,7 +80,7 @@ func itemsOf(table, identity string, counters []write, lasts []lastWrite) []item
 	}
 
 	for i := range counters {
-		out = append(out, counterItem(table, identity, &counters[i]))
+		out = append(out, counterItem(table, identity, counters[i]))
 	}
 
 	return out
@@ -97,11 +97,15 @@ func counterItem(table, identity string, cnt *write) item {
 	sortKey := dynamoschema.CounterSK(writerKey(identity, cnt.key.generation), cnt.part)
 
 	return item{input: &dynamodb.UpdateItemInput{
-		TableName:                aws.String(table),
-		Key:                      key(partitionOf(cnt.key), sortKey),
-		UpdateExpression:         aws.String(counterUpdate),
-		ConditionExpression:      aws.String(counterCondition),
-		ExpressionAttributeNames: map[string]string{nameC: dynamoschema.AttrCounts, nameV: dynamoschema.AttrVersion, nameExp: dynamoschema.AttrExp},
+		TableName:           aws.String(table),
+		Key:                 key(partitionOf(cnt.key), sortKey),
+		UpdateExpression:    aws.String(counterUpdate),
+		ConditionExpression: aws.String(counterCondition),
+		ExpressionAttributeNames: map[string]string{
+			nameC:   dynamoschema.AttrCounts,
+			nameV:   dynamoschema.AttrVersion,
+			nameExp: dynamoschema.AttrExp,
+		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			valC: &types.AttributeValueMemberM{Value: totals}, valV: numAttr(cnt.version), valExp: numAttr(cnt.expire),
 		},
