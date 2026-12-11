@@ -17,7 +17,11 @@ import (
 // use; the zero value is not ready: use [NewAccelerator].
 type Accelerator struct {
 	failedAt time.Time
+	// since is when the client was first found still being built, zero when it is not waiting.
+	since    time.Time
 	failures map[Class]uint64
+	// reported are the failure classes that were written to the log since the last recovery.
+	reported map[Class]struct{}
 	state    string
 	requests uint64
 	bypassed uint64
@@ -29,7 +33,11 @@ type Accelerator struct {
 
 // NewAccelerator returns an Accelerator in the idle state.
 func NewAccelerator() *Accelerator {
-	return &Accelerator{state: segment.AcceleratorIdle, failures: make(map[Class]uint64)}
+	return &Accelerator{
+		state:    segment.AcceleratorIdle,
+		failures: make(map[Class]uint64),
+		reported: make(map[Class]struct{}),
+	}
 }
 
 // Status returns a snapshot, for a connection that has a DAX client.
@@ -67,10 +75,25 @@ func (a *Accelerator) bypass(lookups int) {
 }
 
 // record counts the requests of one call to DAX and its outcome. A call that the caller left is no outcome of the
-// cluster. A change of state (or of the class while failing) writes one line to the logger of ctx, never one per
-// lookup.
-func (a *Accelerator) record(ctx context.Context, requests int, failure Class) {
+// cluster. A call that ended while the client was still being built is no failure either: the state is "connecting"
+// until the first answer, and becomes a failure only after [AcceleratorConnectBound] (class timeout). The log has at
+// most one WARN line for each failure class since the last recovery, and one INFO line at the recovery, never one for
+// each lookup.
+func (a *Accelerator) record(ctx context.Context, now time.Time, requests int, failure Class, cause Cause) {
 	a.mu.Lock()
+
+	if cause == CauseNotReady && failure != ClassNone {
+		requests = 0 // nothing was sent: the client is not built
+
+		if a.stillBuilding(now) {
+			a.mu.Unlock()
+
+			return
+		}
+
+		failure = ClassTimeout // a client that is not built after the bound: the cluster does not answer in time
+	}
+
 	a.requests += uint64(max(requests, 0)) // a request that completed counts, whoever left after it
 
 	if failure == ClassCanceled {
@@ -79,30 +102,59 @@ func (a *Accelerator) record(ctx context.Context, requests int, failure Class) {
 		return
 	}
 
-	previous, before := a.state, a.last
-	failing := previous == segment.AcceleratorFailing
+	failing := a.state == segment.AcceleratorFailing
+	_, told := a.reported[failure]
 
 	a.current = failure
 
 	if failure == ClassNone {
 		a.state = segment.AcceleratorOK
 		a.ready = true
+		a.since = time.Time{}
+		clear(a.reported)
 	} else {
 		a.state = segment.AcceleratorFailing
 		a.last = failure
 		a.failedAt = clock.Now().UTC()
 		a.failures[failure]++
+		a.reported[failure] = struct{}{}
 	}
 
 	a.mu.Unlock()
 
 	switch {
-	case failure != ClassNone && (!failing || before != failure):
+	case failure != ClassNone && !told:
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "DAX requests are failing: the lookups sent to DAX are unknown",
-			slog.String("class", failure.String()))
+			slog.String("class", failure.String()), slog.String("cause", string(cause)))
 	case failure == ClassNone && failing:
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo, "DAX requests work again")
 	}
+}
+
+// stillBuilding tells whether a call that found the client not built is within the bound; the caller holds the lock.
+func (a *Accelerator) stillBuilding(now time.Time) bool {
+	if a.since.IsZero() {
+		a.since = now
+	}
+
+	if now.Sub(a.since) >= AcceleratorConnectBound {
+		return false
+	}
+
+	if a.state == segment.AcceleratorIdle {
+		a.state = segment.AcceleratorConnecting
+	}
+
+	return true
+}
+
+// unsettled tells whether the last outcome is a client still being built or a failure: the check of the cluster is
+// repeated while it is. An accelerator that was not checked yet (idle) is left to the check of the start.
+func (a *Accelerator) unsettled() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	return a.state == segment.AcceleratorConnecting || a.state == segment.AcceleratorFailing
 }
 
 // outcome is the class of the last request and whether one ever succeeded.

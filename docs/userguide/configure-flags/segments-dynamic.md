@@ -249,6 +249,10 @@ What goes through DAX and what does not:
     members can still cache the old state, and keeps it for a full item TTL. The margin covers that replica lag (normally
     under a second) and clocks that run apart.
 - After a start or a reload every segment that follows a version reads the table for the same window, once, for the same reason.
+  - The same holds after every change of the segment definitions: the relay starts the window again for the segments that follow a version.
+  - A rolling restart therefore puts the followed segments of each relay on the table for about `daxItemTtl` (5 minutes 10 seconds with the defaults): size the table for that load.
+- A segment with a fixed `version.value` follows nothing and goes to DAX from the start. For the first seconds after a start,
+  until the DAX client is connected, its lookups are unknown and `onError` applies. There is no fallback to the table.
 - An evaluation that asks for segments in both states sends two requests at the same time, one to each client. Without
   DAX it is always one.
 
@@ -271,13 +275,28 @@ Which segments follow a version, with DAX:
 `daxEndpoint` on a connection that no dynamic segment uses is accepted: the relay logs one warning that names the
 connection ("daxEndpoint is set but no dynamic segment uses this connection"), so that you can add segments later.
 
-Is DAX working? At the start the relay reads one key that cannot exist through DAX, so a wrong endpoint or a missing
-`dax:` permission shows once in the log and never stops the start. Then:
+Is DAX working? At the start the relay reads one key that cannot exist through DAX. A wrong endpoint or a missing
+`dax:` permission shows in the log (one line for each failure class, see below) and never stops the start. Then:
 
-- `/info` shows, for the connection, `accelerator`: `configured`, its `state` (`idle`, `ok` or `failing`), the last
-  failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent, the `failures` by class (calls that failed), and
-  `bypassedLookups`, the lookups that read the table because of a window.
-- The log has one line when DAX starts to fail (with the class) and one when it works again, never one for each lookup.
+- `/info` shows, for the connection (`config.segmentStores[].accelerator`; there is none for a connection without
+  `daxEndpoint`): its `state`, the last failure class (`lastFailure`) and its time in UTC (`lastFailureAt`), the `requests` sent,
+  the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
+  - `idle`: no request was sent yet.
+  - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
+    becomes `failing`, class `timeout`.
+  - `ok`: the last request worked.
+  - `failing`: the last request failed.
+- The log has one `WARN` line for each failure class since the last recovery, and one `INFO` line when DAX works again,
+  never one for each lookup. The line holds the class and a cause from a fixed list, never the text of the error (it can
+  hold the endpoint): the cause is one of `no-route`, `unknown-host`, `connection-refused`, `connection-reset`,
+  `network`, `timeout`, `access-denied`, `bad-credentials`, `table-not-found`, `throttled`, `server-error`,
+  `invalid-request`, `api-error`, `not-ready` or `other`.
+
+```text
+WARN DAX requests are failing: the lookups sent to DAX are unknown class=server cause=access-denied
+```
+
+  - A missing `dax:` permission is `access-denied`; a wrong endpoint is `no-route` or `unknown-host`.
 - The metrics `semaphore_segment_dax_requests_total`, `semaphore_segment_dax_failures_total` (by `class`) and
   `semaphore_segment_dax_bypassed_lookups_total` count the same for each connection (see the probes page).
 - A failing cluster does not make the relay unready: the flags still serve, and only the lookups sent to DAX are unknown.
@@ -288,12 +307,13 @@ If the cluster does not answer (unreachable, a timeout, throttled), the lookups 
 rule's `onError` applies, as for a table that fails. The relay does not fall back to the table: a fallback would send the
 whole load to a table that you sized for a cache in front of it.
 
-Permissions: DAX has its own data-plane actions, and the cluster reads the table with its own service role.
+Permissions: DAX has its own data-plane actions, and the cluster reads the table with its own service role. The relay
+sends only `BatchGetItem` to the cluster (the lookups and the start-up check), so that is the one action to allow.
 
 ```json
 {
   "Effect": "Allow",
-  "Action": ["dax:BatchGetItem", "dax:GetItem"],
+  "Action": ["dax:BatchGetItem"],
   "Resource": "arn:aws:dax:eu-west-1:123456789012:cache/my-cluster"
 }
 ```

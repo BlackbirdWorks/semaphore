@@ -58,6 +58,9 @@ const (
 	UnprocessedBackoff = 25 * time.Millisecond
 	// DefaultAcceleratedItemTTL is the item TTL of a DAX cluster when none is set (the default of DAX).
 	DefaultAcceleratedItemTTL = 5 * time.Minute
+	// AcceleratorConnectBound is how long the client of a cluster may stay unbuilt before that counts as a failure
+	// (class timeout): the default start timeout of the relay.
+	AcceleratorConnectBound = time.Minute
 	// AcceleratedLagAllowance is the fixed part of the margin of the DAX window, see [AcceleratedWindow].
 	AcceleratedLagAllowance = 5 * time.Second
 	// DefaultMetaInterval is the interval of the metadata read when Options.MetaInterval is zero.

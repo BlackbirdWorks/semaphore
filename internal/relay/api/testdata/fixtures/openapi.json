@@ -1657,6 +1657,45 @@
         ],
         "type": "object"
       },
+      "SegmentAcceleratorInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "bypassedLookups": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "failures": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "lastFailure": {
+            "type": "string"
+          },
+          "lastFailureAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "requests": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "requests",
+          "bypassedLookups"
+        ],
+        "type": "object"
+      },
       "SegmentBindingsInfo": {
         "additionalProperties": false,
         "properties": {
@@ -1780,6 +1819,9 @@
       "SegmentStoreInfo": {
         "additionalProperties": false,
         "properties": {
+          "accelerator": {
+            "$ref": "#/components/schemas/SegmentAcceleratorInfo"
+          },
           "kind": {
             "type": "string"
           },

@@ -2,6 +2,7 @@ package connection_test
 
 import (
 	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -321,6 +322,15 @@ func TestFactory_DAX_DoesNotWaitForTheCluster(t *testing.T) {
 
 	_, err = client.BatchGetItem(ended, batchInput())
 	require.ErrorIs(t, err, connection.ErrDAXNotReady)
+	require.ErrorIs(t, err, context.Canceled, "the context error is kept")
+
+	// a caller that must not import this package tells a client that is still being built by its method
+	pending, ok := errors.AsType[interface {
+		error
+		NotReady() bool
+	}](err)
+	require.True(t, ok)
+	assert.True(t, pending.NotReady())
 
 	require.NoError(t, client.Close(), "closing while the build runs")
 

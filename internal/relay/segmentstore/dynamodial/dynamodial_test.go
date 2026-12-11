@@ -535,9 +535,10 @@ func TestKind_Plan_Accelerator(t *testing.T) {
 		name               string
 		body               string
 		wantStatus         segment.AcceleratorStatus
+		wantNoAccelerator  bool
 		wantMetaForUncache bool
 	}{
-		{name: "no daxEndpoint", body: "", wantStatus: segment.AcceleratorStatus{}},
+		{name: "no daxEndpoint", body: "", wantNoAccelerator: true},
 		{
 			name: "a daxEndpoint", body: ", daxEndpoint: \"dax://cluster.test:8111\"",
 			wantStatus:         segment.AcceleratorStatus{Configured: true, State: segment.AcceleratorIdle},
@@ -551,9 +552,16 @@ func TestKind_Plan_Accelerator(t *testing.T) {
 
 			plan := planOf(t, dynamodial.New[*dynamodb.Client](&clients{}), ddbConn(t, tt.body))
 
+			assert.Equal(t, tt.wantMetaForUncache, plan.MetaForUncached)
+
+			if tt.wantNoAccelerator {
+				assert.Nil(t, plan.Accelerator, "a connection without daxEndpoint has no accelerator to report")
+
+				return
+			}
+
 			require.NotNil(t, plan.Accelerator)
 			assert.Equal(t, tt.wantStatus, plan.Accelerator())
-			assert.Equal(t, tt.wantMetaForUncache, plan.MetaForUncached)
 		})
 	}
 }

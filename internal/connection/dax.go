@@ -34,6 +34,29 @@ var ErrDAXClosed = errors.New("connection: DAX client closed")
 // after it ends work, with no restart.
 var ErrDAXNotReady = errors.New("connection: DAX client is not ready")
 
+// NotReadyError is the error of a call that stopped waiting for the build of the DAX client when its context ended. It
+// matches [ErrDAXNotReady] and the context error, and says so with [NotReadyError.NotReady], so that a caller that
+// must not import this package (the segment provider) can tell a client that is still being built from a cluster that
+// failed.
+type NotReadyError struct {
+	cause error
+}
+
+// Error implements error.
+func (e *NotReadyError) Error() string { return ErrDAXNotReady.Error() + ": " + e.cause.Error() }
+
+// Unwrap returns [ErrDAXNotReady] and the context error.
+func (e *NotReadyError) Unwrap() []error { return []error{ErrDAXNotReady, e.cause} }
+
+// NotReady is always true: the client has no answer yet because it is not built.
+func (*NotReadyError) NotReady() bool { return true }
+
+// DAXActions are the IAM actions of the DAX data plane that the relay can send through a [DAXClient]: the member
+// lookups and the start-up check are BatchGetItem requests. The relay never sends GetItem, Query or Scan to the
+// cluster (the Query method of the client only satisfies the port of the segment provider, which uses the plain
+// client for it). The user guide lists these actions, and a test compares the page with this list.
+func DAXActions() []string { return []string{"dax:BatchGetItem"} }
+
 // DAXClient is the client of a DAX cluster: the reads the relay makes through the cluster, each recorded as an
 // OpenTelemetry client span. The DAX client takes no middleware, so the spans are made here: the same attributes as
 // the spans of the DynamoDB client of the SDK (rpc.system, rpc.service, rpc.method) plus dax.accelerated=true. The
@@ -177,7 +200,7 @@ func (c *DAXClient) waitReady(ctx context.Context) error {
 		default:
 		}
 
-		return fmt.Errorf("%w: %w", ErrDAXNotReady, ctx.Err())
+		return &NotReadyError{cause: ctx.Err()}
 	}
 }
 

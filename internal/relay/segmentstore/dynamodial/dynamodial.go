@@ -74,10 +74,7 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 
 	name := env.Connection
 
-	plan := segmentstore.Plan{
-		LookupBound: handle.lookup,
-		Accelerator: func() segment.AcceleratorStatus { return segment.AcceleratorStatus{} },
-	}
+	plan := segmentstore.Plan{LookupBound: handle.lookup}
 
 	if handle.accelerated {
 		// one for the connection: its counts outlive the providers of the generations

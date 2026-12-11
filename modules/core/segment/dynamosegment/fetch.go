@@ -142,6 +142,8 @@ type fetched struct {
 	items map[itemKey]item
 	// failed are the keys that were asked and not answered: the call failed, or the service left them unprocessed.
 	failed map[itemKey]struct{}
+	// cause is the cause of the failure that set class, empty for none.
+	cause Cause
 	// class is the most severe class of the failures, ClassNone for none.
 	class Class
 	// trips is the number of BatchGetItem requests that were sent.
@@ -153,6 +155,10 @@ func (f *fetched) merge(other *fetched) {
 
 	for key := range other.failed {
 		f.failed[key] = struct{}{}
+	}
+
+	if other.class != ClassNone && (f.class == ClassNone || other.class < f.class) {
+		f.cause = other.cause
 	}
 
 	f.class = worse(f.class, other.class)
@@ -255,7 +261,7 @@ func (p *Provider) fetchChunk(
 		if round > 0 {
 			err := p.wait(call, p.backoff(round))
 			if err != nil {
-				return chunkLost(&out, keys, pending, malformed, classify(err))
+				return withCause(chunkLost(&out, keys, pending, malformed, classify(err)), err)
 			}
 		}
 
@@ -263,7 +269,7 @@ func (p *Provider) fetchChunk(
 		out.trips++
 
 		if err != nil {
-			return chunkLost(&out, keys, pending, malformed, classify(err))
+			return withCause(chunkLost(&out, keys, pending, malformed, classify(err)), err)
 		}
 
 		var bad bool
@@ -322,6 +328,13 @@ func (p *Provider) takeResponse(resp *dynamodb.BatchGetItemOutput, out *fetched)
 	}
 
 	return pending, malformed
+}
+
+// withCause tells what the error of the call was.
+func withCause(out fetched, err error) fetched {
+	out.cause = causeOf(err)
+
+	return out
 }
 
 // chunkLost is the outcome of a chunk whose call failed: the keys that are asked now are failed, the items that an

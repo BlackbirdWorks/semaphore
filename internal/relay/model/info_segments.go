@@ -33,14 +33,6 @@ type DynamicStatesInfo struct {
 	Healthy int `json:"healthy"`
 }
 
-// SegmentStoreInfo is the state of one connection that can serve dynamic segments: idle (no segment uses it),
-// connecting, connected or error (the last dial failed; it is dialled again until it works).
-type SegmentStoreInfo struct {
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	State string `json:"state"`
-}
-
 // SegmentBindingsInfo is the shared state of the dynamic segments: one binding serves every flag set and every
 // generation that uses one segments object on one connection.
 type SegmentBindingsInfo struct {

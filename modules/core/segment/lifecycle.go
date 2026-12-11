@@ -97,6 +97,9 @@ type Health struct {
 const (
 	// AcceleratorIdle is the state of an accelerator that no lookup has used yet.
 	AcceleratorIdle = "idle"
+	// AcceleratorConnecting is the state of an accelerator whose client is still being built: no request was answered
+	// yet and none failed. It ends with the first answer or, after a bound, as a failure.
+	AcceleratorConnecting = "connecting"
 	// AcceleratorOK is the state of an accelerator whose last request succeeded.
 	AcceleratorOK = "ok"
 	// AcceleratorFailing is the state of an accelerator whose last request failed.
@@ -110,7 +113,8 @@ type AcceleratorStatus struct {
 	FailedAt time.Time `json:"lastFailureAt,omitzero"`
 	// Failures counts the failed calls to the accelerator by class (a call sends one request for each 100 keys).
 	Failures map[string]uint64 `json:"failures,omitempty"`
-	// State is [AcceleratorIdle], [AcceleratorOK] or [AcceleratorFailing]; empty when none is configured.
+	// State is [AcceleratorIdle], [AcceleratorConnecting], [AcceleratorOK] or [AcceleratorFailing]; empty when none is
+	// configured.
 	State string `json:"state,omitempty"`
 	// LastFailure is the class of the last failure, kept after a recovery; empty when none happened.
 	LastFailure string `json:"lastFailure,omitempty"`
