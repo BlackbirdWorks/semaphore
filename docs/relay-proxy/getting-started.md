@@ -18,7 +18,7 @@ You need:
 
 <!-- docs-test: run -->
 ```shell
-docker run -d --rm --name semaphore-s3 -p 9100:8000 ghcr.io/blackbirdworks/gopherstack:1.10.1
+docker run -d --rm --name semaphore-s3 -p 9100:8000 ghcr.io/blackbirdworks/gopherstack:1.10.2
 until curl -sf http://127.0.0.1:9100/_gopherstack/health > /dev/null; do sleep 1; done
 curl -sf -X PUT http://127.0.0.1:9100/getting-started
 ```

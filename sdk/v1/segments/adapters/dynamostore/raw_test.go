@@ -1,5 +1,3 @@
-//go:build !docker
-
 package dynamostore_test
 
 import (
@@ -26,6 +24,18 @@ var errRawUnsupported = errors.New("not a state of a DynamoDB table")
 type dynamoRaw struct {
 	api   dynamostore.API
 	table string
+}
+
+// text is the text of a string or number attribute.
+func text(value types.AttributeValue) string {
+	switch typed := value.(type) {
+	case *types.AttributeValueMemberS:
+		return typed.Value
+	case *types.AttributeValueMemberN:
+		return typed.Value
+	}
+
+	return ""
 }
 
 // segmentOf reads the name of the segment between the first braces of a key.

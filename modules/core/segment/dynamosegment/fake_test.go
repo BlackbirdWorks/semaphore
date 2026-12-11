@@ -22,6 +22,8 @@ const (
 	testTable = "semaphore_flags"
 	// codeDenied is the code of the service for a request that the credentials do not allow.
 	codeDenied = "AccessDeniedException"
+	// codeUnknown is the code that the DAX client of the library gives to an error it cannot name.
+	codeUnknown = "Unknown"
 )
 
 // attrs is the attributes of an item of the fake table.

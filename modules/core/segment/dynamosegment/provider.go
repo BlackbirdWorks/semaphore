@@ -107,6 +107,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	prov.windowLen = prov.interval
 	if prov.accel != nil {
+		prov.accel = daxReads{Client: prov.accel}
 		prov.windowLen = AcceleratedWindow(prov.interval, opts.AcceleratedItemTTL)
 
 		prov.accelStats = opts.AcceleratorStats

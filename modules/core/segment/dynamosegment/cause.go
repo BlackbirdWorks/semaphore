@@ -62,6 +62,10 @@ func causeOf(err error) Cause {
 		return CauseNotReady
 	}
 
+	if _, unreachable := errors.AsType[*unreachableError](err); unreachable {
+		return CauseNetwork // the DAX client names a closed connection "Unknown": no answer of the cluster
+	}
+
 	if api, ok := errors.AsType[smithy.APIError](err); ok {
 		return causeOfCode(api.ErrorCode())
 	}
