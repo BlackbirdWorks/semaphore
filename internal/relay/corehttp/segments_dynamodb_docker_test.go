@@ -210,7 +210,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
 			tbl.endpoint + "\n    table: " + tbl.name + "\n    consistentRead: true\n" +
-			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
+			"    timeouts: {request: 5s}\n    lookupTimeout: 5s\n    retry: {maxAttempts: 3}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
 		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 			value, ok := env[name]

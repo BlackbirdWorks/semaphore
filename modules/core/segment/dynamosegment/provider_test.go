@@ -1,9 +1,11 @@
 package dynamosegment_test
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go"
@@ -33,6 +35,11 @@ func newProvider(
 
 	counters := &dynamosegment.Counters{}
 	opts.Table, opts.Observer = testTable, counters
+	opts.LookupTimeout = cmp.Or(opts.LookupTimeout, time.Minute) // the answers are tested here, not the timing
+
+	if opts.Wait == nil {
+		opts.Wait = noWait
+	}
 
 	prov, err := dynamosegment.New(fake, opts)
 	require.NoError(t, err)

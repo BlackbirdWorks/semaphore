@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -144,6 +145,7 @@ func (e *emulatorTable) provider(
 
 	prov, err := dynamosegment.New(e.client, &dynamosegment.Options{
 		Table: e.name, Segments: segs, MissingKey: missing, Observer: counters, ConsistentRead: true,
+		LookupTimeout: 10 * time.Second,
 	})
 	require.NoError(t, err)
 
