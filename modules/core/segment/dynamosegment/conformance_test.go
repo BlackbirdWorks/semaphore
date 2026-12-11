@@ -71,7 +71,7 @@ func TestProviderConforms(t *testing.T) {
 				segs := seedLookup(fake, tt.layout, data)
 
 				prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-					Table: testTable, Segments: segs, Timeout: conformTimeout,
+					Table: testTable, Segments: segs, Timeout: conformTimeout, LookupTimeout: conformTimeout, Wait: noWait,
 					MissingKey: dynamosegment.MissingKey(tt.missing),
 				})
 				if err != nil {
@@ -108,7 +108,7 @@ func snapshotProvider(tb testing.TB) (*fakeClient, *dynamosegment.Provider) {
 		segs[name] = dynamosegment.SegmentOptions{Layout: dynamosegment.LayoutSet, VersionKey: "ver#" + name}
 	}
 
-	prov, err := dynamosegment.New(fake, &dynamosegment.Options{Table: testTable, Segments: segs})
+	prov, err := dynamosegment.New(fake, &dynamosegment.Options{Table: testTable, Segments: segs, LookupTimeout: time.Minute, Wait: noWait})
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {

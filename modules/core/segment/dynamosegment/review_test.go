@@ -571,3 +571,6 @@ func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
 	require.ErrorIs(t, err, dynamosegment.ErrProtocol)
 	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
 }
+
+// noWait is the wait of the tests that do not look at the backoff.
+func noWait(context.Context, time.Duration) error { return nil }
