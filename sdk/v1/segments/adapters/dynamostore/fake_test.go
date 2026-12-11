@@ -579,6 +579,8 @@ func atomHolds(atom string, names map[string]string, values attrs, item attrs) (
 		return left < right, nil
 	case ">=":
 		return left >= right, nil
+	case "<=":
+		return left <= right, nil
 	}
 
 	return false, apiErr(validation, "the fake cannot read the operator "+parts[1])
@@ -773,10 +775,35 @@ func (f *fakeDynamo) checkTransaction(items []types.TransactWriteItem) error {
 	}
 
 	if failed {
+		f.reportSizes(items, reasons) // the service reports every item that fails, not only the first
+
 		return &types.TransactionCanceledException{CancellationReasons: reasons}
 	}
 
 	return nil
+}
+
+// reportSizes marks, among the items whose condition did not fail, the updates that would leave an item over its size.
+func (f *fakeDynamo) reportSizes(items []types.TransactWriteItem, reasons []types.CancellationReason) {
+	for i, one := range items {
+		if one.Update == nil || aws.ToString(reasons[i].Code) != "None" {
+			continue
+		}
+
+		item := maps.Clone(f.items[keyText(one.Update.Key)])
+		if item == nil {
+			item = maps.Clone(one.Update.Key)
+		}
+
+		_, err := update(aws.ToString(one.Update.UpdateExpression), one.Update.ExpressionAttributeNames,
+			one.Update.ExpressionAttributeValues, item)
+		if err == nil && itemBytes(item) > itemLimit {
+			reasons[i] = types.CancellationReason{
+				Code:    aws.String("ValidationError"),
+				Message: aws.String("Item size to update has exceeded the maximum allowed size"),
+			}
+		}
+	}
 }
 
 const (

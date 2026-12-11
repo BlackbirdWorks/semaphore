@@ -299,7 +299,12 @@ func (m *Memory) Renew(ctx context.Context, ref *store.Ref, token string, ttl ti
 		return fmt.Errorf("renew: %w", store.ErrLockNotHeld)
 	}
 
-	m.push(ref, ttl)
+	if m.expiry && ttl > 0 { // never shortens the life of the lock
+		end := clock.Mono().Add(ttl)
+		if old, has := m.lockExp[ref.Key]; !has || end.After(old) {
+			m.lockExp[ref.Key] = end
+		}
+	}
 
 	return nil
 }

@@ -139,7 +139,7 @@ func TestFake_claim(t *testing.T) {
 	ctx := t.Context()
 
 	stale := "p:{s}:import:dead:new"
-	_, _ = store.SAdd(ctx, stale, []string{"junk"}, 0)
+	_, _ = store.Seed(ctx, stale, []string{"junk"}, 0)
 
 	foreign, err := store.Claim(ctx, lock, last, stale, tmp, token) // no lock yet
 	require.NoError(t, err)

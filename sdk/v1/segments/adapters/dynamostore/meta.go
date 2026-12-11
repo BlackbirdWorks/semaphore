@@ -79,18 +79,13 @@ func (s *Store) Announce(ctx context.Context, lease *store.Lease, key, value str
 		return err
 	}
 
-	_, err = s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: []types.TransactWriteItem{
-			guardItem(s.table, name, lease),
-			{Update: &types.Update{
-				TableName: aws.String(s.table), Key: keyOf(key, dynamoproto.SKMeta),
-				UpdateExpression:          aws.String("SET #v = :v"),
-				ExpressionAttributeNames:  map[string]string{"#v": dynamoproto.AttrVersion},
-				ExpressionAttributeValues: map[string]types.AttributeValue{":v": str(value)},
-			}},
-		},
-	})
-	if canceledCondition(err, 0) {
+	err = s.transact(ctx, name, lease, types.TransactWriteItem{Update: &types.Update{
+		TableName: aws.String(s.table), Key: keyOf(key, dynamoproto.SKMeta),
+		UpdateExpression:          aws.String("SET #v = :v"),
+		ExpressionAttributeNames:  map[string]string{"#v": dynamoproto.AttrVersion},
+		ExpressionAttributeValues: map[string]types.AttributeValue{":v": str(value)},
+	}})
+	if canceledCondition(err) {
 		return notHeld("TransactWriteItems announce")
 	}
 

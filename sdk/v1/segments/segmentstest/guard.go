@@ -127,7 +127,11 @@ func wrapStep(step string, err error) error {
 	return fmt.Errorf("%s: %w", step, err)
 }
 
-// segmentDump is everything of a segment that a port can read.
+// segmentDump is everything of a segment that a port can read. The staging keys of a swap on Valkey and Redis (the
+// temporary and the old set, named by the token of the run) are out of it: the port has no method that lists them, and
+// a refused Replace stages nothing before the lock is checked (its first script is the claim). A key that a run left is
+// named by its token, so it can never mix with a later run, and it is reclaimed by the next import of the segment or
+// ends by its life. DynamoDB stages nothing: a swap is one transaction.
 type segmentDump struct {
 	Version  string
 	Members  []string

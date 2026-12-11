@@ -4,6 +4,16 @@ package segmentadmin
 // declared in KEYS, so they work on a cluster. The batch of a stage and the swap are the only scripts; none of them
 // walks a set.
 const (
+	// extendLua is the Lua function that every script uses to push the life of the lock: it moves the expiry of a key
+	// only when the new life is longer than what is left, so a renewal never shortens a lock (a key without an expiry is
+	// left alone).
+	extendLua = `local function extend(key, ms)
+  local left = redis.call('PTTL', key)
+  if left < 0 or left >= tonumber(ms) then return end
+  redis.call('PEXPIRE', key, ms)
+end
+`
+
 	// LockScript: KEYS lock. ARGV token, ttl in ms. Takes the lock when it is free, and again when it holds the token
 	// (a call sent twice). Returns 1 when the lock is the run's, else 0.
 	LockScript = `-- lock
@@ -23,8 +33,8 @@ return 0
 	// holds the token: a key that expired is gone, so it is not taken again. Returns 1 when the lock is the run's, else
 	// 0.
 	RenewScript = `-- renew
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
+` + extendLua + `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+extend(KEYS[1], ARGV[2])
 return 1
 `
 
@@ -40,7 +50,7 @@ return 1
 	// StageScript: KEYS lock, tmp. ARGV token, ttl in ms, first ("1" for the first batch), members. Returns -1 when the
 	// lock is not the run's, -2 when a batch after the first finds no temporary key, else the members that were new.
 	StageScript = `
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+` + extendLua + `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 if ARGV[3] ~= '1' and redis.call('EXISTS', KEYS[2]) == 0 then return -2 end
 local added = 0
 local first = 4
@@ -50,7 +60,7 @@ while first <= #ARGV do
   first = last + 1
 end
 redis.call('PEXPIRE', KEYS[2], ARGV[2])
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
+extend(KEYS[1], ARGV[2])
 return added
 `
 
@@ -92,7 +102,7 @@ return 0
 	// ApplyScript: KEYS lock, key. ARGV token, ttl in ms, "add" or "rem", members. Returns -1 when the lock does not
 	// hold the token, else the members that changed. It refreshes the lock.
 	ApplyScript = `-- apply
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
+` + extendLua + `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 local changed = 0
 local first = 4
 while first <= #ARGV do
@@ -104,7 +114,7 @@ while first <= #ARGV do
   end
   first = last + 1
 end
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
+extend(KEYS[1], ARGV[2])
 return changed
 `
 

@@ -80,23 +80,6 @@ func (s *Store) Ping(ctx context.Context) error {
 	return nil
 }
 
-// SAdd implements [segmentadmin.Store].
-func (s *Store) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
-	pipe := s.client.Pipeline()
-	add := pipe.SAdd(ctx, key, toAny(members)...)
-
-	if ttl > 0 {
-		pipe.PExpire(ctx, key, ttl)
-	}
-
-	_, err := pipe.Exec(ctx)
-	if err != nil {
-		return 0, storeErr("SADD", err)
-	}
-
-	return add.Val(), nil
-}
-
 func toAny(members []string) []any {
 	out := make([]any, len(members))
 	for i, member := range members {
@@ -104,16 +87,6 @@ func toAny(members []string) []any {
 	}
 
 	return out
-}
-
-// SRem implements [segmentadmin.Store].
-func (s *Store) SRem(ctx context.Context, key string, members []string) (int64, error) {
-	removed, err := s.client.SRem(ctx, key, toAny(members)...).Result()
-	if err != nil {
-		return 0, storeErr("SREM", err)
-	}
-
-	return removed, nil
 }
 
 // SetKeys implements [segmentadmin.Store].

@@ -82,11 +82,6 @@ func PTTLOf(millis int64) (bool, time.Duration) {
 // Mutator is the commands that change a segment. Every method takes the keys it touches as they are; a method that
 // takes several keys of a cluster sends one command for each.
 type Mutator interface {
-	// SAdd adds members to a set and returns how many were new. With ttl > 0 it sets the expiry of the key in the same
-	// pipeline, so that every batch refreshes it.
-	SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error)
-	// SRem removes members from a set and returns how many were there.
-	SRem(ctx context.Context, key string, members []string) (int64, error)
 	// SetKeys creates the keys (one key for each member of the keys layout) and returns how many were new.
 	SetKeys(ctx context.Context, keys []string) (int64, error)
 	// Unlink removes keys without blocking the server (UNLINK) and returns how many existed. A server that has no

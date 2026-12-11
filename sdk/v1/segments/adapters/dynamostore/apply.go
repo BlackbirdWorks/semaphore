@@ -212,27 +212,27 @@ func (s *Store) applySet(
 		}
 	}
 
-	_, err = s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: []types.TransactWriteItem{
-			guardItem(s.table, name, lease),
-			{Update: &types.Update{
-				TableName: aws.String(s.table), Key: setKeyOf(name), UpdateExpression: aws.String(expr),
-				ExpressionAttributeNames: map[string]string{"#i": dynamoproto.AttrIDs},
-				ExpressionAttributeValues: map[string]types.AttributeValue{
-					":ids": &types.AttributeValueMemberSS{Value: todo},
-				},
-			}},
+	err = s.transact(ctx, name, lease, types.TransactWriteItem{Update: &types.Update{
+		TableName: aws.String(s.table), Key: setKeyOf(name), UpdateExpression: aws.String(expr),
+		ExpressionAttributeNames: map[string]string{"#i": dynamoproto.AttrIDs},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":ids": &types.AttributeValueMemberSS{Value: todo},
 		},
-	})
+	}})
 
 	switch {
 	case err == nil:
 		return int64(len(todo)), true, nil
-	case canceledCondition(err, 0):
+	case canceledCondition(err):
 		return 0, false, nil
 	}
 
-	return 0, true, fmt.Errorf("TransactWriteItems set: %w", mapSize(err))
+	mapped := mapSize(err)
+	if errors.Is(mapped, dynamoproto.ErrSetTooLarge) { // cancelled for the size: nothing was written
+		return 0, true, fmt.Errorf("TransactWriteItems set: %w: %w", store.ErrRefused, mapped)
+	}
+
+	return 0, true, fmt.Errorf("TransactWriteItems set: %w", mapped)
 }
 
 // checkSetSize refuses a member list that does not fit in the item, with room for the attributes that are not counted.
@@ -402,22 +402,18 @@ func (s *Store) swap(ctx context.Context, name string, rep *store.Replacement, i
 
 	// the guard: the metadata item is updated only while the token holds a live lock, in the same transaction; the lock
 	// stays with the token (the writer records the change under it and releases it)
-	guard := guardItem(s.table, name, &store.Lease{Token: rep.Token, TTL: rep.TTL})
-
-	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
-		TransactItems: []types.TransactWriteItem{guard, data},
-	})
+	err := s.transact(ctx, name, &store.Lease{Token: rep.Token, TTL: rep.TTL}, data)
 
 	switch {
 	case err == nil:
 		return nil
-	case canceledCondition(err, 0):
+	case canceledCondition(err):
 		return fmt.Errorf("TransactWriteItems: %w: %w", store.ErrLockNotHeld, ErrLockHeld)
 	}
 
 	mapped := mapSize(err)
 	if errors.Is(mapped, dynamoproto.ErrSetTooLarge) {
-		return fmt.Errorf("TransactWriteItems: %w", mapped) // refused: nothing was written
+		return fmt.Errorf("TransactWriteItems: %w: %w", store.ErrRefused, mapped) // nothing was written
 	}
 
 	return fmt.Errorf("TransactWriteItems: %w: %w", store.ErrMaybeChanged, err)

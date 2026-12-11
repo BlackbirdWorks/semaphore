@@ -405,11 +405,11 @@ func (s *session) write(ctx context.Context, verb, text string, read, accepted, 
 }
 
 // writer is the writer of the segments of the connection, with the settings of the relay for the segment.
-func (s *session) writer(batch int) (*segments.Writer, error) {
-	opts := []segments.Option{
+func (s *session) writer(batch int, extra ...segments.Option) (*segments.Writer, error) {
+	opts := append([]segments.Option{
 		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(s.target.Normalize),
 		segments.WithMaxIDBytes(s.target.MaxIDBytes),
-	}
+	}, extra...)
 	if batch != 0 { // zero is the default; a negative size is refused by the writer
 		opts = append(opts, segments.WithBatchSize(batch))
 	}

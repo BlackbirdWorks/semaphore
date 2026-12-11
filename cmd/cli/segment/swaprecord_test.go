@@ -426,7 +426,7 @@ func TestRun_swapMark(t *testing.T) {
 			metaKey := liveKey + ":meta"
 
 			admin, mem := admintest.New(), segmentstest.NewMemory()
-			_, err := admin.SAdd(t.Context(), liveKey, []string{memberOld}, 0)
+			_, err := admin.Seed(t.Context(), liveKey, []string{memberOld}, 0)
 			require.NoError(t, err)
 
 			if tt.prepare != nil {

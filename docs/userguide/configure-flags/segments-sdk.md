@@ -168,11 +168,21 @@ metadata is in the slot of the default key of a set.
   - A call takes the lock once, at its start, and renews it while it reads and writes. The renewal is strict: it
     succeeds only while the lock still holds this writer's token and has not ended by the store's own reckoning. A lock
     that has ended is not taken again, not even when nobody came in between (the writer cannot tell, and what it read
-    while it was away may be stale).
-  - Every write of the call carries the token and the store checks it in the same step as the write: the members, the
-    pending mark, the record, the version key. A write whose token does not hold a live lock is refused and changes
+    while it was away may be stale). A renewal never shortens a lock: asked for a life shorter than what is left, it
+    leaves the longer one.
+  - Every write of the call carries the token, and a write whose token does not hold a live lock is refused and changes
     nothing, so a writer that stalled past its life cannot overwrite what the new holder wrote (not its members, not its
-    mark, not its record).
+    mark, not its record). How the check sits next to the write depends on the store and the layout:
+    - Checked in the same step as the write, one script or one transaction:
+      - On Valkey and Redis, the members of a `set` segment, and its pending mark and record when the metadata key
+        shares a hash slot with the lock (the default key of a `set` segment does).
+      - On Valkey and Redis, the swap of a whole `set` (the swap and its committed mark are one script).
+      - On DynamoDB, the members of a `set` segment, the pending mark, the record and the version key (a transaction
+        or an update on the metadata item that holds the lock).
+    - Checked by a strict renewal of the lock right before the write, as a command of its own: on Valkey and Redis,
+      the pending mark and the record of a `keys` segment (its metadata key `{<name>}` lies in another slot than the
+      lock), of a segment with a custom `key`, and the version key (`version.key`) of every segment. A lock lost
+      between the renewal and the write lets that one write through: the window is one request.
   - A lock that is lost is a known loss: the call returns `ErrLockLost` (inside `ErrPartial` when members were
     already written) and writes nothing more, not even a signal. The mark that it set stays; the new holder, or a
     `Bump`, tells the relays.
@@ -321,6 +331,8 @@ answers, so there is no step on the relay side.
     on the metadata item. The check and the write are one atomic step.
   - A `keys` segment is renewed by a conditional update before every write request (25 members, and before each
     resend of unprocessed items), and a lost lock stops the call before the next one.
+  - Cost: a `set` write, a swap and a version announcement are transactions of two items, which DynamoDB bills at twice
+    the write units of a plain write. A `keys` segment pays one small extra update for each 25 members.
   - Residual window, only for the member items of a `keys` segment: a write request that was already sent when the
     lock was lost can still land, and so can one sent within the life of the lock by a writer whose clock runs
     behind. The next request finds out.

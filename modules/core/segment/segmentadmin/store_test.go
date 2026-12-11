@@ -14,11 +14,13 @@ import (
 func TestNew(t *testing.T) {
 	t.Parallel()
 
-	admintest.RunStoreCases(t, func(t *testing.T) segmentadmin.Store {
-		t.Helper()
+	for _, tt := range admintest.StoreCases() {
+		t.Run(tt.Name, func(t *testing.T) {
+			t.Parallel()
 
-		return admintest.New()
-	})
+			assert.Equal(t, tt.Want, tt.Run(t.Context(), t, admintest.New().Subject()))
+		})
+	}
 }
 
 func TestSlot(t *testing.T) {

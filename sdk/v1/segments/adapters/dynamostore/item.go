@@ -139,15 +139,16 @@ func failedCondition(err error) bool {
 	return errors.As(err, &failed)
 }
 
-// canceledCondition tells whether err is a cancelled transaction whose item at index failed its condition.
-func canceledCondition(err error, index int) bool {
+// canceledCondition tells whether err is a cancelled transaction whose first item, the guard of the lock, failed its
+// condition.
+func canceledCondition(err error) bool {
 	var canceled *types.TransactionCanceledException
 
-	if !errors.As(err, &canceled) || index >= len(canceled.CancellationReasons) {
+	if !errors.As(err, &canceled) || len(canceled.CancellationReasons) == 0 {
 		return false
 	}
 
-	return aws.ToString(canceled.CancellationReasons[index].Code) == codeConditional
+	return aws.ToString(canceled.CancellationReasons[0].Code) == codeConditional
 }
 
 // isValidation tells whether err is a ValidationException.

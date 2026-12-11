@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -204,4 +205,41 @@ func TestMemory_Mark(t *testing.T) {
 	previous, err := mem.SetPending(t.Context(), &store.Lease{Ref: ref, Token: "mine", TTL: time.Minute}, "m", "mine")
 	require.NoError(t, err)
 	assert.Equal(t, "theirs", previous)
+}
+
+// TestMemory_renewNeverShortens: a renewal with a shorter ttl leaves the longer life, and one with a longer ttl extends
+// it, by the elapsed clock that the test drives (one clock for the rows, so they run in turn in an isolated process).
+func TestMemory_renewNeverShortens(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		renew time.Duration
+	}{
+		{name: "a shorter renewal leaves the longer life", renew: 10 * time.Second},
+		{name: "a longer renewal extends it", renew: 5 * time.Minute},
+	}
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			ctx := t.Context()
+			mem := segmentstest.NewMemory()
+			ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
+			mem.WithLockExpiry()
+
+			held, err := mem.Lock(ctx, ref, "a", time.Minute)
+			require.NoError(t, err, tt.name)
+			require.True(t, held, tt.name)
+
+			require.NoError(t, mem.Renew(ctx, ref, "a", tt.renew), tt.name)
+			ctl.StepElapsed(30 * time.Second) // past the shorter renewal, within the first minute
+
+			other, err := mem.Lock(ctx, ref, "b", time.Minute)
+			require.NoError(t, err, tt.name)
+			assert.False(t, other, tt.name+": the lock of the first writer is still its own")
+		}
+	})
 }

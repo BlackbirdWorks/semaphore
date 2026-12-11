@@ -80,39 +80,6 @@ func (s *Store) Ping(ctx context.Context) error {
 	return nil
 }
 
-// SAdd implements [segmentadmin.Store].
-func (s *Store) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
-	cmds := valkey.Commands{s.client.B().Sadd().Key(key).Member(members...).Build()}
-	if ttl > 0 {
-		cmds = append(cmds, s.client.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build())
-	}
-
-	res := s.client.DoMulti(ctx, cmds...)
-	for _, one := range res {
-		err := one.Error()
-		if err != nil {
-			return 0, storeErr("SADD", err)
-		}
-	}
-
-	added, err := res[0].AsInt64()
-	if err != nil {
-		return 0, storeErr("SADD", err)
-	}
-
-	return added, nil
-}
-
-// SRem implements [segmentadmin.Store].
-func (s *Store) SRem(ctx context.Context, key string, members []string) (int64, error) {
-	removed, err := s.client.Do(ctx, s.client.B().Srem().Key(key).Member(members...).Build()).AsInt64()
-	if err != nil {
-		return 0, storeErr("SREM", err)
-	}
-
-	return removed, nil
-}
-
 // SetKeys implements [segmentadmin.Store].
 func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 	cmds := make(valkey.Commands, len(keys))

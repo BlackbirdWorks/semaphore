@@ -134,7 +134,7 @@ type importCase struct {
 func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel context.CancelFunc) {
 	if tt.leftover {
 		store.Put(lastKey, deadTmp)
-		_, _ = store.SAdd(ctx, deadTmp, []string{memberJunk}, 0)
+		_, _ = store.Seed(ctx, deadTmp, []string{memberJunk}, 0)
 	}
 
 	if tt.lockedBy != "" {
@@ -157,7 +157,7 @@ func (tt *importCase) arrange(ctx context.Context, store *admintest.Fake, cancel
 
 	if tt.foreignRun {
 		store.Put(lastKey, otherTmp)
-		_, _ = store.SAdd(ctx, otherTmp, []string{memberTheirs}, 0)
+		_, _ = store.Seed(ctx, otherTmp, []string{memberTheirs}, 0)
 	}
 
 	if tt.afterOp != "" {
@@ -181,7 +181,7 @@ func (tt *importCase) prepare(
 
 	store := admintest.New()
 	if len(tt.preload) > 0 {
-		_, err := store.SAdd(ctx, liveKey, tt.preload, 0)
+		_, err := store.Seed(ctx, liveKey, tt.preload, 0)
 		require.NoError(t, err)
 	}
 
@@ -281,7 +281,7 @@ func importCases1() []importCase {
 			opts: segmentadmin.ImportOptions{BatchSize: 1}, wantErrs: []error{segmentadmin.ErrIncomplete},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 4 {
-					_, _ = store.SRem(context.Background(), tmpKey, []string{"id-1"})
+					_, _ = store.Unseed(context.Background(), tmpKey, []string{"id-1"})
 				}
 			},
 			wantLive: []string{"x"}, wantKeys: live, wantRead: 3, wantAdded: 3,
@@ -450,7 +450,7 @@ func importCases3() []importCase {
 			hook: func(store *admintest.Fake, line int) {
 				if line == 2 {
 					store.Put(lockKey, otherToken)
-					_, _ = store.SAdd(context.Background(), otherTmp, []string{memberTheirs}, 0)
+					_, _ = store.Seed(context.Background(), otherTmp, []string{memberTheirs}, 0)
 				}
 			},
 			wantLive: []string{"x"}, wantKeys: []string{liveKey, lockKey, lastKey, otherTmp}, wantRead: 2, wantAdded: 1,
@@ -596,7 +596,7 @@ func TestImport_oldSetExpires(t *testing.T) {
 	t.Parallel()
 
 	store := admintest.New()
-	_, err := store.SAdd(t.Context(), liveKey, []string{"x"}, 0)
+	_, err := store.Seed(t.Context(), liveKey, []string{"x"}, 0)
 	require.NoError(t, err)
 
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
@@ -789,7 +789,7 @@ func TestImport_lostReply(t *testing.T) {
 			store := tt.store(t, srv.Addr())
 			t.Cleanup(store.Close)
 
-			_, err := store.SAdd(t.Context(), liveKey, []string{"old"}, 0)
+			_, err := srv.Seed(t.Context(), liveKey, []string{"old"}, 0)
 			require.NoError(t, err)
 
 			srv.DropReplyOfEval(tt.eval)

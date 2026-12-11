@@ -62,7 +62,7 @@ func TestStat(t *testing.T) {
 			store := admintest.New()
 			ctx := t.Context()
 
-			_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c"}, time.Minute)
+			_, err := store.Seed(ctx, liveKey, []string{"a", "b", "c"}, time.Minute)
 			require.NoError(t, err)
 			_, err = store.SetKeys(ctx, []string{memberPrefix + "a", memberPrefix + "b"})
 			require.NoError(t, err)
@@ -107,7 +107,7 @@ func TestStat_failures(t *testing.T) {
 			t.Parallel()
 
 			store := admintest.New()
-			_, err := store.SAdd(t.Context(), liveKey, []string{"a"}, 0)
+			_, err := store.Seed(t.Context(), liveKey, []string{"a"}, 0)
 			require.NoError(t, err)
 
 			store.Fail(tt.failOp, 1)
@@ -305,7 +305,7 @@ func TestSyncRound(t *testing.T) {
 			t.Parallel()
 
 			store, objs := admintest.New(), admintest.NewObjects(1)
-			_, err := store.SAdd(t.Context(), liveKey, []string{memberJunk}, 0)
+			_, err := store.Seed(t.Context(), liveKey, []string{memberJunk}, 0)
 			require.NoError(t, err)
 
 			objs.Put(keyA, []byte("a1\n"), false)

@@ -3,6 +3,7 @@ package dynamostore
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,6 +21,8 @@ import (
 const (
 	condFreeOrMine = "attribute_not_exists(#o) OR #e < :now OR #o = :me"
 	condMine       = "#o = :me AND #e >= :now"
+	condExtend     = condMine + " AND #e <= :exp" // a renewal never shortens the life of the lock
+	updateKeep     = "SET #o = :me"               // the lock is held and lives longer than the renewal asks: no change
 	updateTake     = "SET #o = :me, #e = :exp"
 	updateRelease  = "REMOVE #o, #e"
 )
@@ -127,28 +130,76 @@ func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error 
 }
 
 // extend pushes the life of the lock forward, when the token still holds it and it has not expired: false when not.
+// It never shortens a lock: when the lock already lives longer than ttl asks, the first request fails its condition and
+// a second one proves that the token holds the lock, changing nothing.
 func (s *Store) extend(ctx context.Context, name, token string, ttl time.Duration) (bool, error) {
 	_, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(s.table), Key: metaKeyOf(name),
-		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String("SET #e = :exp"),
+		ConditionExpression: aws.String(condExtend), UpdateExpression: aws.String("SET #e = :exp"),
 		ExpressionAttributeNames:  lockNames(),
 		ExpressionAttributeValues: lockValues(token, nowMillis(), ttl),
+	})
+	if !failedCondition(err) {
+		return answer(err, "UpdateItem renew")
+	}
+
+	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String(updateKeep),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: lockValues(token, nowMillis(), 0),
 	})
 
 	return answer(err, "UpdateItem renew")
 }
 
 // guardItem is the first item of a transaction that writes anything else of a segment: the metadata item, updated only
-// while the token holds a live lock (condMine), with the life of the lock pushed to its full length. The write that
-// follows in the transaction lands only if this one holds, in the same atomic step. It is an update, not a
-// ConditionCheck, so the IAM list stays as it is.
-func guardItem(table, name string, lease *store.Lease) types.TransactWriteItem {
-	return types.TransactWriteItem{Update: &types.Update{
+// while the token holds a live lock (condMine). With extend the life of the lock is pushed to its full length, but
+// only when that is longer than what is left; without it the item changes nothing. The write that follows in the
+// transaction lands only if this one holds, in the same atomic step. It is an update, not a ConditionCheck, so the IAM
+// list stays as it is.
+func guardItem(table, name string, lease *store.Lease, extend bool) types.TransactWriteItem {
+	update := &types.Update{
 		TableName: aws.String(table), Key: metaKeyOf(name),
-		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String("SET #e = :exp"),
+		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String(updateKeep),
 		ExpressionAttributeNames:  lockNames(),
-		ExpressionAttributeValues: lockValues(lease.Token, nowMillis(), lease.TTL),
-	}}
+		ExpressionAttributeValues: lockValues(lease.Token, nowMillis(), 0),
+	}
+
+	if extend {
+		update.ConditionExpression = aws.String(condExtend)
+		update.UpdateExpression = aws.String("SET #e = :exp")
+		update.ExpressionAttributeValues = lockValues(lease.Token, nowMillis(), lease.TTL)
+	}
+
+	return types.TransactWriteItem{Update: update}
+}
+
+// transact writes items in one transaction that begins with the guard of the lease. A guard that extends fails its
+// condition also when the lock lives longer than the lease asks, and then nothing was written: the transaction is sent
+// once more with a guard that only proves the lock, so that a longer lock is never shortened and a lock that is not
+// the token's is still refused (the error of that second request).
+func (s *Store) transact(
+	ctx context.Context, name string, lease *store.Lease, items ...types.TransactWriteItem,
+) error {
+	err := s.send(ctx, guardItem(s.table, name, lease, true), items)
+	if !canceledCondition(err) {
+		return err
+	}
+
+	return s.send(ctx, guardItem(s.table, name, lease, false), items)
+}
+
+// send is one transaction of the guard and the items.
+func (s *Store) send(ctx context.Context, guard types.TransactWriteItem, items []types.TransactWriteItem) error {
+	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: slices.Concat([]types.TransactWriteItem{guard}, items),
+	})
+	if err != nil {
+		return fmt.Errorf("transaction: %w", err)
+	}
+
+	return nil
 }
 
 // leaseName checks a lease and gives the name of its segment.

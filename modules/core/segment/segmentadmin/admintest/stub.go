@@ -2,6 +2,7 @@ package admintest
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"maps"
@@ -12,8 +13,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
 const (
@@ -118,6 +122,43 @@ func (s *Stub) RefuseUnlinkAt(nth int) {
 
 	s.refuseNth = nth
 }
+
+// Seed puts members in a set of the server, as the data of a test, and sets the expiry of the key when ttl is above
+// zero. It returns how many members were new.
+func (s *Stub) Seed(_ context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	added := s.sadd(append([]string{"SADD", key}, members...), false)
+	if ttl > 0 {
+		s.ttl[key] = strconv.FormatInt(ttl.Milliseconds(), 10)
+	}
+
+	count, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(added), ":"), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("stub: %w", err)
+	}
+
+	return count, nil
+}
+
+// Unseed takes members out of a set of the server, as the data of a test, and returns how many were there.
+func (s *Stub) Unseed(_ context.Context, key string, members []string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removed := s.srem(append([]string{"SREM", key}, members...))
+
+	count, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(removed), ":"), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("stub: %w", err)
+	}
+
+	return count, nil
+}
+
+// Subject is a store of the stub as a subject of the shared cases: the data of a case goes into the stub.
+func (s *Stub) Subject(store segmentadmin.Store) *Subject { return NewSubject(store, s.Seed, s.Unseed) }
 
 // Addr is the address that a client connects to.
 func (s *Stub) Addr() string { return s.ln.Addr().String() }
@@ -710,9 +751,19 @@ func (s *Stub) evalRenew(keys, argv []string) string {
 		return integer(0)
 	}
 
-	s.ttl[keys[0]] = argv[1]
+	s.extend(keys[0], argv[1])
 
 	return integer(1)
+}
+
+// extend is the extend function of the scripts: the life of the key moves only when the new one is longer.
+func (s *Stub) extend(key, ms string) {
+	left, set := strconv.Atoi(s.ttl[key])
+	want, _ := strconv.Atoi(ms)
+
+	if set == nil && left < want {
+		s.ttl[key] = ms
+	}
 }
 
 func (s *Stub) evalApply(keys, argv []string) string {
@@ -725,7 +776,7 @@ func (s *Stub) evalApply(keys, argv []string) string {
 		verb = opSREM
 	}
 
-	s.ttl[keys[0]] = argv[1]
+	s.extend(keys[0], argv[1])
 
 	return s.sadd(append([]string{verb, keys[1]}, argv[3:]...), verb == opSREM)
 }
@@ -924,7 +975,8 @@ func (s *Stub) evalStage(keys, argv []string) string {
 	}
 
 	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[3:]...), false)
-	s.ttl[keys[1]], s.ttl[keys[0]] = argv[1], argv[1]
+	s.ttl[keys[1]] = argv[1]
+	s.extend(keys[0], argv[1])
 
 	return reply
 }

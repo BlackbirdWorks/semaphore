@@ -97,6 +97,12 @@ func RunLockExpiry(t *testing.T, newStore func(t *testing.T) (store.Store, Raw),
 		runLockRenewed(t, newStore)
 	})
 
+	t.Run("a renewal never shortens the lock", func(t *testing.T) {
+		t.Parallel()
+
+		runLockNeverShortened(t, newStore)
+	})
+
 	t.Run("a lock that is dropped blocks the next writer at once and ends by its ttl", func(t *testing.T) {
 		t.Parallel()
 
@@ -320,6 +326,45 @@ func runLockRenewed(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 	// of the server: halfway is far from both a lock that kept its short life and one that never ends
 	ahead := short.lives(ctx, t, raw, lockKey, "renewed")
 	assert.Greater(t, ahead, (lockTTL-shortTTL)/halfway, "the batch renewed the life to the configured ttl")
+
+	require.NoError(t, backend.Unlock(ctx, ref, owner))
+}
+
+// runLockNeverShortened: a renewal (Renew, and the lease of a batch) with a ttl shorter than what is left leaves the
+// longer life, and one with a longer ttl extends it. Each reading is a lock minus a reference taken for the long ttl.
+func runLockNeverShortened(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+	t.Helper()
+
+	backend, raw := newStore(t)
+	_, ref, lockKey := lockWriter(t, backend, lockTTL, segments.ModeSnapshot, store.LayoutSet)
+	ctx := t.Context()
+
+	owner := ref.Name + "-owner"
+	long := newReference(ctx, t, backend, store.LayoutSet, ref, lockTTL)
+
+	held, err := backend.Lock(ctx, ref, owner, lockTTL)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	require.NoError(t, backend.Renew(ctx, ref, owner, shortTTL))
+	assert.InDelta(t, 0, long.lives(ctx, t, raw, lockKey, "renewed short").Seconds(), lifeTolerance.Seconds(),
+		"a renewal with a shorter ttl leaves the longer life")
+
+	_, held, err = backend.Apply(ctx, ref, &store.Change{Token: owner, Batches: [][]string{{"a"}}, TTL: shortTTL})
+	require.NoError(t, err)
+	require.True(t, held)
+	assert.InDelta(t, 0, long.lives(ctx, t, raw, lockKey, "batch short").Seconds(), lifeTolerance.Seconds(),
+		"a batch with a shorter ttl leaves the longer life")
+
+	require.NoError(t, backend.Unlock(ctx, ref, owner))
+
+	held, err = backend.Lock(ctx, ref, owner, shortTTL)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	require.NoError(t, backend.Renew(ctx, ref, owner, lockTTL))
+	assert.InDelta(t, 0, long.lives(ctx, t, raw, lockKey, "renewed long").Seconds(), lifeTolerance.Seconds(),
+		"a renewal with a longer ttl extends the life")
 
 	require.NoError(t, backend.Unlock(ctx, ref, owner))
 }

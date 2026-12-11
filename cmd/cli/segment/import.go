@@ -126,7 +126,7 @@ func (s *session) swap(
 	if !opts.DryRun {
 		var err error
 
-		writer, err = s.writer(0)
+		writer, err = s.swapWriter(opts.TempTTL)
 		if err != nil {
 			return nil, err
 		}
@@ -391,4 +391,14 @@ func (cmd *ImportCmd) openObjects(
 	}
 
 	return stream, nil
+}
+
+// swapWriter is the writer that sets the mark of a swap under the token of the import lock. That lock lives as long as
+// --temp-ttl, so the lease of the writer carries that life and the guard of the write never shortens the lock.
+func (s *session) swapWriter(tempTTL time.Duration) (*segments.Writer, error) {
+	if tempTTL <= 0 {
+		return s.writer(0)
+	}
+
+	return s.writer(0, segments.WithLockTTL(tempTTL))
 }

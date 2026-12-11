@@ -1,6 +1,7 @@
 package segments_test
 
 import (
+	"errors"
 	"io"
 	"slices"
 	"testing"
@@ -246,4 +247,36 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 		assert.Equal(t, before, after, "layout, mode and count are as they were")
 		assert.False(t, mem.Held(ref), "the lock was released by token")
 	})
+}
+
+// TestWriter_lockLostAtTheFirstBatch: a lock that another writer took before the first batch was written leaves the
+// call with ErrLockLost alone (nothing landed, so it is not partial); a lock lost after a batch landed is ErrLockLost
+// inside ErrPartial, with the members that were confirmed.
+func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		after       string
+		wantMembers []string
+		wantPartial bool
+	}{
+		{after: "SETPENDING", wantMembers: []string{}, wantPartial: false},
+		{after: "APPLY", wantMembers: []string{"a"}, wantPartial: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.after, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			writer := newWriter(t, mem, segments.WithSwapShare(0), segments.WithBatchSize(1), segments.WithPipeline(1))
+
+			mem.AfterCall(tt.after, func() { mem.Hold(refOf(segVIP), otherToken) })
+
+			_, err := writer.Add(t.Context(), segVIP, []string{"a", "b"})
+			require.ErrorIs(t, err, segments.ErrLockLost)
+			assert.Equal(t, tt.wantPartial, errors.Is(err, segments.ErrPartial))
+			assert.Equal(t, tt.wantMembers, mem.Members(refOf(segVIP)))
+		})
+	}
 }

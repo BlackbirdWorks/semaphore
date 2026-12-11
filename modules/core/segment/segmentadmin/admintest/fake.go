@@ -165,8 +165,8 @@ func (f *Fake) Ping(ctx context.Context) error {
 	return f.enter(ctx, "PING", "")
 }
 
-// SAdd implements [segmentadmin.Store].
-func (f *Fake) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+// Seed puts members in a set, as the data of a test (the store has no such write).
+func (f *Fake) Seed(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -197,8 +197,8 @@ func (f *Fake) SAdd(ctx context.Context, key string, members []string, ttl time.
 	return added, nil
 }
 
-// SRem implements [segmentadmin.Store].
-func (f *Fake) SRem(ctx context.Context, key string, members []string) (int64, error) {
+// Unseed takes members out of a set, as the data of a test (the store has no such write).
+func (f *Fake) Unseed(ctx context.Context, key string, members []string) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -223,6 +223,9 @@ func (f *Fake) SRem(ctx context.Context, key string, members []string) (int64, e
 
 	return removed, nil
 }
+
+// Subject is the fake as a subject of the shared cases: it seeds itself.
+func (f *Fake) Subject() *Subject { return NewSubject(f, f.Seed, f.Unseed) }
 
 // SetKeys implements [segmentadmin.Store].
 func (f *Fake) SetKeys(ctx context.Context, keys []string) (int64, error) {
@@ -283,7 +286,7 @@ func (f *Fake) Renew(ctx context.Context, key, token string, ttl time.Duration) 
 		return false, nil
 	}
 
-	f.ttls[key] = ttl
+	f.ttls[key] = max(f.ttls[key], ttl) // never shortens
 
 	return true, nil
 }
@@ -381,7 +384,7 @@ func (f *Fake) StageAdd(
 		}
 	}
 
-	f.ttls[tmp], f.ttls[lock] = ttl, ttl
+	f.ttls[tmp], f.ttls[lock] = ttl, max(f.ttls[lock], ttl)
 
 	return added, segmentadmin.Staged, f.lose("SADD")
 }
@@ -673,7 +676,7 @@ func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, 
 			continue
 		}
 
-		f.ttls[apply.Lock] = apply.TTL
+		f.ttls[apply.Lock] = max(f.ttls[apply.Lock], apply.TTL)
 		set := f.sets[apply.Key]
 
 		for _, member := range batch {

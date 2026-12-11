@@ -729,6 +729,10 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 		return fmt.Errorf("replace the members: %w: %w", ErrLockLost, err)
 	}
 
+	if errors.Is(err, store.ErrRefused) && !r.inherited {
+		r.dropPending(ctx) // the store refused the swap before it wrote anything: nothing to announce
+	}
+
 	if err != nil {
 		return fmt.Errorf("replace the members: %w", err)
 	}
@@ -749,6 +753,11 @@ func (r *run) partial(ctx context.Context, err error) error {
 	if errors.Is(err, store.ErrRefused) && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
 		r.dropPending(ctx) // the store refused the call before it wrote anything: nothing to announce
 
+		return err
+	}
+
+	// the first batch met a lock that is not the call's: it wrote nothing, so the call is not partial
+	if errors.Is(err, ErrLockLost) && r.lostLock && !r.unproven && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
 		return err
 	}
 
