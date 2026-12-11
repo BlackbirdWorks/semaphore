@@ -129,10 +129,10 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 	base.TLSClientConfig = tlsCfg
 
 	cfg.TLSClientConfig = rest.TLSClientConfig{}
-	cfg.Transport = answerCap{next: storekit.WholeObjectsOnly(base)}
+	cfg.Transport = newAnswerCap(storekit.WholeObjectsOnly(base))
 
 	if tokenFile != "" {
-		cfg.Transport = fileToken{next: cfg.Transport, path: tokenFile}
+		cfg.Transport = newFileToken(cfg.Transport, tokenFile)
 	}
 
 	cfg.WrapTransport = func(base http.RoundTripper) http.RoundTripper { return c.Tracing.Transport(base) }
@@ -151,6 +151,10 @@ var ErrTokenFile = errors.New("objectstore: the token file cannot be read")
 type fileToken struct {
 	next http.RoundTripper
 	path string
+}
+
+func newFileToken(next http.RoundTripper, path string) fileToken {
+	return fileToken{next: next, path: path}
 }
 
 // RoundTrip implements [http.RoundTripper].

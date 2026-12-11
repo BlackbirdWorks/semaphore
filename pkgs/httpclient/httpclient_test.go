@@ -77,3 +77,54 @@ func TestHelperConstructors(t *testing.T) {
 		})
 	}
 }
+
+type countingTransport struct{ closed *int }
+
+func (countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, http.ErrNotSupported
+}
+func (c countingTransport) CloseIdleConnections() { *c.closed++ }
+
+type plainTransport struct{}
+
+func (plainTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, http.ErrNotSupported
+}
+
+func TestIdleCloserOf(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		build      func(closed *int) http.RoundTripper
+		name       string
+		wantClosed int
+	}{
+		{
+			name:       "a base with the method gets the call",
+			build:      func(closed *int) http.RoundTripper { return countingTransport{closed: closed} },
+			wantClosed: 1,
+		},
+		{
+			name:       "a base without the method has nothing to close",
+			build:      func(*int) http.RoundTripper { return plainTransport{} },
+			wantClosed: 0,
+		},
+		{
+			name:       "no base has nothing to close",
+			build:      func(*int) http.RoundTripper { return nil },
+			wantClosed: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			closed := 0
+
+			httpclient.IdleCloserOf(tt.build(&closed))()
+
+			assert.Equal(t, tt.wantClosed, closed)
+		})
+	}
+}
