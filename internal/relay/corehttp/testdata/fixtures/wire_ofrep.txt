@@ -1,0 +1,222 @@
+## single boolean
+status: 200 OK
+header Content-Length: 238
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 238
+body: "{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"team\":\"core\"}}\n"
+
+## single string
+status: 200 OK
+header Content-Length: 141
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 141
+body: "{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## single integer
+status: 200 OK
+header Content-Length: 137
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 137
+body: "{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## single float
+status: 200 OK
+header Content-Length: 136
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 136
+body: "{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## single object
+status: 200 OK
+header Content-Length: 183
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 183
+body: "{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+
+## single flag not found
+status: 404 Not Found
+header Content-Length: 115
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 115
+body: "{\"errorCode\":\"FLAG_NOT_FOUND\",\"errorDetails\":\"Error while evaluating the flag: missing-flag\",\"key\":\"missing-flag\"}\n"
+
+## single unauthorised
+status: 401 Unauthorized
+header Content-Length: 46
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 46
+body: "{\"message\":\"missing value in request header\"}\n"
+
+## single wrong key
+status: 401 Unauthorized
+header Content-Length: 27
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 27
+body: "{\"message\":\"Unauthorized\"}\n"
+
+## single wrong content type
+status: 400 Bad Request
+header Content-Length: 125
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 125
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=415, message=Unsupported Media Type\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## single invalid JSON
+status: 400 Bad Request
+header Content-Length: 180
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 180
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## single over the limit, declared
+status: 400 Bad Request
+header Content-Length: 151
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 151
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: 1048577 bytes, the limit is 1048576\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## single over the limit, chunked
+status: 400 Bad Request
+header Content-Length: 136
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 136
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## single declared longer than sent
+status: 400 Bad Request
+header Content-Length: 134
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 134
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## single declared shorter than sent
+status: 400 Bad Request
+header Content-Length: 180
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 180
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+
+## bulk success
+status: 200 OK
+header Content-Length: 868
+header Content-Type: application/json
+header Etag: "868-1d29e1a2db7b12f4277c8b9872e71fb6a0888028"
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 868
+body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
+
+## bulk success plain
+status: 200 OK
+header Content-Length: 835
+header Content-Type: application/json
+header Etag: "835-ca7d7a7a63f8da6a4cf9c8c27cda48fdbe162b43"
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 835
+body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
+
+## bulk over the limit, declared
+status: 400 Bad Request
+header Content-Length: 133
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 133
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: 1048577 bytes, the limit is 1048576\",\"reason\":\"ERROR\"}\n"
+
+## bulk over the limit, chunked
+status: 400 Bad Request
+header Content-Length: 118
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 118
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\"}\n"
+
+## bulk declared longer than sent
+status: 400 Bad Request
+header Content-Length: 116
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 116
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\"}\n"
+
+## bulk declared shorter than sent
+status: 400 Bad Request
+header Content-Length: 162
+header Content-Type: application/json
+header Vary: Origin
+header X-Content-Type-Options: nosniff
+header X-Gofeatureflag-Version: 
+header X-Semaphore-Version: 
+content length: 162
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\"}\n"
+
