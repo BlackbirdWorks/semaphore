@@ -25,8 +25,10 @@ type attrs = map[string]types.AttributeValue
 // fakeClient is a deterministic fake of the two calls that the provider makes: an in-memory table, with the limits of
 // the service that matter (100 keys for a BatchGetItem, a page size for Query) and faults a test arranges.
 type fakeClient struct {
-	failBatch   error
-	failSegs    map[string]bool
+	failBatch error
+	failSegs  map[string]bool
+	// failKeys fails a whole request that asks for the partition key, with the error.
+	failKeys    map[string]error
 	hold        chan struct{}
 	entered     chan struct{}
 	table       map[[2]string]attrs
@@ -79,6 +81,12 @@ func (f *fakeClient) BatchGetItem(
 
 	if f.failBatch != nil {
 		return nil, f.failBatch
+	}
+
+	for _, key := range req.Keys {
+		if err, ok := f.failKeys[text(key[dynamoproto.AttrPK])]; ok {
+			return nil, err
+		}
 	}
 
 	if len(req.Keys) > dynamoproto.MaxBatchKeys {
