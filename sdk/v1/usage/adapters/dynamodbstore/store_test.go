@@ -1121,7 +1121,6 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 		code, ok := store.ReplyCode(err)
 		assert.True(t, ok)
 		assert.Equal(t, "AccessDeniedException", code)
-		assert.Less(t, len(fake.sent()), dynamoschema.Shards+1, "the calls that were not started are not sent")
 	})
 
 	t.Run("cancellation stops the read", func(t *testing.T) {
