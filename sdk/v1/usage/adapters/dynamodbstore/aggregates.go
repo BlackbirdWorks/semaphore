@@ -1,0 +1,148 @@
+package dynamodbstore
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+)
+
+// folded reports whether the bucket that starts at start is old enough for the roll-up to have folded it: the first
+// pass is due at [dynamoschema.FirstPassAt]. A younger bucket is read from the packed items, and never from the
+// aggregates (a fold of a bucket that a writer may still change would be an undercount).
+func folded(res store.Granularity, start time.Time, now int64) bool {
+	return !time.Unix(now, 0).Before(dynamoschema.FirstPassAt(start.Add(res.Step())))
+}
+
+func aggregateOf(res store.Granularity, flagSet string, start time.Time) string {
+	if res == store.Day {
+		return dynamoschema.AggDayPK(flagSet, start)
+	}
+
+	return dynamoschema.AggHourPK(flagSet, start)
+}
+
+// bucketAggregate is what the reads found of the aggregates of one bucket: whether its marker is there, and
+// the count of each flag. Nothing is added to the answer until the marker is known: a bucket without one is read from
+// packed items.
+type bucketAggregate struct {
+	counts map[string]int64
+	marked bool
+}
+
+// aggregates collects what the parallel reads find of the aggregates, for each position of the answer.
+type aggregates struct {
+	byPos map[int]*bucketAggregate
+	mu    sync.Mutex
+}
+
+func (a *aggregates) at(pos int) *bucketAggregate {
+	held, ok := a.byPos[pos]
+	if !ok {
+		held = &bucketAggregate{counts: map[string]int64{}}
+		a.byPos[pos] = held
+	}
+
+	return held
+}
+
+// take records one item of the aggregate partition of the bucket at pos: the marker, or the aggregate of a flag.
+func (a *aggregates) take(pos int, partition string, held item, now int64) {
+	sortKey, ok := text(held, dynamoschema.AttrSK)
+	key, okPK := text(held, dynamoschema.AttrPK)
+
+	if !ok || !okPK || key != partition || !live(held, now) {
+		return
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if sortKey == dynamoschema.MarkerSK {
+		a.at(pos).marked = true
+
+		return
+	}
+
+	flag, isFlag := dynamoschema.FlagOfAggSK(sortKey)
+	count, okN := number(held, dynamoschema.AttrN)
+
+	if isFlag && okN && count >= 0 && dynamoschema.HoldableFlag(flag) {
+		a.at(pos).counts[flag] = count
+	}
+}
+
+// commit adds the aggregates of the buckets that have a marker to the answer, and returns the positions of the ones
+// that have none (the roll-up has not folded them).
+func (a *aggregates) commit(found *tally, positions []int) []int {
+	var missing []int
+
+	for _, pos := range positions {
+		held := a.byPos[pos]
+		if held == nil || !held.marked {
+			missing = append(missing, pos)
+
+			continue
+		}
+
+		for flag, count := range held.counts {
+			found.add(flag, pos, count)
+		}
+	}
+
+	return missing
+}
+
+// aggregateTasks are the reads of the aggregates of the buckets at the positions: for named flags one BatchGetItem
+// chain over the marker and the flag items of every bucket, for a whole set one Query of the aggregate partition of
+// each bucket (its marker is its first item).
+func (s *Store) aggregateTasks(
+	aggs *aggregates, flagSet string, res store.Granularity, starts []time.Time, positions []int, keys []string,
+	now int64,
+) []func(context.Context) error {
+	if len(positions) == 0 {
+		return nil
+	}
+
+	if len(keys) == 0 {
+		tasks := make([]func(context.Context) error, 0, len(positions))
+
+		for _, pos := range positions {
+			partition := aggregateOf(res, flagSet, starts[pos])
+
+			tasks = append(tasks, func(ctx context.Context) error {
+				return s.queryAll(ctx, s.partitionQuery(partition, now), func(held item) bool {
+					aggs.take(pos, partition, held, now)
+
+					return true
+				})
+			})
+		}
+
+		return tasks
+	}
+
+	named := namedKeys(keys, dynamoschema.HoldableFlag)
+	byPartition := make(map[string]int, len(positions))
+	wanted := make([]item, 0, len(positions)*(len(named)+1))
+
+	for _, pos := range positions {
+		partition := aggregateOf(res, flagSet, starts[pos])
+		byPartition[partition] = pos
+
+		wanted = append(wanted, keyOf(partition, dynamoschema.MarkerSK))
+
+		for _, key := range named {
+			wanted = append(wanted, keyOf(partition, dynamoschema.AggSK(key)))
+		}
+	}
+
+	return s.batchGet(wanted, func(held item) {
+		partition, _ := text(held, dynamoschema.AttrPK)
+		if pos, ok := byPartition[partition]; ok {
+			aggs.take(pos, partition, held, now)
+		}
+	})
+}

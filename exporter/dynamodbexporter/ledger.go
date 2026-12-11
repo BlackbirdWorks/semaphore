@@ -16,14 +16,14 @@ import (
 const (
 	// lateness is how long after its end a bucket keeps the running totals of this writer. A record of a bucket that
 	// is older than that, and that has no running total any more, goes the late way (see [ledger.absorb]).
-	lateness = time.Hour
+	lateness = dynamoschema.Lateness
 	// lateIdle is how long an item of the late way (a record for a bucket that closed and has no running total any more)
 	// stays in memory after its last change: a stream of late records of one (bucket, kind, shard) rewrites that one
 	// item, with absolute totals and a rising version, in place of making an item for each batch.
 	lateIdle = time.Hour
-	// maxDirtyAge is how long a total that could not be written is kept after its bucket closed: older than that it
+	// maxDirtyAge is how long a total that could not be written is kept after its bucket ended: older than that it
 	// is dropped (and counted in [Stats.Aged]), so that a store that stays down does not grow the memory for ever.
-	maxDirtyAge = 24 * time.Hour
+	maxDirtyAge = dynamoschema.MaxDirtyAge
 	// lastUseInterval is how often one relay writes the last use of one flag: the first use it sees in the process, and
 	// then at most once in this time.
 	lastUseInterval = 10 * time.Minute
@@ -81,8 +81,6 @@ type counter struct {
 // part for the life of the bucket in the process, so no flag is in two parts.
 type packed struct {
 	expire time.Time
-	// since is when the item was made in memory: with the end of its bucket it dates the age cap.
-	since time.Time
 	// touched is when a record last came into the item: it dates the idle end of an item of the late way.
 	touched time.Time
 	placed  map[string]int
@@ -143,6 +141,9 @@ type Stats struct {
 	// Refused is the number of items (parts) that DynamoDB refused for good (a validation error of the item itself) and
 	// that were dropped: never written again and never sealed, what they stored earlier stays stored.
 	Refused int
+	// TooLate is the number of records dropped because their bucket ended more than the age cap ago: the roll-up may
+	// have folded that bucket for good, so nothing is written for it any more.
+	TooLate int
 	// Lost is the number of totals that the last Close could not write.
 	Lost int
 }
@@ -364,6 +365,13 @@ func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bu
 
 			key := itemKey{set: set, shard: dynamoschema.Shard(flag), start: bucket.Start.Unix(), day: day}
 
+			if !now.Before(bucketEnd(key).Add(maxDirtyAge)) {
+				// the roll-up may have folded this bucket for good (see [dynamoschema.MaxDirtyAge]): never write it
+				l.stats.TooLate++
+
+				continue
+			}
+
 			held := l.items[key]
 			if held == nil && closed(key, now) {
 				key.generation = l.lateGeneration(key)
@@ -371,7 +379,7 @@ func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bu
 			}
 
 			if held == nil {
-				held = &packed{since: now, placed: map[string]int{}, base: baseSize(key)}
+				held = &packed{placed: map[string]int{}, base: baseSize(key)}
 				l.items[key] = held
 			}
 
@@ -531,12 +539,9 @@ func (l *ledger) age(now time.Time) {
 			continue
 		}
 
-		from := bucketEnd(key)
-		if held.since.After(from) {
-			from = held.since
-		}
-
-		if now.Sub(from) >= maxDirtyAge {
+		// the age is the one of the bucket, whenever the item was made in memory: nothing is written once the final
+		// pass of the roll-up may have run (see [dynamoschema.MaxDirtyAge])
+		if now.Sub(bucketEnd(key)) >= maxDirtyAge {
 			l.forget(key)
 			l.stats.Aged += dirty
 		}

@@ -30,6 +30,14 @@
 // partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A last use is
 // one shared item for each flag.
 //
+// Roll-up: [Roller.RollUp] folds closed buckets into one item for each flag ("u4#<h|d>#<bucket>#<flag set>", sort key
+// "f" and the flag key) and a marker ("!", written last, with the time and the number of the pass and whether it is
+// final). The fold is a pure function of the packed items: the sum of the flag over all of them, plus the shared item
+// of earlier versions; it never changes or deletes a packed item. A bucket is read from its aggregates only when it is
+// past the first pass ([dynamoschema.FirstPassAt]) and has a marker; any other bucket is read from the packed items, so
+// a read never depends on the roll-up having run. Between the first and the final pass ([dynamoschema.FinalPassAt])
+// the aggregate misses what a relay writes late, until the next pass.
+//
 // Cost: counts are, for each bucket, one Query of the shard partition of a flag for all its named flags of that shard
 // (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that
 // come back, not the read units, which bill the size of the items read), and one BatchGetItem for the shared items of

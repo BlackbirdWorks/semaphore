@@ -81,12 +81,19 @@ func TestStore_Calls(t *testing.T) {
 		render   func(*fakeTable) string
 		name     string
 		wantFile string
+		// young reads with the clock of the packed rows (see [countsNow])
+		young bool
 	}{
-		{name: "named hourly counts", wantFile: "counts_named.txt", run: func(r *dynamodbstore.Store) error {
-			_, err := r.Counts(ctx, setName, store.Hour, hourStart(1), hourStart(3), []string{flagA, flagB})
+		{
+			name:     "named hourly counts",
+			young:    true,
+			wantFile: "counts_named.txt",
+			run: func(r *dynamodbstore.Store) error {
+				_, err := r.Counts(ctx, setName, store.Hour, hourStart(1), hourStart(3), []string{flagA, flagB})
 
-			return passed(err)
-		}},
+				return passed(err)
+			},
+		},
 		{
 			name:     "whole daily counts",
 			wantFile: "counts_whole.txt",
@@ -124,7 +131,13 @@ func TestStore_Calls(t *testing.T) {
 			t.Parallel()
 
 			fake := &fakeTable{}
-			require.NoError(t, tt.run(newStore(t, fake)))
+			reader := newStore(t, fake)
+
+			if tt.young {
+				reader = newCountsStore(t, fake)
+			}
+
+			require.NoError(t, tt.run(reader))
 
 			got := fake.rendered()
 			if tt.render != nil {
@@ -309,7 +322,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 		day := hourStart(0)
 		fake := &fakeTable{items: []item{bucketItem(dayBase(setName, day), flagA, "4")}}
 
-		got, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, day, day.Add(24*time.Hour), nil)
+		got, err := newCountsStore(t, fake).Counts(t.Context(), setName, store.Day, day, day.Add(24*time.Hour), nil)
 		require.NoError(t, err)
 		assert.Equal(t, map[string][]int64{flagA: {4}}, counts(got))
 	})
@@ -339,7 +352,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 			}
 
 			fake := &fakeTable{items: []item{bucketItem(hourBase(setName, hourStart(1)), "flag-007", "9")}}
-			got, err := newStore(t, fake).
+			got, err := newCountsStore(t, fake).
 				Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(1+tt.hours), keys)
 			require.NoError(t, err)
 			require.Len(t, got, tt.keys)
@@ -362,7 +375,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 			},
 		}
 
-		got, err := newStore(
+		got, err := newCountsStore(
 			t,
 			fake,
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA, flagB})
@@ -376,7 +389,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 
 		fake := &fakeTable{leave: func(_, keys int) int { return keys }}
 
-		_, err := newStore(
+		_, err := newCountsStore(
 			t,
 			fake,
 		).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
@@ -395,7 +408,7 @@ func TestStore_Counts_DaysAndChunks(t *testing.T) {
 			return nil
 		}
 
-		_, err := newStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+		_, err := newCountsStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
 		require.ErrorIs(t, err, context.Canceled)
 	})
 }
@@ -458,7 +471,7 @@ func TestStore_Counts_Arguments(t *testing.T) {
 			t.Parallel()
 
 			fake := &fakeTable{}
-			_, err := newStore(t, fake).Counts(t.Context(), tt.set, tt.res, tt.from, tt.until, nil)
+			_, err := newCountsStore(t, fake).Counts(t.Context(), tt.set, tt.res, tt.from, tt.until, nil)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -966,7 +979,10 @@ func TestStore_Counts_SumsWriters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), tt.keys)
+			got, err := newCountsStore(
+				t,
+				fake,
+			).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), tt.keys)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, counts(got))
 		})
@@ -985,7 +1001,7 @@ func TestStore_Counts_Pages(t *testing.T) {
 		fake.items = append(fake.items, writerItem(hour1, flagA, writer, "2"))
 	}
 
-	got, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+	got, err := newCountsStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
 	require.NoError(t, err)
 	assert.Equal(t, map[string][]int64{flagA: {20}}, counts(got))
 }
@@ -1005,7 +1021,7 @@ func TestStore_Counts_WholeSetEqualsFlags(t *testing.T) {
 		want[flag] = []int64{int64(i + 2)}
 	}
 
-	reader := newStore(t, fake)
+	reader := newCountsStore(t, fake)
 
 	whole, err := reader.Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
 	require.NoError(t, err)
@@ -1049,7 +1065,7 @@ func TestStore_Counts_WholeSetCalls(t *testing.T) {
 
 			t.Cleanup(cancel)
 
-			_, err := newStore(t, fake).Counts(ctx, setName, tt.res, tt.from, tt.to, nil)
+			_, err := newCountsStore(t, fake).Counts(ctx, setName, tt.res, tt.from, tt.to, nil)
 			require.NoError(t, err)
 
 			calls := fake.sent()
@@ -1079,7 +1095,7 @@ func TestStore_Counts_WholeSetPartitions(t *testing.T) {
 	t.Parallel()
 
 	fake := &fakeTable{}
-	_, err := newStore(t, fake).Counts(t.Context(), setName, store.Day, hourStart(5), hourStart(6), nil)
+	_, err := newCountsStore(t, fake).Counts(t.Context(), setName, store.Day, hourStart(5), hourStart(6), nil)
 	require.NoError(t, err)
 
 	want := make([]string, 0, dynamoschema.Shards+1)
@@ -1115,7 +1131,7 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 			return nil
 		}}
 
-		_, err := newStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
+		_, err := newCountsStore(t, fake).Counts(t.Context(), setName, store.Hour, hourStart(1), hourStart(2), nil)
 		require.ErrorIs(t, err, store.ErrReplied)
 
 		code, ok := store.ReplyCode(err)
@@ -1135,7 +1151,7 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 			return nil
 		}}
 
-		_, err := newStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
+		_, err := newCountsStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
 		require.ErrorIs(t, err, context.Canceled)
 		assert.LessOrEqual(t, len(fake.sent()), 40+32, "no new call starts after the cancel, but the ones in flight")
 	})

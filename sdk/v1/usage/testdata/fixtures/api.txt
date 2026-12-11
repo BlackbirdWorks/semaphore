@@ -170,12 +170,14 @@ var (
 
 ## sdk/v1/usage/adapters/dynamodbstore
 const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
+func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
 func New(client Client, table string, opts ...Option) (*Store, error)
+func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, error)
 func WithNow(now func() "time".Time) Option
 func WithReadTimeout(timeout "time".Duration) Option
 type Client interface {
@@ -187,6 +189,31 @@ type Client interface {
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
 }
 type Option func(*config)
+type RollUpClient interface {
+	Client
+	BatchWriteItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemOutput, error)
+}
+type RollUpOptions struct {
+	From, Until	"time".Time
+
+	FlagSets	[]string
+
+	Kinds	[]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity
+}
+type RollUpReport struct {
+	BucketsFolded, BucketsFinal, BucketsDone, BucketsWaiting	int
+
+	ShardsFolded, ShardsSkipped	int
+
+	ItemsWritten	int
+
+	Reads, Writes	int
+}
+type Roller struct {
+	// contains filtered or unexported fields
+}
 type Store struct {
 	// contains filtered or unexported fields
 }
@@ -194,6 +221,11 @@ var (
 	ErrNilClient	= "errors".New("usage: nil dynamodb client")
 
 	ErrInvalidTable	= "errors".New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
+)
+var (
+	ErrNoFlagSets	= "errors".New("usage: roll-up needs the flag sets to fold")
+
+	ErrNilRollUpClient	= "errors".New("usage: nil dynamodb client for the roll-up")
 )
 
 ## sdk/v1/usage/adapters/mongostore
@@ -286,16 +318,39 @@ const (
 	AttrVersion	= "v"
 	AttrAt		= "at"
 	AttrExp		= "exp"
+	AttrPass	= "pass"
+	AttrFinal	= "final"
+	AttrDigest	= "d"
 	AttrGPK		= "gpk"
 	AttrGSK		= "gsk"
+)
+const (
+	Lateness	= "time".Hour
+
+	MaxDirtyAge	= 24 * "time".Hour
+
+	SealDelay	= 5 * "time".Minute
+
+	ReplicationMargin	= 15 * "time".Minute
+)
+const (
+	MarkerSK = "!"
 )
 const DefaultTable = "semaphore_usage"
 const LastIndex = "last-index"
 const MaxFlagBytes = 1003
 const Shards = 256
+func AggDayPK(flagSet string, start "time".Time) string
+func AggHourPK(flagSet string, start "time".Time) string
+func AggSK(flag string) string
 func CounterSK(writer string, part int) string
 func DayPK(flagSet string, start "time".Time, shard string) string
 func ErrorCode(err error) (string, bool)
+func FinalPassAt(end "time".Time) "time".Time
+func FirstPassAt(end "time".Time) "time".Time
+func FlagOfAggSK(sortKey string) (string, bool)
+func FoldDayPK(flagSet string, start "time".Time) string
+func FoldHourPK(flagSet string, start "time".Time) string
 func HoldableFlag(flag string) bool
 func HoldableSet(flagSet string) bool
 func HourPK(flagSet string, start "time".Time, shard string) string

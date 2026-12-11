@@ -21,6 +21,9 @@ const (
 	AttrVersion = "v"
 	AttrAt      = "at"
 	AttrExp     = "exp"
+	AttrPass    = "pass"
+	AttrFinal   = "final"
+	AttrDigest  = "d"
 	AttrGPK     = "gpk"
 	AttrGSK     = "gsk"
 )
@@ -58,6 +61,8 @@ const (
 	// many flags in a map. The unreleased version "u2" (one item for each flag and writer) is gone and not read.
 	version     = "u3"
 	lastVersion = "u1"
+	aggVersion  = "u4"
+	foldVersion = "u4s"
 	sep         = "#"
 	lastTag     = "last"
 	hourTag     = "h"
@@ -163,4 +168,71 @@ func HoldableFlag(flag string) bool {
 func HoldableSet(flagSet string) bool {
 	return len(flagSet) <= maxSortKey && utf8.ValidString(flagSet) &&
 		len(escape(flagSet))+longestPrefix <= maxPartitionKey
+}
+
+// The times that fix when the roll-up may fold a bucket. The exporter and the roll-up read them from here, so that
+// they cannot drift: the exporter keeps the running totals of a bucket for [Lateness] after its end, drops what it
+// could not write after [MaxDirtyAge] and writes nothing for a bucket that ended longer ago than that, and the roll-up
+// waits for them (and for [SealDelay] and [ReplicationMargin]) before its first and its final pass.
+const (
+	// Lateness is how long after its end a bucket keeps the running totals of a writer.
+	Lateness = time.Hour
+	// MaxDirtyAge is how long after the end of its bucket a writer may still write a total: older than that, a record
+	// is dropped and counted, and a total that is not written yet is dropped.
+	MaxDirtyAge = 24 * time.Hour
+	// SealDelay is the time a relay needs, after a bucket closes, to write its last totals: a few of the one minute
+	// passes of the background retry.
+	SealDelay = 5 * time.Minute
+	// ReplicationMargin is the time that a write of one region of a global table is given to reach the others.
+	ReplicationMargin = 15 * time.Minute
+)
+
+// FirstPassAt is the time from which the roll-up folds a bucket that ends at end for the first time: every writer has
+// sealed it, and what they wrote has reached every region.
+func FirstPassAt(end time.Time) time.Time { return end.Add(Lateness + SealDelay + ReplicationMargin) }
+
+// FinalPassAt is the time from which the roll-up folds a bucket for the last time: no writer writes it any more.
+func FinalPassAt(end time.Time) time.Time {
+	return end.Add(MaxDirtyAge + SealDelay + ReplicationMargin)
+}
+
+// aggPrefix and markerSK make the sort keys of an aggregate partition. Every flag item has a sort key that starts
+// with [aggPrefix] and the marker's is [MarkerSK]: they differ in the first byte whatever the flag key is, and the
+// marker's byte sorts before the flag items'.
+const (
+	aggPrefix = "f"
+	// MarkerSK is the sort key of the marker of a folded bucket, the first item of its aggregate partition.
+	MarkerSK = "!"
+)
+
+// AggHourPK is the partition key of the aggregates of the hour that starts at start in a flag set: one item for each
+// flag ([AggSK]) and the marker ([MarkerSK]).
+func AggHourPK(flagSet string, start time.Time) string {
+	return aggVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
+}
+
+// AggDayPK is the partition key of the aggregates of the day that starts at start; see [AggHourPK].
+func AggDayPK(flagSet string, start time.Time) string {
+	return aggVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
+}
+
+// AggSK is the sort key of the aggregate of a flag: a prefix and the flag key, so that no flag key can equal
+// [MarkerSK].
+func AggSK(flag string) string { return aggPrefix + flag }
+
+// FlagOfAggSK is the flag key of an aggregate sort key; false for the marker or any key that is not one.
+func FlagOfAggSK(sortKey string) (string, bool) {
+	flag, ok := strings.CutPrefix(sortKey, aggPrefix)
+
+	return flag, ok
+}
+
+// FoldHourPK is the partition key of the fold state of the hour that starts at start: one item for each shard.
+func FoldHourPK(flagSet string, start time.Time) string {
+	return foldVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
+}
+
+// FoldDayPK is the partition key of the fold state of the day that starts at start.
+func FoldDayPK(flagSet string, start time.Time) string {
+	return foldVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
 }

@@ -13,7 +13,7 @@ key: #pk = :p
 filter: attribute_not_exists(#exp) OR #exp > :now
 project: #pk, #exp, #c.#f0
 names: [#c=c #exp=exp #f0=a #pk=pk]
-values: {:now=4085294400 :p="u3#h#2099-06-15T01#default#2c"}
+values: {:now=4085170200 :p="u3#h#2099-06-15T01#default#2c"}
 consistent: true
 -- next call
 query
@@ -21,7 +21,7 @@ key: #pk = :p
 filter: attribute_not_exists(#exp) OR #exp > :now
 project: #pk, #exp, #c.#f0
 names: [#c=c #exp=exp #f0=a #pk=pk]
-values: {:now=4085294400 :p="u3#h#2099-06-15T02#default#2c"}
+values: {:now=4085170200 :p="u3#h#2099-06-15T02#default#2c"}
 consistent: true
 -- next call
 query
@@ -29,7 +29,7 @@ key: #pk = :p
 filter: attribute_not_exists(#exp) OR #exp > :now
 project: #pk, #exp, #c.#f0
 names: [#c=c #exp=exp #f0=b #pk=pk]
-values: {:now=4085294400 :p="u3#h#2099-06-15T01#default#e5"}
+values: {:now=4085170200 :p="u3#h#2099-06-15T01#default#e5"}
 consistent: true
 -- next call
 query
@@ -37,5 +37,5 @@ key: #pk = :p
 filter: attribute_not_exists(#exp) OR #exp > :now
 project: #pk, #exp, #c.#f0
 names: [#c=c #exp=exp #f0=b #pk=pk]
-values: {:now=4085294400 :p="u3#h#2099-06-15T02#default#e5"}
+values: {:now=4085170200 :p="u3#h#2099-06-15T02#default#e5"}
 consistent: true
