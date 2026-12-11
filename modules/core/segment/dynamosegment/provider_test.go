@@ -430,7 +430,8 @@ func TestProvider_RefreshMeta_BadItem(t *testing.T) {
 	fake.meta("bad", attrs{attrVer: &types.AttributeValueMemberS{Value: "x"}})
 	fake.meta("good", attrs{attrVer: num(2)})
 
-	prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly("bad", "good")})
+	following := map[string]dynamosegment.SegmentOptions{"bad": {MetaVersion: true}, "good": {MetaVersion: true}}
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: following})
 
 	err := prov.RefreshMeta(context.Background())
 	require.ErrorIs(t, err, dynamosegment.ErrBadMeta)

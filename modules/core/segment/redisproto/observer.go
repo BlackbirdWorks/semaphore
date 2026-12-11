@@ -18,6 +18,9 @@ type Observation struct {
 	// RoundTrips is the number of pipelines the call sent: 0 when nothing was sent, 1 usually, 2 when the store
 	// answered NOSCRIPT and the script was sent again with its text.
 	RoundTrips int
+	// ConsistentWindow is the number of requests of the call that read consistently only because a followed version of a
+	// segment changed lately (the DynamoDB provider; zero elsewhere).
+	ConsistentWindow int
 	// Duration is the time of the call, read from the clock package.
 	Duration time.Duration
 	// Failure is the class of the failure, ClassNone when the call returned no error.
@@ -44,14 +47,16 @@ type Stats struct {
 	// Oversized is the number of lookups left Unknown because the id was too long.
 	Oversized  uint64
 	RoundTrips uint64
-	Duration   time.Duration
+	// ConsistentWindow is the number of requests that read consistently because a followed version changed lately.
+	ConsistentWindow uint64
+	Duration         time.Duration
 }
 
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
-	calls, lookups, answered, unknown, oversized, roundTrips, canceled atomic.Uint64
-	duration                                                           atomic.Int64
-	failures                                                           [numClasses]atomic.Uint64
+	calls, lookups, answered, unknown, oversized, roundTrips, canceled, window atomic.Uint64
+	duration                                                                   atomic.Int64
+	failures                                                                   [numClasses]atomic.Uint64
 }
 
 // Observe implements [Observer].
@@ -62,6 +67,7 @@ func (c *Counters) Observe(obs Observation) {
 	c.unknown.Add(uint64(max(obs.Unknown, 0)))
 	c.oversized.Add(uint64(max(obs.Oversized, 0)))
 	c.roundTrips.Add(uint64(max(obs.RoundTrips, 0)))
+	c.window.Add(uint64(max(obs.ConsistentWindow, 0)))
 	c.duration.Add(int64(max(obs.Duration, 0)))
 
 	switch {
@@ -75,15 +81,16 @@ func (c *Counters) Observe(obs Observation) {
 // Snapshot returns the current counts.
 func (c *Counters) Snapshot() Stats {
 	stats := Stats{
-		Calls:      c.calls.Load(),
-		Canceled:   c.canceled.Load(),
-		Lookups:    c.lookups.Load(),
-		Answered:   c.answered.Load(),
-		Unknown:    c.unknown.Load(),
-		Oversized:  c.oversized.Load(),
-		RoundTrips: c.roundTrips.Load(),
-		Duration:   time.Duration(c.duration.Load()),
-		Failures:   make(map[string]uint64),
+		Calls:            c.calls.Load(),
+		Canceled:         c.canceled.Load(),
+		Lookups:          c.lookups.Load(),
+		Answered:         c.answered.Load(),
+		Unknown:          c.unknown.Load(),
+		Oversized:        c.oversized.Load(),
+		RoundTrips:       c.roundTrips.Load(),
+		ConsistentWindow: c.window.Load(),
+		Duration:         time.Duration(c.duration.Load()),
+		Failures:         make(map[string]uint64),
 	}
 
 	for _, class := range Classes() {

@@ -148,17 +148,21 @@ aws dynamodb update-item --region eu-west-1 --table-name semaphore_flags \
   --expression-attribute-values '{":ids": {"SS": ["bob@example.com"]}}'
 ```
 
-DynamoDB removes an item whose set is empty, so an emptied segment has no item: it reads as a segment that does not
-exist, see `missingKey`. A `lookup` segment of this layout reads the whole item for each evaluation. A small set (up to
+DynamoDB removes the attribute `ids` when its last member is deleted. An item that exists with no `ids` is an empty
+set: every id is not a member. An emptied segment that has no item at all reads as a segment that does not exist, see
+`missingKey`. An `ids` that is present and is not a String Set (a string, a list, a number set) is an error, not an
+empty set: the lookups of that segment are unknown (`onError` applies), a snapshot pull fails and keeps its last good set,
+and the relay logs one warning for the segment. Valkey answers a key of another type the same way. A `lookup` segment of this layout reads the whole item for each evaluation. A small set (up to
 `maxEntries` members) is held in memory by the relay and answered with no call, as on Valkey.
 
 ### Metadata and the version
 
 The item `pk = s1#<segment>`, `sk = meta` is optional. A writer keeps in it the attribute `version` (a number that only
-grows) and `updatedAt` (Unix milliseconds, UTC). The relay reads the metadata items of the connection with one
-`BatchGetItem` at every interval. When the `version` of a segment that declares no `version` in its definition changes,
-the relay pulls a `snapshot` segment again and drops the cached answers of a `lookup` segment. After a hand edit, raise
-it:
+grows) and `updatedAt` (Unix milliseconds, UTC). Every 5 seconds the relay reads, with one consistent `BatchGetItem`,
+the metadata items of the segments that follow it: a `snapshot` segment, and a `lookup` segment with a cache, that
+declares no `version`. A segment with a `version.key`, or with no cache, has its item left alone. When the `version` of a segment that declares no `version` in its definition changes,
+the relay pulls a `snapshot` segment again and drops the cached answers of a `lookup` segment. Any new
+`version` counts as a change, also a lower one (a restored table). After a hand edit, raise it:
 
 ```shell
 aws dynamodb update-item --region eu-west-1 --table-name semaphore_flags \
@@ -167,7 +171,14 @@ aws dynamodb update-item --region eu-west-1 --table-name semaphore_flags \
   --expression-attribute-values '{":now": {"N": "1796000000000"}, ":one": {"N": "1"}}'
 ```
 
-`ADD` creates the item at version 1 when it does not exist. With `version.key: <pk value>` in the definition the relay
+`ADD` creates the item at version 1 when it does not exist. If a metadata item that the relay followed is deleted, that is
+a change too: the relay drops the cached answers and the held set of that segment once, and then treats the segment as
+one with no metadata (the cache time bounds the answers). A failed read of the metadata drops nothing.
+
+With the default `consistentRead: false` a lookup can see the new `version` before the changed member item is readable.
+So after the relay sees a new `version` of a segment, it reads the members of that segment with a consistent read for one
+more interval (5 seconds), and so is the whole request of an evaluation that also asks for other segments, because
+`BatchGetItem` sets the read for the table. These reads cost 1 read unit instead of 0.5 per item, only after a change. With `version.key: <pk value>` in the definition the relay
 reads the attribute `version` (string or number) of the item with that partition key and the sort key `meta` instead,
 and ignores the metadata.
 
@@ -177,6 +188,7 @@ and ignores the metadata.
 |---|---|---|---|
 | `table` | connection | `semaphore_flags` | The table of the flags and the segments |
 | `consistentRead` | connection | `false` | `true` makes the reads of the lookups and of the metadata strongly consistent: twice the read units, never older than the last write. An eventually consistent read is normally less than a second behind. The read of the set for a held set or a snapshot is always consistent |
+| `lookupTimeout` | connection | `100ms` | Bounds the `BatchGetItem` of the lookups of one evaluation (the re-asks included). A longer call ends as a timeout and the lookups are unknown. The metadata, version and snapshot reads use `timeouts.request` |
 | `layout` | definition | see above | `keys` or `set` |
 | `key` | definition | not allowed | The items are named by the segment name |
 
@@ -198,14 +210,16 @@ The relay only reads the table and not the index `members_idx`:
 
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
-- An id is 1 to 1,980 bytes of UTF-8. An empty id, or one that is not valid UTF-8, is not a member and costs no call. A
-  longer id is unknown (`onError` applies).
+- An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`
+  first, which is 512 by default as for Valkey: raise it, up to 1,980, for longer ids. An empty id, or one that is not
+  valid UTF-8, is not a member and costs no call. A longer id is unknown (`onError` applies).
 - Read units: a `keys` lookup reads one item of at most 4 KB for each distinct id: 0.5 read unit (1 with
   `consistentRead`). A `set` lookup reads the whole item: 0.5 read unit for each 4 KB of it, so a set of 400 KB costs 50
   units per call. The cache of the relay and the held set keep the calls rare.
 - An evaluation sends one `BatchGetItem` for all its lookups, of both layouts and every segment of the connection.
-  DynamoDB takes 100 keys in one request: with more distinct ids the relay sends several requests at the same time. Keys
-  that DynamoDB leaves unprocessed (a throttle) are asked again twice at once, then those ids are unknown.
+  DynamoDB takes 100 keys in one request: with more distinct ids the relay sends several requests, at most 4 at the same
+  time. Keys that DynamoDB leaves unprocessed (a throttle) are asked again twice after a short random wait (about 25 ms,
+  then 50 ms), then those ids are unknown.
 - A throttled or failed call makes the lookups unknown and is never cached.
 
 ## Fields of a definition
@@ -254,7 +268,9 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
     Cluster.
   - If the store fails while the relay reads the metadata, the segment counts as failed in that poll, like a failed
     read of a `version.key`: it answers `STALE` and the relay reports it, until a poll works.
-  - The user of the connection needs `+hmget` too. Without it the relay logs one warning and follows no metadata.
+  - The user of the connection needs `+hmget` too, for a `snapshot` segment and for a `lookup` segment that has a cache
+    (both follow the metadata). Without it the relay logs one warning, follows no metadata, and a lookup segment keeps
+    its cached answers until their time-to-live.
   - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource`
     (`sdk` or `key`; left out when nothing versions the segment and it is pulled at every refresh), and for `sdk` the
     `version`, `updatedAt` (UTC), `members` and `pending` that the relay read. While the last read of the metadata
@@ -398,6 +414,6 @@ Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
   still load. The segment answers "not a member".
-- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SCARD`/`SSCAN`/`GET` and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB), or `BatchGetItem` and `Query` (DynamoDB).
+- The user needs read access only: `SMISMEMBER`/`EXISTS`/`SCARD`/`SSCAN`/`GET`, `HMGET` (Valkey: the SDK metadata that snapshot and cached lookup segments follow) and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB), or `BatchGetItem` and `Query` (DynamoDB).
 
 Next: [segment command](../tooling/segment.md) to load members.

@@ -93,6 +93,7 @@ type segState struct {
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
+	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
 }
 
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must

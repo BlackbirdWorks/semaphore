@@ -42,6 +42,34 @@ func installOn(sst *segState, token string, gen *uint64) bool {
 		return false // a newer change arrived while the version was being read: it wins
 	}
 
+	sst.followed = true
+
+	return sst.setVersionLocked(token)
+}
+
+// forgetOn handles a segment whose version was followed and is now gone (the writer's metadata item was deleted or
+// reset): that is a change, so the cache and the held set are dropped once, and the segment goes on as one that nothing
+// tells the changes of (the time-to-live bounds it). A segment that was never followed, or that is already forgotten,
+// drops nothing. It reports whether it dropped.
+func forgetOn(sst *segState, gen uint64) bool {
+	if sst == nil || sst.cache == nil {
+		return false
+	}
+
+	sst.mu.Lock()
+	defer sst.mu.Unlock()
+
+	if !sst.followed || sst.cache.Generation() != gen {
+		return false
+	}
+
+	sst.followed = false
+
+	return sst.setVersionLocked(segment.AbsentVersion)
+}
+
+// setVersionLocked sets the version of the cache and, when it changed, starts the new generation. The caller holds mu.
+func (sst *segState) setVersionLocked(token string) bool {
 	if !sst.cache.SetVersion(token) {
 		return false
 	}
@@ -140,7 +168,11 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 		cancel()
 
 		if errors.Is(readErr, segment.ErrNoVersion) {
-			continue // nothing tells a change for this segment (a hand-managed one): the time-to-live bounds it
+			// nothing tells a change for this segment (a hand-managed one): the time-to-live bounds it. A version that
+			// was followed and is now gone is a change: forgetOn drops the answers once.
+			forgetOn(sst, gen)
+
+			continue
 		}
 
 		if readErr != nil {

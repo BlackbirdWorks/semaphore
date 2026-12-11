@@ -887,6 +887,11 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 
 				if acl.kind == kindValkey {
 					awaitMetaSource(t, rig, segmentruntime.VersionFromSDK, "the line lets the relay follow the SDK")
+					assert.Equal(
+						t, segmentruntime.VersionFromSDK,
+						rig.core.Status().Segments.Sets[setName].Lookups["aset"].VersionSource,
+						"the line lets a lookup segment follow the SDK metadata too",
+					)
 				}
 
 				rig.awaitReady(t)

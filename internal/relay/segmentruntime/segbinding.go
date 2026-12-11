@@ -113,14 +113,21 @@ type carriedLookup struct {
 // breaker and version. That includes an lru that changes nothing: adding `lru: {}` or `lru: {ttl: 30s}` (the default)
 // is a change of the text and resets the object. For a snapshot definition the interval of the version does not
 // count: the interval is the one of the binding.
-func defIdentity(def *flagspec.SegmentDefinition) string {
+func defIdentity(def *flagspec.SegmentDefinition, lookupLayout segment.Layout) string {
 	same := *def
 	same.Name, same.OnError = "", ""
 	same.Mode = string(segment.Mode(def.Mode).Effective())
 	same.MissingKey = string(segment.MissingKey(def.MissingKey).Effective())
 
+	// an omitted layout is the layout that the store binds: a snapshot segment is a set on every store, a lookup segment
+	// is what the kind of the store says (the set on Redis and Valkey, the keys layout on DynamoDB), so writing out the
+	// layout that applies keeps the cache and any effective change drops it
 	if same.Layout == "" {
-		same.Layout = string(segment.LayoutSet) // an omitted layout is the set layout
+		same.Layout = string(segment.LayoutSet)
+
+		if !isSnapshot(def) && lookupLayout != "" {
+			same.Layout = string(lookupLayout)
+		}
 	}
 
 	if isSnapshot(def) {
@@ -210,7 +217,7 @@ func NewCache(
 	for _, defs := range cache.defs {
 		for _, def := range defs {
 			if isSnapshot(def) {
-				snapshots[def.Name] = defIdentity(def)
+				snapshots[def.Name] = defIdentity(def, "")
 			}
 		}
 	}
@@ -303,13 +310,20 @@ func (e *Env) bindObject(
 			VersionKey:  versionKey(def),
 			MetaVersion: followsMeta(def, noCache),
 		})
+	}
 
+	binding, err := e.Binder.Bind(key.connection, key.missing, bounds)
+	if err != nil {
+		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
+	}
+
+	for _, def := range defs {
 		interval := pollInterval(def)
 		if def.Version == nil || def.Version.Key == "" {
 			interval = DefaultVersionInterval
 		}
 
-		id := defIdentity(def)
+		id := defIdentity(def, binding.LookupLayout)
 		out.ids[def.Name] = id
 
 		if isSnapshot(def) {
@@ -345,11 +359,6 @@ func (e *Env) bindObject(
 		if def.Version != nil && def.Version.Value != "" {
 			values[def.Name] = def.Version.Value
 		}
-	}
-
-	binding, err := e.Binder.Bind(key.connection, key.missing, bounds)
-	if err != nil {
-		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
 	}
 
 	slices.Sort(out.lookups)

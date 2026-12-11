@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
 var _ segment.MetaWatcher = (*Provider)(nil)
@@ -71,9 +72,65 @@ func (p *Provider) applyMeta(names []string, res *fetched) []error {
 		}
 
 		p.meta[name] = entry
+		p.noteTokenLocked(name, entry.token())
 	}
 
 	return errs
+}
+
+// token is the version token of the entry: empty when the segment has no announced metadata.
+func (e *metaEntry) token() string {
+	if !e.found || !e.meta.HasVersion() {
+		return ""
+	}
+
+	return e.meta.Token()
+}
+
+// noteTokenLocked records the version token that a segment follows. A token that differs from the one seen before, in
+// either direction (a restored table lowers it, a deleted item removes it), opens the consistent window of the
+// segment: for one metadata interval its members are read with a consistent read, so that a version that is seen
+// implies members that are visible. The first token seen opens nothing: there is no cache under an older one. The
+// caller holds metaMu.
+func (p *Provider) noteTokenLocked(name, token string) {
+	old, seen := p.tokens[name]
+	p.tokens[name] = token
+
+	if seen && old != token {
+		p.window[name] = p.now().Add(p.interval)
+	}
+}
+
+// noteToken is [Provider.noteTokenLocked] for the version item that a definition names.
+func (p *Provider) noteToken(name, token string) {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	p.noteTokenLocked(name, token)
+}
+
+// inWindow reports whether a segment of names is inside its consistent window now. A window that has ended is dropped.
+func (p *Provider) inWindow(names []string) bool {
+	p.metaMu.Lock()
+	defer p.metaMu.Unlock()
+
+	now := p.now()
+	inside := false
+
+	for _, name := range names {
+		until, ok := p.window[name]
+		if !ok {
+			continue
+		}
+
+		if now.Before(until) {
+			inside = true
+		} else {
+			delete(p.window, name)
+		}
+	}
+
+	return inside
 }
 
 // readMeta reads the metadata items of names (distinct) in one call and applies them.
@@ -83,15 +140,35 @@ func (p *Provider) readMeta(call context.Context, classify classifier, names []s
 		keys[i] = metaKeyOf(name)
 	}
 
-	res := p.fetchKeys(call, classify, keys, p.consistent)
+	// the metadata is always read consistently: one small request for each interval, and a version that was seen never
+	// goes back to an older one between two reads
+	res := p.fetchKeys(call, classify, keys, true)
 	errs := p.applyMeta(names, &res)
 
 	return res, errs
 }
 
-// readAllMeta reads the metadata items of every segment of the provider in one call.
+// followers are the names of the segments that follow the metadata of the writer, sorted: the only ones whose metadata
+// is read (a segment with a version item of its own, or with no cache, has nothing to follow, and the status page shows
+// the metadata of the segments that follow it only).
+func (p *Provider) followers() []string {
+	var names []string
+
+	for name, cfg := range p.segs {
+		if cfg.metaVersion && cfg.versionKey == "" {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return names
+}
+
+// readAllMeta reads the metadata items of the segments that follow it in one call. A connection with no such segment
+// reads nothing.
 func (p *Provider) readAllMeta(ctx context.Context) error {
-	names := slices.Sorted(maps.Keys(p.segs))
+	names := p.followers()
 	if len(names) == 0 {
 		return nil
 	}
@@ -108,6 +185,32 @@ func (p *Provider) readAllMeta(ctx context.Context) error {
 	p.record(res.class)
 
 	return errors.Join(errs...)
+}
+
+// probe reads the table once, with the item of the first segment of the connection, to tell at the start whether the
+// table can be read. It keeps nothing.
+func (p *Provider) probe(ctx context.Context) error {
+	if len(p.segs) == 0 {
+		return nil
+	}
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("dynamodb segment: probe: %w", err)
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	key := metaKeyOf(slices.Sorted(maps.Keys(p.segs))[0])
+	res := p.fetchKeys(callCtx, p.classifierFor(ctx, callCtx), []itemKey{key}, true)
+	p.record(res.class)
+
+	if _, failed := res.failed[key]; failed {
+		return fmt.Errorf("dynamodb segment: %w", sentinelOf(failureClass(res.class), redisproto.CallerDeadline(ctx.Err())))
+	}
+
+	return nil
 }
 
 // RefreshMeta implements [segment.MetaWatcher]: the metadata items of every segment of the connection, one

@@ -508,6 +508,9 @@
                 },
                 "consistentRead": {
                     "type": "boolean"
+                },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,

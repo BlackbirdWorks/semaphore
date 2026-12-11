@@ -1,6 +1,7 @@
 package dynamosegment
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -44,8 +45,18 @@ const (
 const (
 	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
 	DefaultTimeout = time.Second
+	// DefaultLookupTimeout is the timeout of the BatchGetItem of a lookup when Options.LookupTimeout is zero, as on Valkey.
+	DefaultLookupTimeout = 100 * time.Millisecond
 	// MaxUnprocessedRounds is how many times in one call the keys that DynamoDB left unprocessed are asked again.
 	MaxUnprocessedRounds = 2
+	// MaxParallelChunks is how many BatchGetItem requests of one call are in flight at once (a call that asks for more
+	// than 100 distinct keys sends one request for each 100 keys).
+	MaxParallelChunks = 4
+	// UnprocessedBackoff is the wait before the first re-ask of unprocessed keys; each further re-ask doubles it. The
+	// wait is scaled by a jitter and ended by the deadline of the call.
+	UnprocessedBackoff = 25 * time.Millisecond
+	// DefaultMetaInterval is the interval of the metadata read when Options.MetaInterval is zero.
+	DefaultMetaInterval = 5 * time.Second
 )
 
 // SegmentOptions says where the members of one segment are.
@@ -74,6 +85,10 @@ type Options struct {
 	MissingKey MissingKey
 	// Timeout bounds one call of the provider, retries of the client included; zero means [DefaultTimeout].
 	Timeout time.Duration
+	// LookupTimeout bounds the requests of one call of Contains (the lookups of an evaluation), the wait for the
+	// re-asks included; it ends as [ClassTimeout]. Zero means [DefaultLookupTimeout]. Timeout bounds the other calls
+	// (metadata, version, members).
+	LookupTimeout time.Duration
 	// MaxIDBytes is the longest id that is looked up; zero or more than [dynamoproto.MaxIDBytes] means that limit. A
 	// longer id is Unknown and counted as Oversized.
 	MaxIDBytes int
@@ -81,6 +96,17 @@ type Options struct {
 	// eventually consistent read, and an answer that is never older than the last write (an eventually consistent read
 	// is normally less than a second behind).
 	ConsistentRead bool
+	// MetaInterval is the interval at which the metadata of the segments is read. After a followed version changed, the
+	// lookups of that segment read with a consistent read for one such interval (see the package documentation); zero
+	// means [DefaultMetaInterval].
+	MetaInterval time.Duration
+	// Now (optional) is the clock of the consistent window; nil means the clock package.
+	Now func() time.Time
+	// Wait (optional) waits for a duration or for the end of the context before a re-ask of unprocessed keys; nil means
+	// [ctxwait.Sleep].
+	Wait func(ctx context.Context, d time.Duration) error
+	// Jitter (optional) is the draw in [0, 1) that scales that wait; nil means the random source of the system.
+	Jitter func() float64
 }
 
 func (o *Options) validate() error {
@@ -102,7 +128,7 @@ func (o *Options) validate() error {
 		return fmt.Errorf("%w: no table", ErrInvalidOptions)
 	case o.MissingKey != "" && o.MissingKey != MissingNotMember && o.MissingKey != MissingUnknown:
 		return fmt.Errorf("%w: missing key must be unknown or notMember", ErrInvalidOptions)
-	case o.Timeout < 0, o.MaxIDBytes < 0:
+	case o.Timeout < 0, o.MaxIDBytes < 0, o.MetaInterval < 0, o.LookupTimeout < 0:
 		return fmt.Errorf("%w: a negative timeout, interval or size", ErrInvalidOptions)
 	}
 

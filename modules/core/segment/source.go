@@ -76,6 +76,10 @@ type StoreCapabilities struct {
 	// RefusesKey is true for a kind whose segments are named by the segment name: a definition of such a kind that
 	// gives a key is refused, because the key would be ignored.
 	RefusesKey bool
+	// LookupLayout is the layout that a lookup segment of the kind has when its definition names none: empty means
+	// [LayoutSet] (Redis, Valkey); DynamoDB says [LayoutKeys]. The relay reads it to tell whether a changed definition
+	// changes where the members are read.
+	LookupLayout Layout
 }
 
 // SDKMeta is what the segment writer recorded about a segment after its last change, as the relay read it.

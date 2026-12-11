@@ -1,6 +1,7 @@
 package dynamosegment
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
 type segmentConfig struct {
@@ -35,6 +37,14 @@ type Provider struct {
 	missing    MissingKey
 	inflight   ctxwait.Group
 	timeout    time.Duration
+	lookupWait time.Duration
+	window     map[string]time.Time
+	tokens     map[string]string
+	wrongSeen  map[string]bool
+	now        func() time.Time
+	wait       func(ctx context.Context, d time.Duration) error
+	jitter     func() float64
+	interval   time.Duration
 	maxID      int
 	callSeq    uint64
 	admitMu    sync.Mutex
@@ -75,11 +85,35 @@ func New(client Client, opts *Options) (*Provider, error) {
 		observer:   opts.Observer,
 		missing:    opts.MissingKey,
 		timeout:    opts.Timeout,
+		lookupWait: opts.LookupTimeout,
 		maxID:      opts.MaxIDBytes,
 		segs:       make(map[string]*segmentConfig, len(opts.Segments)),
 		meta:       map[string]metaEntry{},
 		failed:     map[string]error{},
 		cancels:    map[uint64]context.CancelFunc{},
+		window:     map[string]time.Time{},
+		tokens:     map[string]string{},
+		wrongSeen:  map[string]bool{},
+		now:        opts.Now,
+		wait:       opts.Wait,
+		jitter:     opts.Jitter,
+		interval:   cmp.Or(opts.MetaInterval, DefaultMetaInterval),
+	}
+
+	if prov.now == nil {
+		prov.now = clock.Now
+	}
+
+	if prov.wait == nil {
+		prov.wait = ctxwait.Sleep
+	}
+
+	if prov.jitter == nil {
+		prov.jitter = jitter.Fraction
+	}
+
+	if prov.lookupWait == 0 {
+		prov.lookupWait = DefaultLookupTimeout
 	}
 
 	if prov.timeout == 0 {
@@ -188,6 +222,10 @@ func (p *Provider) Init(ctx context.Context) error {
 	defer p.inflight.Done()
 
 	err := p.readAllMeta(ctx)
+	if err == nil && len(p.followers()) == 0 {
+		err = p.probe(ctx)
+	}
+
 	if err != nil {
 		return fmt.Errorf("dynamodb segment: init: %w", err)
 	}
@@ -235,7 +273,12 @@ func (p *Provider) admit() bool {
 // callContext returns the context of one store call: the context of the caller under the timeout of the provider, and
 // ended too when Shutdown gives up waiting.
 func (p *Provider) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	callCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	return p.boundedContext(ctx, p.timeout)
+}
+
+// boundedContext is [Provider.callContext] with the timeout of the caller.
+func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 
 	p.statusMu.Lock()
 	p.callSeq++
