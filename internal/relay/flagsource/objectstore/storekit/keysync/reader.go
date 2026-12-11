@@ -330,7 +330,8 @@ type fullAttempt struct {
 	counted bool
 }
 
-// difference is the members with no key of the read (and the keys with no member, for a read of a file with no set).
+// difference is the members with no key of the read: the keys of a read with a set are its members, so no key
+// lacks a member.
 func (a *fullAttempt) difference() difference {
 	scores := a.snap.scores(a.prefix)
 	keys := make(map[string]struct{}, len(a.items))
@@ -338,10 +339,6 @@ func (a *fullAttempt) difference() difference {
 
 	for _, item := range a.items {
 		keys[item.Key] = struct{}{}
-
-		if _, member := scores[item.Key]; !member {
-			names = append(names, "k:"+item.Key)
-		}
 	}
 
 	for member := range scores {

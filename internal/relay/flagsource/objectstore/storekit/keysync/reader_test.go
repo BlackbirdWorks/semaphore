@@ -806,3 +806,33 @@ func TestReader_FullReadUsesTheIndex(t *testing.T) {
 		})
 	}
 }
+
+// TestReader_MembersWithoutAnUpdateTime: a member with a score of 0 or less has no update time; the file is then
+// read in full, with one warning, and one line when every member has a time again.
+func TestReader_MembersWithoutAnUpdateTime(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	src.scores[keyA] = 0
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	var logged bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)))
+
+	for range 3 {
+		_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, strings.Count(logged.String(), "have no update time"), "once, not at every pass")
+
+	src.scores[keyA] = 1000
+
+	_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, strings.Count(logged.String(), "every key has a member in the sorted set again"))
+}

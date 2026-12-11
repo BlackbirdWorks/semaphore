@@ -322,14 +322,10 @@ func (p *Provider) retryMeta(ctx context.Context) {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	replies := p.client.DoMulti(callCtx, p.metaProbe())
+	var err error = ErrProtocol // the answer of the one command replaces it
 
-	var err error
-
-	if len(replies) == 1 {
-		err = replies[0].Error()
-	} else {
-		err = ErrProtocol
+	for _, answer := range p.client.DoMulti(callCtx, p.metaProbe()) {
+		err = answer.Error()
 	}
 
 	if err != nil && !isWrongType(err) {

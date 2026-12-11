@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1019,22 +1020,12 @@ func (p *Provider) retryTx(ctx context.Context) {
 		return
 	}
 
+	// a call that reached the transaction had a segment, so there is a probe; the first lookup probe is the command, a
+	// read of the first probe otherwise
 	builder := p.client.B()
-
-	var cmd []valkey.Completed
-
-	for _, each := range p.probeCommands(&builder) {
-		if !each.snapshot {
-			cmd = append(cmd, each.cmd)
-
-			break
-		}
-	}
-
-	if len(cmd) == 0 {
-		p.txCheck.failed(p.now())
-
-		return
+	probes := p.probeCommands(&builder)
+	cmd := []valkey.Completed{
+		probes[max(slices.IndexFunc(probes, func(each probe) bool { return !each.snapshot }), 0)].cmd,
 	}
 
 	callCtx, cancel := p.callContext(ctx)
