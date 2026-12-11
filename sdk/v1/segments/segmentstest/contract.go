@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -41,7 +42,22 @@ type ExpireFunc func(ctx context.Context, t *testing.T, ref *store.Ref)
 type harness struct {
 	store.Store
 
-	expire ExpireFunc
+	expire        ExpireFunc
+	replaceWrites int
+}
+
+// metaKeyOf is the metadata key of the segment of a reference, as the writer makes it.
+func metaKeyOf(ref *store.Ref) string { return redisproto.MetaKey("contract:", ref.Name) }
+
+// ContractOption changes what [RunContract] expects of a store.
+type ContractOption func(*contractConfig)
+
+type contractConfig struct{ replaceWrites int }
+
+// WithReplaceWrites sets the commands that a replacement of three members in batches of two reports (default 3: two staged
+// batches and the swap). A store that swaps in one request reports 1.
+func WithReplaceWrites(writes int) ContractOption {
+	return func(c *contractConfig) { c.replaceWrites = writes }
 }
 
 // errStop ends a scan in the contract.
@@ -277,7 +293,7 @@ func caseReplace(ctx context.Context, t *testing.T, backend *harness, ref *store
 
 	writes, err := backend.Replace(ctx, ref, replacement(lockerA, false, "c", "d", "e"))
 	require.NoError(t, err)
-	assert.Equal(t, int64(replaceWrites), writes) // two staged batches of two, and the swap
+	assert.Equal(t, int64(backend.replaceWrites), writes) // two staged batches of two, and the swap
 	assert.Equal(t, []string{"c", "d", "e"}, scanned(ctx, t, backend, ref))
 
 	// the swap gives the lock back
@@ -380,7 +396,7 @@ func caseMissing(ctx context.Context, t *testing.T, backend *harness, ref *store
 	require.NoError(t, err)
 	assert.Equal(t, []bool{false, false}, absent)
 
-	_, ok, err := backend.Meta(ctx, ref.Key+"meta")
+	_, ok, err := backend.Meta(ctx, metaKeyOf(ref))
 	require.NoError(t, err)
 	assert.False(t, ok)
 }
@@ -390,9 +406,11 @@ func caseGlob(ctx context.Context, t *testing.T, backend *harness, ref *store.Re
 	t.Helper()
 
 	odd := *ref
+	odd.Name += "-odd"
 	odd.Key = ref.Key + `a*b?c[d]e\f:`
 
 	decoy := *ref
+	decoy.Name += "-decoy"
 	decoy.Key = ref.Key + "aXXbYcdef:" // matches the odd prefix when it is read as a pattern
 
 	add(ctx, t, backend, &decoy, "decoy")
@@ -451,7 +469,7 @@ func caseReserved(ctx context.Context, t *testing.T, backend *harness, ref *stor
 
 	reserved := ref.Key + "version"
 	withReserved := *ref
-	metaKey := ref.Key + "meta"
+	metaKey := metaKeyOf(ref)
 	withReserved.Reserved = []string{reserved, metaKey}
 
 	add(ctx, t, backend, &withReserved, "a")
@@ -488,8 +506,14 @@ func caseReserved(ctx context.Context, t *testing.T, backend *harness, ref *stor
 // RunContract runs the contract of a [store.Store] against the stores that newStore makes, for both layouts, as
 // parallel subtests. Several cases may share one server: each one has keys of its own. newStore returns the store and
 // the [ExpireFunc] of its server; the store is closed by the caller of newStore (a test cleanup).
-func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireFunc)) {
+func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireFunc), opts ...ContractOption) {
 	t.Helper()
+
+	cfg := contractConfig{replaceWrites: replaceWrites}
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 
 	for _, layout := range []store.Layout{store.LayoutSet, store.LayoutKeys} {
 		for _, tt := range cases() {
@@ -498,7 +522,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 				backend, expire := newStore(t)
 
-				tt.run(t.Context(), t, &harness{Store: backend, expire: expire}, refOf(t, layout))
+				tt.run(t.Context(), t, &harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites}, refOf(t, layout))
 			})
 		}
 	}
@@ -510,7 +534,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		ref := refOf(t, store.LayoutSet)
 
-		runMeta(t.Context(), t, backend, ref.Key+":meta")
+		runMeta(t.Context(), t, backend, metaKeyOf(ref))
 		runMetaCount(t.Context(), t, backend, ref)
 	})
 
@@ -519,7 +543,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 		backend, _ := newStore(t)
 
-		runPending(t.Context(), t, backend, refOf(t, store.LayoutSet).Key+":meta")
+		runPending(t.Context(), t, backend, metaKeyOf(refOf(t, store.LayoutSet)))
 	})
 }
 
@@ -636,7 +660,7 @@ func runMeta(ctx context.Context, t *testing.T, backend store.Store, key string)
 func runMetaCount(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
 	t.Helper()
 
-	key := ref.Key + ":meta:counted"
+	key := metaKeyOf(ref)
 
 	add(ctx, t, backend, ref, "a", "b", "c")
 

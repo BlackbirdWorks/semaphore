@@ -1,0 +1,302 @@
+package dynamostore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// Apply adds the batches (or removes them) while the lock holds the token. Before each batch it renews the life of the
+// lock with one conditional update; when that fails, held is false and nothing more is written. changed counts the ids
+// that really changed: for a set from one consistent read of the item before the write, for keys from a consistent
+// BatchGetItem of the batch (only the missing ids are put, only the present ones deleted).
+func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	name, err := refName(ref)
+	if err != nil {
+		return 0, false, err
+	}
+
+	if change.TTL <= 0 {
+		return 0, false, fmt.Errorf("%w: the lock life must be positive", ErrBadOptions)
+	}
+
+	for _, batch := range change.Batches {
+		for _, id := range batch {
+			err = dynamoproto.CheckID(id)
+			if err != nil {
+				return 0, false, fmt.Errorf("member id: %w", err)
+			}
+		}
+	}
+
+	var total int64
+
+	for _, batch := range change.Batches {
+		held, renewErr := s.renew(ctx, name, change.Token, change.TTL)
+		if renewErr != nil || !held {
+			return total, false, renewErr
+		}
+
+		done, applyErr := s.applyBatch(ctx, name, ref.Layout, unique(batch), change.Remove)
+		total += done
+
+		if applyErr != nil {
+			return total, true, applyErr
+		}
+	}
+
+	return total, true, nil
+}
+
+// unique drops the repeats of a batch: a request of DynamoDB may not name an item twice.
+func unique(ids []string) []string {
+	seen := make(map[string]struct{}, len(ids))
+	out := make([]string, 0, len(ids))
+
+	for _, id := range ids {
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+
+			out = append(out, id)
+		}
+	}
+
+	return out
+}
+
+func (s *Store) applyBatch(
+	ctx context.Context, name string, layout store.Layout, ids []string, remove bool,
+) (int64, error) {
+	if layout == store.LayoutKeys {
+		return s.applyKeys(ctx, name, ids, remove)
+	}
+
+	return s.applySet(ctx, name, ids, remove)
+}
+
+// applySet changes the item of the set. An add that would make the item too large is refused before it is written.
+func (s *Store) applySet(ctx context.Context, name string, ids []string, remove bool) (int64, error) {
+	item, err := s.getItem(ctx, setKeyOf(name))
+	if err != nil {
+		return 0, err
+	}
+
+	old := idsOf(item)
+	have := make(map[string]struct{}, len(old))
+
+	for _, id := range old {
+		have[id] = struct{}{}
+	}
+
+	todo := make([]string, 0, len(ids))
+
+	for _, id := range ids {
+		if _, is := have[id]; is == remove {
+			todo = append(todo, id)
+		}
+	}
+
+	if len(todo) == 0 {
+		return 0, nil
+	}
+
+	expr := "ADD #i :ids"
+
+	if remove {
+		expr = "DELETE #i :ids"
+	} else {
+		err = checkSetSize(name, slices.Concat(old, todo))
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: setKeyOf(name), UpdateExpression: aws.String(expr),
+		ExpressionAttributeNames:  map[string]string{"#i": dynamoproto.AttrIDs},
+		ExpressionAttributeValues: map[string]types.AttributeValue{":ids": &types.AttributeValueMemberSS{Value: todo}},
+	})
+	if err != nil {
+		return 0, fmt.Errorf("UpdateItem set: %w", mapSize(err))
+	}
+
+	return int64(len(todo)), nil
+}
+
+// checkSetSize refuses a member list that does not fit in the item, with room for the attributes that are not counted.
+func checkSetSize(name string, ids []string) error {
+	size := dynamoproto.SetItemBytes(name, ids)
+	if size > dynamoproto.MaxItemBytes-itemHeadroom {
+		return tooLarge(len(ids), size)
+	}
+
+	return nil
+}
+
+func tooLarge(members, size int) error {
+	return fmt.Errorf("%w: %d members, about %d bytes of %d: use the keys layout",
+		dynamoproto.ErrSetTooLarge, members, size, dynamoproto.MaxItemBytes)
+}
+
+// applyKeys puts the missing member items, or deletes the present ones, 25 to a BatchWriteItem.
+func (s *Store) applyKeys(ctx context.Context, name string, ids []string, remove bool) (int64, error) {
+	present, err := s.existing(ctx, name, ids)
+	if err != nil {
+		return 0, err
+	}
+
+	requests := make([]types.WriteRequest, 0, len(ids))
+
+	for _, id := range ids {
+		if _, is := present[id]; is != remove {
+			continue
+		}
+
+		partition, keyErr := dynamoproto.MemberPK(name, id)
+		if keyErr != nil {
+			return 0, fmt.Errorf("member id: %w", keyErr)
+		}
+
+		if remove {
+			requests = append(requests, types.WriteRequest{
+				DeleteRequest: &types.DeleteRequest{Key: keyOf(partition, dynamoproto.SKMember)},
+			})
+
+			continue
+		}
+
+		item := keyOf(partition, dynamoproto.SKMember)
+		item[dynamoproto.AttrSeg] = str(dynamoproto.MetaPK(name))
+		item[dynamoproto.AttrMID] = str(id)
+		requests = append(requests, types.WriteRequest{PutRequest: &types.PutRequest{Item: item}})
+	}
+
+	var done int64
+
+	for chunk := range slices.Chunk(requests, batchWriteLimit) {
+		err = s.writeChunk(ctx, chunk)
+		if err != nil {
+			return done, err
+		}
+
+		done += int64(len(chunk))
+	}
+
+	return done, nil
+}
+
+// writeChunk sends one BatchWriteItem and asks again for what it left unprocessed, a bounded number of times, with a
+// growing pause: items are never dropped silently.
+func (s *Store) writeChunk(ctx context.Context, requests []types.WriteRequest) error {
+	request := map[string][]types.WriteRequest{s.table: requests}
+
+	for try := range maxUnprocessedTries {
+		out, err := s.api.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: request})
+		if err != nil {
+			return fmt.Errorf("BatchWriteItem: %w", err)
+		}
+
+		if len(out.UnprocessedItems) == 0 {
+			return nil
+		}
+
+		request = out.UnprocessedItems
+
+		err = s.wait(ctx, unprocessedDelay<<try)
+		if err != nil {
+			return fmt.Errorf("BatchWriteItem: %w", err)
+		}
+	}
+
+	return fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
+}
+
+// Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the release of the
+// lock, which the transaction takes when it is free or the token's. So a reader sees the old list or the new one, and the
+// lock is given back in the same step. The list is checked (empty, too large) before anything is written.
+func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
+	name, err := refName(ref)
+	if err != nil {
+		return 0, err
+	}
+
+	if ref.Layout == store.LayoutKeys {
+		return 0, ErrUnsupported
+	}
+
+	ids := make([]string, 0)
+	seen := make(map[string]struct{})
+	size := dynamoproto.SetItemBytes(name, nil)
+
+	for id := range rep.IDs {
+		err = dynamoproto.CheckID(id)
+		if err != nil {
+			return 0, fmt.Errorf("member id: %w", err)
+		}
+
+		if _, dup := seen[id]; dup {
+			continue
+		}
+
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+
+		size += len(id)
+		if size > dynamoproto.MaxItemBytes-itemHeadroom {
+			return 0, tooLarge(len(ids), size)
+		}
+	}
+
+	if len(ids) == 0 && !rep.AllowEmpty {
+		return 0, ErrEmptyReplacement
+	}
+
+	return 1, s.swap(ctx, name, rep, ids)
+}
+
+func (s *Store) swap(ctx context.Context, name string, rep *store.Replacement, ids []string) error {
+	data := types.TransactWriteItem{Put: &types.Put{
+		TableName: aws.String(s.table),
+		Item: map[string]types.AttributeValue{
+			dynamoproto.AttrPK: str(dynamoproto.MetaPK(name)), dynamoproto.AttrSK: str(dynamoproto.SKSet),
+			dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids},
+		},
+	}}
+
+	if len(ids) == 0 {
+		data = types.TransactWriteItem{Delete: &types.Delete{TableName: aws.String(s.table), Key: setKeyOf(name)}}
+	}
+
+	release := types.TransactWriteItem{Update: &types.Update{
+		TableName: aws.String(s.table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String(condFreeOrMine), UpdateExpression: aws.String(updateRelease),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: lockValues(rep.Token, nowMillis(), 0),
+	}}
+
+	_, err := s.api.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
+		TransactItems: []types.TransactWriteItem{release, data},
+	})
+
+	switch {
+	case err == nil:
+		return nil
+	case canceledCondition(err, 0):
+		return fmt.Errorf("TransactWriteItems: %w", ErrLockHeld)
+	}
+
+	mapped := mapSize(err)
+	if errors.Is(mapped, dynamoproto.ErrSetTooLarge) {
+		return fmt.Errorf("TransactWriteItems: %w", mapped) // refused: nothing was written
+	}
+
+	return fmt.Errorf("TransactWriteItems: %w: %w", store.ErrMaybeChanged, err)
+}

@@ -1,0 +1,103 @@
+package dynamostore
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// The lock lives in the metadata item of the segment: lockOwner and lockExp (Unix milliseconds). It is free when it
+// has no owner or when lockExp is before the time of the write that takes it, decided in the condition of that write
+// with the clock of the writer (DynamoDB offers no server time in a condition); the TTL of the table is never used.
+const (
+	condFreeOrMine = "attribute_not_exists(#o) OR #e < :now OR #o = :me"
+	condMine       = "#o = :me AND #e >= :now"
+	updateTake     = "SET #o = :me, #e = :exp"
+	updateRelease  = "REMOVE #o, #e"
+)
+
+func lockNames() map[string]string {
+	return map[string]string{"#o": dynamoproto.AttrLockOwner, "#e": dynamoproto.AttrLockExp}
+}
+
+func nowMillis() int64 { return clock.Now().UnixMilli() }
+
+// lockValues are the values of a condition on the lock; exp is zero for a request that sets none.
+func lockValues(token string, now int64, ttl time.Duration) map[string]types.AttributeValue {
+	values := map[string]types.AttributeValue{":me": str(token), ":now": num(now)}
+	if ttl > 0 {
+		values[":exp"] = num(now + ttl.Milliseconds())
+	}
+
+	return values
+}
+
+// Lock takes the lock of the segment for the token, or renews it when the token already holds it: one conditional
+// update.
+func (s *Store) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
+	name, err := refName(ref)
+	if err != nil {
+		return false, err
+	}
+
+	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String(condFreeOrMine), UpdateExpression: aws.String(updateTake),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: lockValues(token, nowMillis(), ttl),
+	})
+
+	return answer(err, "UpdateItem lock")
+}
+
+// Unlock releases the lock if, and only if, it holds the token.
+func (s *Store) Unlock(ctx context.Context, ref *store.Ref, token string) error {
+	name, err := refName(ref)
+	if err != nil {
+		return err
+	}
+
+	_, err = s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String("#o = :me"), UpdateExpression: aws.String(updateRelease),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: map[string]types.AttributeValue{":me": str(token)},
+	})
+	if err != nil && !failedCondition(err) {
+		return fmt.Errorf("UpdateItem unlock: %w", err)
+	}
+
+	return nil
+}
+
+// renew pushes the life of the lock forward, when the token still holds it and it has not expired: false when not.
+func (s *Store) renew(ctx context.Context, name, token string, ttl time.Duration) (bool, error) {
+	_, err := s.api.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+		TableName: aws.String(s.table), Key: metaKeyOf(name),
+		ConditionExpression: aws.String(condMine), UpdateExpression: aws.String("SET #e = :exp"),
+		ExpressionAttributeNames:  lockNames(),
+		ExpressionAttributeValues: lockValues(token, nowMillis(), ttl),
+	})
+
+	return answer(err, "UpdateItem renew")
+}
+
+// answer turns the result of a conditional request into held.
+func answer(err error, what string) (bool, error) {
+	switch {
+	case err == nil:
+		return true, nil
+	case failedCondition(err):
+		return false, nil
+	}
+
+	return false, fmt.Errorf("%s: %w", what, err)
+}
