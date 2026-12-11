@@ -84,15 +84,15 @@ func markUnderLock(
 ) (segments.PendingMark, error) {
 	t.Helper()
 
-	const token = "mark-token"
+	const owner = "mark-owner"
 
-	held, err := backend.Lock(t.Context(), refOf(name), token, time.Minute)
+	held, err := backend.Lock(t.Context(), refOf(name), owner, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	defer func() { require.NoError(t, backend.Unlock(t.Context(), refOf(name), token)) }()
+	defer func() { require.NoError(t, backend.Unlock(t.Context(), refOf(name), owner)) }()
 
-	mark, err := writer.MarkPending(t.Context(), name, token)
+	mark, err := writer.MarkPending(t.Context(), name, owner)
 	if err != nil {
 		return mark, fmt.Errorf("mark: %w", err)
 	}

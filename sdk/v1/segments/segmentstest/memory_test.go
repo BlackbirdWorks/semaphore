@@ -196,11 +196,11 @@ func TestMemory_Mark(t *testing.T) {
 	mem.Mark("m", "theirs")
 	assert.Equal(t, "theirs", mem.Hash("m")["pending"])
 
-	held, err := mem.Lock(t.Context(), ref, "mine-token", time.Minute)
+	held, err := mem.Lock(t.Context(), ref, "mine", time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	previous, err := mem.SetPending(t.Context(), &store.Lease{Ref: ref, Token: "mine-token", TTL: time.Minute}, "m", "mine")
+	previous, err := mem.SetPending(t.Context(), &store.Lease{Ref: ref, Token: "mine", TTL: time.Minute}, "m", "mine")
 	require.NoError(t, err)
 	assert.Equal(t, "theirs", previous)
 }

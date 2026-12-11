@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
@@ -837,6 +838,39 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 
 var errBadRepair = errors.New("the damaged version was not repaired")
 
+// markUnderLock sets a pending mark under the token of a lock that the caller holds, as the import of the CLI does.
+func markUnderLock(
+	ctx context.Context, backend segments.Store, writer *segments.Writer, name string,
+) (segments.PendingMark, error) {
+	const owner = "e2e-mark-owner"
+
+	ref := &store.Ref{Name: name, Layout: store.LayoutSet}
+
+	for _, def := range sdkDefinitions() {
+		if def.Name == name {
+			ref.Key = def.Key
+
+			if def.Layout != "" {
+				ref.Layout = def.Layout
+			}
+		}
+	}
+
+	held, err := backend.Lock(ctx, ref, owner, time.Minute)
+	if err != nil || !held {
+		return segments.PendingMark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
+	}
+
+	defer func() { _ = backend.Unlock(ctx, ref, owner) }()
+
+	mark, err := writer.MarkPending(ctx, name, owner)
+	if err != nil {
+		return mark, fmt.Errorf("mark: %w", err)
+	}
+
+	return mark, nil
+}
+
 // sdkPaths are the calls of the SDK writer.
 func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 	writer, err := segments.New(backend, sdkDefinitions())
@@ -882,7 +916,7 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 			}),
 			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
 			call(func() (*segments.Report, error) {
-				mark, markErr := writer.MarkPending(ctx, name, "e2e-mark-token")
+				mark, markErr := markUnderLock(ctx, backend, writer, name)
 				if markErr != nil {
 					return nil, fmt.Errorf("mark: %w", markErr)
 				}
