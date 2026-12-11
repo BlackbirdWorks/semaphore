@@ -30,7 +30,7 @@ func metaKeyOf(name string) itemKey {
 // applyMeta stores what a read of the metadata items of names found: an item that was read replaces the entry, a key
 // that failed keeps the entry and makes the version of the segment an error until a read works. An item that cannot be
 // decoded is read as absent and reported once, in the errors.
-func (p *Provider) applyMeta(names []string, res *fetched) []error {
+func (p *Provider) applyMeta(names []string, res *fetched, callerDeadline bool) []error {
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
@@ -40,7 +40,7 @@ func (p *Provider) applyMeta(names []string, res *fetched) []error {
 		key := metaKeyOf(name)
 
 		if _, failed := res.failed[key]; failed {
-			cause := sentinelOf(failureClass(res.class), false)
+			cause := sentinelOf(failureClass(res.class), callerDeadline)
 			failure := fmt.Errorf("dynamodb segment: metadata of %q: %w", name, cause)
 			p.failed[name] = failure
 			errs = append(errs, failure)
@@ -134,7 +134,9 @@ func (p *Provider) inWindow(names []string) bool {
 }
 
 // readMeta reads the metadata items of names (distinct) in one call and applies them.
-func (p *Provider) readMeta(call context.Context, classify classifier, names []string) (fetched, []error) {
+func (p *Provider) readMeta(
+	ctx, call context.Context, classify classifier, names []string,
+) (fetched, []error) {
 	keys := make([]itemKey, len(names))
 	for i, name := range names {
 		keys[i] = metaKeyOf(name)
@@ -143,7 +145,7 @@ func (p *Provider) readMeta(call context.Context, classify classifier, names []s
 	// the metadata is always read consistently: one small request for each interval, and a version that was seen never
 	// goes back to an older one between two reads
 	res := p.fetchKeys(call, classify, keys, true)
-	errs := p.applyMeta(names, &res)
+	errs := p.applyMeta(names, &res, redisproto.CallerDeadline(ctx.Err()))
 
 	return res, errs
 }
@@ -181,7 +183,7 @@ func (p *Provider) readAllMeta(ctx context.Context) error {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	res, errs := p.readMeta(callCtx, p.classifierFor(ctx, callCtx), names)
+	res, errs := p.readMeta(ctx, callCtx, p.classifierFor(ctx, callCtx), names)
 	p.record(res.class)
 
 	return errors.Join(errs...)

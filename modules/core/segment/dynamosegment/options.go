@@ -68,8 +68,8 @@ type SegmentOptions struct {
 	// VersionKey (optional) is the partition key of the item (sort key "meta") whose attribute version is the version of
 	// the segment: it wins over the metadata of the writer. A missing item is the fixed version [segment.AbsentVersion].
 	VersionKey string
-	// MetaVersion makes Version follow the metadata item of the writer: it is set for a snapshot segment whose
-	// definition declares no version.
+	// MetaVersion makes Version follow the metadata item of the writer: it is set for a snapshot segment, and for a
+	// lookup segment with a cache, whose definition declares no version.
 	MetaVersion bool
 }
 

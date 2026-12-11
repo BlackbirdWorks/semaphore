@@ -52,6 +52,7 @@ type Provider struct {
 	statusMu   sync.Mutex
 	closed     atomic.Bool
 	lastFail   Class
+	swept      bool
 	ready      bool
 	consistent bool
 }
@@ -236,6 +237,8 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	for _, cancel := range p.cancels {
 		cancel()
 	}
+
+	p.swept = true
 	p.statusMu.Unlock()
 
 	return err
@@ -270,6 +273,11 @@ func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (c
 	p.callSeq++
 	seq := p.callSeq
 	p.cancels[seq] = cancel
+
+	if p.swept {
+		cancel() // Shutdown gave up waiting before this call registered: it ends at once
+	}
+
 	p.statusMu.Unlock()
 
 	return callCtx, func() {

@@ -57,6 +57,10 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 			return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
 		}
 
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", fmt.Errorf("dynamodb segment: version of %q: %w", name, ctxErr)
+		}
+
 		token, ok, metaErr := p.metaVersion(name)
 		if metaErr != nil {
 			return "", metaErr
@@ -165,6 +169,8 @@ func (p *Provider) queryItem(ctx context.Context, name string, yield func(string
 
 		return false, false
 	}
+
+	p.record(ClassNone)
 
 	for _, attrs := range out.Items {
 		held := itemOf(attrs)

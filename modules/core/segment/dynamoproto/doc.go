@@ -31,8 +31,10 @@
 //
 // # Changes
 //
-// The relay answers from what it reads. A keys segment is changed in place (put and delete of member items), with no
-// signal: the relays answer from their cache until its entries expire. A set segment is replaced by one write of its
+// The relay answers from what it reads. A keys segment is changed in place (put and delete of member items): a
+// relay drops the cached answers of a segment when the metadata version of the segment changes (the writer raises it
+// after a change), and a segment with no usable metadata, or a hand edit that raises nothing, waits for the cache
+// entries to expire. A set segment is replaced by one write of its
 // item, which is atomic. The snapshot mode serves the set layout; the writer raises [AttrVersion] in the metadata item
 // after a change, which a snapshot segment without a version of its own follows.
 package dynamoproto

@@ -85,7 +85,7 @@ The mode of the segment decides, not the caller.
 
 | Mode | What `Set` does | When a relay sees it |
 |---|---|---|
-| `lookup` | Changes the members in place. Writes no version key, and raises the metadata version | Within one version interval, when the segment declares no `version`: the relay drops the cached answers of the segment. With a `version.key`: when `Bump` writes it, or when its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
+| `lookup` | Changes the members in place. Writes no version key, and raises the metadata version | Within one version interval, when the segment declares no `version` and the store keeps the metadata for the relay (Valkey, DynamoDB): the relay drops the cached answers of the segment. On Redis they wait for `lru.ttl`. With a `version.key`: when `Bump` writes it, or when its cache entry for the id expires (`lru.ttl` of the segment; at once when its cache is off) |
 | `snapshot` | Changes the members, then writes the version key once | At its next version poll, when it pulls the whole segment again |
 
 - A `snapshot` segment with no `version` in its definition follows the metadata of the SDK on a `valkey` connection:

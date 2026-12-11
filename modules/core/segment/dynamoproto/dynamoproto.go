@@ -242,6 +242,12 @@ func DecodeMeta(raw Raw) (Meta, error) {
 		meta.UpdatedAt = time.UnixMilli(updated).UTC()
 	}
 
+	for _, attr := range []string{AttrMode, AttrLayout, AttrPending} {
+		if _, isNumber := raw.N[attr]; isNumber {
+			return Meta{}, fmt.Errorf("%w: %s is not a string", ErrBadMeta, attr)
+		}
+	}
+
 	meta.Mode, meta.Layout, meta.Pending = raw.S[AttrMode], raw.S[AttrLayout], raw.S[AttrPending]
 
 	return meta, nil

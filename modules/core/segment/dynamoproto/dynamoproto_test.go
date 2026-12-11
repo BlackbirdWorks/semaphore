@@ -142,6 +142,9 @@ func TestDecodeMeta(t *testing.T) {
 		{name: "negative version", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "-1"}}, wantErr: true},
 		{name: "fraction", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "1.5"}}, wantErr: true},
 		{name: "members as string", raw: dynamoproto.Raw{S: map[string]string{keyMembers: "4"}}, wantErr: true},
+		{name: "pending as a number", raw: dynamoproto.Raw{N: map[string]string{"pending": "1"}}, wantErr: true},
+		{name: "mode as a number", raw: dynamoproto.Raw{N: map[string]string{"mode": "1"}}, wantErr: true},
+		{name: "layout as a number", raw: dynamoproto.Raw{N: map[string]string{"layout": "1"}}, wantErr: true},
 		{name: "time as string", raw: dynamoproto.Raw{S: map[string]string{"updatedAt": "x"}}, wantErr: true},
 	}
 
