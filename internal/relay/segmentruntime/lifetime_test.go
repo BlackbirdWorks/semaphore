@@ -788,15 +788,14 @@ func TestLifetime_AChangedSegmentIsServedByTheNewProvider(t *testing.T) {
 
 // layoutBinder is a store that says which layout a lookup definition with no layout gets.
 type layoutBinder struct {
-	memBinder
-
+	inner  *memBinder
 	layout segment.Layout
 }
 
 func (b *layoutBinder) Bind(
 	connection string, missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
-	binding, err := b.memBinder.Bind(connection, missing, defs)
+	binding, err := b.inner.Bind(connection, missing, defs)
 	if err != nil {
 		return nil, err
 	}
@@ -834,8 +833,7 @@ func TestLifetime_AnOmittedLayoutIsTheLayoutOfTheStore(t *testing.T) {
 			t.Parallel()
 
 			source := lifeSource()
-			binder := &layoutBinder{layout: tt.store}
-			binder.source = source
+			binder := &layoutBinder{inner: &memBinder{source: source}, layout: tt.store}
 			builder := viewBuilderWith(t, lifeEnv(binder))
 
 			view := buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, lifeV1)))).
