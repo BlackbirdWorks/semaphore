@@ -45,38 +45,44 @@ type segmentConfig struct {
 
 // Provider is a [segment.Provider] over Valkey (or Redis) through valkey-go. It is safe for concurrent use.
 type Provider struct {
-	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
-	stopStore context.CancelFunc
+	meta      metaState
 	client    Client
 	observer  Observer
 	closeErr  error
+	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
+	stopStore context.CancelFunc
 	closer    func()
 	segs      map[string]*segmentConfig
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
+	// now is the clock of the schedules of metaCheck and txCheck.
+	now       func() time.Time
 	missing   MissingKey
-	// metaSegs are the names of the segments that follow the metadata of the writer, sorted; meta is what was read.
-	metaSegs  []string
-	meta      metaState
 	probeSets []string // keys of the set segments that Init probes: one per namespace
 	probeKeys []string // member keys that Init probes for the keys layout: one per namespace
 	inflight  ctxwait.Group
+	// metaSegs are the names of the segments that follow the metadata of the writer, sorted; meta is what was read.
+	metaSegs []string
+	// metaCheck and txCheck are the schedules on which a refused metadata read and a refused transaction are tried
+	// again.
+	metaCheck recheck
+	txCheck   recheck
 	timeout   time.Duration
 	maxID     int
-	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
-	metaMu    sync.Mutex
 	closeOnce sync.Once
+	metaMu    sync.Mutex
+	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
 	lastFail  atomic.Uint32
 	ready     atomic.Bool
 	closed    atomic.Bool
 	// tx is true while the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic.
 	// Init turns it off when the store denies the transaction commands and Atomic was not set.
 	tx atomic.Bool
+	// metaOff is true while the store denies the read of the metadata, see disableMeta.
+	metaOff atomic.Bool
 	// cluster is true when the client is a cluster: a transaction is one slot, so one DoMulti for each slot, see do.
 	cluster bool
 	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
 	txExplicit bool
-	// metaOff is true once the store denied the read of the metadata, see disableMeta.
-	metaOff atomic.Bool
 }
 
 var (
@@ -112,6 +118,11 @@ func New(client Client, opts *Options) (*Provider, error) {
 		timeout:  opts.Timeout,
 		missing:  opts.MissingKey,
 		maxID:    opts.MaxIDBytes,
+		now:      opts.Now,
+	}
+
+	if prov.now == nil {
+		prov.now = clock.Now
 	}
 
 	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)
@@ -618,9 +629,13 @@ type Status struct {
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
-	// Transaction is true while the commands of a call run in MULTI/EXEC (Options.Atomic). Init turns it off, with
-	// one warning, when Atomic was not set and the store denies MULTI or EXEC.
+	// Transaction is true while the commands of a call run in MULTI/EXEC (Options.Atomic). It is turned off, with
+	// one warning, when Atomic was not set and the store denies MULTI or EXEC, and back on, with one line, when a
+	// try (first after a minute, then at twice the wait, to 15 minutes) shows that the store allows them.
 	Transaction bool
+	// MetadataDenied is true while the store denies the read of the metadata of the segments that follow it (no
+	// HMGET): the same schedule of tries turns it back to false when the permission is granted.
+	MetadataDenied bool
 }
 
 // Status returns a snapshot of the health of the provider.
@@ -630,6 +645,8 @@ func (p *Provider) Status() Status {
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
 		Transaction: p.tx.Load(),
+
+		MetadataDenied: p.metaOff.Load(),
 	}
 }
 
@@ -985,10 +1002,58 @@ func (p *Provider) disableTx(ctx context.Context) {
 		return
 	}
 
+	p.txCheck.arm(p.now())
+
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 		"valkey segments: the user has no MULTI or EXEC permission (+multi +exec), so the segment lookups run "+
 			"without a transaction: the existence of a set and the membership of an id are not read at one instant; "+
-			"grant the permissions or set atomic to false")
+			"grant the permissions or set atomic to false; the relay tries again after one minute, then at twice the "+
+			"wait up to 15 minutes, and goes back to the transaction when it is allowed")
+}
+
+// retryTx tries the transaction again when it is off for a refusal and the time of the next try has come: one lookup
+// command in MULTI/EXEC. It is back on when the command runs; any other reply (a refusal, a timeout, LOADING) leaves
+// it off until the next try.
+func (p *Provider) retryTx(ctx context.Context) {
+	if p.txExplicit || p.tx.Load() || !p.txCheck.claim(p.now()) {
+		return
+	}
+
+	builder := p.client.B()
+
+	var cmd []valkey.Completed
+
+	for _, each := range p.probeCommands(&builder) {
+		if !each.snapshot {
+			cmd = append(cmd, each.cmd)
+
+			break
+		}
+	}
+
+	if len(cmd) == 0 {
+		p.txCheck.failed(p.now())
+
+		return
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	out := make([]reply, 1)
+	p.transaction(callCtx, cmd, []int{0}, out)
+
+	if out[0].err != nil {
+		p.txCheck.failed(p.now())
+
+		return
+	}
+
+	p.txCheck.done()
+	p.tx.Store(true)
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
+		"valkey segments: the user may run MULTI and EXEC again, so the segment lookups run in a transaction again")
 }
 
 // txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
@@ -1103,6 +1168,8 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
+
+	p.retryTx(ctx)
 
 	wasTx := p.tx.Load()
 	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))

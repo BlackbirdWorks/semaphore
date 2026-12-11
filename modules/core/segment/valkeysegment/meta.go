@@ -119,7 +119,13 @@ func (p *Provider) failMeta(err error) error {
 // read failed is that error until a pass works: the holder then reports an outage as it does for a failed GET of a
 // version key.
 func (p *Provider) RefreshMeta(ctx context.Context) error {
-	if len(p.metaSegs) == 0 || p.metaOff.Load() {
+	if len(p.metaSegs) == 0 {
+		return nil
+	}
+
+	if p.metaOff.Load() {
+		p.retryMeta(ctx)
+
 		return nil
 	}
 
@@ -280,7 +286,7 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 
 // disableMeta turns the following of the metadata off for this provider, with one warning: the user has no HMGET
 // permission, and the segments are followed as they were before the feature (a set with no version is read in full at
-// every refresh). A provider never turns it back on.
+// every refresh). The following is tried again on the schedule of [recheck], see retryMeta.
 func (p *Provider) disableMeta(ctx context.Context) {
 	if !p.metaOff.CompareAndSwap(false, true) {
 		return
@@ -291,11 +297,60 @@ func (p *Provider) disableMeta(ctx context.Context) {
 	p.meta = metaState{}
 	p.metaMu.Unlock()
 
+	p.metaCheck.arm(p.now())
+
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 		"valkey segments: the user has no HMGET permission (+hmget), so the relay does not follow the metadata of "+
 			"the segment writer: a snapshot segment with no version is read in full at every refresh, and a lookup "+
-			"segment with a cache keeps its cached answers until their time-to-live; grant the permission and restart the "+
-			"relay to follow it")
+			"segment with a cache keeps its cached answers until their time-to-live; grant the permission: the relay tries "+
+			"again after one minute, then at twice the wait up to 15 minutes, and follows it again when it is allowed")
+}
+
+// retryMeta tries the read of the metadata again when it is off and the time of the next try has come: the HMGET of
+// Init, one command. Only a refusal keeps it off: the following is back on when the command is answered (a key of
+// another kind is an answer), and any other failure (a timeout, LOADING) leaves it off until the next try.
+func (p *Provider) retryMeta(ctx context.Context) {
+	if !p.admit() {
+		return
+	}
+	defer p.inflight.Done()
+
+	if !p.metaCheck.claim(p.now()) {
+		return
+	}
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	replies := p.client.DoMulti(callCtx, p.metaProbe())
+
+	var err error
+
+	if len(replies) == 1 {
+		err = replies[0].Error()
+	} else {
+		err = ErrProtocol
+	}
+
+	if err != nil && !isWrongType(err) {
+		p.metaCheck.failed(p.now())
+
+		return
+	}
+
+	p.metaCheck.done()
+	p.metaOff.Store(false)
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo,
+		"valkey segments: the user may run HMGET again, so the relay follows the metadata of the segment writer again")
+}
+
+// metaProbe is the HMGET that tells whether the user may read the metadata: the one of the first segment that follows
+// it.
+func (p *Provider) metaProbe() valkey.Completed {
+	builder := p.client.B()
+
+	return builder.Hmget().Key(p.segs[p.metaSegs[0]].metaKey).Field(redisproto.MetaFieldVersion).Build()
 }
 
 // probeMeta sends the metadata read of the first segment that follows it, the way RefreshMeta sends it: a denial turns
@@ -305,10 +360,7 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 		return nil
 	}
 
-	builder := p.client.B()
-	cmd := builder.Hmget().Key(p.segs[p.metaSegs[0]].metaKey).Field(redisproto.MetaFieldVersion).Build()
-
-	replies := p.client.DoMulti(callCtx, cmd)
+	replies := p.client.DoMulti(callCtx, p.metaProbe())
 	if len(replies) != 1 {
 		return p.initFailed(ctx, ClassProtocol, "")
 	}
