@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -379,7 +378,7 @@ func classifyErr(err error) error {
 	}
 
 	if reply, ok := errors.AsType[redis.Error](err); ok {
-		return fmt.Errorf("%w", kvusage.NewServerError(replycode.Of(reply.Error()), reply.Error()))
+		return fmt.Errorf("%w", kvusage.NewReplyError(reply.Error()))
 	}
 
 	return fmt.Errorf("%w", err)

@@ -238,6 +238,7 @@ func (e *Engine) noteWave(ctx context.Context, state *flushState, verdicts []ver
 
 	for i := range verdicts {
 		if verdicts[i].readOnly {
+			e.suspect.Store(false)
 			e.noteReadOnly(ctx, true)
 
 			state.stopped = true
@@ -249,6 +250,7 @@ func (e *Engine) noteWave(ctx context.Context, state *flushState, verdicts []ver
 	}
 
 	if committed {
+		e.suspect.Store(false)
 		e.noteReadOnly(ctx, false)
 
 		state.trial = false
@@ -293,9 +295,11 @@ func (e *Engine) markWritten(events []exporter.ExportableEvent) {
 	e.remembered.Store(int64(len(e.written)))
 }
 
-// startupRole asks a store that was just dialled for its role: a replica puts the exporter in the read-only state at
-// once, with the same warning as a refused write, so the operator hears of it at the first flush and not at the
-// first refusal. A client that cannot tell (a cluster client) and a store that refuses ROLE (NOPERM, a managed
+// startupRole asks a store that was just dialled for its role. A replica is only suspected: a replica can accept
+// writes (replica-read-only no), so the exporter is not in the read-only state yet and logs nothing. The first
+// flush sends one transaction before the rest (as the read-only state does): if the store refuses it with READONLY
+// the state is entered with its warning, before the full flush; if it commits, the rest goes and nothing is
+// logged. A client that cannot tell (a cluster client) and a store that refuses ROLE (NOPERM, a managed
 // service without the command) leave the state as it is: the check never stops a flush.
 func (e *Engine) startupRole(ctx context.Context, client Client) {
 	e.mu.Lock()
@@ -316,6 +320,6 @@ func (e *Engine) startupRole(ctx context.Context, client Client) {
 	}
 
 	if replica {
-		e.noteReadOnly(ctx, true)
+		e.suspect.Store(true)
 	}
 }

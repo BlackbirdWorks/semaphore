@@ -15,8 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// TestExporter_Export_StartupRole: the role of the server is read when the exporter connects. A replica is announced
-// at once; a server that refuses ROLE is not an error.
+// TestExporter_Export_StartupRole: the role of the server is read when the exporter connects. A replica is
+// suspected; the first write decides (the warning comes only with a refused write); a server that refuses ROLE is
+// not an error.
 func TestExporter_Export_StartupRole(t *testing.T) {
 	t.Parallel()
 
@@ -38,6 +39,7 @@ func TestExporter_Export_StartupRole(t *testing.T) {
 			wantReadOnly: true,
 			wantWarnings: 1,
 		},
+		{name: "a replica that accepts the write: no warning", role: "slave"},
 		{name: "ROLE refused by an ACL", role: "master", denyRole: true},
 	}
 

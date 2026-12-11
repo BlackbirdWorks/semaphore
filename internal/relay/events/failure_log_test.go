@@ -2,9 +2,11 @@ package events_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -26,6 +28,12 @@ func (*answering) IsBulk() bool { return true }
 func (s *answering) Export(context.Context, []exporter.ExportableEvent) error {
 	return s.script[s.calls.Add(1)-1]
 }
+
+var (
+	errDNS         = errors.New("lookup store.example: no such host")
+	errAuth        = errors.New("WRONGPASS invalid username-password pair")
+	errDialRefused = errors.New("connection refused")
+)
 
 var errReadOnlyStore = fmt.Errorf("fake: write failed: %w", exporter.ErrReadOnly)
 
@@ -142,6 +150,133 @@ func TestDispatcher_ReadOnlyStatus(t *testing.T) {
 			metrics := gather(t, disp)
 			want := map[string]string{labelExporter: "a", labelKind: kindFile}
 			assert.InDelta(t, tt.wantGauge, find(t, metrics["semaphore_exporter_read_only"], want).value, 0)
+		})
+	}
+}
+
+// failStep is one flush of a script: the time that passes before it and its answer (nil is a success).
+type failStep struct {
+	err     error
+	elapsed time.Duration
+}
+
+// TestExporter_FailureLogText: the log of a failure that goes on follows the message, not only the class: a new
+// message of the same class logs again, a message that changes with every flush logs one line a minute at most, and
+// a failure that goes on is reminded every fifteen minutes with the count of the flushes that failed since.
+func TestExporter_FailureLogText(t *testing.T) {
+	t.Parallel()
+
+	changing := make([]failStep, 0, 30)
+
+	for i := range 30 {
+		err := fmt.Errorf("dial 10.0.0.1:%d: %w", 40000+i, errDialRefused)
+		changing = append(changing, failStep{err: err, elapsed: 20 * time.Second})
+	}
+
+	tests := []struct {
+		name         string
+		script       []failStep
+		wantFailed   int64
+		wantFirst    int
+		wantReminded int
+		wantRecover  int
+		drop         bool
+	}{
+		{
+			name:      "same class, new text",
+			script:    []failStep{{err: errDNS}, {err: errAuth, elapsed: 2 * time.Minute}},
+			wantFirst: 2,
+		},
+		{
+			name: "same text is not logged again",
+			script: []failStep{
+				{err: errDNS}, {err: errDNS, elapsed: 2 * time.Minute}, {err: errDNS, elapsed: 2 * time.Minute},
+			},
+			wantFirst: 1,
+		},
+		{
+			name:      "a new text within a minute waits for the minute",
+			script:    []failStep{{err: errDNS}, {err: errAuth, elapsed: time.Second}},
+			wantFirst: 1,
+		},
+		{
+			name:      "a text that changes every 20 s flush logs one line a minute at most (10 minutes, 10 lines)",
+			script:    changing,
+			wantFirst: 10,
+		},
+		{
+			name: "reminder after fifteen minutes with the count",
+			script: []failStep{
+				{err: errDNS},
+				{err: errDNS, elapsed: 5 * time.Minute},
+				{err: errDNS, elapsed: 5 * time.Minute},
+				{err: errDNS, elapsed: 5 * time.Minute},
+			},
+			wantFirst: 1, wantReminded: 1, wantFailed: 3,
+		},
+		{
+			name:      "the end of the failure is told once",
+			script:    []failStep{{err: errDNS}, {err: nil}, {err: nil}},
+			wantFirst: 1, wantRecover: 1,
+		},
+		{
+			name:      "the drop path follows the same rule",
+			script:    []failStep{{err: errDNS}, {err: errAuth, elapsed: 2 * time.Minute}},
+			wantFirst: 2, drop: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var offset atomic.Int64
+
+			base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+			now := func() time.Time { return base.Add(time.Duration(offset.Load())) }
+
+			errs := make([]error, len(tt.script))
+			for i, step := range tt.script {
+				errs[i] = step.err
+			}
+
+			sink := &answering{script: errs}
+			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers(), Now: now})
+			require.NoError(t, disp.Start(context.Background()))
+
+			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
+				Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
+				MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+			})
+			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{MaxAttempts: 1, Drop: tt.drop}}
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(context.Background(), logger)
+			batch := []exporter.ExportableEvent{ev(0)}
+
+			for _, step := range tt.script {
+				offset.Add(int64(step.elapsed))
+
+				_ = expDef.Config.Exporter.Export(ctx, batch)
+			}
+
+			first := logs.FilterMessageSnippet("the export failed through every attempt")
+			reminded := logs.FilterMessageSnippet("the export still fails")
+
+			assert.Equal(t, tt.wantFirst, first.Len())
+			assert.Equal(t, tt.wantReminded, reminded.Len())
+			assert.Equal(t, tt.wantRecover, logs.FilterMessageSnippet("exports again").Len())
+
+			if tt.wantReminded == 1 {
+				fields := reminded.All()[0].ContextMap()
+
+				assert.Equal(t, tt.wantFailed, fields["failedFlushes"])
+				assert.Equal(t, "other", fields["class"])
+				assert.Contains(t, fmt.Sprint(fields["error"]), "no such host")
+			}
 		})
 	}
 }

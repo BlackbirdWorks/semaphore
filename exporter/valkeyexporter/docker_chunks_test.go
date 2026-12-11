@@ -248,9 +248,9 @@ func TestExporter_Export_RealServerReadOnly(t *testing.T) {
 	assert.Equal(t, wantHour(0, flags+1), hourCounts(t, srv, used))
 }
 
-// TestExporter_Export_RealServerReplicaAtStart: a server that is a replica when the exporter connects is found by ROLE
-// before any write: the first flush sends one transaction (not three), the exporter is read-only, and nothing is
-// written. When the server becomes a primary the next flush counts every flag once.
+// TestExporter_Export_RealServerReplicaAtStart: a server that is a replica when the exporter connects is suspected by
+// ROLE before any write: the first flush sends one transaction (not three), which READONLY refuses, so the exporter
+// is read-only, and nothing is written. When the server becomes a primary the next flush counts every flag once.
 func TestExporter_Export_RealServerReplicaAtStart(t *testing.T) {
 	t.Parallel()
 

@@ -487,10 +487,11 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 			leaks: []string{prefix},
 		},
 		{
-			name:  "a code that is not a word of codes",
-			reply: "tenant:" + prefix + " too many",
-			code:  "ERR",
-			leaks: []string{"tenant", prefix},
+			name:    "a code that is not a word of codes is owed, not lost",
+			reply:   "tenant:" + prefix + " too many",
+			code:    "UNKNOWN",
+			retried: true,
+			leaks:   []string{"tenant", prefix},
 		},
 	}
 

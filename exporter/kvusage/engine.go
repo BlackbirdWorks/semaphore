@@ -95,6 +95,7 @@ type Engine struct {
 	droppedCounts bool
 	markerRefused atomic.Bool
 	readOnly      atomic.Bool
+	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
 	setRefused    bool
 	getRefused    bool
 	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
@@ -272,14 +273,9 @@ func (e *Engine) flush(
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout(cfg))
 	defer cancel()
 
-	e.startupRole(ctx, client)
-
-	if !e.readOnly.Load() {
-		// a read-only store is asked with the first transaction itself: a probe would only add a round trip
-		err = e.probe(ctx, cfg, client)
-		if err != nil {
-			return nil, nil, err
-		}
+	err = e.prepare(ctx, cfg, client)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	var (
@@ -288,7 +284,7 @@ func (e *Engine) flush(
 		pending = e.sendOrder(batch.SetNames())
 	)
 
-	state.trial = e.readOnly.Load()
+	state.trial = e.readOnly.Load() || e.suspect.Load()
 
 	for round := 0; round < rounds && len(pending) > 0 && !state.stopped; round++ {
 		var failed error
@@ -325,6 +321,18 @@ func (e *Engine) flush(
 	}
 
 	return done, state.sent, nil
+}
+
+// prepare reads the role of a new connection and probes the store. A read-only or suspected store is asked with the
+// first transaction itself: a probe would only add a round trip.
+func (e *Engine) prepare(ctx context.Context, cfg *Config, client Client) error {
+	e.startupRole(ctx, client)
+
+	if e.readOnly.Load() || e.suspect.Load() {
+		return nil
+	}
+
+	return e.probe(ctx, cfg, client)
 }
 
 func (e *Engine) probe(ctx context.Context, cfg *Config, client Client) error {

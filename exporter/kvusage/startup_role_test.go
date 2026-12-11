@@ -14,9 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// TestEngine_Export_StartupRole: a store that is a replica when the exporter connects is read-only at once: the
-// warning comes with the first flush, and that flush asks the store with one transaction. A store that cannot tell its
-// role (ROLE refused) never stops the flush. ROLE is asked once for each connection.
+// TestEngine_Export_StartupRole: a store that is a replica when the exporter connects is only suspected: the first
+// flush asks it with one transaction. If it refuses with READONLY the state is entered, with its warning, before the
+// rest is sent; if it commits (a writable replica) the rest goes at once and nothing is logged. A store that cannot
+// tell its role (ROLE refused) never stops the flush. ROLE is asked once for each connection.
 func TestEngine_Export_StartupRole(t *testing.T) {
 	t.Parallel()
 
@@ -37,6 +38,10 @@ func TestEngine_Export_StartupRole(t *testing.T) {
 		{
 			name: "a replica: one transaction asks, the flush stops", role: func() (bool, error) { return true, nil },
 			wantErr: exporter.ErrReadOnly, wantTxs: 1, wantWarnings: 1, wantReadOnly: true,
+		},
+		{
+			name: "a writable replica: the first write commits, the rest goes, nothing is logged",
+			role: func() (bool, error) { return true, nil }, wantTxs: 3,
 		},
 		{
 			name: "ROLE refused: the flush goes on", role: func() (bool, error) { return false, errConnLost },
@@ -88,6 +93,7 @@ func TestEngine_Export_StartupRole(t *testing.T) {
 			assert.Equal(t, tt.wantTxs, txs.Load(), "transactions sent")
 			assert.Equal(t, tt.wantReadOnly, eng.ReadOnly())
 			assert.Equal(t, tt.wantWarnings, logs.FilterMessageSnippet("read-only endpoint").Len())
+			assert.Zero(t, logs.FilterMessageSnippet("accepts writes again").Len(), "no end of a state")
 			assert.Equal(t, tt.wantDebug, logs.FilterMessageSnippet("could not read the role").Len())
 
 			_ = eng.Export(ctx, cfg, events)

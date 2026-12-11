@@ -143,7 +143,10 @@ The `events` section of `/info` shows the state, the policy and the
 counters of each exporter. `lastError` is the class of the last failed flush: `none`, `timeout`, `canceled`, `panic`,
 `readOnly` (the destination is a replica) or `other`. `readOnly` is `true` while the destination refuses writes.
 
-A failure that goes on logs one line for its class, one when its class changes and one when the exporter exports again,
-not one for each flush; `flushFailures` and the drop counters carry the rest.
+A failure that goes on logs one line for its class, one when its class changes, one when the error text changes (the
+first 64 bytes are compared; at most one such line a minute, so a text that carries a port or a request id cannot log
+one line for each flush), a reminder every 15 minutes with the class, the current error and the number of flushes that
+failed since the last line, and one line when the exporter exports again; `flushFailures` and the drop counters carry
+the rest.
 
 The `flagSets` selector of an exporter is reserved and not implemented.

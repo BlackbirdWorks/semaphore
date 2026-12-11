@@ -250,8 +250,8 @@ func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
 	}
 
 	out := kvusage.TxResult{
-		MultiErr: classifyErr(replies[0].Error()),
-		ExecErr:  classifyErr(replies[len(replies)-1].Error()),
+		MultiErr: classifyReply(replies[0]),
+		ExecErr:  classifyReply(replies[len(replies)-1]),
 	}
 
 	queued := replies[1 : len(replies)-1]
@@ -260,9 +260,9 @@ func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
 		out.QueueReplies = make([]string, len(queued))
 
 		for i, reply := range queued {
-			err := reply.Error()
-			if err != nil {
-				out.QueueErrs[i] = classifyErr(err)
+			refused := classifyReply(reply)
+			if refused != nil {
+				out.QueueErrs[i] = refused
 
 				continue
 			}
@@ -278,7 +278,7 @@ func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
 
 	out.QueueErrs = make([]error, len(queued))
 	for i, reply := range queued {
-		out.QueueErrs[i] = classifyErr(reply.Error())
+		out.QueueErrs[i] = classifyReply(reply)
 	}
 
 	if out.ExecErr != nil {
@@ -292,7 +292,7 @@ func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
 
 	out.ExecElems = make([]error, len(elems))
 	for i, elem := range elems {
-		out.ExecElems[i] = classifyErr(elem.Error())
+		out.ExecElems[i] = classifyReply(&elem)
 	}
 
 	return out
@@ -322,6 +322,31 @@ func (c valkeyClient) buildOp(item *kvusage.Op) valkey.Completed {
 	default:
 		return valkey.Completed{}
 	}
+}
+
+// answer is a reply of the server: [valkey.ValkeyResult] and [valkey.ValkeyMessage] both are.
+type answer interface {
+	Error() error
+	ToString() (string, error)
+}
+
+// classifyReply is the error of a reply of a transaction, nil for one that is not an error. The client drops the
+// "ERR " the server sends before the text of a plain error, so the code of the reply is read from the text the server
+// sent (ToString keeps it): a reply that really begins with ERR keeps its code, any other text with no code word
+// (a proxy's) is [kvusage.CodeUnknown].
+func classifyReply(reply answer) error {
+	err := reply.Error()
+	if err == nil {
+		return nil
+	}
+
+	if _, ok := valkey.IsValkeyErr(err); ok {
+		if raw, _ := reply.ToString(); raw != "" {
+			return fmt.Errorf("%w", kvusage.NewReplyError(raw))
+		}
+	}
+
+	return classifyErr(err)
 }
 
 func classifyErr(err error) error {

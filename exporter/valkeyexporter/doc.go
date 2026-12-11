@@ -67,8 +67,9 @@
 // at the first try is five: the role, the probe and three trips; a refused marker, a resend and the reads of markers
 // add trips).
 //
-// At the first connection the exporter reads ROLE of a client that is not in cluster mode: a replica puts it in the
-// read-only state at once ([Exporter.ReadOnly]), with a warning. A failed ROLE is ignored.
+// At the first connection the exporter reads ROLE of a client that is not in cluster mode: a replica makes the first
+// flush send one transaction before the rest. The read-only state ([Exporter.ReadOnly]) and its warning come only
+// when that write is refused with READONLY: a replica that accepts writes logs nothing. A failed ROLE is ignored.
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
 // batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for

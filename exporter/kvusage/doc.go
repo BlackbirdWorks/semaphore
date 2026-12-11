@@ -16,6 +16,8 @@
 //	EXEC answers, every command ok                applied        no
 //	EXEC answers, some commands refused           applied        the refused commands, once
 //	queue-time ERR, NOPERM or WRONGTYPE           dropped        the whole chunk, once
+//	queue-time reply with no code word (a proxy's  owed          no (the code is UNKNOWN, never ERR)
+//	  "upstream timeout")
 //	MULTI refused, commands ran one by one        applied        the refused commands, once
 //	MULTI refused, nothing ran                    owed           no
 //	queue-time READONLY, or READONLY at EXEC      owed           no (the flush stops, see ReadOnly)

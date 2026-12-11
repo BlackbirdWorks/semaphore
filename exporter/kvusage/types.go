@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // DefaultMaxRemembered caps the memory of written records of a failed flush. Over it, a flag set that failed
@@ -80,6 +82,24 @@ type serverError struct {
 // to classify EXECABORT causes without exposing keys or addresses.
 func NewServerError(code, raw string) error {
 	return &serverError{code: code, raw: raw}
+}
+
+// CodeUnknown is the code of a reply whose first word is not a code word of the server (for example the text of a
+// proxy in front of it). Such a reply is never final: the chunk it refused is owed, not dropped.
+const CodeUnknown = "UNKNOWN"
+
+// NewReplyError returns the error of a reply text: [NewServerError] with the code word the text begins with, or
+// [CodeUnknown] when it begins with none. Only a reply that really begins with ERR has the code ERR.
+func NewReplyError(text string) error {
+	code := replycode.Of(text)
+
+	if code == replycode.Fallback {
+		if first, _, _ := strings.Cut(text, " "); first != replycode.Fallback {
+			code = CodeUnknown
+		}
+	}
+
+	return NewServerError(code, text)
 }
 
 func (e *serverError) Error() string { return e.code }

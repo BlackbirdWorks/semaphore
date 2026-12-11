@@ -137,6 +137,9 @@ type instanceStats struct {
 // countingExporter wraps an exporter to count what it exports, to hide its secrets from its errors, and to keep a
 // panic of it from killing the relay. It is an [exporter.Exporter], the interface every engine exporter implements.
 type countingExporter struct {
+	// failures throttles the log of a failure that goes on: a line for a new class or a changed message, a reminder
+	// now and then, not one line for each flush.
+	failures failureLog
 	// flushAt is when the flush number flushID made its first attempt.
 	flushAt time.Time
 	inner   exporter.Exporter
@@ -161,9 +164,6 @@ type countingExporter struct {
 	flushID      uint64
 	flushMu      sync.Mutex
 	panicLogged  atomic.Bool
-	// logged is the class of the failure that the exhausted retry logged last, none after a flush that passed: a
-	// failure that goes on logs one line for its class, not one for each flush.
-	logged lastError
 }
 
 // IsBulk implements [exporter.Exporter].
@@ -206,7 +206,7 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 		return c.scrub(err)
 	}
 
-	if c.logged.v.Swap(classNone) != classNone {
+	if c.failures.end() {
 		logctx.From(ctx).
 			LogAttrs(ctx, slog.LevelInfo, "the exporter exports again: the failure that was logged has ended")
 	}

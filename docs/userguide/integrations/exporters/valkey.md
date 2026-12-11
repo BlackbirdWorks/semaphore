@@ -93,7 +93,7 @@ usage from the primary region.
 
 The relay finds out in one of two ways:
 
-- At the first connection: it sends one `ROLE` and a reply of `slave` or `replica` puts the exporter in the read-only state before any write.
+- At the first connection: it sends one `ROLE` and a reply of `slave` or `replica` makes the first flush send one transaction before the rest. A replica can accept writes (`replica-read-only no`), so the exporter is read-only, with its warning, only when that transaction is refused with `READONLY`; if it commits, the rest goes at once and nothing is logged. A real read-only replica costs one transaction and the warning comes before the full flush.
   - It skips this check on a cluster-mode client: the node that answers is not the node a key goes to. There it finds out at the first refused write.
   - A store that refuses `ROLE` (`NOPERM`, a managed service without the command) is not an error: the check is skipped, and the first refused write tells.
 - At a write: the server answers `READONLY`. The check that runs first (`MULTI`) also works on a replica.
