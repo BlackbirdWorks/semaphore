@@ -1,11 +1,8 @@
-//go:build docker
-
 package dynamostore_test
 
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -16,17 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
-	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
-
-// immediate is the pause of a test: none.
-func immediate(context.Context, time.Duration) error { return nil }
 
 func TestStore_contract(t *testing.T) {
 	t.Parallel()
 
-	srv := gopherstack.Connect(t)
-	client, table := srv.CreateSegmentTable(t, "writer")
+	client, table := newClient(t)
 
 	segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
 		t.Helper()

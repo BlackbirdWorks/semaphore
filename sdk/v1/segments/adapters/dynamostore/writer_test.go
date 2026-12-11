@@ -1,5 +1,3 @@
-//go:build docker
-
 package dynamostore_test
 
 import (
@@ -16,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
-	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
 const (
@@ -57,8 +54,7 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 
-	srv := gopherstack.Connect(t)
-	client, table := srv.CreateSegmentTable(t, "writer")
+	client, table := newClient(t)
 
 	backend, err := dynamostore.New(client, table, dynamostore.WithWait(immediate))
 	require.NoError(t, err)

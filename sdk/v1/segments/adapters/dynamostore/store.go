@@ -11,8 +11,8 @@
 //	  is one extra, harmless signal
 //	SetPending, ClearPending  safe
 //
-// The IAM actions that the adapter needs on the table: dynamodb:GetItem, BatchGetItem, Query (also on the index
-// members_idx), UpdateItem, PutItem, DeleteItem, BatchWriteItem and TransactWriteItems.
+// The IAM actions that the adapter needs on the table are listed by [RequiredActions]; Query is also needed on the index
+// members_idx.
 package dynamostore
 
 import (
@@ -52,6 +52,16 @@ const (
 	// itemHeadroom is the room that a set item keeps for the attributes the adapter does not count.
 	itemHeadroom = 1024
 )
+
+// RequiredActions lists the IAM actions that a writer needs on the table (and Query also on its index members_idx):
+// the user guide shows them as a policy, and the tests refuse every call outside this list. PutItem and DeleteItem are
+// there because BatchWriteItem and TransactWriteItems are authorised by the action of each item that they write.
+func RequiredActions() []string {
+	return []string{
+		"dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:UpdateItem",
+		"dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:TransactWriteItems",
+	}
+}
 
 // API is the part of the DynamoDB client that the adapter uses; *dynamodb.Client implements it.
 type API interface {
