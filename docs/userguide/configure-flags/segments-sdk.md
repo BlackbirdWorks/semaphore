@@ -165,6 +165,11 @@ metadata is in the slot of the default key of a set.
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, and it lives one minute (`segments.WithLockTTL`, one second or more).
   - A healthy writer renews the lock as it works: with every batch, and during the long reads of the store and of the input.
+  - The renewal is strict. It succeeds only while the lock still holds this writer's token and has not ended by the
+    store's own reckoning. A lock that has ended is not taken again, not even when nobody came in between (the writer
+    cannot tell, and what it read while it was away may be stale): the call stops with `ErrLockLost` before it writes
+    anything more. The first take of the lock, and a request that the client sends again after a lost reply, are the only
+    places where a lock that holds the same token is answered as held.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
   - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
   - On Valkey and Redis every batch is one script that checks the lock, so a lock lost in between is noticed by the next one.
@@ -175,6 +180,9 @@ metadata is in the slot of the default key of a set.
   changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
   `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
   returns `ErrPartial` with what was applied.
+- `Add` with a list in memory is judged once, before its first write, like `Set` (see the size rule of
+  [DynamoDB](#dynamodb)): a list that would not fit is refused whole. Only the streaming `AddFrom` can end in part.
+  `Remove` and `RemoveFrom` cannot make a segment larger and are not judged.
 - `segments.WithBeforeWrite(step)` is for `Set` and `SetFrom` only (`Add`, `Remove` and their `From` forms ignore it).
   It runs a step of yours once, under the lock, after the list was read and before the first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
   about to happen.
@@ -200,6 +208,10 @@ metadata is in the slot of the default key of a set.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
   each with `errors.Is`. Call again with the same list to finish.
+  - A change made in place sends the removes first and then the adds, on every store. A call that fails between the two
+    (on Valkey and Redis too) has removed members and not yet added the new ones; running the same call again
+    completes it, and the pending mark in the metadata shows that a change is unfinished. For an allow list this means a
+    gap until the call is repeated.
 - Before its first write, a changing call marks the segment as pending in the metadata hash (field `pending`). The
   successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
   the next call of any writer sends it, even when that call finds nothing to change.
@@ -279,8 +291,14 @@ a call that changes nothing raises nothing. A relay reads the version within one
 answers, so there is no step on the relay side.
 
 - The lock is per segment, so writers of different segments never wait for each other. It lasts one minute and is
-  renewed while the call writes and while it reads its input. The writers' clocks must agree within a few seconds.
+  renewed while the call writes and while it reads its input.
   - The lock is advisory: it serialises the writers of a segment, and it ends by time.
+  - The end of the lock is judged with the clock of the writer (DynamoDB offers no server time in a condition), so the
+    clocks of the writers must agree well within the life of the lock. A writer whose clock is behind writes an end that
+    the other writers see as already near or past, and so keeps the lock for less time than it thinks. A writer whose
+    clock is ahead by more than the life that is left on a live lock takes that lock from its holder. The default life
+    of one minute tolerates a skew of a few seconds. Valkey and Redis use the time of the server and have no skew.
+  - A renewal is strict and a lock that has ended is lost even when no one took it: the call stops with `ErrLockLost`.
   - A `keys` segment is renewed by a conditional update before every write request (25 members), and a lost lock
     stops the call before the next one.
   - Residual window: a write request that was already sent when the lock was lost can still land, and so can one
@@ -293,6 +311,7 @@ answers, so there is no step on the relay side.
   the first write. A `Set` that does not fit writes nothing and fails with `dynamoproto.ErrSetTooLarge`: use
   `layout: keys`, which has one item for each member.
   - A `Set` that replaces members of a nearly full set is accepted when the final list fits.
+  - `Add` with a list in memory is judged like `Set`: refused whole, nothing written, no version raised.
   - `AddFrom` cannot know its final size: it checks before each write of up to 16,000 ids, stops before the one that
     would not fit and returns `ErrSetTooLarge` inside `ErrPartial`, with what was added.
   - Ids of a `keys` segment are at most 1024 bytes (the id is the sort key of the index); a `set` segment takes up to
@@ -331,7 +350,13 @@ them):
 }
 ```
 
-Checked against an emulator, and against a fake table. Not checked against the AWS service.
+A call that is refused before its first write, a dry run and a call with nothing to change leave the table as it was:
+the lock is a pair of attributes in the metadata item, and the release deletes the item when nothing else is in it.
+
+Checked against an emulator, and against a fake table. Not checked against the AWS service. In particular the 400 KB
+check is an estimate of ours, and the wording of the error that the service returns for an item that is too large is not
+confirmed: if the service words it differently, a call that fills the item between the check and the write fails with a
+plain error instead of `ErrSetTooLarge`.
 
 ## Memory
 
