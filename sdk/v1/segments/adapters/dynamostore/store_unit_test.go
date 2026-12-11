@@ -1,0 +1,1204 @@
+//go:build !docker
+
+package dynamostore_test
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/aws/smithy-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+const (
+	tokenA = "writer-a"
+	tokenB = "writer-b"
+)
+
+var errInjected = errors.New("injected")
+
+// unit is a store over a fake table, and the pauses it asked for.
+type unit struct {
+	fake  *fakeDynamo
+	store *dynamostore.Store
+	waits *[]time.Duration
+}
+
+func newUnit(t *testing.T) *unit {
+	t.Helper()
+
+	fake := newFake(dynamostore.RequiredActions())
+	waits := &[]time.Duration{}
+
+	var mu sync.Mutex
+
+	backend, err := dynamostore.New(
+		fake,
+		"segments",
+		dynamostore.WithWait(func(_ context.Context, d time.Duration) error {
+			mu.Lock()
+			defer mu.Unlock()
+
+			*waits = append(*waits, d)
+
+			return nil
+		}),
+	)
+	require.NoError(t, err)
+
+	return &unit{fake: fake, store: backend, waits: waits}
+}
+
+func (u *unit) lock(name string) (string, string) {
+	item := u.fake.get(dynamoproto.MetaPK(name), dynamoproto.SKMeta)
+
+	return text(item[dynamoproto.AttrLockOwner]), text(item[dynamoproto.AttrLockExp])
+}
+
+func (u *unit) members(t *testing.T, name string) []string {
+	t.Helper()
+
+	var out []string
+
+	require.NoError(t, u.store.Scan(t.Context(), refOf(name), func(ids []string) error {
+		out = append(out, ids...)
+
+		return nil
+	}))
+
+	return out
+}
+
+func (u *unit) writer(t *testing.T, opts ...segments.Option) *segments.Writer {
+	t.Helper()
+
+	opts = append([]segments.Option{segments.WithWait(immediate), segments.WithSwapShare(0)}, opts...)
+
+	writer, err := segments.New(u.store, []segments.Definition{
+		{Name: segSet, Mode: segments.ModeSnapshot, Layout: segments.LayoutSet},
+		{Name: segKeys, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
+	}, opts...)
+	require.NoError(t, err)
+
+	return writer
+}
+
+func expMillis(ttl time.Duration) string {
+	return strconv.FormatInt(clock.Now().UnixMilli()+ttl.Milliseconds(), 10)
+}
+
+func TestNew(t *testing.T) {
+	t.Parallel()
+
+	fake := newFake(nil)
+
+	tests := []struct {
+		client  dynamostore.API
+		name    string
+		table   string
+		wantErr error
+	}{
+		{name: "a client and a table", client: fake, table: "t"},
+		{name: "no client", table: "t", wantErr: dynamostore.ErrBadOptions},
+		{name: "no table", client: fake, wantErr: dynamostore.ErrBadOptions},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend, err := dynamostore.New(tt.client, tt.table, nil)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, backend)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.NotNil(t, backend)
+		})
+	}
+}
+
+func TestStore_Lock(t *testing.T) {
+	t.Parallel()
+
+	type call struct {
+		segment string
+		token   string
+		want    bool
+	}
+
+	tests := []struct {
+		setup     func(f *fakeDynamo)
+		name      string
+		calls     []call
+		wantOwner string
+		wantExp   string
+	}{
+		{
+			name: "taken when absent", calls: []call{{segKeys, tokenA, true}},
+			wantOwner: tokenA, wantExp: expMillis(time.Minute),
+		},
+		{
+			name: "refused at once while it is live", calls: []call{{segKeys, tokenA, true}, {segKeys, tokenB, false}},
+			wantOwner: tokenA, wantExp: expMillis(time.Minute),
+		},
+		{
+			name: "the same token renews", calls: []call{{segKeys, tokenA, true}, {segKeys, tokenA, true}},
+			wantOwner: tokenA, wantExp: expMillis(time.Minute),
+		},
+		{
+			name: "taken after it expired",
+			setup: func(f *fakeDynamo) {
+				f.put(attrsOf(dynamoproto.MetaPK(segKeys), dynamoproto.SKMeta, dynamoproto.AttrLockOwner, tokenA))
+				f.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] = numberOf(1)
+			},
+			calls: []call{{segKeys, tokenB, true}}, wantOwner: tokenB, wantExp: expMillis(time.Minute),
+		},
+		{
+			name: "a second segment is never blocked", calls: []call{{segKeys, tokenA, true}, {segSet, tokenB, true}},
+			wantOwner: tokenA, wantExp: expMillis(time.Minute),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			if tt.setup != nil {
+				tt.setup(env.fake)
+			}
+
+			for _, c := range tt.calls {
+				held, err := env.store.Lock(t.Context(), refOf(c.segment), c.token, time.Minute)
+				require.NoError(t, err)
+				assert.Equal(t, c.want, held, c.segment+" "+c.token)
+			}
+
+			owner, exp := env.lock(segKeys)
+			assert.Equal(t, [2]string{tt.wantOwner, tt.wantExp}, [2]string{owner, exp})
+		})
+	}
+}
+
+func TestStore_Unlock(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		holder    string
+		by        string
+		wantOwner string
+	}{
+		{name: "the owner releases", holder: tokenA, by: tokenA, wantOwner: ""},
+		{name: "another token changes nothing", holder: tokenA, by: tokenB, wantOwner: tokenA},
+		{name: "no lock is no error", holder: "", by: tokenB, wantOwner: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+
+			if tt.holder != "" {
+				held, err := env.store.Lock(t.Context(), refOf(segSet), tt.holder, time.Minute)
+				require.NoError(t, err)
+				require.True(t, held)
+			}
+
+			require.NoError(t, env.store.Unlock(t.Context(), refOf(segSet), tt.by))
+
+			owner, _ := env.lock(segSet)
+			assert.Equal(t, tt.wantOwner, owner)
+		})
+	}
+}
+
+// TestStore_Apply_lockMovesForward: the expiry of the lock moves forward with each batch (the clock moves between them).
+func TestStore_Apply_lockMovesForward(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		env := newUnit(t)
+		ref := refOf(segKeys)
+
+		held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+		require.NoError(t, err)
+		require.True(t, held)
+
+		var seen []string
+
+		env.fake.before = func(op string, _ int) error {
+			if op == "BatchWriteItem" { // the renewal of this batch is done, its writes are not
+				_, exp := env.lock(segKeys)
+				seen = append(seen, exp)
+
+				ctl.StepWall(10 * time.Second)
+			}
+
+			return nil
+		}
+
+		_, held, err = env.store.Apply(t.Context(), ref, &store.Change{
+			Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}, {"b"}, {"c"}},
+		})
+		require.NoError(t, err)
+		assert.True(t, held)
+
+		base := clock.Now().UnixMilli() - 30_000 // the instant of the first read
+		want := []string{
+			strconv.FormatInt(base+60_000, 10), strconv.FormatInt(base+70_000, 10), strconv.FormatInt(base+80_000, 10),
+		}
+		assert.Equal(t, want, seen, "each batch pushed the expiry 10 seconds on")
+	})
+}
+
+func TestStore_Apply_lockLost(t *testing.T) {
+	t.Parallel()
+
+	for name, stealAt := range map[string]int{segSet: 3, segKeys: 2} { // a set also updates its item once a batch
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			ref := refOf(name)
+
+			held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+			require.NoError(t, err)
+			require.True(t, held)
+
+			env.fake.before = func(op string, nth int) error {
+				if op == "UpdateItem" &&
+					nth == stealAt { // the renewal before the second batch: another writer has the lock
+					env.fake.put(
+						attrsOf(dynamoproto.MetaPK(name), dynamoproto.SKMeta, dynamoproto.AttrLockOwner, tokenB),
+					)
+					env.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] =
+						numberOf(clock.Now().UnixMilli() + 60_000)
+				}
+
+				return nil
+			}
+
+			total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+				Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}, {"b"}, {"c"}},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, [2]any{int64(1), false}, [2]any{total, held})
+			assert.Equal(t, []string{"a"}, env.members(t, name), "nothing was written after the loss")
+		})
+	}
+}
+
+// TestWriter_lockLost: a writer whose lock is lost stops before its next member write with ErrLockLost; what it did
+// write is announced by one signal (the report says how much), and the lock of the other writer is untouched.
+func TestWriter_lockLost(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	writer := env.writer(t, segments.WithBatchSize(1))
+
+	env.fake.before = func(op string, nth int) error {
+		if op == "UpdateItem" && nth == 3 { // after the mark (0), the lock (1) and the first renewal (2)
+			env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockOwner] = str(
+				tokenB,
+			)
+		}
+
+		return nil
+	}
+
+	_, err := writer.Add(t.Context(), segKeys, []string{"a", "b", "c"})
+	require.ErrorIs(t, err, segments.ErrLockLost)
+	require.ErrorIs(t, err, segments.ErrPartial)
+	assert.Equal(t, []string{"a"}, env.members(t, segKeys), "no member was written after the loss")
+
+	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segKeys))
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), ""}, [2]any{meta.Version, meta.Pending}, "the one change is announced")
+
+	owner, _ := env.lock(segKeys)
+	assert.Equal(t, tokenB, owner)
+}
+
+func TestStore_Apply_unprocessed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		leaveWrites int
+		leaveGets   int
+		wantErr     error
+		wantMembers int
+		wantWaits   []time.Duration
+	}{
+		{name: "nothing left", wantMembers: 2},
+		{
+			name: "a write left once is asked again", leaveWrites: 1, wantMembers: 2,
+			wantWaits: []time.Duration{50 * time.Millisecond},
+		},
+		{
+			name:        "a write left for ever is never dropped silently",
+			leaveWrites: 100,
+			wantErr:     dynamostore.ErrUnprocessed,
+			wantWaits: []time.Duration{
+				50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
+				800 * time.Millisecond, 1600 * time.Millisecond,
+			},
+		},
+		{
+			name: "a read left once is asked again", leaveGets: 1, wantMembers: 2,
+			wantWaits: []time.Duration{50 * time.Millisecond},
+		},
+		{name: "a read left for ever", leaveGets: 100, wantErr: dynamostore.ErrUnprocessed, wantWaits: []time.Duration{
+			50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
+			800 * time.Millisecond, 1600 * time.Millisecond,
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			ref := refOf(segKeys)
+
+			held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+			require.NoError(t, err)
+			require.True(t, held)
+
+			env.fake.leaveWrites, env.fake.leaveGets = tt.leaveWrites, tt.leaveGets
+
+			_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+				Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a", "b"}},
+			})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantMembers, len(env.members(t, segKeys)))
+			assert.Equal(t, tt.wantWaits, append([]time.Duration(nil), *env.waits...))
+		})
+	}
+}
+
+// TestWriter_unprocessed: a batch that stays unprocessed is an error, and the call announces (it cannot tell what was
+// written).
+func TestWriter_unprocessed(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	env.fake.leaveWrites = 100
+
+	_, err := env.writer(t).Add(t.Context(), segKeys, []string{"a"})
+	require.ErrorIs(t, err, dynamostore.ErrUnprocessed)
+	require.ErrorIs(t, err, segments.ErrPartial)
+
+	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segKeys))
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(1), ""}, [2]any{meta.Version, meta.Pending})
+}
+
+func TestStore_errors(t *testing.T) {
+	t.Parallel()
+
+	tooBig := &smithy.GenericAPIError{
+		Code:    "ValidationException",
+		Message: "Item size has exceeded the maximum allowed size",
+	}
+	throttled := &smithy.GenericAPIError{Code: "ThrottlingException", Message: "slow down"}
+
+	tests := []struct {
+		fail      func(op string, nth int) error
+		call      func(env *unit) error
+		name      string
+		wantIs    error
+		wantCode  string
+		wantNoErr bool
+	}{
+		{
+			name: "an item over its limit in a set update is ErrSetTooLarge",
+			fail: func(op string, nth int) error { return failAt(op, "UpdateItem", nth, 3, tooBig) }, // after two locks and one renewal
+			call: func(env *unit) error {
+				_, _, err := env.store.Apply(context.Background(), refOf(segSet), &store.Change{
+					Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}},
+				})
+
+				return err
+			},
+			wantIs: dynamoproto.ErrSetTooLarge,
+		},
+		{
+			name: "an item over its limit in a replacement is ErrSetTooLarge",
+			fail: func(op string, _ int) error { return failAt(op, "TransactWriteItems", 0, 0, tooBig) },
+			call: func(env *unit) error {
+				_, err := env.store.Replace(context.Background(), refOf(segSet), replacement(tokenA, "a"))
+
+				return err
+			},
+			wantIs: dynamoproto.ErrSetTooLarge,
+		},
+		{
+			name: "any other failure of a replacement may have changed something",
+			fail: func(op string, _ int) error { return failAt(op, "TransactWriteItems", 0, 0, errInjected) },
+			call: func(env *unit) error {
+				_, err := env.store.Replace(context.Background(), refOf(segSet), replacement(tokenA, "a"))
+
+				return err
+			},
+			wantIs: store.ErrMaybeChanged,
+		},
+		{
+			name: "throttling passes through as the retryer left it",
+			fail: func(op string, _ int) error { return failAt(op, "GetItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, _, err := env.store.Count(context.Background(), refOf(segSet), 0)
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed query of the index passes through",
+			fail: func(op string, _ int) error { return failAt(op, "Query", 0, 0, throttled) },
+			call: func(env *unit) error {
+				return env.store.Scan(context.Background(), refOf(segKeys), func([]string) error { return nil })
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed lock call passes through",
+			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, err := env.store.Lock(context.Background(), refOf(segSet), tokenA, time.Minute)
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name:     "a failed unlock passes through",
+			fail:     func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call:     func(env *unit) error { return env.store.Unlock(context.Background(), refOf(segSet), tokenA) },
+			wantCode: "ThrottlingException",
+		},
+		{
+			name:     "a failed announce passes through",
+			fail:     func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call:     func(env *unit) error { return env.store.Announce(context.Background(), "k", "v") },
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed pending mark passes through",
+			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, err := env.store.SetPending(context.Background(), segments.MetaKey("", segSet), "id")
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed clear of the mark passes through",
+			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				return env.store.ClearPending(context.Background(), segments.MetaKey("", segSet), "id")
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed write of the metadata passes through",
+			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, err := env.store.WriteMeta(context.Background(), segments.MetaKey("", segSet), &store.MetaWrite{
+					UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
+				})
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed read of a version passes through",
+			fail: func(op string, _ int) error { return failAt(op, "GetItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, _, err := env.store.Value(context.Background(), "k")
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed read of the metadata passes through",
+			fail: func(op string, _ int) error { return failAt(op, "GetItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, _, err := env.store.Meta(context.Background(), segments.MetaKey("", segSet))
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed membership read passes through",
+			fail: func(op string, _ int) error { return failAt(op, "BatchGetItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, err := env.store.Contains(context.Background(), refOf(segKeys), []string{"a"})
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+		{
+			name: "a failed batch write passes through",
+			fail: func(op string, _ int) error { return failAt(op, "BatchWriteItem", 0, 0, throttled) },
+			call: func(env *unit) error {
+				_, _, err := env.store.Apply(context.Background(), refOf(segKeys), &store.Change{
+					Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}},
+				})
+
+				return err
+			},
+			wantCode: "ThrottlingException",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+
+			// the calls that need the lock hold it first, before the failure is armed
+			for _, name := range []string{segSet, segKeys} {
+				_, err := env.store.Lock(t.Context(), refOf(name), tokenA, time.Minute)
+				require.NoError(t, err)
+			}
+
+			env.fake.before = tt.fail
+
+			err := tt.call(env)
+			require.Error(t, err)
+
+			if tt.wantIs != nil {
+				require.ErrorIs(t, err, tt.wantIs)
+			}
+
+			if tt.wantCode != "" {
+				var api smithy.APIError
+
+				require.ErrorAs(t, err, &api)
+				assert.Equal(t, tt.wantCode, api.ErrorCode())
+			}
+		})
+	}
+}
+
+func failAt(op, target string, nth, want int, err error) error {
+	if op == target && nth == want {
+		return err
+	}
+
+	return nil
+}
+
+func replacement(token string, ids ...string) *store.Replacement {
+	return &store.Replacement{
+		Token: token, BatchSize: 100, TTL: time.Minute,
+		IDs: func(yield func(string) bool) {
+			for _, id := range ids {
+				if !yield(id) {
+					return
+				}
+			}
+		},
+	}
+}
+
+func TestStore_Apply_cancelledContext(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	cancel()
+
+	_, _, err := env.store.Apply(
+		ctx,
+		refOf(segSet),
+		&store.Change{Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}}},
+	)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestStore_Apply_refusals(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		change  *store.Change
+		name    string
+		ref     *store.Ref
+		wantErr error
+	}{
+		{
+			name: "a life of zero", ref: refOf(segSet), wantErr: dynamostore.ErrBadOptions,
+			change: &store.Change{Token: tokenA, Batches: [][]string{{"a"}}},
+		},
+		{
+			name: "an empty id", ref: refOf(segSet), wantErr: dynamoproto.ErrEmptyID,
+			change: &store.Change{Token: tokenA, TTL: time.Minute, Batches: [][]string{{""}}},
+		},
+		{
+			name: "an id over the byte limit", ref: refOf(segKeys), wantErr: dynamoproto.ErrIDTooLong,
+			change: &store.Change{
+				Token: tokenA, TTL: time.Minute, Batches: [][]string{{strings.Repeat("x", dynamoproto.MaxIDBytes+1)}},
+			},
+		},
+		{
+			name: "a bad segment name", ref: &store.Ref{Name: ""}, wantErr: dynamoproto.ErrBadName,
+			change: &store.Change{Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a"}}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			_, _, err := env.store.Apply(t.Context(), tt.ref, tt.change)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}
+
+// TestStore_Apply_counts: the members that really changed are counted exactly, with repeats and ids that are there.
+func TestStore_Apply_counts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		remove      bool
+		seed        []string
+		batches     [][]string
+		wantChanged int64
+		wantMembers []string
+	}{
+		{
+			name: "set add with repeats and present ids", segment: segSet, seed: []string{"a"},
+			batches: [][]string{{"a", "b", "b"}, {"c", "a", "b"}}, wantChanged: 2, wantMembers: []string{"a", "b", "c"},
+		},
+		{
+			name: "set remove of present and absent ids", segment: segSet, remove: true, seed: []string{"a", "b"},
+			batches: [][]string{{"a", "a", "z"}, {"a", "b"}}, wantChanged: 2, wantMembers: nil,
+		},
+		{
+			name: "keys add with repeats and present ids", segment: segKeys, seed: []string{"a"},
+			batches: [][]string{{"a", "b", "b"}, {"c", "a", "b"}}, wantChanged: 2, wantMembers: []string{"a", "b", "c"},
+		},
+		{
+			name: "keys remove of present and absent ids", segment: segKeys, remove: true, seed: []string{"a", "b"},
+			batches: [][]string{{"a", "a", "z"}, {"a", "b"}}, wantChanged: 2, wantMembers: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			ref := refOf(tt.segment)
+
+			_, _, err := env.store.Apply(t.Context(), ref, &store.Change{Token: tokenA, TTL: time.Minute})
+			require.NoError(t, err)
+
+			held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+			require.NoError(t, err)
+			require.True(t, held)
+
+			_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+				Token: tokenA, TTL: time.Minute, Batches: [][]string{tt.seed},
+			})
+			require.NoError(t, err)
+
+			changed, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+				Token: tokenA, TTL: time.Minute, Batches: tt.batches, Remove: tt.remove,
+			})
+			require.NoError(t, err)
+			assert.True(t, held)
+			assert.Equal(t, tt.wantChanged, changed)
+			assert.ElementsMatch(t, tt.wantMembers, env.members(t, tt.segment))
+
+			count, more, err := env.store.Count(t.Context(), ref, 0)
+			require.NoError(t, err)
+			assert.Equal(t, [2]any{int64(len(tt.wantMembers)), false}, [2]any{count, more})
+		})
+	}
+}
+
+func TestStore_Replace(t *testing.T) {
+	t.Parallel()
+
+	big := make([]string, 0, 20_000)
+	for i := range 20_000 {
+		big = append(big, "member-with-a-long-enough-id-"+strconv.Itoa(i))
+	}
+
+	tests := []struct {
+		rep         *store.Replacement
+		ref         *store.Ref
+		holder      string
+		name        string
+		wantErr     error
+		wantMembers []string
+		wantOwner   string
+	}{
+		{
+			name:        "a replacement",
+			ref:         refOf(segSet),
+			rep:         replacement(tokenA, "a", "b", "a"),
+			wantMembers: []string{"a", "b"},
+		},
+		{
+			name: "it takes the lock that is free and gives it back", ref: refOf(segSet), rep: replacement(tokenA, "a"),
+			holder: tokenA, wantMembers: []string{"a"},
+		},
+		{
+			name: "another writer holds the lock", ref: refOf(segSet), rep: replacement(tokenA, "a"), holder: tokenB,
+			wantErr: dynamostore.ErrLockHeld, wantOwner: tokenB,
+		},
+		{name: "no member", ref: refOf(segSet), rep: replacement(tokenA), wantErr: dynamostore.ErrEmptyReplacement},
+		{
+			name: "no member, allowed", ref: refOf(segSet),
+			rep: &store.Replacement{Token: tokenA, AllowEmpty: true, IDs: replacement(tokenA).IDs},
+		},
+		{
+			name:    "the keys layout",
+			ref:     refOf(segKeys),
+			rep:     replacement(tokenA, "a"),
+			wantErr: dynamostore.ErrUnsupported,
+		},
+		{
+			name: "a bad id", ref: refOf(segSet), rep: replacement(tokenA, ""), wantErr: dynamoproto.ErrEmptyID,
+		},
+		{
+			name:    "too large",
+			ref:     refOf(segSet),
+			rep:     replacement(tokenA, big...),
+			wantErr: dynamoproto.ErrSetTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+
+			if tt.holder != "" {
+				held, err := env.store.Lock(t.Context(), tt.ref, tt.holder, time.Minute)
+				require.NoError(t, err)
+				require.True(t, held)
+			}
+
+			writes, err := env.store.Replace(t.Context(), tt.ref, tt.rep)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, env.members(t, segSet))
+
+				owner, _ := env.lock(segSet)
+				assert.Equal(t, tt.wantOwner, owner)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), writes)
+			assert.ElementsMatch(t, tt.wantMembers, env.members(t, segSet))
+
+			owner, _ := env.lock(segSet)
+			assert.Empty(t, owner, "the swap gave the lock back")
+		})
+	}
+}
+
+func TestStore_Replace_tooLargeIsARefusal(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ids := make([]string, 0, 20_000)
+
+	for i := range 20_000 {
+		ids = append(ids, "member-with-a-long-enough-id-"+strconv.Itoa(i))
+	}
+
+	_, err := env.store.Replace(t.Context(), refOf(segSet), replacement(tokenA, ids...))
+	require.ErrorIs(t, err, store.ErrRefused)
+	assert.Zero(t, env.fake.count(dynamoproto.MetaPK(segSet)), "nothing was written")
+}
+
+func TestStore_Scan_pages(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ref := refOf(segKeys)
+	env.fake.pageSize = 2
+
+	held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+		Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a", "b", "c", "d", "e"}},
+	})
+	require.NoError(t, err)
+
+	var pages [][]string
+
+	require.NoError(t, env.store.Scan(t.Context(), ref, func(ids []string) error {
+		pages = append(pages, ids)
+
+		return nil
+	}))
+	assert.Equal(t, [][]string{{"a", "b"}, {"c", "d"}, {"e"}}, pages)
+
+	err = env.store.Scan(t.Context(), ref, func([]string) error { return errInjected })
+	require.ErrorIs(t, err, errInjected)
+
+	tests := []struct {
+		name      string
+		limit     int
+		wantCount int64
+		wantMore  bool
+	}{
+		{name: "no limit counts all", limit: 0, wantCount: 5},
+		{name: "a limit that is reached stops the count", limit: 3, wantCount: 4, wantMore: true},
+		{name: "a limit above the count", limit: 50, wantCount: 5},
+	}
+
+	for _, tt := range tests {
+		count, more, countErr := env.store.Count(t.Context(), ref, tt.limit)
+		require.NoError(t, countErr, tt.name)
+		assert.Equal(t, [2]any{tt.wantCount, tt.wantMore}, [2]any{count, more}, tt.name)
+	}
+}
+
+func TestStore_Contains(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+
+	for _, name := range []string{segSet, segKeys} {
+		ref := refOf(name)
+
+		held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+		require.NoError(t, err)
+		require.True(t, held)
+
+		_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+			Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a", "c"}},
+		})
+		require.NoError(t, err)
+
+		got, err := env.store.Contains(t.Context(), ref, []string{"a", "b", "c", "", "a"})
+		require.NoError(t, err)
+		assert.Equal(t, []bool{true, false, true, false, true}, got, name)
+
+		none, err := env.store.Contains(t.Context(), ref, nil)
+		require.NoError(t, err)
+		assert.Empty(t, none)
+	}
+}
+
+func TestStore_metadata(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ctx := t.Context()
+	key := segments.MetaKey("", segSet)
+
+	_, found, err := env.store.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.False(t, found, "nothing recorded")
+
+	_, _, err = env.store.Meta(ctx, "not-a-meta-key")
+	require.ErrorIs(t, err, dynamostore.ErrBadMetaName)
+
+	previous, err := env.store.SetPending(ctx, key, "first")
+	require.NoError(t, err)
+	assert.Empty(t, previous)
+
+	previous, err = env.store.SetPending(ctx, key, "second")
+	require.NoError(t, err)
+	assert.Equal(t, "first", previous)
+
+	require.NoError(t, env.store.ClearPending(ctx, key, "first"), "a mark that is not the id stays")
+
+	meta, found, err := env.store.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{false, "second"}, [2]any{found, meta.Pending})
+
+	// the record, with a clear of a mark that another writer replaced: the version rises, the mark stays
+	version, err := env.store.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt:    clock.Now(),
+		Layout:       store.LayoutSet,
+		Mode:         "snapshot",
+		Members:      3,
+		HasMembers:   true,
+		ClearPending: "first",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), version)
+
+	meta, found, err = env.store.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, [4]any{true, "second", int64(3), true}, [4]any{found, meta.Pending, meta.Members, meta.HasMembers})
+
+	version, err = env.store.WriteMeta(ctx, key, &store.MetaWrite{
+		UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", ClearPending: "second",
+	})
+	require.NoError(t, err)
+
+	meta, _, err = env.store.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, [4]any{int64(2), "", false, int64(2)}, [4]any{version, meta.Pending, meta.HasMembers, meta.Version})
+
+	for _, bad := range []string{"x", "x}:meta", "{}:meta", "{" + strings.Repeat("n", 200) + "}:meta"} {
+		_, err = env.store.SetPending(ctx, bad, "id")
+		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+
+		err = env.store.ClearPending(ctx, bad, "id")
+		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+
+		_, err = env.store.WriteMeta(ctx, bad, &store.MetaWrite{})
+		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+	}
+}
+
+func TestStore_WriteMeta_countsTheSet(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ref := refOf(segSet)
+
+	held, err := env.store.Lock(t.Context(), ref, tokenA, time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, _, err = env.store.Apply(
+		t.Context(),
+		ref,
+		&store.Change{Token: tokenA, TTL: time.Minute, Batches: [][]string{{"a", "b"}}},
+	)
+	require.NoError(t, err)
+
+	_, err = env.store.WriteMeta(t.Context(), segments.MetaKey("", segSet), &store.MetaWrite{
+		UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", CountSet: ref,
+	})
+	require.NoError(t, err)
+
+	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segSet))
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{int64(2), true}, [2]any{meta.Members, meta.HasMembers})
+}
+
+func TestStore_Value_Announce(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	ctx := t.Context()
+
+	_, found, err := env.store.Value(ctx, "ver")
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	require.NoError(t, env.store.Announce(ctx, "ver", "v1"))
+
+	value, found, err := env.store.Value(ctx, "ver")
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{"v1", true}, [2]any{value, found})
+
+	env.fake.put(attrsOf("num", dynamoproto.SKMeta))
+	env.fake.items["num\x00"+dynamoproto.SKMeta][dynamoproto.AttrVersion] = numberOf(7)
+
+	value, found, err = env.store.Value(ctx, "num")
+	require.NoError(t, err)
+	assert.Equal(t, [2]any{"7", true}, [2]any{value, found})
+}
+
+// TestStore_repairsAVersionThatIsText: a version attribute that is a string is rewritten by one bump.
+func TestStore_repairsAVersionThatIsText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		stored      string
+		wantVersion int64
+	}{
+		{name: "a number as text counts on", stored: "5", wantVersion: 6},
+		{name: "text that is no number restarts", stored: "xx", wantVersion: 1},
+		{name: "more than 15 digits restarts", stored: "1234567890123456", wantVersion: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			key := segments.MetaKey("", segSet)
+
+			env.fake.put(attrsOf(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta, dynamoproto.AttrVersion, tt.stored))
+
+			version, err := env.store.WriteMeta(t.Context(), key, &store.MetaWrite{
+				UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantVersion, version)
+
+			_, _, err = env.store.Meta(t.Context(), key)
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestStore_Meta_damaged(t *testing.T) {
+	t.Parallel()
+
+	env := newUnit(t)
+	env.fake.put(attrsOf(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta, dynamoproto.AttrVersion, "xx"))
+
+	_, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segSet))
+	require.ErrorIs(t, err, redisproto.ErrBadMeta)
+}
+
+// TestWriter_normalizesIDs: ids go through the same normalisation as the relay's lookups before they are written.
+func TestWriter_normalizesIDs(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{segSet, segKeys} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			writer := env.writer(t, segments.WithNormalize(resolver.NormalizeTrimLower))
+
+			_, err := writer.Add(t.Context(), name, []string{"  ABC ", "abc", "Def"})
+			require.NoError(t, err)
+			assert.ElementsMatch(t, []string{"abc", "def"}, env.members(t, name))
+
+			found, err := writer.Contains(t.Context(), name, " ABC", "zzz")
+			require.NoError(t, err)
+			assert.Equal(t, []bool{true, false}, found)
+		})
+	}
+}
+
+// TestWriter_idsAtTheByteLimit: an id of exactly the limit is a member, one byte more is rejected and counted.
+func TestWriter_idsAtTheByteLimit(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{segSet, segKeys} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			writer := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes))
+			longest := strings.Repeat("x", dynamoproto.MaxIDBytes)
+
+			_, err := writer.Add(t.Context(), name, []string{longest})
+			require.NoError(t, err)
+			assert.Equal(t, []string{longest}, env.members(t, name))
+
+			rep, err := writer.Add(t.Context(), name, []string{longest + "y"})
+			require.NoError(t, err)
+			assert.Equal(
+				t,
+				[2]int64{1, 0},
+				[2]int64{rep.Rejected.TooLong, rep.Added},
+				"counted as too long, not written",
+			)
+			assert.Len(t, env.members(t, name), 1)
+		})
+	}
+}
+
+// TestStore_refusesWhatTheWriterPolicyDoesNotAllow: the fake answers AccessDenied for every call outside the documented
+// list of IAM actions, so a workflow that passes with the list is the proof that the list is enough; with one action
+// less, the workflow that needs it fails.
+func TestStore_refusesWhatTheWriterPolicyDoesNotAllow(t *testing.T) {
+	t.Parallel()
+
+	workflow := func(t *testing.T, env *unit) error {
+		t.Helper()
+
+		writer := env.writer(t, segments.WithSwapShare(segments.DefaultSwapShare))
+		ctx := context.Background()
+
+		for _, name := range []string{segSet, segKeys} {
+			_, err := writer.Add(ctx, name, []string{"a", "b"})
+			if err != nil {
+				return err
+			}
+
+			_, err = writer.Remove(ctx, name, []string{"a"})
+			if err != nil {
+				return err
+			}
+
+			_, err = writer.Contains(ctx, name, "a")
+			if err != nil {
+				return err
+			}
+
+			_, err = writer.Stat(ctx, name)
+			if err != nil {
+				return err
+			}
+		}
+
+		_, err := writer.Set(ctx, segSet, []string{"x", "y", "z"})
+
+		return err
+	}
+
+	require.NoError(t, workflow(t, newUnit(t)), "the documented list is enough")
+
+	for _, action := range dynamostore.RequiredActions() {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+
+			env := newUnit(t)
+			env.fake.allowed[action] = false
+
+			var api smithy.APIError
+
+			require.ErrorAs(t, workflow(t, env), &api)
+			assert.Equal(t, "AccessDeniedException", api.ErrorCode(), "the list holds no action that is not needed")
+		})
+	}
+}

@@ -9,7 +9,7 @@ import (
 )
 
 // newClient is a fresh in-memory table, which refuses every call outside the documented writer actions.
-func newClient(t *testing.T) (dynamostore.API, string) {
+func newClient(t *testing.T) (*fakeDynamo, string) {
 	t.Helper()
 
 	return newFake(dynamostore.RequiredActions()), "segments"

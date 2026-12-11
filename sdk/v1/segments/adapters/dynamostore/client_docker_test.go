@@ -5,12 +5,13 @@ package dynamostore_test
 import (
 	"testing"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
 // newClient is a fresh table on the shared emulator.
-func newClient(t *testing.T) (dynamostore.API, string) {
+func newClient(t *testing.T) (*dynamodb.Client, string) {
 	t.Helper()
 
 	return gopherstack.Connect(t).CreateSegmentTable(t, "writer")

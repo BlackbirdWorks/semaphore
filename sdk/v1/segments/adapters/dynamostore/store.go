@@ -11,8 +11,8 @@
 //	  is one extra, harmless signal
 //	SetPending, ClearPending  safe
 //
-// The IAM actions that the adapter needs on the table are listed by [RequiredActions]; Query is also needed on the index
-// members_idx.
+// The IAM actions that the adapter needs on the table are listed by [RequiredActions]; Query is also needed on the
+// index members_idx.
 package dynamostore
 
 import (

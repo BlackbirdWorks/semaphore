@@ -1,3 +1,5 @@
+//go:build !docker
+
 package dynamostore_test
 
 import (
@@ -49,36 +51,27 @@ type fakeDynamo struct {
 }
 
 func newFake(allowed []string) *fakeDynamo {
-	f := &fakeDynamo{items: map[string]attrs{}, counts: map[string]int{}, pageSize: 1000}
+	fake := &fakeDynamo{items: map[string]attrs{}, counts: map[string]int{}, pageSize: 1000}
 
 	if allowed != nil {
-		f.allowed = map[string]bool{}
+		fake.allowed = map[string]bool{}
 
 		for _, action := range allowed {
-			f.allowed[action] = true
+			fake.allowed[action] = true
 		}
 	}
 
-	return f
+	return fake
 }
 
-func keyText(key attrs) string { return text(key[dynamoproto.AttrPK]) + "\x00" + text(key[dynamoproto.AttrSK]) }
-
-func text(value types.AttributeValue) string {
-	switch typed := value.(type) {
-	case *types.AttributeValueMemberS:
-		return typed.Value
-	case *types.AttributeValueMemberN:
-		return typed.Value
-	}
-
-	return ""
+func keyText(key attrs) string {
+	return text(key[dynamoproto.AttrPK]) + "\x00" + text(key[dynamoproto.AttrSK])
 }
 
 // nameOf resolves a placeholder; a name without one is itself.
 func nameOf(names map[string]string, token string) string {
-	if real, found := names[token]; found {
-		return real
+	if resolved, found := names[token]; found {
+		return resolved
 	}
 
 	return token
@@ -154,25 +147,25 @@ func (f *fakeDynamo) operations() []string {
 }
 
 func (f *fakeDynamo) GetItem(
-	ctx context.Context, in *dynamodb.GetItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.GetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.GetItemOutput, error) {
 	err := f.enter(ctx, "GetItem", "GetItem")
 	if err != nil {
 		return nil, err
 	}
 
-	if !aws.ToBool(in.ConsistentRead) {
+	if !aws.ToBool(input.ConsistentRead) {
 		return nil, apiErr(validation, "the adapter must read consistently")
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return &dynamodb.GetItemOutput{Item: maps.Clone(f.items[keyText(in.Key)])}, nil
+	return &dynamodb.GetItemOutput{Item: maps.Clone(f.items[keyText(input.Key)])}, nil
 }
 
 func (f *fakeDynamo) BatchGetItem(
-	ctx context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	err := f.enter(ctx, "BatchGetItem", "BatchGetItem")
 	if err != nil {
@@ -184,7 +177,7 @@ func (f *fakeDynamo) BatchGetItem(
 
 	out := &dynamodb.BatchGetItemOutput{Responses: map[string][]attrs{}}
 
-	for table, request := range in.RequestItems {
+	for table, request := range input.RequestItems {
 		if !aws.ToBool(request.ConsistentRead) {
 			return nil, apiErr(validation, "the adapter must read consistently")
 		}
@@ -211,21 +204,21 @@ func (f *fakeDynamo) BatchGetItem(
 }
 
 func (f *fakeDynamo) Query(
-	ctx context.Context, in *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.QueryInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
 	err := f.enter(ctx, "Query", "Query")
 	if err != nil {
 		return nil, err
 	}
 
-	if aws.ToString(in.IndexName) != dynamoproto.IndexMembers {
+	if aws.ToString(input.IndexName) != dynamoproto.IndexMembers {
 		return nil, apiErr(validation, "only the index of the members is queried")
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	segment := text(in.ExpressionAttributeValues[":seg"])
+	segment := text(input.ExpressionAttributeValues[":seg"])
 	rows := make([]attrs, 0)
 
 	for _, item := range f.items {
@@ -238,7 +231,7 @@ func (f *fakeDynamo) Query(
 		return strings.Compare(text(a[dynamoproto.AttrPK]), text(b[dynamoproto.AttrPK]))
 	})
 
-	if start := text(in.ExclusiveStartKey[dynamoproto.AttrPK]); start != "" {
+	if start := text(input.ExclusiveStartKey[dynamoproto.AttrPK]); start != "" {
 		rows = slices.DeleteFunc(rows, func(row attrs) bool { return text(row[dynamoproto.AttrPK]) <= start })
 	}
 
@@ -247,12 +240,15 @@ func (f *fakeDynamo) Query(
 	if len(rows) > f.pageSize {
 		rows = rows[:f.pageSize]
 		last := rows[len(rows)-1]
-		out.LastEvaluatedKey = attrs{dynamoproto.AttrPK: last[dynamoproto.AttrPK], dynamoproto.AttrSK: last[dynamoproto.AttrSK]}
+		out.LastEvaluatedKey = attrs{
+			dynamoproto.AttrPK: last[dynamoproto.AttrPK],
+			dynamoproto.AttrSK: last[dynamoproto.AttrSK],
+		}
 	}
 
 	out.Count = int32(len(rows))
 
-	if in.Select != types.SelectCount {
+	if input.Select != types.SelectCount {
 		for _, row := range rows {
 			out.Items = append(out.Items, maps.Clone(row))
 		}
@@ -262,7 +258,7 @@ func (f *fakeDynamo) Query(
 }
 
 func (f *fakeDynamo) UpdateItem(
-	ctx context.Context, in *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
 	err := f.enter(ctx, "UpdateItem", "UpdateItem")
 	if err != nil {
@@ -272,12 +268,17 @@ func (f *fakeDynamo) UpdateItem(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	item := maps.Clone(f.items[keyText(in.Key)])
+	item := maps.Clone(f.items[keyText(input.Key)])
 	if item == nil {
-		item = maps.Clone(in.Key)
+		item = maps.Clone(input.Key)
 	}
 
-	ok, err := holds(aws.ToString(in.ConditionExpression), in.ExpressionAttributeNames, in.ExpressionAttributeValues, item)
+	ok, err := holds(
+		aws.ToString(input.ConditionExpression),
+		input.ExpressionAttributeNames,
+		input.ExpressionAttributeValues,
+		item,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -288,19 +289,25 @@ func (f *fakeDynamo) UpdateItem(
 
 	before := maps.Clone(item)
 
-	touched, err := update(aws.ToString(in.UpdateExpression), in.ExpressionAttributeNames, in.ExpressionAttributeValues, item)
+	touched, err := update(
+		aws.ToString(input.UpdateExpression),
+		input.ExpressionAttributeNames,
+		input.ExpressionAttributeValues,
+		item,
+	)
 	if err != nil {
 		return nil, err
 	}
 
-	f.items[keyText(in.Key)] = item
+	f.items[keyText(input.Key)] = item
 	out := &dynamodb.UpdateItemOutput{}
 
-	switch in.ReturnValues {
+	switch input.ReturnValues {
 	case types.ReturnValueUpdatedNew:
 		out.Attributes = pick(item, touched)
 	case types.ReturnValueUpdatedOld:
 		out.Attributes = pick(before, touched)
+	case types.ReturnValueNone, types.ReturnValueAllOld, types.ReturnValueAllNew:
 	}
 
 	return out, nil
@@ -319,11 +326,11 @@ func pick(item attrs, names []string) attrs {
 }
 
 func (f *fakeDynamo) BatchWriteItem(
-	ctx context.Context, in *dynamodb.BatchWriteItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.BatchWriteItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
 	actions := []string{"BatchWriteItem"}
 
-	for _, requests := range in.RequestItems {
+	for _, requests := range input.RequestItems {
 		for _, request := range requests {
 			if request.PutRequest != nil {
 				actions = append(actions, "PutItem")
@@ -343,7 +350,7 @@ func (f *fakeDynamo) BatchWriteItem(
 
 	out := &dynamodb.BatchWriteItemOutput{}
 
-	for table, requests := range in.RequestItems {
+	for table, requests := range input.RequestItems {
 		if len(requests) > writeLimit {
 			return nil, apiErr(validation, "too many items in one request")
 		}
@@ -368,11 +375,11 @@ func (f *fakeDynamo) BatchWriteItem(
 }
 
 func (f *fakeDynamo) TransactWriteItems(
-	ctx context.Context, in *dynamodb.TransactWriteItemsInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.TransactWriteItemsInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.TransactWriteItemsOutput, error) {
 	actions := []string{"TransactWriteItems"}
 
-	for _, one := range in.TransactItems {
+	for _, one := range input.TransactItems {
 		switch {
 		case one.Put != nil:
 			actions = append(actions, "PutItem")
@@ -391,34 +398,12 @@ func (f *fakeDynamo) TransactWriteItems(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	reasons := make([]types.CancellationReason, len(in.TransactItems))
-	failed := false
-
-	for i, one := range in.TransactItems {
-		reasons[i] = types.CancellationReason{Code: aws.String("None")}
-
-		if one.Update == nil {
-			continue
-		}
-
-		item := f.items[keyText(one.Update.Key)]
-
-		ok, condErr := holds(aws.ToString(one.Update.ConditionExpression), one.Update.ExpressionAttributeNames,
-			one.Update.ExpressionAttributeValues, item)
-		if condErr != nil {
-			return nil, condErr
-		}
-
-		if !ok {
-			reasons[i].Code, failed = aws.String(condFailed), true
-		}
+	err = f.checkTransaction(input.TransactItems)
+	if err != nil {
+		return nil, err
 	}
 
-	if failed {
-		return nil, &types.TransactionCanceledException{CancellationReasons: reasons}
-	}
-
-	for _, one := range in.TransactItems {
+	for _, one := range input.TransactItems {
 		switch {
 		case one.Put != nil:
 			f.items[keyText(one.Put.Item)] = maps.Clone(one.Put.Item)
@@ -449,10 +434,10 @@ func holds(expr string, names map[string]string, values attrs, item attrs) (bool
 		return true, nil
 	}
 
-	for _, either := range strings.Split(expr, " OR ") {
+	for either := range strings.SplitSeq(expr, " OR ") {
 		all := true
 
-		for _, atom := range strings.Split(either, " AND ") {
+		for atom := range strings.SplitSeq(either, " AND ") {
 			ok, err := atomHolds(strings.TrimSpace(atom), names, values, item)
 			if err != nil {
 				return false, err
@@ -528,7 +513,7 @@ func update(expr string, names map[string]string, values attrs, item attrs) ([]s
 
 		word, body := expr[spot[0]:spot[1]], strings.TrimSpace(expr[spot[1]:end])
 
-		for _, clause := range strings.Split(body, ",") {
+		for clause := range strings.SplitSeq(body, ",") {
 			name, err := clauseApply(word, strings.Fields(clause), names, values, item)
 			if err != nil {
 				return nil, err
@@ -601,7 +586,10 @@ func change(word string, item attrs, name string, value types.AttributeValue) er
 			slices.Sort(current)
 			current = slices.Compact(current)
 		} else {
-			current = slices.DeleteFunc(slices.Clone(current), func(id string) bool { return slices.Contains(typed.Value, id) })
+			current = slices.DeleteFunc(
+				slices.Clone(current),
+				func(id string) bool { return slices.Contains(typed.Value, id) },
+			)
 		}
 
 		if len(current) == 0 {
@@ -616,4 +604,51 @@ func change(word string, item attrs, name string, value types.AttributeValue) er
 	}
 
 	return wrong
+}
+
+func str(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+
+func numberOf(n int64) types.AttributeValue {
+	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
+}
+
+// attrsOf builds the key of an item and string attributes: partition, sort key, then name and value pairs.
+func attrsOf(partition, sortKey string, pairs ...string) attrs {
+	item := attrs{dynamoproto.AttrPK: str(partition), dynamoproto.AttrSK: str(sortKey)}
+
+	for i := 0; i+1 < len(pairs); i += 2 {
+		item[pairs[i]] = str(pairs[i+1])
+	}
+
+	return item
+}
+
+// checkTransaction evaluates the conditions of a transaction: one failed condition cancels the whole.
+func (f *fakeDynamo) checkTransaction(items []types.TransactWriteItem) error {
+	reasons := make([]types.CancellationReason, len(items))
+	failed := false
+
+	for i, one := range items {
+		reasons[i] = types.CancellationReason{Code: aws.String("None")}
+
+		if one.Update == nil {
+			continue
+		}
+
+		ok, err := holds(aws.ToString(one.Update.ConditionExpression), one.Update.ExpressionAttributeNames,
+			one.Update.ExpressionAttributeValues, f.items[keyText(one.Update.Key)])
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			reasons[i].Code, failed = aws.String(condFailed), true
+		}
+	}
+
+	if failed {
+		return &types.TransactionCanceledException{CancellationReasons: reasons}
+	}
+
+	return nil
 }

@@ -51,11 +51,11 @@ func (r *dynamoRaw) HSet(ctx context.Context, key, field, value string) error {
 	return nil
 }
 
-func (r *dynamoRaw) Set(context.Context, string, string) error {
+func (*dynamoRaw) Set(context.Context, string, string) error {
 	return fmt.Errorf("raw set: %w", errRawUnsupported)
 }
 
-func (r *dynamoRaw) Del(context.Context, string) error {
+func (*dynamoRaw) Del(context.Context, string) error {
 	return fmt.Errorf("raw del: %w", errRawUnsupported)
 }
 
