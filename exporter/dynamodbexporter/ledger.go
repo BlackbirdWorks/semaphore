@@ -66,9 +66,9 @@ type lastUse struct {
 
 // write is one counter write of a flush: the absolute total of one key. A seal is the last write of a closed bucket.
 type write struct {
-	expire time.Time
-	key    bucketKey
-	writer string
+	key bucketKey
+	// expire is the expiry of the item in Unix seconds.
+	expire int64
 	total  int64
 	seal   bool
 }
@@ -131,8 +131,9 @@ func (l *ledger) identity() (string, error) {
 	return l.writer, nil
 }
 
-func (l *ledger) writerKey(generation uint32) string {
-	return fmt.Sprintf("%s%08x", l.writer, generation)
+// writerKey is the writer part of the sort key: the identity of the process and the generation.
+func writerKey(identity string, generation uint32) string {
+	return fmt.Sprintf("%s%08x", identity, generation)
 }
 
 func (l *ledger) snapshot() Stats {
@@ -270,9 +271,9 @@ func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
 	for key, held := range l.totals {
 		switch {
 		case held.dirty:
-			writes = append(writes, write{key: key, writer: l.writerKey(key.generation), total: held.count, expire: held.expire})
+			writes = append(writes, write{key: key, total: held.count, expire: held.expire.Unix()})
 		case !final && key.generation == 0 && closed(key, now):
-			writes = append(writes, write{key: key, writer: l.writerKey(key.generation), total: held.count, expire: held.expire, seal: true})
+			writes = append(writes, write{key: key, total: held.count, expire: held.expire.Unix(), seal: true})
 		}
 	}
 
@@ -336,7 +337,7 @@ func (l *ledger) age(now time.Time) {
 
 // settleCounter takes the answer to one counter write. ok is true when the store holds the total (or a larger total of
 // this writer); gone is true when the item was refused for good and is dropped.
-func (l *ledger) settleCounter(done write, ok, gone bool) {
+func (l *ledger) settleCounter(done *write, ok, gone bool) {
 	held := l.totals[done.key]
 	if held == nil {
 		return

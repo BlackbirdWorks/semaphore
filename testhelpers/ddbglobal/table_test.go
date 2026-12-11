@@ -377,6 +377,9 @@ func TestTable_Skew(t *testing.T) {
 	for _, region := range []string{east, west} {
 		items := table.Items(region)
 		require.Len(t, items, 1, region)
-		assert.Equal(t, "5", items[0]["n"].(*types.AttributeValueMemberN).Value, region+": the later write in time lost")
+
+		held, ok := items[0]["n"].(*types.AttributeValueMemberN)
+		require.True(t, ok)
+		assert.Equal(t, "5", held.Value, region+": the later write in time lost")
 	}
 }

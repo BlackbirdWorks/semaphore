@@ -64,7 +64,7 @@ func key(partition, sort string) map[string]types.AttributeValue {
 
 // itemsOf builds the updates of one flush: the last uses first, then the counters (the order of the plan, so that two
 // flushes of the same keys issue the same calls). A last use that cannot be built is left out.
-func itemsOf(table string, counters []write, lasts []lastWrite) []item {
+func itemsOf(table, identity string, counters []write, lasts []lastWrite) []item {
 	out := make([]item, 0, len(counters)+len(lasts))
 
 	for i := range lasts {
@@ -78,26 +78,28 @@ func itemsOf(table string, counters []write, lasts []lastWrite) []item {
 	}
 
 	for i := range counters {
-		out = append(out, counterItem(table, &counters[i]))
+		out = append(out, counterItem(table, writerKey(identity, counters[i].key.generation), &counters[i]))
 	}
 
 	return out
 }
 
 // counterItem is the conditional update that sets the total of one writer in one bucket.
-func counterItem(table string, cnt *write) item {
+func counterItem(table, writer string, cnt *write) item {
 	partition := dynamoschema.HourPK(cnt.key.set, time.Unix(cnt.key.start, 0))
 	if cnt.key.day {
 		partition = dynamoschema.DayPK(cnt.key.set, time.Unix(cnt.key.start, 0))
 	}
 
 	return item{input: &dynamodb.UpdateItemInput{
-		TableName:                 aws.String(table),
-		Key:                       key(partition, dynamoschema.CounterSK(cnt.key.flag, cnt.writer)),
-		UpdateExpression:          aws.String(counterUpdate),
-		ConditionExpression:       aws.String(counterCondition),
-		ExpressionAttributeNames:  map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
-		ExpressionAttributeValues: map[string]types.AttributeValue{valN: numAttr(cnt.total), valExp: numAttr(cnt.expire.Unix())},
+		TableName:                aws.String(table),
+		Key:                      key(partition, dynamoschema.CounterSK(cnt.key.flag, writer)),
+		UpdateExpression:         aws.String(counterUpdate),
+		ConditionExpression:      aws.String(counterCondition),
+		ExpressionAttributeNames: map[string]string{nameN: dynamoschema.AttrN, nameExp: dynamoschema.AttrExp},
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			valN: numAttr(cnt.total), valExp: numAttr(cnt.expire),
+		},
 	}, counter: cnt}
 }
 

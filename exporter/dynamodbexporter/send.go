@@ -18,7 +18,7 @@ const (
 	stateDone
 	// stateRefused is an item that DynamoDB refuses for good: no repeat changes the answer. An answer that may be a fault
 	// of the configuration (AccessDeniedException, UnrecognizedClientException) is NOT one: it normally hits every item,
-	// so it fails the flush (stateRetry).
+	// so the keys stay dirty (stateRetry) and the flush logs it.
 	stateRefused
 	// stateMissing is the answer that the table does not exist.
 	stateMissing

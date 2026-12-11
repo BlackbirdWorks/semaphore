@@ -16,7 +16,7 @@ import (
 )
 
 // export delivers records to the exporter once, the way the manager does: it never delivers them again.
-func (w *world) export(t *testing.T, exp *dynamodbexporter.Exporter, records ...*exporter.UsageEvent) {
+func export(t *testing.T, exp *dynamodbexporter.Exporter, records ...*exporter.UsageEvent) {
 	t.Helper()
 
 	events := make([]exporter.ExportableEvent, len(records))
@@ -51,14 +51,14 @@ func TestGlobalTable_RepeatedFailedFlushCountsEachRecordOnce(t *testing.T) {
 	bad.set("f2", outageNotApplied)
 
 	for range 5 {
-		w.export(t, exp, w.record("f2", 1), w.record("f1", 3), w.record("f1", 3))
+		export(t, exp, w.record("f2", 1), w.record("f1", 3), w.record("f1", 3))
 		w.table.Advance(time.Second)
 	}
 
 	assert.Equal(t, 2, exp.Stats().Dirty, "the hour and the day of f2")
 
 	bad.set("", outageNone)
-	w.export(t, exp, w.record("f2", 1), w.record("f1", 3), w.record("f1", 3))
+	export(t, exp, w.record("f2", 1), w.record("f1", 3), w.record("f1", 3))
 	w.converge()
 
 	w.both(t, "f1", 36)
@@ -77,16 +77,16 @@ func TestGlobalTable_RoutingFlipAfterFailedFlushLosesNothing(t *testing.T) {
 	exp := w.writer(bad)
 
 	bad.set("f2", outageNotApplied)
-	w.export(t, exp, w.record("f1", 10), w.record("f2", 1))
+	export(t, exp, w.record("f1", 10), w.record("f2", 1))
 	bad.set("", outageNone)
 	w.table.Advance(time.Second)
 
 	route.set(westRegion)
-	w.export(t, exp, w.record("f1", 2))
+	export(t, exp, w.record("f1", 2))
 	w.table.Advance(time.Second)
 
 	route.set(eastRegion)
-	w.export(t, exp, w.record("f1", 4))
+	export(t, exp, w.record("f1", 4))
 	w.converge()
 
 	w.both(t, "f1", 16)
@@ -102,10 +102,10 @@ func TestGlobalTable_PartialFailureThenSuccess(t *testing.T) {
 	exp := w.writer(bad)
 
 	bad.set("f2", outageNotApplied)
-	w.export(t, exp, w.record("f1", 5), w.record("f2", 7))
+	export(t, exp, w.record("f1", 5), w.record("f2", 7))
 	bad.set("", outageNone)
 	w.table.Advance(time.Second)
-	w.export(t, exp, w.record("f1", 2))
+	export(t, exp, w.record("f1", 2))
 	w.converge()
 
 	w.both(t, "f1", 7)
@@ -123,14 +123,14 @@ func TestGlobalTable_TotalOutageThenRecovery(t *testing.T) {
 	bad.set("", outageNotApplied)
 
 	for range 5 {
-		w.export(t, exp, w.record("f1", 1), w.record("f2", 2))
+		export(t, exp, w.record("f1", 1), w.record("f2", 2))
 		w.table.Advance(time.Second)
 	}
 
 	assert.Equal(t, 4, exp.Stats().Dirty, "an hour and a day for each flag")
 
 	bad.set("", outageNone)
-	w.export(t, exp, w.record("f1", 1))
+	export(t, exp, w.record("f1", 1))
 	w.converge()
 
 	w.both(t, "f1", 6)
@@ -148,10 +148,10 @@ func TestGlobalTable_LostAnswerCountsOnce(t *testing.T) {
 	exp := w.writer(bad)
 
 	bad.set("", outageLostAnswer)
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	bad.set("", outageNone)
 	w.table.Advance(time.Second)
-	w.export(t, exp, w.record("f1", 2))
+	export(t, exp, w.record("f1", 2))
 	w.converge()
 
 	w.both(t, "f1", 7)
@@ -168,9 +168,10 @@ func TestGlobalTable_DelayedOlderRequestIsHealedBySeal(t *testing.T) {
 	rec := &recorder{client: w.table.Routed(route.get)}
 	exp := w.writer(rec)
 
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 
 	rec.mu.Lock()
+
 	var older int
 
 	for i, call := range rec.calls {
@@ -184,7 +185,7 @@ func TestGlobalTable_DelayedOlderRequestIsHealedBySeal(t *testing.T) {
 
 	w.table.Advance(time.Second)
 	route.set(westRegion)
-	w.export(t, exp, w.record("f1", 3))
+	export(t, exp, w.record("f1", 3))
 	w.table.Advance(time.Second)
 
 	// the old request arrives at east, where the 8 has not arrived yet
@@ -196,7 +197,7 @@ func TestGlobalTable_DelayedOlderRequestIsHealedBySeal(t *testing.T) {
 
 	// the hour is over by more than the lateness: the next flush seals it
 	w.table.Advance(2 * time.Hour)
-	w.export(t, exp, w.record("f9", 1))
+	export(t, exp, w.record("f9", 1))
 	w.converge()
 
 	w.both(t, "f1", 8)
@@ -213,16 +214,16 @@ func TestGlobalTable_ClockSkewIsHealedBySeal(t *testing.T) {
 	route := &routing{region: eastRegion}
 	exp := w.writer(w.table.Routed(route.get))
 
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	w.table.Advance(time.Second)
 	route.set(westRegion)
-	w.export(t, exp, w.record("f1", 3))
+	export(t, exp, w.record("f1", 3))
 	w.converge()
 
 	w.both(t, "f1", 5) // the east clock is ahead: its write looks later
 
 	w.table.Advance(2 * time.Hour)
-	w.export(t, exp, w.record("f9", 1))
+	export(t, exp, w.record("f9", 1))
 	w.converge()
 
 	w.both(t, "f1", 8)
@@ -236,7 +237,7 @@ func TestGlobalTable_ReplicatedDeleteBeforeNextWrite(t *testing.T) {
 	route := &routing{region: eastRegion}
 	exp := w.writer(w.table.Routed(route.get))
 
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	w.table.Advance(time.Second)
 
 	for _, item := range w.table.Items(eastRegion) {
@@ -247,7 +248,7 @@ func TestGlobalTable_ReplicatedDeleteBeforeNextWrite(t *testing.T) {
 
 	w.table.Advance(time.Second)
 	route.set(westRegion)
-	w.export(t, exp, w.record("f1", 3))
+	export(t, exp, w.record("f1", 3))
 	w.converge()
 
 	w.both(t, "f1", 8)
@@ -260,9 +261,9 @@ func TestGlobalTable_SameSecondRecords(t *testing.T) {
 	w := newWorld()
 	exp := w.writer(w.table.Region(eastRegion))
 
-	w.export(t, exp, w.record("f1", 1))
-	w.export(t, exp, w.record("f1", 2), w.record("f1", 3))
-	w.export(t, exp, w.record("f1", 4))
+	export(t, exp, w.record("f1", 1))
+	export(t, exp, w.record("f1", 2), w.record("f1", 3))
+	export(t, exp, w.record("f1", 4))
 	w.converge()
 
 	w.both(t, "f1", 10)
@@ -278,13 +279,13 @@ func TestGlobalTable_DirtyKeysSurviveEvictionTime(t *testing.T) {
 	exp := w.writer(bad)
 
 	bad.set("", outageNotApplied)
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	w.table.Advance(3 * time.Hour)
-	w.export(t, exp, w.record("f2", 1))
+	export(t, exp, w.record("f2", 1))
 	assert.Equal(t, 4, exp.Stats().Tracked, "the old hour is held: it is dirty")
 
 	bad.set("", outageNone)
-	w.export(t, exp, w.record("f2", 1))
+	export(t, exp, w.record("f2", 1))
 	w.converge()
 
 	w.both(t, "f1", 5)
@@ -299,12 +300,15 @@ func TestGlobalTable_AgeCapDropsAndCounts(t *testing.T) {
 	bad := &outage{client: w.table.Region(eastRegion)}
 	exp := w.writer(bad)
 
+	logger, logs := slogutil.NewObserver(-8)
+
 	bad.set("", outageNotApplied)
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	assert.Equal(t, 2, exp.Stats().Dirty)
 
 	w.table.Advance(26 * time.Hour)
-	w.export(t, exp, w.record("f2", 1))
+	require.NoError(t, exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{w.record("f2", 1)}))
+	assert.Equal(t, 1, logs.FilterMessageSnippet("stayed unwritten").Len())
 
 	stats := exp.Stats()
 	assert.Equal(t, 1, stats.Aged, "the hour of f1 is a day past its end; its day is not")
@@ -338,7 +342,7 @@ func TestExporter_Close_WritesDirty(t *testing.T) {
 	exp := w.writer(bad)
 
 	bad.set("", outageNotApplied)
-	w.export(t, exp, w.record("f1", 5))
+	export(t, exp, w.record("f1", 5))
 	bad.set("", outageNone)
 
 	require.NoError(t, exp.Close())
@@ -418,11 +422,11 @@ func TestGlobalTable_RandomInterleavingConverges(t *testing.T) {
 	delivered := map[string]int64{}
 
 	for range 80 {
-		at := relays[random.IntN(len(relays))]
-		at.route.set([]string{eastRegion, westRegion}[random.IntN(2)])
-		at.bad.set("", []outageMode{outageNone, outageNone, outageNotApplied, outageLostAnswer}[random.IntN(4)])
+		pick := relays[random.IntN(len(relays))]
+		pick.route.set([]string{eastRegion, westRegion}[random.IntN(2)])
+		pick.bad.set("", []outageMode{outageNone, outageNone, outageNotApplied, outageLostAnswer}[random.IntN(4)])
 
-		var records []*exporter.UsageEvent
+		records := make([]*exporter.UsageEvent, 0, 3)
 
 		for range 1 + random.IntN(3) {
 			flag := flags[random.IntN(len(flags))]
@@ -432,13 +436,13 @@ func TestGlobalTable_RandomInterleavingConverges(t *testing.T) {
 			records = append(records, w.record(flag, count))
 		}
 
-		w.export(t, at.exp, records...)
+		export(t, pick.exp, records...)
 		w.table.Advance(time.Duration(random.IntN(4)) * time.Second)
 	}
 
-	for _, at := range relays {
-		at.bad.set("", outageNone)
-		require.NoError(t, at.exp.Close())
+	for _, each := range relays {
+		each.bad.set("", outageNone)
+		require.NoError(t, each.exp.Close())
 	}
 
 	w.converge()

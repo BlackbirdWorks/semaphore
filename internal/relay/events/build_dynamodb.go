@@ -20,7 +20,8 @@ import (
 // connection factory (the same for every user of the connection, with the tracing of the SDK: one client span for each
 // call, under the root span of the flush, with no table name, key or item in it): building it makes no call, so a
 // DynamoDB that is down when the relay starts or reloads does not stop it, and the flush retries. The factory owns the
-// client; the exporter closes only by writing the counts it still holds (Close, after the manager stopped). The credentials are resolved by the factory when it built the
+// client; the exporter closes only by writing the counts it still holds (Close, after the manager stopped). The
+// credentials are resolved by the factory when it built the
 // configuration of the connection, and the build count of that configuration is part of the identity, so a rotated
 // credential or a changed endpoint rebuilds the exporter. The exporter writes a table that the operator makes; the
 // entry reads that table back through the same client (the reads carry the tracing of the client too), each read

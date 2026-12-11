@@ -186,9 +186,16 @@ func (e *Exporter) Close() error {
 
 // flush writes the plan of the ledger and settles the answers.
 func (e *Exporter) flush(ctx context.Context, table string, now time.Time, final bool) error {
+	aged := e.ledger.stats.Aged
 	counters, lasts := e.ledger.plan(now, final)
 
-	items := itemsOf(table, counters, lasts)
+	if dropped := e.ledger.stats.Aged - aged; dropped > 0 {
+		logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelWarn,
+			"the usage exporter drops counts that stayed unwritten for over 24 hours after their bucket ended",
+			slog.Int("totals", dropped), slog.Int("total", e.ledger.stats.Aged))
+	}
+
+	items := itemsOf(table, e.ledger.writer, counters, lasts)
 	if len(items) == 0 {
 		return nil
 	}
@@ -262,7 +269,7 @@ func (e *Exporter) settle(ctx context.Context, now time.Time, items []item, resu
 		}
 
 		if items[i].counter != nil {
-			e.ledger.settleCounter(*items[i].counter, ok, got.state == stateRefused)
+			e.ledger.settleCounter(items[i].counter, ok, got.state == stateRefused)
 
 			continue
 		}

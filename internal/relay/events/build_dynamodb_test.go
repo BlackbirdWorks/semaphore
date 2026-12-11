@@ -250,7 +250,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 
 	logger, logs := slogutil.NewObserver(-8)
 
-	// the batch is counted: Export returns nil, the failure is logged, by class only, and the counts stay for the next flush
+	// the batch is counted: Export returns nil, the failure is logged by class only, the counts wait for the next flush
 	err = built[0].Config.Exporter.Export(logctx.With(t.Context(), logger),
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
 	require.NoError(t, err)

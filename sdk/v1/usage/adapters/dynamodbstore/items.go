@@ -171,7 +171,8 @@ func readBucket(item map[string]types.AttributeValue, partition string, now int6
 	flag, okSK := text(item, dynamoschema.AttrSK)
 	count, okN := number(item, dynamoschema.AttrN)
 
-	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.LegacyHoldableFlag(flag) || !live(item, now) {
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.LegacyHoldableFlag(flag) ||
+		!live(item, now) {
 		return bucketItem{}, false
 	}
 

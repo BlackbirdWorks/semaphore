@@ -282,6 +282,7 @@ func TestExporter_Export_Partial(t *testing.T) {
 			assert.Equal(t, tt.wantFailing, client.tried(failing))
 			assert.Equal(t, tt.wantFailed, exp.Stats().Failed)
 			// the last use of the others is written once: the second flush is inside the interval
+
 			assert.Equal(t, 1, client.tried("u1#last#a | f1"))
 			assert.Equal(t, 1, client.tried("u1#last#a | f3"))
 
@@ -499,6 +500,7 @@ func TestExporter_Export_Panic(t *testing.T) {
 		assert.Contains(t, fmt.Sprint(entry.ContextMap()), "panicked")
 		assert.NotContains(t, fmt.Sprint(entry.ContextMap()), "secret")
 	}
+
 	assert.Equal(t, 1, client.tried("u1#last#a | f1"))
 	assert.Equal(t, 1, client.tried("u2#d#2099-06-15#a | f1#<writer>/00000000"))
 }
