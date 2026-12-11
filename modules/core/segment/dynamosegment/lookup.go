@@ -177,7 +177,10 @@ func (p *Provider) answer(
 		obs.Failure = min(failureClass(res.class), ClassServer) // the most severe class is the lowest
 	}
 
-	return &LookupError{Class: obs.Failure, Failed: unanswered + wrong, Total: len(lookups)}
+	return &LookupError{
+		Class: obs.Failure, CallerDeadline: obs.Failure == ClassCanceled && redisproto.CallerDeadline(ctx.Err()),
+		Failed: unanswered + wrong, Total: len(lookups),
+	}
 }
 
 // reportWrongType logs once for each segment, while it lasts, that the item of the set has an ids that is not a String

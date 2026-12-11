@@ -236,6 +236,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 				return
 			}
 
+			assert.False(collect, isStoreError(got), "%s: a failed lookup is no answer: %+v", msg, got)
 			assert.Equal(collect, want, isMember(got), "%s: %+v", msg, got)
 		}, sdkMetaWait, poll, msg)
 	}

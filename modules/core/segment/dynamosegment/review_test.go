@@ -471,3 +471,82 @@ func TestProvider_Contains_LookupTimeout(t *testing.T) {
 		assert.Equal(t, map[string]uint64{"timeout": 1}, counters.Snapshot().Failures)
 	})
 }
+
+// A caller whose deadline passes during the call gets an error that matches DeadlineExceeded, for a lookup and for the
+// metadata read and the version that carries it.
+func TestProvider_CallerDeadlineDuringTheCall(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		fake := newFake()
+		fake.member(segVIP, memAlice)
+		fake.setMetaVersion(segVIP, 1)
+
+		prov, _ := newProvider(t, fake, &dynamosegment.Options{
+			Segments:      map[string]dynamosegment.SegmentOptions{segVIP: {MetaVersion: true}},
+			LookupTimeout: time.Minute, Timeout: time.Minute,
+		})
+		fake.Hang()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+
+		err := prov.Contains(ctx, []segment.Lookup{{Segment: segVIP, ID: memAlice}})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.NotErrorIs(t, err, context.Canceled)
+
+		ctx2, cancel2 := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel2()
+
+		err = prov.RefreshMeta(ctx2)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+
+		_, err = prov.Version(context.Background(), segVIP)
+		require.ErrorIs(t, err, context.DeadlineExceeded, "the version carries the failure of the read")
+	})
+}
+
+// A canceled context ends Version also when the metadata is cached.
+func TestProvider_Version_CanceledContext(t *testing.T) {
+	t.Parallel()
+
+	fake := newFake()
+	fake.setMetaVersion(segVIP, 1)
+
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{
+		Segments: map[string]dynamosegment.SegmentOptions{segVIP: {MetaVersion: true}},
+	})
+	require.NoError(t, prov.RefreshMeta(t.Context()))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := prov.Version(ctx, segVIP)
+	require.ErrorIs(t, err, context.Canceled)
+
+	token, err := prov.Version(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.NotEmpty(t, token)
+}
+
+// A pull that works after a failed one records the recovery in the health.
+func TestProvider_Members_RecordsRecovery(t *testing.T) {
+	t.Parallel()
+
+	fake := newFake()
+	fake.set(segGamma, memAlice)
+	fake.failQueryAt = 1
+
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{
+		Segments: map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}},
+	})
+
+	_, err := collect(prov, segGamma)
+	require.ErrorIs(t, err, dynamosegment.ErrUnavailable)
+	assert.Equal(t, dynamosegment.ClassUnavailable, prov.Status().LastFailure)
+
+	ids, err := collect(prov, segGamma)
+	require.NoError(t, err)
+	assert.Equal(t, []string{memAlice}, ids)
+	assert.Equal(t, segment.Health{Ready: true}, prov.Health())
+}
