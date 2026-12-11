@@ -37,6 +37,11 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 		}
 	}
 
+	err = s.precheck(ctx, name, ref.Layout, change)
+	if err != nil {
+		return 0, false, err
+	}
+
 	var total int64
 
 	for _, batch := range change.Batches {
@@ -54,6 +59,26 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 	}
 
 	return total, true, nil
+}
+
+// precheck refuses, before the first write of the call, an add to a set segment whose item would then be too large:
+// the batches of one call are written one after the other, so a refusal at the last one would leave the first ones in.
+func (s *Store) precheck(ctx context.Context, name string, layout store.Layout, change *store.Change) error {
+	if layout == store.LayoutKeys || change.Remove {
+		return nil
+	}
+
+	item, err := s.getItem(ctx, setKeyOf(name))
+	if err != nil {
+		return err
+	}
+
+	all := slices.Clone(idsOf(item))
+	for _, batch := range change.Batches {
+		all = append(all, batch...)
+	}
+
+	return checkSetSize(name, unique(all))
 }
 
 // unique drops the repeats of a batch: a request of DynamoDB may not name an item twice.
