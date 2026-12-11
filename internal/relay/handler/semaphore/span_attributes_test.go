@@ -36,6 +36,7 @@ const (
 	spanClientName   = "x-client-name"
 
 	spanClientHeader = "X-Client-Name"
+	spanGone         = "gone"
 )
 
 const (
@@ -269,7 +270,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 				t.Parallel()
 
 				spanned := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
-				spanned.Missing = "gone"
+				spanned.Missing = spanGone
 
 				var set service.FlagSet = spanned
 				if useReal {
@@ -285,9 +286,27 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 
 	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}}, nil)
-	set.Missing = "gone"
+	set.Missing = spanGone
 
 	assert.Empty(t, serveMissing(t, set, sdktrace.NeverSample(), headers), "a span that does not record")
+}
+
+// The double and the real evaluator answer a missing flag with the same result and the same error.
+func TestSpanned_MissingFlagMatchesEvaluator(t *testing.T) {
+	t.Parallel()
+
+	spanned := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, nil, nil)
+	spanned.Missing = spanGone
+	evaluated := realEvaluatorSet(t, spanned)
+	evalCtx := ffcontext.NewEvaluationContext("user-1")
+
+	want, wantErr := evaluated.RawVariation(t.Context(), spanGone, evalCtx, false)
+	got, gotErr := spanned.RawVariation(t.Context(), spanGone, evalCtx, false)
+
+	require.ErrorIs(t, wantErr, flagruntime.ErrFlagNotPresent)
+	require.ErrorIs(t, gotErr, flagruntime.ErrFlagNotPresent)
+	assert.Equal(t, want, got)
+	assert.Equal(t, strings.TrimPrefix(wantErr.Error(), "the real evaluator: "), gotErr.Error())
 }
 
 // evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
@@ -318,6 +337,8 @@ func realEvaluatorSet(t *testing.T, spanned *mock.Spanned) *evaluatedSet {
 	t.Cleanup(svc.Close)
 
 	return &evaluatedSet{
-		Spanned: spanned, eval: flagruntime.NewEvaluator(svc, nil), set: &flagruntime.FlagSet{Name: defaultField},
+		Spanned: spanned,
+		eval:    flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{}),
+		set:     &flagruntime.FlagSet{Name: defaultField},
 	}
 }
