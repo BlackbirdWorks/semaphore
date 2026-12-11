@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // DefaultMaxRemembered caps the memory of written records of a failed flush. Over it, a flag set that failed
@@ -82,6 +84,24 @@ func NewServerError(code, raw string) error {
 	return &serverError{code: code, raw: raw}
 }
 
+// CodeUnknown is the code of a reply whose first word is not a code word of the server (for example the text of a
+// proxy in front of it). Such a reply is never final: the chunk it refused is owed, not dropped.
+const CodeUnknown = "UNKNOWN"
+
+// NewReplyError returns the error of a reply text: [NewServerError] with the code word the text begins with, or
+// [CodeUnknown] when it begins with none. Only a reply that really begins with ERR has the code ERR.
+func NewReplyError(text string) error {
+	code := replycode.Of(text)
+
+	if code == replycode.Fallback {
+		if first, _, _ := strings.Cut(text, " "); first != replycode.Fallback {
+			code = CodeUnknown
+		}
+	}
+
+	return NewServerError(code, text)
+}
+
 func (e *serverError) Error() string { return e.code }
 
 func (e *serverError) execAbortACL() bool {
@@ -102,7 +122,12 @@ type Client interface {
 	Close() error
 	Probe(ctx context.Context) error
 	Get(ctx context.Context, key string) (value string, found bool, err error)
-	Exec(ctx context.Context, ops []Op) TxResult
+	// Replica asks the store for its role (ROLE) and reports whether it is a replica. A client that cannot tell
+	// (a cluster client: the role depends on the node) reports false with no error.
+	Replica(ctx context.Context) (bool, error)
+	// Exec sends each transaction (MULTI, its commands, EXEC) in order on one connection and returns one result for
+	// each, in one round trip where the store allows it. A transaction is atomic; the group is not.
+	Exec(ctx context.Context, txs [][]Op) []TxResult
 }
 
 // Config configures one flush call on [Engine].
@@ -121,4 +146,7 @@ type Config struct {
 	LastUsedRetention      time.Duration
 	Timeout                time.Duration
 	MaxRemembered          int
+	// SequentialExec is set for a client whose Exec sends the transactions of a call one after the other, one round
+	// trip each; the engine then counts a trip for each of them.
+	SequentialExec bool
 }

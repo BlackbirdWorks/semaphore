@@ -76,10 +76,16 @@ func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
 // asks the server again every ten minutes and turns false when the server accepts the marker.
 func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
-// RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
-// transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
-// the number of flags. A refused marker, a resend and the reads of markers add calls.
+// RoundTrips is the number of round trips that this exporter made to the server since it was built: the read of the
+// role at the first connection, the probe of the transaction, the reads of delivery markers and the transactions of the
+// flag sets (up to eight of one flag set in a trip), so it does not grow with the number of flags. A refused marker,
+// a resend and the reads of markers add trips.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
+
+// ReadOnly is true while the server answers the writes of the exporter with READONLY: its connection points at a
+// replica (on a Global Datastore, a cluster of a secondary region). It then sends one transaction in each flush, and
+// turns false with the first write that the server accepts.
+func (e *Exporter) ReadOnly() bool { return e.engine().ReadOnly() }
 
 // Remembered is the number of records that the exporter now remembers as written by a flush that failed.
 func (e *Exporter) Remembered() int { return e.engine().Remembered() }
@@ -157,6 +163,33 @@ func (c valkeyClient) Probe(ctx context.Context) error {
 	return classifyErr(replies[0].Error())
 }
 
+// Replica reads ROLE of the node. A cluster client is not asked: the node that answers is not the one that a key goes
+// to, so it reports false.
+func (c valkeyClient) Replica(ctx context.Context) (bool, error) {
+	if c.client.Mode() == valkey.ClientModeCluster {
+		return false, nil
+	}
+
+	reply, err := c.client.Do(ctx, c.client.B().Role().Build()).ToArray()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	if len(reply) == 0 {
+		return false, nil
+	}
+
+	role, err := reply[0].ToString()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	return replicaRole(role), nil
+}
+
+// replicaRole tells whether the first word of the answer of ROLE names a replica ("slave" is the historical word).
+func replicaRole(role string) bool { return role == "slave" || role == "replica" }
+
 func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error) {
 	held, err := c.client.Do(ctx, c.client.B().Get().Key(key).Build()).ToString()
 	if err == nil {
@@ -172,24 +205,53 @@ func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error)
 
 const multiExecOverhead = 2
 
-func (c valkeyClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResult {
-	cmds := make([]valkey.Completed, 0, len(ops)+multiExecOverhead)
-	cmds = append(cmds, c.client.B().Multi().Build())
-
-	for i := range ops {
-		cmds = append(cmds, c.buildOp(&ops[i]))
+// Exec sends the transactions in one pipeline on one connection: MULTI, the commands and EXEC of each in turn. The
+// server runs them one after the other and reads other clients between them.
+func (c valkeyClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
+	total := 0
+	for _, ops := range txs {
+		total += len(ops) + multiExecOverhead
 	}
 
-	cmds = append(cmds, c.client.B().Exec().Build())
+	cmds := make([]valkey.Completed, 0, total)
+
+	for _, ops := range txs {
+		cmds = append(cmds, c.client.B().Multi().Build())
+
+		for i := range ops {
+			cmds = append(cmds, c.buildOp(&ops[i]))
+		}
+
+		cmds = append(cmds, c.client.B().Exec().Build())
+	}
 
 	replies := c.client.DoMulti(ctx, cmds...)
-	if len(replies) < len(ops)+multiExecOverhead {
+	out := make([]kvusage.TxResult, len(txs))
+	offset := 0
+
+	for i, ops := range txs {
+		width := len(ops) + multiExecOverhead
+		if offset+width > len(replies) {
+			out[i] = kvusage.TxResult{ExecErr: ErrUnavailable}
+
+			continue
+		}
+
+		out[i] = parseTx(replies[offset:offset+width], len(ops))
+		offset += width
+	}
+
+	return out
+}
+
+func parseTx(replies []valkey.ValkeyResult, ops int) kvusage.TxResult {
+	if len(replies) < ops+multiExecOverhead {
 		return kvusage.TxResult{ExecErr: ErrUnavailable}
 	}
 
 	out := kvusage.TxResult{
-		MultiErr: classifyErr(replies[0].Error()),
-		ExecErr:  classifyErr(replies[len(replies)-1].Error()),
+		MultiErr: classifyReply(replies[0]),
+		ExecErr:  classifyReply(replies[len(replies)-1]),
 	}
 
 	queued := replies[1 : len(replies)-1]
@@ -198,9 +260,9 @@ func (c valkeyClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResu
 		out.QueueReplies = make([]string, len(queued))
 
 		for i, reply := range queued {
-			err := reply.Error()
-			if err != nil {
-				out.QueueErrs[i] = classifyErr(err)
+			refused := classifyReply(reply)
+			if refused != nil {
+				out.QueueErrs[i] = refused
 
 				continue
 			}
@@ -216,7 +278,7 @@ func (c valkeyClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResu
 
 	out.QueueErrs = make([]error, len(queued))
 	for i, reply := range queued {
-		out.QueueErrs[i] = classifyErr(reply.Error())
+		out.QueueErrs[i] = classifyReply(reply)
 	}
 
 	if out.ExecErr != nil {
@@ -230,7 +292,7 @@ func (c valkeyClient) Exec(ctx context.Context, ops []kvusage.Op) kvusage.TxResu
 
 	out.ExecElems = make([]error, len(elems))
 	for i, elem := range elems {
-		out.ExecElems[i] = classifyErr(elem.Error())
+		out.ExecElems[i] = classifyReply(&elem)
 	}
 
 	return out
@@ -260,6 +322,31 @@ func (c valkeyClient) buildOp(item *kvusage.Op) valkey.Completed {
 	default:
 		return valkey.Completed{}
 	}
+}
+
+// answer is a reply of the server: [valkey.ValkeyResult] and [valkey.ValkeyMessage] both are.
+type answer interface {
+	Error() error
+	ToString() (string, error)
+}
+
+// classifyReply is the error of a reply of a transaction, nil for one that is not an error. The client drops the
+// "ERR " the server sends before the text of a plain error, so the code of the reply is read from the text the server
+// sent (ToString keeps it): a reply that really begins with ERR keeps its code, any other text with no code word
+// (a proxy's) is [kvusage.CodeUnknown].
+func classifyReply(reply answer) error {
+	err := reply.Error()
+	if err == nil {
+		return nil
+	}
+
+	if _, ok := valkey.IsValkeyErr(err); ok {
+		if raw, _ := reply.ToString(); raw != "" {
+			return fmt.Errorf("%w", kvusage.NewReplyError(raw))
+		}
+	}
+
+	return classifyErr(err)
 }
 
 func classifyErr(err error) error {

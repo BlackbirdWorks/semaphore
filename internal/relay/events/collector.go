@@ -20,6 +20,7 @@ const (
 	metricFlushFailures  = "semaphore_exporter_flush_failures_total"
 	metricFlushDuration  = "semaphore_exporter_flush_duration_seconds"
 	metricExporterState  = "semaphore_exporter_state"
+	metricExporterRO     = "semaphore_exporter_read_only"
 	metricNotifierQueued = "semaphore_notifier_queued_changes"
 	metricNotifierTotal  = "semaphore_notifier_changes_total"
 	metricUsageRecords   = "semaphore_usage_records_total"
@@ -35,6 +36,7 @@ type Collector struct {
 	queued, waiting, handed, exported, exporterDrops, failures *prometheus.Desc
 	flushTime                                                  *prometheus.Desc
 	exporterState, notifierQueued, notifierTotal               *prometheus.Desc
+	exporterReadOnly                                           *prometheus.Desc
 	usageRecords, usagePending                                 *prometheus.Desc
 }
 
@@ -72,6 +74,11 @@ func NewCollector(source StatusReader) *Collector {
 			"State of the exporter: 1 for its current state.",
 			append(exp, "state"),
 		),
+		exporterReadOnly: desc(
+			metricExporterRO,
+			"1 while the destination of the exporter is read-only (a replica): it writes nothing until it is not.",
+			exp,
+		),
 		notifierQueued: desc(metricNotifierQueued, "Changes waiting for the notifier.", notifLabels[:2]),
 		notifierTotal: desc(
 			metricNotifierTotal,
@@ -92,7 +99,8 @@ func NewCollector(source StatusReader) *Collector {
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
 		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.waiting, c.handed, c.exported, c.exporterDrops,
-		c.failures, c.flushTime, c.exporterState, c.notifierQueued, c.notifierTotal, c.usageRecords, c.usagePending,
+		c.failures, c.flushTime, c.exporterState, c.exporterReadOnly, c.notifierQueued, c.notifierTotal, c.usageRecords,
+		c.usagePending,
 	} {
 		out <- d
 	}
@@ -153,6 +161,13 @@ func (c *Collector) collectExporter(
 	counter(c.exporterDrops, exp.Dropped.BlockTimeout, exp.Name, exp.Kind, ReasonBlockTimeout)
 	counter(c.exporterDrops, exp.Dropped.RetryExhausted, exp.Name, exp.Kind, ReasonRetryExhausted)
 	counter(c.failures, exp.FlushFailures, exp.Name, exp.Kind)
+
+	readOnly := 0.0
+	if exp.ReadOnly {
+		readOnly = 1
+	}
+
+	gauge(c.exporterReadOnly, readOnly, exp.Name, exp.Kind)
 
 	for _, state := range []string{StateRunning, StateDraining, StateStopped, StateCut} {
 		value := 0.0

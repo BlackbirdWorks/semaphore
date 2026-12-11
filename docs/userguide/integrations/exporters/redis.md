@@ -40,6 +40,11 @@ semaphore:usage:{default}:last                sorted set: flag key -> time of la
 Several relay replicas add to the same keys, so the counts are the sum over all replicas. The keys are the same as
 those of the [Valkey exporter](valkey.md).
 
+## Read-only server and transaction size
+
+- A flush is cut into transactions of at most 500 flags, each with its own marker. See [transaction size](valkey.md#transaction-size). Redis takes each transaction in its own round trip.
+- A server that refuses writes with `READONLY` (a replica) puts the exporter in a read-only state, as on [a Global Datastore](valkey.md#global-datastore-multi-region): one warning, then one small transaction for each flush until a write works. A single-server or sentinel client also reads `ROLE` at the first connection: on a replica the first flush sends one transaction before the rest, and the read-only state and its warning come only when a write is refused with `READONLY` (a replica that accepts writes logs nothing); a cluster client does not read `ROLE`. `/info` shows `readOnly` and the metric `semaphore_exporter_read_only` is `1`. Point the connection at the primary and restart the relay.
+
 ## Reading it back
 
 The usage routes of the relay read a `redis` exporter, and so does the Go package: see

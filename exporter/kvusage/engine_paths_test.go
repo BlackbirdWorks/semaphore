@@ -72,19 +72,19 @@ func TestEngine_Export_Probe(t *testing.T) {
 				require.ErrorIs(t, err, tt.wantAlso)
 			}
 
-			assert.Equal(t, int64(1), eng.RoundTrips(), "the probe is the only call")
+			assert.Equal(t, int64(2), eng.RoundTrips(), "the role and the probe are the only calls")
 			assert.Empty(t, client.hashes)
 
 			// the store answers again: the same engine writes
 			client.probeFn = nil
 
 			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))))
-			assert.Equal(t, int64(3), eng.RoundTrips(), "a probe and one transaction more")
+			assert.Equal(t, int64(4), eng.RoundTrips(), "a probe and one transaction more")
 		})
 	}
 }
 
-func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
+func TestEngine_Export_RoundTripsGrowByChunksNotFlags(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -93,9 +93,9 @@ func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
 		sets  int
 		want  int64
 	}{
-		{name: "one flag", flags: 1, sets: 1, want: 2},
-		{name: "ten thousand flags in one set", flags: 10_000, sets: 1, want: 2},
-		{name: "ten thousand flags in four sets", flags: 10_000, sets: 4, want: 5},
+		{name: "one flag", flags: 1, sets: 1, want: 3},
+		{name: "ten thousand flags in one set: 20 transactions in 3 trips", flags: 10_000, sets: 1, want: 5},
+		{name: "ten thousand flags in four sets: 5 transactions each, one trip each", flags: 10_000, sets: 4, want: 6},
 	}
 
 	for _, tt := range tests {
@@ -122,8 +122,18 @@ func TestEngine_Export_RoundTripsDoNotGrowWithFlags(t *testing.T) {
 			eng := kvusage.New()
 			require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(records...)))
 
-			assert.Equal(t, tt.want, eng.RoundTrips(), "one probe and one transaction for each flag set")
-			assert.GreaterOrEqual(t, maxOps.Load(), int64(tt.flags/tt.sets), "the flags of a set share one transaction")
+			assert.Equal(
+				t,
+				tt.want,
+				eng.RoundTrips(),
+				"one role, one probe and one trip for each 8 transactions of a flag set",
+			)
+			assert.LessOrEqual(
+				t,
+				maxOps.Load(),
+				int64(kvusage.FlagsPerTransaction+10),
+				"no transaction holds more than a chunk",
+			)
 		})
 	}
 }
@@ -157,7 +167,10 @@ func (o *opTally) add(kind kvusage.OpKind) {
 func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 	t.Parallel()
 
-	const flags = 10_000
+	const (
+		flags  = 10_000
+		chunks = flags / kvusage.FlagsPerTransaction
+	)
 
 	tests := []struct {
 		name      string
@@ -168,15 +181,24 @@ func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 	}{
 		{
 			name: "hourly buckets, last use pruned", hourly: time.Hour, lastUsed: time.Hour,
-			wantKinds: opTally{hIncrBy: flags, expireAt: 2, zAdd: 1, zRemRange: 1, setEx: 1},
+			wantKinds: opTally{hIncrBy: flags, expireAt: 2 * chunks, zAdd: chunks, zRemRange: chunks, setEx: chunks},
 		},
 		{
-			name: "hourly and daily buckets, last use pruned", hourly: time.Hour, daily: time.Hour, lastUsed: time.Hour,
-			wantKinds: opTally{hIncrBy: 2 * flags, expireAt: 3, zAdd: 1, zRemRange: 1, setEx: 1},
+			name:     "hourly and daily buckets, last use pruned",
+			hourly:   time.Hour,
+			daily:    time.Hour,
+			lastUsed: time.Hour,
+			wantKinds: opTally{
+				hIncrBy:   2 * flags,
+				expireAt:  3 * chunks,
+				zAdd:      chunks,
+				zRemRange: chunks,
+				setEx:     chunks,
+			},
 		},
 		{
 			name: "daily buckets, last use kept for ever", daily: time.Hour,
-			wantKinds: opTally{hIncrBy: flags, expireAt: 1, zAdd: 1, persist: 1, setEx: 1},
+			wantKinds: opTally{hIncrBy: flags, expireAt: chunks, zAdd: chunks, persist: chunks, setEx: chunks},
 		},
 	}
 
@@ -231,9 +253,14 @@ func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 			defer mu.Unlock()
 
 			assert.Equal(t, tt.wantKinds, kinds)
-			assert.Equal(t, 1, execs, "one transaction for the one flag set")
-			assert.Equal(t, flags, zaddSize, "the one ZADD carries every flag")
-			assert.Equal(t, int64(2), eng.RoundTrips(), "the probe and the transaction")
+			assert.Equal(t, chunks, execs, "one transaction for each 500 flags")
+			assert.Equal(t, flags, zaddSize, "the ZADDs together carry every flag once")
+			assert.Equal(
+				t,
+				int64(5),
+				eng.RoundTrips(),
+				"the role, the probe and three trips of up to eight transactions",
+			)
 
 			assertTenThousandData(t, sent, now, tt.hourly, tt.daily, tt.lastUsed)
 		})
@@ -250,7 +277,7 @@ type sentOps struct {
 	members []kvusage.ZMember
 	ranges  []kvusage.Op
 	persist []kvusage.Op
-	marker  kvusage.Op
+	markers []kvusage.Op
 }
 
 // byMember sorts the members of a ZADD by name, the order of the test.
@@ -277,13 +304,13 @@ func sortOps(t *testing.T, sent []kvusage.Op, lastKey string) sentOps {
 		case kvusage.OpZAddGT:
 			assert.Equal(t, lastKey, cmd.Key)
 
-			got.members = slices.Clone(cmd.Members)
+			got.members = append(got.members, cmd.Members...)
 		case kvusage.OpZRemRangeByScore:
 			got.ranges = append(got.ranges, *cmd)
 		case kvusage.OpPersist:
 			got.persist = append(got.persist, *cmd)
 		case kvusage.OpSetEX:
-			got.marker = *cmd
+			got.markers = append(got.markers, *cmd)
 		}
 	}
 
@@ -338,21 +365,40 @@ func assertTenThousandData(t *testing.T, sent []kvusage.Op, now time.Time, hourl
 	assert.Equal(t, wantExpiry, got.expiry, "the expiry of each key, from the clock of the engine, in UTC")
 	assert.Equal(t, wantMembers, got.members, "every flag with the last-use time of the clock, in Unix seconds")
 
+	const chunks = 10_000 / kvusage.FlagsPerTransaction
+
 	wantRange, wantPersist := []kvusage.Op(nil), []kvusage.Op(nil)
 
-	if lastUsed > 0 {
-		cutoff := strconv.FormatInt(now.Add(-lastUsed).Unix(), 10)
-		wantRange = []kvusage.Op{{Kind: kvusage.OpZRemRangeByScore, Key: lastKey, Min: "-inf", Max: "(" + cutoff}}
-	} else {
-		wantPersist = []kvusage.Op{{Kind: kvusage.OpPersist, Key: lastKey}}
+	for range chunks {
+		if lastUsed > 0 {
+			cutoff := strconv.FormatInt(now.Add(-lastUsed).Unix(), 10)
+			wantRange = append(wantRange,
+				kvusage.Op{Kind: kvusage.OpZRemRangeByScore, Key: lastKey, Min: "-inf", Max: "(" + cutoff})
+		} else {
+			wantPersist = append(wantPersist, kvusage.Op{Kind: kvusage.OpPersist, Key: lastKey})
+		}
 	}
 
-	assert.Equal(t, wantRange, got.ranges)
+	assert.Equal(t, wantRange, got.ranges, "each transaction prunes the last-use set")
 	assert.Equal(t, wantPersist, got.persist)
-	assert.Equal(t, kvusage.OpSetEX, got.marker.Kind)
-	assert.Equal(t, int64(7200), got.marker.TTLSeconds)
-	assert.True(t, strings.HasPrefix(got.marker.Key, markerPrefix), got.marker.Key)
-	assert.Equal(t, strings.TrimPrefix(got.marker.Key, markerPrefix)+"-1", got.marker.Value, "first transaction")
+	require.Len(t, got.markers, chunks, "a marker for each transaction")
+
+	keys := map[string]struct{}{}
+	values := map[string]struct{}{}
+
+	for i := range got.markers {
+		marker := &got.markers[i]
+
+		assert.Equal(t, kvusage.OpSetEX, marker.Kind)
+		assert.Equal(t, int64(7200), marker.TTLSeconds)
+		assert.True(t, strings.HasPrefix(marker.Key, markerPrefix), marker.Key)
+
+		keys[marker.Key] = struct{}{}
+		values[marker.Value] = struct{}{}
+	}
+
+	assert.Len(t, keys, chunks, "a key of its own for each transaction")
+	assert.Len(t, values, chunks, "an id of its own for each transaction")
 }
 
 func TestEngine_Export_MultiRefused(t *testing.T) {

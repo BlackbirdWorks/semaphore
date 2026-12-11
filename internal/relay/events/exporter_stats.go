@@ -37,6 +37,8 @@ func classify(err error) ErrorClass {
 		return ErrorNone
 	case errors.Is(err, ErrExporterPanicked):
 		return ErrorPanic
+	case errors.Is(err, exporter.ErrReadOnly):
+		return ErrorReadOnly
 	case errors.Is(err, context.DeadlineExceeded):
 		return ErrorTimeout
 	case errors.Is(err, context.Canceled):
@@ -52,6 +54,7 @@ const (
 	classCanceled
 	classPanic
 	classOther
+	classReadOnly
 )
 
 // classIndex and classOf map the closed set of classes to a number that fits an atomic.
@@ -65,6 +68,8 @@ func classIndex(class ErrorClass) int32 {
 		return classCanceled
 	case ErrorPanic:
 		return classPanic
+	case ErrorReadOnly:
+		return classReadOnly
 	case ErrorOther:
 		return classOther
 	}
@@ -82,6 +87,8 @@ func classOf(index int32) ErrorClass {
 		return ErrorCanceled
 	case classPanic:
 		return ErrorPanic
+	case classReadOnly:
+		return ErrorReadOnly
 	}
 
 	return ErrorOther
@@ -130,6 +137,9 @@ type instanceStats struct {
 // countingExporter wraps an exporter to count what it exports, to hide its secrets from its errors, and to keep a
 // panic of it from killing the relay. It is an [exporter.Exporter], the interface every engine exporter implements.
 type countingExporter struct {
+	// failures throttles the log of a failure that goes on: a line for a new class or a changed message, a reminder
+	// now and then, not one line for each flush.
+	failures failureLog
 	// flushAt is when the flush number flushID made its first attempt.
 	flushAt time.Time
 	inner   exporter.Exporter
@@ -194,6 +204,11 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 		stats.failures.Add(1)
 
 		return c.scrub(err)
+	}
+
+	if c.failures.end() {
+		logctx.From(ctx).
+			LogAttrs(ctx, slog.LevelInfo, "the exporter exports again: the failure that was logged has ended")
 	}
 
 	count := uint64(len(events))

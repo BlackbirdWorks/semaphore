@@ -409,6 +409,10 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		status.Kind = latest.def.Kind
 		status.OverflowPolicy = latest.pipe.policy()
 		status.State = stateName(latest.state.Load())
+
+		if latest.def.ReadOnly != nil {
+			status.ReadOnly = latest.def.ReadOnly()
+		}
 	}
 
 	return status
