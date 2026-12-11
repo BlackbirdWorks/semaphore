@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 )
 
@@ -93,9 +94,17 @@ func WithOneRequest(ctx context.Context) context.Context {
 // with [WithOneRequest]: a whole-object read that broke before its first byte is reopened by the Google library from
 // offset zero with no Range header, and again after each failure with no delay, so the header alone does not bound it.
 // It also caps the body of an answer that is no success.
-func WholeObjectsOnly(next http.RoundTripper) http.RoundTripper { return wholeObjectsOnly{next: next} }
+func WholeObjectsOnly(next http.RoundTripper) http.RoundTripper {
+	return wholeObjectsOnly{next: next, closeIdle: httpclient.IdleCloserOf(next)}
+}
 
-type wholeObjectsOnly struct{ next http.RoundTripper }
+type wholeObjectsOnly struct {
+	next      http.RoundTripper
+	closeIdle func()
+}
+
+// CloseIdleConnections closes the idle connections of the transport below, which [http.Client] looks for.
+func (w wholeObjectsOnly) CloseIdleConnections() { w.closeIdle() }
 
 // RoundTrip implements [http.RoundTripper].
 func (w wholeObjectsOnly) RoundTrip(req *http.Request) (*http.Response, error) {

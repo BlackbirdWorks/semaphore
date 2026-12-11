@@ -130,7 +130,7 @@ func (c *Config) wrapKubeconfig(cfg *rest.Config) func() http.RoundTripper {
 	cfg.Wrap(func(next http.RoundTripper) http.RoundTripper {
 		base = next // the transport that client-go made: its idle connections are the ones to close
 
-		return c.Tracing.Transport(answerCap{next: storekit.WholeObjectsOnly(next)})
+		return c.Tracing.Transport(newAnswerCap(storekit.WholeObjectsOnly(next)))
 	})
 
 	return func() http.RoundTripper { return base }

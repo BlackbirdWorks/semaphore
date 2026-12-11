@@ -63,8 +63,8 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 
 	return &redactedTransport{
-		traced: otelhttp.NewTransport(&realTransport{base: base, secretPath: cfg.secretPath}, otelOpts...),
-		base:   base, secretPath: cfg.secretPath,
+		traced:    otelhttp.NewTransport(&realTransport{base: base, secretPath: cfg.secretPath}, otelOpts...),
+		closeIdle: httpclient.IdleCloserOf(base), secretPath: cfg.secretPath,
 	}
 }
 
@@ -96,8 +96,8 @@ type realCall struct {
 // redactedTransport is the outer transport: it hands the instrumentation a request with a URL free of secrets.
 type redactedTransport struct {
 	traced http.RoundTripper
-	// base is the transport the caller gave, kept to forward CloseIdleConnections to it.
-	base http.RoundTripper
+	// closeIdle is the idle closer of the transport the caller gave, to forward CloseIdleConnections to it.
+	closeIdle func()
 	// secretPath records scheme and host only, see [WithSecretPath].
 	secretPath bool
 }
@@ -125,12 +125,10 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // CloseIdleConnections closes the idle connections of the wrapped transport: [http.Client.CloseIdleConnections] looks
-// for this method on its transport, and the wrapper must not hide it. It forwards to an [http.Transport], the transport
-// of every client of the relay; any other base has no idle connections that this package could know of.
+// for this method on its transport, and the wrapper must not hide it. It forwards to the base, which was looked up
+// once when the wrapper was built ([httpclient.IdleCloserOf]); a base without the method has nothing to close.
 func (t *redactedTransport) CloseIdleConnections() {
-	if base, ok := t.base.(*http.Transport); ok {
-		base.CloseIdleConnections()
-	}
+	t.closeIdle()
 }
 
 // realTransport is the inner transport, below the instrumentation: it sends the real request and gives the

@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
 // DefaultServiceAccountDir is where a pod finds the credentials of its service account: the token, ca.crt and
@@ -129,10 +130,10 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 	base.TLSClientConfig = tlsCfg
 
 	cfg.TLSClientConfig = rest.TLSClientConfig{}
-	cfg.Transport = answerCap{next: storekit.WholeObjectsOnly(base)}
+	cfg.Transport = newAnswerCap(storekit.WholeObjectsOnly(base))
 
 	if tokenFile != "" {
-		cfg.Transport = fileToken{next: cfg.Transport, path: tokenFile}
+		cfg.Transport = newFileToken(cfg.Transport, tokenFile)
 	}
 
 	cfg.WrapTransport = func(base http.RoundTripper) http.RoundTripper { return c.Tracing.Transport(base) }
@@ -149,9 +150,17 @@ var ErrTokenFile = errors.New("objectstore: the token file cannot be read")
 // fileToken sends the token of its file with every request. It reads the file each time: a token that the kubelet
 // rotates, or an operator replaces, is used by the next request. (client-go reads a token file once a minute.)
 type fileToken struct {
-	next http.RoundTripper
-	path string
+	next      http.RoundTripper
+	closeIdle func()
+	path      string
 }
+
+func newFileToken(next http.RoundTripper, path string) fileToken {
+	return fileToken{next: next, closeIdle: httpclient.IdleCloserOf(next), path: path}
+}
+
+// CloseIdleConnections closes the idle connections of the transport below, which [http.Client] looks for.
+func (f fileToken) CloseIdleConnections() { f.closeIdle() }
 
 // RoundTrip implements [http.RoundTripper].
 func (f fileToken) RoundTrip(req *http.Request) (*http.Response, error) {

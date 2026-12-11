@@ -35,3 +35,22 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Cli
 		Transport: transport,
 	}
 }
+
+// IdleCloser is the one capability of a transport that a wrapper must pass on: closing the idle connections of the
+// pool below it. [http.Client.CloseIdleConnections] looks for it on the transport of the client, so a wrapper that
+// has no such method hides the pool and its connections stay open.
+type IdleCloser interface {
+	CloseIdleConnections()
+}
+
+// IdleCloserOf is what a wrapper of base keeps, once, when it is built, to implement CloseIdleConnections: the method
+// of base when it has one (an [http.Transport], or a wrapper that forwards it), else a function that does nothing,
+// since a transport without the method has no pool that the caller could close. It is the one place where the
+// capability of a transport is looked up.
+func IdleCloserOf(base http.RoundTripper) func() {
+	if closer, ok := base.(IdleCloser); ok {
+		return closer.CloseIdleConnections
+	}
+
+	return func() {}
+}
