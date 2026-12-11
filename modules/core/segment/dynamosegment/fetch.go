@@ -5,12 +5,15 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -24,6 +27,9 @@ type Client interface {
 
 var _ Client = (*dynamodb.Client)(nil)
 
+// backoffFloor is the least share of the backoff that a draw leaves.
+const backoffFloor = 0.5
+
 // itemKey is the primary key of an item.
 type itemKey struct{ pk, sk string }
 
@@ -32,6 +38,9 @@ type item struct {
 	raw dynamoproto.Raw
 	ids []string
 	bad bool
+	// idsBad is true when the item has an attribute ids that is not a String Set. An absent attribute is not bad: the
+	// service removes the attribute when its last member is deleted, so an item without ids is an empty set.
+	idsBad bool
 }
 
 // The expression names of the projection: every attribute that a reader needs, so that one projection serves the
@@ -89,13 +98,20 @@ func itemOf(attrs map[string]types.AttributeValue) item {
 	out := item{raw: dynamoproto.Raw{S: map[string]string{}, N: map[string]string{}}}
 
 	for name, val := range attrs {
+		if name == dynamoproto.AttrIDs {
+			set, isSet := val.(*types.AttributeValueMemberSS)
+			if isSet {
+				out.ids = set.Value
+			} else {
+				out.bad, out.idsBad = true, true
+			}
+
+			continue
+		}
+
 		switch typed := val.(type) {
 		case *types.AttributeValueMemberSS:
-			if name == dynamoproto.AttrIDs {
-				out.ids = typed.Value
-			} else {
-				out.bad = true
-			}
+			out.bad = true
 		case *types.AttributeValueMemberS:
 			out.raw.S[name] = typed.Value
 		case *types.AttributeValueMemberN:
@@ -133,8 +149,8 @@ func (f *fetched) merge(other *fetched) {
 // classifier maps the error of a call to its class: the provider knows the contexts and the state of the call.
 type classifier func(err error) Class
 
-// fetchKeys reads the items of the keys with BatchGetItem: chunks of 100 keys, in parallel when there are several. The
-// keys must be distinct.
+// fetchKeys reads the items of the keys with BatchGetItem: chunks of 100 keys, at most [MaxParallelChunks] of them in
+// flight at once. The keys must be distinct.
 func (p *Provider) fetchKeys(
 	call context.Context, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
@@ -146,15 +162,25 @@ func (p *Provider) fetchKeys(
 	if len(chunks) == 1 {
 		results[0] = p.fetchChunk(call, classify, chunks[0], consistent)
 	} else {
-		var wait sync.WaitGroup
+		var (
+			wait sync.WaitGroup
+			next atomic.Int64
+		)
 
-		for i := range chunks {
+		for range min(MaxParallelChunks, len(chunks)) {
 			wait.Go(func() {
-				err := panicguard.Call(call, "dynamodb segment read", func() {
-					results[i] = p.fetchChunk(call, classify, chunks[i], consistent)
-				})
-				if err != nil {
-					results[i] = lost(chunks[i], ClassUnavailable)
+				for {
+					i := int(next.Add(1)) - 1
+					if i >= len(chunks) {
+						return
+					}
+
+					err := panicguard.Call(call, "dynamodb segment read", func() {
+						results[i] = p.fetchChunk(call, classify, chunks[i], consistent)
+					})
+					if err != nil {
+						results[i] = lost(chunks[i], ClassUnavailable)
+					}
 				}
 			})
 		}
@@ -180,44 +206,49 @@ func lost(keys []itemKey, class Class) fetched {
 }
 
 // fetchChunk reads one chunk of at most 100 keys. The keys that the service leaves unprocessed (its limit of 16 MB of
-// response, or a throttle of a partition) are asked again at once, at most [MaxUnprocessedRounds] times: what is still
-// unprocessed after that is failed, never absent.
+// response, or a throttle of a partition) are asked again after a short jittered wait that the deadline of the call
+// bounds, at most [MaxUnprocessedRounds] times: what is still unprocessed after that is failed, never absent. Every key
+// that was asked ends answered (an item, or absence told by a complete response) or failed: a response that holds an
+// item or an unprocessed entry whose key cannot be read fails every key of the chunk that has no item, as a protocol
+// failure.
 func (p *Provider) fetchChunk(
 	call context.Context, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 	pending := keys
+	malformed := false
 
 	for round := 0; round <= MaxUnprocessedRounds && len(pending) > 0; round++ {
+		if round > 0 {
+			err := p.wait(call, p.backoff(round))
+			if err != nil {
+				return chunkLost(&out, pending, classify(err))
+			}
+		}
+
 		resp, err := p.client.BatchGetItem(call, p.batchInput(pending, consistent))
 		out.trips++
 
 		if err != nil {
-			failed := lost(pending, classify(err))
-			failed.trips = out.trips
-			maps.Copy(failed.items, out.items)
-
-			return failed
+			return chunkLost(&out, pending, classify(err))
 		}
 
-		for _, attrs := range resp.Responses[p.table] {
-			key, ok := keyOf(attrs)
-			if !ok {
-				out.class = max(out.class, ClassProtocol)
+		var bad bool
 
-				continue
-			}
+		pending, bad = p.takeResponse(resp, &out)
+		malformed = malformed || bad
+	}
 
-			out.items[key] = itemOf(attrs)
-		}
-
-		pending = nil
-
-		for _, attrs := range resp.UnprocessedKeys[p.table].Keys {
-			if key, ok := keyOf(attrs); ok {
-				pending = append(pending, key)
+	if malformed {
+		for _, key := range keys {
+			if _, answered := out.items[key]; !answered {
+				out.failed[key] = struct{}{}
 			}
 		}
+
+		out.class = max(out.class, ClassProtocol)
+
+		return out
 	}
 
 	for _, key := range pending {
@@ -229,6 +260,53 @@ func (p *Provider) fetchChunk(
 	}
 
 	return out
+}
+
+// takeResponse keeps the items of a response and returns the keys that it left unprocessed; the second value is true
+// when an item or an unprocessed entry has no key that can be read.
+func (p *Provider) takeResponse(resp *dynamodb.BatchGetItemOutput, out *fetched) ([]itemKey, bool) {
+	malformed := false
+
+	for _, attrs := range resp.Responses[p.table] {
+		key, ok := keyOf(attrs)
+		if !ok {
+			malformed = true
+
+			continue
+		}
+
+		out.items[key] = itemOf(attrs)
+	}
+
+	var pending []itemKey
+
+	for _, attrs := range resp.UnprocessedKeys[p.table].Keys {
+		if key, ok := keyOf(attrs); ok {
+			pending = append(pending, key)
+		} else {
+			malformed = true
+		}
+	}
+
+	return pending, malformed
+}
+
+// chunkLost is the outcome of a chunk whose call failed: the keys that are asked now are failed, the items that an
+// earlier round read are kept.
+func chunkLost(out *fetched, pending []itemKey, class Class) fetched {
+	failed := lost(pending, class)
+	failed.trips = out.trips
+	maps.Copy(failed.items, out.items)
+
+	return failed
+}
+
+// backoff is the wait before the re-ask of a round: [UnprocessedBackoff] doubled for each earlier re-ask, scaled by a
+// draw in [0.5, 1) so that the relays that were throttled together do not ask together again.
+func (p *Provider) backoff(round int) time.Duration {
+	base := UnprocessedBackoff << (round - 1)
+
+	return time.Duration(float64(base) * (backoffFloor + (1-backoffFloor)*jitter.Clamp(p.jitter())))
 }
 
 func (p *Provider) batchInput(keys []itemKey, consistent bool) *dynamodb.BatchGetItemInput {

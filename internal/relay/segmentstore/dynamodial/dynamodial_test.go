@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -372,4 +374,58 @@ func TestHandle_SnapshotOfAKeysSegmentIsRefused(t *testing.T) {
 	}
 
 	require.ErrorIs(t, got, dynamosegment.ErrSnapshotLayout)
+}
+
+// hangDoer is an HTTP client whose requests end only with their context.
+type hangDoer struct{}
+
+func (hangDoer) Do(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+
+	return nil, fmt.Errorf("request ended: %w", req.Context().Err())
+}
+
+// The lookups are bound by the lookupTimeout of the connection (100ms unset), as on Valkey, and end as a timeout.
+func TestHandle_LookupTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want time.Duration
+	}{
+		{name: "unset", want: 100 * time.Millisecond},
+		{name: "set", body: ", lookupTimeout: 40ms", want: 40 * time.Millisecond},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				client := dynamodb.New(dynamodb.Options{
+					Region: "us-east-1", BaseEndpoint: aws.String("http://dynamodb.test"), HTTPClient: hangDoer{},
+					Credentials: aws.AnonymousCredentials{}, RetryMaxAttempts: 1,
+				})
+				plan := planOf(t, dynamodial.New(&clients{client: client}), ddbConn(t, tt.body))
+
+				handle, err := plan.Dial(t.Context())
+				require.NoError(t, err)
+
+				bind, err := handle.Bind(
+					segment.MissingNotMember,
+					[]segmentruntime.BoundDefinition{{Name: segName, Mode: segment.ModeLookup}},
+				)
+				require.NoError(t, err)
+
+				started := time.Now()
+				lookups := []segment.Lookup{{Segment: segName, ID: memberID}}
+				err = bind.Provider.Contains(context.Background(), lookups)
+
+				require.ErrorIs(t, err, dynamosegment.ErrTimeout)
+				assert.Equal(t, tt.want, time.Since(started))
+				assert.Equal(t, segment.Unknown, lookups[0].State)
+			})
+		})
+	}
 }

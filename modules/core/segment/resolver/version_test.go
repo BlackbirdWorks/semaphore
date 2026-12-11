@@ -599,3 +599,84 @@ func TestRefreshVersions_SkipsRemovedOrReplacedSegmentMidPass(t *testing.T) {
 		})
 	}
 }
+
+// A version that was followed and is then gone (the writer's metadata was deleted or reset) is a change: the answers
+// are dropped once. A segment that never had a version, and a second pass that finds it still gone, drop nothing; a
+// failed read drops nothing.
+func TestRefreshVersions_ADeletedVersion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		fail        error
+		name        string
+		wantVersion string
+		passes      int
+		wantCalls   int
+		follow      bool
+	}{
+		{
+			name:        "followed, then gone: dropped once",
+			follow:      true,
+			passes:      3,
+			fail:        segment.ErrNoVersion,
+			wantCalls:   2,
+			wantVersion: segment.AbsentVersion,
+		},
+		{name: "never followed: absent stays absent", passes: 3, fail: segment.ErrNoVersion, wantCalls: 1},
+		{
+			name:        "followed, then a failed read: nothing dropped",
+			follow:      true,
+			passes:      2,
+			fail:        assert.AnError,
+			wantCalls:   1,
+			wantVersion: "a1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
+			res := versioned(t, src, segAlphaName)
+
+			if tt.follow {
+				src.PinVersion(segAlphaName, "a1")
+				require.NoError(t, res.RefreshVersions(ctx, src))
+			}
+
+			assert.Equal(t, segment.Member, ask(t, res))
+
+			src.Fail(segmenttest.OpVersion, tt.fail)
+
+			for range tt.passes {
+				_ = res.RefreshVersions(ctx, src)
+
+				assert.Equal(t, segment.Member, ask(t, res))
+			}
+
+			assert.Equal(t, tt.wantCalls, src.Calls(segmenttest.OpContains))
+			assert.Equal(t, tt.wantVersion, res.Status().Segments[segAlphaName].Version)
+		})
+	}
+}
+
+// A version that goes back (a restored table) is a change, never ignored.
+func TestRefreshVersions_AVersionThatGoesDown(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
+	res := versioned(t, src, segAlphaName)
+
+	src.PinVersion(segAlphaName, "m:9")
+	require.NoError(t, res.RefreshVersions(ctx, src))
+	assert.Equal(t, segment.Member, ask(t, res))
+
+	src.PinVersion(segAlphaName, "m:4")
+	require.NoError(t, res.RefreshVersions(ctx, src))
+	assert.Equal(t, segment.Member, ask(t, res))
+	assert.Equal(t, 2, src.Calls(segmenttest.OpContains), "the lower version dropped the answer")
+	assert.Equal(t, "m:4", res.Status().Segments[segAlphaName].Version)
+}

@@ -11,12 +11,12 @@ import (
 // Store is what the relay knows about one connection of the bootstrap file when it checks a dynamic segment:
 // the kind of the connection and what a store of that kind serves.
 type Store struct {
-	// Capabilities states what the kind serves, as the adapter of the kind builds it: no connection is opened and no
-	// method is called. It is the zero value for a kind that cannot serve segments (a bucket, a stream).
-	Capabilities segment.StoreCapabilities
 	// Kind is the type of the connection, as the bootstrap file names it, for example "redis". It is used in the
 	// reasons only.
 	Kind string
+	// Capabilities states what the kind serves, as the adapter of the kind builds it: no connection is opened and no
+	// method is called. It is the zero value for a kind that cannot serve segments (a bucket, a stream).
+	Capabilities segment.StoreCapabilities
 }
 
 // Stores tells the relay which connections of the bootstrap file exist and what each can serve. The relay only

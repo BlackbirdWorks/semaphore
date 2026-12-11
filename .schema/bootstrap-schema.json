@@ -496,6 +496,9 @@
                 "maxRequestsPerSecond": {
                     "type": "integer"
                 },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "type": {
                     "type": "string",
                     "enum": [

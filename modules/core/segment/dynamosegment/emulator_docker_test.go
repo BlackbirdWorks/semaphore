@@ -379,3 +379,56 @@ func TestEmulator_TableDoesNotExist(t *testing.T) {
 	require.Error(t, prov.Init(context.Background()), "the check at the start fails the same way")
 	assert.NotContains(t, err.Error(), tbl.name, "the table name is not in the error")
 }
+
+// An ids that is not a String Set is an error on lookup and on the snapshot pull; an item that DELETE emptied (the
+// service removes the attribute, or the item) is an empty set.
+func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
+	t.Parallel()
+
+	tbl := newEmulatorTable(t)
+	prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
+		segVIP: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
+	}, "")
+	key := itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKSet)
+
+	tests := []struct {
+		ids  types.AttributeValue
+		name string
+	}{
+		{name: nameString, ids: strAttr(memAlice)},
+		{name: nameList, ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{strAttr(memAlice)}}},
+		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}},
+	}
+
+	for _, tt := range tests {
+		item := itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKSet)
+		item[dynamoproto.AttrIDs] = tt.ids
+
+		_, err := tbl.client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(tbl.name), Item: item})
+		require.NoError(t, err, tt.name)
+
+		lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}}
+		err = prov.Contains(t.Context(), lookups)
+
+		require.ErrorIs(t, err, dynamosegment.ErrServer, tt.name)
+		assert.Equal(t, segment.Unknown, lookups[0].State, tt.name)
+
+		_, err = collect(prov, segVIP)
+		require.ErrorIs(t, err, dynamosegment.ErrServer, tt.name)
+	}
+
+	_, err := tbl.client.DeleteItem(t.Context(), &dynamodb.DeleteItemInput{TableName: aws.String(tbl.name), Key: key})
+	require.NoError(t, err)
+
+	tbl.addToSet(t, memAlice)
+	tbl.removeFromSet(t, segVIP, memAlice)
+
+	lookups := []segment.Lookup{{Segment: segVIP, ID: memAlice}}
+
+	require.NoError(t, prov.Contains(t.Context(), lookups))
+	assert.Equal(t, segment.NotMember, lookups[0].State, "an emptied set has no member")
+
+	ids, err := collect(prov, segVIP)
+	assert.Empty(t, ids)
+	assert.NotErrorIs(t, err, dynamosegment.ErrServer, "empty or missing, never an error of type")
+}

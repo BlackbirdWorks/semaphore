@@ -31,6 +31,9 @@ type fakeClient struct {
 	entered     chan struct{}
 	table       map[[2]string]attrs
 	leave       []int
+	consistents []bool
+	extraItems  []attrs
+	extraUnproc []attrs
 	batches     []int
 	failQueryAt int
 	queries     int
@@ -72,6 +75,7 @@ func (f *fakeClient) BatchGetItem(
 
 	req := input.RequestItems[testTable]
 	f.batches = append(f.batches, len(req.Keys))
+	f.consistents = append(f.consistents, req.ConsistentRead != nil && *req.ConsistentRead)
 
 	if f.failBatch != nil {
 		return nil, f.failBatch
@@ -103,6 +107,14 @@ func (f *fakeClient) BatchGetItem(
 		if item, ok := f.table[[2]string{text(key[dynamoproto.AttrPK]), text(key[dynamoproto.AttrSK])}]; ok {
 			out.Responses[testTable] = append(out.Responses[testTable], item)
 		}
+	}
+
+	out.Responses[testTable] = append(out.Responses[testTable], f.extraItems...)
+
+	if len(f.extraUnproc) > 0 {
+		kept := unprocessed.UnprocessedKeys[testTable]
+		kept.Keys = append(kept.Keys, f.extraUnproc...)
+		unprocessed.UnprocessedKeys[testTable] = kept
 	}
 
 	out.UnprocessedKeys = unprocessed.UnprocessedKeys

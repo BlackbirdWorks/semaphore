@@ -238,8 +238,8 @@ every command is a client span.
 ## What was checked
 
 - Against a real Valkey and a real Valkey cluster (container tests): the store contract for both layouts, and a relay
-  resolver and provider reading what the writer wrote. A lookup change is seen after its cache time; a snapshot change
-  is seen at the version key.
+  resolver and provider reading what the writer wrote. A lookup change and a snapshot change are seen within one
+  metadata interval (5 s); a hand edit needs the version raised, or waits for the cache time.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
 - Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
   Redis sentinel set are not tested.

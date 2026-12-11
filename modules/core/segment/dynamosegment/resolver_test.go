@@ -242,10 +242,10 @@ func TestResolver_OverTheProvider_FollowsTheMetadata(t *testing.T) {
 			segs := map[string]dynamosegment.SegmentOptions{
 				segVIP:   {Layout: layout, MetaVersion: true},
 				segOther: {Layout: layout, MetaVersion: true},
-				"keyed":  {Layout: layout, VersionKey: "ver#keyed"},
+				segKeyed: {Layout: layout, VersionKey: "ver#keyed"},
 			}
 			opts := map[string]resolver.SegmentOptions{
-				segVIP: {Versioned: true}, segOther: {Versioned: true}, "keyed": {Versioned: true},
+				segVIP: {Versioned: true}, segOther: {Versioned: true}, segKeyed: {Versioned: true},
 			}
 			rig := newRig(t, segs, opts)
 			write := func(name string, ids ...string) {
@@ -268,21 +268,21 @@ func TestResolver_OverTheProvider_FollowsTheMetadata(t *testing.T) {
 			}
 
 			write(segOther, memAlice)
-			write("keyed", memAlice)
+			write(segKeyed, memAlice)
 			rig.fake.put("ver#keyed", dynamoproto.SKMeta, attrs{dynamoproto.AttrVersion: num(1)})
 
 			// no metadata item: nothing follows, nothing fails
 			require.NoError(t, refresh())
 			assert.Equal(t, []segment.State{segment.NotMember}, rig.ask(t, segVIP, memBob))
 			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, segOther, memAlice))
-			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, "keyed", memAlice))
+			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, segKeyed, memAlice))
 
 			base := rig.fake.calls()
 
 			write(segVIP, memBob)
 			rig.fake.setMetaVersion(segVIP, 1)
 			rig.fake.setMetaVersion(segOther, 1)
-			rig.fake.setMetaVersion("keyed", 9) // ignored: the definition declares its key
+			rig.fake.setMetaVersion(segKeyed, 9) // ignored: the definition declares its key
 
 			require.NoError(t, refresh())
 			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, segVIP, memBob), "the writer's change is seen")
@@ -293,7 +293,7 @@ func TestResolver_OverTheProvider_FollowsTheMetadata(t *testing.T) {
 
 			before := rig.fake.calls()
 
-			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, "keyed", memAlice))
+			assert.Equal(t, []segment.State{segment.Member}, rig.ask(t, segKeyed, memAlice))
 			assert.Equal(t, before, rig.fake.calls(), "a declared key wins: no drop for a metadata change")
 
 			// a burst of writes that one read sees is one drop

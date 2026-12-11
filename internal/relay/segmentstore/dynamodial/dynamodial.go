@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
@@ -55,6 +56,7 @@ func (k Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentsto
 	handle := &handle{
 		table:      cfg.Table,
 		consistent: cfg.ConsistentRead,
+		lookup:     dialkit.LookupTimeout(cfg.LookupTimeout),
 	}
 	if cfg.Timeouts != nil && cfg.Timeouts.Request != nil {
 		handle.timeout = time.Duration(*cfg.Timeouts.Request)
@@ -80,6 +82,7 @@ type handle struct {
 	client     *dynamodb.Client
 	table      string
 	timeout    time.Duration
+	lookup     time.Duration
 	consistent bool
 }
 
@@ -113,8 +116,13 @@ func (h *handle) Bind(
 	}
 
 	prov, err := dynamosegment.New(h.client, &dynamosegment.Options{
-		Segments: segs, Table: table, MissingKey: dynamosegment.MissingKey(missing), Timeout: h.timeout,
+		Segments:       segs,
+		Table:          table,
+		MissingKey:     dynamosegment.MissingKey(missing),
+		Timeout:        h.timeout,
+		LookupTimeout:  h.lookup,
 		ConsistentRead: h.consistent,
+		MetaInterval:   segmentruntime.DefaultVersionInterval,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb provider: %w", err)

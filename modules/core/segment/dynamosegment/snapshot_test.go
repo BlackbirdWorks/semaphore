@@ -129,7 +129,10 @@ func TestProvider_Size(t *testing.T) {
 		refresh bool
 	}{
 		{
-			name: "the count of the writer", opts: setSeg(), refresh: true,
+			name: "the count of the writer", refresh: true,
+			opts: map[string]dynamosegment.SegmentOptions{
+				segGamma: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
+			},
 			setup: func(f *fakeClient) { f.meta(segGamma, attrs{attrMembers: num(42)}) }, want: 42,
 		},
 		{

@@ -68,7 +68,8 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
 	// Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
-	// Layout is "set" (default) or "keys". The keys layout is lookup only.
+	// Layout is "set" or "keys". The keys layout is lookup only. Unset means "set" on a Redis or Valkey connection and on
+	// a snapshot segment, and "keys" for a lookup segment on a DynamoDB connection.
 	Layout string `json:"layout,omitempty" yaml:"layout,omitempty"`
 	// MissingKey is "notMember" (default) or "unknown": what a segment that does not exist in the store means.
 	MissingKey string `json:"missingKey,omitempty" yaml:"missingKey,omitempty"`

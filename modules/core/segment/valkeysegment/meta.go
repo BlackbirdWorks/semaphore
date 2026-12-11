@@ -293,8 +293,8 @@ func (p *Provider) disableMeta(ctx context.Context) {
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 		"valkey segments: the user has no HMGET permission (+hmget), so the relay does not follow the metadata of "+
-			"the segment writer: a snapshot segment with no version is read in full at every refresh; grant the "+
-			"permission to follow it")
+			"the segment writer: a snapshot segment with no version is read in full at every refresh, and a lookup "+
+			"segment with a cache keeps its cached answers until their time-to-live; grant the permission to follow it")
 }
 
 // probeMeta sends the metadata read of the first segment that follows it, the way RefreshMeta sends it: a denial turns

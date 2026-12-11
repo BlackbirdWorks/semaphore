@@ -27,6 +27,8 @@ func Capabilities() segment.StoreCapabilities {
 		Meta:      (*Provider)(nil),
 		// the item of a segment is named by the segment, and the version of an explicit definition is an item of the table
 		RefusesKey: true,
+		// an omitted layout of a lookup segment is the keys layout
+		LookupLayout: segment.LayoutKeys,
 	}
 }
 
@@ -51,6 +53,10 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 	}
 
 	if cfg.versionKey == "" {
+		if !cfg.metaVersion {
+			return "", fmt.Errorf("%w: %q", ErrNoVersionKey, name)
+		}
+
 		token, ok, metaErr := p.metaVersion(name)
 		if metaErr != nil {
 			return "", metaErr
@@ -83,20 +89,27 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		)
 	}
 
+	token := segment.AbsentVersion
+
 	if held, ok := res.items[key]; ok {
-		if token, found := dynamoproto.ExplicitVersion(held.raw); found {
-			return token, nil
+		if explicit, found := dynamoproto.ExplicitVersion(held.raw); found {
+			token = explicit
 		}
 	}
 
-	return segment.AbsentVersion, nil
+	p.noteToken(name, token)
+
+	return token, nil
 }
 
 // Members implements [segment.SnapshotSource] for the set layout: a Query of the one item of the segment, with a
 // consistent read. A set that has no item (an empty set has none) is reported as [segment.ErrSegmentMissing], whatever
-// the MissingKey of the provider: what a missing segment means for the snapshot is the policy of the holder. The keys
-// layout is refused with [ErrSnapshotLayout]: its members are the partition keys of items, which the relay does not
-// list. A call that fails ends the pull with an error that names the class only; the holder keeps its last good set.
+// the MissingKey of the provider: what a missing segment means for the snapshot is the policy of the holder. An item
+// with no attribute ids is an empty set (the service removes the attribute with the last member); an item whose ids is
+// not a String Set ends the pull with an error that wraps [ErrServer], as a key of another type does on Valkey. The
+// keys layout is refused with [ErrSnapshotLayout]: its members are the partition keys of items, which the relay does
+// not list. A call that fails ends the pull with an error that names the class only; the holder keeps its last good
+// set.
 func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		cfg, err := p.segmentConfigOf(name)
@@ -154,7 +167,16 @@ func (p *Provider) queryItem(ctx context.Context, name string, yield func(string
 	}
 
 	for _, attrs := range out.Items {
-		for _, id := range itemOf(attrs).ids {
+		held := itemOf(attrs)
+		if held.idsBad {
+			// the item answered, and its ids is not a String Set: the store works, the item is not what the table model says
+			p.record(ClassServer)
+			yield("", fmt.Errorf("%w: dynamodb segment: %q: the attribute ids is not a String Set", ErrServer, name))
+
+			return false, false
+		}
+
+		for _, id := range held.ids {
 			if !yield(id, nil) {
 				return true, false
 			}
