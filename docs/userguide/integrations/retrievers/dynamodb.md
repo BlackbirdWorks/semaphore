@@ -98,3 +98,25 @@ a quiet poll is one `Query` and no read of the table.
 - The old layout (one item for each flag, key `flag`, read with `Scan`) is not read any more.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
+
+## One table for flags, segments and usage
+
+One table can hold the flag source, the [dynamic segments](../../configure-flags/segments-dynamic.md) and the
+[usage counters](../exporters/dynamodb.md) of a relay. The key prefixes keep them apart:
+
+| Data | Partition key starts with | Index it needs |
+|---|---|---|
+| Flags | `v1#` | `changed` (`pk`, `upd`) |
+| Segments | `s1#` | `members_idx` (`seg`, `mid`) for the writer |
+| Usage counts | `u1#`, `u3#`, `u4#` | `last-index` (`gpk`, `gsk`) |
+
+- Make all three indexes and the attributes they name (`upd` is a number, the others strings). Name the same table in the
+  connection and in the `tableName` of the usage exporter.
+- Reads and writes of the three share the capacity of the table (or its on-demand limits): size it for the sum.
+- Turn on the time to live on `exp`: the usage items expire with it.
+  - A table has one time to live attribute. Flag tombstones carry `ttl`, so in a shared table they are not removed by
+    DynamoDB: delete old ones yourself, or keep flags in a table of their own if you delete many flags.
+- To split the rights, give each role the actions it needs on the keys it uses, with the condition key
+  `dynamodb:LeadingKeys` (for example `v1#*` for the flag reader). The relay's own roles need all three prefixes.
+- Verified: the relay served a flag whose rule uses a lookup segment, counted its use, folded the closed hour and read
+  the counts from the aggregate, all on one table of an emulator. The IAM condition was not tried against AWS.
