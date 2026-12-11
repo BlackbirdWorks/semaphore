@@ -1,18 +1,12 @@
 package dynamodbstore
 
 import (
-	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
-	"strconv"
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -184,14 +178,6 @@ func (f folding) end() time.Time { return f.start.Add(f.res.Step()) }
 
 func (f folding) aggregate() string { return aggregateOf(f.res, f.set, f.start) }
 
-func (f folding) state() string {
-	if f.res == store.Day {
-		return dynamoschema.FoldDayPK(f.set, f.start)
-	}
-
-	return dynamoschema.FoldHourPK(f.set, f.start)
-}
-
 // marker is the marker of a bucket as the last pass left it.
 type marker struct {
 	pass  int64
@@ -220,7 +206,7 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 		return nil
 	}
 
-	known, err := r.readShapes(ctx, run, fold, final)
+	stored, err := r.readStored(ctx, run, fold)
 	if err != nil {
 		return err
 	}
@@ -240,7 +226,7 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 
 	for _, shard := range dynamoschema.ShardNames() {
 		tasks = append(tasks, func(ctx context.Context) error {
-			result, errShard := r.shard(ctx, run, fold, shard, known, legacy[shard])
+			result, errShard := r.shard(ctx, run, fold, shard, stored, legacy[shard])
 			if errShard != nil {
 				return errShard
 			}
@@ -289,52 +275,26 @@ func (r *Roller) readMarker(ctx context.Context, run *counters, fold folding) (m
 	return out, runAll(ctx, tasks)
 }
 
-// readShapes reads what the last passes saw of each shard: the digest of its packed items. A final pass reads instead
-// what each flag has stored, so that it can put right a shard whose state and aggregates were written by two regions
-// that folded at once (see [Roller.shard]).
-func (r *Roller) readShapes(ctx context.Context, run *counters, fold folding, final bool) (*shapes, error) {
-	known := &shapes{digests: map[string]string{}, stored: map[string]int64{}, verify: final}
+// readStored reads what each flag of the bucket has stored: one Query of the aggregate partition. Every pass compares
+// its sums with it, so a pass is self-correcting whatever region or pass wrote the aggregates.
+func (r *Roller) readStored(ctx context.Context, run *counters, fold folding) (map[string]int64, error) {
+	stored := map[string]int64{}
 
-	read := func(partition string, each func(item)) error {
-		run.add(func(rep *RollUpReport) { rep.Reads++ })
+	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-		return r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
-			each(held)
-
-			return true
-		})
-	}
-
-	err := read(fold.state(), func(held item) {
-		shard, okSK := text(held, dynamoschema.AttrSK)
-		digest, okD := text(held, dynamoschema.AttrDigest)
-
-		if okSK && okD {
-			known.digests[shard] = digest
-		}
-	})
-	if err != nil || !final {
-		return known, err
-	}
-
-	partition := fold.aggregate()
-
-	return known, read(partition, func(held item) {
+	err := r.store.queryAll(ctx, r.store.partitionQuery(fold.aggregate(), fold.now), func(held item) bool {
 		sortKey, _ := text(held, dynamoschema.AttrSK)
 		count, ok := number(held, dynamoschema.AttrN)
 		flag, isFlag := dynamoschema.FlagOfAggSK(sortKey)
 
 		if ok && isFlag {
-			known.stored[flag] = count
+			stored[flag] = count
 		}
-	})
-}
 
-// shapes is what is stored of the bucket before the pass.
-type shapes struct {
-	digests map[string]string
-	stored  map[string]int64
-	verify  bool
+		return true
+	})
+
+	return stored, err
 }
 
 // legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
@@ -381,31 +341,25 @@ type shardResult struct {
 	wrote  bool
 }
 
-// shard folds one shard: the packed items are read, the digest of what they hold (sort key and version of each item,
-// and the shared items of earlier versions) is compared with the one the last pass saw, and when it differs the
-// aggregates of the flags of the shard are written, then the new digest. A final pass compares each flag with what is
-// stored instead, and writes only the flags (and the digest) that differ.
+// shard folds one shard: the packed items are read and summed (with the shared items of earlier versions), and the
+// aggregates of the flags whose stored count differs are written. Nothing is deleted: a flag whose packed items have
+// expired keeps its aggregate.
 func (r *Roller) shard(
-	ctx context.Context, run *counters, fold folding, shard string, known *shapes, legacy *legacyShard,
+	ctx context.Context, run *counters, fold folding, shard string, stored map[string]int64, legacy *legacyShard,
 ) (shardResult, error) {
 	partition := partitionOf(fold.res, fold.set, fold.start, shard)
 	sums := map[string]int64{}
-	versions := []string{}
 	expire := int64(0)
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.queryAll(ctx, r.versionQuery(partition, fold.now), func(held item) bool {
+	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
 		for flag, count := range readPacked(held, partition, fold.now) {
 			sums[flag] += count
 		}
 
 		if _, ok := held[dynamoschema.AttrCounts]; ok {
-			sortKey, _ := text(held, dynamoschema.AttrSK)
-			version, _ := number(held, dynamoschema.AttrVersion)
 			expires, _ := number(held, dynamoschema.AttrExp)
-
-			versions = append(versions, sortKey+"\x00"+strconv.FormatInt(version, 10))
 			expire = max(expire, expires)
 		}
 
@@ -418,32 +372,12 @@ func (r *Roller) shard(
 	if legacy != nil {
 		for flag, count := range legacy.counts {
 			sums[flag] += count
-			versions = append(versions, "L\x00"+flag+"\x00"+strconv.FormatInt(count, 10))
 		}
 
 		expire = max(expire, legacy.expire)
 	}
 
-	if len(sums) == 0 {
-		run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
-
-		return shardResult{expire: expire}, nil
-	}
-
-	digest := digestOf(versions)
-	same := known.digests[shard] == digest
-
-	if same && !known.verify {
-		run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
-
-		return shardResult{expire: expire}, nil
-	}
-
-	puts := aggregatePuts(fold, sums, expire, known)
-	if !same {
-		puts = append(puts, stateItem(fold, shard, digest, expire))
-	}
-
+	puts := aggregatePuts(fold, sums, expire, stored)
 	if len(puts) == 0 {
 		run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
 
@@ -460,36 +394,13 @@ func (r *Roller) shard(
 	return shardResult{expire: expire, wrote: true}, nil
 }
 
-// versionQuery is the query of a packed partition that also returns the version of each item, which the digest needs.
-func (r *Roller) versionQuery(partition string, now int64) *dynamodb.QueryInput {
-	input := r.store.partitionQuery(partition, now)
-	input.ProjectionExpression = aws.String(nameProject + ", #v")
-	input.ExpressionAttributeNames["#v"] = dynamoschema.AttrVersion
-
-	return input
-}
-
-// digestOf is the digest of the sorted entries.
-func digestOf(entries []string) string {
-	slices.SortFunc(entries, cmp.Compare[string])
-
-	sum := sha256.New()
-	for _, entry := range entries {
-		_, _ = sum.Write([]byte(entry))
-		_, _ = sum.Write([]byte{'\n'})
-	}
-
-	return hex.EncodeToString(sum.Sum(nil))
-}
-
-// aggregatePuts are the aggregate items of the flags of a shard; a verifying pass leaves out those that are stored as
-// computed.
-func aggregatePuts(fold folding, sums map[string]int64, expire int64, known *shapes) []item {
-	puts := make([]item, 0, len(sums)+1)
+// aggregatePuts are the aggregate items of the flags of a shard whose stored count differs from the sum.
+func aggregatePuts(fold folding, sums map[string]int64, expire int64, stored map[string]int64) []item {
+	puts := make([]item, 0, len(sums))
 	partition := fold.aggregate()
 
 	for flag, sum := range sums {
-		if stored, ok := known.stored[flag]; known.verify && ok && stored == sum {
+		if had, ok := stored[flag]; ok && had == sum {
 			continue
 		}
 
@@ -500,13 +411,6 @@ func aggregatePuts(fold folding, sums map[string]int64, expire int64, known *sha
 	}
 
 	return puts
-}
-
-func stateItem(fold folding, shard, digest string, expire int64) item {
-	return item{
-		dynamoschema.AttrPK: strAttr(fold.state()), dynamoschema.AttrSK: strAttr(shard),
-		dynamoschema.AttrDigest: strAttr(digest), dynamoschema.AttrExp: numAttr(expire),
-	}
 }
 
 // writeMarker writes the marker, last: its presence says that every shard of the bucket was folded.

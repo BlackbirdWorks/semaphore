@@ -124,7 +124,7 @@ func TestRollUp_EqualsPackedRead(t *testing.T) {
 	perShard := shardsOf(want)
 	assert.Equal(t, len(perShard), report.ShardsFolded)
 	assert.Equal(t, dynamoschema.Shards-len(perShard), report.ShardsSkipped)
-	assert.Equal(t, len(want)+len(perShard)+1, report.ItemsWritten, "the flags, one state for each shard, the marker")
+	assert.Equal(t, len(want)+1, report.ItemsWritten, "the flags and the marker")
 	assert.Equal(t, 1, report.BucketsFolded)
 	assert.Zero(t, report.BucketsFinal)
 
@@ -200,7 +200,7 @@ func TestRollUp_TwoRegionsDifferentViews(t *testing.T) {
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, 1, report.ShardsFolded, "the state that came from the other region does not match what east sees")
+	assert.Equal(t, 1, report.ShardsFolded, "one ordinary pass that sees everything puts the aggregate right")
 
 	w.converge()
 	w.table.Settle()
@@ -235,9 +235,9 @@ func TestRollUp_LateWriteRewritesOneShard(t *testing.T) {
 	assert.Equal(t, 1, report.ShardsFolded)
 	assert.Equal(
 		t,
-		shardsOf(want)[dynamoschema.Shard("flag-7")]+2,
+		2,
 		report.ItemsWritten,
-		"the flags of the shard, its state, the marker",
+		"the one flag that changed, the marker",
 	)
 	assert.Equal(t, want, w.whole(t, eastRegion))
 }
@@ -264,12 +264,12 @@ func TestRollUp_LegacyItemsAreFolded(t *testing.T) {
 	assert.Equal(t, int64(10), w.read(t, eastRegion, "mixed"))
 }
 
-// failingWrites refuses the writes of the fold state of one shard.
+// failingWrites refuses the writes of the aggregate of one flag.
 type failingWrites struct {
 	*ddbglobal.Client
 
-	shard string
-	fail  atomic.Bool
+	flag string
+	fail atomic.Bool
 }
 
 func (f *failingWrites) BatchWriteItem(
@@ -278,7 +278,7 @@ func (f *failingWrites) BatchWriteItem(
 	for _, requests := range input.RequestItems {
 		for _, request := range requests {
 			sortKey, _ := request.PutRequest.Item["sk"].(*types.AttributeValueMemberS)
-			if f.fail.Load() && sortKey != nil && sortKey.Value == f.shard {
+			if f.fail.Load() && sortKey != nil && sortKey.Value == dynamoschema.AggSK(f.flag) {
 				return nil, &smithy.GenericAPIError{Code: "InternalServerError", Message: "ddbglobal"}
 			}
 		}
@@ -300,7 +300,7 @@ func TestRollUp_FailedShardLeavesNoMarker(t *testing.T) {
 	want := w.seed(t, 100)
 	w.table.Advance(firstPass())
 
-	broken := &failingWrites{Client: w.table.Region(eastRegion), shard: dynamoschema.Shard("flag-3")}
+	broken := &failingWrites{Client: w.table.Region(eastRegion), flag: "flag-3"}
 	broken.fail.Store(true)
 
 	_, err := w.rollUp(t, broken)
@@ -448,11 +448,12 @@ func TestRollUp_FinalPass(t *testing.T) {
 func TestRollUp_Cost(t *testing.T) {
 	t.Parallel()
 
-	const (
-		flags   = 10000
-		writers = 50
-		batch   = 2500
-	)
+	// The figures of the documentation are 10,000 flags written by 50 relays. Under the race detector the same code
+	// path runs at a tenth of that size (the full size takes about a minute there).
+	flags, writers, batch := 10000, 50, 2500
+	if raceBuild {
+		flags, writers, batch = 1000, 10, 500
+	}
 
 	w := newWorld()
 	w.table.SetLag(0)
@@ -518,11 +519,11 @@ func TestRollUp_Cost(t *testing.T) {
 	t.Logf("one flag before %+v after %+v", beforeOne, afterOne)
 	t.Logf("whole set before %+v after %+v", beforeWhole, afterWhole)
 
-	assert.Equal(t, flags+dynamoschema.Shards+1, report.ItemsWritten)
+	assert.Equal(t, flags+1, report.ItemsWritten, "the aggregates and the marker")
 	assert.Equal(t, report.ItemsWritten, fold.Writes, "an item of a few hundred bytes is one write unit")
 	assert.Equal(t, report.ItemsWritten, fold.WriteUnits)
 	assert.Equal(t, report.Writes, fold.BatchWrites)
-	assert.Equal(t, 1+1+dynamoschema.Shards+1, report.Reads, "marker, shapes, legacy, 256 shards")
+	assert.Equal(t, 1+1+dynamoschema.Shards+1, report.Reads, "marker, stored aggregates, legacy, 256 shards")
 	assert.Less(t, afterWhole.Queries, 12)
 	assert.Equal(t, 1, afterOne.Batches, "marker and flag in one request")
 	assert.Zero(t, afterOne.Queries)

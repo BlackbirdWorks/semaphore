@@ -23,7 +23,6 @@ const (
 	AttrExp     = "exp"
 	AttrPass    = "pass"
 	AttrFinal   = "final"
-	AttrDigest  = "d"
 	AttrGPK     = "gpk"
 	AttrGSK     = "gsk"
 )
@@ -62,7 +61,6 @@ const (
 	version     = "u3"
 	lastVersion = "u1"
 	aggVersion  = "u4"
-	foldVersion = "u4s"
 	sep         = "#"
 	lastTag     = "last"
 	hourTag     = "h"
@@ -225,14 +223,4 @@ func FlagOfAggSK(sortKey string) (string, bool) {
 	flag, ok := strings.CutPrefix(sortKey, aggPrefix)
 
 	return flag, ok
-}
-
-// FoldHourPK is the partition key of the fold state of the hour that starts at start: one item for each shard.
-func FoldHourPK(flagSet string, start time.Time) string {
-	return foldVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
-}
-
-// FoldDayPK is the partition key of the fold state of the day that starts at start.
-func FoldDayPK(flagSet string, start time.Time) string {
-	return foldVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
 }

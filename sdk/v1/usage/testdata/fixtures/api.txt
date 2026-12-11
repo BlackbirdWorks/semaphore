@@ -320,7 +320,6 @@ const (
 	AttrExp		= "exp"
 	AttrPass	= "pass"
 	AttrFinal	= "final"
-	AttrDigest	= "d"
 	AttrGPK		= "gpk"
 	AttrGSK		= "gsk"
 )
@@ -349,8 +348,6 @@ func ErrorCode(err error) (string, bool)
 func FinalPassAt(end "time".Time) "time".Time
 func FirstPassAt(end "time".Time) "time".Time
 func FlagOfAggSK(sortKey string) (string, bool)
-func FoldDayPK(flagSet string, start "time".Time) string
-func FoldHourPK(flagSet string, start "time".Time) string
 func HoldableFlag(flag string) bool
 func HoldableSet(flagSet string) bool
 func HourPK(flagSet string, start "time".Time, shard string) string
