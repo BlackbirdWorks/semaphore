@@ -1,6 +1,7 @@
 package leakwait_test
 
 import (
+	"bytes"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +22,12 @@ func markerLeak(stop <-chan struct{}, started chan<- struct{}) {
 }
 
 func markerLate(stop <-chan struct{}, started chan<- struct{}) {
+	started <- struct{}{}
+
+	<-stop
+}
+
+func markerFinish(stop <-chan struct{}, started chan<- struct{}) {
 	started <- struct{}{}
 
 	<-stop
@@ -77,7 +84,7 @@ func TestWait(t *testing.T) {
 			needle: "leakwait_test.markerLate", bound: leakwait.Bound, endOnFirstLook: true, wantLeft: 0,
 		},
 		{
-			name: "no match gives no stack", needle: "no-such-frame-anywhere-xyz", bound: time.Second, wantLeft: 0,
+			name: "no match gives no stack", needle: noFrame, bound: time.Second, wantLeft: 0,
 		},
 	}
 
@@ -123,7 +130,7 @@ func TestMatching(t *testing.T) {
 			name: "a parked goroutine is returned with its stack", marker: markerSeen,
 			needle: "leakwait_test.markerSeen", wantLeft: 1, wantFrame: "leakwait_test.markerSeen",
 		},
-		{name: "no match gives no stack", needle: "no-such-frame-anywhere-xyz", wantLeft: 0},
+		{name: "no match gives no stack", needle: noFrame, wantLeft: 0},
 	}
 
 	for _, tt := range tests {
@@ -143,7 +150,10 @@ func TestMatching(t *testing.T) {
 	}
 }
 
-const stackA = "a.b"
+const (
+	stackA  = "a.b"
+	noFrame = "no-such-frame-anywhere-xyz"
+)
 
 func TestContains(t *testing.T) {
 	t.Parallel()
@@ -165,6 +175,50 @@ func TestContains(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, leakwait.Contains(tt.parts...)(tt.stack))
+		})
+	}
+}
+
+func TestFinish(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		marker     marker
+		name       string
+		needle     string
+		wantOutput string
+		code       int
+		wantCode   int
+	}{
+		{name: "nothing left keeps the code", needle: noFrame, code: 0, wantCode: 0},
+		{name: "nothing left keeps a failing code", needle: noFrame, code: 2, wantCode: 2},
+		{
+			name: "a leak makes the code 1 and prints the stack", marker: markerFinish,
+			needle: "leakwait_test.markerFinish", code: 0, wantCode: 1,
+			wantOutput: "goroutine leak: the marker is still running after 50ms",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run(t, tt.marker)
+
+			var out bytes.Buffer
+
+			code := leakwait.Finish(&out, 50*time.Millisecond, tt.code, "the marker", leakwait.Contains(tt.needle))
+
+			assert.Equal(t, tt.wantCode, code)
+
+			if tt.wantOutput == "" {
+				assert.Empty(t, out.String())
+
+				return
+			}
+
+			assert.Contains(t, out.String(), tt.wantOutput)
+			assert.Contains(t, out.String(), tt.needle)
 		})
 	}
 }

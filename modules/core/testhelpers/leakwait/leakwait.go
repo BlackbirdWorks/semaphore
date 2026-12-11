@@ -7,6 +7,8 @@ package leakwait
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"runtime/pprof"
 	"strings"
 	"time"
@@ -72,4 +74,22 @@ func Contains(parts ...string) func(string) bool {
 
 		return false
 	}
+}
+
+// Finish is the end of a TestMain: it waits up to bound for the goroutines that match, writes what is still running
+// to w, with its stacks, and returns the exit code for the process: code when nothing is left, 1 when something is.
+// what names the code under test in the message ("a client of valkey-go").
+func Finish(w io.Writer, bound time.Duration, code int, what string, match func(stack string) bool) int {
+	left := Wait(bound, match)
+	if len(left) == 0 {
+		return code
+	}
+
+	_, _ = fmt.Fprintln(w, "goroutine leak:", what, "is still running after", bound)
+
+	for _, stack := range left {
+		_, _ = fmt.Fprintln(w, stack+"\n")
+	}
+
+	return 1
 }

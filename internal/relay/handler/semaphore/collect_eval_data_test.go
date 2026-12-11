@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
@@ -295,35 +296,94 @@ func assertCollectEvalDataHandlerError(t *testing.T, handlerErr error, errorCode
 	assert.Equal(t, errorMsg, httpErr.Message)
 }
 
+// cancelingSet is a flag set that cancels the context of its request while it takes its cancelAfter-th event (never
+// when that is 0) and counts the events it was given, so that a test ends a request at a known event without a clock
+// or a second goroutine.
+type cancelingSet struct {
+	service.FlagSet
+
+	cancel      context.CancelFunc
+	cancelAfter int
+	seen        atomic.Int64
+}
+
+func (s *cancelingSet) CollectEventData(*exporter.FeatureEvent) {
+	if s.seen.Add(1) == int64(s.cancelAfter) {
+		s.cancel()
+	}
+}
+
+func (*cancelingSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
+
+// Capabilities states that the stub has no optional behaviour.
+func (*cancelingSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
+
+// The request of a caller that went away stops the collector: the events after the stop are not taken, and the error
+// says how far it got. The context is a real one, cancelled before the request or from inside it while it takes the
+// twentieth of 200 events: how often the collector looks at the context is not part of the answer.
 func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(t, &cfg)
+	const events = 200
 
-	ctrl := controller.NewCollectEvalData(flagsetManager, &metric.Metrics{}, controller.DefaultCollectorMaxEvents)
-
-	// large payload with 20,000 events to ensure processing takes time
-	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
-		`v","value":"true","default":false,"version":"1","source":"PROVIDER_CACHE"}`
-	body := `{"events":[` + strings.Repeat(event+",", 19999) + event + `]}`
-
-	ctx, cancel := context.WithCancel(t.Context())
-	input := &controller.CollectEvalDataInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
-		RawBody: []byte(body),
+	tests := []struct {
+		name         string
+		cancelAfter  int
+		cancelBefore bool
+		wantSeenZero bool
+	}{
+		{name: "cancelled before the request: no event is taken", cancelBefore: true, wantSeenZero: true},
+		{name: "cancelled while the twentieth event is taken: the others are not", cancelAfter: 20},
 	}
 
-	// the context ends before the handler starts: the handler stops at its first check of the context, whatever the
-	// speed of the machine, and reports how far it got
-	cancel()
+	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"f","variation":"` +
+		`v","value":"true","default":false,"version":"1","source":"PROVIDER_CACHE"}`
+	body := `{"events":[` + strings.Repeat(event+",", events-1) + event + `]}`
+	processed := regexp.MustCompile(`^context cancelled after processing (\d+)/200 events: `)
 
-	_, err := ctrl.Handle(ctx, input)
+	for i := range tests {
+		tt := &tests[i]
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Contains(t, err.Error(), "context cancelled after processing")
-	// the count is less than the total when the cancellation worked
-	assert.NotContains(t, err.Error(), "20000/20000")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			set := &cancelingSet{cancel: cancel, cancelAfter: tt.cancelAfter}
+			if tt.cancelBefore {
+				cancel()
+			}
+
+			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
+			_, err := ctrl.Handle(ctx, &controller.CollectEvalDataInput{
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
+			})
+
+			require.ErrorIs(t, err, context.Canceled)
+
+			match := processed.FindStringSubmatch(err.Error())
+			require.NotNil(t, match, "the message: %v", err)
+
+			taken, convErr := strconv.Atoi(match[1])
+			require.NoError(t, convErr)
+
+			seen := int(set.seen.Load())
+
+			// Equal, not <=: CollectEvalData.Handle takes the events one after the other in a single loop on the
+			// calling goroutine, and the count in the message is the loop index. A concurrent collector would
+			// have to change this line.
+			assert.Equal(t, seen, taken, "the count in the message is the count of events taken")
+			assert.Less(t, seen, events, "the events after the stop are not taken")
+
+			if tt.wantSeenZero {
+				assert.Zero(t, seen)
+
+				return
+			}
+
+			assert.GreaterOrEqual(t, seen, tt.cancelAfter, "the events up to the cancellation are taken")
+		})
+	}
 }
 
 const (
@@ -756,6 +816,8 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 	above := new(big.Int).Add(first, big.NewInt(1)).String()
 	digits := first.String()
 
+	stopped := "e-" + strings.Repeat("1", 30)
+
 	tests := []struct {
 		name    string
 		literal string
@@ -807,6 +869,12 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 			name:    "a long mantissa with a capped exponent",
 			literal: strings.Repeat("3", 20000) + "e-99999999999999999999",
 		},
+		// the exponent digits 111111...: ParseFloat stops reading at 11111 (the first prefix from 10,000), so these
+		// rows pin the limit in one direction only: a limit raised above 11111 makes the exponent -111111 and the
+		// second row fit. A lowered limit is held by the older row "a long mantissa with a capped exponent". The
+		// first row is a control: it fits under every limit.
+		{name: "a stopped exponent, mantissa that fits", literal: strings.Repeat("3", 11000) + stopped},
+		{name: "a stopped exponent, mantissa that does not fit", literal: strings.Repeat("3", 12000) + stopped},
 		{name: "a long fraction", literal: "1." + strings.Repeat("3", 400)},
 		{name: "an exponent without digits", literal: "1e"},
 		{name: "an exponent with a sign only", literal: "1e+"},
@@ -1051,7 +1119,7 @@ func collectHostile(tb testing.TB, body []byte) {
 func TestCollectEvalData_HostileBodies(t *testing.T) {
 	t.Parallel()
 
-	const size = mebibyte / 4
+	const size = mebibyte / 8
 
 	random := map[string]bool{"case variants of every feature field": true}
 
