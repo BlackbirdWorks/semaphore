@@ -64,11 +64,11 @@ func TestProvider_Contains(t *testing.T) {
 	gammaSet := map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}}
 
 	tests := []struct {
-		opts       dynamosegment.Options
 		setup      func(f *fakeClient)
 		name       string
 		lookups    []segment.Lookup
 		want       []segment.State
+		opts       dynamosegment.Options
 		wantTrips  uint64
 		wantErrCls dynamosegment.Class
 	}{

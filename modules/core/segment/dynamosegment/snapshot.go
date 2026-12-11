@@ -106,8 +106,8 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 // consistent read. A set that has no item (an empty set has none) is reported as [segment.ErrSegmentMissing], whatever
 // the MissingKey of the provider: what a missing segment means for the snapshot is the policy of the holder. An item
 // with no attribute ids is an empty set (the service removes the attribute with the last member); an item whose ids is
-// not a String Set ends the pull with an error that wraps [ErrServer], as a key of another type does on Valkey.
-// The keys layout is refused with [ErrSnapshotLayout]: its members are the partition keys of items, which the relay does not
+// not a String Set ends the pull with an error that wraps [ErrServer], as a key of another type does on Valkey. The
+// keys layout is refused with [ErrSnapshotLayout]: its members are the partition keys of items, which the relay does not
 // list. A call that fails ends the pull with an error that names the class only; the holder keeps its last good set.
 func (p *Provider) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {

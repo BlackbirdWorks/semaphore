@@ -49,12 +49,12 @@ type RedshiftConnection struct {
 // partition key (see docs/userguide/integrations/retrievers/dynamodb.md). A flag source names the file with
 // key: <file>.json.
 type DynamoDBConnection struct {
+	AWS          `yaml:",inline"`
 	RequestLimit `yaml:",inline"`
 
 	// LookupTimeout bounds the requests of the lookups of one evaluation to the dynamic segments in the table. Unset
 	// means 100ms. The metadata, version and snapshot reads use timeouts.request.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
-	AWS           `yaml:",inline"`
 
 	Type string `json:"type" jsonschema:"enum=dynamodb" validate:"-" yaml:"type"`
 	// Table is the name of the table with the partition key pk, the sort key sk and the index changed. Defaults to

@@ -128,25 +128,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 	return prov, nil
 }
 
-// defaultSeams gives the clock, the wait, the jitter and the lookup timeout their production values.
-func (p *Provider) defaultSeams() {
-	if p.now == nil {
-		p.now = clock.Now
-	}
-
-	if p.wait == nil {
-		p.wait = ctxwait.Sleep
-	}
-
-	if p.jitter == nil {
-		p.jitter = jitter.Fraction
-	}
-
-	if p.lookupWait == 0 {
-		p.lookupWait = DefaultLookupTimeout
-	}
-}
-
 // Contains implements [segment.Provider]. It sends all the lookups in one BatchGetItem and sets the state of each
 // lookup that the store answered. See the package documentation for the failure behaviour.
 func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -334,4 +315,23 @@ func (p *Provider) segmentConfigOf(name string) (*segmentConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+// defaultSeams gives the clock, the wait, the jitter and the lookup timeout their production values.
+func (p *Provider) defaultSeams() {
+	if p.now == nil {
+		p.now = clock.Now
+	}
+
+	if p.wait == nil {
+		p.wait = ctxwait.Sleep
+	}
+
+	if p.jitter == nil {
+		p.jitter = jitter.Fraction
+	}
+
+	if p.lookupWait == 0 {
+		p.lookupWait = DefaultLookupTimeout
+	}
 }

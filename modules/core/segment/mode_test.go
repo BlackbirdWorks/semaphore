@@ -135,10 +135,10 @@ func TestRequireMode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		store   segment.StoreCapabilities
 		name    string
 		mode    segment.Mode
 		wantErr string
+		store   segment.StoreCapabilities
 	}{
 		{name: "lookup on a provider", store: lookupStore(), mode: segment.ModeLookup},
 		{name: "snapshot on a source", store: memoryStore(), mode: segment.ModeSnapshot},
@@ -184,9 +184,9 @@ func TestRequireVersioner(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		store   segment.StoreCapabilities
 		name    string
 		wantErr string
+		store   segment.StoreCapabilities
 	}{
 		{name: "a store that tells versions", store: memoryStore()},
 		{
@@ -219,8 +219,8 @@ func TestStore_Serves(t *testing.T) {
 	src := segmenttest.NewMemorySource(nil)
 
 	tests := []struct {
-		store     segment.StoreCapabilities
 		name      string
+		store     segment.StoreCapabilities
 		wantServe bool
 	}{
 		{name: "zero", store: segment.StoreCapabilities{}},
