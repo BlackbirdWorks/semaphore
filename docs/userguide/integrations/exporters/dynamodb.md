@@ -276,7 +276,7 @@ The passes of a bucket (`end` is the end of the bucket):
   relays and for a slow tick of the loop. A relay whose clock is more than that wrong, or that is down for its tick, can
   write a count after the first pass; the next pass takes it in.
 - A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
-  exporter statistics): the final pass may have run.
+  exporter statistics, one per flag and bucket, not per record): the final pass may have run.
 
 What a reader sees. No read looks at the marker: the marker is only the bookkeeping of the relays that fold (which pass
 ran, `final`, `confirmed`, and when it was written).
@@ -309,6 +309,12 @@ exporters:
     eventType: usage
     rollUp: false
 ```
+
+Upgrading a fleet that writes usage: relays of an older version hold a late count for up to 24 hours after its bucket
+ended, counted from when the relay buffered it, not from the end of the bucket. A relay that rolls up closed buckets reads
+a bucket as complete after its final pass, so a count that an older relay writes after that is not seen. While older relays
+run, keep `rollUp: false` on the new ones (or replace the whole fleet within a day), then turn it on. If the two ran
+together, fold the window again with `--force` (below).
 
 The relay then needs these permissions on the table, besides the ones above: `dynamodb:Query`, `dynamodb:BatchGetItem`,
 `dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` (the shard items and the marker). Without them a round fails with one log line (not one for each bucket)

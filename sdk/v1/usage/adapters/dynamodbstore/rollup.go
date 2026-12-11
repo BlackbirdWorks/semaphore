@@ -1,6 +1,7 @@
 package dynamodbstore
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -167,6 +168,10 @@ type Marker struct {
 	Found     bool
 	Final     bool
 	Confirmed bool
+	// Unread is true when the read of this marker failed (the answer says nothing about the bucket): the other
+	// markers of the same call are right. It is set only together with the error of [Roller.Markers] and
+	// [Roller.PeekMarkers].
+	Unread bool
 }
 
 // BucketRef names one bucket: its flag set, its kind and its start.
@@ -213,22 +218,79 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 	}
 
 	now := r.store.instant()
-	tasks := r.store.batchGetRead(keys, consistent, func(held item) {
-		partition, _ := text(held, dynamoschema.AttrPK)
 
-		if live(held, now) {
-			for _, pos := range byPartition[partition] {
-				out[pos] = markerOf(held)
-			}
-		}
-	})
+	reads := &markerReads{out: out, byPartition: byPartition, now: now}
+
+	var tasks []func(context.Context) error
+
+	for chunk := range chunksOf(keys) {
+		tasks = append(tasks, func(ctx context.Context) error {
+			reads.chunk(ctx, r.store, chunk, consistent)
+
+			return nil
+		})
+	}
 
 	err := runAll(ctx, tasks)
 	if err != nil {
 		return nil, wrap("marker", err)
 	}
 
+	if ctx.Err() != nil {
+		return nil, wrap("marker", ctx.Err())
+	}
+
+	if reads.failure != nil {
+		return out, wrap("marker", reads.failure)
+	}
+
 	return out, nil
+}
+
+// markerReads collects what the parallel reads of marker chunks find.
+type markerReads struct {
+	failure     error
+	byPartition map[string][]int
+	out         []Marker
+	mu          sync.Mutex
+	now         int64
+}
+
+func (m *markerReads) take(held item) {
+	partition, _ := text(held, dynamoschema.AttrPK)
+
+	if live(held, m.now) {
+		for _, pos := range m.byPartition[partition] {
+			m.out[pos] = markerOf(held)
+		}
+	}
+}
+
+// chunk reads one chunk of keys. A chunk that fails is read again key by key, so that one key that stays unprocessed
+// (or is refused) fails only its own buckets: the others keep their answers and the caller goes on with them.
+func (m *markerReads) chunk(ctx context.Context, from *Store, keys []item, consistent bool) {
+	if from.getChunk(ctx, keys, consistent, m.take) == nil {
+		return
+	}
+
+	for _, key := range keys {
+		err := from.getChunk(ctx, []item{key}, consistent, m.take)
+		if err == nil {
+			continue
+		}
+
+		partition, _ := text(key, dynamoschema.AttrPK)
+
+		m.mu.Lock()
+
+		m.failure = cmp.Or(m.failure, err)
+
+		for _, pos := range m.byPartition[partition] {
+			m.out[pos] = Marker{Unread: true}
+		}
+
+		m.mu.Unlock()
+	}
 }
 
 // markerOf reads the marker attributes of an item.
@@ -515,6 +577,16 @@ func (r *Roller) writePlans(
 
 // shardItems are the items of one shard aggregate: one, or more when the totals do not fit the size budget; all of one
 // write carry the same pass, time and number of parts.
+//
+// The shard writes are not conditional, and that is safe. A fold that read its packed items and stored aggregates, was
+// slow, and writes after a newer fold has written higher totals can lower them: but every fold writes max(stored,
+// computed) per flag, the packed items are still there (the retention of a bucket is longer than the age of its last
+// pass), the passes are hours apart and a fold takes minutes under a claim, so the next pass computes the higher number
+// again and takes the maximum with what it finds. A condition on the local replica would not fence the other regions
+// (a global table resolves a conflict between regions by the last write, whatever the condition said where it was
+// made), and would need one PutItem for each shard instead of one BatchWriteItem for 25. The part items of one write
+// carry one [dynamoschema.AttrGen], and a reader uses a shard only when parts 0..parts-1 all carry the one of part 0:
+// a part left behind by an older write (another part count) is never read as part of the answer.
 func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 	parts := dynamoschema.SplitTotals(plan.totals)
 	out := make([]item, len(parts))

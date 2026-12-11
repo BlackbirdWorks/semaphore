@@ -224,10 +224,15 @@ func (e *Exporter) Close() error {
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, closeOperation)
 	defer span.End()
 
+	e.ledgerMu.Lock()
+	agedBefore := e.ledger.stats.Aged
+	e.ledgerMu.Unlock()
+
 	e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
 
 	e.ledgerMu.Lock()
-	left := e.ledger.unwritten()
+	// totals that the final flush aged out (their bucket passed the age cap since the last flush) are lost too
+	left := e.ledger.unwritten() + e.ledger.stats.Aged - agedBefore
 	e.ledger.stats.Lost += left
 	e.ledgerMu.Unlock()
 

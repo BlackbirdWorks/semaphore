@@ -161,10 +161,19 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	}
 
 	report, err := roller.RollUp(ctx, opts)
-	printReport(streams.Stdout, &report)
+	writeErr := printReport(streams.Stdout, &report)
 
 	if err != nil {
+		if writeErr != nil {
+			return errors.Join(fmt.Errorf("roll-up: %w", err), fmt.Errorf("write report: %w", writeErr))
+		}
+
 		return fmt.Errorf("roll-up: %w", err)
+	}
+
+	if writeErr != nil {
+		// the roll-up itself is done: only its report did not reach the output
+		return fmt.Errorf("write report (the roll-up completed): %w", writeErr)
 	}
 
 	return nil
@@ -213,7 +222,7 @@ func nowOption(deps *Deps) []dynamodbstore.Option {
 }
 
 // printReport writes the typed report as "name: count" lines.
-func printReport(out io.Writer, report *dynamodbstore.RollUpReport) {
+func printReport(out io.Writer, report *dynamodbstore.RollUpReport) error {
 	var text strings.Builder
 
 	for _, line := range []struct {
@@ -228,5 +237,10 @@ func printReport(out io.Writer, report *dynamodbstore.RollUpReport) {
 		fmt.Fprintf(&text, "%s: %d\n", line.name, line.count)
 	}
 
-	_, _ = io.WriteString(out, text.String())
+	_, err := io.WriteString(out, text.String())
+	if err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+
+	return nil
 }

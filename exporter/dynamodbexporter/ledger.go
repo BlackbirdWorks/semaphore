@@ -139,8 +139,10 @@ type Stats struct {
 	// Refused is the number of items (parts) that DynamoDB refused for good (a validation error of the item itself) and
 	// that were dropped: never written again and never sealed, what they stored earlier stays stored.
 	Refused int
-	// TooLate is the number of records dropped because their bucket ended more than the age cap ago: the roll-up may
-	// have folded that bucket for good, so nothing is written for it any more.
+	// TooLate is the number of flag-bucket entries dropped because their bucket ended more than the age cap ago: the
+	// roll-up may have folded that bucket for good, so nothing is written for it any more. The unit is one flag in one
+	// bucket of one flag set, not one record: several records of a flag in one bucket count once, and a record that
+	// falls in an hour and a day bucket that are both too old counts twice.
 	TooLate int
 	// Lost is the number of totals that the last Close could not write.
 	Lost int
@@ -175,7 +177,9 @@ type ledger struct {
 	sets map[string]struct{}
 	// covered is, for each closed bucket in the horizon, the highest pass this exporter has seen covered by a marker
 	// (read, or written by its own fold); a bucket is not asked about again until a higher pass is due.
-	covered    map[bucketRef]int64
+	covered map[bucketRef]int64
+	// failing are the buckets whose last roll-up attempt failed and that no fold or marker has settled since.
+	failing    map[bucketRef]struct{}
 	writer     string
 	stats      Stats
 	generation uint32

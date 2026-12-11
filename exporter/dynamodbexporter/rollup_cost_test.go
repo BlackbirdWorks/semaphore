@@ -3,6 +3,7 @@ package dynamodbexporter_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -45,6 +46,27 @@ func (w *world) rounds(r *relay, n int) {
 	}
 }
 
+// passSum adds the pass of every marker the model holds in a region: a marker that advances raises it.
+func passSum(w *world, region string) int {
+	sum := 0
+
+	for _, held := range w.table.Items(region) {
+		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
+		pass, _ := held["pass"].(*types.AttributeValueMemberN)
+
+		if sortKey == nil || pass == nil || sortKey.Value != dynamoschema.MarkerSK {
+			continue
+		}
+
+		number, err := strconv.Atoi(pass.Value)
+		if err == nil {
+			sum += number
+		}
+	}
+
+	return sum
+}
+
 // The marker of an empty bucket is alive at the next rounds: over three hours of rounds an idle flag set is folded
 // once for each pass that falls due, not once for each round. Each hourly bucket has four passes and each daily one
 // four, and in three hours at most three hourly and one daily bucket cross each of the thresholds.
@@ -53,11 +75,20 @@ func TestExporter_RollUpDuty_EmptyBucketsAreFoldedOncePerPass(t *testing.T) {
 
 	w, r := idleRelay(t)
 	before := r.exp.Stats()
+	passesBefore := passSum(w, eastRegion)
 
 	w.rounds(r, 36)
 
 	after := r.exp.Stats()
 	crossings := 4 * (3 + 1)
+
+	assert.Greater(
+		t,
+		passSum(w, eastRegion),
+		passesBefore,
+		"the marker of an empty bucket that crossed a pass advanced",
+	)
+	assert.Positive(t, after.RollUpPasses-before.RollUpPasses, "at least one empty bucket was folded")
 
 	assert.LessOrEqual(t, after.RollUpPasses-before.RollUpPasses, crossings, "one fold for each pass that fell due")
 	assert.Zero(t, after.RollUpFailed)

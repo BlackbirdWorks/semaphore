@@ -168,6 +168,12 @@ func (e *Exporter) forgetCovered(now time.Time) {
 			delete(e.ledger.covered, ref)
 		}
 	}
+
+	for ref := range e.ledger.failing {
+		if bucketEnd(itemKey{start: ref.start, day: ref.day}).Before(now.Add(-dynamoschema.RollUpHorizon)) {
+			delete(e.ledger.failing, ref)
+		}
+	}
 }
 
 func refKey(ref dynamodbstore.BucketRef) bucketRef {
@@ -228,24 +234,37 @@ func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) []err
 
 	e.rollCount(func(s *Stats) { s.RollUpMarkerReads += len(refs) })
 
+	var failures []error
+
 	markers, err := e.Roller.PeekMarkers(ctx, refs)
 	if err != nil {
 		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
-		return []error{fmt.Errorf("roll-up markers: %w", err)}
-	}
+		failures = append(failures, fmt.Errorf("roll-up markers: %w", err))
 
-	var failures []error
+		// a store that fails the whole read gives no markers; one that fails some keys gives the others (Unread marks
+		// the failed ones): the buckets that were read go on
+		if len(markers) != len(refs) {
+			return failures
+		}
+	}
 
 	for i, ref := range refs {
 		if ctx.Err() != nil {
 			return append(failures, fmt.Errorf("roll-up: %w", ctx.Err()))
 		}
 
+		if markers[i].Unread {
+			e.failed(ref)
+
+			continue
+		}
+
 		if markers[i].Found {
 			e.see(ref, markers[i].Pass)
 
 			if markers[i].Pass >= int64(due[i]) {
+				e.settled(ref)
 				e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ })
 
 				continue
@@ -262,9 +281,10 @@ func (e *Exporter) rollSet(ctx context.Context, set string, now time.Time) []err
 }
 
 // rollOne takes the claim of one bucket and folds it.
-func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time, pass int) error {
-	taken, err := e.claim(ctx, ref, now)
+func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, _ time.Time, pass int) error {
+	taken, err := e.claim(ctx, ref)
 	if err != nil {
+		e.failed(ref)
 		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
 		return fmt.Errorf("roll-up claim: %w", err)
@@ -276,20 +296,60 @@ func (e *Exporter) rollOne(ctx context.Context, ref dynamodbstore.BucketRef, now
 		return nil
 	}
 
-	_, err = e.Roller.RollUp(ctx, &dynamodbstore.RollUpOptions{
+	report, err := e.Roller.RollUp(ctx, &dynamodbstore.RollUpOptions{
 		From: ref.Start, Until: ref.Start.Add(ref.Kind.Step()), FlagSets: []string{ref.FlagSet},
 		Kinds: []store.Granularity{ref.Kind},
 	})
 	if err != nil {
+		e.failed(ref)
 		e.rollCount(func(s *Stats) { s.RollUpFailed++ })
 
 		return fmt.Errorf("roll-up fold: %w", err)
 	}
 
 	e.see(ref, int64(pass))
+	e.settled(ref)
+
+	if report.BucketsFolded == 0 {
+		// the strong read of the marker inside the fold found the pass covered already (the eventually consistent read
+		// of this round had not seen it yet): nothing was folded, nothing is counted as a fold
+		e.rollCount(func(s *Stats) { s.RollUpSkippedMarker++ })
+
+		return nil
+	}
+
 	e.rollCount(func(s *Stats) { s.RollUpPasses++ })
 
 	return nil
+}
+
+// failed notes that the pass of the bucket failed: the failure stays pending (no recovery is logged) until a fold
+// succeeds or a marker shows the due pass covered.
+func (e *Exporter) failed(ref dynamodbstore.BucketRef) {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	if e.ledger.failing == nil {
+		e.ledger.failing = map[bucketRef]struct{}{}
+	}
+
+	e.ledger.failing[refKey(ref)] = struct{}{}
+}
+
+// settled ends the pending failure of the bucket.
+func (e *Exporter) settled(ref dynamodbstore.BucketRef) {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	delete(e.ledger.failing, refKey(ref))
+}
+
+// pending is the number of buckets whose last attempt failed and that no fold or marker has settled since.
+func (e *Exporter) pending() int {
+	e.ledgerMu.Lock()
+	defer e.ledgerMu.Unlock()
+
+	return len(e.ledger.failing)
 }
 
 func (e *Exporter) rollCount(count func(*Stats)) {
@@ -302,7 +362,11 @@ func (e *Exporter) rollCount(count func(*Stats)) {
 // claim puts the claim item of the bucket for [dynamoschema.ClaimLife], unless a live claim is there. It reports
 // whether this exporter holds the claim. The claim is only an economy: two regions may both take it (the replicas
 // have not met yet) and then both fold, which the fold allows.
-func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef, now time.Time) (bool, error) {
+func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef) (bool, error) {
+	// the clock is read here, not at the start of the round: an earlier fold of the round may have taken a while, and
+	// the lease runs from the moment of the claim
+	now := e.clockNow()
+
 	partition := dynamoschema.AggHourPK(ref.FlagSet, ref.Start)
 	if ref.Kind == store.Day {
 		partition = dynamoschema.AggDayPK(ref.FlagSet, ref.Start)
@@ -311,6 +375,10 @@ func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef, now t
 	number := func(at time.Time) types.AttributeValue {
 		return &types.AttributeValueMemberN{Value: strconv.FormatInt(at.Unix(), 10)}
 	}
+
+	// the loop context has no deadline: the call has the request timeout of the exporter
+	ctx, cancel := context.WithTimeout(ctx, e.timeout())
+	defer cancel()
 
 	_, err := e.Client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 		TableName: aws.String(cmp.Or(e.Table, DefaultTable)),
@@ -339,10 +407,8 @@ func (e *Exporter) claim(ctx context.Context, ref dynamodbstore.BucketRef, now t
 	return false, fmt.Errorf("claim: %w", err)
 }
 
-// noteRollUp logs the failures of the passes of the duty: one record for each class of failure (the reduced error)
-// when it first shows, one when a round works again, nothing in between. A round that fails in another class logs that
-// class once, and the classes are forgotten when a round works.
-func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
+// failureClasses reduces the failures of a round to one error for each class.
+func failureClasses(failures []error) map[string]error {
 	classes := map[string]error{}
 
 	for _, failure := range failures {
@@ -363,7 +429,18 @@ func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
 		classes[class] = reduced
 	}
 
+	return classes
+}
+
+// noteRollUp logs the failures of the passes of the duty: one record for each class of failure (the reduced error)
+// when it first shows, one when a round works again, nothing in between. A round that fails in another class logs that
+// class once, and the classes are forgotten when a round works.
+func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
+	classes := failureClasses(failures)
+
 	var fresh []string
+
+	waiting := e.pending()
 
 	e.mu.Lock()
 
@@ -373,11 +450,14 @@ func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
 		}
 	}
 
-	recovered := len(classes) == 0 && len(e.rollClasses) > 0
+	// a round that fails nowhere is a recovery only when no bucket still waits on a failed fold (a bucket whose claim
+	// is held by the failed attempt is skipped, which says nothing about the store)
+	idle := len(classes) == 0 && waiting == 0
+	recovered := idle && len(e.rollClasses) > 0
 
-	if len(classes) == 0 {
+	if idle {
 		e.rollClasses = nil
-	} else {
+	} else if len(classes) > 0 {
 		if e.rollClasses == nil {
 			e.rollClasses = map[string]struct{}{}
 		}
@@ -393,8 +473,10 @@ func (e *Exporter) noteRollUp(ctx context.Context, failures []error) {
 
 	for _, class := range slices.Sorted(slices.Values(fresh)) {
 		logger.LogAttrs(ctx, slog.LevelWarn,
-			"the usage exporter could not roll up a closed bucket: reads of it stay right on the slower path, and the "+
-				"pass is tried again (the roll-up needs dynamodb:Query, BatchGetItem, BatchWriteItem and UpdateItem on the table)",
+			"the usage exporter could not roll up a closed bucket: a read of it uses the slower packed items when its "+
+				"aggregate is missing or incomplete, but an aggregate that an earlier pass wrote complete is read as it is "+
+				"and may miss late counts until the pass succeeds; the pass is tried again (the roll-up needs dynamodb:Query, "+
+				"BatchGetItem, BatchWriteItem and UpdateItem on the table)",
 			slogkit.Err(classes[class]))
 	}
 

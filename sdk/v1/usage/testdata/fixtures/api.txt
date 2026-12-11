@@ -201,6 +201,8 @@ type Marker struct {
 	Found		bool
 	Final		bool
 	Confirmed	bool
+
+	Unread	bool
 }
 type Option func(*config)
 type RollUpClient interface {

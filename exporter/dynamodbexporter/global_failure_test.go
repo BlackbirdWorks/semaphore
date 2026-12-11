@@ -343,6 +343,24 @@ func TestExporter_Close_StoreDown(t *testing.T) {
 	assert.Equal(t, 1, logs.FilterMessageSnippet("they are lost").Len())
 }
 
+// A total that passes the age cap only in the final flush is lost too: Close reports it.
+func TestExporter_Close_ReportsAgedOutTotals(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	bad := &outage{client: w.table.Region(eastRegion)}
+	exp := w.writer(t, bad)
+
+	bad.set("", outageNotApplied)
+	export(t, exp, w.record("f1", 5))
+
+	w.table.Advance(26 * time.Hour)
+
+	err := exp.Close()
+	require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
+	assert.Positive(t, exp.Stats().Lost)
+}
+
 // The exporter closes after the store is back: the final flush writes what was dirty.
 func TestExporter_Close_WritesDirty(t *testing.T) {
 	t.Parallel()

@@ -265,6 +265,38 @@ func TestRollupCmd_Run_EmptyTable(t *testing.T) {
 	assert.Contains(t, out, "items written: 1")
 }
 
+type failingWriter struct{}
+
+var errDiskFull = errors.New("disk full")
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errDiskFull }
+
+// The roll-up is done but its report cannot be written: the command fails, and says the roll-up completed.
+func TestRollupCmd_Run_ReportWriteFails(t *testing.T) {
+	t.Parallel()
+
+	table := ddbglobal.New(start(), region)
+	table.Advance(48 * time.Hour)
+
+	deps := &usage.Deps{
+		LookupEnv: func(string) (string, bool) { return "", false },
+		ReadFile:  func(string) ([]byte, error) { return []byte(bootstrapFile), nil },
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbstore.RollUpClient, error) {
+			return table.Region(region), nil
+		},
+		Now: table.Now,
+	}
+
+	cmd := &usage.RollupCmd{
+		Config: bootCfg, Connection: connDDB, From: hour10, Until: hour11,
+		FlagSets: []string{flagSet}, Kinds: []string{kindHr},
+	}
+
+	err := cmd.Run(t.Context(), &helper.Streams{Stdout: failingWriter{}, Stderr: failingWriter{}}, deps)
+	require.ErrorIs(t, err, errDiskFull)
+	assert.Contains(t, err.Error(), "roll-up completed")
+}
+
 // A client that cannot be made fails the command with the name of the connection.
 func TestRollupCmd_Run_ConnectError(t *testing.T) {
 	t.Parallel()

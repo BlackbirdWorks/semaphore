@@ -2,6 +2,7 @@ package dynamodbexporter_test
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -67,16 +68,48 @@ func markers(w *world, region string) int {
 	return count
 }
 
+// shards counts the aggregate shard items (not the marker, not the claim) that the model holds in a region.
+func shards(w *world, region string) int {
+	count := 0
+
+	for _, held := range w.table.Items(region) {
+		partition, _ := held["pk"].(*types.AttributeValueMemberS)
+		sortKey, _ := held["sk"].(*types.AttributeValueMemberS)
+
+		if partition == nil || sortKey == nil || !strings.HasPrefix(partition.Value, "u4#") {
+			continue
+		}
+
+		if _, _, ok := dynamoschema.ParseAggShardSK(sortKey.Value); ok {
+			count++
+		}
+	}
+
+	return count
+}
+
 func TestRollUp_UnprocessedItems(t *testing.T) {
 	t.Parallel()
+
+	// the reference: the shard items a fold without any unprocessed item writes
+	reference := newWorld()
+	reference.seed(t, 30)
+	reference.table.Advance(firstPass())
+
+	_, refErr := reference.rollUp(t, reference.table.Region(eastRegion))
+	require.NoError(t, refErr)
+
+	wantShards := shards(reference, eastRegion)
+	require.Positive(t, wantShards)
 
 	tests := []struct {
 		name        string
 		rounds      int64
-		wantErr     bool
 		wantMarkers int
+		wantErr     bool
+		wantAll     bool
 	}{
-		{name: "left twice, then written", rounds: 2, wantMarkers: 1},
+		{name: "left twice, then written", rounds: 2, wantMarkers: 1, wantAll: true},
 		{name: "left for ever: no marker", rounds: -1, wantErr: true, wantMarkers: 0},
 	}
 
@@ -93,6 +126,11 @@ func TestRollUp_UnprocessedItems(t *testing.T) {
 
 			assert.Equal(t, row.wantErr, err != nil)
 			assert.Equal(t, row.wantMarkers, markers(w, eastRegion))
+
+			if row.wantAll {
+				assert.Equal(t, wantShards, shards(w, eastRegion), "every withheld shard item was written in the end")
+			}
+
 			assert.Equal(t, want, w.whole(t, eastRegion), "the read is right with or without the aggregates")
 		})
 	}
