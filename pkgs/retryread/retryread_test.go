@@ -26,6 +26,7 @@ func TestRun(t *testing.T) {
 		name         string
 		wantValue    string
 		wantFailed   []int
+		wantRetrying []bool // for each failed attempt: another attempt follows
 		retries      int
 		cancelAfter  int // the attempt after which the context ends, zero for never
 		beforeFailAt int // the attempt whose Before fails, zero for never
@@ -37,32 +38,32 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "one failure then success", retries: 2, failures: []error{errRetry, nil},
-			wantAttempts: 2, wantFailed: []int{1}, wantValue: "ok",
+			wantAttempts: 2, wantFailed: []int{1}, wantRetrying: []bool{true}, wantValue: "ok",
 		},
 		{
 			name: "fails always: one plus the retries", retries: 2,
 			failures:     []error{errRetry, errRetry, errRetry, nil},
-			wantAttempts: 3, wantFailed: []int{1, 2, 3}, wantErr: errRetry,
+			wantAttempts: 3, wantFailed: []int{1, 2, 3}, wantRetrying: []bool{true, true, false}, wantErr: errRetry,
 		},
 		{
 			name: "no retries configured", retries: 0, failures: []error{errRetry, nil},
-			wantAttempts: 1, wantFailed: []int{1}, wantErr: errRetry,
+			wantAttempts: 1, wantFailed: []int{1}, wantRetrying: []bool{false}, wantErr: errRetry,
 		},
 		{
 			name: "negative retries are one attempt", retries: -3, failures: []error{errRetry, nil},
-			wantAttempts: 1, wantFailed: []int{1}, wantErr: errRetry,
+			wantAttempts: 1, wantFailed: []int{1}, wantRetrying: []bool{false}, wantErr: errRetry,
 		},
 		{
 			name: "an error that is not retryable stops", retries: 2, failures: []error{errFatal, nil},
-			wantAttempts: 1, wantFailed: []int{1}, wantErr: errFatal,
+			wantAttempts: 1, wantFailed: []int{1}, wantRetrying: []bool{false}, wantErr: errFatal,
 		},
 		{
 			name: "the context ends between attempts", retries: 5, failures: []error{errRetry, errRetry, nil},
-			cancelAfter: 1, wantAttempts: 1, wantFailed: []int{1}, wantErr: errRetry,
+			cancelAfter: 1, wantAttempts: 1, wantFailed: []int{1}, wantRetrying: []bool{false}, wantErr: errRetry,
 		},
 		{
 			name: "before fails on the second attempt", retries: 5, failures: []error{errRetry, nil},
-			beforeFailAt: 2, wantAttempts: 1, wantFailed: []int{1}, wantErr: errStopped,
+			beforeFailAt: 2, wantAttempts: 1, wantFailed: []int{1}, wantRetrying: []bool{true}, wantErr: errStopped,
 		},
 	}
 
@@ -74,9 +75,10 @@ func TestRun(t *testing.T) {
 			defer cancel()
 
 			var (
-				calls  int
-				before int
-				failed []int
+				calls    int
+				before   int
+				failed   []int
+				retrying []bool
 			)
 
 			policy := retryread.Policy{
@@ -90,7 +92,10 @@ func TestRun(t *testing.T) {
 
 					return nil
 				},
-				Failed: func(attempt int, _ error) { failed = append(failed, attempt) },
+				Failed: func(attempt int, _ error, more bool) {
+					failed = append(failed, attempt)
+					retrying = append(retrying, more)
+				},
 			}
 
 			out := ""
@@ -112,6 +117,7 @@ func TestRun(t *testing.T) {
 
 			assert.Equal(t, tt.wantAttempts, attempts)
 			assert.Equal(t, tt.wantFailed, failed)
+			assert.Equal(t, tt.wantRetrying, retrying)
 			assert.Equal(t, tt.wantValue, out)
 
 			if tt.wantErr == nil {

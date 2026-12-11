@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -277,10 +280,24 @@ func (f *forwarder) closeConnsLocked() {
 // StopDAX makes the DAX endpoint answer as a cluster that is down: the connections of the clients are closed and the
 // ones that arrive are closed at once. The port stays bound to the helper, so nothing else can take it.
 // [Server.StartDAXAgain] undoes it. The emulator and its DynamoDB endpoint keep running.
-func (s *Server) StopDAX() { s.dax.stop() }
+// The server must come from [StartDAX]: any other fails the test.
+func (s *Server) StopDAX(tb testing.TB) {
+	tb.Helper()
+
+	require.NotNil(tb, s.dax, "gopherstack: StopDAX needs a server made by StartDAX")
+
+	s.dax.stop()
+}
 
 // StartDAXAgain makes the DAX endpoint forward again, on the same address.
-func (s *Server) StartDAXAgain() { s.dax.resume() }
+// The server must come from [StartDAX]: any other fails the test.
+func (s *Server) StartDAXAgain(tb testing.TB) {
+	tb.Helper()
+
+	require.NotNil(tb, s.dax, "gopherstack: StartDAXAgain needs a server made by StartDAX")
+
+	s.dax.resume()
+}
 
 // EnableDAXItemCache makes the DAX data plane keep an item cache with the given item TTL (the emulator has none by
 // default): it makes a cluster on a parameter group whose record-ttl-millis is set. The TTL is in milliseconds, so it

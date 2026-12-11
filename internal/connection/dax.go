@@ -140,7 +140,7 @@ func (c *DAXClient) Query(
 }
 
 // read makes one call of the library as one span: it waits for the build, holds the read lock (Close waits for the
-// call), checks the client before each attempt and retries a closed connection (see [DAXClient.policy]).
+// call), checks the client before each attempt and retries a closed connection (see [RetryDAXRead]).
 func (c *DAXClient) read(ctx context.Context, method string, call func(ctx context.Context) error) error {
 	ctx, span := c.start(ctx, method)
 	defer span.End()
@@ -156,12 +156,36 @@ func (c *DAXClient) read(ctx context.Context, method string, call func(ctx conte
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	attempts, err := retryread.Run(ctx, c.policy(ctx, span, method), call)
+	return RetryDAXRead(ctx, span, method, c.retries, c.usable, call)
+}
+
+// RetryDAXRead makes the attempts of one read of the cluster and ends the span of the call: it records the outcome
+// and the number of attempts (dax.attempts). usable is checked before each attempt (the client may be closed during
+// the retries) and its error stops the loop. An API error with the code [daxUnknown] is tried again, up to retries
+// extra attempts, with no wait, within ctx. Each failed attempt that is followed by another is an event of the span;
+// the last failure is recorded once, when the span ends. [DAXClient] calls it; it is exported so that the retry and
+// the span can be tested without a cluster (the library client cannot be faked).
+func RetryDAXRead(
+	ctx context.Context, span reltracing.Span, method string, retries int, usable func() error,
+	call func(ctx context.Context) error,
+) error {
+	policy := retryread.Policy{
+		Retries:   retries,
+		Retryable: daxRetryable,
+		Before:    func() error { return wrapDAX(method, usable()) },
+		Failed: func(_ int, err error, retrying bool) {
+			if retrying {
+				span.RecordError(err)
+			}
+		},
+	}
+
+	attempts, err := retryread.Run(ctx, policy, call)
 	endSpan(span, err)
 	span.SetAttributes(attribute.Int("dax.attempts", attempts))
 
 	if err != nil {
-		return fmt.Errorf("%w", err) // the attempts name the operation already
+		return fmt.Errorf("after %d attempt(s): %w", attempts, err)
 	}
 
 	return nil
@@ -173,28 +197,14 @@ func (c *DAXClient) read(ctx context.Context, method string, call func(ctx conte
 // pooled connection would fail one call each.
 const daxUnknown = "Unknown"
 
-// policy is the retry of a read: an API error with the code [daxUnknown] is tried again, up to the retries of the
-// configuration, with no wait, within the context of the call. The client is re-checked before each attempt, and each
-// failed attempt is an event of the span of the call, so a retried call does not hide the failed attempt.
-func (c *DAXClient) policy(ctx context.Context, span reltracing.Span, method string) retryread.Policy {
-	retryable := func(err error) bool {
-		api, ok := errors.AsType[smithy.APIError](err)
+// daxRetryable tells the errors that are tried again: an API error with the code [daxUnknown]. The code is broader
+// than a closed connection: the library also gives it to a server reply whose code it does not map and to a decode
+// error. All of them are tried again (a read that runs twice is harmless) and are classed as an unavailable cluster
+// by the segment provider, which decides by the code only.
+func daxRetryable(err error) bool {
+	api, ok := errors.AsType[smithy.APIError](err)
 
-		return ok && api.ErrorCode() == daxUnknown
-	}
-
-	return retryread.Policy{
-		Retries:   c.retries,
-		Retryable: retryable,
-		Before:    func() error { return wrapDAX(method, c.usable()) },
-		Failed: func(attempt int, err error) {
-			// an attempt that is followed by another is an event of the span; the last one is recorded once, when the
-			// span ends
-			if attempt <= c.retries && retryable(err) && ctx.Err() == nil {
-				span.RecordError(err)
-			}
-		},
-	}
+	return ok && api.ErrorCode() == daxUnknown
 }
 
 // attach gives the client the result of its build. A client that was closed meanwhile closes the library client at

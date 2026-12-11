@@ -10,8 +10,9 @@ type Policy struct {
 	Retryable func(err error) bool
 	// Before runs before every attempt, the first included; an error stops the loop and is returned.
 	Before func() error
-	// Failed runs after each failed attempt, with the number of the attempt (from 1) and its error.
-	Failed func(attempt int, err error)
+	// Failed runs after each failed attempt, with the number of the attempt (from 1), its error and whether another
+	// attempt follows. The flag is the decision of the loop itself, so the hook never repeats the rule.
+	Failed func(attempt int, err error, retrying bool)
 	// Retries is the number of extra attempts after the first one; zero or less means one attempt.
 	Retries int
 }
@@ -40,11 +41,14 @@ func Run(ctx context.Context, policy Policy, read func(ctx context.Context) erro
 			return attempts, nil
 		}
 
+		retrying := attempts <= max(policy.Retries, 0) && policy.Retryable != nil && policy.Retryable(err) &&
+			ctx.Err() == nil
+
 		if policy.Failed != nil {
-			policy.Failed(attempts, err)
+			policy.Failed(attempts, err, retrying)
 		}
 
-		if policy.Retryable == nil || !policy.Retryable(err) || ctx.Err() != nil {
+		if !retrying {
 			break
 		}
 	}

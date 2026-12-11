@@ -293,6 +293,8 @@ the start of that connection (a connection that no segment uses is not dialled a
   hold the endpoint): the cause is one of `no-route`, `unknown-host`, `connection-refused`, `connection-reset`,
   `network`, `timeout`, `access-denied`, `bad-credentials`, `table-not-found`, `throttled`, `server-error`,
   `invalid-request`, `api-error`, `not-ready` or `other`.
+  The failure class `unavailable` includes anything the DAX client reports without a known code (a connection that the
+  cluster closed, a reply the client cannot map): the relay tries such a read again before it counts a failure.
 
 ```text
 WARN DAX requests are failing: the lookups sent to DAX are unknown class=server cause=access-denied

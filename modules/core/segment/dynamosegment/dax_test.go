@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -452,7 +453,7 @@ func TestProvider_AcceleratedFailures(t *testing.T) {
 		{
 			name:      "the cluster closed the connection: the library names it Unknown",
 			wantClass: dynamosegment.ClassUnavailable,
-			failure:   &smithy.GenericAPIError{Code: "Unknown", Message: "unknown error: EOF"},
+			failure:   &smithy.GenericAPIError{Code: codeUnknown, Message: "unknown error: EOF"},
 		},
 		{
 			name: "the cluster refuses the request", wantClass: dynamosegment.ClassServer,
@@ -782,4 +783,52 @@ func TestProvider_AcceleratedRequestProjection(t *testing.T) {
 			assert.Equal(t, []daxShape{wantShape}, rig.dax.projections()[before:])
 		})
 	}
+}
+
+// leavingDAX is a cluster whose call ends the context of the caller and answers with the code Unknown, as the library
+// does for a raw cancel.
+type leavingDAX struct {
+	*fakeDAX
+
+	cancel context.CancelFunc
+}
+
+func (l leavingDAX) BatchGetItem(
+	context.Context, *dynamodb.BatchGetItemInput, ...func(*dynamodb.Options),
+) (*dynamodb.BatchGetItemOutput, error) {
+	l.cancel()
+
+	return nil, &smithy.GenericAPIError{Code: codeUnknown, Message: "unknown error: context canceled"}
+}
+
+// A caller that leaves while the DAX client answers with the code Unknown stays canceled: it is no failure of the
+// cluster, and the accelerator is not marked failing.
+func TestProvider_AcceleratedCallerLeavesWithUnknown(t *testing.T) {
+	t.Parallel()
+
+	clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+	plain := newFake()
+	plain.member(segHand, memAlice)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+		Table: testTable, Now: clk.Now, Wait: noWait, LookupTimeout: time.Minute,
+		Accelerated: leavingDAX{fakeDAX: newFakeDAX(plain, clk, daxTTL), cancel: cancel},
+		Segments:    map[string]dynamosegment.SegmentOptions{segHand: {}},
+	})
+	require.NoError(t, err)
+
+	lookups := []segment.Lookup{{Segment: segHand, ID: memAlice}}
+	err = prov.Contains(ctx, lookups)
+
+	var lookupErr *dynamosegment.LookupError
+
+	require.ErrorAs(t, err, &lookupErr)
+	assert.Equal(t, dynamosegment.ClassCanceled, lookupErr.Class)
+
+	status := prov.AcceleratorStatus()
+	assert.Equal(t, segment.AcceleratorIdle, status.State, "a caller that left says nothing of the cluster")
+	assert.Empty(t, status.Failures)
 }

@@ -273,7 +273,7 @@ func TestEmulatorDAX_ClusterDownAndRecovery(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Member}, env.ask(t, memAlice, segHand))
 	assert.Equal(t, segment.AcceleratorOK, env.prov.AcceleratorStatus().State)
 
-	env.srv.StopDAX()
+	env.srv.StopDAX(t)
 
 	lookups := []segment.Lookup{{Segment: segHand, ID: memAlice}}
 	err := env.prov.Contains(t.Context(), lookups)
@@ -293,7 +293,7 @@ func TestEmulatorDAX_ClusterDownAndRecovery(t *testing.T) {
 	assert.Equal(t, dynamosegment.ClassUnavailable.String(), status.LastFailure)
 	assert.Equal(t, map[string]uint64{dynamosegment.ClassUnavailable.String(): 1}, status.Failures)
 
-	env.srv.StartDAXAgain()
+	env.srv.StartDAXAgain(t)
 
 	// the pooled connections that the outage closed are retried by the client: the first lookup answers
 	assert.Equal(t, []segment.State{segment.Member}, env.ask(t, memAlice, segHand), "the cluster answers again")

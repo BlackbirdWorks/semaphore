@@ -103,7 +103,7 @@ func TestServer_StopDAX(t *testing.T) {
 		})
 	}
 
-	srv.StopDAX()
+	srv.StopDAX(t)
 	arrivals.Wait()
 
 	assert.True(t, closedWithin(live, daxClosedBound), "the connection of before the stop is closed")
@@ -125,7 +125,7 @@ func TestServer_StopDAX(t *testing.T) {
 
 	assert.True(t, closedWithin(late, daxClosedBound), "and closes it at once")
 
-	srv.StartDAXAgain()
+	srv.StartDAXAgain(t)
 
 	again, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestServer_Terminate_ReleasesDAX(t *testing.T) {
 			defer func() { _ = conn.Close() }()
 
 			if tt.stopped {
-				srv.StopDAX()
+				srv.StopDAX(t)
 			}
 
 			require.NoError(t, srv.Terminate())

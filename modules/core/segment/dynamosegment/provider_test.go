@@ -185,7 +185,7 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name:       "the table that answers with the code Unknown is a reply: the class stays server",
 			opts:       dynamosegment.Options{Segments: keysOnly(segBeta)},
-			setup:      func(f *fakeClient) { f.failBatch = &smithy.GenericAPIError{Code: "Unknown"} },
+			setup:      func(f *fakeClient) { f.failBatch = &smithy.GenericAPIError{Code: codeUnknown} },
 			lookups:    []segment.Lookup{{Segment: segBeta, ID: "a"}},
 			want:       []segment.State{segment.Unknown},
 			wantTrips:  1,
