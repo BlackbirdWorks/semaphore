@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
@@ -303,13 +304,11 @@ type cancelingSet struct {
 
 	cancel      context.CancelFunc
 	cancelAfter int
-	seen        int
+	seen        atomic.Int64
 }
 
 func (s *cancelingSet) CollectEventData(*exporter.FeatureEvent) {
-	s.seen++
-
-	if s.seen == s.cancelAfter {
+	if s.seen.Add(1) == int64(s.cancelAfter) {
 		s.cancel()
 	}
 }
@@ -368,16 +367,21 @@ func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 			taken, convErr := strconv.Atoi(match[1])
 			require.NoError(t, convErr)
 
-			assert.Equal(t, set.seen, taken, "the count in the message is the count of events taken")
-			assert.Less(t, set.seen, events, "the events after the stop are not taken")
+			seen := int(set.seen.Load())
+
+			// Equal, not <=: CollectEvalData.Handle takes the events one after the other in a single loop on the
+			// calling goroutine, and the count in the message is the loop index. A concurrent collector would
+			// have to change this line.
+			assert.Equal(t, seen, taken, "the count in the message is the count of events taken")
+			assert.Less(t, seen, events, "the events after the stop are not taken")
 
 			if tt.wantSeenZero {
-				assert.Zero(t, set.seen)
+				assert.Zero(t, seen)
 
 				return
 			}
 
-			assert.GreaterOrEqual(t, set.seen, tt.cancelAfter, "the events up to the cancellation are taken")
+			assert.GreaterOrEqual(t, seen, tt.cancelAfter, "the events up to the cancellation are taken")
 		})
 	}
 }
@@ -866,7 +870,9 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 			literal: strings.Repeat("3", 20000) + "e-99999999999999999999",
 		},
 		// the exponent digits 111111...: ParseFloat stops reading at 11111 (the first prefix from 10,000), so these
-		// rows pin the limit in both directions: a limit raised makes the exponent -111111 and the second row fit.
+		// rows pin the limit in one direction only: a limit raised above 11111 makes the exponent -111111 and the
+		// second row fit. A lowered limit is held by the older row "a long mantissa with a capped exponent". The
+		// first row is a control: it fits under every limit.
 		{name: "a stopped exponent, mantissa that fits", literal: strings.Repeat("3", 11000) + stopped},
 		{name: "a stopped exponent, mantissa that does not fit", literal: strings.Repeat("3", 12000) + stopped},
 		{name: "a long fraction", literal: "1." + strings.Repeat("3", 400)},
