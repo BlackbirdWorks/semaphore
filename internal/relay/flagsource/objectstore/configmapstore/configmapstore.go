@@ -352,7 +352,13 @@ func classify(ctx context.Context, err error) error {
 }
 
 // answerCap bounds the body of a successful answer to [maxAnswerBytes]: client-go reads it whole.
-type answerCap struct{ next http.RoundTripper }
+type answerCap struct {
+	next http.RoundTripper
+}
+
+func newAnswerCap(next http.RoundTripper) answerCap {
+	return answerCap{next: next}
+}
 
 // RoundTrip implements [http.RoundTripper].
 func (a answerCap) RoundTrip(req *http.Request) (*http.Response, error) {
