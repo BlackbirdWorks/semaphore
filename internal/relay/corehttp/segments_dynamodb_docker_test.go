@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	ddbConn      = "ddb"
-	ddbFlagFile  = "ddbflags"
+	ddbConn       = "ddb"
+	ddbFlagFile   = "ddbflags"
 	ddbStartBound = 2 * time.Minute
 
 	ddbKeysSeg = "keyslook"
@@ -86,7 +86,10 @@ func newDDBTable(t *testing.T) *ddbTable {
 				Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
 			},
 			{
-				IndexName: aws.String(dynamoproto.IndexMembers), KeySchema: keys(dynamoproto.AttrSeg, dynamoproto.AttrMID),
+				IndexName: aws.String(
+					dynamoproto.IndexMembers,
+				),
+				KeySchema:  keys(dynamoproto.AttrSeg, dynamoproto.AttrMID),
 				Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
 			},
 		},
@@ -96,7 +99,9 @@ func newDDBTable(t *testing.T) *ddbTable {
 	return &ddbTable{client: client, endpoint: srv.Endpoint, name: name}
 }
 
-func ddbS(value string) *types.AttributeValueMemberS { return &types.AttributeValueMemberS{Value: value} }
+func ddbS(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
 func ddbKey(partition, sortKey string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{dynamoproto.AttrPK: ddbS(partition), dynamoproto.AttrSK: ddbS(sortKey)}
@@ -113,7 +118,11 @@ func (d *ddbTable) putFlag(t *testing.T, flag, segmentName string) {
 		}},
 		"targeting": &types.AttributeValueMemberL{Value: []types.AttributeValue{
 			&types.AttributeValueMemberM{Value: map[string]types.AttributeValue{
-				"name": ddbS("m"), "query": ddbS(`targetingKey in segment("` + segmentName + `")`), "variation": ddbS("on"),
+				"name": ddbS(
+					"m",
+				),
+				"query":     ddbS(`targetingKey in segment("` + segmentName + `")`),
+				"variation": ddbS("on"),
 			}},
 		}},
 		"defaultRule": &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{

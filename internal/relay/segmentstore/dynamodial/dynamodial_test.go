@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sync"
@@ -32,6 +33,8 @@ const (
 	memberSK   = "m"
 	flagsTable = "semaphore_flags"
 	ownTable   = "own_table"
+	keysPK     = "s1#vip#alice"
+	setPK      = "s1#vip"
 )
 
 var errNoClient = errors.New("no client for the connection")
@@ -46,7 +49,7 @@ type recorder struct {
 func (r *recorder) Do(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read the request: %w", err)
 	}
 
 	r.mu.Lock()
@@ -145,16 +148,31 @@ func ddbConn(t *testing.T, body string) *bootstrap.Connection {
 	return &conn
 }
 
-func dial(t *testing.T, kind dynamodial.Kind, conn *bootstrap.Connection) segmentstore.Handle {
+// planOf is the plan of the kind for the connection.
+func planOf(t *testing.T, kind dynamodial.Kind, conn *bootstrap.Connection) segmentstore.Plan {
 	t.Helper()
 
 	plan := kind.Plan(conn, &segmentstore.Env{Connection: connName})
 	require.NotNil(t, plan.Dial)
 
+	return plan
+}
+
+// bindOne is the binding of one definition on a connection that has the client of the recorder.
+func bindOne(
+	t *testing.T, rec *recorder, body string, def *segmentruntime.BoundDefinition,
+) *segmentruntime.Binding {
+	t.Helper()
+
+	plan := planOf(t, dynamodial.New(&clients{client: newClient(rec)}), ddbConn(t, body))
+
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
 
-	return handle
+	bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{*def})
+	require.NoError(t, err)
+
+	return bind
 }
 
 func contains(t *testing.T, bind *segmentruntime.Binding) {
@@ -179,9 +197,9 @@ func TestKind_Plan(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
 		clients  dynamodial.Provider
 		conn     *bootstrap.Connection
+		name     string
 		wantDial bool
 	}{
 		{name: "a dynamodb connection with clients", clients: &clients{}, conn: ddbConn(t, ""), wantDial: true},
@@ -209,7 +227,11 @@ func TestKind_Dial(t *testing.T) {
 		rec := &recorder{}
 		fac := &clients{client: newClient(rec)}
 
-		handle := dial(t, dynamodial.New(fac), ddbConn(t, ""))
+		plan := planOf(t, dynamodial.New(fac), ddbConn(t, ""))
+
+		handle, err := plan.Dial(t.Context())
+		require.NoError(t, err)
+
 		bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segName}})
 		require.NoError(t, err)
 
@@ -244,40 +266,40 @@ func TestHandle_Bind(t *testing.T) {
 		{
 			name: "a lookup segment is read by its member key",
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
-			want: keyOf{Table: flagsTable, PK: "s1#vip#alice", SK: memberSK},
+			want: keyOf{Table: flagsTable, PK: keysPK, SK: memberSK},
 		},
 		{
 			name: "no mode is a snapshot segment",
 			def:  segmentruntime.BoundDefinition{Name: segName},
-			want: keyOf{Table: flagsTable, PK: "s1#vip", SK: setSK},
+			want: keyOf{Table: flagsTable, PK: setPK, SK: setSK},
 		},
 		{
 			name: "a snapshot segment is read as a set",
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeSnapshot},
-			want: keyOf{Table: flagsTable, PK: "s1#vip", SK: setSK},
+			want: keyOf{Table: flagsTable, PK: setPK, SK: setSK},
 		},
 		{
 			name: "a lookup segment with the set layout",
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup, Layout: segment.LayoutSet},
-			want: keyOf{Table: flagsTable, PK: "s1#vip", SK: setSK},
+			want: keyOf{Table: flagsTable, PK: setPK, SK: setSK},
 		},
 		{
 			name: "the table of the connection",
 			body: ", table: " + ownTable,
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
-			want: keyOf{Table: ownTable, PK: "s1#vip#alice", SK: memberSK},
+			want: keyOf{Table: ownTable, PK: keysPK, SK: memberSK},
 		},
 		{
 			name: "consistent reads",
 			body: ", consistentRead: true",
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
-			want: keyOf{Table: flagsTable, PK: "s1#vip#alice", SK: memberSK, Consistent: true},
+			want: keyOf{Table: flagsTable, PK: keysPK, SK: memberSK, Consistent: true},
 		},
 		{
 			name: "a request timeout",
 			body: ", timeouts: {request: 3s}",
 			def:  segmentruntime.BoundDefinition{Name: segName, Mode: segment.ModeLookup},
-			want: keyOf{Table: flagsTable, PK: "s1#vip#alice", SK: memberSK},
+			want: keyOf{Table: flagsTable, PK: keysPK, SK: memberSK},
 		},
 	}
 
@@ -286,10 +308,7 @@ func TestHandle_Bind(t *testing.T) {
 			t.Parallel()
 
 			rec := &recorder{}
-			handle := dial(t, dynamodial.New(&clients{client: newClient(rec)}), ddbConn(t, tt.body))
-
-			bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
-			require.NoError(t, err)
+			bind := bindOne(t, rec, tt.body, &tt.def)
 
 			contains(t, bind)
 			assert.Equal(t, tt.want, rec.asked(t))
@@ -300,13 +319,7 @@ func TestHandle_Bind(t *testing.T) {
 func TestHandle_BindBehaviours(t *testing.T) {
 	t.Parallel()
 
-	rec := &recorder{}
-	handle := dial(t, dynamodial.New(&clients{client: newClient(rec)}), ddbConn(t, ""))
-
-	bind, err := handle.Bind(segment.MissingUnknown, []segmentruntime.BoundDefinition{
-		{Name: segName, VersionKey: "ver", MetaVersion: false},
-	})
-	require.NoError(t, err)
+	bind := bindOne(t, &recorder{}, "", &segmentruntime.BoundDefinition{Name: segName, VersionKey: "ver"})
 
 	assert.NotNil(t, bind.Provider)
 	assert.NotNil(t, bind.Source)
@@ -318,7 +331,10 @@ func TestHandle_BindBehaviours(t *testing.T) {
 func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {
 	t.Parallel()
 
-	handle := dial(t, dynamodial.New(&clients{client: newClient(&recorder{})}), ddbConn(t, ""))
+	plan := planOf(t, dynamodial.New(&clients{client: newClient(&recorder{})}), ddbConn(t, ""))
+
+	handle, err := plan.Dial(t.Context())
+	require.NoError(t, err)
 
 	tests := []struct {
 		name string
@@ -332,9 +348,9 @@ func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
+			bind, bindErr := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
 
-			require.ErrorIs(t, err, dynamosegment.ErrInvalidOptions)
+			require.ErrorIs(t, bindErr, dynamosegment.ErrInvalidOptions)
 			assert.Nil(t, bind)
 		})
 	}
@@ -343,12 +359,9 @@ func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {
 func TestHandle_SnapshotOfAKeysSegmentIsRefused(t *testing.T) {
 	t.Parallel()
 
-	handle := dial(t, dynamodial.New(&clients{client: newClient(&recorder{})}), ddbConn(t, ""))
-
-	bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
-		{Name: segName, Mode: segment.ModeSnapshot, Layout: segment.LayoutKeys},
+	bind := bindOne(t, &recorder{}, "", &segmentruntime.BoundDefinition{
+		Name: segName, Mode: segment.ModeSnapshot, Layout: segment.LayoutKeys,
 	})
-	require.NoError(t, err)
 
 	var got error
 

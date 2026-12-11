@@ -52,7 +52,7 @@ func TestEmulator_LookupFollowsTheMetadata(t *testing.T) {
 
 			add := func(id string) {
 				if layout == dynamosegment.LayoutSet {
-					tbl.addToSet(t, segVIP, id)
+					tbl.addToSet(t, id)
 
 					return
 				}
@@ -82,7 +82,7 @@ func TestEmulator_LookupFollowsTheMetadata(t *testing.T) {
 			}
 
 			add(memAlice)
-			tbl.raiseVersion(t, segVIP, 1_796_000_000_001)
+			tbl.raiseVersion(t, 1_796_000_000_001)
 			poll()
 
 			state, trips := ask(memBob)
@@ -98,7 +98,7 @@ func TestEmulator_LookupFollowsTheMetadata(t *testing.T) {
 			state, _ = ask(memBob)
 			assert.Equal(t, segment.NotMember, state, "no new version yet: the cache still answers")
 
-			tbl.raiseVersion(t, segVIP, 1_796_000_000_002)
+			tbl.raiseVersion(t, 1_796_000_000_002)
 			poll()
 
 			state, trips = ask(memBob)
@@ -110,7 +110,7 @@ func TestEmulator_LookupFollowsTheMetadata(t *testing.T) {
 			state, _ = ask(memBob)
 			assert.Equal(t, segment.Member, state, "the removal is not announced yet")
 
-			tbl.raiseVersion(t, segVIP, 1_796_000_000_003)
+			tbl.raiseVersion(t, 1_796_000_000_003)
 			poll()
 
 			state, trips = ask(memBob)

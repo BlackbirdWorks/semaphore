@@ -93,13 +93,13 @@ func (e *emulatorTable) putMember(t *testing.T, id string) {
 	require.NoError(t, err)
 }
 
-// addToSet adds ids to the set item of a segment with UpdateItem ADD, as the user guide shows.
-func (e *emulatorTable) addToSet(t *testing.T, name string, ids ...string) {
+// addToSet adds ids to the set item of the segment vip with UpdateItem ADD, as the user guide shows.
+func (e *emulatorTable) addToSet(t *testing.T, ids ...string) {
 	t.Helper()
 
 	_, err := e.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(e.name),
-		Key:                       itemKey(dynamoproto.MetaPK(name), dynamoproto.SKSet),
+		Key:                       itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKSet),
 		UpdateExpression:          aws.String("ADD ids :ids"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{":ids": &types.AttributeValueMemberSS{Value: ids}},
 	})
@@ -120,12 +120,12 @@ func (e *emulatorTable) removeFromSet(t *testing.T, name string, ids ...string) 
 }
 
 // raiseVersion is what the writer does to announce a change: ADD version 1 and set the time.
-func (e *emulatorTable) raiseVersion(t *testing.T, name string, now int) {
+func (e *emulatorTable) raiseVersion(t *testing.T, now int) {
 	t.Helper()
 
 	_, err := e.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:        aws.String(e.name),
-		Key:              itemKey(dynamoproto.MetaPK(name), dynamoproto.SKMeta),
+		Key:              itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKMeta),
 		UpdateExpression: aws.String("SET updatedAt = :now ADD version :one"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":now": &types.AttributeValueMemberN{Value: strconv.Itoa(now)},
@@ -179,8 +179,8 @@ func TestEmulator_LookupSet(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.addToSet(t, segVIP, memAlice)
-	tbl.addToSet(t, segVIP, memBob, "carol")
+	tbl.addToSet(t, memAlice)
+	tbl.addToSet(t, memBob, "carol")
 
 	prov, counters := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
 		segVIP: {Layout: dynamosegment.LayoutSet},
@@ -199,7 +199,7 @@ func TestEmulator_Snapshot(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.addToSet(t, segVIP, memAlice, memBob)
+	tbl.addToSet(t, memAlice, memBob)
 
 	prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
 		segVIP: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
@@ -235,7 +235,7 @@ func TestEmulator_MetadataVersion(t *testing.T) {
 	tokens := make([]string, 0, 3)
 
 	for i := range 3 {
-		tbl.raiseVersion(t, segVIP, 1_796_000_000_000+i)
+		tbl.raiseVersion(t, 1_796_000_000_000+i)
 		require.NoError(t, prov.RefreshMeta(t.Context()))
 
 		token, verr := prov.Version(t.Context(), segVIP)

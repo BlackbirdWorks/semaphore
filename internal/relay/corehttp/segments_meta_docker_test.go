@@ -292,7 +292,11 @@ func TestE2E_LookupFollowsTheSDKMetadata(t *testing.T) {
 			_, err = writer.Add(t.Context(), sdkSegment, []string{sdkMember})
 			require.NoError(t, err)
 
-			await(sdkMember, true, "the added member is served within the interval, though the negative answer was cached")
+			await(
+				sdkMember,
+				true,
+				"the added member is served within the interval, though the negative answer was cached",
+			)
 
 			_, err = writer.Remove(t.Context(), sdkSegment, []string{sdkAda})
 			require.NoError(t, err)

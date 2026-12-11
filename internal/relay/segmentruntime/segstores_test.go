@@ -101,10 +101,12 @@ func TestCheckDynamic(t *testing.T) {
 			def:  "  - name: vip\n    connection: ddb\n    mode: lookup\n    layout: set\n",
 		},
 		{
-			name:        "dynamodb refuses a key",
-			def:         "  - name: vip\n    connection: ddb\n    mode: lookup\n    key: staff\n",
-			wantReasons: []string{`segments[0].key: a "dynamodb" connection names the items by the segment name: remove key`},
-			wantNames:   []string{"vip"},
+			name: "dynamodb refuses a key",
+			def:  "  - name: vip\n    connection: ddb\n    mode: lookup\n    key: staff\n",
+			wantReasons: []string{
+				`segments[0].key: a "dynamodb" connection names the items by the segment name: remove key`,
+			},
+			wantNames: []string{"vip"},
 		},
 		{
 			name: "redis keeps its key",
@@ -139,7 +141,9 @@ func TestCheckDynamic(t *testing.T) {
 	t.Run("no connections to check against", func(t *testing.T) {
 		t.Parallel()
 
-		doc, _, err := flagspec.UnmarshalSegments([]byte(segHeader + "  - name: vip\n    connection: ddb\n    mode: lookup\n"))
+		doc, _, err := flagspec.UnmarshalSegments(
+			[]byte(segHeader + "  - name: vip\n    connection: ddb\n    mode: lookup\n"),
+		)
 		require.NoError(t, err)
 
 		assert.Empty(t, segmentruntime.CheckDynamic(doc, nil).Reasons)
