@@ -35,6 +35,11 @@ const (
 	rollUpSpread = 0.5
 	// claimKeep is how long after its end a claim item stays in the table (the table's expiry removes it).
 	claimKeep = time.Hour
+	// RollUpBackoffBase is how long a bucket whose fold failed is left alone after the first failure; every further
+	// failure in a row doubles it, up to [RollUpBackoffCap].
+	RollUpBackoffBase = 10 * time.Minute
+	// RollUpBackoffCap is the longest time a failing bucket is left alone.
+	RollUpBackoffCap = 2 * time.Hour
 )
 
 // Roller is what the exporter needs of the roll-up of closed buckets: [dynamodbstore.Roller] is one. A nil Roller
@@ -172,8 +177,24 @@ func (e *Exporter) forgetCovered(now time.Time) {
 	for ref := range e.ledger.failing {
 		if bucketEnd(itemKey{start: ref.start, day: ref.day}).Before(now.Add(-dynamoschema.RollUpHorizon)) {
 			delete(e.ledger.failing, ref)
+			delete(e.ledger.retry, ref)
 		}
 	}
+}
+
+// backoff is how long a bucket is left alone after its streak-th failure in a row: [RollUpBackoffBase], doubled for
+// each further failure, up to [RollUpBackoffCap].
+func backoff(streak int) time.Duration {
+	delay := RollUpBackoffBase
+
+	for range streak - 1 {
+		delay *= 2
+		if delay >= RollUpBackoffCap {
+			return RollUpBackoffCap
+		}
+	}
+
+	return delay
 }
 
 func refKey(ref dynamodbstore.BucketRef) bucketRef {
@@ -197,6 +218,10 @@ func (e *Exporter) notCovered(refs []dynamodbstore.BucketRef, now time.Time) ([]
 		}
 
 		if e.ledger.covered[refKey(ref)] >= int64(pass) {
+			continue
+		}
+
+		if held, waits := e.ledger.retry[refKey(ref)]; waits && now.Before(held.at) {
 			continue
 		}
 
@@ -334,6 +359,15 @@ func (e *Exporter) failed(ref dynamodbstore.BucketRef) {
 	}
 
 	e.ledger.failing[refKey(ref)] = struct{}{}
+
+	if e.ledger.retry == nil {
+		e.ledger.retry = map[bucketRef]retryState{}
+	}
+
+	held := e.ledger.retry[refKey(ref)]
+	held.streak++
+	held.at = e.clockNow().Add(backoff(held.streak))
+	e.ledger.retry[refKey(ref)] = held
 }
 
 // settled ends the pending failure of the bucket.
@@ -342,6 +376,7 @@ func (e *Exporter) settled(ref dynamodbstore.BucketRef) {
 	defer e.ledgerMu.Unlock()
 
 	delete(e.ledger.failing, refKey(ref))
+	delete(e.ledger.retry, refKey(ref))
 }
 
 // pending is the number of buckets whose last attempt failed and that no fold or marker has settled since.

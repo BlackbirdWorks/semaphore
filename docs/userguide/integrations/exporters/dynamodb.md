@@ -81,10 +81,10 @@ Both bucket switches cannot be `false`. `timeouts.request` of the connection bou
 
 ## Credentials and permissions
 
-Writing needs `dynamodb:UpdateItem`; reading needs `dynamodb:Query` and `dynamodb:BatchGetItem` on the table, `dynamodb:Query` on its index:
+Writing needs `dynamodb:UpdateItem`; reading needs `dynamodb:Query` and `dynamodb:BatchGetItem` on the table, `dynamodb:Query` on its index; the roll-up (on by default) also needs `dynamodb:BatchWriteItem`. These are the calls the code makes, nothing else:
 
 ```json
-{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["dynamodb:UpdateItem", "dynamodb:Query", "dynamodb:BatchGetItem"],
+{"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["dynamodb:UpdateItem", "dynamodb:BatchWriteItem", "dynamodb:Query", "dynamodb:BatchGetItem"],
     "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage"},
   {"Effect": "Allow", "Action": "dynamodb:Query",
     "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/semaphore_usage/index/last-index"}]}
@@ -169,7 +169,7 @@ one endpoint name that reaches different replicas, or relays in several regions.
 - Old data stays readable: `u1` items from earlier versions are summed with the new ones. A relay of an earlier version reads only
   `u1` items, so it does not see the counts that upgraded relays write (`u3`). Upgrade every relay that serves usage reads before
   you rely on the numbers it reports, or send usage reads only to upgraded relays once the first one writes.
-What it costs. Requests and units are different things: a request is one call, a write unit is 1 KB of an item (rounded up for each
+What it costs without the roll-up (before a bucket is folded, or when every relay has `rollUp: false`). Requests and units are different things: a request is one call, a write unit is 1 KB of an item (rounded up for each
 item), a read unit is 4 KB of what a query reads. These are worst cases: 10,000 flags with 24 byte keys, every flag used on
 every relay in every flush (`flushInterval` 60 s). Only the flags used since the last flush change an item, so a real fleet
 pays less. The sizes are counted with the DynamoDB size rules (names plus values) for the items this exporter writes, not
@@ -204,10 +204,10 @@ Reads of 10,000 flags (strongly consistent; eventually consistent costs half), o
 | the same reads before: one flag, 30 days; whole set, one hour | 1 request, 30 units; 1 request, 171 units | the same |
 
 - A named read of one flag costs more units than before (it reads one item for each writer), and a whole-set read costs
-  257 requests (one for each shard and one for the items of earlier versions) and many more units, until the planned roll-up folds closed buckets into one item
+  257 requests (one for each shard and one for the items of earlier versions) and many more units, until the [roll-up](#roll-up) has folded the closed bucket into one item
   for each shard. Prefer named flags for dashboards.
 - A whole-set read over a long window is many calls: a week of hourly buckets is about 43,000. Use daily buckets for
-  long windows, or wait for the roll-up. A read ends at the request timeout of the connection (default 30 seconds) and
+  long windows (the roll-up folds them too). A read ends at the request timeout of the connection (default 30 seconds) and
   then fails; it never answers with part of the data.
 - A named read projects only the entries of the flags it asks for. That cuts the bytes that come back, not the read units:
   DynamoDB bills the size of the items it reads.
@@ -270,13 +270,35 @@ The passes of a bucket (`end` is the end of the bucket):
 - A relay makes the highest pass that is due and that the marker (`pass`) does not cover. Only `confirmed` ends the passes.
 - Why the confirm pass: two regions that wrote the final pass from different views (a replication backlog) are corrected
   by it, on the converged table.
-- Limit: a replication outage longer than the hour between the final and the confirm pass leaves the aggregates as the
-  regions wrote them. Fold the window again with `--force` (below).
+- Limits on a global table: see [Limits on a global table](#limits-on-a-global-table).
 - Timing budget: the seal delay (5 min) and the replication margin (15 min) are the whole room for clock skew between
   relays and for a slow tick of the loop. A relay whose clock is more than that wrong, or that is down for its tick, can
   write a count after the first pass; the next pass takes it in.
 - A record that arrives more than 24 hours after its bucket ended is dropped, not written, and counted (`TooLate` in the
   exporter statistics, one per flag and bucket, not per record): the final pass may have run.
+
+A table where every relay has `rollUp: false` pays one more query for each old bucket in a whole-set read (the query of the aggregate partition, which finds nothing, before the packed queries): a reader cannot know the setting of the other writers, so it still looks.
+
+### Limits on a global table
+
+The roll-up assumes that a write of one region reaches the other regions within 15 minutes (`ReplicationMargin`; the
+passes also wait 1 hour, `Lateness`, 5 minutes, `SealDelay`, and the confirm pass 1 hour after the final one, `ConfirmDelay`).
+Inside that, no read of a count goes down (except before the first shard item of a region). Outside it:
+
+- A region that is cut off for longer than 15 minutes, and then folds, can write a lower total than another region
+  wrote: the later write wins. The lower value stays until the next pass.
+- The same happens inside the 15 minutes for a late record written less than 15 minutes before a fold, when two regions
+  fold at the same moment: the region that did not get the record yet writes later. Late records are rare (the relays write a
+  bucket within about an hour of its end); the total is repaired by the next pass.
+- An outage of more than 1 hour that spans the confirm pass can leave a lower value for good, when the packed items have expired by then.
+- The total of a flag is the greater of the stored one and the sum of the packed items that are left. A packed item that expires
+  while other relays go on counting loses its share. Keep the packed retention above the roll-up horizon of about 49 hours
+  (`hourlyRetention`, default 168 h; `dailyRetention`, default 720 h: both already are).
+
+What to do:
+
+- Repair a window while its packed items still exist: `semaphore-cli usage rollup --force --from ... --until ...` (see below).
+- Set `rollUp: false` on the relays of a region that is known to be cut off.
 
 What a reader sees. No read looks at the marker: the marker is only the bookkeeping of the relays that fold (which pass
 ran, `final`, `confirmed`, and when it was written).

@@ -163,14 +163,20 @@ func TestExporter_RollUpDuty_PoisonBucketsDoNotStarveNewerOnes(t *testing.T) {
 	require.NoError(t, r.exp.Export(ctx, []exporter.ExportableEvent{w.record(flagA, 1)}))
 	w.table.Advance(72 * time.Hour)
 
-	for range 3 {
+	// rounds 11 minutes apart: the poisoned buckets fail in the first two, back off in the third, fail in the fourth
+	failed := make([]int, 0, 4)
+
+	for range 4 {
 		r.roll(w.table.Now())
+
+		failed = append(failed, r.exp.Stats().RollUpFailed)
+
 		w.table.Advance(dynamoschema.ClaimLife + time.Minute)
 	}
 
 	stats := r.exp.Stats()
 	assert.Positive(t, stats.RollUpPasses, "the buckets after the poisoned ones were folded")
-	assert.GreaterOrEqual(t, stats.RollUpFailed, 6, "both poisoned buckets fail in each round")
+	assert.Equal(t, []int{2, 4, 4, 6}, failed, "both poisoned buckets fail, back off for 10 and then 20 minutes")
 	assert.Equal(
 		t,
 		2,

@@ -57,6 +57,10 @@ const (
 	EnvEndpoint = "GOPHERSTACK_ENDPOINT"
 	// EnvImage is the env var to override Image.
 	EnvImage = "GOPHERSTACK_IMAGE"
+	// bindAttempts is the number of starts when Docker cannot bind the host port it chose.
+	bindAttempts = 5
+	// bindInUse is the text of the Docker error for a host port that another process took.
+	bindInUse = "address already in use"
 	// logLines is the number of lines of the log of the emulator that Main prints when the tests failed.
 	logLines = 200
 	// logMaxLine is the longest line of the log that is kept whole.
@@ -99,8 +103,28 @@ func StartIsolated(ctx context.Context) (*Server, error) {
 	return startContainer(ctx, nil, nil)
 }
 
-// startContainer starts the emulator with the extra ports and environment of a caller.
+// startContainer starts the emulator with the extra ports and environment of a caller. Docker picks the host
+// port itself from the ephemeral range of the host and binds it a moment later: another process of the host can
+// take that very port in between ("failed to bind host port ...: address already in use"). The container never
+// started then, so a new start gets a new port; the number of starts is bounded.
 func startContainer(ctx context.Context, extraPorts []string, env map[string]string) (*Server, error) {
+	var (
+		srv *Server
+		err error
+	)
+
+	for range bindAttempts {
+		srv, err = startContainerOnce(ctx, extraPorts, env)
+		if err == nil || !strings.Contains(err.Error(), bindInUse) {
+			return srv, err
+		}
+	}
+
+	return nil, err
+}
+
+// startContainerOnce starts one container.
+func startContainerOnce(ctx context.Context, extraPorts []string, env map[string]string) (*Server, error) {
 	image := Image
 	if v := os.Getenv(EnvImage); v != "" {
 		image = v

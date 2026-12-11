@@ -179,7 +179,9 @@ type ledger struct {
 	// (read, or written by its own fold); a bucket is not asked about again until a higher pass is due.
 	covered map[bucketRef]int64
 	// failing are the buckets whose last roll-up attempt failed and that no fold or marker has settled since.
-	failing    map[bucketRef]struct{}
+	failing map[bucketRef]struct{}
+	// retry is when a failing bucket is tried again, and how many failures in a row it has had.
+	retry      map[bucketRef]retryState
 	writer     string
 	stats      Stats
 	generation uint32
@@ -679,4 +681,10 @@ func (l *ledger) remaining() int {
 	}
 
 	return count
+}
+
+// retryState is the backoff of one failing bucket of the roll-up.
+type retryState struct {
+	at     time.Time
+	streak int
 }

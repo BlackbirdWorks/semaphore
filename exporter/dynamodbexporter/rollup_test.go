@@ -555,17 +555,21 @@ func TestRollUp_Cost(t *testing.T) {
 	assert.Equal(t, 1+1+dynamoschema.Shards+1, report.Reads, "marker, stored aggregates, legacy, 256 shards")
 	assert.Less(t, afterWhole.Queries, 12)
 
+	// the figures of the table of the documentation (docs/userguide/integrations/exporters/dynamodb.md) that do not depend
+	// on the size of the bucket: asserted in every build, so that a drift of the documented numbers fails CI, which runs
+	// with the race detector only
+	assert.Equal(t, 11, fold.BatchWrites, "fold: BatchWriteItem calls (257 items in chunks of 25)")
+	assert.Equal(t, 258, fold.Queries, "fold: queries (stored aggregates, legacy, 256 shards)")
+	assert.Equal(t, 257, fold.WriteUnits, "fold: write units (an item of about 600 bytes is one)")
+	assert.Equal(t, 258, beforeWhole.Queries, "whole set before: queries")
+	assert.Equal(t, 1, afterWhole.Queries, "whole set after: queries")
+	assert.Equal(t, 257, afterWhole.Items, "whole set after: items")
+
 	if !raceBuild {
-		// the figures of the table of the documentation (docs/userguide/integrations/exporters/dynamodb.md)
-		assert.Equal(t, 11, fold.BatchWrites, "fold: BatchWriteItem calls (257 items in chunks of 25)")
-		assert.Equal(t, 258, fold.Queries, "fold: queries (stored aggregates, legacy, 256 shards)")
+		// the figures that depend on the size of the items: only the full size has them
 		assert.Equal(t, 12800, fold.Items, "fold: items read")
 		assert.InDelta(t, 1946, fold.ReadUnits, 0.5, "fold: read units")
-		assert.Equal(t, 257, fold.WriteUnits, "fold: write units (an item of about 600 bytes is one)")
-		assert.Equal(t, 258, beforeWhole.Queries, "whole set before: queries")
 		assert.InDelta(t, 1946, beforeWhole.ReadUnits, 0.5, "whole set before: read units")
-		assert.Equal(t, 1, afterWhole.Queries, "whole set after: queries")
-		assert.Equal(t, 257, afterWhole.Items, "whole set after: items")
 		assert.InDelta(t, 40, afterWhole.ReadUnits, 0.5, "whole set after: read units")
 		assert.InDelta(t, 9, beforeOne.ReadUnits, 0.5, "one flag before: read units")
 		assert.InDelta(t, 1, afterOne.ReadUnits, 0.5, "one flag after: read units")

@@ -239,13 +239,27 @@ func TestExporter_RollUpDuty_AccessDenied(t *testing.T) {
 	require.NoError(t, r.exp.Export(ctx, []exporter.ExportableEvent{w.record(flagA, 5)}))
 	w.table.Advance(firstPass())
 
-	for range 3 {
+	// rounds 11 minutes apart: the first two fail (the bucket is left alone for 10, then 20 minutes), the third finds the
+	// bucket backing off, the fourth fails again
+	failed := make([]int, 0, 4)
+
+	for range 4 {
 		r.tick(w.table.Now())
+
+		failed = append(failed, r.exp.Stats().RollUpFailed)
+
 		w.table.Advance(dynamoschema.ClaimLife + time.Minute)
 	}
 
 	stats := r.exp.Stats()
-	assert.GreaterOrEqual(t, stats.RollUpFailed, 3, "every round fails, and a failing bucket does not stop the others")
+	first := failed[0]
+	assert.Positive(t, first, "the first round fails")
+	assert.Equal(
+		t,
+		[]int{first, 2 * first, 2 * first, 3 * first},
+		failed,
+		"a failing bucket backs off: 10, then 20 minutes",
+	)
 	assert.Zero(t, stats.RollUpPasses)
 	assert.Equal(t, 1, logs.FilterMessageSnippet("could not roll up").Len(), "one line, not one for each pass")
 
