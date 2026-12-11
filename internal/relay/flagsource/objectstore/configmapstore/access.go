@@ -14,7 +14,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
 // DefaultServiceAccountDir is where a pod finds the credentials of its service account: the token, ca.crt and
@@ -150,17 +149,13 @@ var ErrTokenFile = errors.New("objectstore: the token file cannot be read")
 // fileToken sends the token of its file with every request. It reads the file each time: a token that the kubelet
 // rotates, or an operator replaces, is used by the next request. (client-go reads a token file once a minute.)
 type fileToken struct {
-	next      http.RoundTripper
-	closeIdle func()
-	path      string
+	next http.RoundTripper
+	path string
 }
 
 func newFileToken(next http.RoundTripper, path string) fileToken {
-	return fileToken{next: next, closeIdle: httpclient.IdleCloserOf(next), path: path}
+	return fileToken{next: next, path: path}
 }
-
-// CloseIdleConnections closes the idle connections of the transport below, which [http.Client] looks for.
-func (f fileToken) CloseIdleConnections() { f.closeIdle() }
 
 // RoundTrip implements [http.RoundTripper].
 func (f fileToken) RoundTrip(req *http.Request) (*http.Response, error) {

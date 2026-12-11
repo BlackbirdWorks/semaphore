@@ -22,7 +22,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -354,16 +353,12 @@ func classify(ctx context.Context, err error) error {
 
 // answerCap bounds the body of a successful answer to [maxAnswerBytes]: client-go reads it whole.
 type answerCap struct {
-	next      http.RoundTripper
-	closeIdle func()
+	next http.RoundTripper
 }
 
 func newAnswerCap(next http.RoundTripper) answerCap {
-	return answerCap{next: next, closeIdle: httpclient.IdleCloserOf(next)}
+	return answerCap{next: next}
 }
-
-// CloseIdleConnections closes the idle connections of the transport below, which [http.Client] looks for.
-func (a answerCap) CloseIdleConnections() { a.closeIdle() }
 
 // RoundTrip implements [http.RoundTripper].
 func (a answerCap) RoundTrip(req *http.Request) (*http.Response, error) {
