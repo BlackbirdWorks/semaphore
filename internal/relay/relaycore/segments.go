@@ -43,6 +43,9 @@ type SegmentLookupState struct {
 	// VersionHash is a short hash of the version that cached answers must match (the value of the version key is the
 	// operator's data and is not shown); it changes when the version does, and is empty when none was learned.
 	VersionHash string `json:"versionHash,omitempty"`
+	// VersionSource is where the version comes from: "key" is the version key of the definition, "sdk" the metadata of
+	// the segment writer; empty when the segment has none (its cached answers expire by their time-to-live).
+	VersionSource segmentruntime.VersionSource `json:"versionSource,omitempty"`
 	// Breaker is the state of the breaker: closed, open or half-open.
 	Breaker string `json:"breaker"`
 	// Entries is the number of cached answers.
@@ -101,13 +104,15 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 	var out map[string]SegmentLookupState
 
+	sources := view.LookupVersionSources()
+
 	for name, status := range view.LookupStatus() {
 		if out == nil {
 			out = map[string]SegmentLookupState{}
 		}
 
 		out[name] = SegmentLookupState{
-			VersionHash: versionHash(status.Version), Breaker: status.Breaker.String(), Entries: status.Entries,
+			VersionHash: versionHash(status.Version), VersionSource: sources[name], Breaker: status.Breaker.String(), Entries: status.Entries,
 			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
 			Held: status.Held, HeldMembers: status.HeldMembers, HeldAt: status.HeldAt,
 		}

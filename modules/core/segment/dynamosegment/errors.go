@@ -129,3 +129,13 @@ func readingOf(err error) redisproto.Reading {
 
 // segmentMissing tells the error of a segment that does not exist.
 func segmentMissing(err error) bool { return errors.Is(err, segment.ErrSegmentMissing) }
+
+// failureClass is the class of a failed read: the class of the call, or unavailable when the call itself worked and
+// the service left the keys unprocessed after the re-asks.
+func failureClass(class Class) Class {
+	if class == ClassNone {
+		return ClassUnavailable
+	}
+
+	return class
+}

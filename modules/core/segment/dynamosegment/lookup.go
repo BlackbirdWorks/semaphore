@@ -128,7 +128,7 @@ func (p *Provider) answer(lookups []segment.Lookup, slots []slot, res *fetched, 
 		return nil
 	}
 
-	obs.Failure = max(res.class, ClassUnavailable)
+	obs.Failure = failureClass(res.class)
 
 	return &LookupError{Class: obs.Failure, Failed: unanswered, Total: len(lookups)}
 }

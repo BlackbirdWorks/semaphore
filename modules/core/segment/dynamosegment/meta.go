@@ -39,7 +39,7 @@ func (p *Provider) applyMeta(names []string, res *fetched) []error {
 		key := metaKeyOf(name)
 
 		if _, failed := res.failed[key]; failed {
-			cause := sentinelOf(max(res.class, ClassUnavailable), false)
+			cause := sentinelOf(failureClass(res.class), false)
 			failure := fmt.Errorf("dynamodb segment: metadata of %q: %w", name, cause)
 			p.failed[name] = failure
 			errs = append(errs, failure)

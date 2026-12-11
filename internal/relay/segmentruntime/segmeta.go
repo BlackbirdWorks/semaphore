@@ -90,3 +90,17 @@ func (v *View) SnapshotStatus() map[string]SnapshotStatus {
 
 	return out
 }
+
+// lookupSource is where the version of a lookup segment comes from: the metadata of the writer when it follows it, the
+// declared key when the definition has one, empty for none.
+func (b *segBinding) lookupSource(name string) VersionSource {
+	if source := b.sources[name]; source != "" {
+		return source
+	}
+
+	if b.versionKeys[name] {
+		return VersionFromKey
+	}
+
+	return ""
+}

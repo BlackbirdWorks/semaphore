@@ -166,6 +166,8 @@ type metaBinder struct {
 	mu     sync.Mutex
 	// forks gives each binding a provider of its own, as the Valkey connection does.
 	forks bool
+	// sized lets the store count and list a segment, so that a small set of the set layout is held whole.
+	sized bool
 	// bareAfterFirst gives the bindings after the first one no source of members (a store that cannot list them).
 	bareAfterFirst bool
 	binds          int
@@ -192,9 +194,12 @@ func (b *metaBinder) Bind(
 		return &segmentruntime.Binding{Provider: source, Versioner: source}, nil
 	}
 
-	return &segmentruntime.Binding{
-		Provider: source, Versioner: source, Source: source, Meta: source,
-	}, nil
+	binding := &segmentruntime.Binding{Provider: source, Versioner: source, Source: source, Meta: source}
+	if b.sized {
+		binding.Sizer = source
+	}
+
+	return binding, nil
 }
 
 func snapDef(extra string) string {
@@ -385,40 +390,138 @@ func TestView_ABadMetadataIsReportedOnce(t *testing.T) {
 		"a new failure is reported")
 }
 
-// A lookup segment is left out: a change of its metadata drops neither its cache nor its held set, and the metadata of
-// a connection with lookup segments only is never read.
-func TestView_LookupSegmentsDoNotFollowTheMetadata(t *testing.T) {
+// A lookup segment with a cache that declares no version follows the metadata like a snapshot segment does: a new
+// token drops its cached answers (the negative ones too), once for each change that a read sees, and no other segment
+// is touched. No metadata, a failed read and a declared version key drop nothing.
+func TestView_LookupSegmentsFollowTheMetadata(t *testing.T) {
+	t.Parallel()
+
+	const other = "meta-other"
+
+	start := time.Unix(1_000, 0)
+	source := newMetaSource()
+	source.Set(other, []string{memberAlice})
+	source.writeKeyed("k1", memberAlice)
+
+	lookup := func(name, extra string) string {
+		return "  - name: " + name + "\n    connection: audiences\n    mode: lookup\n" + extra
+	}
+	view := metaView(t, source, lookup(metaLookup, "")+lookup(other, "")+lookup(metaKeyed, metaKeyLine))
+
+	ask := func(name, id string) segment.State {
+		lookups := []segment.Lookup{{Segment: name, ID: id}}
+		require.NoError(t, view.Contains(t.Context(), lookups))
+
+		return lookups[0].State
+	}
+
+	steps := []struct {
+		act       func()
+		name      string
+		segment   string
+		id        string
+		want      segment.State
+		wantCalls int
+		wantErr   bool
+	}{
+		{name: "a first answer is asked of the store", act: func() {}, segment: metaLookup, id: memberBob,
+			want: segment.NotMember, wantCalls: 1},
+		{name: "another segment", act: func() {}, segment: other, id: memberAlice, want: segment.Member, wantCalls: 2},
+		{name: "the keyed one", act: func() {}, segment: metaKeyed, id: memberBob, want: segment.NotMember, wantCalls: 3},
+		{name: "no metadata item: nothing is dropped", act: func() {}, segment: metaLookup, id: memberBob,
+			want: segment.NotMember, wantCalls: 3},
+		{
+			name: "the writer adds a member and raises the version: one call, a member",
+			act:  func() { source.write(metaLookup, 1, memberAlice, memberBob) }, segment: metaLookup, id: memberBob,
+			want: segment.Member, wantCalls: 4,
+		},
+		{name: "the other segment keeps its cache", act: func() {}, segment: other, id: memberAlice,
+			want: segment.Member, wantCalls: 4},
+		{
+			name: "a removal raises it: the positive entry is dropped", act: func() { source.write(metaLookup, 2, memberAlice) },
+			segment: metaLookup, id: memberBob, want: segment.NotMember, wantCalls: 5,
+		},
+		{
+			name: "a failed read of the metadata drops nothing", act: func() {
+				source.write(metaLookup, 3, memberAlice, memberBob)
+				source.setOutage(true)
+			},
+			segment: metaLookup, id: memberBob, want: segment.NotMember, wantCalls: 5, wantErr: true,
+		},
+		{
+			name: "back: the change is seen", act: func() { source.setOutage(false) }, segment: metaLookup, id: memberBob,
+			want: segment.Member, wantCalls: 6,
+		},
+		{
+			name: "a declared key wins: the metadata is ignored",
+			act:  func() { source.setMeta(metaKeyed, segment.SDKMeta{Version: 9, UpdatedAt: start}) }, segment: metaKeyed,
+			id: memberBob, want: segment.NotMember, wantCalls: 6,
+		},
+		{name: "the same version: no drop", act: func() {}, segment: metaLookup, id: memberBob, want: segment.Member,
+			wantCalls: 6},
+	}
+
+	for i, step := range steps {
+		step.act()
+
+		err := view.RefreshVersions(t.Context(), start.Add(time.Duration(i)*5*time.Second))
+		if step.wantErr {
+			require.Error(t, err, step.name)
+		} else {
+			require.NoError(t, err, step.name)
+		}
+
+		assert.Equal(t, step.want, ask(step.segment, step.id), step.name)
+		assert.Equal(t, step.wantCalls, source.Calls(segmenttest.OpContains), step.name+": store calls")
+	}
+
+	assert.Equal(
+		t,
+		map[string]segmentruntime.VersionSource{
+			metaLookup: segmentruntime.VersionFromSDK, other: segmentruntime.VersionFromSDK,
+			metaKeyed: segmentruntime.VersionFromKey,
+		},
+		view.LookupVersionSources(),
+	)
+}
+
+// A held set follows the metadata too: a new token drops it, it is read again when the next poll finds it due, and the
+// lookups are answered from the new set without a call to the store.
+func TestView_HeldSetIsReadAgainAfterAMetadataChange(t *testing.T) {
 	t.Parallel()
 
 	start := time.Unix(1_000, 0)
 	source := newMetaSource()
-	lookup := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n"
-	view := metaView(t, source, lookup+snapDef(""))
-
-	lookups := []segment.Lookup{{Segment: metaLookup, ID: memberAlice}}
-	require.NoError(t, view.Contains(t.Context(), lookups))
-	require.Equal(t, segment.Member, lookups[0].State)
-
-	before := view.LookupStatus()[metaLookup]
-	require.Equal(t, 1, before.Entries)
-
 	source.write(metaLookup, 1, memberAlice)
-	source.write(metaSnap, 1, memberAlice)
-	require.NoError(t, view.RefreshVersions(t.Context(), start))
 
-	source.write(metaLookup, 2, memberBob)
+	doc := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n"
+	view := metaViewBound(t, &metaBinder{source: source, sized: true}, doc)
+
+	require.NoError(t, view.RefreshVersions(t.Context(), start))
+	assert.True(t, view.LookupStatus()[metaLookup].Held, "held at the first poll")
+	assert.Equal(t, 1, source.Calls(segmenttest.OpMembers))
+
+	source.write(metaLookup, 2, memberAlice, memberBob)
 	require.NoError(t, view.RefreshVersions(t.Context(), start.Add(5*time.Second)))
 
-	after := view.LookupStatus()[metaLookup]
-	assert.Equal(t, before.Entries, after.Entries, "the cache stays")
-	assert.Equal(t, before.Version, after.Version, "the version of the lookup segment is not the metadata")
-	assert.NotContains(t, view.SnapshotStatus(), metaLookup)
+	assert.Equal(t, 2, source.Calls(segmenttest.OpMembers), "dropped by the new token and read again")
 
-	only := newMetaSource()
-	lookupOnly := metaView(t, only, lookup)
+	lookups := []segment.Lookup{{Segment: metaLookup, ID: memberBob}}
+	require.NoError(t, view.Contains(t.Context(), lookups))
+	assert.Equal(t, segment.Member, lookups[0].State)
+	assert.Zero(t, source.Calls(segmenttest.OpContains), "answered from the held set")
+}
 
-	require.NoError(t, lookupOnly.RefreshVersions(t.Context(), start))
-	assert.Zero(t, only.refreshCount(), "no snapshot segment follows the metadata: nothing is read")
+// A connection with lookup segments that have no cache reads no metadata.
+func TestView_LookupWithoutCacheReadsNoMetadata(t *testing.T) {
+	t.Parallel()
+
+	source := newMetaSource()
+	lookup := "  - name: " + metaLookup + "\n    connection: audiences\n    mode: lookup\n    lru: {enabled: false}\n"
+	view := metaView(t, source, lookup)
+
+	require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
+	assert.Zero(t, source.refreshCount(), "no entry to drop: nothing is read")
 }
 
 // During an outage of the store a segment that follows the metadata is told like one that declares a version key: its
@@ -516,9 +619,9 @@ func TestView_AnOutageOfTheMetadataIsAnOutageOfTheVersion(t *testing.T) {
 	}
 }
 
-// Only a snapshot segment that declares no version is bound to follow the metadata: a lookup segment, a segment with
-// a version key or a version value are not, so the store reads no metadata for them.
-func TestView_OnlyASnapshotWithoutVersionIsBoundToFollowTheMetadata(t *testing.T) {
+// Only a segment that declares no version is bound to follow the metadata: a segment with a version key or a version
+// value is not, so the store reads no metadata for it.
+func TestView_OnlyASegmentWithoutVersionIsBoundToFollowTheMetadata(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -530,7 +633,7 @@ func TestView_OnlyASnapshotWithoutVersionIsBoundToFollowTheMetadata(t *testing.T
 		{name: "snapshot, no version", mode: modeSnap, want: true},
 		{name: "snapshot, version key", mode: modeSnap, extra: metaKeyLine},
 		{name: "snapshot, version value", mode: modeSnap, extra: "    version: {value: v1}\n"},
-		{name: "lookup, no version", mode: "lookup"},
+		{name: "lookup, no version", mode: "lookup", want: true},
 		{name: "lookup, version key", mode: "lookup", extra: metaKeyLine},
 	}
 

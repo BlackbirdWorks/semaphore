@@ -139,6 +139,10 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 		cancel()
 
+		if errors.Is(readErr, segment.ErrNoVersion) {
+			continue // nothing tells a change for this segment (a hand-managed one): the time-to-live bounds it
+		}
+
 		if readErr != nil {
 			errs = append(errs, fmt.Errorf("segment %q version: %w", name, readErr))
 

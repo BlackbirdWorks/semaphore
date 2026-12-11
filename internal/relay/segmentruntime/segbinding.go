@@ -71,6 +71,8 @@ type segBinding struct {
 	armed          atomic.Bool
 	probed         atomic.Bool
 	versioned      bool
+	metaLookups    bool
+	versionKeys    map[string]bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -294,10 +296,12 @@ func (e *Env) bindObject(
 	reuse := map[string]carriedHolder{}
 
 	for _, def := range defs {
+		noCache := e.tuning(def.LRU).NoCache
+
 		bounds = append(bounds, BoundDefinition{
 			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
 			VersionKey:  versionKey(def),
-			MetaVersion: followsMeta(def),
+			MetaVersion: followsMeta(def, noCache),
 		})
 
 		interval := pollInterval(def)
@@ -335,6 +339,11 @@ func (e *Env) bindObject(
 		out.lookups = append(out.lookups, def.Name)
 
 		if opts.Versioned {
+			if out.versionKeys == nil {
+				out.versionKeys = map[string]bool{}
+			}
+
+			out.versionKeys[def.Name] = true
 			out.versioned = true
 			out.lookupInterval = minInterval(out.lookupInterval, interval)
 		}
@@ -353,32 +362,47 @@ func (e *Env) bindObject(
 	slices.Sort(out.snapshots)
 
 	out.arm(segs, binding)
-	out.followMeta(defs, binding)
+	out.followMeta(defs, binding, segs)
 
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
 }
 
-// followMeta records where the version of each snapshot segment comes from. A definition that declares a key or a
-// value keeps it: the metadata of the segment writer is the version only of a snapshot segment that declares none, on
-// a store that reads it.
-func (b *segBinding) followMeta(defs []*flagspec.SegmentDefinition, binding *Binding) {
+// followMeta records where the version of each segment that declares none comes from, on a store that reads the
+// metadata of the segment writer. A definition that declares a key or a value keeps it. A snapshot segment follows
+// the metadata to know when to pull; a lookup segment with a cache follows it to drop its cached answers and its held
+// set when the writer says that the members changed.
+func (b *segBinding) followMeta(
+	defs []*flagspec.SegmentDefinition, binding *Binding, segs map[string]resolver.SegmentOptions,
+) {
 	b.sources = map[string]VersionSource{}
 
 	for _, def := range defs {
-		if !isSnapshot(def) {
-			continue
-		}
+		snapshotDef := isSnapshot(def)
 
 		switch {
-		case versionKey(def) != "":
+		case snapshotDef && versionKey(def) != "":
 			b.sources[def.Name] = VersionFromKey
-		case versionOf(def).Value != "":
+		case snapshotDef && versionOf(def).Value != "":
 			// a snapshot segment does not use a version value: it is pulled at every refresh, so it has no source
-		case binding.Meta != nil:
+		case binding.Meta == nil, declaresVersion(def):
+		case snapshotDef:
 			b.sources[def.Name] = VersionFromSDK
 			b.meta = binding.Meta
+		default:
+			opts, ok := segs[def.Name]
+			if !ok || opts.NoCache {
+				continue
+			}
+
+			opts.Versioned = true
+			segs[def.Name] = opts
+			b.sources[def.Name] = VersionFromSDK
+			b.meta = binding.Meta
+			b.metaLookups = true
+			b.versioned = true
+			b.lookupInterval = minInterval(b.lookupInterval, DefaultVersionInterval)
 		}
 	}
 }
@@ -709,12 +733,14 @@ func (e *pollEnv) alive() {
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
 	errs := b.probe(ctx, env)
+	metaRead := false
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		pass := span.SpanContext()
 
 		failures := append(b.refreshMeta(spanCtx), b.refreshHolders(spanCtx, env)...)
+		metaRead = b.meta != nil
 
 		b.endSpan(ctx, span, errors.Join(failures...))
 
@@ -735,11 +761,22 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
 		// connection that the lookups share with it would fail those lookups too. The holders are refreshed first, so a
 		// slow read of a version never keeps a snapshot set of the connection waiting.
+		// the metadata of the writer is read first (one call for all the segments of the connection), unless the snapshot
+		// pass above has just read it; a failed read leaves each segment on its version, so nothing is dropped
+		var metaErrs []error
+		if b.metaLookups && !metaRead {
+			metaErrs = b.refreshMeta(spanCtx)
+		}
+
 		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
 		b.endSpan(ctx, span, err)
+
+		for _, failure := range metaErrs {
+			errs = append(errs, &passError{err: failure, span: pass})
+		}
 
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
