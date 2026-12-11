@@ -105,7 +105,13 @@ type builtExporter struct {
 	closer io.Closer
 	// usage is how to read the counters back, set for an exporter that writes them to a store.
 	usage *UsageSource
+	// readOnly tells whether the destination is read-only now; nil for an exporter that cannot tell.
+	readOnly ReadOnlyFunc
 }
+
+// ReadOnlyFunc tells whether the destination of an exporter is read-only now. A builder that makes an exporter with
+// this state returns it with the exporter (the port of the exporter does not carry it).
+type ReadOnlyFunc func() bool
 
 // ExporterDef is an exporter built from its spec, not started yet.
 type ExporterDef struct {
@@ -129,6 +135,9 @@ type ExporterDef struct {
 	Config exporter.Config
 	// Usage is how to read back what the exporter writes; nil for an exporter that has no store.
 	Usage *UsageSource
+	// ReadOnly tells whether the destination is read-only now (status and metric `readOnly`); nil for an exporter
+	// kind that cannot tell.
+	ReadOnly ReadOnlyFunc
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
@@ -255,6 +264,7 @@ func (b Builder) exporter(
 
 	def.EventType = exp.EventType
 	def.Usage = built.usage
+	def.ReadOnly = built.readOnly
 
 	return def, nil
 }

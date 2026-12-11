@@ -61,9 +61,14 @@
 // to [Exporter.Dropped] (the folded commands cannot be sent alone without risking the applied ones), and the flush
 // fails.
 //
-// A flush makes one call for the probe of the transaction and one for each flag set, whatever the number of flags in
-// it; [Exporter.RoundTrips] counts the calls (a flush of 10,000 flags of one set that the server takes at the first
-// try is two calls; a refused marker, a resend and the reads of markers add calls).
+// A flush costs the probe of the transaction and one transaction for each 500 flags of a flag set, up to eight
+// transactions of a flag set in one round trip, whatever the number of flags; [Exporter.RoundTrips] counts the round
+// trips, with the read of the role at the first connection (a flush of 10,000 flags of one set that the server takes
+// at the first try is five: the role, the probe and three trips; a refused marker, a resend and the reads of markers
+// add trips).
+//
+// At the first connection the exporter reads ROLE of a client that is not in cluster mode: a replica puts it in the
+// read-only state at once ([Exporter.ReadOnly]), with a warning. A failed ROLE is ignored.
 //
 // The exporter remembers the records of the sets that a failed flush wrote, so that the manager's resend (the whole
 // batch) skips them ([Exporter.Remembered]). Every set is written in the flush that carries it and no set waits for

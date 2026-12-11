@@ -89,7 +89,12 @@ func (b Builder) redisExporter(
 		Now:               b.Now,
 	}
 
-	return builtExporter{Exporter: built, closer: built, usage: redisUsageSource(built, ret, b)}, nil
+	return builtExporter{
+		Exporter: built,
+		closer:   built,
+		usage:    redisUsageSource(built, ret, b),
+		readOnly: built.ReadOnly,
+	}, nil
 }
 
 // redisUsageSource is the reader source of a redis exporter: it reads, with the client of the exporter, the keys that

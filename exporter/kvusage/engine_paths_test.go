@@ -72,14 +72,14 @@ func TestEngine_Export_Probe(t *testing.T) {
 				require.ErrorIs(t, err, tt.wantAlso)
 			}
 
-			assert.Equal(t, int64(1), eng.RoundTrips(), "the probe is the only call")
+			assert.Equal(t, int64(2), eng.RoundTrips(), "the role and the probe are the only calls")
 			assert.Empty(t, client.hashes)
 
 			// the store answers again: the same engine writes
 			client.probeFn = nil
 
 			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))))
-			assert.Equal(t, int64(3), eng.RoundTrips(), "a probe and one transaction more")
+			assert.Equal(t, int64(4), eng.RoundTrips(), "a probe and one transaction more")
 		})
 	}
 }
@@ -93,9 +93,9 @@ func TestEngine_Export_RoundTripsGrowByChunksNotFlags(t *testing.T) {
 		sets  int
 		want  int64
 	}{
-		{name: "one flag", flags: 1, sets: 1, want: 2},
-		{name: "ten thousand flags in one set: 20 transactions in 3 trips", flags: 10_000, sets: 1, want: 4},
-		{name: "ten thousand flags in four sets: 5 transactions each, one trip each", flags: 10_000, sets: 4, want: 5},
+		{name: "one flag", flags: 1, sets: 1, want: 3},
+		{name: "ten thousand flags in one set: 20 transactions in 3 trips", flags: 10_000, sets: 1, want: 5},
+		{name: "ten thousand flags in four sets: 5 transactions each, one trip each", flags: 10_000, sets: 4, want: 6},
 	}
 
 	for _, tt := range tests {
@@ -122,7 +122,12 @@ func TestEngine_Export_RoundTripsGrowByChunksNotFlags(t *testing.T) {
 			eng := kvusage.New()
 			require.NoError(t, eng.Export(t.Context(), testConfig(client, now), asEvents(records...)))
 
-			assert.Equal(t, tt.want, eng.RoundTrips(), "one probe and one trip for each 8 transactions of a flag set")
+			assert.Equal(
+				t,
+				tt.want,
+				eng.RoundTrips(),
+				"one role, one probe and one trip for each 8 transactions of a flag set",
+			)
 			assert.LessOrEqual(
 				t,
 				maxOps.Load(),
@@ -250,7 +255,12 @@ func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 			assert.Equal(t, tt.wantKinds, kinds)
 			assert.Equal(t, chunks, execs, "one transaction for each 500 flags")
 			assert.Equal(t, flags, zaddSize, "the ZADDs together carry every flag once")
-			assert.Equal(t, int64(4), eng.RoundTrips(), "the probe and three trips of up to eight transactions")
+			assert.Equal(
+				t,
+				int64(5),
+				eng.RoundTrips(),
+				"the role, the probe and three trips of up to eight transactions",
+			)
 
 			assertTenThousandData(t, sent, now, tt.hourly, tt.daily, tt.lastUsed)
 		})

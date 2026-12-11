@@ -79,7 +79,9 @@ type Store struct {
 	now       func() time.Time
 	before    map[string]func()
 	reply     string
-	log       []string
+	// role is what ROLE answers: "master" or "slave".
+	role string
+	log  []string
 	// rejectAll answers every command but PING with this error reply text, empty for none.
 	rejectAll string
 	// multiFaults are the refusals of MULTI itself, the first one due first.
@@ -293,6 +295,15 @@ func (s *Store) RejectAll(text string) {
 	defer s.mu.Unlock()
 
 	s.rejectAll = text
+}
+
+// SetRole makes the store answer ROLE as a "master" (the default) or as a "slave" (a replica). ROLE is not logged and
+// takes no injected fault: it is a question about the server, not a command of a test.
+func (s *Store) SetRole(role string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.role = role
 }
 
 // isHandshake is a command that sets the connection up: RejectAll leaves it alone so that a client can connect.
@@ -695,6 +706,8 @@ func (s *Store) run(name string, args []string) (string, bool) {
 		return "-ERR This instance has cluster support disabled\r\n", true
 	case "PING":
 		return s.ping()
+	case "ROLE":
+		return s.roleReply(), true
 	}
 
 	s.runBefore(name)
@@ -724,6 +737,17 @@ func (s *Store) step(name string, args []string) faultReply {
 	}
 
 	return faultReply{text: s.apply(name, args), send: true}
+}
+
+func (s *Store) roleReply() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.role == "slave" {
+		return "*5\r\n$5\r\nslave\r\n$9\r\n127.0.0.1\r\n:6379\r\n$9\r\nconnected\r\n:0\r\n"
+	}
+
+	return "*3\r\n$6\r\nmaster\r\n:0\r\n*0\r\n"
 }
 
 // ping answers PONG, unless [Store.InjectPingReply] asked for an error reply. A PING is not logged.

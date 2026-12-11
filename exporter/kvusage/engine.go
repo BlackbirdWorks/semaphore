@@ -25,6 +25,8 @@ type clientConn struct {
 	Client
 
 	trips *atomic.Int64
+	// sequential is set for a client that sends the transactions of one call one after the other: each is a trip.
+	sequential bool
 }
 
 func (c *clientConn) Probe(ctx context.Context) error {
@@ -36,6 +38,17 @@ func (c *clientConn) Probe(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+func (c *clientConn) Replica(ctx context.Context) (bool, error) {
+	c.trips.Add(1)
+
+	replica, err := c.Client.Replica(ctx)
+	if err != nil {
+		return false, fmt.Errorf("role: %w", err)
+	}
+
+	return replica, nil
 }
 
 func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) {
@@ -50,7 +63,11 @@ func (c *clientConn) Get(ctx context.Context, key string) (string, bool, error) 
 }
 
 func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
-	c.trips.Add(1)
+	if c.sequential {
+		c.trips.Add(int64(len(txs)))
+	} else {
+		c.trips.Add(1)
+	}
 
 	return c.Client.Exec(ctx, txs)
 }
@@ -80,6 +97,7 @@ type Engine struct {
 	readOnly      atomic.Bool
 	setRefused    bool
 	getRefused    bool
+	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
 	overFlushes   int
 	markerSeq     uint64
 }
@@ -92,9 +110,10 @@ func New() *Engine {
 // Dropped returns the sum of increments lost for good due to permanent refusals or retry limits.
 func (e *Engine) Dropped() int64 { return e.dropped.Load() }
 
-// RoundTrips returns the number of calls that the engine made to the store since it was built: the probe of the
-// transaction, the reads of delivery markers and the transaction of each flag set (one pipeline, however many flags the
-// set holds). It does not grow with the number of flags of a flush.
+// RoundTrips returns the number of round trips that the engine made to the store since it was built: the probe of the
+// transaction, the reads of delivery markers and the transactions of the flag sets: up to eight transactions of one
+// flag set share a trip, or one trip each for a client that sends them one by one ([Config.SequentialExec]). It does
+// not grow with the number of flags of a flush, only with the number of transactions.
 func (e *Engine) RoundTrips() int64 { return e.roundTrips.Load() }
 
 // MarkerRefused reports whether the store currently refuses delivery marker commands (SET/GET).
@@ -233,9 +252,10 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
 	}
 
-	wrapped := &clientConn{Client: client, trips: &e.roundTrips}
+	wrapped := &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
 	e.errPrefix = cfg.ErrorPrefix
 	e.client = wrapped
+	e.checkRole = true
 
 	return wrapped, nil
 }
@@ -251,6 +271,8 @@ func (e *Engine) flush(
 
 	ctx, cancel := context.WithTimeout(ctx, flushTimeout(cfg))
 	defer cancel()
+
+	e.startupRole(ctx, client)
 
 	if !e.readOnly.Load() {
 		// a read-only store is asked with the first transaction itself: a probe would only add a round trip
@@ -293,7 +315,7 @@ func (e *Engine) flush(
 	switch {
 	case len(pending) > 0 && state.stopped:
 		return done, state.sent, fmt.Errorf(
-			"%w: the store is read-only, %d of %d flag sets not written: %w", cfg.ErrBatch, len(pending),
+			"%w: %w, %d of %d flag sets not written: %w", cfg.ErrBatch, exporter.ErrReadOnly, len(pending),
 			len(batch.Sets), first)
 	case len(pending) > 0:
 		return done, state.sent, fmt.Errorf(

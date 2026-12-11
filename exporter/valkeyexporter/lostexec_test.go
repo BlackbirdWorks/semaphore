@@ -153,7 +153,7 @@ type cancelOnRead struct {
 }
 
 func (c cancelOnRead) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
-	if c.armed.CompareAndSwap(true, false) {
+	if cmd.Commands()[0] == "GET" && c.armed.CompareAndSwap(true, false) {
 		c.cancel()
 	}
 

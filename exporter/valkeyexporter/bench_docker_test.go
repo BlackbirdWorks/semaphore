@@ -11,6 +11,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -48,13 +49,13 @@ func BenchmarkExporter_Export_TenThousandFlagsRealServer(b *testing.B) {
 			default:
 			}
 
-			begun := time.Now()
+			begun := clock.Start()
 
 			if pinger.Do(b.Context(), pinger.B().Ping().Build()).Error() != nil {
 				return
 			}
 
-			longest = max(longest, time.Since(begun))
+			longest = max(longest, clock.Since(begun))
 		}
 	})
 

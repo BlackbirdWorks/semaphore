@@ -84,9 +84,9 @@ func setNameOf(records []exporter.ExportableEvent) string {
 
 // setOutcome is what the transactions of one flag set did in one send.
 type setOutcome struct {
-	err       error
-	committed []exporter.ExportableEvent
-	retry     bool
+	err     error
+	settled []exporter.ExportableEvent
+	retry   bool
 }
 
 // sender sends the transactions of one flag set.
@@ -119,9 +119,9 @@ func (e *Engine) transmit(
 		start = end
 	}
 
-	if snd.out.retry && len(snd.out.committed) > 0 {
-		// the set is sent again: what its committed transactions wrote is not
-		e.markWritten(snd.out.committed)
+	if snd.out.retry && len(snd.out.settled) > 0 {
+		// the set is sent again: its transactions that ended (applied, or dropped for good and counted once) are not
+		e.markWritten(snd.out.settled)
 	}
 
 	return snd.out.retry, snd.out.err
@@ -221,8 +221,9 @@ func (s *sender) account(ctx context.Context, part *chunk, mark marker, res verd
 		s.state.outage = cmpErr(s.state.outage, res.err)
 	}
 
-	if res.committed {
-		s.out.committed = append(s.out.committed, part.records...)
+	if !res.retry {
+		// applied or dropped for good: the answer is final, the records are never sent again
+		s.out.settled = append(s.out.settled, part.records...)
 	}
 
 	if res.retry {
@@ -290,4 +291,31 @@ func (e *Engine) markWritten(events []exporter.ExportableEvent) {
 	}
 
 	e.remembered.Store(int64(len(e.written)))
+}
+
+// startupRole asks a store that was just dialled for its role: a replica puts the exporter in the read-only state at
+// once, with the same warning as a refused write, so the operator hears of it at the first flush and not at the
+// first refusal. A client that cannot tell (a cluster client) and a store that refuses ROLE (NOPERM, a managed
+// service without the command) leave the state as it is: the check never stops a flush.
+func (e *Engine) startupRole(ctx context.Context, client Client) {
+	e.mu.Lock()
+	check := e.checkRole
+	e.checkRole = false
+	e.mu.Unlock()
+
+	if !check {
+		return
+	}
+
+	replica, err := client.Replica(ctx)
+	if err != nil {
+		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelDebug,
+			"the usage exporter could not read the role of the store: the check is skipped")
+
+		return
+	}
+
+	if replica {
+		e.noteReadOnly(ctx, true)
+	}
 }

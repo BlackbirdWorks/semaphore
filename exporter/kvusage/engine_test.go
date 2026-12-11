@@ -43,6 +43,7 @@ type fakeClient struct {
 	execFn  func(ops []kvusage.Op) kvusage.TxResult
 	probeFn func() error
 	getFn   func(key string) (string, bool, error)
+	roleFn  func() (bool, error)
 	closes  int
 	mu      sync.Mutex
 }
@@ -69,6 +70,14 @@ func (c *fakeClient) Probe(context.Context) error {
 	}
 
 	return nil
+}
+
+func (c *fakeClient) Replica(context.Context) (bool, error) {
+	if c.roleFn != nil {
+		return c.roleFn()
+	}
+
+	return false, nil
 }
 
 func (c *fakeClient) Get(_ context.Context, key string) (string, bool, error) {

@@ -160,7 +160,12 @@ func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
 	}
 
 	assert.Equal(t, wantVerbs, verbs)
-	assert.Equal(t, int64(4), exp.RoundTrips(), "the probe and three trips of up to eight transactions of 500 flags")
+	assert.Equal(
+		t,
+		int64(5),
+		exp.RoundTrips(),
+		"the role, the probe and three trips of up to eight transactions of 500 flags",
+	)
 	assert.Equal(t, 0, exp.Remembered(), "a flush that succeeded remembers nothing")
 	assert.Zero(t, exp.Dropped())
 

@@ -86,9 +86,9 @@ func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
 // minutes and turns false when the server accepts the marker.
 func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
-// RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
-// transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
-// the number of flags. A refused marker, a resend and the reads of markers add calls.
+// RoundTrips is the number of round trips that this exporter made to the server since it was built: the read of the
+// role at the first connection, the probe of the transaction, the reads of delivery markers and one trip for each
+// transaction (go-redis sends them one after the other), so it does not grow with the number of flags.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
 
 // ReadOnly is true while the server answers the writes of the exporter with READONLY (its connection points at a
@@ -161,6 +161,7 @@ func (e *Exporter) config() *kvusage.Config {
 		LastUsedRetention:      e.LastUsedRetention,
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
+		SequentialExec:         true,
 	}
 }
 
@@ -220,6 +221,36 @@ func probePipeline(ctx context.Context, cmdable redis.Cmdable) error {
 	}
 
 	return classifyErr(err)
+}
+
+// Replica reads ROLE of the node. A cluster client is not asked: the node that answers is not the one that a key goes
+// to, so it reports false.
+func (c redisClient) Replica(ctx context.Context) (bool, error) {
+	if _, isCluster := c.client.(*redis.ClusterClient); isCluster {
+		return false, nil
+	}
+
+	// a pipeline, like every other call of the exporter: it keeps to the one connection
+	pipe := c.client.Pipeline()
+	answer := pipe.Do(ctx, "ROLE")
+
+	_, err := pipe.Exec(ctx)
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	reply, err := answer.Slice()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	if len(reply) == 0 {
+		return false, nil
+	}
+
+	role, _ := reply[0].(string)
+
+	return role == "slave" || role == "replica", nil
 }
 
 func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) {

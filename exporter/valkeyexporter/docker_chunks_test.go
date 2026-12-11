@@ -199,10 +199,59 @@ func slicesMax(values []int) int {
 	return most
 }
 
-// TestExporter_Export_RealServerReadOnly: a server that is a replica refuses the writes with READONLY: the exporter
-// enters the read-only state, sends one transaction in the next flush, and leaves the state with the first write that
-// the server accepts, with every flag counted once.
+// TestExporter_Export_RealServerReadOnly: a server that turns into a replica after the exporter connected refuses the
+// writes with READONLY: the exporter enters the read-only state, sends one transaction in the next flush, and leaves
+// the state with the first write that the server accepts, with every flag counted once.
 func TestExporter_Export_RealServerReadOnly(t *testing.T) {
+	t.Parallel()
+
+	const flags = 1_200
+
+	srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+
+	var wrapped *txClient
+
+	exp := startedExporter(t, srv, func(c valkey.Client) valkey.Client {
+		wrapped = &txClient{Client: c, lose: -1}
+
+		return wrapped
+	})
+
+	admin, err := valkey.NewClient(srv.ValkeyOption())
+	require.NoError(t, err)
+
+	t.Cleanup(admin.Close)
+
+	used := now().Add(-time.Minute)
+	warm := tenThousand(used, flags, flags+1)
+
+	require.NoError(t, exp.Export(t.Context(), warm), "the exporter connects to a primary")
+	require.NoError(t, admin.Do(t.Context(), admin.B().Replicaof().Host("127.0.0.1").Port(1).Build()).Error())
+
+	events := tenThousand(used, 0, flags)
+
+	wrapped.mu.Lock()
+	wrapped.sizes = nil
+	wrapped.mu.Unlock()
+
+	require.ErrorIs(t, exp.Export(t.Context(), events), valkeyexporter.ErrBatch)
+	assert.True(t, exp.ReadOnly())
+
+	wrapped.mu.Lock()
+	assert.Len(t, wrapped.sizes, 3, "one trip of the three chunks, no second trip and no repeat")
+	wrapped.mu.Unlock()
+
+	require.NoError(t, admin.Do(t.Context(), admin.B().Replicaof().No().One().Build()).Error())
+
+	require.NoError(t, exp.Export(t.Context(), events))
+	assert.False(t, exp.ReadOnly())
+	assert.Equal(t, wantHour(0, flags+1), hourCounts(t, srv, used))
+}
+
+// TestExporter_Export_RealServerReplicaAtStart: a server that is a replica when the exporter connects is found by ROLE
+// before any write: the first flush sends one transaction (not three), the exporter is read-only, and nothing is
+// written. When the server becomes a primary the next flush counts every flag once.
+func TestExporter_Export_RealServerReplicaAtStart(t *testing.T) {
 	t.Parallel()
 
 	const flags = 1_200
@@ -231,7 +280,7 @@ func TestExporter_Export_RealServerReadOnly(t *testing.T) {
 	assert.True(t, exp.ReadOnly())
 
 	wrapped.mu.Lock()
-	assert.Len(t, wrapped.sizes, 3, "one trip of the three chunks, no second trip and no repeat")
+	assert.Len(t, wrapped.sizes, 1, "the role was known: one transaction asks, the others wait")
 	wrapped.mu.Unlock()
 
 	require.NoError(t, admin.Do(t.Context(), admin.B().Replicaof().No().One().Build()).Error())

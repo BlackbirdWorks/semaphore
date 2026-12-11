@@ -76,9 +76,10 @@ func (e *Exporter) Dropped() int64 { return e.engine().Dropped() }
 // asks the server again every ten minutes and turns false when the server accepts the marker.
 func (e *Exporter) MarkerRefused() bool { return e.engine().MarkerRefused() }
 
-// RoundTrips is the number of calls that this exporter made to the server since it was built: the probe of the
-// transaction, the reads of delivery markers and one transaction for each flag set of a flush, so it does not grow with
-// the number of flags. A refused marker, a resend and the reads of markers add calls.
+// RoundTrips is the number of round trips that this exporter made to the server since it was built: the read of the
+// role at the first connection, the probe of the transaction, the reads of delivery markers and the transactions of the
+// flag sets (up to eight of one flag set in a trip), so it does not grow with the number of flags. A refused marker,
+// a resend and the reads of markers add trips.
 func (e *Exporter) RoundTrips() int64 { return e.engine().RoundTrips() }
 
 // ReadOnly is true while the server answers the writes of the exporter with READONLY: its connection points at a
@@ -161,6 +162,33 @@ func (c valkeyClient) Probe(ctx context.Context) error {
 
 	return classifyErr(replies[0].Error())
 }
+
+// Replica reads ROLE of the node. A cluster client is not asked: the node that answers is not the one that a key goes
+// to, so it reports false.
+func (c valkeyClient) Replica(ctx context.Context) (bool, error) {
+	if c.client.Mode() == valkey.ClientModeCluster {
+		return false, nil
+	}
+
+	reply, err := c.client.Do(ctx, c.client.B().Role().Build()).ToArray()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	if len(reply) == 0 {
+		return false, nil
+	}
+
+	role, err := reply[0].ToString()
+	if err != nil {
+		return false, classifyErr(err)
+	}
+
+	return replicaRole(role), nil
+}
+
+// replicaRole tells whether the first word of the answer of ROLE names a replica ("slave" is the historical word).
+func replicaRole(role string) bool { return role == "slave" || role == "replica" }
 
 func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error) {
 	held, err := c.client.Do(ctx, c.client.B().Get().Key(key).Build()).ToString()

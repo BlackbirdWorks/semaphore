@@ -91,13 +91,30 @@ usage from the primary region.
 
 ### When the connection is read-only
 
-The relay finds out at the first flush, not at start: the check that runs first (`MULTI`) also works on a replica.
+The relay finds out in one of two ways:
 
-- It logs one warning: the connection of the usage exporter points at a read-only endpoint. It logs one line when a write works again.
-- It sends nothing else in that flush. Each later flush sends one small transaction (the first 500 flags of one flag set) and stops if it is refused again.
+- At the first connection: it sends one `ROLE` and a reply of `slave` or `replica` puts the exporter in the read-only state before any write.
+  - It skips this check on a cluster-mode client: the node that answers is not the node a key goes to. There it finds out at the first refused write.
+  - A store that refuses `ROLE` (`NOPERM`, a managed service without the command) is not an error: the check is skipped, and the first refused write tells.
+- At a write: the server answers `READONLY`. The check that runs first (`MULTI`) also works on a replica.
+
+What it does while the connection is read-only:
+
+- One warning from the exporter: the connection points at a read-only endpoint. One line when a write works again.
+- The pipeline logs one line for the failure (`class=readOnly`) when it starts and one when the exporter exports again, not one for each flush.
+- Each flush sends one small transaction (the first 500 flags of one flag set) and stops if it is refused again.
 - The first write that the server accepts ends the state. Then the flush goes on as usual.
-- `Exporter.ReadOnly()` is true meanwhile. The relay stays ready and serves flags: a read-only exporter does not make it unready.
-- The counts wait in the queue of the exporter. It holds `4 x maxEventInMemory` events (400,000 by default, one event for each flag and window, so about 40 windows of 10,000 flags). Past that, `overflowPolicy` decides (`dropNewest` by default) and the dropped events are counted in the dropped events of the exporter.
+- The relay stays ready and serves flags: a read-only exporter does not make it unready.
+
+What you see:
+
+- `/info`, `events.exporters[]`: `"readOnly": true` and `"lastError": "readOnly"`, with `queued` growing.
+- `/metrics`: `semaphore_exporter_read_only{exporter="...",kind="valkey"}` is `1`.
+
+The counts wait in the queue of the exporter:
+
+- It holds `4 x maxEventInMemory` events (400,000 by default, one event for each flag and window, so about 40 windows of 10,000 flags). Past that, `overflowPolicy` decides (`dropNewest` by default) and the dropped events are counted in the dropped events of the exporter.
+- With `retry.drop: true` nothing waits: the batch is dropped as `retry_exhausted` after the attempts of each flush. A read-only period then loses counts at once. Keep the default (`retry.onExhausted: keep`) for this exporter.
 
 After a promotion, the old primary is a replica: the exporter reports it as above. Change `addresses` of the exporter's
 connection to the new primary and restart the relay. A reload (`SIGHUP`) does not apply a changed connection or

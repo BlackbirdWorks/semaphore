@@ -250,9 +250,9 @@ func TestEngine_Export_ChunkedTotals(t *testing.T) {
 		wantMaxFlags  int
 		wantRoundTrip int64
 	}{
-		{name: "one chunk", flags: 500, wantTxs: 1, wantMaxFlags: 500, wantRoundTrip: 2},
-		{name: "one flag over", flags: 501, wantTxs: 2, wantMaxFlags: 500, wantRoundTrip: 2},
-		{name: "ten thousand flags", flags: 10_000, wantTxs: 20, wantMaxFlags: 500, wantRoundTrip: 4},
+		{name: "one chunk", flags: 500, wantTxs: 1, wantMaxFlags: 500, wantRoundTrip: 3},
+		{name: "one flag over", flags: 501, wantTxs: 2, wantMaxFlags: 500, wantRoundTrip: 3},
+		{name: "ten thousand flags", flags: 10_000, wantTxs: 20, wantMaxFlags: 500, wantRoundTrip: 5},
 	}
 
 	for _, tt := range tests {
@@ -360,6 +360,7 @@ func TestEngine_Export_ReadOnlyMidFlush(t *testing.T) {
 
 	err := eng.Export(ctx, cfg, events)
 	require.ErrorIs(t, err, errFakeBatch)
+	require.ErrorIs(t, err, exporter.ErrReadOnly, "the failure has its own class")
 	assert.Contains(t, err.Error(), "read-only")
 	assert.True(t, eng.ReadOnly())
 
@@ -367,11 +368,11 @@ func TestEngine_Export_ReadOnlyMidFlush(t *testing.T) {
 	assert.Equal(t, 16, txs, "eight transactions of the first trip, eight of the refused second one, none of the third")
 	mu.Unlock()
 
-	assert.Equal(t, int64(3), eng.RoundTrips(), "the probe and two trips")
+	assert.Equal(t, int64(4), eng.RoundTrips(), "the role, the probe and two trips")
 
 	// the next flush: no probe, one transaction, refused again, no second warning
 	require.ErrorIs(t, eng.Export(ctx, cfg, events), errFakeBatch)
-	assert.Equal(t, int64(4), eng.RoundTrips(), "one trip and no probe")
+	assert.Equal(t, int64(5), eng.RoundTrips(), "one trip and no probe")
 
 	mu.Lock()
 	assert.Equal(t, 17, txs)

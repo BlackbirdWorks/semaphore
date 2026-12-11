@@ -102,6 +102,9 @@ type Client interface {
 	Close() error
 	Probe(ctx context.Context) error
 	Get(ctx context.Context, key string) (value string, found bool, err error)
+	// Replica asks the store for its role (ROLE) and reports whether it is a replica. A client that cannot tell
+	// (a cluster client: the role depends on the node) reports false with no error.
+	Replica(ctx context.Context) (bool, error)
 	// Exec sends each transaction (MULTI, its commands, EXEC) in order on one connection and returns one result for
 	// each, in one round trip where the store allows it. A transaction is atomic; the group is not.
 	Exec(ctx context.Context, txs [][]Op) []TxResult
@@ -123,4 +126,7 @@ type Config struct {
 	LastUsedRetention      time.Duration
 	Timeout                time.Duration
 	MaxRemembered          int
+	// SequentialExec is set for a client whose Exec sends the transactions of a call one after the other, one round
+	// trip each; the engine then counts a trip for each of them.
+	SequentialExec bool
 }

@@ -47,6 +47,9 @@ const (
 	ErrorTimeout  ErrorClass = "timeout"
 	ErrorCanceled ErrorClass = "canceled"
 	ErrorPanic    ErrorClass = "panic"
+	// ErrorReadOnly: the exporter's destination refuses writes because it is read-only (a replica); the error wraps
+	// [exporter.ErrReadOnly].
+	ErrorReadOnly ErrorClass = "readOnly"
 	ErrorOther    ErrorClass = "other"
 )
 
@@ -88,7 +91,11 @@ type ExporterStatus struct {
 	OverflowPolicy string `json:"overflowPolicy"`
 	// LastError is the class of the error of the last flush.
 	LastError ErrorClass `json:"lastError"`
-	Dropped   Drops      `json:"dropped"`
+	// ReadOnly is true while the destination of the exporter is read-only (the exporter answered its last write with
+	// READONLY, or found a replica at its first connection). It is read at the time of the request; it is false for an
+	// exporter kind that does not tell.
+	ReadOnly bool  `json:"readOnly"`
+	Dropped  Drops `json:"dropped"`
 	// Queued is everything the relay still owes the exporter: the events handed to it that are neither exported nor
 	// dropped. It is memory the relay holds. It can be above the limit of the queue of the exporter, because it
 	// counts the events on their way to that queue too (see Waiting).

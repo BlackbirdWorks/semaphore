@@ -37,6 +37,8 @@ func classify(err error) ErrorClass {
 		return ErrorNone
 	case errors.Is(err, ErrExporterPanicked):
 		return ErrorPanic
+	case errors.Is(err, exporter.ErrReadOnly):
+		return ErrorReadOnly
 	case errors.Is(err, context.DeadlineExceeded):
 		return ErrorTimeout
 	case errors.Is(err, context.Canceled):
@@ -52,6 +54,7 @@ const (
 	classCanceled
 	classPanic
 	classOther
+	classReadOnly
 )
 
 // classIndex and classOf map the closed set of classes to a number that fits an atomic.
@@ -65,6 +68,8 @@ func classIndex(class ErrorClass) int32 {
 		return classCanceled
 	case ErrorPanic:
 		return classPanic
+	case ErrorReadOnly:
+		return classReadOnly
 	case ErrorOther:
 		return classOther
 	}
@@ -82,6 +87,8 @@ func classOf(index int32) ErrorClass {
 		return ErrorCanceled
 	case classPanic:
 		return ErrorPanic
+	case classReadOnly:
+		return ErrorReadOnly
 	}
 
 	return ErrorOther
@@ -154,6 +161,9 @@ type countingExporter struct {
 	flushID      uint64
 	flushMu      sync.Mutex
 	panicLogged  atomic.Bool
+	// logged is the class of the failure that the exhausted retry logged last, none after a flush that passed: a
+	// failure that goes on logs one line for its class, not one for each flush.
+	logged lastError
 }
 
 // IsBulk implements [exporter.Exporter].
@@ -194,6 +204,11 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 		stats.failures.Add(1)
 
 		return c.scrub(err)
+	}
+
+	if c.logged.v.Swap(classNone) != classNone {
+		logctx.From(ctx).
+			LogAttrs(ctx, slog.LevelInfo, "the exporter exports again: the failure that was logged has ended")
 	}
 
 	count := uint64(len(events))

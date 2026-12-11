@@ -210,20 +210,24 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 // back to the engine manager, which keeps the events.
 func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err error) error {
 	keep := !c.pipe.Retry.Drop
+	class := classify(err)
 
 	logger := logctx.From(ctx)
 	attrs := []slog.Attr{
-		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(classify(err))),
+		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(class)),
 		slogkit.Err(err),
 	}
 
-	if keep {
+	switch {
+	case c.logged.v.Swap(classIndex(class)) == classIndex(class):
+		// the same failure as the last line: its counters (drops, flush failures) carry the rest
+	case keep:
 		logger.LogAttrs(
 			ctx,
 			slog.LevelWarn,
 			"a batch is kept for the next flush: the export failed through every attempt",
 			attrs...)
-	} else {
+	default:
 		logger.LogAttrs(
 			ctx,
 			slog.LevelError,
