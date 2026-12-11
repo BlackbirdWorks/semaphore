@@ -242,7 +242,7 @@ func TestRun_dynamoCommands(t *testing.T) {
 					stdin = tt.stdin
 				}
 
-				last = world.run(t, nil, stdin, append(step, "--segment", tt.segment)...)
+				last = world.run(t, nil, stdin, append(step, flagSegment, tt.segment)...)
 				require.NoError(t, last.err, step)
 			}
 
@@ -275,7 +275,7 @@ func TestRun_dynamoSetTooLarge(t *testing.T) {
 
 			world := newWorld()
 			got := world.run(t, func(inner store.Store) store.Store { return tooLarge{Store: inner} }, "a\n",
-				append(tt.args, "--segment", ddbSnap)...)
+				append(tt.args, flagSegment, ddbSnap)...)
 
 			require.ErrorIs(t, got.err, dynamoproto.ErrSetTooLarge)
 			assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(got.err))
@@ -308,7 +308,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			between: func(t *testing.T, world *ddbWorld) {
 				t.Helper()
 
-				out := world.run(t, nil, "", cmdAdd, "extra", "--segment", ddbSnap)
+				out := world.run(t, nil, "", cmdAdd, "extra", flagSegment, ddbSnap)
 				require.NoError(t, out.err)
 			},
 		},
@@ -330,7 +330,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			world := newWorld()
 			world.s3.put("ids/list.txt", "a\nb\n")
 
-			args := []string{"sync", "--once", flagFrom, "s3://bkt/ids/list.txt", "--segment", ddbSnap}
+			args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
 
 			first := world.run(t, nil, "", args...)
 			require.NoError(t, first.err)

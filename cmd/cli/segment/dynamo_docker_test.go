@@ -128,32 +128,32 @@ func TestDocker_dynamoCommands(t *testing.T) {
 			world := newEmulatorWorld(t)
 
 			for _, args := range [][]string{{cmdAdd, "a", "b", "c"}, {cmdRemove, "c"}} {
-				got := world.run(t, "", append(args, "--segment", seg)...)
+				got := world.run(t, "", append(args, flagSegment, seg)...)
 				require.NoError(t, got.err)
 			}
 
 			assert.Equal(t, "2", world.attr(t, seg, dynamoproto.SKMeta, "version"))
 
-			stat := world.run(t, "", "stat", "--segment", seg)
+			stat := world.run(t, "", "stat", flagSegment, seg)
 			require.NoError(t, stat.err)
 			assert.Contains(t, stat.stdout, "members: 2")
 			assert.Contains(t, stat.stdout, "meta version: 2")
 
 			// a dry run writes nothing: the items and the version stay
 			before := world.items(t)
-			dry := world.run(t, "z\n", "import", "--dry-run", flagFrom, "-", "--segment", seg)
+			dry := world.run(t, "z\n", "import", "--dry-run", flagFrom, "-", flagSegment, seg)
 			require.NoError(t, dry.err)
 			assert.Contains(t, dry.stdout, "dry run: nothing written")
 			assert.Equal(t, before, world.items(t))
 			assert.Equal(t, "2", world.attr(t, seg, dynamoproto.SKMeta, "version"))
 
-			imp := world.run(t, "b\nz\n", "import", "--diff", flagFrom, "-", "--segment", seg)
+			imp := world.run(t, "b\nz\n", "import", "--diff", flagFrom, "-", flagSegment, seg)
 			require.NoError(t, imp.err)
 			assert.Contains(t, imp.stdout, "added: 1")
 			assert.Contains(t, imp.stdout, "removed: 1")
 			assert.Equal(t, "3", world.attr(t, seg, dynamoproto.SKMeta, "version"))
 
-			bump := world.run(t, "", "bump", "--segment", seg)
+			bump := world.run(t, "", "bump", flagSegment, seg)
 			if seg == ddbSnap {
 				require.NoError(t, bump.err)
 				assert.Equal(t, "4", world.attr(t, seg, dynamoproto.SKMeta, "version"))
@@ -170,7 +170,7 @@ func TestDocker_dynamoSync(t *testing.T) {
 	world := newEmulatorWorld(t)
 	world.s3.put("ids/list.txt", "a\nb\n")
 
-	args := []string{"sync", "--once", flagFrom, "s3://bkt/ids/list.txt", "--segment", ddbSnap}
+	args := []string{cmdSync, flagOnce, flagFrom, "s3://bkt/ids/list.txt", flagSegment, ddbSnap}
 
 	require.NoError(t, world.run(t, "", args...).err)
 
@@ -182,7 +182,7 @@ func TestDocker_dynamoSync(t *testing.T) {
 	require.NoError(t, world.run(t, "", args...).err)
 	assert.Equal(t, before, gets(world.s3), "the unchanged source is not read again")
 
-	require.NoError(t, world.run(t, "", cmdAdd, "extra", "--segment", ddbSnap).err)
+	require.NoError(t, world.run(t, "", cmdAdd, "extra", flagSegment, ddbSnap).err)
 	require.NoError(t, world.run(t, "", args...).err)
 	assert.Greater(t, gets(world.s3), before, "a change by a writer makes the stamp stale")
 	assert.Equal(t, "3", world.attr(t, ddbSnap, dynamoproto.SKMeta, "version"))
