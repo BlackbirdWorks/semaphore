@@ -155,8 +155,21 @@ func (f *fetched) merge(other *fetched) {
 		f.failed[key] = struct{}{}
 	}
 
-	f.class = max(f.class, other.class)
+	f.class = worse(f.class, other.class)
 	f.trips += other.trips
+}
+
+// worse is the more severe of the failure classes of two chunks: the lowest non-none one (a caller that left comes
+// before a store that failed), as the other providers and the lookup aggregation rank them. ClassNone is neutral.
+func worse(first, second Class) Class {
+	switch {
+	case first == ClassNone:
+		return second
+	case second == ClassNone:
+		return first
+	}
+
+	return min(first, second)
 }
 
 // classifier maps the error of a call to its class: the provider knows the contexts and the state of the call.

@@ -400,6 +400,7 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 		{name: nameString, ids: strAttr(memAlice)},
 		{name: nameList, ids: &types.AttributeValueMemberL{Value: []types.AttributeValue{strAttr(memAlice)}}},
 		{name: nameNumberSet, ids: &types.AttributeValueMemberNS{Value: []string{"1"}}},
+		{name: "an empty list", ids: &types.AttributeValueMemberL{}},
 	}
 
 	for _, tt := range tests {
@@ -434,5 +435,25 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 
 	ids, err := collect(prov, segVIP)
 	assert.Empty(t, ids)
-	assert.NotErrorIs(t, err, dynamosegment.ErrServer, "empty or missing, never an error of type")
+	require.NotErrorIs(t, err, dynamosegment.ErrServer, "empty or missing, never an error of type")
+
+	// NULL is absent: a writer or a hand edit may store it for an emptied set
+	nullItem := itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKSet)
+	nullItem[dynamoproto.AttrIDs] = &types.AttributeValueMemberNULL{Value: true}
+
+	_, err = tbl.client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(tbl.name), Item: nullItem})
+	require.NoError(t, err)
+
+	lookups = []segment.Lookup{{Segment: segVIP, ID: memAlice}}
+
+	require.NoError(t, prov.Contains(t.Context(), lookups))
+	assert.Equal(t, segment.NotMember, lookups[0].State, "a NULL ids is an empty set")
+
+	ids, err = collect(prov, segVIP)
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+
+	size, err := prov.Size(t.Context(), segVIP)
+	require.NoError(t, err)
+	assert.Zero(t, size)
 }
