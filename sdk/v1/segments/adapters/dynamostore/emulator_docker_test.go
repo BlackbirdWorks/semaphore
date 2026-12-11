@@ -43,8 +43,10 @@ func TestStore_contract(t *testing.T) {
 					dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: dynamoproto.MetaPK(ref.Name)},
 					dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: dynamoproto.SKMeta},
 				},
-				UpdateExpression:          aws.String("SET " + dynamoproto.AttrLockExp + " = :past"),
-				ExpressionAttributeValues: map[string]types.AttributeValue{":past": &types.AttributeValueMemberN{Value: "0"}},
+				UpdateExpression: aws.String("SET " + dynamoproto.AttrLockExp + " = :past"),
+				ExpressionAttributeValues: map[string]types.AttributeValue{
+					":past": &types.AttributeValueMemberN{Value: "0"},
+				},
 			})
 			require.NoError(t, expireErr)
 		}

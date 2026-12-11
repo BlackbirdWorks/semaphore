@@ -14,8 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// getMeta reads the metadata item of a segment with a consistent read; nil for none.
-func (s *Store) getItem(ctx context.Context, key map[string]types.AttributeValue) (map[string]types.AttributeValue, error) {
+// getItem reads an item with a consistent read; nil for none.
+func (s *Store) getItem(
+	ctx context.Context, key map[string]types.AttributeValue,
+) (map[string]types.AttributeValue, error) {
 	out, err := s.api.GetItem(ctx, &dynamodb.GetItemInput{
 		TableName: aws.String(s.table), Key: key, ConsistentRead: aws.Bool(true),
 	})
@@ -139,7 +141,7 @@ func (s *Store) WriteMeta(ctx context.Context, key string, meta *store.MetaWrite
 		return 0, err
 	}
 
-	version, err := s.writeMeta(ctx, name, meta, members, known)
+	version, err := s.sendMeta(ctx, name, meta, members, known, 0)
 	if err == nil || !isValidation(err) {
 		return version, err
 	}
@@ -191,19 +193,22 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 
 	if known {
 		values[":n"] = num(members)
+
 		sets = append(sets, "#n = :n")
 	} else {
 		removes = append(removes, "#n")
 	}
 
-	in := &dynamodb.UpdateItemInput{ExpressionAttributeNames: names, ExpressionAttributeValues: values,
-		ReturnValues: types.ReturnValueUpdatedNew}
+	update := &dynamodb.UpdateItemInput{
+		ExpressionAttributeNames: names, ExpressionAttributeValues: values, ReturnValues: types.ReturnValueUpdatedNew,
+	}
 
 	if meta.ClearPending != "" {
 		names["#p"] = dynamoproto.AttrPending
+
 		removes = append(removes, "#p")
 		values[":cp"] = str(meta.ClearPending)
-		in.ConditionExpression = aws.String("#p = :cp")
+		update.ConditionExpression = aws.String("#p = :cp")
 	}
 
 	expr := "SET " + strings.Join(sets, ", ") + add
@@ -211,24 +216,18 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 		expr += " REMOVE " + strings.Join(removes, ", ")
 	}
 
-	in.UpdateExpression = aws.String(expr)
+	update.UpdateExpression = aws.String(expr)
 
-	return in
-}
-
-// writeMeta sends the update; a mark that another writer set meanwhile (the condition failed) stays: the same update
-// without it.
-func (s *Store) writeMeta(ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool) (int64, error) {
-	return s.sendMeta(ctx, name, meta, members, known, 0)
+	return update
 }
 
 func (s *Store) sendMeta(
 	ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool, next int64,
 ) (int64, error) {
-	in := metaUpdate(meta, members, known, next)
-	in.TableName, in.Key = aws.String(s.table), metaKeyOf(name)
+	update := metaUpdate(meta, members, known, next)
+	update.TableName, update.Key = aws.String(s.table), metaKeyOf(name)
 
-	out, err := s.api.UpdateItem(ctx, in)
+	out, err := s.api.UpdateItem(ctx, update)
 	if err != nil && failedCondition(err) {
 		again := *meta
 		again.ClearPending = ""
@@ -255,7 +254,9 @@ func (s *Store) sendMeta(
 
 // repairMeta writes the record again when the version attribute is of the wrong kind (a string from a hand edit): the
 // version restarts from what a reading of it gives, plus one. The writer holds the lock, so nobody else raises it.
-func (s *Store) repairMeta(ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool) (int64, error) {
+func (s *Store) repairMeta(
+	ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool,
+) (int64, error) {
 	item, err := s.getItem(ctx, metaKeyOf(name))
 	if err != nil {
 		return 0, err
@@ -264,7 +265,8 @@ func (s *Store) repairMeta(ctx context.Context, name string, meta *store.MetaWri
 	var old int64
 
 	if text, ok := item[dynamoproto.AttrVersion].(*types.AttributeValueMemberS); ok {
-		if parsed, parseErr := strconv.ParseInt(strings.TrimSpace(text.Value), numberBase, numberBits); parseErr == nil && parsed > 0 {
+		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(text.Value), numberBase, numberBits)
+		if parseErr == nil && parsed > 0 {
 			old = parsed
 		}
 	}

@@ -31,20 +31,20 @@ const (
 
 // run is the state of one call that writes.
 type run struct {
-	writer  *Writer
-	seg     *segment
-	rep     *Report
-	members map[string]uint8
-	planned map[string]struct{} // the ids of a dry run that were looked up
-	call    callConfig
-	lockErr error // the lock that a swap left, when it could not be released
-	token   string
-	pending string // the pending id that the signal of this call clears
-	chunk   []string
-	stale   int64
-	locked  bool
 	// renewedAt is when the lock was last taken or renewed, by the clock of the writer.
 	renewedAt clock.Mark
+	lockErr   error // the lock that a swap left, when it could not be released
+	seg       *segment
+	rep       *Report
+	members   map[string]uint8
+	planned   map[string]struct{} // the ids of a dry run that were looked up
+	writer    *Writer
+	call      callConfig
+	token     string
+	pending   string // the pending id that the signal of this call clears
+	chunk     []string
+	stale     int64
+	locked    bool
 	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
 	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record    bool // the call records a change that was made elsewhere: it ends its own mark only

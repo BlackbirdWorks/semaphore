@@ -26,19 +26,19 @@ const (
 // metaSuffix ends the metadata key of a segment (redisproto.MetaKey).
 const metaSuffix = "}:meta"
 
-// nameOfMetaKey reads the segment name from a metadata key: the text between the last "{" and the "}:meta" that ends it.
+// nameOfMetaKey reads the segment name from a metadata key: the text between the last "{" and the "}:meta" that ends
+// it.
 func nameOfMetaKey(key string) (string, error) {
 	rest, ok := strings.CutSuffix(key, metaSuffix)
 	if !ok {
 		return "", ErrBadMetaName
 	}
 
-	open := strings.LastIndexByte(rest, '{')
-	if open < 0 {
+	_, name, found := strings.CutLast(rest, "{")
+	if !found {
 		return "", ErrBadMetaName
 	}
 
-	name := rest[open+1:]
 	if dynamoproto.CheckName(name) != nil {
 		return "", ErrBadMetaName
 	}
@@ -46,9 +46,11 @@ func nameOfMetaKey(key string) (string, error) {
 	return name, nil
 }
 
-func str(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func str(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
-func num(value int64) types.AttributeValue {
+func num(value int64) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(value, numberBase)}
 }
 

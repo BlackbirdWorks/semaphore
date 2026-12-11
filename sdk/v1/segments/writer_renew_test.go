@@ -36,11 +36,15 @@ func (s *slowSource) Next() (segmentadmin.Record, error) {
 	return segmentadmin.Record{ID: id}, nil
 }
 
-// TestWriter_lockRenewedDuringLongReads: a call whose input takes longer than the life of the lock renews the lock while it
-// reads, so that it keeps it, and it counts one lock call for each third of the life that passed. The clock is driven
-// by the test (the test runs alone in a child process).
+// TestWriter_lockRenewedDuringLongReads: a call whose input takes longer than the life of the lock renews the lock
+// while it reads, so that it keeps it, and it counts one lock call for each third of the life that
+// passed. The clock is driven by the test (the test runs alone in a child process).
 func TestWriter_lockRenewedDuringLongReads(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
 		mem := segmentstest.NewMemory()
 		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 
@@ -66,7 +70,11 @@ func TestWriter_lockRenewedDuringLongReads(t *testing.T) {
 }
 
 func TestWriter_lockLostDuringLongReads(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
 		mem := segmentstest.NewMemory()
 		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, ids: []string{"a", "b", "c"}, step: 25 * time.Second}

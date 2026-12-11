@@ -54,8 +54,8 @@ type ContractOption func(*contractConfig)
 
 type contractConfig struct{ replaceWrites int }
 
-// WithReplaceWrites sets the commands that a replacement of three members in batches of two reports (default 3: two staged
-// batches and the swap). A store that swaps in one request reports 1.
+// WithReplaceWrites sets the commands that a replacement of three members in batches of two reports (default 3: two
+// staged batches and the swap). A store that swaps in one request reports 1.
 func WithReplaceWrites(writes int) ContractOption {
 	return func(c *contractConfig) { c.replaceWrites = writes }
 }
@@ -522,7 +522,12 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 
 				backend, expire := newStore(t)
 
-				tt.run(t.Context(), t, &harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites}, refOf(t, layout))
+				tt.run(
+					t.Context(),
+					t,
+					&harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites},
+					refOf(t, layout),
+				)
 			})
 		}
 	}

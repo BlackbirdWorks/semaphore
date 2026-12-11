@@ -5,6 +5,7 @@ package dynamostore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -19,9 +20,10 @@ import (
 )
 
 const (
-	segSet  = "vip"
-	segKeys = "cats"
-	other   = "other-writer"
+	segSet     = "vip"
+	segKeys    = "cats"
+	memberKeep = "keep"
+	other      = "other-writer"
 )
 
 var errCrash = errors.New("injected: the writer died")
@@ -38,7 +40,12 @@ func (c *crashing) WriteMeta(ctx context.Context, key string, meta *store.MetaWr
 		return 0, errCrash
 	}
 
-	return c.Store.WriteMeta(ctx, key, meta)
+	version, err := c.Store.WriteMeta(ctx, key, meta)
+	if err != nil {
+		return 0, fmt.Errorf("write meta: %w", err)
+	}
+
+	return version, nil
 }
 
 type rig struct {
@@ -67,7 +74,7 @@ func newRig(t *testing.T) *rig {
 	return &rig{backend: backend, crash: crash, writer: writer}
 }
 
-func (r *rig) ref(name string) *store.Ref {
+func refOf(name string) *store.Ref {
 	layout := store.LayoutSet
 	if name == segKeys {
 		layout = store.LayoutKeys
@@ -81,7 +88,7 @@ func (r *rig) members(t *testing.T, name string) []string {
 
 	var out []string
 
-	require.NoError(t, r.backend.Scan(t.Context(), r.ref(name), func(ids []string) error {
+	require.NoError(t, r.backend.Scan(t.Context(), refOf(name), func(ids []string) error {
 		out = append(out, ids...)
 
 		return nil
@@ -106,36 +113,36 @@ func TestWriter_changes(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rg := newRig(t)
+			env := newRig(t)
 			ctx := t.Context()
 
-			rep, err := rg.writer.Add(ctx, name, []string{"a", "b", "c"})
+			rep, err := env.writer.Add(ctx, name, []string{"a", "b", "c"})
 			require.NoError(t, err)
 			assert.Equal(t, int64(3), rep.Added)
 
-			version, pending := rg.version(t, name)
+			version, pending := env.version(t, name)
 			assert.Equal(t, [2]any{int64(1), ""}, [2]any{version, pending})
 
-			rep, err = rg.writer.Add(ctx, name, []string{"a", "b"}) // no change: no signal, no mark
+			rep, err = env.writer.Add(ctx, name, []string{"a", "b"}) // no change: no signal, no mark
 			require.NoError(t, err)
 			assert.Equal(t, int64(0), rep.Added)
 
-			version, pending = rg.version(t, name)
+			version, pending = env.version(t, name)
 			assert.Equal(t, [2]any{int64(1), ""}, [2]any{version, pending})
 
-			rep, err = rg.writer.Remove(ctx, name, []string{"a", "zz"})
+			rep, err = env.writer.Remove(ctx, name, []string{"a", "zz"})
 			require.NoError(t, err)
 			assert.Equal(t, int64(1), rep.Removed)
 
-			rep, err = rg.writer.Set(ctx, name, []string{"b", "d", "e"})
+			rep, err = env.writer.Set(ctx, name, []string{"b", "d", "e"})
 			require.NoError(t, err)
 			assert.Equal(t, [2]int64{2, 1}, [2]int64{rep.Added, rep.Removed})
-			assert.ElementsMatch(t, []string{"b", "d", "e"}, rg.members(t, name))
+			assert.ElementsMatch(t, []string{"b", "d", "e"}, env.members(t, name))
 
-			version, _ = rg.version(t, name)
+			version, _ = env.version(t, name)
 			assert.Equal(t, int64(3), version) // one signal for each changing call
 
-			stat, err := rg.writer.Stat(ctx, name)
+			stat, err := env.writer.Stat(ctx, name)
 			require.NoError(t, err)
 			assert.Equal(t, int64(3), stat.Count)
 		})
@@ -145,25 +152,25 @@ func TestWriter_changes(t *testing.T) {
 func TestWriter_oversizeSetIsRefusedBeforeAnyWrite(t *testing.T) {
 	t.Parallel()
 
-	rg := newRig(t)
+	env := newRig(t)
 	ids := make([]string, 0, 20_000)
 
 	for i := range 20_000 {
 		ids = append(ids, "member-with-a-long-enough-id-"+strconv.Itoa(i))
 	}
 
-	_, err := rg.writer.Add(t.Context(), segSet, []string{"keep"})
+	_, err := env.writer.Add(t.Context(), segSet, []string{memberKeep})
 	require.NoError(t, err)
 
-	_, err = rg.writer.Add(t.Context(), segSet, ids)
+	_, err = env.writer.Add(t.Context(), segSet, ids)
 	require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge)
-	assert.Equal(t, []string{"keep"}, rg.members(t, segSet))
+	assert.Equal(t, []string{memberKeep}, env.members(t, segSet))
 
-	_, err = rg.writer.Set(t.Context(), segSet, ids)
+	_, err = env.writer.Set(t.Context(), segSet, ids)
 	require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge)
-	assert.Equal(t, []string{"keep"}, rg.members(t, segSet))
+	assert.Equal(t, []string{memberKeep}, env.members(t, segSet))
 
-	version, _ := rg.version(t, segSet)
+	version, _ := env.version(t, segSet)
 	assert.Equal(t, int64(1), version) // the refused calls signalled nothing
 }
 
@@ -174,15 +181,15 @@ func TestWriter_aLiveLockRefusesASecondWriter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rg := newRig(t)
+			env := newRig(t)
 
-			held, err := rg.backend.Lock(t.Context(), rg.ref(name), other, segments.DefaultLockTTL)
+			held, err := env.backend.Lock(t.Context(), refOf(name), other, segments.DefaultLockTTL)
 			require.NoError(t, err)
 			require.True(t, held)
 
-			_, err = rg.writer.Add(t.Context(), name, []string{"a"})
+			_, err = env.writer.Add(t.Context(), name, []string{"a"})
 			require.ErrorIs(t, err, segments.ErrWriterRunning)
-			assert.Empty(t, rg.members(t, name))
+			assert.Empty(t, env.members(t, name))
 
 			// another segment is never blocked
 			sibling := segKeys
@@ -190,7 +197,7 @@ func TestWriter_aLiveLockRefusesASecondWriter(t *testing.T) {
 				sibling = segSet
 			}
 
-			_, err = rg.writer.Add(t.Context(), sibling, []string{"a"})
+			_, err = env.writer.Add(t.Context(), sibling, []string{"a"})
 			require.NoError(t, err)
 		})
 	}
@@ -203,23 +210,23 @@ func TestWriter_aCrashBeforeTheSignalIsRepairedByBump(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			rg := newRig(t)
-			rg.crash.fail = true
+			env := newRig(t)
+			env.crash.fail = true
 
-			_, err := rg.writer.Add(t.Context(), name, []string{"a", "b"})
+			_, err := env.writer.Add(t.Context(), name, []string{"a", "b"})
 			require.Error(t, err)
-			assert.ElementsMatch(t, []string{"a", "b"}, rg.members(t, name)) // the members are in, the signal is not
+			assert.ElementsMatch(t, []string{"a", "b"}, env.members(t, name)) // the members are in, the signal is not
 
-			version, pending := rg.version(t, name)
+			version, pending := env.version(t, name)
 			assert.Equal(t, int64(0), version)
 			assert.NotEmpty(t, pending) // the mark that the next call or Bump finds
 
-			rg.crash.fail = false
+			env.crash.fail = false
 
-			_, err = rg.writer.Bump(t.Context(), name)
+			_, err = env.writer.Bump(t.Context(), name)
 			require.NoError(t, err)
 
-			version, pending = rg.version(t, name)
+			version, pending = env.version(t, name)
 			assert.Equal(t, [2]any{int64(1), ""}, [2]any{version, pending})
 		})
 	}

@@ -244,9 +244,9 @@ func (s *Store) writeChunk(ctx context.Context, requests []types.WriteRequest) e
 	return fmt.Errorf("BatchWriteItem: %w", ErrUnprocessed)
 }
 
-// Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the release of the
-// lock, which the transaction takes when it is free or the token's. So a reader sees the old list or the new one, and the
-// lock is given back in the same step. The list is checked (empty, too large) before anything is written.
+// Replace makes the members exactly the ids of a set segment in ONE transaction: the new set item and the release of
+// the lock, which the transaction takes when it is free or the token's. So a reader sees the old list or the new one,
+// and the lock is given back in the same step. The list is checked (empty, too large) before anything is written.
 func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	name, err := refName(ref)
 	if err != nil {

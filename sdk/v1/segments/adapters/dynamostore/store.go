@@ -77,9 +77,9 @@ type API interface {
 
 // Store is a [store.Store] over a DynamoDB client.
 type Store struct {
-	api    API
-	wait   func(ctx context.Context, delay time.Duration) error
-	table  string
+	api   API
+	wait  func(ctx context.Context, delay time.Duration) error
+	table string
 }
 
 var _ store.Store = (*Store)(nil)

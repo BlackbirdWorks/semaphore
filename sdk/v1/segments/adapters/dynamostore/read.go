@@ -58,16 +58,16 @@ func (s *Store) Scan(ctx context.Context, ref *store.Ref, page func(ids []string
 	})
 }
 
-// queryIndex runs the paged Query of the index for the segment and hands each page (items, or only the count) to fn;
-// fn returning an error stops the query.
+// queryIndex runs the paged Query of the index for the segment and hands each page (items, or only the count) to each;
+// each returning an error stops the query.
 func (s *Store) queryIndex(
 	ctx context.Context, name string, countOnly bool,
-	fn func(items []map[string]types.AttributeValue, count int32) error,
+	each func(items []map[string]types.AttributeValue, count int32) error,
 ) error {
 	var start map[string]types.AttributeValue
 
 	for {
-		in := &dynamodb.QueryInput{
+		input := &dynamodb.QueryInput{
 			TableName: aws.String(s.table), IndexName: aws.String(dynamoproto.IndexMembers),
 			KeyConditionExpression:    aws.String("#s = :seg"),
 			ExpressionAttributeNames:  map[string]string{"#s": dynamoproto.AttrSeg},
@@ -75,15 +75,15 @@ func (s *Store) queryIndex(
 			ExclusiveStartKey:         start,
 		}
 		if countOnly {
-			in.Select = types.SelectCount
+			input.Select = types.SelectCount
 		}
 
-		out, err := s.api.Query(ctx, in)
+		out, err := s.api.Query(ctx, input)
 		if err != nil {
 			return fmt.Errorf("query the index: %w", err)
 		}
 
-		err = fn(out.Items, out.Count)
+		err = each(out.Items, out.Count)
 		if err != nil {
 			return err
 		}
