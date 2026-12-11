@@ -10,13 +10,11 @@ import (
 	"errors"
 	"iter"
 	"time"
-
-	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
-// ErrBadOptions is returned for a call that cannot be sent: a mutating call with no token, or with no segment. It is
-// the same error as the one of the writer options.
-var ErrBadOptions = segmentadmin.ErrBadOptions
+// ErrBadOptions is returned for a call that cannot be sent: a mutating call with no token, or with no segment;
+// the adapter of the port answers it before it sends anything.
+var ErrBadOptions = errors.New("invalid call")
 
 // ErrMaybeChanged is wrapped by an error of [Writer.Replace] that does not say whether the swap happened (the reply
 // was lost, or a step after the swap failed): the writer then tells the relays, as for a partial change.
