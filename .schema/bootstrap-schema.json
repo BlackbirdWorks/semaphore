@@ -511,6 +511,12 @@
                 },
                 "consistentRead": {
                     "type": "boolean"
+                },
+                "daxEndpoint": {
+                    "type": "string"
+                },
+                "daxItemTtl": {
+                    "$ref": "#/$defs/Duration"
                 }
             },
             "additionalProperties": false,

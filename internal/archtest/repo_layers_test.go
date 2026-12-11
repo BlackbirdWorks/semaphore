@@ -70,6 +70,7 @@ func sdkModules() []string {
 		"github.com/redis/go-redis",
 		pkgValkeyGo,
 		"github.com/aws/aws-sdk-go-v2",
+		"github.com/aws/aws-dax-go-v2",
 		"github.com/aws/smithy-go",
 		"cloud.google.com/go",
 		"google.golang.org/api",

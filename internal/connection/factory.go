@@ -94,6 +94,8 @@ type entry struct {
 	s3  *s3.Client
 	// dynamo is the DynamoDB client of a dynamodb entry, built once.
 	dynamo *dynamodb.Client
+	// dax is the DAX client of a dynamodb entry with a daxEndpoint, built once.
+	dax *DAXClient
 	// owned is the HTTP client the factory built for this entry; nil when the caller supplied it.
 	owned *http.Client
 	// roots are the root CAs parsed when the spec was accepted; nil means the system roots.
@@ -111,6 +113,10 @@ func (e *entry) retire() {
 	e.lock.Retire(func() {
 		if e.owned != nil {
 			e.owned.CloseIdleConnections()
+		}
+
+		if e.dax != nil {
+			_ = e.dax.Close() // the client only stops its background refresh and drops its connections
 		}
 	})
 }

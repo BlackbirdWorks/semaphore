@@ -108,6 +108,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.columns.flagName` | string |  |  | restart |  |  |
 | `connections.<name>.columns.flagset` | string |  |  | restart |  |  |
 | `connections.<name>.consistentRead` | boolean |  |  | restart |  | Only for `dynamodb`. |
+| `connections.<name>.daxEndpoint` | string |  |  | restart |  | Only for `dynamodb`. |
+| `connections.<name>.daxItemTtl` | duration |  |  | restart |  | Only for `dynamodb`. |
 | `connections.<name>.table` | string |  | `semaphore_flags` | restart |  | Only for `dynamodb`. |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |
