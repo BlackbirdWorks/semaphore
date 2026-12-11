@@ -435,7 +435,7 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 
 	ids, err := collect(prov, segVIP)
 	assert.Empty(t, ids)
-	assert.NotErrorIs(t, err, dynamosegment.ErrServer, "empty or missing, never an error of type")
+	require.NotErrorIs(t, err, dynamosegment.ErrServer, "empty or missing, never an error of type")
 
 	// NULL is absent: a writer or a hand edit may store it for an emptied set
 	nullItem := itemKey(dynamoproto.MetaPK(segVIP), dynamoproto.SKSet)
