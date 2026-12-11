@@ -275,18 +275,21 @@ func TestDocker_LastUseNeverMovesBack(t *testing.T) {
 	send(t, exp, usageEvent("web", "f", 1, t100))
 	check(t100, now().Add(3*time.Hour))
 
-	// an older use: the condition fails, which is no error, and nothing changes (the index key neither)
-	send(t, exp, usageEvent("web", "f", 1, t100.Add(-50*time.Second)))
+	// an older use, from another relay (the first use that a process sees is written at once): the condition fails,
+	// which is no error, and nothing changes (the index key neither)
+	send(t, tbl.exporter(), usageEvent("web", "f", 1, t100.Add(-50*time.Second)))
 	check(t100, now().Add(3*time.Hour))
 
 	// a newer one moves everything, the expiry too
-	exp.Now = func() time.Time { return now().Add(time.Hour) }
-	send(t, exp, usageEvent("web", "f", 1, t100.Add(50*time.Second)))
+	later := tbl.exporter()
+	later.Now = func() time.Time { return now().Add(time.Hour) }
+	send(t, later, usageEvent("web", "f", 1, t100.Add(50*time.Second)))
 	check(t100.Add(50*time.Second), now().Add(4*time.Hour))
 
 	// a retention of zero removes the expiry
-	exp.LastUsedRetention = 0
-	send(t, exp, usageEvent("web", "f", 1, t100.Add(60*time.Second)))
+	forever := tbl.exporter()
+	forever.LastUsedRetention = 0
+	send(t, forever, usageEvent("web", "f", 1, t100.Add(60*time.Second)))
 
 	item := tbl.get(t, partition, "f")
 	assert.Equal(t, t100.Add(60*time.Second).Unix(), intOf(t, item, "at"))
@@ -361,9 +364,10 @@ func TestDocker_MissingTable(t *testing.T) {
 
 	tbl := newTable(t, false)
 
-	err := tbl.exporter().Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())})
-	require.ErrorIs(t, err, dynamodbexporter.ErrMissingTable)
-	assert.NotContains(t, err.Error(), tbl.name)
+	exp := tbl.exporter()
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
+	assert.Positive(t, exp.Stats().Dirty, "the counts are kept for the next flush")
 }
 
 // poisoner puts a counter whose n is not a number under the key of the first write of a flag, as a damaged table would.
@@ -443,10 +447,9 @@ func (l *lostAnswer) UpdateItem(
 	return out, wrapped(err)
 }
 
-// A flush whose answers were lost fails after it was applied, and the manager then drops its records: the next
-// flush, with a larger count, reads the stored total back from the refusal and writes on top of it. The emulator
-// must return the item with the refusal.
-func TestDocker_DroppedAfterLostAnswerKeepsTheLanded(t *testing.T) {
+// Every answer of a flush is lost although the writes were applied: Export returns nil (the batch is counted), the
+// next flush writes the same absolute totals with the new record, and the sum is exact, one item.
+func TestDocker_LostAnswerCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	tbl := newTable(t, true)
@@ -456,13 +459,14 @@ func TestDocker_DroppedAfterLostAnswerKeepsTheLanded(t *testing.T) {
 	used := now().Add(-time.Minute)
 
 	lossy.on.Store(true)
-	require.Error(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("web", "f", 5, used)}))
+	send(t, exp, usageEvent("web", "f", 5, used))
+	assert.Equal(t, 2, exp.Stats().Dirty)
 	lossy.on.Store(false)
 
-	// the manager dropped the first record; the new one starts another delivery and is larger
 	send(t, exp, usageEvent("web", "f", 9, used.Add(time.Second)))
 
 	sum, found := tbl.total(t, dynamoschema.HourPK("web", used.Truncate(time.Hour)), "f")
 	assert.EqualValues(t, 14, sum)
 	assert.Equal(t, 1, found)
+	assert.Zero(t, exp.Stats().Dirty)
 }

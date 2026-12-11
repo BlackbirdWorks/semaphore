@@ -208,7 +208,7 @@ func (c *Client) BatchGetItem(
 
 		for _, k := range request.Keys {
 			held, ok := t.replicas[region][itemKey{pk: text(k["pk"]), sk: text(k["sk"])}]
-			if !ok {
+			if !ok || held.attrs == nil {
 				continue
 			}
 
@@ -236,7 +236,7 @@ func (c *Client) partition(region string, req *dynamodb.QueryInput) []row {
 	var rows []row
 
 	for key, held := range c.table.replicas[region] {
-		if key.pk != partitionKey || (req.ExclusiveStartKey != nil && key.sk <= start) {
+		if held.attrs == nil || key.pk != partitionKey || (req.ExclusiveStartKey != nil && key.sk <= start) {
 			continue
 		}
 

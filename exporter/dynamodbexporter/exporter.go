@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -44,18 +42,11 @@ var (
 // errPanic is the failure of one write that panicked in the client, under [ErrWrite].
 var errPanic = errors.New("dynamodbexporter: a write panicked")
 
-// errConflict is the failure of a counter write that found a stored total it had not counted, when the flush had no
-// round left to write on top of it: the repeat of the flush does.
-var errConflict = errors.New("dynamodbexporter: a stored total was not counted yet")
-
 const (
 	// DefaultTable is the table of an entry that sets none.
 	DefaultTable = dynamoschema.DefaultTable
 	// maxInFlight is the number of UpdateItem calls of one flush that run at once.
 	maxInFlight = 16
-	// rounds is the number of times an item that failed for a reason that may pass is sent in one flush: the first
-	// time and one repeat. The SDK client repeats a throttled call by itself, with a backoff, inside each of them.
-	rounds = 2
 )
 
 const componentExporter = "exporter"
@@ -69,6 +60,8 @@ type Exporter struct {
 	Table string
 	// droppedCode is the code of the answers that made the last flush drop items, empty for none.
 	droppedCode string
+	// logger is the logger that the last export carried, for [Exporter.Close], which has no context.
+	logger *slog.Logger
 	// ledger holds the running totals of this writer; flushMu serializes the flushes that use it.
 	ledger            ledger
 	DailyRetention    time.Duration
@@ -97,17 +90,22 @@ func CheckTable(name string) error {
 	return nil
 }
 
-// Tracked is the number of running totals that the exporter holds in memory: the flags of the buckets that are not
-// past their end plus one hour. It is bounded by the number of flags and does not grow with the evaluations.
-func (e *Exporter) Tracked() int {
+// Stats is the state of the writes of this exporter, see [Stats].
+func (e *Exporter) Stats() Stats {
 	e.flushMu.Lock()
 	defer e.flushMu.Unlock()
 
-	return e.ledger.tracked()
+	return e.ledger.snapshot()
 }
 
-// Export writes the records: one UpdateItem for each last use and each bucket of each flag, with at most
-// 16 in flight.
+// Export counts the records and writes the totals. The ledger takes EVERY record of the batch into its running totals
+// first (they are the counts of this relay from then on), marks the totals dirty, and then writes the absolute total of
+// every dirty key (and the seal of the closed ones, and the last uses that are due): one UpdateItem each, with at most
+// 16 in flight. A write that fails leaves its key dirty, and the next Export writes it again with whatever the total is
+// then. Export therefore returns nil once the batch is counted, also when writes failed: the manager must not send
+// the records again, they are counted already. It fails only for a batch it cannot count (a record that is not a
+// usage record, see [usagefold.ErrUnsupportedEvent] and [usagefold.ErrBadRecord]), a table that cannot be, no client,
+// and a flush in which DynamoDB refused every item for good.
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	if len(events) == 0 {
 		return nil
@@ -137,33 +135,68 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	e.flushMu.Lock()
 	defer e.flushMu.Unlock()
 
-	counters, err := e.ledger.plan(now, batch, deliveryOf(events[0]))
+	skipped, err := e.ledger.absorb(now, batch)
 	if err != nil {
 		return err
 	}
 
-	items, skipped := itemsOf(table, batch, counters)
 	e.noteSkipped(ctx, skipped)
 
-	if len(items) == 0 {
-		e.ledger.commit(counters)
+	e.mu.Lock()
+	e.logger = logctx.From(ctx)
+	e.mu.Unlock()
 
+	return e.flush(ctx, table, now, false)
+}
+
+// Close writes what is still dirty, one last time, and reports what could not be written. The relay calls it after
+// the manager stopped and flushed (see the package documentation). A crash or a kill loses the counts that were
+// absorbed since the last successful write of their keys, as any in-memory buffer does.
+func (e *Exporter) Close() error {
+	e.flushMu.Lock()
+	defer e.flushMu.Unlock()
+
+	if e.Client == nil {
+		return nil
+	}
+
+	e.mu.Lock()
+	logger := e.logger
+	e.mu.Unlock()
+
+	ctx := context.Background()
+	if logger != nil {
+		ctx = logctx.With(ctx, logger)
+	}
+
+	flushErr := e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
+
+	left := e.ledger.unwritten()
+	if left == 0 {
+		return flushErr
+	}
+
+	e.ledger.stats.Lost += left
+
+	logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelError,
+		"the usage exporter stops with counts that DynamoDB did not take: they are lost", slog.Int("writes", left))
+
+	return fmt.Errorf("%w: %d writes were not made when the exporter closed", ErrWrite, left)
+}
+
+// flush writes the plan of the ledger and settles the answers.
+func (e *Exporter) flush(ctx context.Context, table string, now time.Time, final bool) error {
+	counters, lasts := e.ledger.plan(now, final)
+
+	items := itemsOf(table, counters, lasts)
+	if len(items) == 0 {
 		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
 	defer cancel()
 
-	err = e.write(ctx, items)
-	if err != nil {
-		e.ledger.fail(counters)
-
-		return err
-	}
-
-	e.ledger.commit(counters)
-
-	return nil
+	return e.settle(ctx, now, items, e.write(ctx, items))
 }
 
 func (e *Exporter) timeout() time.Duration {
@@ -182,11 +215,9 @@ func (e *Exporter) clockNow() time.Time {
 	return clock.Now().UTC()
 }
 
-// write sends the items and settles the answers. Only the items that failed for a reason that may pass are sent
-// again within the flush (see [rounds]); one that was applied is never sent again by the flush. A flush that fails
-// as a whole is sent again by its manager, with all of its items: see the package documentation for what that counts
-// twice.
-func (e *Exporter) write(ctx context.Context, items []item) error {
+// write sends the items once, with at most 16 in flight. An item that fails stays dirty in the ledger and is sent
+// again by the next flush.
+func (e *Exporter) write(ctx context.Context, items []item) []outcome {
 	results := make([]outcome, len(items))
 	pending := make([]int, len(items))
 
@@ -194,36 +225,66 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 		pending[i] = i
 	}
 
-	for round := 0; round < rounds && len(pending) > 0; round++ {
-		e.fanOut(ctx, items, pending, results)
+	e.fanOut(ctx, items, pending, results)
 
-		again, err := e.settleRound(ctx, items, results)
-		if err != nil {
-			return err
-		}
+	return results
+}
 
-		pending = again
-	}
+// settle gives the answers to the ledger and logs what failed (once for the flush, with counts). It fails only for a
+// flush in which every item was refused for good.
+func (e *Exporter) settle(ctx context.Context, now time.Time, items []item, results []outcome) error {
+	var (
+		lost    drops
+		failed  int
+		missing bool
+		class   error
+	)
 
-	e.noteMissing(ctx, false)
+	for i, got := range results {
+		ok := got.state == stateDone
 
-	// a flush that fails judges no state change of the drops: the manager sends it again, and the next flush that
-	// completes says whether the drops go on
-	for _, got := range results {
-		if got.state == stateRetry {
-			return fmt.Errorf("%w: %w", ErrWrite, got.class)
-		}
-	}
-
-	var lost drops
-
-	for _, got := range results {
 		if got.state == stateRefused {
 			lost.add(got.code)
 		}
+
+		if got.state == stateMissing {
+			missing = true
+		}
+
+		if ok {
+			e.ledger.stats.Written++
+		}
+
+		if got.state == stateRetry || got.state == stateMissing {
+			failed++
+
+			class = cmp.Or(class, got.class)
+		}
+
+		if items[i].counter != nil {
+			e.ledger.settleCounter(*items[i].counter, ok, got.state == stateRefused)
+
+			continue
+		}
+
+		e.ledger.settleLast(*items[i].last, ok || got.state == stateRefused, now)
 	}
 
-	e.noteDropped(ctx, lost)
+	e.ledger.stats.Failed += failed
+
+	e.noteMissing(ctx, missing)
+
+	if failed > 0 {
+		logctx.Component(logctx.From(ctx), componentExporter).LogAttrs(ctx, slog.LevelWarn,
+			"the usage exporter could not write some counts: they are kept and written again by the next flush",
+			slog.Int("failed", failed), slog.Int("writes", len(items)), slog.Int("dirty", e.ledger.remaining()),
+			slogkit.Err(class))
+	}
+
+	// a flush that fails judges no state change of the drops: the next flush that completes says whether they go on
+	if failed == 0 {
+		e.noteDropped(ctx, lost)
+	}
 
 	// every item was refused for good: a validator or a limit that refuses all is a failing exporter, not a drop
 	if lost.count == len(items) {
@@ -231,47 +292,6 @@ func (e *Exporter) write(ctx context.Context, items []item) error {
 	}
 
 	return nil
-}
-
-// settleRound reads the answers of one round: it returns the items to send again (those that failed for a reason that
-// may pass, and the counters that were written on top of a stored total) or the error of a missing table.
-func (e *Exporter) settleRound(ctx context.Context, items []item, results []outcome) ([]int, error) {
-	var again []int
-
-	for i, got := range results {
-		if got.state == stateMissing {
-			return nil, e.missing(ctx)
-		}
-
-		if got.state == stateConflict {
-			got = e.settleConflict(&items[i], got)
-			results[i] = got
-		}
-
-		if got.state == stateRetry {
-			again = append(again, i)
-		}
-	}
-
-	return again, nil
-}
-
-// settleConflict is the answer to a refused write. A last use that is refused is done. A counter that is refused
-// because the store holds a total that this writer has not counted (the flush that wrote it failed, and its records
-// were dropped by the manager afterwards) takes that total as counted and is written again on top of it: the total is
-// the stored one plus the count of this delivery, so that nothing that landed is lost and nothing is counted twice.
-// A refusal that carries no total is done, as before.
-func (e *Exporter) settleConflict(target *item, got outcome) outcome {
-	written := target.counter
-	if written == nil || !got.hasStored {
-		return outcome{state: stateDone}
-	}
-
-	e.ledger.rebase(written.key, got.stored)
-	written.base = got.stored
-	*target = counterItem(aws.ToString(target.input.TableName), written)
-
-	return outcome{state: stateRetry, class: errConflict}
 }
 
 // fanOut sends the pending items with at most 16 in flight and waits for all workers before it returns. A
@@ -302,13 +322,6 @@ func (e *Exporter) fanOut(ctx context.Context, items []item, pending []int, resu
 	}
 
 	group.Wait()
-}
-
-// missing is the failure of a flush whose table does not exist; it logs when the state changes.
-func (e *Exporter) missing(ctx context.Context) error {
-	e.noteMissing(ctx, true)
-
-	return ErrMissingTable
 }
 
 // drops counts the items that the service refused for a reason that never changes, and the code of the first.

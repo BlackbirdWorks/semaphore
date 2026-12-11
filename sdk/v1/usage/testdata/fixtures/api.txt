@@ -290,6 +290,7 @@ const (
 const DefaultTable = "semaphore_usage"
 const LastIndex = "last-index"
 const MaxFlagBytes = 991
+const MaxLegacyFlagBytes = 1003
 const WriterWidth = 32
 func CounterRange(flag string) (string, string)
 func CounterSK(flag, writer string) string
@@ -301,6 +302,7 @@ func HourPK(flagSet string, start "time".Time) string
 func LastGSK(at int64, flag string) (string, bool)
 func LastPK(flagSet string) string
 func LegacyDayPK(flagSet string, start "time".Time) string
+func LegacyHoldableFlag(flag string) bool
 func LegacyHourPK(flagSet string, start "time".Time) string
 func Reduce(err error) error
 func SplitCounterSK(sortKey string) (string, string, bool)

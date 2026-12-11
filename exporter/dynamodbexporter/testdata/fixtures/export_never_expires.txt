@@ -12,24 +12,18 @@ value :gsk = 00000000004085207970#f
 
 table semaphore_usage
 key u2#d#2099-06-15#a | f#<writer>/00000000
-update SET #n = :n, #exp = :exp, #f = :f
-condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
+update SET #n = :n, #exp = :exp
+condition attribute_not_exists(#n) OR #n <= :n
 name #exp = exp
-name #f = f
 name #n = n
 value :exp = 4085258400
-value :f = acf68cba9797e732
-value :m = 0
 value :n = 1
 
 table semaphore_usage
 key u2#h#2099-06-15T11#a | f#<writer>/00000000
-update SET #n = :n, #exp = :exp, #f = :f
-condition attribute_not_exists(#n) OR #n <= :m OR (#f = :f AND #n <= :n)
+update SET #n = :n, #exp = :exp
+condition attribute_not_exists(#n) OR #n <= :n
 name #exp = exp
-name #f = f
 name #n = n
 value :exp = 4085211600
-value :f = acf68cba9797e732
-value :m = 0
 value :n = 1

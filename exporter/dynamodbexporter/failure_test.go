@@ -1,19 +1,17 @@
 package dynamodbexporter_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -49,8 +47,8 @@ func (f *fake) counted(key string) int {
 	return total
 }
 
-// An item that the service APPLIED but whose answer was lost is sent again by the flush, which then succeeds: the call
-// sets the same absolute total, so the item is counted once (the fake records a call as applied before it answers).
+// An item that the service APPLIED but whose answer was lost stays dirty: the next flush sets the same absolute total
+// again (plus what was counted meanwhile), so the item is counted once. Export returns nil: the batch is counted.
 func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 	t.Parallel()
 
@@ -61,18 +59,17 @@ func TestExporter_Export_AnswerLostCountsOnce(t *testing.T) {
 
 		return nil
 	}}
+	exp := newExporter(client)
 
-	err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())})
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 5, now())}))
+	assert.Equal(t, 1, exp.Stats().Dirty, "the hour of f1 stays dirty")
+	assert.Equal(t, 1, exp.Stats().Failed)
 
-	require.NoError(t, err)
-	assert.Equal(t, 5, client.counted(hourKeyF1), "5 sent, applied twice, set to the same total")
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f1", 2, now())}))
+	assert.Equal(t, 7, client.counted(hourKeyF1), "5 sent and applied, then set to 7 in one write: counted once")
 	assert.Equal(t, 2, client.tried(hourKeyF1))
-	assert.Equal(
-		t,
-		5,
-		client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"),
-		"an item with no lost answer is counted once",
-	)
+	assert.Equal(t, 7, client.counted("u2#d#2099-06-15#a | f1#<writer>/00000000"))
+	assert.Zero(t, exp.Stats().Dirty)
 }
 
 // A table that does not exist stops the sending: the calls that are not sent yet are not sent. The fake answers every
@@ -90,12 +87,12 @@ func TestExporter_Export_MissingTableStopsSending(t *testing.T) {
 
 	err := newExporter(client).Export(t.Context(), events)
 
-	require.ErrorIs(t, err, dynamodbexporter.ErrMissingTable)
+	require.NoError(t, err)
 	assert.Less(t, client.seen()*2, 60*3, "far fewer calls than items")
 }
 
-// How each kind of answer for ONE item is settled: the answers that never change are dropped, the others fail the flush
-// after one repeat, and the items that did succeed are sent again by every repeat of the failing flush (documented).
+// How each kind of answer for ONE item is settled: the answers that never change are dropped, the others leave the key
+// dirty (logged, tried again by the next flush), and the flush returns nil.
 func TestExporter_Export_FailureClasses(t *testing.T) {
 	t.Parallel()
 
@@ -118,17 +115,17 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 		{
 			name: "AccessDeniedException is a fault of the configuration: the flush fails",
 			code: "AccessDeniedException", wantCode: "AccessDeniedException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 		{
 			name: "UnrecognizedClientException is a fault of the configuration: the flush fails",
 			code: "UnrecognizedClientException", wantCode: "UnrecognizedClientException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 		{
 			name: "an unknown code is retried once and fails the flush",
 			code: "SomethingNewException", wantCode: "SomethingNewException",
-			wantFail: true, wantFailing: 4, wantOthers: 2,
+			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 	}
 
@@ -148,24 +145,17 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 			exp := newExporter(client)
 
 			for range 2 {
-				err := exp.Export(ctx, events)
-
-				if !tt.wantFail {
-					require.NoError(t, err)
-
-					continue
-				}
-
-				require.ErrorIs(t, err, dynamodbexporter.ErrWrite)
-				require.ErrorIs(t, err, store.ErrReplied)
-
-				code, ok := store.ReplyCode(err)
-				require.True(t, ok)
-				assert.Equal(t, tt.wantCode, code)
-				assert.NotContains(t, err.Error(), "secret")
+				require.NoError(t, exp.Export(ctx, events))
 			}
 
-			// two flushes: the failing item is sent once or twice in each, the others once in each
+			// two flushes: each item is sent once in each
+			if tt.wantFail {
+				failures := logs.FilterMessageSnippet("could not write some counts")
+				require.Equal(t, 2, failures.Len())
+				assert.Contains(t, fmt.Sprint(failures.All()[0].ContextMap()), tt.wantCode)
+				assert.Equal(t, 1, exp.Stats().Dirty)
+			}
+
 			assert.Equal(t, tt.wantFailing, client.tried(hourKeyF2))
 			assert.Equal(t, tt.wantOthers, client.tried(hourKeyF1))
 			assert.Equal(t, tt.wantDropLogs, logs.FilterMessageSnippet("drops counts").Len())
@@ -199,7 +189,7 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 
 	refusing = false
 
-	require.Error(t, exp.Export(ctx, events))
+	require.NoError(t, exp.Export(ctx, events))
 
 	refusing = true
 
@@ -213,53 +203,24 @@ func TestExporter_Export_DropLogIgnoresFailedFlush(t *testing.T) {
 	}
 }
 
-// A counter write that is refused with a stored total the writer did not count is written again on top of it, once;
-// a refusal that carries no total is final.
-func TestExporter_Export_StoredTotalNotCounted(t *testing.T) {
+// A counter write that the condition refuses is a success: a larger total of this writer is stored already. It is
+// written once, not repeated, and the key is clean.
+func TestExporter_Export_RefusalIsSuccess(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		item map[string]types.AttributeValue
-		name string
-		// wantCalls is the number of calls for the hour counter, wantN the :n of the last one
-		wantN     string
-		wantCalls int
-	}{
-		{
-			name:      "a stored total",
-			item:      map[string]types.AttributeValue{"n": &types.AttributeValueMemberN{Value: "9"}},
-			wantCalls: 2, wantN: "10",
-		},
-		{name: "no total in the refusal", wantCalls: 1, wantN: "1"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			client := &fake{answer: func(key string, attempt int) error {
-				if attempt == 1 && strings.HasPrefix(key, "u2#h#") {
-					return &types.ConditionalCheckFailedException{Item: tt.item}
-				}
-
-				return nil
+	client := &fake{answer: func(key string, _ int) error {
+		if strings.HasPrefix(key, "u2#h#") {
+			return &types.ConditionalCheckFailedException{Item: map[string]types.AttributeValue{
+				"n": &types.AttributeValueMemberN{Value: "9"},
 			}}
+		}
 
-			err := newExporter(client).Export(t.Context(), []exporter.ExportableEvent{
-				usageEvent("a", "f", 1, now()),
-			})
-			require.NoError(t, err)
+		return nil
+	}}
+	exp := newExporter(client)
 
-			var hourly []*dynamodb.UpdateItemInput
-
-			for _, call := range client.calls {
-				if strings.HasPrefix(attr(call.Key["pk"]), "u2#h#") {
-					hourly = append(hourly, call)
-				}
-			}
-
-			require.Len(t, hourly, tt.wantCalls)
-			assert.Equal(t, tt.wantN, attr(hourly[len(hourly)-1].ExpressionAttributeValues[":n"]))
-		})
-	}
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
+	assert.Equal(t, 1, client.tried("u2#h#2099-06-15T12#a | f#<writer>/00000000"))
+	assert.Zero(t, exp.Stats().Dirty)
+	assert.Zero(t, exp.Stats().Failed)
 }

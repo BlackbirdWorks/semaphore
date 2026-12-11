@@ -1,23 +1,27 @@
 package dynamodbexporter
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"hash/fnv"
+	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
 const (
 	// lateness is how long after its end a bucket keeps the running totals of this writer. A record of a bucket that
-	// is older than that goes the late way (see [ledger.plan]). Together with the number of flags it bounds the memory
-	// of the ledger: at most two hourly and two daily buckets are open at any time, and each is held for one hour
-	// after its end at most.
+	// is older than that, and that has no running total any more, goes the late way (see [ledger.absorb]).
 	lateness = time.Hour
+	// maxDirtyAge is how long a total that could not be written is kept after its bucket closed: older than that it
+	// is dropped (and counted in [Stats.Aged]), so that a store that stays down does not grow the memory for ever.
+	maxDirtyAge = 24 * time.Hour
+	// lastUseInterval is how often one relay writes the last use of one flag: the first use it sees in the process, and
+	// then at most once in this time.
+	lastUseInterval = 10 * time.Minute
 	// writerBytes is the number of random bytes of the identity of a writer: 96 bits, so that the writers of one
 	// bucket (hundreds) never meet.
 	writerBytes = 12
@@ -35,32 +39,77 @@ type bucketKey struct {
 	day        bool
 }
 
-// counter is one write of a flush: the absolute total of this writer in one bucket, which is base (what the writer has
-// counted and the store holds) plus delta (the count of this delivery), and the key part that names the writer.
-type counter struct {
+// total is the running total of one key. Clean means the store holds it (or a larger total of this writer).
+type total struct {
 	expire time.Time
-	// delivery names the delivery of the flush: a hash of its first record. A repeat of the flush starts with the same
-	// record, so it has the same name; a flush after the records were dropped starts with another.
-	delivery string
-	writer   string
-	key      bucketKey
-	base     int64
-	delta    int64
+	// since is when the key was made in memory: with the end of its bucket it dates the age cap.
+	since time.Time
+	count int64
+	dirty bool
 }
 
-func (c *counter) late() bool { return c.key.generation != 0 }
+// lastKey names the last use of one flag.
+type lastKey struct {
+	set  string
+	flag string
+}
 
-// ledger is what one exporter knows of what it wrote: the running total of each flag in each bucket that is not past
-// its end plus [lateness]. Its methods are called under the lock of the exporter's flush.
-type ledger struct {
-	totals map[bucketKey]int64
-	// failed holds the keys of the normal way of the last flush that failed: the manager sends the same records again,
-	// so these keys keep the normal way (and the totals they were staged from) even when the bucket is past its
-	// lateness by then.
-	failed map[bucketKey]struct{}
+// lastUse is the newest use of a flag that this relay has seen. written is the time of the last successful write.
+type lastUse struct {
+	expire  time.Time
+	written time.Time
+	at      int64
+	// everWritten is false until the first write of this entry succeeded.
+	everWritten bool
+	dirty       bool
+}
+
+// write is one counter write of a flush: the absolute total of one key. A seal is the last write of a closed bucket.
+type write struct {
+	expire time.Time
+	key    bucketKey
 	writer string
-	// generation is the number of flushes that made late writes: it names the next one. It moves only when a flush
-	// that has late writes succeeded, so that the repeat of a failed flush writes the same keys.
+	total  int64
+	seal   bool
+}
+
+// lastWrite is one last-use write of a flush.
+type lastWrite struct {
+	expire time.Time
+	key    lastKey
+	at     int64
+}
+
+// Stats is what the exporter knows about its own writes. The counts are since the start of the process.
+type Stats struct {
+	// Tracked is the number of running totals held in memory (clean and dirty).
+	Tracked int
+	// Dirty is the number of totals that are not written yet: absorbed from records the manager already considers
+	// delivered, and written again at every flush until the store takes them.
+	Dirty int
+	// Written is the number of writes (counters and last uses) that the store took. A write that the condition refused
+	// counts: a newer value, or a larger total of this writer, was stored already.
+	Written int
+	// Failed is the number of writes that failed for a reason that may pass (each is tried again by the next flush).
+	Failed int
+	// Aged is the number of totals dropped because they stayed unwritten for longer than the age cap.
+	Aged int
+	// Refused is the number of items that DynamoDB refused for good and that were dropped.
+	Refused int
+	// Lost is the number of totals that the last Close could not write.
+	Lost int
+}
+
+// ledger is what one exporter knows of what it counted: the running total of each flag in each bucket that is not past
+// its end plus [lateness], whether the store holds it, and the last uses not written yet. The exporter owns the
+// counts: a record is absorbed once, whatever happens to the writes. Its methods are called under the lock of the
+// exporter's flush.
+type ledger struct {
+	totals map[bucketKey]*total
+	last   map[lastKey]*lastUse
+	writer string
+	stats  Stats
+	// generation is the number of the last late write: a late record gets a fresh one, so its item is new.
 	generation uint32
 }
 
@@ -86,28 +135,13 @@ func (l *ledger) writerKey(generation uint32) string {
 	return fmt.Sprintf("%s%08x", l.writer, generation)
 }
 
-// tracked is the number of running totals held.
-func (l *ledger) tracked() int { return len(l.totals) }
+func (l *ledger) snapshot() Stats {
+	out := l.stats
+	out.Tracked = len(l.totals)
 
-// evict drops the totals of the buckets that are past their end plus [lateness]. The keys of a failed flush stay (the
-// repeat starts from them), and so do the late ones (they are dropped when their flush is committed).
-func (l *ledger) evict(now time.Time) {
-	for k := range l.totals {
-		_, failed := l.failed[k]
-		if k.generation == 0 && !failed && !now.Before(bucketEnd(k).Add(lateness)) {
-			delete(l.totals, k)
-		}
-	}
-}
+	out.Dirty = l.remaining()
 
-// rebase takes a total that the store holds and this writer has not counted (a write of a flush whose records were
-// dropped afterwards) as counted: later writes start from it.
-func (l *ledger) rebase(k bucketKey, stored int64) {
-	if l.totals == nil {
-		l.totals = map[bucketKey]int64{}
-	}
-
-	l.totals[k] = stored
+	return out
 }
 
 func bucketEnd(key bucketKey) time.Time {
@@ -119,37 +153,83 @@ func bucketEnd(key bucketKey) time.Time {
 	return time.Unix(key.start, 0).Add(span)
 }
 
-// plan makes the counter writes of one flush from the batch (the counts of THIS flush): the total of a bucket that is
-// still held is its running total plus the count, written in full (the keys are the normal writer key). A bucket that
-// is past its end plus [lateness] and that no earlier failed flush wrote is the late way: the count alone is written
-// under a writer key of the next generation, which no write of this writer has used, and nothing of it is kept.
-// Nothing changes in the ledger until [ledger.commit].
-func (l *ledger) plan(now time.Time, batch usagefold.Batch, delivery string) ([]counter, error) {
+func closed(key bucketKey, now time.Time) bool { return !now.Before(bucketEnd(key).Add(lateness)) }
+
+// absorb counts every record of the batch into the running totals and marks the keys dirty. A bucket that is closed
+// and has no total in memory takes the late way: a fresh key under the next generation, which no write of this writer
+// has used. It returns the number of flags that DynamoDB cannot hold (left out).
+func (l *ledger) absorb(now time.Time, batch usagefold.Batch) (int, error) {
 	_, err := l.identity()
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 
-	l.evict(now)
+	if l.totals == nil {
+		l.totals = map[bucketKey]*total{}
+		l.last = map[lastKey]*lastUse{}
+	}
 
-	var out []counter
+	skipped := 0
+	late := l.generation + 1
+	usedLate := false
 
 	for _, name := range batch.SetNames() {
+		set := batch.Sets[name]
+
 		if !dynamoschema.HoldableSet(name) {
+			skipped += len(set.FlagKeys())
+
 			continue
 		}
 
-		set := batch.Sets[name]
-		out = l.planBuckets(out, now, delivery, name, set.Hours, false)
-		out = l.planBuckets(out, now, delivery, name, set.Days, true)
+		for _, flag := range set.FlagKeys() {
+			if !l.absorbLast(name, flag, set) {
+				skipped++
+			}
+		}
+
+		usedLate = l.absorbBuckets(now, name, set.Hours, false, late) || usedLate
+		usedLate = l.absorbBuckets(now, name, set.Days, true, late) || usedLate
 	}
 
-	return out, nil
+	if usedLate {
+		l.generation = late
+	}
+
+	return skipped, nil
 }
 
-func (l *ledger) planBuckets(
-	out []counter, now time.Time, delivery, set string, buckets []usagefold.Bucket, day bool,
-) []counter {
+func (l *ledger) absorbLast(set, flag string, fold *usagefold.Set) bool {
+	used := fold.Last[flag]
+
+	_, ok := dynamoschema.LastGSK(used, flag)
+	if !ok || !dynamoschema.HoldableFlag(flag) {
+		return false
+	}
+
+	key := lastKey{set: set, flag: flag}
+
+	held := l.last[key]
+	if held == nil {
+		held = &lastUse{}
+		l.last[key] = held
+	}
+
+	if !held.dirty || used >= held.at {
+		held.at = used
+		held.expire = fold.LastExpireAt
+	}
+
+	held.dirty = true
+
+	return true
+}
+
+func (l *ledger) absorbBuckets(
+	now time.Time, set string, buckets []usagefold.Bucket, day bool, late uint32,
+) bool {
+	usedLate := false
+
 	for _, bucket := range buckets {
 		for _, flag := range bucket.FlagKeys() {
 			if !dynamoschema.HoldableFlag(flag) {
@@ -157,76 +237,161 @@ func (l *ledger) planBuckets(
 			}
 
 			key := bucketKey{set: set, flag: flag, start: bucket.Start.Unix(), day: day}
-			_, retry := l.failed[key]
 
-			if !retry && !now.Before(bucketEnd(key).Add(lateness)) {
-				key.generation = l.generation + 1
+			held := l.totals[key]
+			if held == nil && closed(key, now) {
+				key.generation = late
+				usedLate = true
+				held = l.totals[key]
 			}
 
-			made := counter{
-				key: key, expire: bucket.ExpireAt, delta: bucket.Counts[flag], delivery: delivery,
-				base: l.totals[key], writer: l.writerKey(key.generation),
+			if held == nil {
+				held = &total{since: now}
+				l.totals[key] = held
 			}
 
-			out = append(out, made)
+			held.count += bucket.Counts[flag]
+			held.expire = bucket.ExpireAt
+			held.dirty = true
 		}
 	}
 
-	return out
+	return usedLate
 }
 
-// commit takes a plan whose flush succeeded into the ledger. The late ones keep nothing.
-func (l *ledger) commit(plan []counter) {
-	if l.totals == nil {
-		l.totals = map[bucketKey]int64{}
+// plan lists what a flush writes: every dirty total, the seal of every closed clean total, and the last uses that are
+// due. It first drops the totals that are past the age cap. With final set (the close of the exporter) every dirty
+// last use is due, and no seal is made.
+func (l *ledger) plan(now time.Time, final bool) ([]write, []lastWrite) {
+	l.age(now)
+
+	var writes []write
+
+	for key, held := range l.totals {
+		switch {
+		case held.dirty:
+			writes = append(writes, write{key: key, writer: l.writerKey(key.generation), total: held.count, expire: held.expire})
+		case !final && key.generation == 0 && closed(key, now):
+			writes = append(writes, write{key: key, writer: l.writerKey(key.generation), total: held.count, expire: held.expire, seal: true})
+		}
 	}
 
-	late := false
+	slices.SortFunc(writes, compareWrites)
 
-	for i := range plan {
-		made := &plan[i]
-		if made.late() {
-			late = true
+	var lasts []lastWrite
 
+	for key, held := range l.last {
+		if held.dirty && (final || !held.everWritten || now.Sub(held.written) >= lastUseInterval) {
+			lasts = append(lasts, lastWrite{key: key, at: held.at, expire: held.expire})
+		}
+
+		if !held.dirty && now.Sub(held.written) >= lastUseInterval {
+			delete(l.last, key)
+		}
+	}
+
+	slices.SortFunc(lasts, func(a, b lastWrite) int {
+		return cmp.Or(cmp.Compare(a.key.set, b.key.set), cmp.Compare(a.key.flag, b.key.flag))
+	})
+
+	return writes, lasts
+}
+
+func compareWrites(a, b write) int {
+	return cmp.Or(
+		cmp.Compare(a.key.set, b.key.set), compareBool(a.key.day, b.key.day), cmp.Compare(a.key.start, b.key.start),
+		cmp.Compare(a.key.flag, b.key.flag), cmp.Compare(a.key.generation, b.key.generation),
+	)
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+
+	return 1
+}
+
+// age drops the dirty totals whose bucket closed, and which were held, for longer than [maxDirtyAge].
+func (l *ledger) age(now time.Time) {
+	for key, held := range l.totals {
+		if !held.dirty {
 			continue
 		}
 
-		l.totals[made.key] = made.base + made.delta
-	}
-
-	if late {
-		l.generation++
-
-		for k := range l.totals {
-			if k.generation != 0 {
-				delete(l.totals, k)
-			}
+		from := bucketEnd(key)
+		if held.since.After(from) {
+			from = held.since
 		}
-	}
 
-	l.failed = nil
-}
-
-// fail notes the keys of a plan whose flush failed: some of its writes may have been applied.
-func (l *ledger) fail(plan []counter) {
-	if l.failed == nil {
-		l.failed = map[bucketKey]struct{}{}
-	}
-
-	for i := range plan {
-		if !plan[i].late() {
-			l.failed[plan[i].key] = struct{}{}
+		if now.Sub(from) >= maxDirtyAge {
+			delete(l.totals, key)
+			l.stats.Aged++
 		}
 	}
 }
 
-// deliveryOf names the delivery of a flush by its first record: the manager keeps the records in order and sends the
-// ones that failed again at the head of the next batch, so a repeat starts with the same record, while a flush after
-// the manager dropped records starts with another one.
-func deliveryOf(first exporter.ExportableEvent) string {
-	sum := fnv.New64a()
+// settleCounter takes the answer to one counter write. ok is true when the store holds the total (or a larger total of
+// this writer); gone is true when the item was refused for good and is dropped.
+func (l *ledger) settleCounter(done write, ok, gone bool) {
+	held := l.totals[done.key]
+	if held == nil {
+		return
+	}
 
-	_, _ = fmt.Fprintf(sum, "%d\x00%s\x00%s", first.GetCreationDate(), first.GetUserKey(), first.GetKey())
+	switch {
+	case gone:
+		delete(l.totals, done.key)
 
-	return fmt.Sprintf("%016x", sum.Sum64())
+		l.stats.Refused++
+	case !ok:
+		held.dirty = true
+	case done.seal || done.key.generation != 0:
+		// the total that was written is the one the key holds, unless a record came in meanwhile (not possible under the
+		// lock of the flush)
+		delete(l.totals, done.key)
+	default:
+		held.dirty = false
+	}
+}
+
+// settleLast takes the answer to one last-use write.
+func (l *ledger) settleLast(done lastWrite, ok bool, now time.Time) {
+	held := l.last[done.key]
+	if held == nil || !ok {
+		return
+	}
+
+	held.dirty = false
+	held.everWritten = true
+	held.written = now
+}
+
+// unwritten is the number of totals and last uses that are still dirty.
+func (l *ledger) unwritten() int {
+	count := 0
+
+	for _, held := range l.last {
+		if held.dirty {
+			count++
+		}
+	}
+
+	return count + l.remaining()
+}
+
+// remaining is the number of totals that are still dirty.
+func (l *ledger) remaining() int {
+	count := 0
+
+	for _, held := range l.totals {
+		if held.dirty {
+			count++
+		}
+	}
+
+	return count
 }

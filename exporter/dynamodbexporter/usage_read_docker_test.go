@@ -34,8 +34,9 @@ func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) 
 
 // exporterSeeder writes through the real exporter: every Add is one flush.
 type exporterSeeder struct {
-	tb  testing.TB
-	exp *dynamodbexporter.Exporter
+	tb testing.TB
+	// exporter makes a relay that has just started: the writes of earlier Adds are the writes of other relays.
+	exporter func() *dynamodbexporter.Exporter
 }
 
 func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
@@ -44,7 +45,7 @@ func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
 	defer cancel()
 
-	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
+	require.NoError(s.tb, s.exporter().Export(ctx, []exporter.ExportableEvent{
 		exporter.NewUsageEvent(flag.FlagSet, flag.Key, count, when, when.Add(-time.Minute), when),
 	}))
 }
@@ -54,10 +55,12 @@ func readPair(t *testing.T, lastUsedRetention time.Duration) (table, *dynamodbst
 	t.Helper()
 
 	tbl := newTable(t, true)
-	exp := &dynamodbexporter.Exporter{
-		Client: tbl.client, Table: tbl.name, Now: readNow, Timeout: bound,
-		HourlyRetention: usagefold.DefaultHourlyRetention, DailyRetention: usagefold.DefaultDailyRetention,
-		LastUsedRetention: lastUsedRetention,
+	exp := func() *dynamodbexporter.Exporter {
+		return &dynamodbexporter.Exporter{
+			Client: tbl.client, Table: tbl.name, Now: readNow, Timeout: bound,
+			HourlyRetention: usagefold.DefaultHourlyRetention, DailyRetention: usagefold.DefaultDailyRetention,
+			LastUsedRetention: lastUsedRetention,
+		}
 	}
 
 	reader, err := dynamodbstore.New(
@@ -68,7 +71,7 @@ func readPair(t *testing.T, lastUsedRetention time.Duration) (table, *dynamodbst
 	)
 	require.NoError(t, err)
 
-	return tbl, reader, exporterSeeder{tb: t, exp: exp}
+	return tbl, reader, exporterSeeder{tb: t, exporter: exp}
 }
 
 // TestStore_ContractEmulator runs the contract that every store passes on the emulator, with items written by the real

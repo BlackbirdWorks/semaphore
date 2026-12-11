@@ -44,6 +44,11 @@ const WriterWidth = 32
 // writer part ([WriterWidth]), and must fit the 1,024 bytes of a sort key (the sort key of the index is shorter).
 const MaxFlagBytes = maxSortKey - 1 - WriterWidth
 
+// MaxLegacyFlagBytes is the longest flag key that earlier versions stored: the sort key of the index of a last use is
+// the time ([LastGSK]), a separator and the flag key. Counters of the shared layout and last uses of that length are
+// still read ([LegacyHoldableFlag]); no counter of that length is written any more.
+const MaxLegacyFlagBytes = maxSortKey - 1 - gsKeyPad
+
 const (
 	// legacyVersion is the version of the counters that all relays shared (written with ADD): still read, never written.
 	legacyVersion = "u1"
@@ -155,6 +160,12 @@ func LastGSK(at int64, flag string) (string, bool) {
 // flag out, so none is ever stored.
 func HoldableFlag(flag string) bool {
 	return flag != "" && len(flag) <= MaxFlagBytes && utf8.ValidString(flag)
+}
+
+// LegacyHoldableFlag is [HoldableFlag] for what earlier versions stored: flags of up to [MaxLegacyFlagBytes] bytes. The
+// reader accepts it for the shared counters and the last uses.
+func LegacyHoldableFlag(flag string) bool {
+	return flag != "" && len(flag) <= MaxLegacyFlagBytes && utf8.ValidString(flag)
 }
 
 // HoldableSet reports whether a flag set name can be stored: valid UTF-8, at most 1,024 bytes (the bound of the other

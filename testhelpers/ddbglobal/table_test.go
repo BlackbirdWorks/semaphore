@@ -329,3 +329,54 @@ func TestClient_ReadLimits(t *testing.T) {
 	_, err = client.UpdateItem(t.Context(), setTotal("z", 1, "attribute_not_exists(#n) OR #n <= :undefined"))
 	require.NoError(t, err, "the first write finds no item and never reads the value")
 }
+
+// A delete replicates like a write: the other region drops the item when it arrives, and a later write of a region
+// that has not seen it brings the item back.
+func TestTable_Delete(t *testing.T) {
+	t.Parallel()
+
+	table := ddbglobal.New(start(), east, west)
+	table.SetLag(5 * time.Second)
+
+	_, err := table.Region(east).UpdateItem(t.Context(), setTotal("a", 1, ""))
+	require.NoError(t, err)
+	table.Settle()
+	require.Len(t, table.Items(west), 1)
+
+	assert.True(t, table.Delete(east, "p", "a"))
+	assert.False(t, table.Delete(east, "p", "missing"))
+	assert.Empty(t, table.Items(east))
+	assert.Len(t, table.Items(west), 1, "the delete has not arrived")
+
+	table.Advance(10 * time.Second)
+	assert.Empty(t, table.Items(west), "the delete arrived")
+
+	// a write that the other region made after the delete wins on every replica
+	_, err = table.Region(west).UpdateItem(t.Context(), setTotal("a", 4, ""))
+	require.NoError(t, err)
+	table.Advance(10 * time.Second)
+	assert.Len(t, table.Items(east), 1)
+}
+
+// With skew the replica whose clock is behind loses a conflict that it won in time.
+func TestTable_Skew(t *testing.T) {
+	t.Parallel()
+
+	table := ddbglobal.New(start(), east, west)
+	table.SetLag(5 * time.Second)
+	table.SetSkew(east, 10*time.Second)
+
+	_, err := table.Region(east).UpdateItem(t.Context(), setTotal("a", 5, ""))
+	require.NoError(t, err)
+	table.Advance(2 * time.Second)
+
+	_, err = table.Region(west).UpdateItem(t.Context(), setTotal("a", 3, ""))
+	require.NoError(t, err)
+	table.Advance(10 * time.Second)
+
+	for _, region := range []string{east, west} {
+		items := table.Items(region)
+		require.Len(t, items, 1, region)
+		assert.Equal(t, "5", items[0]["n"].(*types.AttributeValueMemberN).Value, region+": the later write in time lost")
+	}
+}

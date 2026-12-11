@@ -3,7 +3,6 @@ package dynamodbexporter_test
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,18 +274,18 @@ func (a *applyThenFail) set(lose int) {
 	a.lose = lose
 }
 
-// (d) The answer of a write is lost: the repeat inside the flush, and the repeat of the whole flush by the manager
-// (the same records again, with new ones), count nothing twice.
+// (d) The answer of a write is lost: the flush returns nil (the batch is counted), the next flush writes the same
+// absolute total again, and nothing is counted twice.
 func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// lose is the number of answers that are lost: -1 for all of them (the flush fails)
+		// lose is the number of answers that are lost: -1 for all of them
 		lose int
 	}{
-		{name: "the repeat inside the flush", lose: 2},
-		{name: "the whole flush fails and is sent again", lose: -1},
+		{name: "two answers lost", lose: 2},
+		{name: "every answer lost in the first flush", lose: -1},
 	}
 
 	for _, tt := range tests {
@@ -296,26 +295,18 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 			w := newWorld()
 			lossy := &applyThenFail{client: w.table.Region(eastRegion), lose: tt.lose}
 			exp := w.writer(lossy)
-			events := []exporter.ExportableEvent{usageEvent(globalSet, "f1", 5, w.table.Now())}
 
-			err := exp.Export(t.Context(), events)
-			if tt.lose < 0 {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
+			w.flush(t, exp, "f1", 5)
+			assert.Positive(t, exp.Stats().Dirty, "a write failed: the key stays dirty")
 
 			lossy.set(0)
 			w.table.Advance(time.Second)
 
-			// the manager sends the same records again, now with a new one
-			again := slices.Concat(events, []exporter.ExportableEvent{usageEvent(globalSet, "f1", 2, w.table.Now())})
-			if tt.lose >= 0 {
-				again = []exporter.ExportableEvent{usageEvent(globalSet, "f1", 2, w.table.Now())}
-			}
-
-			require.NoError(t, exp.Export(t.Context(), again))
+			// the manager does not send the records again: only the new one comes
+			w.flush(t, exp, "f1", 2)
 			w.converge()
+
+			assert.Zero(t, exp.Stats().Dirty)
 
 			for _, region := range []string{eastRegion, westRegion} {
 				assert.Equal(t, int64(7), w.read(t, region, "f1"), region)
@@ -417,28 +408,32 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 	w := newWorld()
 	exp := w.writer(w.table.Region(eastRegion))
 	lost := &applyThenFail{client: w.table.Region(eastRegion)}
-	late := w.writer(lost)
+	fresh := w.writer(lost)
 
 	w.flush(t, exp, "f1", 5)
-	w.flush(t, late, "f1", 1)
-	assert.Equal(t, 2, exp.Tracked(), "the hour and the day of f1")
+	assert.Equal(t, 2, exp.Stats().Tracked, "the hour and the day of f1")
 
 	// three hours later: the hour is over by more than the lateness
 	w.table.Advance(3 * time.Hour)
 
 	record := []exporter.ExportableEvent{usageEvent(globalSet, "f1", 4, start())}
 
+	// this writer still holds the hour: the record goes to its total, the next flush seals the hour and forgets it
 	require.NoError(t, exp.Export(t.Context(), record))
-	assert.Equal(t, 1, exp.Tracked(), "the hour is gone from memory, the day is held")
+	assert.Equal(t, 2, exp.Stats().Tracked)
+	w.flush(t, exp, "f1", 1)
+	assert.Equal(t, 2, exp.Stats().Tracked, "the old hour is sealed and gone, the new hour and the day are held")
 
-	// a late record whose flush fails after it was applied, and is sent again: counted once
+	// a writer that never held the hour takes the late way: a write that fails keeps the entry until one succeeds
 	lost.set(-1)
-	require.Error(t, late.Export(t.Context(), record))
+	require.NoError(t, fresh.Export(t.Context(), record))
+	assert.Equal(t, 2, fresh.Stats().Dirty, "the late hour and the day")
 	lost.set(0)
-	require.NoError(t, late.Export(t.Context(), record))
+	w.flush(t, fresh, "f1", 1)
+	assert.Zero(t, fresh.Stats().Dirty)
 	w.converge()
 
-	assert.Equal(t, int64(5+1+4+4), w.read(t, westRegion, "f1"))
+	assert.Equal(t, int64(5+4+4), w.read(t, westRegion, "f1"))
 }
 
 // outage is a client that fails the counter writes of one flag ("" for every flag): not applied (the request never
@@ -486,93 +481,4 @@ func (o *outage) set(flag string, mode outageMode) {
 	defer o.mu.Unlock()
 
 	o.flag, o.mode = flag, mode
-}
-
-// The five ways a flush can end that the manager answers with a repeat or with a drop: the stored sum is what the
-// manager delivered, plus what landed of a flush that it dropped afterwards, never less than what landed and never
-// counted twice.
-func TestGlobalTable_FailureThenRepeatOrDrop(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		// flag is the flag whose writes fail in the first flush ("" every flag), and mode how
-		flag string
-		mode outageMode
-		// next is the count of the new record of f1
-		next   int64
-		wantF1 int64
-		wantF2 int64
-		// drop: the manager drops the records of the failed flush; they are sent again otherwise, with a new one
-		drop bool
-	}{
-		{name: "partial failure, then the repeat", flag: "f2", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
-		{
-			name:   "partial failure, then a drop",
-			flag:   "f2",
-			mode:   outageNotApplied,
-			drop:   true,
-			next:   2,
-			wantF1: 7,
-			wantF2: 0,
-		},
-		{name: "total failure, then the repeat", mode: outageNotApplied, next: 2, wantF1: 7, wantF2: 7},
-		{name: "lost answer, then the repeat", mode: outageLostAnswer, next: 2, wantF1: 7, wantF2: 7},
-		{name: "lost answer, then a drop", mode: outageLostAnswer, drop: true, next: 2, wantF1: 7, wantF2: 7},
-		{
-			name:   "lost answer, then a drop and a larger count",
-			mode:   outageLostAnswer,
-			drop:   true,
-			next:   9,
-			wantF1: 14,
-			wantF2: 7,
-		},
-		{
-			name:   "lost answer of one flag, then a drop",
-			flag:   "f1",
-			mode:   outageLostAnswer,
-			drop:   true,
-			next:   9,
-			wantF1: 14,
-			wantF2: 7,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			w := newWorld()
-			lossy := &outage{client: w.table.Region(eastRegion)}
-			exp := w.writer(lossy)
-
-			first := []exporter.ExportableEvent{
-				usageEvent(globalSet, "f1", 5, w.table.Now()), usageEvent(globalSet, "f2", 7, w.table.Now()),
-			}
-
-			lossy.set(tt.flag, tt.mode)
-			require.Error(t, exp.Export(t.Context(), first))
-			lossy.set("", outageNone)
-
-			w.table.Advance(time.Second)
-
-			next := usageEvent(globalSet, "f1", tt.next, w.table.Now())
-			again := []exporter.ExportableEvent{next}
-
-			if !tt.drop {
-				again = []exporter.ExportableEvent{first[0], first[1], next}
-			}
-
-			require.NoError(t, exp.Export(t.Context(), again))
-			w.converge()
-
-			for _, region := range []string{eastRegion, westRegion} {
-				assert.Equal(t, tt.wantF1, w.read(t, region, "f1"), region+" f1")
-			}
-
-			if tt.wantF2 != 0 || !tt.drop {
-				assert.Equal(t, tt.wantF2, w.read(t, westRegion, "f2"), "f2")
-			}
-		})
-	}
 }

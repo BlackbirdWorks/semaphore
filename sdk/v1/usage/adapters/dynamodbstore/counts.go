@@ -104,7 +104,7 @@ func (s *Store) fillCounts(
 	}
 
 	legacy := make(map[string]int, len(starts))
-	named := namedKeys(keys)
+	named := namedKeys(keys, dynamoschema.LegacyHoldableFlag)
 	wanted := make([]item, 0, len(named)*len(starts))
 
 	for pos, start := range starts {
@@ -177,8 +177,8 @@ func (s *Store) oneFlag(found *tally, partition, flag string, pos int, now int64
 }
 
 // namedKeys is the keys that can be stored, without repeats (DynamoDB refuses a request that names a key twice).
-func namedKeys(keys []string) []string {
-	named := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !dynamoschema.HoldableFlag(key) })
+func namedKeys(keys []string, holdable func(string) bool) []string {
+	named := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return !holdable(key) })
 	slices.Sort(named)
 
 	return slices.Compact(named)

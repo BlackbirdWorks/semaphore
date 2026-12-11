@@ -38,6 +38,7 @@ type Table struct {
 	now      time.Time
 	replicas map[string]map[itemKey]stored
 	stats    map[string]*Stats
+	skew     map[string]time.Duration
 	queue    []change
 	lag      time.Duration
 	seq      uint64
@@ -74,6 +75,34 @@ func (t *Table) SetPageBytes(size int) {
 	defer t.mu.Unlock()
 
 	t.pageBytes = size
+}
+
+// SetSkew sets how far the clock of a region is ahead of the clock of the table (negative: behind). Every write that
+// the region takes carries its own time, and the replicas keep the item with the later time: with skew the later write
+// can lose.
+func (t *Table) SetSkew(region string, skew time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.skew == nil {
+		t.skew = map[string]time.Duration{}
+	}
+
+	t.skew[region] = skew
+}
+
+// Delete removes an item in a region, as a write that replicates: the other replicas drop the item when the delete
+// reaches them, unless they hold a later write of it (a TTL delete or a cleanup job). It is true when the item existed.
+func (t *Table) Delete(region, partition, sort string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	key := itemKey{pk: partition, sk: sort}
+	existed := t.replicas[region][key].attrs != nil
+
+	t.write(region, key, nil)
+
+	return existed
 }
 
 // Now is the clock of the table.
@@ -116,7 +145,9 @@ func (t *Table) Items(region string) []Item {
 
 	out := make([]Item, 0, len(t.replicas[region]))
 	for _, held := range t.replicas[region] {
-		out = append(out, maps.Clone(held.attrs))
+		if held.attrs != nil {
+			out = append(out, maps.Clone(held.attrs))
+		}
 	}
 
 	return out
@@ -153,7 +184,7 @@ func (t *Table) deliver(all bool) {
 // write puts the item in a replica and queues it for the others. Called with the lock held.
 func (t *Table) write(region string, key itemKey, attrs Item) {
 	t.seq++
-	made := stored{attrs: attrs, at: t.now, seq: t.seq}
+	made := stored{attrs: attrs, at: t.now.Add(t.skew[region]), seq: t.seq}
 	t.replicas[region][key] = made
 
 	for other := range t.replicas {

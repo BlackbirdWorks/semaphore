@@ -101,7 +101,7 @@ func position(flagSet, cursor string) (item, error) {
 	}
 
 	gsk, ok := dynamoschema.LastGSK(at, flag)
-	if !ok || !dynamoschema.HoldableFlag(flag) || !dynamoschema.HoldableSet(flagSet) {
+	if !ok || !dynamoschema.LegacyHoldableFlag(flag) || !dynamoschema.HoldableSet(flagSet) {
 		return nil, store.ErrInvalidPage
 	}
 

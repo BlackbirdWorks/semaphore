@@ -163,14 +163,15 @@ type bucketItem struct {
 	n    int64
 }
 
-// readBucket reads an item of a counter at the partition: a flag that is storable, a count that is a whole number
+// readBucket reads an item of a counter of the shared layout of earlier versions at the partition: a flag that was
+// storable then, a count that is a whole number
 // that is not negative, a live expiry.
 func readBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
 	key, okPK := text(item, dynamoschema.AttrPK)
 	flag, okSK := text(item, dynamoschema.AttrSK)
 	count, okN := number(item, dynamoschema.AttrN)
 
-	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) || !live(item, now) {
+	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.LegacyHoldableFlag(flag) || !live(item, now) {
 		return bucketItem{}, false
 	}
 
@@ -212,7 +213,7 @@ func readLast(item map[string]types.AttributeValue, flagSet string, now int64) (
 	usedAt, okAt := number(item, dynamoschema.AttrAt)
 
 	if !okPK || !okSK || !okGPK || !okGSK || !okAt || key != partition || gpk != partition ||
-		!dynamoschema.HoldableFlag(flag) || !live(item, now) {
+		!dynamoschema.LegacyHoldableFlag(flag) || !live(item, now) {
 		return lastItem{}, false
 	}
 
