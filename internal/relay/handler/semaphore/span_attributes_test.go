@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -14,10 +16,15 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -188,7 +195,12 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 }
 
 // serveMissing makes the evaluation of the flag "gone", which the flag set does not have, and returns the spans.
-func serveMissing(t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, headers http.Header) []tracetest.SpanStub {
+func serveMissing(
+	t *testing.T,
+	set service.FlagSet,
+	sampler sdktrace.Sampler,
+	headers http.Header,
+) []tracetest.SpanStub {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
@@ -219,7 +231,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 
 	notFound := []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "gone"),
-		attribute.Bool("flagEvaluation.trackEvents", false),
+		attribute.Bool("flagEvaluation.trackEvents", true),
 		attribute.String("flagEvaluation.variant", "SdkDefault"),
 		attribute.Bool("flagEvaluation.failed", true),
 		attribute.String("flagEvaluation.version", ""),
@@ -245,17 +257,30 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	// the real evaluator answers the same attributes as the double: the row of the real evaluator guards the double.
+	for _, useReal := range []bool{false, true} {
+		for _, tt := range tests {
+			name := tt.name + ", double"
+			if useReal {
+				name = tt.name + ", real evaluator"
+			}
 
-			set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
-			set.Missing = "gone"
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 
-			spans := serveMissing(t, set, sdktrace.AlwaysSample(), headers)
-			require.Len(t, spans, 1)
-			assert.Equal(t, tt.want, spans[0].Attributes)
-		})
+				spanned := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore}, tt.base, nil)
+				spanned.Missing = "gone"
+
+				var set service.FlagSet = spanned
+				if useReal {
+					set = realEvaluatorSet(t, spanned)
+				}
+
+				spans := serveMissing(t, set, sdktrace.AlwaysSample(), headers)
+				require.Len(t, spans, 1)
+				assert.Equal(t, tt.want, spans[0].Attributes)
+			})
+		}
 	}
 
 	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
@@ -263,4 +288,36 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 	set.Missing = "gone"
 
 	assert.Empty(t, serveMissing(t, set, sdktrace.NeverSample(), headers), "a span that does not record")
+}
+
+// evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
+// the relay, over a flag set that holds no flag.
+type evaluatedSet struct {
+	*mock.Spanned
+
+	eval *flagruntime.Evaluator
+	set  *flagruntime.FlagSet
+}
+
+func (s *evaluatedSet) RawVariation(
+	ctx context.Context, key string, evalCtx ffcontext.Context, sdkDefault any,
+) (model.RawVarResult, error) {
+	res, err := s.eval.RawVariation(ctx, s.set, key, evalCtx, sdkDefault)
+	if err != nil {
+		return res, fmt.Errorf("the real evaluator: %w", err)
+	}
+
+	return res, nil
+}
+
+// realEvaluatorSet is the span attributes of spanned with the answers of the real evaluator for an empty flag set.
+func realEvaluatorSet(t *testing.T, spanned *mock.Spanned) *evaluatedSet {
+	t.Helper()
+
+	svc := flagdef.NewService()
+	t.Cleanup(svc.Close)
+
+	return &evaluatedSet{
+		Spanned: spanned, eval: flagruntime.NewEvaluator(svc, nil), set: &flagruntime.FlagSet{Name: defaultField},
+	}
 }

@@ -171,6 +171,11 @@ func redactTracingURL(traced http.Handler) http.Handler {
 	})
 }
 
+// copyRequestState hands back what a handler set on the copy of a request that the tracing chain made. A multipart
+// form that a handler parses (r.FormValue and r.ParseMultipartForm do) belongs on the request the HTTP server holds:
+// net/http removes the temporary files of that request's form when the handler is done, so a form left on the copy
+// would leave its files on disk. No route that is traced today reads a form (the pprof handlers do, but the ops chain
+// traces the admin API only), so no test can reach this branch; it is kept for the first traced route that does.
 func copyRequestState(dst, src *http.Request) {
 	if src.MultipartForm != nil {
 		dst.MultipartForm = src.MultipartForm

@@ -62,9 +62,10 @@ step-%d:
 	for _, step := range steps {
 		assert.Equal(t, step.wantSets, r.eng.ScheduleTick(at(step.hour, step.minute)), step.name)
 
+		// the engine hands its changes to the channel from its own goroutine, so the channel cannot say "nothing is
+		// coming": the number of flag sets that the tick returns is the guard for a step that is not news, and
+		// the check below for one change per flag set of a step that is.
 		if step.wantSets == 0 {
-			assert.Empty(t, r.eng.Changes(), step.name)
-
 			continue
 		}
 
@@ -78,6 +79,5 @@ step-%d:
 		}
 
 		assert.Equal(t, map[string][]string{"a": wantFlags, "b": wantFlags, "c": wantFlags}, got, step.name)
-		assert.Empty(t, r.eng.Changes(), "%s: no change beyond one for each flag set", step.name)
 	}
 }

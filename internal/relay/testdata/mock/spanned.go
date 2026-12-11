@@ -2,9 +2,11 @@ package mock
 
 import (
 	"context"
+	"fmt"
 	"maps"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -55,15 +57,19 @@ func (s *Spanned) SpanAttributes(flagKey string) *spanattr.Set {
 // BaseSpanAttributes implements [service.SpanAttributer].
 func (s *Spanned) BaseSpanAttributes() *spanattr.Set { return s.base }
 
-// RawVariation answers true with a copy of the metadata: the answer of an evaluation belongs to its caller.
+// RawVariation answers true with a copy of the metadata: the answer of an evaluation belongs to its caller. The flag
+// that does not exist is answered as the evaluator of the relay does ([flagruntime.Evaluator.RawVariation]): the
+// default of the caller as the value, the variation SdkDefault, the error code FLAG_NOT_FOUND, track events on (what
+// an empty flag reports) and an error that wraps [flagruntime.ErrFlagNotPresent]. The test of the semaphore handler
+// that serves the real evaluator beside this one keeps the two from drifting.
 func (s *Spanned) RawVariation(
-	_ context.Context, key string, _ ffcontext.Context, _ any,
+	_ context.Context, key string, _ ffcontext.Context, sdkDefault any,
 ) (model.RawVarResult, error) {
 	if s.Missing != "" && key == s.Missing {
 		return model.RawVarResult{
-			Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound,
-			VariationType: flagdef.VariationSDKDefault, Failed: true,
-		}, nil
+			Value: sdkDefault, Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound,
+			VariationType: flagdef.VariationSDKDefault, Failed: true, TrackEvents: true,
+		}, fmt.Errorf("flag %v %w", key, flagruntime.ErrFlagNotPresent)
 	}
 
 	return model.RawVarResult{
@@ -79,7 +85,10 @@ func (s *Spanned) GetFlagStates(_ context.Context, _ ffcontext.Context, _ []stri
 // AllFlagsState answers one flag, "f".
 func (s *Spanned) AllFlagsState(_ context.Context, _ ffcontext.Context) flagstate.AllFlags {
 	all := flagstate.NewAllFlags()
-	all.AddFlag("f", &flagstate.FlagState{Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata)})
+	all.AddFlag(
+		"f",
+		&flagstate.FlagState{Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata)},
+	)
 
 	return all
 }

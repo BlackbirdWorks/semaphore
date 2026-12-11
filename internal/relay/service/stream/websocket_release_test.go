@@ -23,7 +23,9 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 		clients int
 	}{
 		{name: "the last of three", clients: 3, leaving: []int{2}},
-		{name: "the first of three", clients: 3, leaving: []int{0}},
+		// a control row: the slot of the client that left is overwritten by the one that moves into it, so clearing
+		// the vacated slot cannot fail it; it guards the move itself.
+		{name: "the first of three (control row)", clients: 3, leaving: []int{0}},
 		{name: "the first, then the one that took its place", clients: 3, leaving: []int{0, 2}},
 		{name: "the last two of four", clients: 4, leaving: []int{3, 2}},
 		{name: "a middle one, then the last", clients: 5, leaving: []int{2, 4}},
@@ -41,7 +43,16 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 			left, stayed := registerAndRemove(svc, tt.clients, tt.leaving)
 
 			waitIdle(t, svc)
-			runtime.GC()
+
+			// a collection clears the weak pointers of what is unreachable: a bound of collections, not one, so
+			// that a runtime that clears them later cannot fail the test.
+			for range collections {
+				runtime.GC()
+
+				if !anyAlive(left) {
+					break
+				}
+			}
 
 			for i, pointer := range left {
 				assert.Nil(t, pointer.Value(), "the connection of the client that left (%d) is released", i)
@@ -54,6 +65,20 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 			assert.Equal(t, tt.clients-len(tt.leaving), svc.Connections())
 		})
 	}
+}
+
+// collections is the most garbage collections that the test waits for the weak pointers to clear.
+const collections = 10
+
+// anyAlive reports whether one of the weak pointers still has its object.
+func anyAlive(pointers map[int]weak.Pointer[mockConn]) bool {
+	for _, pointer := range pointers {
+		if pointer.Value() != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // registerAndRemove registers the clients of one flag set, removes the ones named and hands back weak pointers to the
