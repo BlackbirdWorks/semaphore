@@ -220,8 +220,8 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 	notFound := []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "gone"),
 		attribute.Bool("flagEvaluation.trackEvents", false),
-		attribute.String("flagEvaluation.variant", ""),
-		attribute.Bool("flagEvaluation.failed", false),
+		attribute.String("flagEvaluation.variant", "SdkDefault"),
+		attribute.Bool("flagEvaluation.failed", true),
 		attribute.String("flagEvaluation.version", ""),
 		attribute.String("flagEvaluation.reason", "ERROR"),
 		attribute.String("flagEvaluation.errorCode", "FLAG_NOT_FOUND"),

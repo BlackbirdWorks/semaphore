@@ -21,8 +21,8 @@ type Spanned struct {
 	Metadata map[string]any
 	// Missing is the key of the flag that does not exist: its evaluation fails with the error "flag not found".
 	Missing string
-	base     *spanattr.Set
-	flags    map[string]*spanattr.Set
+	base    *spanattr.Set
+	flags   map[string]*spanattr.Set
 }
 
 // NewSpanned returns the flag set. perFlag are the entries that flags add to base.
@@ -60,7 +60,10 @@ func (s *Spanned) RawVariation(
 	_ context.Context, key string, _ ffcontext.Context, _ any,
 ) (model.RawVarResult, error) {
 	if s.Missing != "" && key == s.Missing {
-		return model.RawVarResult{Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound}, nil
+		return model.RawVarResult{
+			Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound,
+			VariationType: flagdef.VariationSDKDefault, Failed: true,
+		}, nil
 	}
 
 	return model.RawVarResult{
