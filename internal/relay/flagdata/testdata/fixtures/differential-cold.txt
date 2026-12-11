@@ -189,7 +189,7 @@ generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not a valid document: decode error"
 == json-case-key
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
 == json-comment
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not a valid document: decode error"
@@ -242,7 +242,7 @@ flagset diff flags=1
   flag "f" ca16b4b42084d119
 == json-flag-null
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
 == json-float-over
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not a valid document: decode error"
@@ -864,13 +864,13 @@ generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
 == yaml-flag-empty-map
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 == yaml-flag-list
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
 == yaml-flag-null
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 == yaml-flag-scalar
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
@@ -1056,7 +1056,7 @@ flagset diff flags=1
   flag "f" d495a294b162ef90
 == yaml-nbsp-indent
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value, in flags \"f\", \"variations\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value"
 == yaml-no-default-rule
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: missing-value, in flags \"f\""
@@ -1358,7 +1358,7 @@ flagset diff flags=2
   flag "g" d495a294b162ef90
 == yaml-unknown-case
 generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 == yaml-unknown-field
 generation=1 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-9567cbf6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"unknownFieldPaths":["f.bogus"],"flags":1,"unknownFields":1}

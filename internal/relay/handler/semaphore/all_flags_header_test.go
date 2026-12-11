@@ -19,7 +19,9 @@ import (
 
 // The Content-Type of an answer of all flags is one preset slice that every answer shares. A step after the handler
 // that sets or adds a value to the header of its own answer (what a middleware does) must not show in another answer,
-// and the answers of concurrent requests are all application/json. Run with -race.
+// and the answers of concurrent requests are all application/json. The slice that an answer holds before the later step
+// has capacity one, so that an Add of a later step copies it instead of writing into the one that the answers share:
+// that is asserted without the race detector, which also reports such a write (CI always runs with -race).
 func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 	t.Parallel()
 
@@ -57,6 +59,7 @@ func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 
 			got := make([][]string, answers)
 			plain := make([][]string, answers)
+			shared := make([][]string, answers)
 			errs := make([]error, answers)
 
 			for i := range answers {
@@ -69,6 +72,7 @@ func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 
 					errs[i] = ctrl.Handler(rec, req)
 
+					shared[i] = rec.Header()[protocol.HeaderContentType]
 					plain[i] = append([]string(nil), rec.Header().Values(protocol.HeaderContentType)...)
 
 					// the later step changes the header of its own answer only
@@ -85,6 +89,9 @@ func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 			for i := range answers {
 				require.NoError(t, errs[i], "answer %d", i)
 				assert.Equal(t, []string{protocol.MIMEApplicationJSON}, plain[i], "answer %d as written", i)
+				assert.Equal(t, 1, cap(shared[i]), "answer %d: the preset slice has no room to append into", i)
+				assert.Equal(t, []string{protocol.MIMEApplicationJSON}, shared[i][:cap(shared[i])],
+					"answer %d: the preset slice is as it was after every later step", i)
 
 				if i%2 == 0 {
 					assert.Equal(t, tt.wantType, got[i], "answer %d after the later step", i)

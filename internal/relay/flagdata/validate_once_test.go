@@ -88,6 +88,52 @@ func refusals() []refusal {
 			strings.Repeat("k", 100) + ":\n  variations: {}\n",
 			invalid + "2 problems, first problem: missing-value, in flags \"" + strings.Repeat("k", 79) + "…\"",
 		},
+		{
+			"a file that is not a flag file is counted and no key is named",
+			"alpha_setting:\n  user: x\nbeta_setting:\n  v: 1\ngamma_setting:\n  a: b\ndelta_setting:\n  a: b\n",
+			invalid + "8 problems, first problem: missing-value",
+		},
+		{
+			"a mixed file names the flags that have a problem and not the other entries",
+			"c:\n  variations: {}\nalpha_setting:\n  user: x\nbeta_setting:\n  v: 1\nd:\n  variations: {}\n" +
+				"gamma_setting:\n  a: b\n",
+			invalid + "10 problems, first problem: missing-value, in flags \"c\", \"d\"",
+		},
+		{
+			"a flag key with a newline",
+			"\"a INJECT\\nlevel=ERROR\":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"a INJECT level=ERROR\"",
+		},
+		{
+			"a flag key with an escape character",
+			"\"\\e[31mRED\\e[0m\":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"[31mRED [0m\"",
+		},
+		{
+			"a flag key with a NUL",
+			"\"a\\0b\":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"a b\"",
+		},
+		{
+			"a flag key with a quote",
+			"\"a\\\" evil=1\":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"a\\\" evil=1\"",
+		},
+		{
+			"a flag key with a bidi override",
+			"\"a\\u202eb\":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"a\\u202eb\"",
+		},
+		{
+			"a flag key of 100 multi-byte runes",
+			strings.Repeat("é", 100) + ":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"" + strings.Repeat("é", 79) + "…\"",
+		},
+		{
+			"a flag key of spaces only",
+			"\"   \":\n  variations: {}\n",
+			invalid + "2 problems, first problem: missing-value, in flags \"\"",
+		},
 		{"a too deep value", deep, prefix},
 		{"json that is not valid", "{\"a\": ", prefix + " at line 1"},
 		{

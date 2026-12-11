@@ -221,7 +221,7 @@ flagset diff flags=1
   flag "base" d495a294b162ef90
 == json-case-key
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
 object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -314,7 +314,7 @@ flagset diff flags=1
   flag "f" ca16b4b42084d119
 == json-flag-null
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
 object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1109,7 +1109,7 @@ flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-flag-empty-map
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1123,7 +1123,7 @@ flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-flag-null
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1385,7 +1385,7 @@ flagset diff flags=1
   flag "f" d495a294b162ef90
 == yaml-nbsp-indent
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value, in flags \"f\", \"variations\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1819,7 +1819,7 @@ flagset diff flags=2
   flag "g" d495a294b162ef90
 == yaml-unknown-case
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value, in flags \"f\""
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
