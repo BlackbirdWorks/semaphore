@@ -193,6 +193,10 @@ type v2 struct {
 	flags   map[string][]byte
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
+	// flagLines and segmentLines are more entries (YAML flow mappings, one per line) of the flags and segments lists of
+	// every flag set file that publish writes: sources that name a connection of their own.
+	flagLines    []string
+	segmentLines []string
 	// flagsExt is the extension, and so the format, of the flag files that publish writes.
 	flagsExt string
 	ready    *corehttp.Readiness
@@ -282,11 +286,19 @@ func (rig *v2) write(tb testing.TB) bool {
 			_, _ = doc.WriteString("  - {key: flags/" + source + "." + rig.flagsExt + "}\n")
 		}
 
-		if len(set.SegmentSources) > 0 {
+		for _, line := range rig.flagLines {
+			_, _ = doc.WriteString("  - " + line + "\n")
+		}
+
+		if len(set.SegmentSources) > 0 || len(rig.segmentLines) > 0 {
 			_, _ = doc.WriteString("segments:\n")
 
 			for _, source := range set.SegmentSources {
 				_, _ = doc.WriteString("  - {key: segments/" + source + ".yaml}\n")
+			}
+
+			for _, line := range rig.segmentLines {
+				_, _ = doc.WriteString("  - " + line + "\n")
 			}
 		}
 
