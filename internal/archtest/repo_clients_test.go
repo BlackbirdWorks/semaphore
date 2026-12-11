@@ -43,6 +43,7 @@ type clientAllowed struct {
 
 const (
 	funcNewClient = "NewClient"
+	funcNew       = "New"
 	pkgAzblob     = "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	reasonSeamHTTP   = "the seam of the net/http clients (pkgs/httpclient)"
@@ -184,7 +185,7 @@ func clientRules() []clientRule {
 		{pkg: "net/http", name: "Client", kind: clientHTTP, isLit: true},
 		{pkg: "net/http", name: "Transport", kind: clientHTTP, isLit: true},
 		{pkg: awsConfig, name: "LoadDefaultConfig", kind: clientAWS},
-		{pkg: "github.com/aws/aws-dax-go-v2/dax", name: "New", kind: clientAWS},
+		{pkg: "github.com/aws/aws-dax-go-v2/dax", name: funcNew, kind: clientAWS},
 		// the clients of the seam that are built without the providers: they carry no instrumentation
 		{pkg: httpSeam, name: "DefaultHTTPClient", kind: clientHTTP},
 		{pkg: httpSeam, name: "WithTimeout", kind: clientHTTP},

@@ -29,6 +29,7 @@ func deadCluster(t *testing.T) string {
 
 	t.Cleanup(func() {
 		_ = lis.Close()
+
 		<-done
 	})
 

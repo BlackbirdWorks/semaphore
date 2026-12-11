@@ -28,21 +28,21 @@ type fakeClient struct {
 	failBatch error
 	failSegs  map[string]bool
 	// failKeys fails a whole request that asks for the partition key, with the error.
-	failKeys    map[string]error
-	hold        chan struct{}
-	entered     chan struct{}
-	table       map[[2]string]attrs
-	leave       []int
-	consistents []bool
+	failKeys map[string]error
+	hold     chan struct{}
+	entered  chan struct{}
+	table    map[[2]string]attrs
+	// hook (optional) runs at the start of each call that can be held, before the lock.
+	hook        func()
 	extraItems  []attrs
+	consistents []bool
 	extraUnproc []attrs
 	batches     []int
+	leave       []int
 	failQueryAt int
 	queries     int
-	// hook (optional) runs at the start of each BatchGetItem, before the lock.
-	hook      func()
-	mu        sync.Mutex
-	sawTooBig atomic.Bool
+	mu          sync.Mutex
+	sawTooBig   atomic.Bool
 }
 
 func newFake() *fakeClient {
@@ -69,10 +69,6 @@ const hangBuffer = 64
 func (f *fakeClient) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
-	if f.hook != nil {
-		f.hook()
-	}
-
 	err := f.waitIfHeld(ctx)
 	if err != nil {
 		return nil, err
@@ -259,6 +255,10 @@ func (f *fakeClient) segFails(partition string) bool {
 
 // waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
 func (f *fakeClient) waitIfHeld(ctx context.Context) error {
+	if f.hook != nil {
+		f.hook()
+	}
+
 	err := ctx.Err() // the SDK does not send a request for an ended context
 	if err != nil {
 		return fmt.Errorf("call: %w", err)

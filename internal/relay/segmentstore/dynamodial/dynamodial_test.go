@@ -448,14 +448,14 @@ func TestKind_Dial_DAX(t *testing.T) {
 	const daxBody = ", daxEndpoint: \"dax://cluster.test:8111\""
 
 	tests := []struct {
+		daxErr        error
+		wantDialError error
 		name          string
 		body          string
 		def           segmentruntime.BoundDefinition
-		daxErr        error
+		wantDaxNames  []string
 		wantPlain     int
 		wantAccel     int
-		wantDaxNames  []string
-		wantDialError error
 	}{
 		{
 			name: "no daxEndpoint: the cluster is never asked", body: "",

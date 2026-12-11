@@ -79,6 +79,11 @@ type SegmentOptions struct {
 type Options struct {
 	// Observer receives the outcome of each call of Contains; nil for none.
 	Observer Observer
+	// Accelerated (optional) is the client of a DAX cluster: the lookups of the members of a segment that is not in its
+	// consistent window are read through it (eventually consistent, served by its item cache). The metadata, the
+	// version, the snapshot and the lookups of a segment in its window use the plain client. A failure of the
+	// accelerated client is a failure of the lookup: there is no fallback to the plain client. Not with ConsistentRead.
+	Accelerated Client
 	// Segments are the segments of the connection, by name.
 	Segments map[string]SegmentOptions
 	// Now (optional) is the clock of the consistent window; nil means the monotonic reading of the clock package.
@@ -88,10 +93,10 @@ type Options struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// Jitter (optional) is the draw in [0, 1) that scales that wait; nil means the random source of the system.
 	Jitter func() float64
-	// Table is the table of the connection (the table of the flags too). It is required.
-	Table string
 	// MissingKey is what a set segment that has no item becomes (an empty set has none): empty means notMember.
 	MissingKey MissingKey
+	// Table is the table of the connection (the table of the flags too). It is required.
+	Table string
 	// Timeout bounds one call of the provider, retries of the client included; zero means [DefaultTimeout].
 	Timeout time.Duration
 	// LookupTimeout bounds the requests of one call of Contains (the lookups of an evaluation), the wait for the
@@ -105,11 +110,6 @@ type Options struct {
 	// lookups of that segment read with a consistent read for one such interval (see the package documentation); zero
 	// means [DefaultMetaInterval].
 	MetaInterval time.Duration
-	// Accelerated (optional) is the client of a DAX cluster: the lookups of the members of a segment that is not in its
-	// consistent window are read through it (eventually consistent, served by its item cache). The metadata, the
-	// version, the snapshot and the lookups of a segment in its window use the plain client. A failure of the
-	// accelerated client is a failure of the lookup: there is no fallback to the plain client. Not with ConsistentRead.
-	Accelerated Client
 	// AcceleratedItemTTL is the item TTL of the DAX cluster: the consistent window of a segment whose version changed
 	// lasts max(MetaInterval, AcceleratedItemTTL), because the cluster may still hold the old items or their absence.
 	// Zero means [DefaultAcceleratedItemTTL]. Only with Accelerated.
@@ -139,12 +139,21 @@ func (o *Options) validate() error {
 		return fmt.Errorf("%w: no table", ErrInvalidOptions)
 	case o.MissingKey != "" && o.MissingKey != MissingNotMember && o.MissingKey != MissingUnknown:
 		return fmt.Errorf("%w: missing key must be unknown or notMember", ErrInvalidOptions)
-	case o.Accelerated != nil && o.ConsistentRead:
-		return fmt.Errorf("%w: an accelerated client with consistent reads: DAX never serves a consistent read", ErrInvalidOptions)
-	case o.AcceleratedItemTTL < 0:
-		return fmt.Errorf("%w: a negative item TTL", ErrInvalidOptions)
 	case o.Timeout < 0, o.MaxIDBytes < 0, o.MetaInterval < 0, o.LookupTimeout < 0:
 		return fmt.Errorf("%w: a negative timeout, interval or size", ErrInvalidOptions)
+	}
+
+	return o.validateAccelerated()
+}
+
+// validateAccelerated checks the settings of the DAX client.
+func (o *Options) validateAccelerated() error {
+	switch {
+	case o.Accelerated != nil && o.ConsistentRead:
+		return fmt.Errorf("%w: a DAX client with consistent reads: DAX never serves a consistent read",
+			ErrInvalidOptions)
+	case o.AcceleratedItemTTL < 0:
+		return fmt.Errorf("%w: a negative item TTL", ErrInvalidOptions)
 	}
 
 	return nil

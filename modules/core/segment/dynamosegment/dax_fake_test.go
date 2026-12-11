@@ -2,6 +2,7 @@ package dynamosegment_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -62,7 +63,7 @@ func (d *fakeDAX) BatchGetItem(
 
 	err := ctx.Err()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("call: %w", err)
 	}
 
 	d.mu.Lock()
@@ -100,7 +101,9 @@ func (d *fakeDAX) BatchGetItem(
 	return out, nil
 }
 
-func (d *fakeDAX) Query(context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+func (d *fakeDAX) Query(
+	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
+) (*dynamodb.QueryOutput, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 

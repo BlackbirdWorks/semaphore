@@ -62,11 +62,12 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 		consistent:  cfg.ConsistentRead,
 		lookup:      dialkit.LookupTimeout(cfg.LookupTimeout),
 		accelerated: cfg.DAXEndpoint != "",
-		itemTTL:     time.Duration(bootstrap.DefaultDAXItemTTL),
+		itemTTL:     bootstrap.DefaultDAXItemTTL,
 	}
 	if cfg.DAXItemTTL != nil {
 		handle.itemTTL = time.Duration(*cfg.DAXItemTTL)
 	}
+
 	if cfg.Timeouts != nil && cfg.Timeouts.Request != nil {
 		handle.timeout = time.Duration(*cfg.Timeouts.Request)
 	}
@@ -97,14 +98,14 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 
 // handle is the client of a connection, shared by every generation.
 type handle struct {
-	client *dynamodb.Client
 	// accel is the client of the DAX cluster, nil when the connection has no daxEndpoint.
 	accel       dynamosegment.Client
-	itemTTL     time.Duration
-	accelerated bool
+	client      *dynamodb.Client
 	table       string
+	itemTTL     time.Duration
 	timeout     time.Duration
 	lookup      time.Duration
+	accelerated bool
 	consistent  bool
 }
 

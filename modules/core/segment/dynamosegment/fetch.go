@@ -180,12 +180,12 @@ type classifier func(err error) Class
 func (p *Provider) fetchKeys(
 	call context.Context, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
-	return p.fetchFrom(p.client, call, classify, keys, consistent)
+	return p.fetchFrom(call, p.client, classify, keys, consistent)
 }
 
 // fetchFrom is [Provider.fetchKeys] through the given client: the plain one or the accelerated one.
 func (p *Provider) fetchFrom(
-	client Client, call context.Context, classify classifier, keys []itemKey, consistent bool,
+	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 
@@ -193,7 +193,7 @@ func (p *Provider) fetchFrom(
 	results := make([]fetched, len(chunks))
 
 	if len(chunks) == 1 {
-		results[0] = p.fetchChunk(client, call, classify, chunks[0], consistent)
+		results[0] = p.fetchChunk(call, client, classify, chunks[0], consistent)
 	} else {
 		var (
 			wait sync.WaitGroup
@@ -209,7 +209,7 @@ func (p *Provider) fetchFrom(
 					}
 
 					err := panicguard.Call(call, "dynamodb segment read", func() {
-						results[i] = p.fetchChunk(client, call, classify, chunks[i], consistent)
+						results[i] = p.fetchChunk(call, client, classify, chunks[i], consistent)
 					})
 					if err != nil {
 						results[i] = lost(chunks[i], ClassUnavailable)
@@ -245,7 +245,7 @@ func lost(keys []itemKey, class Class) fetched {
 // item or an unprocessed entry whose key cannot be read fails every key of the chunk that has no item, as a protocol
 // failure.
 func (p *Provider) fetchChunk(
-	client Client, call context.Context, classify classifier, keys []itemKey, consistent bool,
+	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 	pending := keys

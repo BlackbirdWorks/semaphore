@@ -57,23 +57,23 @@ type DynamoDBConnection struct {
 	// LookupTimeout bounds the requests of the lookups of one evaluation to the dynamic segments in the table. Unset
 	// means 100ms. The metadata, version and snapshot reads use timeouts.request.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
+	// DAXItemTTL must equal the item TTL of the cluster (its parameter group, 5m by default): a segment that changed is
+	// read from the table for this long, because DAX may still hold the old item or its absence. Unset means 5m; from
+	// 1s to 24h. Only with daxEndpoint.
+	DAXItemTTL *Duration `json:"daxItemTtl,omitempty" validate:"-" yaml:"daxItemTtl,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=dynamodb" validate:"-" yaml:"type"`
 	// Table is the name of the table with the partition key pk, the sort key sk and the index changed. Defaults to
 	// semaphore_flags.
 	Table string `json:"table,omitempty" jsonschema:"default=semaphore_flags" validate:"-" yaml:"table,omitempty"`
-	// ConsistentRead makes the reads of the dynamic segments that live in the table strongly consistent. An
-	// eventually consistent read (the default) costs half and is normally less than a second behind the last write.
-	ConsistentRead bool `json:"consistentRead,omitempty" validate:"-" yaml:"consistentRead,omitempty"`
 	// DAXEndpoint is the endpoint of the DAX (DynamoDB Accelerator) cluster that serves the member lookups of the
 	// dynamic segments from its item cache: dax://host:port, daxs://host:port for TLS, or host:port. The flags and
 	// every other read stay on DynamoDB. Unset means no DAX. Not with consistentRead: a consistent read is never
 	// served by DAX.
 	DAXEndpoint string `json:"daxEndpoint,omitempty" validate:"-" yaml:"daxEndpoint,omitempty"`
-	// DAXItemTTL must equal the item TTL of the cluster (its parameter group, 5m by default): a segment that changed is
-	// read from the table for this long, because DAX may still hold the old item or its absence. Unset means 5m; from
-	// 1s to 24h. Only with daxEndpoint.
-	DAXItemTTL *Duration `json:"daxItemTtl,omitempty" validate:"-" yaml:"daxItemTtl,omitempty"`
+	// ConsistentRead makes the reads of the dynamic segments that live in the table strongly consistent. An
+	// eventually consistent read (the default) costs half and is normally less than a second behind the last write.
+	ConsistentRead bool `json:"consistentRead,omitempty" validate:"-" yaml:"consistentRead,omitempty"`
 }
 
 // The bounds of daxItemTtl and its default (the default item TTL of a DAX cluster).
@@ -109,7 +109,8 @@ func (d *DynamoDBConnection) validateDAX(val *validator, path string) {
 
 	if d.ConsistentRead {
 		val.failf(path+".consistentRead", ErrNotAllowed,
-			"consistentRead makes every lookup consistent, which DAX never serves: remove daxEndpoint or consistentRead")
+			"consistentRead makes every lookup consistent, which DAX never serves: "+
+				"remove daxEndpoint or consistentRead")
 	}
 
 	if d.DAXItemTTL != nil {

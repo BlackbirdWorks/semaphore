@@ -32,7 +32,14 @@ type DAXClient struct {
 }
 
 // Close stops the background refresh of the cluster members and closes the connections.
-func (c *DAXClient) Close() error { return c.inner.Close() }
+func (c *DAXClient) Close() error {
+	err := c.inner.Close()
+	if err != nil {
+		return fmt.Errorf("connection: DAX close: %w", err)
+	}
+
+	return nil
+}
 
 // BatchGetItem reads through the cluster.
 func (c *DAXClient) BatchGetItem(

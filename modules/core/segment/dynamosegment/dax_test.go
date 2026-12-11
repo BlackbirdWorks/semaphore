@@ -85,7 +85,6 @@ func TestProvider_AcceleratedRouting(t *testing.T) {
 		wantDAX         []daxRequest
 		wantPlain       []bool
 		wantBypassed    uint64
-		wantAccelTrips  uint64
 		wantTotalTrips  uint64
 		wantWindowTrips uint64
 	}{
@@ -93,7 +92,7 @@ func TestProvider_AcceleratedRouting(t *testing.T) {
 			name:       "a segment that follows nothing goes through DAX, eventually consistent",
 			names:      []string{segHand},
 			wantStates: []segment.State{segment.Member},
-			wantDAX:    []daxRequest{{keys: 1, consistent: false}}, wantAccelTrips: 1, wantTotalTrips: 1,
+			wantDAX:    []daxRequest{{keys: 1, consistent: false}}, wantTotalTrips: 1,
 		},
 		{
 			name: "a followed segment after its window goes through DAX",
@@ -103,7 +102,7 @@ func TestProvider_AcceleratedRouting(t *testing.T) {
 			},
 			names:      []string{segVIP},
 			wantStates: []segment.State{segment.Member},
-			wantDAX:    []daxRequest{{keys: 1, consistent: false}}, wantAccelTrips: 1, wantTotalTrips: 1,
+			wantDAX:    []daxRequest{{keys: 1, consistent: false}}, wantTotalTrips: 1,
 		},
 		{
 			name:         "a followed segment whose version was not read yet reads the table, consistently",
@@ -147,7 +146,7 @@ func TestProvider_AcceleratedRouting(t *testing.T) {
 			names:      []string{segVIP, segOther, segHand},
 			wantStates: []segment.State{segment.Member, segment.Member, segment.Member},
 			wantDAX:    []daxRequest{{keys: 2, consistent: false}},
-			wantPlain:  []bool{true}, wantBypassed: 1, wantAccelTrips: 1, wantTotalTrips: 2, wantWindowTrips: 1,
+			wantPlain:  []bool{true}, wantBypassed: 1, wantTotalTrips: 2, wantWindowTrips: 1,
 		},
 	}
 
@@ -180,8 +179,9 @@ func TestProvider_AcceleratedRouting(t *testing.T) {
 
 			stats := rig.counters.Snapshot()
 			assert.Equal(t, tt.wantBypassed, stats.AcceleratorBypassed)
-			assert.Equal(t, tt.wantAccelTrips, stats.AcceleratedRoundTrips)
 			assert.Equal(t, tt.wantTotalTrips, stats.RoundTrips)
+			assert.Equal(t, tt.wantTotalTrips-tt.wantWindowTrips, stats.RoundTrips-stats.ConsistentWindow,
+				"the requests to DAX are the others")
 			assert.Equal(t, tt.wantWindowTrips, stats.ConsistentWindow)
 		})
 	}
@@ -232,7 +232,8 @@ func TestProvider_AcceleratedStaleCache(t *testing.T) {
 	rig.plain.setMetaVersion(segVIP, 1)
 	rig.settle(t) // the window of the first token has ended
 
-	assert.Equal(t, []segment.State{segment.NotMember}, rig.read(t, segVIP), "alice is no member: DAX caches the absence")
+	assert.Equal(t, []segment.State{segment.NotMember}, rig.read(t, segVIP),
+		"alice is no member: DAX caches the absence")
 	require.Len(t, rig.dax.asked(), 1)
 
 	rig.clock.advance(time.Minute)
@@ -311,6 +312,7 @@ func TestProvider_AcceleratedReadsOfTheTableOnly(t *testing.T) {
 	rig := newDAXRig(t)
 	rig.plain.set("snap", memAlice, "bob")
 	rig.plain.setMetaVersion("snap", 3)
+
 	ctx := t.Context()
 
 	require.NoError(t, rig.prov.Init(ctx))
@@ -347,7 +349,7 @@ func TestProvider_AcceleratedFailures(t *testing.T) {
 		{name: "the cluster cannot be reached", failure: errBoom, wantClass: dynamosegment.ClassUnavailable},
 		{
 			name: "the cluster throttles", wantClass: dynamosegment.ClassUnavailable,
-			failure: &smithy.GenericAPIError{Code: "ThrottlingException"},
+			failure: &smithy.GenericAPIError{Code: "RequestLimitExceeded"},
 		},
 		{
 			name: "the cluster refuses the request", wantClass: dynamosegment.ClassServer,
@@ -388,7 +390,7 @@ func TestProvider_AcceleratedStatusRecovers(t *testing.T) {
 	rig := newDAXRig(t)
 	rig.plain.member(segHand, memAlice)
 	rig.dax.fail(errBoom)
-	assert.Error(t, rig.prov.Contains(t.Context(), []segment.Lookup{{Segment: segHand, ID: memAlice}}))
+	require.Error(t, rig.prov.Contains(t.Context(), []segment.Lookup{{Segment: segHand, ID: memAlice}}))
 
 	rig.dax.fail(nil)
 	assert.Equal(t, []segment.State{segment.Member}, rig.read(t, segHand))

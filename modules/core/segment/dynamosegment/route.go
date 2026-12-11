@@ -36,10 +36,12 @@ func (c *segmentConfig) follows() bool { return c.versionKey != "" || c.metaVers
 // key). With one, the lookups of a segment in its window (and of a segment that follows a version that was not read
 // yet: the cluster may hold items from before the first read) go to the table, consistent; the others go to DAX,
 // eventually consistent.
-func (p *Provider) split(slots []slot) (plain, fast []slot) {
+func (p *Provider) split(slots []slot) ([]slot, []slot) {
 	if p.accel == nil || p.consistent {
 		return slots, nil
 	}
+
+	var plain, fast []slot
 
 	inside := p.windowed(namesOf(slots))
 
@@ -124,7 +126,6 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 	}
 
 	obs.RoundTrips = plainRes.trips + fastRes.trips
-	obs.AcceleratedRoundTrips = fastRes.trips
 	obs.AcceleratorBypassed = len(plain)
 
 	if !p.consistent {
@@ -151,10 +152,10 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 
 // fetchPlain reads from the table, consistently: the segments here are in their window.
 func (p *Provider) fetchPlain(call context.Context, classify classifier, slots []slot) fetched {
-	return p.fetchFrom(p.client, call, classify, keysOf(slots), true)
+	return p.fetchFrom(call, p.client, classify, keysOf(slots), true)
 }
 
 // fetchAccelerated reads through the DAX client, eventually consistent (DAX serves nothing else from its cache).
 func (p *Provider) fetchAccelerated(call context.Context, classify classifier, slots []slot) fetched {
-	return p.fetchFrom(p.accel, call, classify, keysOf(slots), false)
+	return p.fetchFrom(call, p.accel, classify, keysOf(slots), false)
 }
