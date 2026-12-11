@@ -420,14 +420,21 @@ func TestView_LookupSegmentsFollowTheMetadata(t *testing.T) {
 		name      string
 		segment   string
 		id        string
-		want      segment.State
 		wantCalls int
+		want      segment.State
 		wantErr   bool
 	}{
 		{name: "a first answer is asked of the store", act: func() {}, segment: metaLookup, id: memberBob,
 			want: segment.NotMember, wantCalls: 1},
 		{name: "another segment", act: func() {}, segment: other, id: memberAlice, want: segment.Member, wantCalls: 2},
-		{name: "the keyed one", act: func() {}, segment: metaKeyed, id: memberBob, want: segment.NotMember, wantCalls: 3},
+		{
+			name:      "the keyed one",
+			act:       func() {},
+			segment:   metaKeyed,
+			id:        memberBob,
+			want:      segment.NotMember,
+			wantCalls: 3,
+		},
 		{name: "no metadata item: nothing is dropped", act: func() {}, segment: metaLookup, id: memberBob,
 			want: segment.NotMember, wantCalls: 3},
 		{
@@ -438,8 +445,12 @@ func TestView_LookupSegmentsFollowTheMetadata(t *testing.T) {
 		{name: "the other segment keeps its cache", act: func() {}, segment: other, id: memberAlice,
 			want: segment.Member, wantCalls: 4},
 		{
-			name: "a removal raises it: the positive entry is dropped", act: func() { source.write(metaLookup, 2, memberAlice) },
-			segment: metaLookup, id: memberBob, want: segment.NotMember, wantCalls: 5,
+			name:      "a removal raises it: the positive entry is dropped",
+			act:       func() { source.write(metaLookup, 2, memberAlice) },
+			segment:   metaLookup,
+			id:        memberBob,
+			want:      segment.NotMember,
+			wantCalls: 5,
 		},
 		{
 			name: "a failed read of the metadata drops nothing", act: func() {
@@ -449,13 +460,20 @@ func TestView_LookupSegmentsFollowTheMetadata(t *testing.T) {
 			segment: metaLookup, id: memberBob, want: segment.NotMember, wantCalls: 5, wantErr: true,
 		},
 		{
-			name: "back: the change is seen", act: func() { source.setOutage(false) }, segment: metaLookup, id: memberBob,
-			want: segment.Member, wantCalls: 6,
+			name:      "back: the change is seen",
+			act:       func() { source.setOutage(false) },
+			segment:   metaLookup,
+			id:        memberBob,
+			want:      segment.Member,
+			wantCalls: 6,
 		},
 		{
-			name: "a declared key wins: the metadata is ignored",
-			act:  func() { source.setMeta(metaKeyed, segment.SDKMeta{Version: 9, UpdatedAt: start}) }, segment: metaKeyed,
-			id: memberBob, want: segment.NotMember, wantCalls: 6,
+			name:      "a declared key wins: the metadata is ignored",
+			act:       func() { source.setMeta(metaKeyed, segment.SDKMeta{Version: 9, UpdatedAt: start}) },
+			segment:   metaKeyed,
+			id:        memberBob,
+			want:      segment.NotMember,
+			wantCalls: 6,
 		},
 		{name: "the same version: no drop", act: func() {}, segment: metaLookup, id: memberBob, want: segment.Member,
 			wantCalls: 6},

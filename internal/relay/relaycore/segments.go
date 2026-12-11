@@ -112,9 +112,19 @@ func lookupStates(view *segmentruntime.View) map[string]SegmentLookupState {
 		}
 
 		out[name] = SegmentLookupState{
-			VersionHash: versionHash(status.Version), VersionSource: sources[name], Breaker: status.Breaker.String(), Entries: status.Entries,
-			MaxEntries: status.MaxEntries, Shards: status.Shards, Failures: status.Failures, CacheOff: status.CacheOff,
-			Held: status.Held, HeldMembers: status.HeldMembers, HeldAt: status.HeldAt,
+			VersionHash: versionHash(
+				status.Version,
+			),
+			VersionSource: sources[name],
+			Breaker:       status.Breaker.String(),
+			Entries:       status.Entries,
+			MaxEntries:    status.MaxEntries,
+			Shards:        status.Shards,
+			Failures:      status.Failures,
+			CacheOff:      status.CacheOff,
+			Held:          status.Held,
+			HeldMembers:   status.HeldMembers,
+			HeldAt:        status.HeldAt,
 		}
 	}
 

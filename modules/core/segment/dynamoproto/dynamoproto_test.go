@@ -111,11 +111,11 @@ func TestDecodeMeta(t *testing.T) {
 	updated := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		raw       dynamoproto.Raw
-		name      string
+		raw     dynamoproto.Raw
+		name    string
 		wantVer string
-		want      dynamoproto.Meta
-		wantErr   bool
+		want    dynamoproto.Meta
+		wantErr bool
 	}{
 		{name: "empty item", raw: dynamoproto.Raw{}, want: dynamoproto.Meta{}},
 		{
@@ -172,10 +172,10 @@ func TestExplicitVersion(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		raw       dynamoproto.Raw
+		name    string
+		raw     dynamoproto.Raw
 		wantVer string
-		wantOK    bool
+		wantOK  bool
 	}{
 		{name: "number", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "9"}}, wantVer: "v:9", wantOK: true},
 		{name: "string", raw: dynamoproto.Raw{S: map[string]string{keyVersion: "r2"}}, wantVer: "v:r2", wantOK: true},

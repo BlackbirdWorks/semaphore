@@ -20,6 +20,10 @@ const (
 	memCarol = "carol"
 	segSets  = "sets"
 	attrVer  = "version"
+	segVIP   = "vip"
+	segOther = "other"
+	memAlice = "alice"
+	memBob   = "bob"
 )
 
 func newProvider(
@@ -71,8 +75,8 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name:      "keys layout: a member item and none, one call",
 			opts:      dynamosegment.Options{Segments: keysOnly(segBeta)},
-			setup:     func(f *fakeClient) { f.member(segBeta, "alice") },
-			lookups:   []segment.Lookup{{Segment: segBeta, ID: "alice"}, {Segment: segBeta, ID: "bob"}},
+			setup:     func(f *fakeClient) { f.member(segBeta, memAlice) },
+			lookups:   []segment.Lookup{{Segment: segBeta, ID: memAlice}, {Segment: segBeta, ID: memBob}},
 			want:      []segment.State{segment.Member, segment.NotMember},
 			wantTrips: 1,
 		},
@@ -80,7 +84,7 @@ func TestProvider_Contains(t *testing.T) {
 			name:      "a keys segment with no item at all is no member, whatever the missing key",
 			opts:      dynamosegment.Options{MissingKey: dynamosegment.MissingUnknown, Segments: keysOnly(segBeta)},
 			setup:     func(*fakeClient) {},
-			lookups:   []segment.Lookup{{Segment: segBeta, ID: "alice"}},
+			lookups:   []segment.Lookup{{Segment: segBeta, ID: memAlice}},
 			want:      []segment.State{segment.NotMember},
 			wantTrips: 1,
 		},
@@ -95,8 +99,8 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name:      "set layout reads the one item of the segment",
 			opts:      dynamosegment.Options{Segments: gammaSet},
-			setup:     func(f *fakeClient) { f.set(segGamma, "alice", memCarol) },
-			lookups:   []segment.Lookup{{Segment: segGamma, ID: memCarol}, {Segment: segGamma, ID: "bob"}},
+			setup:     func(f *fakeClient) { f.set(segGamma, memAlice, memCarol) },
+			lookups:   []segment.Lookup{{Segment: segGamma, ID: memCarol}, {Segment: segGamma, ID: memBob}},
 			want:      []segment.State{segment.Member, segment.NotMember},
 			wantTrips: 1,
 		},
@@ -120,7 +124,7 @@ func TestProvider_Contains(t *testing.T) {
 			name: "missingKey unknown: the item exists",
 			opts: dynamosegment.Options{MissingKey: dynamosegment.MissingUnknown, Segments: gammaSet},
 			setup: func(f *fakeClient) {
-				f.set(segGamma, "alice")
+				f.set(segGamma, memAlice)
 			},
 			lookups:   []segment.Lookup{{Segment: segGamma, ID: memCarol}},
 			want:      []segment.State{segment.NotMember},
@@ -159,7 +163,7 @@ func TestProvider_Contains(t *testing.T) {
 			name:    "a segment that is not configured is unknown",
 			opts:    dynamosegment.Options{Segments: keysOnly(segBeta)},
 			setup:   func(*fakeClient) {},
-			lookups: []segment.Lookup{{Segment: "other", ID: "a"}},
+			lookups: []segment.Lookup{{Segment: segOther, ID: "a"}},
 			want:    []segment.State{segment.Unknown},
 		},
 		{

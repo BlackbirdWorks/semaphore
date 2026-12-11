@@ -306,6 +306,6 @@ func TestProvider_MetaOf_Stale(t *testing.T) {
 	assert.True(t, meta.Stale)
 	assert.Equal(t, int64(3), meta.Version)
 
-	_, ok = prov.MetaOf("other")
+	_, ok = prov.MetaOf(segOther)
 	assert.False(t, ok)
 }

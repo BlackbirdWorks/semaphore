@@ -40,39 +40,39 @@ type bindKey struct {
 // checksum of the object is. It holds no connection and no goroutine: dropping the last reference releases it.
 type segBinding struct {
 	tracing        tracing.Providers
+	source         segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
 	versioner      segment.Versioner
 	meta           segment.MetaWatcher
-	sources        map[string]VersionSource
-	source         segment.SnapshotSource
-	apply          func()
 	lastClass      map[string]snapshot.Class
+	apply          func()
+	sources        map[string]VersionSource
 	lastOK         map[string]time.Time
 	res            *resolver.Resolver
 	ids            map[string]string
 	holders        map[string]*snapshot.Holder
 	srcs           map[string]*switchSource
 	refused        map[string]error
-	holdErr        string
+	versionKeys    map[string]bool
 	metaErr        string
 	connection     string
 	probeErr       string
+	holdErr        string
 	holds          []string
 	lookups        []string
 	snapshots      []string
-	next           atomic.Int64
-	lookupInterval time.Duration
-	snapInterval   time.Duration
 	pullTimeout    time.Duration
+	snapInterval   time.Duration
+	lookupInterval time.Duration
 	snapNext       atomic.Int64
 	lookupNext     atomic.Int64
+	next           atomic.Int64
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool
 	versioned      bool
 	metaLookups    bool
-	versionKeys    map[string]bool
 }
 
 // Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
@@ -339,13 +339,7 @@ func (e *Env) bindObject(
 		out.lookups = append(out.lookups, def.Name)
 
 		if opts.Versioned {
-			if out.versionKeys == nil {
-				out.versionKeys = map[string]bool{}
-			}
-
-			out.versionKeys[def.Name] = true
-			out.versioned = true
-			out.lookupInterval = minInterval(out.lookupInterval, interval)
+			out.markVersioned(def.Name, interval)
 		}
 
 		if def.Version != nil && def.Version.Value != "" {
@@ -367,6 +361,17 @@ func (e *Env) bindObject(
 	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
 
 	return out, nil
+}
+
+// markVersioned records that the lookup segment declares a version key that the poll reads every interval.
+func (b *segBinding) markVersioned(name string, interval time.Duration) {
+	if b.versionKeys == nil {
+		b.versionKeys = map[string]bool{}
+	}
+
+	b.versionKeys[name] = true
+	b.versioned = true
+	b.lookupInterval = minInterval(b.lookupInterval, interval)
 }
 
 // followMeta records where the version of each segment that declares none comes from, on a store that reads the

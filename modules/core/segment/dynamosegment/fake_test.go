@@ -55,8 +55,12 @@ func num(n int) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.Itoa(n)}
 }
 
+var errBoom = errors.New("connection refused: endpoint https://dynamodb.example:443")
+
+const hangBuffer = 64
+
 func (f *fakeClient) BatchGetItem(
-	ctx context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	err := f.waitIfHeld(ctx)
 	if err != nil {
@@ -66,7 +70,7 @@ func (f *fakeClient) BatchGetItem(
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	req := in.RequestItems[testTable]
+	req := input.RequestItems[testTable]
 	f.batches = append(f.batches, len(req.Keys))
 
 	if f.failBatch != nil {
@@ -138,74 +142,6 @@ func (f *fakeClient) Query(
 	return out, nil
 }
 
-var errBoom = errors.New("connection refused: endpoint https://dynamodb.example:443")
-
-func (f *fakeClient) put(partition, sortKey string, more attrs) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	item := attrs{
-		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: partition},
-		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sortKey},
-	}
-	maps.Copy(item, more)
-
-	f.table[[2]string{partition, sortKey}] = item
-}
-
-// member writes a member item of the keys layout: the id is in the partition key.
-func (f *fakeClient) member(segmentName, id string) {
-	f.put(dynamoproto.MetaPK(segmentName)+"#"+id, dynamoproto.SKMember, nil)
-}
-
-// set writes the item of the set layout.
-func (f *fakeClient) set(segmentName string, ids ...string) {
-	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKSet,
-		attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids}})
-}
-
-// meta writes the metadata item of a segment.
-func (f *fakeClient) meta(segmentName string, more attrs) {
-	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKMeta, more)
-}
-
-// segFails reports whether the partition belongs to a segment that Backend.FailSegment marked: the service leaves
-// every key of it unprocessed. The caller holds the lock.
-func (f *fakeClient) segFails(partition string) bool {
-	rest, ok := strings.CutPrefix(partition, dynamoproto.Namespace+"#")
-	if !ok {
-		return false
-	}
-
-	name, _, _ := strings.Cut(rest, "#")
-
-	return f.failSegs[name]
-}
-
-// waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
-func (f *fakeClient) waitIfHeld(ctx context.Context) error {
-	if err := ctx.Err(); err != nil { // the SDK does not send a request for an ended context
-		return fmt.Errorf("call: %w", err)
-	}
-
-	f.mu.Lock()
-	hold, entered := f.hold, f.entered
-	f.mu.Unlock()
-
-	if hold == nil {
-		return nil
-	}
-
-	entered <- struct{}{}
-
-	select {
-	case <-hold:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("held call: %w", ctx.Err())
-	}
-}
-
 // Fail makes every call fail until Heal (segmenttest.Backend).
 func (f *fakeClient) Fail() {
 	f.mu.Lock()
@@ -253,7 +189,72 @@ func (f *fakeClient) Heal() {
 	clear(f.failSegs)
 }
 
-const hangBuffer = 64
+func (f *fakeClient) put(partition, sortKey string, more attrs) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	item := attrs{
+		dynamoproto.AttrPK: &types.AttributeValueMemberS{Value: partition},
+		dynamoproto.AttrSK: &types.AttributeValueMemberS{Value: sortKey},
+	}
+	maps.Copy(item, more)
+
+	f.table[[2]string{partition, sortKey}] = item
+}
+
+// member writes a member item of the keys layout: the id is in the partition key.
+func (f *fakeClient) member(segmentName, id string) {
+	f.put(dynamoproto.MetaPK(segmentName)+"#"+id, dynamoproto.SKMember, nil)
+}
+
+// set writes the item of the set layout.
+func (f *fakeClient) set(segmentName string, ids ...string) {
+	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKSet,
+		attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberSS{Value: ids}})
+}
+
+// meta writes the metadata item of a segment.
+func (f *fakeClient) meta(segmentName string, more attrs) {
+	f.put(dynamoproto.MetaPK(segmentName), dynamoproto.SKMeta, more)
+}
+
+// segFails reports whether the partition belongs to a segment that Backend.FailSegment marked: the service leaves
+// every key of it unprocessed. The caller holds the lock.
+func (f *fakeClient) segFails(partition string) bool {
+	rest, ok := strings.CutPrefix(partition, dynamoproto.Namespace+"#")
+	if !ok {
+		return false
+	}
+
+	name, _, _ := strings.Cut(rest, "#")
+
+	return f.failSegs[name]
+}
+
+// waitIfHeld blocks a call while Hang is in force, until Release or the end of the context of the call.
+func (f *fakeClient) waitIfHeld(ctx context.Context) error {
+	err := ctx.Err() // the SDK does not send a request for an ended context
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	f.mu.Lock()
+	hold, entered := f.hold, f.entered
+	f.mu.Unlock()
+
+	if hold == nil {
+		return nil
+	}
+
+	entered <- struct{}{}
+
+	select {
+	case <-hold:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("held call: %w", ctx.Err())
+	}
+}
 
 // remove deletes an item of the fake table.
 func (f *fakeClient) remove(partition, sortKey string) {

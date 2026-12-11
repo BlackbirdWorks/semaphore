@@ -72,21 +72,23 @@ func newEmulatorTable(t *testing.T) *emulatorTable {
 	return &emulatorTable{client: client, name: name}
 }
 
-func strAttr(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func strAttr(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
-func (e *emulatorTable) key(partition, sortKey string) map[string]types.AttributeValue {
+func itemKey(partition, sortKey string) map[string]types.AttributeValue {
 	return map[string]types.AttributeValue{dynamoproto.AttrPK: strAttr(partition), dynamoproto.AttrSK: strAttr(sortKey)}
 }
 
 // putMember writes a member item of the keys layout with a plain PutItem, as a hand-managed segment does.
-func (e *emulatorTable) putMember(t *testing.T, name, id string) {
+func (e *emulatorTable) putMember(t *testing.T, id string) {
 	t.Helper()
 
-	partition, err := dynamoproto.MemberPK(name, id)
+	partition, err := dynamoproto.MemberPK(segVIP, id)
 	require.NoError(t, err)
 
 	_, err = e.client.PutItem(t.Context(), &dynamodb.PutItemInput{
-		TableName: aws.String(e.name), Item: e.key(partition, dynamoproto.SKMember),
+		TableName: aws.String(e.name), Item: itemKey(partition, dynamoproto.SKMember),
 	})
 	require.NoError(t, err)
 }
@@ -97,7 +99,7 @@ func (e *emulatorTable) addToSet(t *testing.T, name string, ids ...string) {
 
 	_, err := e.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(e.name),
-		Key:                       e.key(dynamoproto.MetaPK(name), dynamoproto.SKSet),
+		Key:                       itemKey(dynamoproto.MetaPK(name), dynamoproto.SKSet),
 		UpdateExpression:          aws.String("ADD ids :ids"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{":ids": &types.AttributeValueMemberSS{Value: ids}},
 	})
@@ -110,7 +112,7 @@ func (e *emulatorTable) removeFromSet(t *testing.T, name string, ids ...string) 
 
 	_, err := e.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:                 aws.String(e.name),
-		Key:                       e.key(dynamoproto.MetaPK(name), dynamoproto.SKSet),
+		Key:                       itemKey(dynamoproto.MetaPK(name), dynamoproto.SKSet),
 		UpdateExpression:          aws.String("DELETE ids :ids"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{":ids": &types.AttributeValueMemberSS{Value: ids}},
 	})
@@ -123,7 +125,7 @@ func (e *emulatorTable) raiseVersion(t *testing.T, name string, now int) {
 
 	_, err := e.client.UpdateItem(t.Context(), &dynamodb.UpdateItemInput{
 		TableName:        aws.String(e.name),
-		Key:              e.key(dynamoproto.MetaPK(name), dynamoproto.SKMeta),
+		Key:              itemKey(dynamoproto.MetaPK(name), dynamoproto.SKMeta),
 		UpdateExpression: aws.String("SET updatedAt = :now ADD version :one"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":now": &types.AttributeValueMemberN{Value: strconv.Itoa(now)},
@@ -156,18 +158,18 @@ func contains(t *testing.T, prov *dynamosegment.Provider, lookups ...segment.Loo
 	return states(lookups)
 }
 
-func look(name, id string) segment.Lookup { return segment.Lookup{Segment: name, ID: id} }
+func look(id string) segment.Lookup { return segment.Lookup{Segment: segVIP, ID: id} }
 
 func TestEmulator_LookupKeys(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.putMember(t, "vip", "alice")
-	tbl.putMember(t, "vip", "ünï code")
+	tbl.putMember(t, memAlice)
+	tbl.putMember(t, "ünï code")
 
-	prov, counters := tbl.provider(t, keysOnly("vip"), "")
+	prov, counters := tbl.provider(t, keysOnly(segVIP), "")
 
-	got := contains(t, prov, look("vip", "alice"), look("vip", "bob"), look("vip", "ünï code"), look("vip", ""))
+	got := contains(t, prov, look(memAlice), look(memBob), look("ünï code"), look(""))
 
 	assert.Equal(t, []segment.State{segment.Member, segment.NotMember, segment.Member, segment.NotMember}, got)
 	assert.Equal(t, uint64(1), counters.Snapshot().RoundTrips, "one BatchGetItem")
@@ -177,19 +179,19 @@ func TestEmulator_LookupSet(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.addToSet(t, "vip", "alice")
-	tbl.addToSet(t, "vip", "bob", "carol")
+	tbl.addToSet(t, segVIP, memAlice)
+	tbl.addToSet(t, segVIP, memBob, "carol")
 
 	prov, counters := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
-		"vip": {Layout: dynamosegment.LayoutSet},
+		segVIP: {Layout: dynamosegment.LayoutSet},
 	}, "")
 
 	assert.Equal(t, []segment.State{segment.Member, segment.Member, segment.NotMember},
-		contains(t, prov, look("vip", "alice"), look("vip", "carol"), look("vip", "dave")))
+		contains(t, prov, look(memAlice), look("carol"), look("dave")))
 
-	tbl.removeFromSet(t, "vip", "carol")
+	tbl.removeFromSet(t, segVIP, "carol")
 
-	assert.Equal(t, []segment.State{segment.NotMember}, contains(t, prov, look("vip", "carol")))
+	assert.Equal(t, []segment.State{segment.NotMember}, contains(t, prov, look("carol")))
 	assert.Equal(t, uint64(2), counters.Snapshot().RoundTrips)
 }
 
@@ -197,18 +199,18 @@ func TestEmulator_Snapshot(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.addToSet(t, "vip", "alice", "bob")
+	tbl.addToSet(t, segVIP, memAlice, memBob)
 
 	prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
-		"vip": {Layout: dynamosegment.LayoutSet, MetaVersion: true},
+		segVIP: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
 	}, "")
 
-	ids, err := collect(prov, "vip")
+	ids, err := collect(prov, segVIP)
 	require.NoError(t, err)
 	slices.Sort(ids)
-	assert.Equal(t, []string{"alice", "bob"}, ids)
+	assert.Equal(t, []string{memAlice, memBob}, ids)
 
-	size, err := prov.Size(t.Context(), "vip")
+	size, err := prov.Size(t.Context(), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, 2, size)
 
@@ -221,22 +223,22 @@ func TestEmulator_MetadataVersion(t *testing.T) {
 
 	tbl := newEmulatorTable(t)
 	prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
-		"vip": {Layout: dynamosegment.LayoutSet, MetaVersion: true},
+		segVIP: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
 	}, "")
 
 	require.NoError(t, prov.Init(t.Context()), "the table can be read")
 	require.NoError(t, prov.RefreshMeta(t.Context()))
 
-	_, err := prov.Version(t.Context(), "vip")
+	_, err := prov.Version(t.Context(), segVIP)
 	require.ErrorIs(t, err, segment.ErrNoVersion, "no metadata item")
 
 	tokens := make([]string, 0, 3)
 
 	for i := range 3 {
-		tbl.raiseVersion(t, "vip", 1_796_000_000_000+i)
+		tbl.raiseVersion(t, segVIP, 1_796_000_000_000+i)
 		require.NoError(t, prov.RefreshMeta(t.Context()))
 
-		token, verr := prov.Version(t.Context(), "vip")
+		token, verr := prov.Version(t.Context(), segVIP)
 		require.NoError(t, verr)
 
 		tokens = append(tokens, token)
@@ -250,7 +252,7 @@ func TestEmulator_MetadataVersion(t *testing.T) {
 
 	assert.Len(t, slices.Compact(slices.Clone(tokens)), 3, "every raise is a new token")
 
-	meta, ok := prov.MetaOf("vip")
+	meta, ok := prov.MetaOf(segVIP)
 	require.True(t, ok)
 	assert.Equal(t, int64(3), meta.Version)
 }
@@ -260,10 +262,10 @@ func TestEmulator_ExplicitVersionKey(t *testing.T) {
 
 	tbl := newEmulatorTable(t)
 	prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
-		"vip": {VersionKey: "ver#vip"},
+		segVIP: {VersionKey: "ver#vip"},
 	}, "")
 
-	token, err := prov.Version(t.Context(), "vip")
+	token, err := prov.Version(t.Context(), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, segment.AbsentVersion, token, "no item")
 
@@ -276,7 +278,7 @@ func TestEmulator_ExplicitVersionKey(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	token, err = prov.Version(t.Context(), "vip")
+	token, err = prov.Version(t.Context(), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, "v:r7", token)
 }
@@ -299,10 +301,10 @@ func TestEmulator_MissingKey(t *testing.T) {
 
 			tbl := newEmulatorTable(t)
 			prov, _ := tbl.provider(t, map[string]dynamosegment.SegmentOptions{
-				"vip": {Layout: dynamosegment.LayoutSet},
+				segVIP: {Layout: dynamosegment.LayoutSet},
 			}, tt.missing)
 
-			lookups := []segment.Lookup{look("vip", "alice")}
+			lookups := []segment.Lookup{look(memAlice)}
 
 			// a segment that is not there is not a failure of the call: the policy says what the lookup becomes
 			require.NoError(t, prov.Contains(t.Context(), lookups))
@@ -315,19 +317,19 @@ func TestEmulator_IDOverTheLimit(t *testing.T) {
 	t.Parallel()
 
 	tbl := newEmulatorTable(t)
-	tbl.putMember(t, "vip", "alice")
+	tbl.putMember(t, memAlice)
 
-	prov, counters := tbl.provider(t, keysOnly("vip"), "")
+	prov, counters := tbl.provider(t, keysOnly(segVIP), "")
 
-	lookups := []segment.Lookup{look("vip", strings.Repeat("a", dynamoproto.MaxIDBytes+1)), look("vip", "alice")}
+	lookups := []segment.Lookup{look(strings.Repeat("a", dynamoproto.MaxIDBytes+1)), look(memAlice)}
 	require.NoError(t, prov.Contains(t.Context(), lookups))
 
 	assert.Equal(t, []segment.State{segment.Unknown, segment.Member}, states(lookups))
 	assert.Equal(t, uint64(1), counters.Snapshot().Oversized)
 
 	longest := strings.Repeat("b", dynamoproto.MaxIDBytes)
-	tbl.putMember(t, "vip", longest)
-	assert.Equal(t, []segment.State{segment.Member}, contains(t, prov, look("vip", longest)),
+	tbl.putMember(t, longest)
+	assert.Equal(t, []segment.State{segment.Member}, contains(t, prov, look(longest)),
 		"the longest id the service accepts is a member")
 }
 
@@ -337,18 +339,18 @@ func TestEmulator_MoreThanAHundredKeys(t *testing.T) {
 	const total = 250
 
 	tbl := newEmulatorTable(t)
-	prov, counters := tbl.provider(t, keysOnly("vip"), "")
+	prov, counters := tbl.provider(t, keysOnly(segVIP), "")
 
 	lookups := make([]segment.Lookup, total)
 	want := make([]segment.State, total)
 
 	for i := range total {
 		id := "m" + strconv.Itoa(i)
-		lookups[i] = look("vip", id)
+		lookups[i] = look(id)
 		want[i] = segment.NotMember
 
 		if i%3 == 0 {
-			tbl.putMember(t, "vip", id)
+			tbl.putMember(t, id)
 
 			want[i] = segment.Member
 		}
@@ -365,9 +367,9 @@ func TestEmulator_TableDoesNotExist(t *testing.T) {
 	tbl := newEmulatorTable(t)
 	tbl.name += "-gone"
 
-	prov, counters := tbl.provider(t, keysOnly("vip"), "")
+	prov, counters := tbl.provider(t, keysOnly(segVIP), "")
 
-	lookups := []segment.Lookup{look("vip", "alice")}
+	lookups := []segment.Lookup{look(memAlice)}
 	err := prov.Contains(t.Context(), lookups)
 
 	require.ErrorIs(t, err, dynamosegment.ErrServer, "the service refused: no such table")
