@@ -703,7 +703,8 @@ func runVersionOnlyFresh(ctx context.Context, t *testing.T, backend store.Store,
 	assert.Equal(t, want, got)
 
 	version, err = backend.WriteMeta(ctx, key, &store.MetaWrite{
-		UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: modeSnapshot, Members: counted, HasMembers: true,
+		UpdatedAt: first.Add(time.Hour), Layout: store.LayoutKeys, Mode: modeSnapshot, Members: counted,
+		HasMembers: true,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, int64(secondVersion), version)
