@@ -136,7 +136,8 @@ type unreachableError struct {
 func (e *unreachableError) Unwrap() error { return e.error }
 
 // daxReads is the DAX client of the provider (the provider sends only BatchGetItem to it): it marks the reads that
-// failed with [daxUnknownCode]. Only the errors of this client are marked: a reply of the table that carries the same code stays a reply.
+// failed with [daxUnknownCode]. Only the errors of this client are marked: a reply of the table that carries the same
+// code stays a reply.
 type daxReads struct {
 	Client
 }
