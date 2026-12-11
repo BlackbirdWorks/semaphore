@@ -224,9 +224,14 @@ func (e *Exporter) startRetry(ctx context.Context) {
 	go func() {
 		defer close(idle)
 
-		_ = poller.Run(loopCtx, &poller.Config{
+		err := poller.Run(loopCtx, &poller.Config{
 			Interval: cmp.Or(e.RetryInterval, DefaultRetryInterval), Ticks: e.Ticks,
 		}, e.retry)
+		// the end of the context (Close) is the normal stop; a refused interval means the loop never ran
+		if poller.Refused(err) {
+			logctx.Component(logctx.From(loopCtx), componentExporter).LogAttrs(loopCtx, slog.LevelError,
+				"the usage exporter could not start its background retry", slogkit.Err(err))
+		}
 	}()
 }
 

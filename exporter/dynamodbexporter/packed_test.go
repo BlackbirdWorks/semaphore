@@ -12,9 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // maxStoredItem is the size limit of an item of DynamoDB.
@@ -274,4 +276,24 @@ func TestExporter_BackgroundRetry_Close(t *testing.T) {
 	require.NoError(t, exp.Close())
 	w.converge()
 	w.both(t, "f1", 3)
+}
+
+// An interval that the poller refuses means that the loop never runs: the exporter says so in its log, and still writes
+// at each Export.
+func TestExporter_BackgroundRetry_RefusedInterval(t *testing.T) {
+	t.Parallel()
+
+	w := newWorld()
+	exp := w.writer(t, w.table.Region(eastRegion))
+	exp.RetryInterval = -time.Second
+
+	logger, logs := slogutil.NewObserver(-8)
+	ctx := logctx.With(t.Context(), logger)
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{w.record("f1", 4)}))
+	require.NoError(t, exp.Close())
+	w.converge()
+
+	assert.Equal(t, 1, logs.FilterMessageSnippet("could not start its background retry").Len())
+	w.both(t, "f1", 4)
 }
