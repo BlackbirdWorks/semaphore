@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const maxVersionDigits = 15
+
 // getItem reads an item with a consistent read; nil for none.
 func (s *Store) getItem(
 	ctx context.Context, key map[string]types.AttributeValue,
@@ -253,7 +255,8 @@ func (s *Store) sendMeta(
 }
 
 // repairMeta writes the record again when the version attribute is of the wrong kind (a string from a hand edit): the
-// version restarts from what a reading of it gives, plus one. The writer holds the lock, so nobody else raises it.
+// version restarts from what a reading of it gives, plus one; a text of more than 15 digits counts as zero, as for the
+// other stores. The writer holds the lock, so nobody else raises it.
 func (s *Store) repairMeta(
 	ctx context.Context, name string, meta *store.MetaWrite, members int64, known bool,
 ) (int64, error) {
@@ -265,8 +268,10 @@ func (s *Store) repairMeta(
 	var old int64
 
 	if text, ok := item[dynamoproto.AttrVersion].(*types.AttributeValueMemberS); ok {
-		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(text.Value), numberBase, numberBits)
-		if parseErr == nil && parsed > 0 {
+		digits := strings.TrimSpace(text.Value)
+
+		parsed, parseErr := strconv.ParseInt(digits, numberBase, numberBits)
+		if parseErr == nil && parsed > 0 && len(digits) <= maxVersionDigits {
 			old = parsed
 		}
 	}

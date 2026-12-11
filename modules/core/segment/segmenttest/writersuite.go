@@ -117,8 +117,17 @@ type Raw interface {
 // version that is not a number is rewritten by one bump, which sends one signal and leaves a record that the next
 // call reads; a key that holds a value that is not a hash is refused by every call with a typed error, nothing is
 // written (not a member, not the version key, not the record), and the value is still there.
-func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
+//
+// A store whose records cannot hold a value of another type under the metadata key (DynamoDB: an item is a map of
+// attributes) passes [WithoutWrongType].
+func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw), opts ...DamagedOption) {
 	t.Helper()
+
+	var cfg damagedConfig
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 
 	t.Run("a version that is not a number is repaired by one bump", func(t *testing.T) {
 		t.Parallel()
@@ -137,12 +146,25 @@ func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		)
 	}
 
+	if cfg.noWrongType {
+		return
+	}
+
 	t.Run("a key of another type is refused with nothing written", func(t *testing.T) {
 		t.Parallel()
 
 		runWrongType(t, newStore)
 	})
 }
+
+// DamagedOption changes what [RunDamagedMeta] asks of a store.
+type DamagedOption func(*damagedConfig)
+
+type damagedConfig struct{ noWrongType bool }
+
+// WithoutWrongType leaves out the row of a metadata key that holds a value of another type: the store has no such
+// state.
+func WithoutWrongType() DamagedOption { return func(c *damagedConfig) { c.noWrongType = true } }
 
 func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	t.Helper()
