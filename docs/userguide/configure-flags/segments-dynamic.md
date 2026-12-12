@@ -586,6 +586,24 @@ segments:
 
 Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.md).
 
+## What was tested on Valkey and Redis
+
+Tested against real servers in containers:
+
+- The relay on Valkey and on Redis: a single node, a Sentinel set (with a failover of the master), and a TLS endpoint
+  (a right and a wrong CA).
+- The relay on a Valkey Cluster of three primaries in one container (with the Valkey client and with the Redis client).
+- The writer ([SDK](segments-sdk.md)) on a single Valkey node, a single Redis node and that Valkey Cluster.
+
+Not tested on real infrastructure:
+
+- ElastiCache Global Datastore. Point the writer at the primary region (a replica refuses writes with `ErrReadOnly`);
+  the relay sends only read commands, but this was not run on a real datastore.
+- A cluster with replicas (a stub server that speaks the protocol covers only that reads do not go to a replica).
+- The writer and the `semaphore-cli segment` commands over TLS or Sentinel.
+
+Try these in a test environment before you rely on them.
+
 ## Limits
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags

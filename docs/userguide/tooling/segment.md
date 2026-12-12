@@ -96,6 +96,11 @@ dry run: nothing written
   none: the first `sync` after an upgrade imports once more, and that write sets the epoch. A writer of an older release that creates a record writes none, so `sync` imports on every round until a writer of this release writes the segment: upgrade every writer before relying on `sync` skipping. Any later change by any writer
   (the SDK, `add`, `remove`, another import, `bump`) moves the version, and a writer that began a change and died leaves
   its pending mark: either way the next `sync` of the source does its work again. The only cost is one unneeded import.
+- After a store was wiped (a flush, or a failover to an empty node) the next `sync` imports the source again, even
+  when the fingerprint key is still there:
+  - `stat` then shows `meta version: 1` and a new `meta epoch`, because the record is created again.
+  - A fingerprint that was stored with the old epoch no longer matches, so it is never mistaken for the new segment.
+  - Nothing is needed from you: the import writes the members and records the new stamp.
 - A difference import reads the whole input before its first write. An input that reports a read error (a connection
   that breaks, an S3 object that changes) changes no member and keeps the fingerprint. A file that is cut cleanly at a
   line end looks like a short file: the tool cannot tell. The atomic swap writes a temporary key while it reads and
