@@ -442,7 +442,7 @@ stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for
 | `logging.format` | string | `json` | `json`, `text` |
 | `metrics.enabled` | boolean | `true` | |
 | `metrics.legacyNames` | boolean | `false` | |
-| `metrics.perFlagLabels` | boolean | `false` | |
+| `metrics.perFlagLabels` | boolean | `false` | counts each flag of a bulk answer on `semaphore_all_flags_evaluations_with_flag_total{flag_name}`. `semaphore_flag_evaluations_total{flag_name}` (single evaluations) has the label whatever this says. A flag that no flag set holds any more loses its series at the reload that removes it (a flag that stays in another flag set keeps it); a name asked for that no flag set holds is counted as `flag_name="FLAG_NOT_FOUND"` |
 | `metrics.perSegmentLabels` | boolean | `false` | adds the `semaphore_segment_named_*` series labelled by segment name, see [Metrics](probes.md#metrics) |
 | `metrics.maxSegmentLabels` | integer | `100` | at least 1, and only with `perSegmentLabels: true` (an error otherwise); 0 or unset is the default; the names beyond it are counted under `segment="other"` |
 | `tracing.otlpEndpoint` | string | none | left out: `OTEL_EXPORTER_OTLP_ENDPOINT`. `host:port`, or an `http`/`https` URL, without credentials |
