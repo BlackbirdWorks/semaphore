@@ -7,10 +7,31 @@ import (
 	"fmt"
 
 	"github.com/IBM/sarama"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+const (
+	// scopeName is the instrumentation scope of the producer spans.
+	scopeName = "github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
+
+	// The attributes of a messaging span (OpenTelemetry messaging conventions). The topic is the only name they carry:
+	// never the key or the content of a message.
+	attrMessagingSystem     = "messaging.system"
+	attrMessagingDest       = "messaging.destination.name"
+	attrMessagingOpName     = "messaging.operation.name"
+	attrMessagingOpType     = "messaging.operation.type"
+	attrMessagingBatchCount = "messaging.batch.message_count"
+
+	systemKafka   = "kafka"
+	operationSend = "send"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -21,6 +42,10 @@ type Settings struct {
 
 	Topic     string   `json:"topic"`
 	Addresses []string `json:"addresses"`
+	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
+	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
+	// can continue the trace. The zero value (tracing off) adds no span and no header.
+	Tracing tracing.Providers `json:"-"`
 }
 
 // Exporter sends events to a Kafka topic using a synchronous producer.
@@ -71,7 +96,59 @@ func (e *Exporter) Export(
 		})
 	}
 
-	return e.send(ctx, messages)
+	ctx, span := e.startSend(ctx, messages)
+	err := e.send(ctx, messages)
+	span.finish(ctx, err)
+
+	return err
+}
+
+// sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
+type sendSpan struct {
+	span tracing.Span
+}
+
+// startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context into the
+// headers of the messages. A producer of a version before 0.11 has no record headers: the span is started, the headers
+// are not set (sarama refuses a message with headers then).
+func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMessage) (context.Context, sendSpan) {
+	providers := e.Settings.Tracing
+	if !providers.Enabled() {
+		return ctx, sendSpan{}
+	}
+
+	ctx, span := providers.Start(ctx, scopeName, operationSend+" "+e.Settings.Topic, trace.SpanKindProducer)
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.String(attrMessagingSystem, systemKafka),
+			attribute.String(attrMessagingDest, e.Settings.Topic),
+			attribute.String(attrMessagingOpName, operationSend),
+			attribute.String(attrMessagingOpType, operationSend),
+			attribute.Int(attrMessagingBatchCount, len(messages)))
+	}
+
+	if e.Settings.Config != nil && e.Settings.Version.IsAtLeast(sarama.V0_11_0_0) {
+		carrier := propagation.MapCarrier{}
+		providers.Propagator.Inject(ctx, carrier)
+
+		for _, msg := range messages {
+			for key, value := range carrier {
+				msg.Headers = append(msg.Headers, sarama.RecordHeader{Key: []byte(key), Value: []byte(value)})
+			}
+		}
+	}
+
+	return ctx, sendSpan{span: span}
+}
+
+// finish ends the span; a failed send is an error status without the message (it can carry a secret). A send cut
+// because the relay stops is not an error.
+func (s sendSpan) finish(ctx context.Context, err error) {
+	if err != nil && ctx.Err() == nil {
+		s.span.SetStatus(codes.Error, "send failed")
+	}
+
+	s.span.End()
 }
 
 // Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be

@@ -38,7 +38,8 @@ func (b Builder) kafkaSettings(
 	cfg.Producer.Return.Errors = true
 	cfg.Producer.Return.Successes = true
 
-	return kafkaexporter.Settings{Config: cfg, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses)}, nil
+	return kafkaexporter.Settings{Config: cfg, Topic: spec.Topic, Addresses: slices.Clone(spec.Addresses),
+		Tracing: b.tracing()}, nil
 }
 
 const (
