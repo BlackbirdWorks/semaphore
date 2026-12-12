@@ -234,7 +234,7 @@ type tcpCase struct {
 	wantSlowSkipped bool
 }
 
-func (c tcpCase) run(ctx context.Context, t *testing.T) {
+func (c *tcpCase) run(ctx context.Context, t *testing.T) {
 	t.Helper()
 
 	limiter := stream.NewLimiter()
@@ -291,7 +291,7 @@ func (c tcpCase) run(ctx context.Context, t *testing.T) {
 }
 
 // slowReadsAgain reads what the slow client is told when it reads again.
-func (c tcpCase) slowReadsAgain(t *testing.T, limiter *stream.Limiter, reader *bufio.Reader) {
+func (c *tcpCase) slowReadsAgain(t *testing.T, limiter *stream.Limiter, reader *bufio.Reader) {
 	t.Helper()
 
 	// the slow client held at most one event in its socket and one waiting for it: the others were superseded
