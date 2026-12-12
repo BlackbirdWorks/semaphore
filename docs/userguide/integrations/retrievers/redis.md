@@ -76,6 +76,9 @@ Keep every `prefix` inside the key patterns of the user. A single server needs n
 The relay scans the prefix at every `flagSets.pollInterval`; it does not subscribe to anything. A value is
 loaded again only when its content changed.
 
+A server that answers `LOADING` (it is still loading its dataset after a restart) is not an error of your setting: the
+relay logs that the server is still loading its dataset, keeps the flags it serves and reads again at the next poll.
+
 ## Limits
 
 - A listing reads every value under its prefix at each poll: keep the prefix to flag files and the database small.

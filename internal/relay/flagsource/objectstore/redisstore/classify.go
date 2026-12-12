@@ -22,7 +22,11 @@ var (
 	ErrAuth = errors.New("redis: the server refused the credentials or the command")
 	// ErrUnavailable is the cause of a server that could not be reached or ended the connection.
 	ErrUnavailable = errors.New("redis: the server cannot be reached")
-	// ErrServer is the cause of any other error of the server (LOADING, READONLY, CLUSTERDOWN, a busy script).
+	// ErrLoading is the cause of a server that answered LOADING: it is still loading its dataset into memory (after a
+	// restart or the resync of a replica), and a later read finds it ready.
+	ErrLoading = errors.New("redis: the server is still loading its dataset")
+	// ErrServer is the cause of any other error of the server (READONLY, CLUSTERDOWN, TRYAGAIN, MASTERDOWN, a busy
+	// script).
 	ErrServer = errors.New("redis: the server answered with an error")
 	// ErrChanged is the cause of a value that grew while the store read it: the read is tried again.
 	ErrChanged = errors.New("redis: a value changed while it was read")
@@ -33,6 +37,11 @@ var (
 func refused(text string) bool {
 	return strings.HasPrefix(text, "NOAUTH") || strings.HasPrefix(text, "WRONGPASS") ||
 		strings.HasPrefix(text, "NOPERM")
+}
+
+// isLoading reports whether the error of the server is the answer of a server that is still loading its dataset.
+func isLoading(text string) bool {
+	return strings.HasPrefix(text, "LOADING")
 }
 
 // isWrongType reports whether the server answered that the key holds no string.
@@ -67,6 +76,8 @@ func classify(ctx context.Context, err error) error {
 	switch {
 	case replied && refused(reply.Error()):
 		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
+	case replied && isLoading(reply.Error()):
+		return &objectstore.FetchError{Err: ErrLoading, Reason: objectstore.ReasonLoading, Retryable: true}
 	case replied:
 		return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
 	case errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate):

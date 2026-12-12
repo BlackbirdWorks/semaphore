@@ -57,9 +57,49 @@ func TestRedisStore_Failures(t *testing.T) {
 		{
 			name:       "LOADING",
 			arrange:    func(s *dialtest.Stub) { s.FailCommand("GET", replyLoading); s.FailCommand("SCAN", replyLoading) },
-			wantReason: objectstore.ReasonError,
-			wantCause:  redisstore.ErrServer,
+			wantReason: objectstore.ReasonLoading,
+			wantCause:  redisstore.ErrLoading,
 			wantRetry:  true,
+		},
+		{
+			name: "BUSY",
+			arrange: func(s *dialtest.Stub) {
+				s.FailCommand("GET", "-BUSY Redis is busy running a script.\r\n")
+				s.FailCommand("SCAN", "-BUSY Redis is busy running a script.\r\n")
+			},
+			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
+		},
+		{
+			name: "TRYAGAIN",
+			arrange: func(s *dialtest.Stub) {
+				s.FailCommand("GET", "-TRYAGAIN Multiple keys request during rehashing of slot\r\n")
+				s.FailCommand("SCAN", "-TRYAGAIN Multiple keys request during rehashing of slot\r\n")
+			},
+			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
+		},
+		{
+			name: "CLUSTERDOWN",
+			arrange: func(s *dialtest.Stub) {
+				s.FailCommand("GET", "-CLUSTERDOWN The cluster is down\r\n")
+				s.FailCommand("SCAN", "-CLUSTERDOWN The cluster is down\r\n")
+			},
+			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
+		},
+		{
+			name: "MASTERDOWN",
+			arrange: func(s *dialtest.Stub) {
+				s.FailCommand("GET", "-MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.\r\n")
+				s.FailCommand("SCAN", "-MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.\r\n")
+			},
+			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
+		},
+		{
+			name: "READONLY",
+			arrange: func(s *dialtest.Stub) {
+				s.FailCommand("GET", "-READONLY You can't write against a read only replica.\r\n")
+				s.FailCommand("SCAN", "-READONLY You can't write against a read only replica.\r\n")
+			},
+			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
 		},
 		{
 			name: "any other error of the server", wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer,
