@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -326,21 +327,86 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 // errCounted stops the scan of CountKeys when its counter is full.
 var errCounted = errors.New("counted")
 
-// EachKey implements [segmentadmin.Store].
+// EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time (at most
+// [segmentadmin.MaxScanConcurrency] of them); visit is called by this goroutine only, one page after the other.
 func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	nodes, err := s.masters(ctx)
 	if err != nil {
 		return err
 	}
 
+	if len(nodes) == 1 {
+		return scanNode(ctx, nodes[0], prefix, visit)
+	}
+
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		pages   = make(chan []string)
+		workers sync.WaitGroup
+		failure = make(chan error, len(nodes))
+		gate    = make(chan struct{}, segmentadmin.MaxScanConcurrency)
+	)
+
 	for _, node := range nodes {
-		err = scanNode(ctx, node, prefix, visit)
-		if err != nil {
-			return err
+		workers.Add(1)
+
+		go func() {
+			defer workers.Done()
+
+			gate <- struct{}{}
+
+			defer func() { <-gate }()
+
+			failure <- scanNode(scanCtx, node, prefix, func(keys []string) error {
+				select {
+				case pages <- keys:
+					return nil
+				case <-scanCtx.Done():
+					return fmt.Errorf("scan stopped: %w", scanCtx.Err())
+				}
+			})
+		}()
+	}
+
+	go func() {
+		workers.Wait()
+		close(pages)
+	}()
+
+	var first error
+
+	for page := range pages {
+		if first != nil {
+			continue // drain: the workers end at the cancel
+		}
+
+		first = visit(page)
+		if first != nil {
+			cancel()
 		}
 	}
 
-	return nil
+	if first != nil {
+		return first
+	}
+
+	return firstScanFailure(failure, len(nodes))
+}
+
+// firstScanFailure returns the first error of the workers that ended; every worker has sent exactly one result.
+func firstScanFailure(failure <-chan error, workers int) error {
+	var first error
+
+	for range workers {
+		err := <-failure
+		if first == nil {
+			first = err
+		}
+	}
+
+	return first
 }
 
 // scanNode reads the keys of one node.
@@ -354,7 +420,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 				Scan().
 				Cursor(cursor).
 				Match(segmentadmin.ScanPattern(prefix)).
-				Count(segmentadmin.ScanCount).
+				Count(segmentadmin.WriterScanCount).
 				Build(),
 		).AsScanEntry()
 		if err != nil {
@@ -381,7 +447,7 @@ func (s *Store) EachMember(ctx context.Context, key string, visit func(members [
 
 	for {
 		entry, err := s.client.Do(
-			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.ScanCount).Build(),
+			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
 		).AsScanEntry()
 		if err != nil {
 			return storeErr("SSCAN", err)

@@ -62,8 +62,15 @@ var (
 )
 
 const (
-	// ScanCount is the COUNT hint of a SCAN call.
+	// ScanCount is the page size that the fake store and the pre-size of the key counter assume.
 	ScanCount = 1000
+	// WriterScanCount is the COUNT hint of the SSCAN and SCAN calls with which the writer reads a whole segment: ten
+	// times [ScanCount], so a segment of a million members takes about a hundred round trips and not a thousand. It is
+	// the writer's own number: the relay's snapshot read keeps its own.
+	WriterScanCount = 10_000
+	// MaxScanConcurrency is the most nodes of a cluster that one scan of member keys reads at once, the bound that
+	// the relay's lookups use for the fan-out of a cluster call.
+	MaxScanConcurrency = 16
 	// TTLMissing is the reply of PTTL for a missing key.
 	TTLMissing = -2
 	// TTLNone is the reply of PTTL for a key without expiry.

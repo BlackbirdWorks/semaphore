@@ -356,7 +356,7 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit fun
 	var cursor uint64
 
 	for {
-		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.ScanCount).Result()
+		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).Result()
 		if err != nil {
 			return storeErr("SCAN", err)
 		}
@@ -379,7 +379,7 @@ func (s *Store) EachMember(ctx context.Context, key string, visit func(members [
 	var cursor uint64
 
 	for {
-		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.ScanCount).Result()
+		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.WriterScanCount).Result()
 		if err != nil {
 			return storeErr("SSCAN", err)
 		}
