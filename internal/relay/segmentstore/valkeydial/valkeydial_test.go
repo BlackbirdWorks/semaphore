@@ -333,3 +333,52 @@ func TestHandleBindsTheMetadataReader(t *testing.T) {
 	require.ErrorIs(t, err, segment.ErrNoVersion, "no metadata read yet")
 	assert.Empty(t, version)
 }
+
+// A store that never answers does not hold a lookup for ever: with no lookupTimeout the default of the connection
+// (100ms) bounds the call, and with one the setting does. The call ends as a timeout and every lookup is unknown, which
+// the rule of the segment answers by its onError.
+func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "no lookupTimeout: the default", body: ""},
+		{name: "lookupTimeout set", body: ", lookupTimeout: 40ms"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`+tt.body), &segmentstore.Env{})
+
+			handle, err := plan.Dial(t.Context())
+			require.NoError(t, err)
+
+			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
+			})
+			require.NoError(t, err)
+
+			// the store holds every lookup command until the test ends: registered after the handle, so it runs first
+			gate := make(chan struct{})
+			t.Cleanup(func() {
+				close(gate)
+				assert.NoError(t, handle.Close())
+			})
+
+			for _, name := range []string{"MULTI", "EXISTS", "SMISMEMBER"} {
+				stub.Before(name, func() { <-gate })
+			}
+
+			lookups := []segment.Lookup{{Segment: segAudience, ID: "alice"}}
+
+			err = binding.Provider.Contains(t.Context(), lookups)
+			require.ErrorIs(t, err, valkeysegment.ErrTimeout)
+			assert.Equal(t, []segment.State{segment.Unknown}, []segment.State{lookups[0].State})
+		})
+	}
+}
