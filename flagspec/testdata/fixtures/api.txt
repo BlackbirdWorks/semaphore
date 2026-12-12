@@ -117,6 +117,7 @@ func (l *SegmentLRU) HoldOff() bool
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Checked(entry *FlagEntry) (FlagCheck, bool)
 func (t *FlagsTree) Decode(out any) error
+func (t *FlagsTree) Document() *"gopkg.in/yaml.v3".Node
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
 func (t *FlagsTree) IsJSON() bool
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)

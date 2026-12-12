@@ -420,7 +420,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			wantErrors: []controller.FlagValidationError{
 				{Flag: "g", Message: "duplicate name in field g.metadata (repeated at line 3)"},
 				{Message: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: " +
-					"line 5: cannot unmarshal !!int `5` into map[string]*interface {}"},
+					"flag \"h\": line 5: cannot unmarshal !!int `5` into map[string]*interface {}"},
 			},
 		},
 		{

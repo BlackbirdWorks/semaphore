@@ -252,7 +252,9 @@ func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *par
 
 	err := tree.Decode(&raw)
 	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+		named := dto.NameYAMLFlags(tree.Document(), err)
+
+		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(named))}
 	}
 
 	out := &parsedFlags{

@@ -109,6 +109,10 @@ func ParseFlagsTree(data []byte) (*FlagsTree, error) {
 	return tree, nil
 }
 
+// Document is the node tree of the first YAML document, nil for an empty file or a JSON tree. The caller does not
+// change it.
+func (t *FlagsTree) Document() *yaml.Node { return t.doc }
+
 // Single tells whether the file holds one document. A file with a second one reports no unknown fields.
 func (t *FlagsTree) Single() bool { return t.second == nil }
 

@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
@@ -31,7 +32,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = yaml.Unmarshal(loadedFlags, &newFlags)
+		err = nameYAMLFailure(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
 	}
 
 	if err != nil {
@@ -127,4 +128,35 @@ var errTrailingData = errors.New("invalid data after the top-level value")
 // A reader that decodes the file by another path reports its failure the same way.
 func DecodeFlagsError(err error) error {
 	return fmt.Errorf("decoding the flags: %w", err)
+}
+
+// maxFlagKey is the number of characters of a flag key that an error repeats.
+const maxFlagKey = 64
+
+// NamedFlagError is err with the key of the flag it belongs to: the key is cut at 64 characters and quoted, so a key
+// with a quote, a line break or a great length keeps the message on one short line. err stays reachable with
+// [errors.Is] and [errors.As].
+func NamedFlagError(key string, err error) error {
+	return fmt.Errorf("%s: %w", flagLabel(key), err)
+}
+
+// flagLabel is `flag "key"`, the key cut and quoted as [NamedFlagError] does.
+func flagLabel(key string) string {
+	return fmt.Sprintf("flag %q", stringsx.TruncateRunes(key, maxFlagKey))
+}
+
+// nameYAMLFailure names the flags of the failure err to decode data, see [NameYAMLFlags]. The file is read again into
+// a node tree, with no decode of any flag, and only when it failed.
+func nameYAMLFailure(data []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var root yaml.Node
+
+	if yaml.Unmarshal(data, &root) != nil {
+		return err
+	}
+
+	return NameYAMLFlags(&root, err)
 }
