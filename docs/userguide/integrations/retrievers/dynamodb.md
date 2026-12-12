@@ -48,6 +48,51 @@ table of flags, `exp` for a table shared with usage counters), or tombstones sta
 must be the boolean `true`: any other value leaves the item live. An item with a binary attribute (`B`, `BS`) cannot
 be read: the flag keeps the definition the relay holds, and a warning is logged.
 
+## Change and delete a flag
+
+The relay ships no writer: your own tooling writes the items. Every write needs an `upd` newer than the item it
+replaces (or the same `upd` and a higher `rev`, a whole number, `0` when absent).
+
+```shell
+NOW=$(( $(date +%s) * 1000 ))
+aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "{
+  \"pk\": {\"S\": \"v1#checkout\"}, \"sk\": {\"S\": \"flag#new-checkout\"}, \"flag\": {\"S\": \"new-checkout\"},
+  \"upd\": {\"N\": \"$NOW\"},
+  \"def\": {\"M\": {\"variations\": {\"M\": {\"enabled\": {\"BOOL\": true}, \"disabled\": {\"BOOL\": false}}},
+                \"defaultRule\": {\"M\": {\"variation\": {\"S\": \"disabled\"}}}}}
+}"
+```
+
+To delete the flag, write a tombstone over it, seven days of time to live in seconds:
+
+```shell
+EXP=$(( $(date +%s) + 7*24*3600 ))
+aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "{
+  \"pk\": {\"S\": \"v1#checkout\"}, \"sk\": {\"S\": \"flag#new-checkout\"}, \"flag\": {\"S\": \"new-checkout\"},
+  \"upd\": {\"N\": \"$(( NOW + 1000 ))\"}, \"del\": {\"BOOL\": true},
+  \"ttl\": {\"N\": \"$EXP\"}, \"exp\": {\"N\": \"$EXP\"}
+}"
+```
+
+Both commands were run against the gopherstack emulator with a relay that polled every second: the flag changed to
+`disabled`, then an evaluation answered `FLAG_NOT_FOUND`. They were not run against AWS.
+
+## Move from the old table
+
+The old layout was one item for each flag, with the key `flag` and the definition in the other attributes, read with
+`Scan`. It is not read any more. A relay that is pointed at such a table with a `key` finds the partition `v1#<file>`
+empty and logs `dynamodb file: the partition v1#<file> of the table holds no items, so the file is empty; if the flags are in the table of an older layout, move them or change the setting table`.
+To copy the flags into the new table (the old table is `checkout`; `jq` is needed):
+
+```shell
+NOW=$(( $(date +%s) * 1000 ))
+aws dynamodb scan --region eu-west-1 --table-name checkout --output json |
+  jq -c --arg now "$NOW" '.Items[] | {pk: {S: "v1#checkout"}, sk: {S: ("flag#" + .flag.S)}, flag: .flag, upd: {N: $now}, def: {M: del(.flag)}}' |
+  while read -r item; do aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "$item"; done
+```
+
+The AWS CLI pages through the whole table by itself. The copy was run on the emulator with two flags.
+
 ## Options
 
 | Key | Type | Default | Meaning |
@@ -90,12 +135,47 @@ An item the relay already holds is read again at every poll for about 2 minutes 
 the same `upd` and a higher `rev` (also a live item written over a tombstone) is served at the next poll. After that
 a quiet poll is one `Query` and no read of the table.
 
+## Read `/info`
+
+`config.incremental` of `/info` (ops listener) shows, for each file of a `dynamodb` connection, how it was read. It
+holds counts only, no flag content and no key (an excerpt: the other counters are in the same object):
+
+```json
+{"connection": "dynamo", "files": [{"file": "checkout", "lastFullReason": "first", "fullReads": 1, "deltaReads": 9,
+  "itemsApplied": 3, "tombstonesApplied": 1, "tombstonesHeld": 1, "itemsWithoutUpdate": 0, "futureItems": 0,
+  "unreadableItems": 0, "deltaUnavailable": false, "storeClockSupplied": true}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `lastFullReason` | Why the last full read was made: `first`, `noUpdateTime`, `backstop`, `reconcile` or `deltaUnavailable` |
+| `fullReads`, `deltaReads` | Reads applied: the whole partition, and only what changed |
+| `itemsWithoutUpdate` | Live items without `upd`: while above zero, every poll is a full read |
+| `futureItems` | Items seen with an `upd` ahead of the DynamoDB clock |
+| `unreadableItems` | Items that cannot be read now; their flags keep the definition held |
+| `deltaUnavailable` | `true` while the index `changed` cannot be used |
+| `tombstonesApplied`, `tombstonesHeld` | Deletes applied, and tombstones the relay holds to tell a late delete from an old item |
+
+The log lines of a file carry the `connection`, `table` and `file`, never an item.
+
 ## Limits
 
 - DynamoDB limits an item to 400 KB, so one flag definition cannot be larger.
 - A rewrite with the same `upd` of an item older than about 2 minutes is seen only at the next full read (at most 10
   minutes). Give every write a newer `upd` or `rev` and write it within 2 minutes of the first.
 - A table that does not exist keeps the flags it served.
+- An item without `upd` is served, but it is not in the index `changed`: the relay reads the whole partition at every
+  poll while one exists, and logs `dynamodb file: items without an update time are served; every pass reads the whole file until they have one`.
+  Give it an `upd` to go back to quiet polls. An `upd` in seconds reads as a time in January 1970: the item is served,
+  but a change to it is seen only at the next full read.
+- An `upd` more than 2 minutes ahead of the clock of DynamoDB (the `Date` header of its answers) is served, but does not
+  move the point the next poll reads from. The relay logs `dynamodb file: items have an update time in the future of the store clock; they are served but do not move the sync mark`.
+- A missing or unreadable `rev` counts as `0`. `rev` only breaks a tie of one `upd`; a tombstone wins a tie with a live item.
+- Without the index `changed` (it is missing, or the role may not query it) the relay still serves the flags, with a
+  full read at every poll, and logs once `dynamodb file: the index changed cannot be used (it is missing, or the request or the permission to query it is refused); every pass reads the whole file until it works: create the index on the table named by the setting table`.
+- A partition with no item is an empty file, logged as above for the old table. Only items whose `sk` starts with `flag#` are read.
+- An item whose `def` is missing, is not a map or holds a binary value cannot be read: the flag keeps the definition
+  the relay holds (a flag with none held is absent), and the relay logs `dynamodb file: items whose definition JSON cannot hold are not read; the flags keep the definition held (a flag with none held is absent)` with the number of items.
 - The old layout (one item for each flag, key `flag`, read with `Scan`) is not read any more.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

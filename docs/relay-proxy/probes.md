@@ -60,6 +60,7 @@ curl -s http://localhost:1031/readyz
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
 | `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
 | `mongodbWatches` | Per `mongodb` connection: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `not-available`, `stopped`), the `reason` it does not watch (`forbidden`, `standalone`, `unavailable`) and its counts (events, streams, received), see [The watch](flag-sources-mongodb.md#the-watch) |
+| `incremental` | Per connection of a store that reads only what changed (for example `dynamodb` and `postgresql`), the state of each file: `lastFullReason`, `fullReads`, `deltaReads`, `deltaUnavailable`, `itemsWithoutUpdate`, `futureItems`, `unreadableItems` and more. Counts only. See [DynamoDB](flag-sources-dynamodb.md#how-a-poll-reads) |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
 | `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |

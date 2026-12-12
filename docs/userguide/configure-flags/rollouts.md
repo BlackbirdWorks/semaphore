@@ -88,7 +88,9 @@ scheduled-flag:
 - A step changes the fields it names. To change a rule, give it the same `name`.
 - A step without a `date` never applies. The file still loads and the relay logs a warning.
 - The change happens at the date with no file edit. Notifiers receive the change.
-- Polling clients see it at their next request. Streaming clients are told within about a second.
+- Polling clients see it at their next request. Streaming clients are told within about a second,
+  also for a step that falls in the first second after the relay starts. A step whose date passed before the relay started
+  is no news: it is already part of what the relay serves.
 - A step cannot set `spanAttributes`, and steps cannot be nested.
 
 ## Experimentation

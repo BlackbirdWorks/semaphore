@@ -211,7 +211,7 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   HTTP server (one URL for each flag set file), a GitHub repository, a GitLab project or a Bitbucket repository (one path for each flag set file), a Kubernetes ConfigMap (its data keys), a Redis server (its keys) or a directory, and flag files from a MongoDB collection or a PostgreSQL table.
   The other retrievers (for example none today) are not available in the relay yet.
   The Go module keeps all of them.
-- **Flag file format.** Flag files are YAML, JSON or TOML.
+- **Flag file format.** Flag files are YAML, JSON or TOML. A TOML flag with two keys for one field that differ only in case (`variation` and `Variation`) is refused: `flag "f": the keys "variation" and "Variation" name the same field and differ only in case`.
 - **Per flag set settings.** A flag set file has a name, keys, flags and segments only: no per flag set retriever kind, polling interval, exporter or notifier.
 - **Changing flags.** A change in the bucket reaches the relay at its next poll (default `60s`), with no restart. The
   relay does not watch a file on disk, and `SIGHUP` applies `auth.adminKeys` and `flagSets` only.
