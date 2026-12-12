@@ -16,6 +16,9 @@ type Capabilities struct {
 	Initializer Initializer
 	// Shutdowner is set for a provider that holds a resource that must be released.
 	Shutdowner Shutdowner
+	// Accelerator is set for a provider that has a cache in front of its store (DAX): the relay checks the cache off
+	// the request path, so that its state is true without lookups.
+	Accelerator AcceleratorChecker
 	// Existencer is set for a provider that can tell whether a segment is loaded.
 	Existencer Existencer
 	// Health is set for a provider that reports its health.
@@ -105,6 +108,16 @@ const (
 	// AcceleratorFailing is the state of an accelerator whose last request failed.
 	AcceleratorFailing = "failing"
 )
+
+// AcceleratorChecker is implemented by a provider that has a cache in front of its store.
+type AcceleratorChecker interface {
+	// NeedsAcceleratorCheck reports whether the relay must send a check now: the state is not ok, or it is ok and no
+	// lookup went through the cache since the last check (a lookup that did keeps the state fresh). When it is ok and
+	// one did, this returns false and counts that lookup as seen.
+	NeedsAcceleratorCheck() bool
+	// CheckAccelerator sends one request to the cache and returns the state after it.
+	CheckAccelerator(ctx context.Context) string
+}
 
 // AcceleratorStatus is what a store connection tells of the cache in front of it (DAX for DynamoDB). A failing
 // accelerator fails the lookups that go through it, but never makes the relay unready: the flags still serve.

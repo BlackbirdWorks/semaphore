@@ -61,10 +61,11 @@ type Provider struct {
 }
 
 var (
-	_ segment.Provider       = (*Provider)(nil)
-	_ segment.Initializer    = (*Provider)(nil)
-	_ segment.Shutdowner     = (*Provider)(nil)
-	_ segment.HealthReporter = (*Provider)(nil)
+	_ segment.Provider           = (*Provider)(nil)
+	_ segment.Initializer        = (*Provider)(nil)
+	_ segment.Shutdowner         = (*Provider)(nil)
+	_ segment.HealthReporter     = (*Provider)(nil)
+	_ segment.AcceleratorChecker = (*Provider)(nil)
 )
 
 // New returns a Provider that reads through client. The caller owns the client: the provider never closes it.
@@ -221,7 +222,13 @@ func (p *Provider) Status() Status {
 // Capabilities implements [segment.Provider]: the provider checks its table at the start, stops its calls on
 // Shutdown and reports its health.
 func (p *Provider) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: p, Shutdowner: p, Health: p}
+	caps := segment.Capabilities{Initializer: p, Shutdowner: p, Health: p}
+
+	if p.accel != nil {
+		caps.Accelerator = p
+	}
+
+	return caps
 }
 
 // Health implements [segment.HealthReporter].
