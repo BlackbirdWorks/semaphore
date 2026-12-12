@@ -61,6 +61,7 @@ The block is applied after the `uri`: a value here replaces the same parameter o
 first: the relay refuses a bad `uri` (for example `minPoolSize=10&maxPoolSize=5`) before it reads `client`.
 
 ```yaml
+version: 2
 connections:
   flags-mongo:
     type: mongodb
@@ -71,6 +72,9 @@ connections:
       minPoolSize: 2
       connectTimeout: 5s
       compressors: [zstd]
+flags:
+  sources:
+    - {connection: flags-mongo, key: checkout.json}
 ```
 
 | Key | Range | Meaning |
@@ -81,9 +85,10 @@ connections:
 | `maxConnIdleTime` | 0 to 24h | Idle lifetime before a connection is closed |
 | `connectTimeout` | 1s to 1m (driver default 30s) | Dial and handshake timeout |
 | `heartbeatInterval` | 1s to 1h (driver default 10s) | Pause between server checks |
-| `compressors` | `snappy`, `zlib`, `zstd` | Wire compressors to negotiate |
+| `compressors` | `snappy`, `zlib`, `zstd` | Wire compressors to negotiate; each name once (a duplicate stops the start) |
 
-The hosts, the credentials, TLS and the read preference are not keys: they belong to `uri` and `tls`.
+The hosts, the credentials, TLS and the read preference are not keys: they belong to `uri` and `tls`. The relay reads
+from the primary only: a `uri` with another `readPreference` (such as `secondary`) stops the start.
 
 ## Credentials and permissions
 

@@ -53,6 +53,7 @@ has always built. A key that is not in the table, a value out of its range or a 
 names the key, never a value.
 
 ```yaml
+version: 2
 connections:
   flags-gcs:
     type: googleStorage
@@ -60,6 +61,9 @@ connections:
     client:
       maxIdleConnsPerHost: 4
       responseHeaderTimeout: 30s
+flagSets:
+  sources:
+    - {connection: flags-gcs, prefix: flags/}
 ```
 
 | Key | Range | Meaning |
@@ -67,12 +71,13 @@ connections:
 | `maxIdleConns` | 0 to 1024 (default 4) | Idle connections kept in all (0 is no limit) |
 | `maxIdleConnsPerHost` | 0 to 1024 (default 4) | Idle connections kept for one host (0 is the Go default of 2, not no limit) |
 | `maxConnsPerHost` | 0 to 1024 (default no limit) | Open connections to one host (0 is no limit) |
-| `idleConnTimeout` | 0 to 24h (default 90s) | How long an idle connection is kept |
-| `tlsHandshakeTimeout`, `responseHeaderTimeout`, `expectContinueTimeout` | 0 to 1m | Waits of one request (defaults 10s, 20s, none; 0 is no limit) |
+| `idleConnTimeout` | `0s` to `24h` (default `90s`) | How long an idle connection is kept |
+| `tlsHandshakeTimeout`, `responseHeaderTimeout` | `0s` to `1m` | Waits of one request (defaults `10s`, `20s`; `0s` is no limit) |
+| `expectContinueTimeout` | `0s` to `1m` | Wait for `100 Continue` (default none; `0s` sends the request body at once, without waiting) |
 | `disableKeepAlives`, `forceAttemptHTTP2` | true or false | One connection for each request; HTTP/2 |
 | `readBufferSize`, `writeBufferSize` | 0 to 1 MiB | Buffers of a connection (0 is the Go default) |
 
-The retries stay with the relay, and no key changes the proxy, the dialer or the certificates.
+Every duration is a string such as `0s` or `2m`; a bare number is refused. The retries stay with the relay, and no key changes the proxy, the dialer or the certificates.
 
 ## Credentials and permissions
 
