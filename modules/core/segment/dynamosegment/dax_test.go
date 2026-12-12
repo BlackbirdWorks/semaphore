@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -831,4 +832,72 @@ func TestProvider_AcceleratedCallerLeavesWithUnknown(t *testing.T) {
 	status := prov.AcceleratorStatus()
 	assert.Equal(t, segment.AcceleratorIdle, status.State, "a caller that left says nothing of the cluster")
 	assert.Empty(t, status.Failures)
+}
+
+// An item that is read and cannot be decoded (a set item whose ids is not a String Set) is a failure of the client
+// that served it: DAX for a segment that is out of its window, the table for one inside it. The other client stays
+// healthy, and the log line names the client and the segment.
+func TestProvider_AcceleratedItemFailureAttribution(t *testing.T) {
+	t.Parallel()
+
+	const (
+		segSetDAX   = "setdax"
+		segSetTable = "settable"
+	)
+
+	tests := []struct {
+		name           string
+		segment        string
+		wantClient     string
+		wantAccelState string
+		wantAccelLast  string
+		wantTableFail  dynamosegment.Class
+	}{
+		{
+			name: "served by DAX", segment: segSetDAX, wantClient: `"client":"dax"`,
+			wantAccelState: segment.AcceleratorFailing, wantAccelLast: "server", wantTableFail: dynamosegment.ClassNone,
+		},
+		{
+			name: "served by the table", segment: segSetTable, wantClient: `"client":"table"`,
+			wantAccelState: segment.AcceleratorIdle, wantAccelLast: "", wantTableFail: dynamosegment.ClassServer,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+			plain := newFake()
+			plain.stamp = clk.Now
+			cluster := newFakeDAX(plain, clk, daxTTL)
+
+			for _, name := range []string{segSetDAX, segSetTable} {
+				plain.put(dynamoproto.MetaPK(name), dynamoproto.SKSet,
+					attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberS{Value: memAlice}})
+			}
+
+			prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+				Table: testTable, Now: clk.Now, Wait: noWait, LookupTimeout: time.Minute,
+				Accelerated: cluster, AcceleratedItemTTL: daxTTL, MetaInterval: daxInterval,
+				Segments: map[string]dynamosegment.SegmentOptions{
+					segSetDAX:   {Layout: dynamosegment.LayoutSet},
+					segSetTable: {Layout: dynamosegment.LayoutSet, MetaVersion: true}, // version not read: the table
+				},
+			})
+			require.NoError(t, err)
+
+			logs := &logLines{}
+			lookups := []segment.Lookup{{Segment: tt.segment, ID: memAlice}}
+
+			require.ErrorIs(t, prov.Contains(logs.context(t), lookups), dynamosegment.ErrServer)
+
+			assert.Equal(t, []segment.State{segment.Unknown}, states(lookups))
+			assert.Equal(t, tt.wantTableFail, prov.Status().LastFailure)
+			assert.Equal(t, tt.wantAccelState, prov.AcceleratorStatus().State)
+			assert.Equal(t, tt.wantAccelLast, prov.AcceleratorStatus().LastFailure)
+			assert.Contains(t, logs.text(), tt.wantClient)
+			assert.Contains(t, logs.text(), `"segment":"`+tt.segment+`"`)
+		})
+	}
 }

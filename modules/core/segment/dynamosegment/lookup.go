@@ -18,6 +18,8 @@ type slot struct {
 	key  itemKey
 	id   string
 	idx  int
+	// fast is true when the DAX client serves the lookup, set when the call is routed.
+	fast bool
 }
 
 // plan decides the lookups that need no read (an id that is no member, an id that is too long, a segment that is not
@@ -80,9 +82,12 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.boundedContext(ctx, p.lookupWait)
 	defer cancel()
 
-	res := p.fetchRouted(ctx, callCtx, slots, obs)
+	res, route := p.fetchRouted(ctx, callCtx, slots, obs)
+	err := p.answer(ctx, lookups, slots, &res, obs)
 
-	return p.answer(ctx, lookups, slots, &res, obs)
+	p.attribute(ctx, &route, res.wrongPlain, res.wrongFast)
+
+	return err
 }
 
 // namesOf is the distinct segment names of the slots.
@@ -120,12 +125,18 @@ func (p *Provider) answer(
 			if found && held.idsBad {
 				wrong++
 
-				p.reportWrongType(ctx, each.name, true)
+				if each.fast {
+					res.wrongFast++
+				} else {
+					res.wrongPlain++
+				}
+
+				p.reportWrongType(ctx, each.name, true, each.fast)
 
 				continue
 			}
 
-			p.reportWrongType(ctx, each.name, false)
+			p.reportWrongType(ctx, each.name, false, each.fast)
 		}
 
 		state := p.stateOf(each, res)
@@ -161,7 +172,7 @@ func (p *Provider) answer(
 
 // reportWrongType logs once for each segment, while it lasts, that the item of the set has an ids that is not a String
 // Set: not on each evaluation. An item that reads well ends the report, so that a new fault is reported again.
-func (p *Provider) reportWrongType(ctx context.Context, name string, wrong bool) {
+func (p *Provider) reportWrongType(ctx context.Context, name string, wrong, fast bool) {
 	p.metaMu.Lock()
 	reported := p.wrongSeen[name]
 
@@ -181,7 +192,7 @@ func (p *Provider) reportWrongType(ctx context.Context, name string, wrong bool)
 	if wrong {
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"dynamodb segment: the attribute ids of the set item is not a String Set; its lookups are unknown",
-			slog.String("segment", name))
+			slog.String("segment", name), slog.String("client", clientName(fast)))
 	}
 }
 
@@ -203,4 +214,13 @@ func (p *Provider) stateOf(each *slot, res *fetched) segment.State {
 	}
 
 	return segment.Unknown
+}
+
+// clientName names the client that served an item, for the log: a fixed pair of values.
+func clientName(fast bool) string {
+	if fast {
+		return "dax"
+	}
+
+	return "table"
 }

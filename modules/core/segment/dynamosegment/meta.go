@@ -258,6 +258,22 @@ func (p *Provider) probeAccelerator(ctx context.Context) {
 	p.accelStats.record(ctx, p.now(), res.trips, res.class, res.cause)
 }
 
+// CheckAccelerator implements [segment.AcceleratorChecker]: one check of the DAX client while its state is a client
+// still being built or a failure. A connection whose segments follow no metadata has no metadata pass to repeat the
+// check, so the relay calls this at each poll until it reports true.
+func (p *Provider) CheckAccelerator(ctx context.Context) bool {
+	if p.accelStats == nil || !p.admit() {
+		return true
+	}
+	defer p.inflight.Done()
+
+	if p.accelStats.unsettled() {
+		p.probeAccelerator(ctx)
+	}
+
+	return !p.accelStats.unsettled()
+}
+
 // RefreshMeta implements [segment.MetaWatcher]: the metadata items of every segment of the connection, one
 // BatchGetItem. A segment with no item is unmanaged, an item that cannot be decoded is read as absent and reported
 // once with [ErrBadMeta]. A failure is returned and keeps what was read before for [Provider.MetaOf], but the version

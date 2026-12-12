@@ -111,3 +111,74 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 		})
 	}
 }
+
+// accelBinder binds a provider with a cache in front of its store: its check reports an unsettled state for the first
+// unsettled calls, then a settled one.
+type accelBinder struct {
+	source    *segmenttest.MemorySource
+	calls     atomic.Int32
+	unsettled int32
+}
+
+type accelProvider struct {
+	*segmenttest.MemorySource
+
+	owner *accelBinder
+}
+
+func (p accelProvider) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Accelerator: p}
+}
+
+func (p accelProvider) CheckAccelerator(context.Context) bool {
+	return p.owner.calls.Add(1) > p.owner.unsettled
+}
+
+func (b *accelBinder) Bind(
+	_ string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{
+		Provider: accelProvider{MemorySource: b.source, owner: b}, Versioner: b.source, Source: b.source,
+	}, nil
+}
+
+// The poll asks a provider that has a cache for a check, off the request path, until the state of the cache is
+// settled and then leaves it: a connection with no metadata pass still shows the true state of its cache.
+func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		unsettled int32
+		wantCalls int32
+	}{
+		{name: "settled at the first check: one call", unsettled: 0, wantCalls: 1},
+		{name: "unsettled twice: three calls, then no more", unsettled: 2, wantCalls: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var binder *accelBinder
+
+			rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.Providers{},
+				func(source *segmenttest.MemorySource) segmentruntime.Binder {
+					binder = &accelBinder{source: source, unsettled: tt.unsettled}
+
+					return binder
+				}, plainLogger)
+
+			rig.source.Set(audienceSegmentName, []string{memberAlice})
+
+			member, _ := rig.answer(t)
+			assert.True(t, member)
+
+			for range 12 {
+				rig.tick.joined(t, 1)
+			}
+
+			assert.Equal(t, tt.wantCalls, binder.calls.Load(), "calls of CheckAccelerator")
+		})
+	}
+}

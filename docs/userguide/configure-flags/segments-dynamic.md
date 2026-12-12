@@ -284,10 +284,12 @@ the start of that connection (a connection that no segment uses is not dialled a
   the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
   - `idle`: no request was sent yet.
   - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
-    becomes `failing`, class `timeout`. The state is checked at each metadata pass; a connection whose segments all have a
-    fixed `version.value` or a `version.key` has no such pass and changes state at its first lookup.
+    becomes `failing`, class `timeout`. The relay checks the state itself every few seconds while it is `connecting` or
+    `failing`, with or without lookups, so a connection whose segments all have a fixed `version.value` or a
+    `version.key` shows its true state too.
   - `ok`: the last request worked.
   - `failing`: the last request failed.
+    - A set item that DAX or the table returned and that cannot be read (for example `ids` of another type) counts as a failure of the client that served it: the log line names the segment and the client (`dax` or `table`).
 - The log has one `WARN` line for each failure class since the last recovery, and one `INFO` line when DAX works again,
   never one for each lookup. The line holds the class and a cause from a fixed list, never the text of the error (it can
   hold the endpoint): the cause is one of `no-route`, `unknown-host`, `connection-refused`, `connection-reset`,

@@ -343,3 +343,49 @@ func TestProvider_AcceleratorCallerLeavesWhileBuilding(t *testing.T) {
 	assert.Empty(t, got.Failures)
 	assert.Zero(t, logs.count())
 }
+
+// With no metadata pass (a connection whose segments follow no version) the relay calls CheckAccelerator: a client
+// that is built later, a cluster that fails and one that recovers show their true state without a lookup.
+func TestProvider_CheckAccelerator(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		failure     error
+		name        string
+		wantState   string
+		wantSettled bool
+	}{
+		{name: "the cluster works", wantState: segment.AcceleratorOK, wantSettled: true},
+		{name: "the client is still being built", failure: buildingError{}, wantState: segment.AcceleratorConnecting},
+		{name: "the cluster fails", failure: errBoom, wantState: segment.AcceleratorFailing},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newDAXRig(t)
+			rig.dax.fail(buildingError{})
+
+			ctx := t.Context()
+
+			require.NoError(t, rig.prov.Init(ctx))
+			assert.Equal(t, segment.AcceleratorConnecting, rig.prov.AcceleratorStatus().State, "after the start")
+
+			rig.dax.fail(tt.failure)
+
+			assert.Equal(t, tt.wantSettled, rig.prov.CheckAccelerator(ctx))
+			assert.Equal(t, tt.wantState, rig.prov.AcceleratorStatus().State)
+		})
+	}
+}
+
+// A provider without DAX has nothing to check.
+func TestProvider_CheckAccelerator_NoDAX(t *testing.T) {
+	t.Parallel()
+
+	prov, _ := newProvider(t, newFake(), &dynamosegment.Options{})
+
+	assert.True(t, prov.CheckAccelerator(t.Context()))
+	assert.Equal(t, segment.AcceleratorStatus{}, prov.AcceleratorStatus())
+}

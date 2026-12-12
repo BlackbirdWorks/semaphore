@@ -49,6 +49,7 @@ func (p *Provider) split(slots []slot) ([]slot, []slot) {
 		if inside[slots[i].name] {
 			plain = append(plain, slots[i])
 		} else {
+			slots[i].fast = true
 			fast = append(fast, slots[i])
 		}
 	}
@@ -82,7 +83,7 @@ func (p *Provider) windowed(names []string) map[string]bool {
 
 // fetchRouted reads the keys of the slots from the client that each belongs to: one request for each client involved
 // (more only above 100 keys for one client), the two sent at the same time.
-func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *Observation) fetched {
+func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *Observation) (fetched, routing) {
 	classify := p.classifierFor(ctx, callCtx)
 
 	if p.accel == nil {
@@ -96,7 +97,7 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 			obs.ConsistentWindow = res.trips
 		}
 
-		return res
+		return res, routing{}
 	}
 
 	plain, fast := p.split(slots)
@@ -132,24 +133,55 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 		obs.ConsistentWindow = plainRes.trips
 	}
 
-	// each client has its own health: a failure of the cluster says nothing of the table, and the other way round
-	if len(fast) > 0 {
-		p.accelStats.record(ctx, p.now(), fastRes.trips, fastRes.class, fastRes.cause)
-	}
-
 	p.accelStats.bypass(len(plain))
 
-	if len(plain) > 0 {
-		p.record(plainRes.class)
-	}
+	// the outcome of each client is recorded by [Provider.attribute] once the items are decoded
+	route := routing{plain: plainRes, fast: fastRes, sentPlain: len(plain) > 0, sentFast: len(fast) > 0}
 
 	if plainRes.items == nil {
-		return fastRes
+		return fastRes, route
 	}
 
-	plainRes.merge(&fastRes)
+	merged := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
+	merged.merge(&plainRes)
+	merged.merge(&fastRes)
 
-	return plainRes
+	return merged, route
+}
+
+// routing keeps what each client of one call returned, so that the health of each is recorded after the items are
+// decoded: an item that cannot be decoded is a failure of the client that served it.
+type routing struct {
+	plain, fast         fetched
+	sentPlain, sentFast bool
+}
+
+// attribute records the outcome of the call for each client that it used, with the items that failed to decode: a
+// failure of the cluster says nothing of the table, and the other way round. Without a DAX client the call records
+// its own outcome and nothing is done here.
+func (p *Provider) attribute(ctx context.Context, route *routing, wrongPlain, wrongFast int) {
+	if p.accel == nil {
+		return
+	}
+
+	if route.sentFast {
+		class, cause := route.fast.class, route.fast.cause
+
+		if wrongFast > 0 {
+			class, cause = worse(class, ClassServer), CauseOther
+		}
+
+		p.accelStats.record(ctx, p.now(), route.fast.trips, class, cause)
+	}
+
+	if route.sentPlain {
+		class := route.plain.class
+		if wrongPlain > 0 {
+			class = worse(class, ClassServer)
+		}
+
+		p.record(class)
+	}
 }
 
 // fetchPlain reads from the table, consistently: the segments here are in their window.

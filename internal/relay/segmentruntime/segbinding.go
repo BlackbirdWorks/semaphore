@@ -43,6 +43,7 @@ type segBinding struct {
 	source         segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
+	accel          segment.AcceleratorChecker
 	versioner      segment.Versioner
 	meta           segment.MetaWatcher
 	lastClass      map[string]snapshot.Class
@@ -71,6 +72,7 @@ type segBinding struct {
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool
+	accelSettled   atomic.Bool
 	versioned      bool
 	metaLookups    bool
 }
@@ -480,7 +482,8 @@ func (b *segBinding) build(
 	}
 
 	if binding.Provider != nil {
-		b.initer = binding.Provider.Capabilities().Initializer
+		caps := binding.Provider.Capabilities()
+		b.initer, b.accel = caps.Initializer, caps.Accelerator
 	}
 
 	b.lastClass = map[string]snapshot.Class{}
@@ -621,7 +624,7 @@ func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInter
 
 // polls reports whether the binding has anything to read off the request path.
 func (b *segBinding) polls() bool {
-	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets()
+	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets() || b.needsAccelCheck()
 }
 
 // holdsSets reports whether the binding has a lookup segment that holds its set whole (the resolver reads them).
@@ -629,6 +632,31 @@ func (b *segBinding) holdsSets() bool { return b.res != nil && len(b.holds) > 0 
 
 // needsProbe reports whether the provider has an Init that has not worked yet.
 func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
+
+// needsAccelCheck reports whether the provider has a cache whose state is not settled: a connection with no metadata
+// pass would show it as connecting until a lookup went through it.
+func (b *segBinding) needsAccelCheck() bool { return b.accel != nil && !b.accelSettled.Load() }
+
+// checkAccelerator asks the provider to check its cache once the store check worked, under a root span of its own,
+// until the cache is settled.
+func (b *segBinding) checkAccelerator(ctx context.Context, env *pollEnv) {
+	if !b.needsAccelCheck() || b.needsProbe() {
+		return
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, acceleratorOperation)
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	settled := b.accel.CheckAccelerator(call)
+
+	cancel()
+	b.endSpan(ctx, span, nil)
+
+	if settled {
+		b.accelSettled.Store(true)
+	}
+}
 
 // probe calls Init of the provider, off the request path and under a span of its own. A provider that checks its
 // permissions there (the Valkey one: MULTI and EXEC) turns a missing one into a warning, or into this failure when
@@ -763,6 +791,8 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	errs := b.probe(ctx, env)
 	metaRead := false
 
+	b.checkAccelerator(ctx, env)
+
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		pass := span.SpanContext()
@@ -870,6 +900,10 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 		next = min(next, now.Add(firstPollSpread).UnixNano())
 	}
 
+	if b.needsAccelCheck() {
+		next = min(next, now.Add(DefaultVersionInterval).UnixNano())
+	}
+
 	if b.holdsSets() {
 		if wait, ok := b.res.HeldWait(now); ok {
 			next = min(next, now.Add(max(wait, 0)).UnixNano())
@@ -890,10 +924,11 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 // The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
 // The requests to the store that they make are their children, so none is an orphan.
 const (
-	versionOperation  = "version check"
-	probeOperation    = "store check"
-	snapshotOperation = "snapshot refresh"
-	holdOperation     = "hold refresh"
+	versionOperation     = "version check"
+	probeOperation       = "store check"
+	acceleratorOperation = "accelerator check"
+	snapshotOperation    = "snapshot refresh"
+	holdOperation        = "hold refresh"
 )
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
