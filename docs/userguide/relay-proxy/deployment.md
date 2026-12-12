@@ -32,7 +32,7 @@ connections:
     type: valkey
     addresses: ["<valkey-endpoint>:6379"]
     username: semaphore
-    password: {fromFile: /var/run/secrets/valkey/password}
+    password: {fromEnv: VALKEY_PASSWORD}
     tls: {enable: true}
 flagSets:
   pollInterval: 30s
@@ -88,7 +88,7 @@ data:
         type: valkey
         addresses: ["<valkey-endpoint>:6379"]
         username: semaphore
-        password: {fromFile: /var/run/secrets/valkey/password}
+        password: {fromEnv: VALKEY_PASSWORD}
         tls: {enable: true}
     flagSets:
       pollInterval: 30s
@@ -141,7 +141,10 @@ spec:
           env:
             - name: SEMAPHORE_ADMIN_KEY
               valueFrom:
-                secretKeyRef: {name: semaphore-secrets, key: admin-key}
+                secretKeyRef: {name: semaphore-auth, key: admin-key}
+            - name: VALKEY_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: semaphore-auth, key: valkey-password}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -161,15 +164,9 @@ spec:
             limits: {memory: 256Mi}
           volumeMounts:
             - {name: bootstrap, mountPath: /etc/semaphore, readOnly: true}
-            - {name: valkey, mountPath: /var/run/secrets/valkey, readOnly: true}
       volumes:
         - name: bootstrap
           configMap: {name: semaphore-bootstrap}
-        - name: valkey
-          secret:
-            secretName: semaphore-secrets
-            items:
-              - {key: valkey-password, path: password}
 ---
 apiVersion: v1
 kind: Service
@@ -184,7 +181,7 @@ spec:
 Create the secret with your own values, then apply the manifests:
 
 ```shell
-kubectl create secret generic semaphore-secrets \
+kubectl create secret generic semaphore-auth \
   --from-literal=admin-key='<admin-key>' \
   --from-literal=valkey-password='<valkey-password>'
 kubectl apply -f semaphore.yaml
@@ -241,7 +238,7 @@ on an exporter, add the difference. When Kubernetes sends `SIGKILL` first, the e
 
 A secret in the bootstrap file is a reference, never the value: `{fromEnv: NAME}` reads an environment variable and
 `{fromFile: /path}` reads a mounted file. Put the value in a Kubernetes `Secret` and give it to the pod either way, as in
-the example (the admin key as a variable, the Valkey password as a file). A reference to a missing variable or file stops
+the example (both as variables here; for a mounted Secret volume use `fromFile`). A reference to a missing variable or file stops
 the start, and the error names the key, not the value. See [the bootstrap file](bootstrap-config.md#secrets).
 
 ## S3 and IAM
