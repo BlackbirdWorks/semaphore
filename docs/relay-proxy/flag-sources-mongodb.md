@@ -125,7 +125,9 @@ What the relay does when the stream cannot work:
 | `watch: false` | `off` | Nothing is run |
 
 `/info` shows each stream in `mongodbWatches`: `connection`, `state`, `reason`, `events` (the reads it asked for),
-`streams` (the streams opened) and `received` (the events the server sent). See [Probes](probes.md). A standalone server is never a start failure: the relay
+`streams` (the streams opened), `received` (the events the server sent) and `insecureTls` (true when the URI of the
+connection turns the check of the server certificate off with `tlsInsecure` or `sslInsecure` while TLS is on; the relay
+logs one warning at the start for it). See [Probes](probes.md). A standalone server is never a start failure: the relay
 starts and polls, as before.
 
 ## Permissions

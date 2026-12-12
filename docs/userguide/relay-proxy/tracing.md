@@ -3,6 +3,7 @@
 The relay can send OpenTelemetry traces to any OTLP collector. Tracing is off until you give it an endpoint.
 
 ```yaml
+version: 2
 observability:
   tracing:
     otlpEndpoint: "http://localhost:4318"
@@ -30,20 +31,53 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 
 ## What you see
 
-- Each request is a server span. Send `traceparent` and `baggage` headers and it joins your trace.
-- The calls a request makes (a segment store lookup, for example) are child spans.
-- Background work (a look at a source, an exporter flush) has its own traces. The attribute `semaphore.work` is
-  `request` or `background`: filter on it.
-- Calls to S3, SQS, HTTP sources, Redis, Valkey and PostgreSQL are traced. Query arguments and flag content are not
-  recorded on these spans.
+- Each request is a server span with the attribute `semaphore.work` set to `request`. Send `traceparent` and `baggage`
+  headers and it joins your trace.
+- The calls a request makes are child spans. The handlers start these spans themselves: `flagEvaluation`,
+  `AllFlagsState`, `flagConfiguration`, `collectEventData`, `validateFlags`, `retrieverRefresh` and `getManifest`.
+- Background work has its own root trace, never a child of a request: one pass of a poll, a flush, a segment check.
+  The root span has `semaphore.work` set to `background` and `semaphore.component` set to the part that does the
+  work, and its name is `<component> <operation>`. Filter on `semaphore.work` to split request traces from the rest.
+  Work that a request causes carries a span link to the request.
 - Evaluation spans of a single flag (sampled like any span) record the flag name, variant and reason. The evaluated
   value is never recorded.
+
+### Background spans
+
+| `semaphore.component` | Span names |
+|---|---|
+| `flagsource` | `flagsource poll`, `flagsource kubernetes watch`, `flagsource mongodb watch` |
+| `exporter` | `exporter flush`, `exporter usage open`; the DynamoDB exporter also `exporter rollup`, `exporter retry` and `exporter close` |
+| `segments` | `segments accelerator check`, `segments store check`, `segments snapshot refresh`, `segments version check`, `segments hold refresh`, `segments transaction recheck` |
+| `eventqueue` | `eventqueue receive` |
+| `configsync` | `configsync check` |
+| `schedule` | `schedule tick` (one span for each tick that made a scheduled step take effect, with the attribute `semaphore.schedule.flagsets`, the number of flag sets it changed) |
+
+### Calls to other services
+
+Each client below records a client span for each call. Statements, query arguments and flag content are not on the
+spans. A URL on a span has no user name, query or fragment; for webhook URLs it is the scheme and host only.
+
+| Client | What records the spans |
+|---|---|
+| AWS connections (S3, SQS, DynamoDB, Kinesis, Redshift, STS) | the tracing of the AWS SDK |
+| DAX | one client span for each call |
+| HTTP, GitHub, GitLab, Bitbucket, Google Cloud Storage and Azure sources; webhook exporter and notifiers; Azure exporter | `otelhttp` on the HTTP transport |
+| Kubernetes ConfigMap source | `otelhttp` on the client transport |
+| Redis and Valkey (segment stores and usage exporters) | the Redis and Valkey tracing hooks of the clients |
+| PostgreSQL source and exporter | `otelpgx`, below the span of the pass or the flush; no statement, parameter, user or error message |
+| Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google library, with the global providers the relay installs |
+
+These calls have no client span: the calls to MongoDB (a MongoDB source still has the `flagsource poll` and
+`flagsource mongodb watch` spans of its passes), and the calls of the Kafka exporter and the MongoDB exporter (their
+flush still has an `exporter flush` span).
 
 ## Span attributes
 
 Put chosen request headers and flag metadata on the spans.
 
 ```yaml
+version: 2
 observability:
   tracing:
     otlpEndpoint: "http://localhost:4318"
@@ -53,10 +87,35 @@ observability:
 ```
 
 - Header names are written without wildcards and must be valid HTTP header names.
-- Credential headers such as `Authorization` and `Cookie` are always refused. The start fails and the error names
-  the entry.
+- These headers are always refused: `authorization`, `cookie`, `proxy-authorization`, `set-cookie`,
+  `x-access-token`, `x-amz-security-token`, `x-amzn-oidc-data`, `x-api-key`, `x-auth-token`, `x-csrf-token`,
+  `x-forwarded-authorization`, `x-goog-iam-authorization-token`, `x-jwt-assertion`, `x-original-authorization`,
+  `x-vault-token` and `x-xsrf-token`. Any case matches. In `requestHeaders` the start fails and the error names the
+  entry.
 - Add your own refused names with `refusedHeaders`. A name in both `requestHeaders` and `refusedHeaders` is an error.
 - Flag metadata values must be strings, booleans or numbers. A value is cut at 256 bytes, and a header at 8 values.
+
+```yaml
+version: 2
+observability:
+  tracing:
+    otlpEndpoint: "http://localhost:4318"
+    spanAttributes:
+      requestHeaders: [x-tenant]
+      refusedHeaders: [x-internal-session]
+```
+
+A flag can add its own lists with `spanAttributes` in the flag file. This is a relay setting, not part of the flag as a
+client sees it:
+
+- It is not in the flag configuration the relay serves. A change to it alone changes no ETag and no flag hash, and is
+  not a change in the diff that the streams send.
+- A scheduled rollout step cannot set it: the flag is invalid.
+- A flag that asks for a refused header is invalid. A flag that is not valid is not served and, as for any invalid
+  flag, the relay keeps the last good version of the file.
+
+A single evaluation over OFREP of a flag that is not found carries the request
+headers of the bootstrap `requestHeaders` on its span. It has no flag metadata and none of the flag's own entries.
 
 ## Limits
 

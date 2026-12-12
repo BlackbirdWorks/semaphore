@@ -8,8 +8,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const scheduledFlag = flagName + `:
@@ -170,5 +174,88 @@ func TestCore_ScheduledStepInTheFirstSecondIsBroadcast(t *testing.T) {
 		assert.Empty(t, change.Diff.Deleted)
 	case <-time.After(waitBound):
 		require.FailNow(t, "the step of the first second was not broadcast")
+	}
+}
+
+// A scheduled step that takes effect gives one root span of its own: named "<component> <operation>" with the
+// component once, a trace of its own, and the attributes that tell background work from a request.
+func TestCore_ScheduleSpan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		wantName      string
+		wantWork      string
+		wantComponent string
+		wantFlagSets  int64
+	}{
+		{
+			name: "a step took effect", wantName: "schedule tick", wantWork: "background",
+			wantComponent: "schedule", wantFlagSets: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			opts := secretOptions(map[string]string{hookEnv: deadURL})
+			deps, harness := newDeps(t, opts)
+			sink := newSpanSink(t)
+			sink.tune(deps)
+
+			changes := make(chan flagruntime.Change, 16)
+			times := make(chan time.Time)
+
+			var clockNow atomic.Pointer[time.Time]
+
+			deps.Broadcast = func(change flagruntime.Change) { changes <- change }
+			deps.Now = func() time.Time { return *clockNow.Load() }
+			deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+				select {
+				case next := <-times:
+					clockNow.Store(&next)
+
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+
+			hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+			start := hourAt(11)
+			clockNow.Store(&start)
+
+			publication := twoSets(t, filePut(t, dir))
+			publication.flags[objA] = []byte(scheduledFlag)
+			publication.publish()
+
+			harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+			harness.settle(t)
+			harness.awaitGeneration(t, 1)
+
+			// the tick that crosses the date; the next wait comes after it ended
+			times <- hourAt(12)
+
+			times <- hourAt(12)
+
+			var ended []sdktrace.ReadOnlySpan
+
+			for _, span := range sink.Ended() {
+				if span.InstrumentationScope().Name == tracing.ScopeName && span.Name() == tt.wantName {
+					ended = append(ended, span)
+				}
+			}
+
+			require.Len(t, ended, 1)
+
+			span := ended[0]
+			assert.False(t, span.Parent().IsValid(), "a root span")
+			assert.Equal(t, trace.SpanKindInternal, span.SpanKind())
+			assert.Contains(t, span.Attributes(), attribute.String("semaphore.work", tt.wantWork))
+			assert.Contains(t, span.Attributes(), attribute.String("semaphore.component", tt.wantComponent))
+			assert.Contains(t, span.Attributes(), attribute.Int64("semaphore.schedule.flagsets", tt.wantFlagSets))
+		})
 	}
 }
