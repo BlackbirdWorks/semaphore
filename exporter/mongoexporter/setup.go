@@ -9,8 +9,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// defaultCloseTimeout bounds the wait for the disconnect of a client when [Exporter.CloseTimeout] is zero.
-const defaultCloseTimeout = 10 * time.Second
+// defaultCloseTimeout bounds the wait for the disconnect of a client when [Exporter.CloseTimeout] is zero. The
+// disconnect of the driver takes, in the worst case, the graceful wait for the connections in use (closeTimeout, the
+// deadline that [ClientDatabase.Close] gives it) and then the end of the monitor of the server: when Disconnect races
+// the start of a heartbeat, the driver drops its cancel signal and the monitor ends only when the awaitable hello
+// returns, after the heartbeat interval of the driver (10 seconds by default). The bound covers both and a margin, so
+// that a shutdown with nothing wrong does not report [ErrCloseTimeout].
+const defaultCloseTimeout = closeTimeout + driverHeartbeat + 5*time.Second
+
+// driverHeartbeat is the default heartbeat interval of the driver, the longest wait of its monitor for a hello.
+const driverHeartbeat = 10 * time.Second
 
 // errNoClient is the failure of a setup whose Dial returned neither a client nor an error.
 var errNoClient = errors.New("mongoexporter: the setup made no client")
