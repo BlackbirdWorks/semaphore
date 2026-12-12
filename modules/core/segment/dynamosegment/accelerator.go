@@ -29,6 +29,8 @@ type Accelerator struct {
 	current  Class
 	mu       sync.Mutex
 	ready    bool
+	// touched is true when a request went through the client since the last check: it keeps the state fresh.
+	touched bool
 }
 
 // NewAccelerator returns an Accelerator in the idle state.
@@ -106,6 +108,7 @@ func (a *Accelerator) record(ctx context.Context, now time.Time, requests int, f
 	}
 
 	a.requests += uint64(max(requests, 0)) // a request that completed counts, whoever left after it
+	a.touched = true
 
 	failing := a.state == segment.AcceleratorFailing
 	_, told := a.reported[failure]
@@ -153,13 +156,27 @@ func (a *Accelerator) stillBuilding(now time.Time) bool {
 	return true
 }
 
-// unsettled tells whether the last outcome is a client still being built or a failure: the check of the cluster is
-// repeated while it is. An accelerator that was not checked yet (idle) is left to the check of the start.
-func (a *Accelerator) unsettled() bool {
+// needsCheck tells whether the relay must send a check: the state is not ok, or it is ok and no request went through
+// the client since the last check. A request that did is a fresher check than the relay could send: it is counted as
+// seen, and the next call says true again unless another request comes.
+func (a *Accelerator) needsCheck() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	return a.state == segment.AcceleratorConnecting || a.state == segment.AcceleratorFailing
+	if a.state == segment.AcceleratorOK && a.touched {
+		a.touched = false
+
+		return false
+	}
+
+	return true
+}
+
+// untouch forgets the requests so far: the check that was just sent is no proof that traffic flows.
+func (a *Accelerator) untouch() {
+	a.mu.Lock()
+	a.touched = false
+	a.mu.Unlock()
 }
 
 // outcome is the class of the last request and whether one ever succeeded.

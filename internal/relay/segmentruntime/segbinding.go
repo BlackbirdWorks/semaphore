@@ -43,6 +43,7 @@ type segBinding struct {
 	source         segment.SnapshotSource
 	sizer          segment.Sizer
 	initer         segment.Initializer
+	accel          segment.AcceleratorChecker
 	versioner      segment.Versioner
 	meta           segment.MetaWatcher
 	lastClass      map[string]snapshot.Class
@@ -71,6 +72,8 @@ type segBinding struct {
 	mu             sync.Mutex
 	armed          atomic.Bool
 	probed         atomic.Bool
+	accelNext      atomic.Int64
+	accelWait      atomic.Int64
 	versioned      bool
 	metaLookups    bool
 }
@@ -480,7 +483,8 @@ func (b *segBinding) build(
 	}
 
 	if binding.Provider != nil {
-		b.initer = binding.Provider.Capabilities().Initializer
+		caps := binding.Provider.Capabilities()
+		b.initer, b.accel = caps.Initializer, caps.Accelerator
 	}
 
 	b.lastClass = map[string]snapshot.Class{}
@@ -621,7 +625,7 @@ func (b *segBinding) interval() time.Duration { return minInterval(b.lookupInter
 
 // polls reports whether the binding has anything to read off the request path.
 func (b *segBinding) polls() bool {
-	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets()
+	return b.versioned || len(b.holders) > 0 || b.needsProbe() || b.holdsSets() || b.accel != nil
 }
 
 // holdsSets reports whether the binding has a lookup segment that holds its set whole (the resolver reads them).
@@ -629,6 +633,62 @@ func (b *segBinding) holdsSets() bool { return b.res != nil && len(b.holds) > 0 
 
 // needsProbe reports whether the provider has an Init that has not worked yet.
 func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
+
+// The cadence of the check of a cache (DAX), which keeps its state true when no lookup does: while the state is not
+// ok, the first check is at once, then after acceleratorRetry, doubling up to acceleratorIdle (the doubling starts
+// again when the state is ok); while it is ok, one check for each acceleratorIdle, and none when a lookup went through
+// the cache in that time.
+const (
+	acceleratorRetry = 5 * time.Second
+	acceleratorIdle  = time.Minute
+	acceleratorGrow  = 2
+)
+
+// checkAccelerator checks the cache when it is due, under a root span of its own (an error status when the check
+// finds the cache failing). The pass runs it after the refresh of every binding of the connection, so that a cache
+// that does not answer delays none of them in that pass; the check is bound by the pull timeout.
+func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) {
+	if b.accel == nil || b.needsProbe() || now.UnixNano() < b.accelNext.Load() {
+		return
+	}
+
+	if !b.accel.NeedsAcceleratorCheck() {
+		// a lookup through the cache proved it works: a failure after this starts the retry wait again
+		b.accelWait.Store(0)
+		b.accelNext.Store(now.Add(acceleratorIdle).UnixNano())
+
+		return
+	}
+
+	env.alive()
+
+	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, acceleratorOperation)
+	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	state := b.accel.CheckAccelerator(call)
+
+	cancel()
+
+	var failure error
+	if state == segment.AcceleratorFailing {
+		failure = errAcceleratorFailing
+	}
+
+	b.endSpan(ctx, span, failure)
+
+	wait := acceleratorIdle
+
+	if state == segment.AcceleratorOK {
+		b.accelWait.Store(0)
+	} else {
+		wait = min(max(time.Duration(b.accelWait.Load())*acceleratorGrow, acceleratorRetry), acceleratorIdle)
+		b.accelWait.Store(int64(wait))
+	}
+
+	// the wait runs from the end of the check, not from the start of the pass: the refresh before it does not use it up
+	b.accelNext.Store(env.now().Add(wait).UnixNano())
+}
+
+var errAcceleratorFailing = errors.New("the accelerator check failed")
 
 // probe calls Init of the provider, off the request path and under a span of its own. A provider that checks its
 // permissions there (the Valkey one: MULTI and EXEC) turns a missing one into a warning, or into this failure when
@@ -821,6 +881,17 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	return errs
 }
 
+// settle runs the check of the cache that is due, after the refresh, and schedules the next poll again (the check moves
+// the deadline of the cache).
+func (b *segBinding) settle(ctx context.Context, now time.Time, env *pollEnv) {
+	if b.accel == nil {
+		return
+	}
+
+	b.checkAccelerator(ctx, now, env)
+	b.next.Store(b.nextWake(now))
+}
+
 // refreshHeld reads the sets that the resolver holds whole when one is due, under a root span of its own. A failure is
 // reported once while it lasts: the sets are tried again at each due time.
 func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEnv) []error {
@@ -870,6 +941,10 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 		next = min(next, now.Add(firstPollSpread).UnixNano())
 	}
 
+	if b.accel != nil && !b.needsProbe() {
+		next = min(next, b.accelNext.Load())
+	}
+
 	if b.holdsSets() {
 		if wait, ok := b.res.HeldWait(now); ok {
 			next = min(next, now.Add(max(wait, 0)).UnixNano())
@@ -890,10 +965,11 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 // The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
 // The requests to the store that they make are their children, so none is an orphan.
 const (
-	versionOperation  = "version check"
-	probeOperation    = "store check"
-	snapshotOperation = "snapshot refresh"
-	holdOperation     = "hold refresh"
+	versionOperation     = "version check"
+	probeOperation       = "store check"
+	acceleratorOperation = "accelerator check"
+	snapshotOperation    = "snapshot refresh"
+	holdOperation        = "hold refresh"
 )
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -831,4 +832,142 @@ func TestProvider_AcceleratedCallerLeavesWithUnknown(t *testing.T) {
 	status := prov.AcceleratorStatus()
 	assert.Equal(t, segment.AcceleratorIdle, status.State, "a caller that left says nothing of the cluster")
 	assert.Empty(t, status.Failures)
+}
+
+// An item that is read and cannot be decoded (a set item whose ids is not a String Set) is a fault of the data of its
+// segment, not of the client that answered: its lookups are unknown and the log names the segment and the client it
+// came through, once, but neither client changes state and the health of the connection stays clean, with and without
+// a good segment next to it. What does change a state is the client itself failing (DAX or the table).
+func TestProvider_AcceleratedItemFailureAttribution(t *testing.T) {
+	t.Parallel()
+
+	const (
+		segBadDAX    = "setdax"
+		segBadTable  = "settable"
+		segGoodDAX   = "goodset"
+		segGoodTable = "goodtable"
+		cycles       = 3
+	)
+
+	tests := []struct {
+		daxErr         error
+		wantErr        error
+		name           string
+		wantAccelState string
+		wantAccelLast  string
+		wantHealth     string
+		wantClient     string
+		lookups        []string
+		wantStates     []segment.State
+		wantBadLines   int
+		wantFailLines  int
+		wantTotalLines int
+		tableDown      bool
+	}{
+		{
+			name: "bad item of DAX next to a good one, three cycles", lookups: []string{segBadDAX, segGoodDAX},
+			wantStates:     []segment.State{segment.Unknown, segment.Member},
+			wantAccelState: segment.AcceleratorOK, wantClient: `"client":"dax"`, wantBadLines: 1, wantTotalLines: 1,
+		},
+		{
+			name: "bad item of the table next to a good one of DAX", lookups: []string{segBadTable, segGoodDAX},
+			wantStates:     []segment.State{segment.Unknown, segment.Member},
+			wantAccelState: segment.AcceleratorOK, wantClient: `"client":"table"`, wantBadLines: 1, wantTotalLines: 1,
+		},
+		{
+			name: "bad item of DAX alone", lookups: []string{segBadDAX},
+			wantStates:     []segment.State{segment.Unknown},
+			wantAccelState: segment.AcceleratorOK, wantClient: `"client":"dax"`, wantBadLines: 1, wantTotalLines: 1,
+		},
+		{
+			name: "bad item of the table alone", lookups: []string{segBadTable},
+			wantStates:     []segment.State{segment.Unknown},
+			wantAccelState: segment.AcceleratorIdle, wantClient: `"client":"table"`, wantBadLines: 1, wantTotalLines: 1,
+		},
+		{
+			name:           "a transport error of DAX fails DAX and blames it",
+			lookups:        []string{segGoodDAX},
+			daxErr:         errBoom,
+			wantStates:     []segment.State{segment.Unknown},
+			wantErr:        dynamosegment.ErrUnavailable,
+			wantAccelState: segment.AcceleratorFailing,
+			wantAccelLast:  dynamosegment.ClassUnavailable.String(),
+			wantFailLines:  1,
+			wantTotalLines: 1,
+		},
+		{
+			name:           "an error of the table fails the table and blames it",
+			lookups:        []string{segGoodTable},
+			tableDown:      true,
+			wantStates:     []segment.State{segment.Unknown},
+			wantErr:        dynamosegment.ErrUnavailable,
+			wantAccelState: segment.AcceleratorIdle,
+			wantHealth:     dynamosegment.ClassUnavailable.String(),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clk := &windowClock{now: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
+			plain := newFake()
+			plain.stamp = clk.Now
+			cluster := newFakeDAX(plain, clk, daxTTL)
+
+			for _, name := range []string{segBadDAX, segBadTable} {
+				plain.put(dynamoproto.MetaPK(name), dynamoproto.SKSet,
+					attrs{dynamoproto.AttrIDs: &types.AttributeValueMemberS{Value: memAlice}})
+			}
+
+			plain.set(segGoodDAX, memAlice)
+			plain.set(segGoodTable, memAlice)
+
+			prov, err := dynamosegment.New(plain, &dynamosegment.Options{
+				Table: testTable, Now: clk.Now, Wait: noWait, LookupTimeout: time.Minute,
+				Accelerated: cluster, AcceleratedItemTTL: daxTTL, MetaInterval: daxInterval,
+				Segments: map[string]dynamosegment.SegmentOptions{
+					segBadDAX:    {Layout: dynamosegment.LayoutSet},
+					segGoodDAX:   {Layout: dynamosegment.LayoutSet},
+					segBadTable:  {Layout: dynamosegment.LayoutSet, MetaVersion: true}, // version not read: the table
+					segGoodTable: {Layout: dynamosegment.LayoutSet, MetaVersion: true},
+				},
+			})
+			require.NoError(t, err)
+
+			cluster.fail(tt.daxErr)
+
+			wantErr := cmp.Or[error](tt.wantErr, dynamosegment.ErrServer)
+
+			if tt.tableDown {
+				plain.Fail()
+			}
+
+			logs := &logLines{}
+
+			var lookups []segment.Lookup
+
+			for range cycles {
+				lookups = lookups[:0]
+				for _, name := range tt.lookups {
+					lookups = append(lookups, segment.Lookup{Segment: name, ID: memAlice})
+				}
+
+				require.ErrorIs(t, prov.Contains(logs.context(t), lookups), wantErr)
+			}
+
+			assert.Equal(t, tt.wantStates, states(lookups))
+			assert.Equal(t, tt.wantAccelState, prov.AcceleratorStatus().State, "state of DAX")
+			assert.Equal(t, tt.wantAccelLast, prov.AcceleratorStatus().LastFailure, "last failure of DAX")
+			assert.Equal(t, tt.wantHealth, prov.Health().Failure, "health of the connection")
+			assert.Equal(t, tt.wantBadLines, lineCount(logs, "is not a String Set"), "lines for the bad item")
+			assert.Equal(t, tt.wantFailLines, lineCount(logs, "are failing"), "lines for the state of DAX")
+			assert.Zero(t, lineCount(logs, "work again"), "DAX never changed state")
+			assert.Equal(t, tt.wantTotalLines, logs.count(), "lines in all")
+
+			if tt.wantClient != "" {
+				assert.Contains(t, logs.text(), tt.wantClient)
+			}
+		})
+	}
 }

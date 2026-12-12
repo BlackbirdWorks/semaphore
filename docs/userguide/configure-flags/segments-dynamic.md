@@ -253,6 +253,8 @@ What goes through DAX and what does not:
   - A rolling restart therefore puts the followed segments of each relay on the table for about `daxItemTtl` (5 minutes 10 seconds with the defaults): size the table for that load.
 - A segment with a fixed `version.value` follows nothing and goes to DAX from the start. For the first seconds after a start,
   until the DAX client is connected, its lookups are unknown and `onError` applies. There is no fallback to the table.
+  Because no version change opens a window for it, a segment that follows no version can serve an answer that is old for
+  up to `daxItemTtl` after you edit its items by hand.
 - An evaluation that asks for segments in both states sends two requests at the same time, one to each client. Without
   DAX it is always one.
 
@@ -284,10 +286,31 @@ the start of that connection (a connection that no segment uses is not dialled a
   the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
   - `idle`: no request was sent yet.
   - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
-    becomes `failing`, class `timeout`. The state is checked at each metadata pass; a connection whose segments all have a
-    fixed `version.value` or a `version.key` has no such pass and changes state at its first lookup.
+    becomes `failing`, class `timeout`. With the checks below (at 0, 5, 15, 35 and 75 seconds) that is at the check
+    after the first minute, about 75 seconds after the first one.
   - `ok`: the last request worked.
-  - `failing`: the last request failed.
+  - `failing`: the last request to DAX failed: a timeout, a connection error, throttling, a server error or a refused
+    credential. A bad item is not one of these: the cluster answered. It is a problem of the segment (see below).
+  - What keeps the state true: every lookup that goes through DAX sets it. The relay also checks it itself, off the
+    request path, with one read of a key that cannot exist, so that a connection without traffic shows its true state:
+    - While the state is not `ok` (`idle`, `connecting`, `failing`) the first check is at once, then after 5 seconds,
+      then 10, 20, 40, and then once a minute, until it is `ok` again; the wait starts again at 5 seconds after that.
+    - While the state is `ok` the relay checks once a minute, and sends nothing in a minute in which a lookup went
+      through DAX. A DAX that stops answering while nobody asks is therefore `failing` in `/info` within one to two
+      minutes: a minute in which a lookup went through DAX sends no check, and the check after it comes one minute later.
+    - A DAX that recovers while nobody asks shows `failing` for up to one minute more (the longest wait between checks).
+      Lookups do not wait for the shown state: each one tries DAX, and the state is shown in `/info` only, it does not
+      route.
+    - The metadata pass does not check DAX. Lookups and the check above keep the state fresh.
+    - The check runs at the end of the pass, after the snapshot refresh and the version reads, and it has a time bound of its own: a
+      cluster that does not answer delays none of them. It has a trace span of its
+      own (`segments accelerator check`) with the error status when it finds the cluster failing. A connection
+      without `daxEndpoint` is never checked.
+  - A set item that DAX or the table returned and that cannot be read (for example `ids` of another type) is a fault of
+    the data of its segment, not of the client: its lookups are unknown (`onError` applies), and the relay logs one
+    `WARN` line for the segment, with `client=dax` or `client=table` for the client it came through, until the item reads
+    well again. It does not change the state of DAX or the health of the connection, and it is the same with and
+    without DAX.
 - The log has one `WARN` line for each failure class since the last recovery, and one `INFO` line when DAX works again,
   never one for each lookup. The line holds the class and a cause from a fixed list, never the text of the error (it can
   hold the endpoint): the cause is one of `no-route`, `unknown-host`, `connection-refused`, `connection-reset`,
