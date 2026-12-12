@@ -72,7 +72,7 @@ store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:637
 
 Turn the retries of the go-redis client off (`MaxRetries: -1`), as above. The writer counts what each command changed,
 and a client that sends a command again after a lost reply would count it as zero, so a change that was made would go
-unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`ErrRetries`); it cannot
+unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`redisstore.ErrRetries`); it cannot
 see the options of another kind of client, so there the setting is yours. The writer retries the steps it knows are safe,
 and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis connections.
 
@@ -241,7 +241,8 @@ segment resolver:
 ## What a call returns
 
 Every call returns a `*segments.Report` of counts, never of ids. A call that is refused before it touches the store (an
-unknown segment, a bad option) returns a nil `Report`: test the error first.
+unknown segment, a bad option, `ErrApplied`) returns a nil `Report`: test the error first. Every other call returns the
+report with its error, holding what was done until then (after `ErrPartial`, the counts that were confirmed).
 
 | Field | Meaning |
 |---|---|
