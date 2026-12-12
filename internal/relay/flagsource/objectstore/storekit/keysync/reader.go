@@ -66,12 +66,14 @@ type Reader struct {
 	cache  map[string]assembled
 	broken storekit.LeftOut
 	// why is the reason a file has no usable set, as it was logged; denied is when (elapsed) the server refused the
-	// probe of a file; noMember tells that the warning about keys with no member was given.
+	// probe of a file; noMember is the number of keys without update time that the warning was given for.
 	why      map[string]setState
 	denied   map[string]time.Duration
-	noMember map[string]bool
+	noMember map[string]int
 	// lasting is the difference between keys and members that the last full read of a file ended with.
-	lasting  map[string]difference
+	lasting map[string]difference
+	// drift is what the last drift scan of a file found, see [driftScanEvery].
+	drift    map[string]driftState
 	elapsed  func() time.Duration
 	name     string
 	overlap  time.Duration
@@ -98,7 +100,8 @@ func NewReader(name string, src Source, timing deltaset.Config) (*Reader, error)
 	return &Reader{
 		src: src, group: group, name: name, overlap: timing.Overlap, backstop: timing.BackstopEvery,
 		elapsed: timing.Elapsed, cache: map[string]assembled{},
-		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]bool{},
+		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]int{},
+		drift:   map[string]driftState{},
 		lasting: map[string]difference{},
 	}, nil
 }
@@ -123,6 +126,7 @@ func (r *Reader) Retain(files []string) {
 	r.denied = keepFiles(r.denied, files)
 	r.noMember = keepFiles(r.noMember, files)
 	r.lasting = keepFiles(r.lasting, files)
+	r.drift = keepFiles(r.drift, files)
 }
 
 // keepFiles is the entries of held for the files given.
@@ -414,13 +418,11 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 		state = setMissing
 	}
 
-	keys, err := r.src.Scan(ctx, prefix)
+	keys, err := r.fullKeys(ctx, file, prefix, snap, usable)
 	if err != nil {
-		return fullAttempt{}, fmt.Errorf("scan: %w", err)
+		return fullAttempt{}, err
 	}
 
-	setKey := SetKey(prefix)
-	keys = slices.DeleteFunc(keys, func(key string) bool { return key == setKey })
 	scores := snap.scores(prefix)
 
 	items, err := r.items(
@@ -443,6 +445,100 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 	}
 
 	return fullAttempt{snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted}, nil
+}
+
+// driftScanEvery is how often the keys under a prefix with a sorted set are listed by a SCAN to find the ones the set
+// does not list (the first full read after the start does it too). Between two scans a full read reads the members and
+// the unlisted keys the last scan found, so a key the writer did not add to the set is served within this time, and a
+// listed key within a poll.
+const driftScanEvery = time.Hour
+
+// driftState is what the last drift scan of a file found: when (elapsed) and the keys under the prefix that the set did
+// not list.
+type driftState struct {
+	unlisted []string
+	at       time.Duration
+}
+
+// fullKeys is the keys a full read reads. A prefix with a usable sorted set reads its members (the flag keys the writer
+// keeps) and the keys that the last drift scan found under the prefix with no member, so that the read costs the flags
+// and the SCAN of the whole database (which may hold millions of keys that are no flags) runs once for each
+// [driftScanEvery] and not at every full read. A prefix with no usable set has no index: its keys are found by a
+// scan at every read.
+func (r *Reader) fullKeys(
+	ctx context.Context, file, prefix string, snap Snapshot, usable bool,
+) ([]string, error) {
+	setKey := SetKey(prefix)
+
+	if !usable {
+		keys, err := r.src.Scan(ctx, prefix)
+		if err != nil {
+			return nil, fmt.Errorf("scan: %w", err)
+		}
+
+		// the scan lists every key under the prefix, so what the drift scan remembered is stale: the next read
+		// with a usable set scans again, and keys found here (unlisted) are not lost when the set comes back
+		r.mu.Lock()
+		delete(r.drift, file)
+		r.mu.Unlock()
+
+		return slices.DeleteFunc(keys, func(key string) bool { return key == setKey }), nil
+	}
+
+	keys := make([]string, 0, len(snap.Members))
+	listed := make(map[string]struct{}, len(snap.Members))
+
+	for _, member := range snap.Members {
+		if strings.HasPrefix(member.Key, prefix) {
+			keys = append(keys, member.Key)
+			listed[member.Key] = struct{}{}
+		}
+	}
+
+	unlisted, err := r.unlistedKeys(ctx, file, prefix, listed)
+	if err != nil {
+		return nil, err
+	}
+
+	return append(keys, unlisted...), nil
+}
+
+// unlistedKeys is the keys under the prefix that the set does not list: found by a scan when one is due, else the ones
+// the last scan found that the set still does not list.
+func (r *Reader) unlistedKeys(
+	ctx context.Context, file, prefix string, listed map[string]struct{},
+) ([]string, error) {
+	r.mu.Lock()
+	held, scanned := r.drift[file]
+	now := r.elapsed()
+	due := !scanned || now < held.at || now-held.at >= driftScanEvery
+	r.mu.Unlock()
+
+	if !due {
+		return slices.DeleteFunc(slices.Clone(held.unlisted), func(key string) bool {
+			_, member := listed[key]
+
+			return member
+		}), nil
+	}
+
+	found, err := r.src.Scan(ctx, prefix)
+	if err != nil {
+		return nil, fmt.Errorf("scan: %w", err)
+	}
+
+	setKey := SetKey(prefix)
+	unlisted := slices.DeleteFunc(found, func(key string) bool {
+		_, member := listed[key]
+
+		return member || key == setKey
+	})
+
+	r.mu.Lock()
+	r.drift[file] = driftState{at: now, unlisted: unlisted}
+	r.mu.Unlock()
+
+	return slices.Clone(unlisted), nil
 }
 
 // probeAll is the probe of a full read. A server that refused the probe is not asked again before the backstop

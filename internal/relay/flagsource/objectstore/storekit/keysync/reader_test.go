@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,6 +26,7 @@ const (
 	fileJSON = "f.json"
 	bodyA    = `{"a":{"v":1}}`
 	ghostVal = `{"v":9}`
+	valB     = `{"v":2}`
 	keyA     = "p:a"
 	keyB     = "p:b"
 	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
@@ -38,7 +40,7 @@ type fakeSource struct {
 	probeErrs map[int]error
 	// outside are members of the set that are no flags of the prefix.
 	outside map[string]int64
-	// onScan runs just before the keys are listed (a writer between the probe and the keys).
+	// onScan runs just before the keys are listed or read (a writer between the probe and the keys).
 	onScan func(f *fakeSource)
 	// onProbe runs after the probe with the number given (from 1) answered.
 	onProbe   func(n int)
@@ -49,6 +51,7 @@ type fakeSource struct {
 	scores    map[string]int64
 	asked     []string
 	probes    int
+	scans     int
 	storeNow  int64
 	mu        sync.Mutex
 }
@@ -96,6 +99,8 @@ func (f *fakeSource) Scan(context.Context, string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	f.scans++
+
 	if f.onScan != nil {
 		f.onScan(f)
 	}
@@ -115,6 +120,10 @@ func (f *fakeSource) Values(
 ) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.onScan != nil {
+		f.onScan(f)
+	}
 
 	if f.valuesErr != nil {
 		return f.valuesErr
@@ -139,7 +148,7 @@ func (f *fakeSource) Values(
 
 func newFake() *fakeSource {
 	return &fakeSource{
-		values: map[string]string{keyA: `{"v":1}`, keyB: `{"v":2}`},
+		values: map[string]string{keyA: `{"v":1}`, keyB: valB},
 		scores: map[string]int64{keyA: 1000, keyB: 1000}, storeNow: 1_000_000,
 	}
 }
@@ -188,6 +197,12 @@ func TestReader_Get(t *testing.T) {
 		},
 		{
 			name:    "a scan that fails",
+			arrange: func(f *fakeSource) { f.scores, f.scanErr = nil, errSource },
+			limit:   1 << 20,
+			wantErr: errSource,
+		},
+		{
+			name:    "a drift scan that fails, with a set",
 			arrange: func(f *fakeSource) { f.scanErr = errSource },
 			limit:   1 << 20,
 			wantErr: errSource,
@@ -401,57 +416,51 @@ func TestReader_Backstop(t *testing.T) {
 	}
 }
 
-const (
-	bodyABGhost  = `{"a":{"v":1},"b":{"v":2},"ghost":{"v":9}}`
-	bodyABGhost3 = `{"a":{"v":1},"b":{"v":2},"ghost3":{"v":9}}`
-)
-
-// A flag that lived and died between the two reads of the set leaves the set as it was but shows as a key with no
-// member in the keys read: that read is read again, until the keys agree, the difference is the same as in the read
-// before (the state of the store, not a race) or the attempts are used. A difference that is left is recorded as the
-// offset of the count, but is not trusted (see TestReader_TransientDifferenceThenDelete).
-func TestReader_FlagThatLivedAndDiedBetweenTheReads(t *testing.T) {
+// A flag whose member is listed before its key is written (the writer sets the member first) shows as a member with no
+// key: that read is read again, until the keys agree, the difference is the same as in the read before (the state of
+// the store, not a race) or the attempts are used. A difference that is left is recorded as the offset of the count,
+// but is not trusted (see TestReader_TransientDifferenceThenDelete).
+func TestReader_MemberBeforeItsKey(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		// ghost is the key with no member that the scan of the read number given (from 1) finds; "" finds none.
-		ghost           func(scan int) string
+		// ghost is the member with no key that the set holds in the attempt number given (from 1); "" holds none.
+		ghost           func(attempt int) string
 		name            string
-		wantBody        string
 		wantOffset      int
 		wantProbes      int
 		wantRereads     int
 		wantUnreconcile bool
 	}{
 		{
-			name: "gone at the second read",
-			ghost: func(scan int) string {
-				if scan == 1 {
+			name: "the key is written at the second read",
+			ghost: func(attempt int) string {
+				if attempt == 1 {
 					return "ghost"
 				}
 
 				return ""
 			},
-			wantBody: bodyAB, wantProbes: 4, wantRereads: 1,
+			wantProbes: 4, wantRereads: 1,
 		},
 		{
 			name: "another one at each read, none at the third",
-			ghost: func(scan int) string {
-				return [...]string{"", "ghost1", "ghost2", ""}[scan]
+			ghost: func(attempt int) string {
+				return [...]string{"", "ghost1", "ghost2", ""}[attempt]
 			},
-			wantBody: bodyAB, wantProbes: 6, wantRereads: 2,
+			wantProbes: 6, wantRereads: 2,
 		},
 		{
 			name: "another one at each read, still there at the last",
-			ghost: func(scan int) string {
-				return [...]string{"", "ghost1", "ghost2", "ghost3"}[scan]
+			ghost: func(attempt int) string {
+				return [...]string{"", "ghost1", "ghost2", "ghost3"}[attempt]
 			},
-			wantBody: bodyABGhost3, wantOffset: -1, wantUnreconcile: true, wantProbes: 6, wantRereads: 2,
+			wantOffset: 1, wantUnreconcile: true, wantProbes: 6, wantRereads: 2,
 		},
 		{
-			name:     "the same one at the second read is the state of the store: no third read",
-			ghost:    func(int) string { return "ghost" },
-			wantBody: bodyABGhost, wantOffset: -1, wantUnreconcile: true, wantProbes: 4, wantRereads: 1,
+			name:       "the same one at the second read is the state of the store: no third read",
+			ghost:      func(int) string { return "ghost" },
+			wantOffset: 1, wantUnreconcile: true, wantProbes: 4, wantRereads: 1,
 		},
 	}
 
@@ -463,16 +472,22 @@ func TestReader_FlagThatLivedAndDiedBetweenTheReads(t *testing.T) {
 			reader, err := keysync.NewReader("test", src, deltaset.Config{})
 			require.NoError(t, err)
 
-			scans := 0
-			src.onScan = func(held *fakeSource) {
-				scans++
-
+			arrange := func(held *fakeSource, attempt int) {
 				for _, key := range []string{"p:ghost", "p:ghost1", "p:ghost2", "p:ghost3"} {
-					delete(held.values, key)
+					delete(held.scores, key)
 				}
 
-				if name := tt.ghost(min(scans, 3)); name != "" {
-					held.values["p:"+name] = ghostVal
+				if name := tt.ghost(min(attempt, 3)); name != "" {
+					held.scores["p:"+name] = 1000
+				}
+			}
+
+			arrange(src, 1)
+
+			// the set of the next attempt is made after the second probe of the one before
+			src.onProbe = func(n int) {
+				if n%2 == 0 {
+					arrange(src, n/2+1)
 				}
 			}
 
@@ -481,7 +496,7 @@ func TestReader_FlagThatLivedAndDiedBetweenTheReads(t *testing.T) {
 
 			stats := reader.Stats()[0].Stats
 
-			assert.JSONEq(t, tt.wantBody, string(got.Bytes))
+			assert.JSONEq(t, bodyAB, string(got.Bytes), "a member with no key is no flag")
 			assert.Equal(t, tt.wantOffset, stats.CountOffset)
 			assert.Equal(t, tt.wantUnreconcile, stats.Unreconciled)
 			assert.Equal(t, tt.wantProbes, src.probes)
@@ -521,19 +536,18 @@ func TestReader_TransientDifferenceThenDelete(t *testing.T) {
 			_, err = get(t, reader, "", 1<<20)
 			require.NoError(t, err)
 
-			// the next full read (the backstop) finds a key with no member on every scan
+			// the next full read (the backstop) finds a member with no key at every attempt
 			elapsed.Store(int64(10 * time.Minute))
 
 			if tt.ghost {
-				src.onScan = func(held *fakeSource) { held.values["p:ghost"] = ghostVal }
+				src.scores["p:ghost"] = 1000
 			}
 
 			_, err = get(t, reader, "", 1<<20)
 			require.NoError(t, err)
 
-			// the writer's delete lands: the key is gone
-			src.onScan = nil
-			delete(src.values, "p:ghost")
+			// the writer's key lands, or its member goes: they agree again
+			delete(src.scores, "p:ghost")
 
 			_, err = get(t, reader, "", 1<<20)
 			require.NoError(t, err)
@@ -556,7 +570,7 @@ func TestReader_TransientDifferenceThenDelete(t *testing.T) {
 	}
 }
 
-// A disagreement that is the state of the store (a key with no member that stays, a member whose key is gone) costs
+// A disagreement that is the state of the store (a member whose key is gone) costs
 // what it cost before the second read existed: the same probes at each pass as a store that agrees, and one read
 // again in all.
 func TestReader_LastingDifference(t *testing.T) {
@@ -662,7 +676,7 @@ func TestReader_AttemptsThatFail(t *testing.T) {
 			arrange: func(f *fakeSource, _ context.CancelFunc) {
 				f.probeErrs = map[int]error{3: keysync.ErrRefused}
 			},
-			wantBody: bodyABGhost, wantProbes: 3, wantFull: 1, wantRereads: 1, wantNoCount: true,
+			wantBody: bodyAB, wantProbes: 3, wantFull: 1, wantRereads: 1, wantNoCount: true,
 		},
 		{
 			name: "the context ends between the attempts",
@@ -678,15 +692,16 @@ func TestReader_AttemptsThatFail(t *testing.T) {
 		{
 			name: "the set changed during the second attempt",
 			arrange: func(f *fakeSource, _ context.CancelFunc) {
-				scans := 0
+				// the first attempt lists the keys and reads them (calls 1 and 2), the second one reads them (call 3)
+				calls := 0
 				f.onScan = func(held *fakeSource) {
-					scans++
-					if scans == 2 {
+					calls++
+					if calls == 3 {
 						held.scores[keyA] = 3000
 					}
 				}
 			},
-			wantBody: bodyABGhost, wantProbes: 4, wantFull: 1, wantRereads: 1, wantNoCount: true,
+			wantBody: bodyAB, wantProbes: 4, wantFull: 1, wantRereads: 1, wantNoCount: true,
 		},
 	}
 
@@ -695,7 +710,7 @@ func TestReader_AttemptsThatFail(t *testing.T) {
 			t.Parallel()
 
 			src := newFake()
-			src.values["p:ghost"] = ghostVal
+			src.scores["p:ghost"] = 1000
 
 			reader, err := keysync.NewReader("test", src, deltaset.Config{})
 			require.NoError(t, err)
@@ -733,7 +748,7 @@ func TestReader_RereadIsLogged(t *testing.T) {
 	t.Parallel()
 
 	src := newFake()
-	src.values["p:secretname"] = ghostVal
+	src.scores["p:secretname"] = 1000
 
 	reader, err := keysync.NewReader("test", src, deltaset.Config{})
 	require.NoError(t, err)
@@ -749,4 +764,163 @@ func TestReader_RereadIsLogged(t *testing.T) {
 	assert.Contains(t, logged.String(), "attempts=2")
 	assert.Contains(t, logged.String(), "disagreeing=1")
 	assert.NotContains(t, logged.String(), "secretname")
+}
+
+// TestReader_FullReadUsesTheIndex: a prefix with a sorted set reads the members at every full read and lists the keys
+// of the prefix by a drift scan at the first read and then once for each hour, whatever else the database holds; a
+// prefix with no set is found by a scan at every read.
+func TestReader_FullReadUsesTheIndex(t *testing.T) {
+	t.Parallel()
+
+	const flags, unlisted = 200, 50
+
+	tests := []struct {
+		arrange func(f *fakeSource)
+		name    string
+		// steps are the times (elapsed, in minutes) of the full reads after the first one.
+		steps         []int
+		wantScans     int
+		wantLastAsked int
+	}{
+		{
+			name: "with the set: the second read", arrange: func(*fakeSource) {},
+			steps: []int{10}, wantScans: 1, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: a full read every 10 minutes for 59 minutes", arrange: func(*fakeSource) {},
+			steps: []int{10, 20, 30, 40, 50, 59}, wantScans: 1, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: the hour is over", arrange: func(*fakeSource) {},
+			steps: []int{10, 20, 30, 40, 50, 60}, wantScans: 2, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: three hours", arrange: func(*fakeSource) {},
+			steps: threeHours(), wantScans: 4, wantLastAsked: flags + unlisted,
+		},
+		{
+			name:    "without the set: a scan at every read",
+			arrange: func(f *fakeSource) { f.scores = nil },
+			steps:   []int{10, 20}, wantScans: 3, wantLastAsked: flags + unlisted,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var elapsed atomic.Int64
+
+			src := &fakeSource{values: map[string]string{}, scores: map[string]int64{}, storeNow: 1_000_000}
+
+			for i := range flags {
+				key := "p:flag" + strconv.Itoa(i)
+				src.values[key], src.scores[key] = `{"v":1}`, 1000
+			}
+
+			for i := range unlisted {
+				src.values["p:unlisted"+strconv.Itoa(i)] = `{"v":2}`
+			}
+
+			tt.arrange(src)
+
+			reader, err := keysync.NewReader("test", src, deltaset.Config{
+				Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+			})
+			require.NoError(t, err)
+
+			_, err = get(t, reader, "", 1<<24)
+			require.NoError(t, err)
+
+			for _, minutes := range tt.steps {
+				elapsed.Store(int64(time.Duration(minutes) * time.Minute))
+
+				src.asked = nil
+
+				_, err = get(t, reader, "", 1<<24)
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantScans, src.scans)
+			assert.Len(t, src.asked, tt.wantLastAsked)
+		})
+	}
+}
+
+// A key that the scan of a prefix without a usable set finds is not lost when the set comes back before the next drift
+// scan: the scan of the unusable read replaces what the drift scan remembered.
+func TestReader_KeysFoundWhileTheSetIsUnusable(t *testing.T) {
+	t.Parallel()
+
+	var elapsed atomic.Int64
+
+	src := newFake()
+	delete(src.scores, keyB) // the set lists a only, and the key b does not exist yet
+	delete(src.values, keyB)
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{
+		Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+	})
+	require.NoError(t, err)
+
+	first, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyA, string(first.Bytes), "the first drift scan found nothing unlisted")
+
+	src.values[keyB] = valB
+	src.probeErr = keysync.ErrWrongType
+
+	elapsed.Store(int64(10 * time.Minute))
+
+	during, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyAB, string(during.Bytes), "the scan of a prefix with no usable set finds b")
+
+	src.probeErr = nil
+
+	elapsed.Store(int64(20 * time.Minute))
+
+	after, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyAB, string(after.Bytes), "b is still served when the set is back, before the next drift scan")
+}
+
+// threeHours is a full read every 10 minutes for 3 hours, in minutes.
+func threeHours() []int {
+	steps := make([]int, 0, 18)
+	for minutes := 10; minutes <= 180; minutes += 10 {
+		steps = append(steps, minutes)
+	}
+
+	return steps
+}
+
+// TestReader_MembersWithoutAnUpdateTime: a member with a score of 0 or less has no update time; the file is then
+// read in full, with one warning, and one line when every member has a time again.
+func TestReader_MembersWithoutAnUpdateTime(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	src.scores[keyA] = 0
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	var logged bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)))
+
+	for range 3 {
+		_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, strings.Count(logged.String(), "have no member"), "once, not at every pass")
+
+	src.scores[keyA] = 1000
+
+	_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, strings.Count(logged.String(), "every key has a member in the sorted set again"))
 }

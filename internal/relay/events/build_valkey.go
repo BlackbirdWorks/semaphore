@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/valkey-io/valkey-go"
+
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -56,8 +58,15 @@ func (b Builder) valkeyExporter(
 		return builtExporter{}, err
 	}
 
+	dial := valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing())
+
+	readDial, err := b.valkeyReader(id, exp, conns, dial)
+	if err != nil {
+		return builtExporter{}, err
+	}
+
 	built := &valkeyexporter.Exporter{
-		Dial:              valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()),
+		Dial:              dial,
 		KeyPrefix:         cmp.Or(exp.KeyPrefix, valkeyexporter.DefaultKeyPrefix),
 		HourlyRetention:   ret.hourly,
 		DailyRetention:    ret.daily,
@@ -68,16 +77,53 @@ func (b Builder) valkeyExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    ret.source(openValkeyStore(built), b.Now, b.tracing()),
+		usage:    ret.source(openValkeyStore(readDial, built.KeyPrefix), b.Now, b.tracing()),
 		readOnly: built.ReadOnly,
 	}, nil
 }
 
-// openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer of the exporter and reads the
-// keys of its prefix. The client is closed with the reader.
-func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
+// valkeyReader is the dialer of the usage reader: the one of the readConnection when the exporter names one other than
+// its own connection, else dial, the one of the exporter. The settings and the passwords of the connection are
+// part of the identity, as for the connection of the exporter. The reader only sends read commands, so the connection
+// may be a read-only replica cluster.
+func (b Builder) valkeyReader(
+	id *identity, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection, dial func() (valkey.Client, error),
+) (func() (valkey.Client, error), error) {
+	if exp.ReadConnection == "" || exp.ReadConnection == exp.Connection {
+		return dial, nil
+	}
+
+	conn, err := connectionOf(conns, exp.ReadConnection, bootstrap.TypeValkey)
+	if err != nil {
+		return nil, fmt.Errorf("readConnection: %w", err)
+	}
+
+	err = valkeydial.CheckClient(conn.Valkey)
+	if err != nil {
+		return nil, settingsError("readConnection", err.Error())
+	}
+
+	creds, err := valkeydial.ResolveCredentials(conn.Valkey, b.Secrets)
+	if err != nil {
+		return nil, fmt.Errorf("%w: readConnection.%w", ErrUnresolvedSecret, err)
+	}
+
+	id.addSecret("readConnection.password", conn.Valkey.Password, creds.Password.Reveal())
+	id.addSecret("readConnection.sentinel.password", conn.Valkey.Sentinel.Password, creds.SentinelPassword.Reveal())
+
+	err = b.connectionIdentity(id, exp.ReadConnection, conn)
+	if err != nil {
+		return nil, err
+	}
+
+	return valkeydial.Dialer(conn.Valkey, b.Secrets, b.tracing()), nil
+}
+
+// openValkeyStore opens the reader store of a valkey exporter: it dials with the dialer and reads the keys of the
+// prefix. The client is its own (never the one of the exporter) and is closed with the reader.
+func openValkeyStore(dialer func() (valkey.Client, error), keyPrefix string) openUsageStore {
 	return func(ctx context.Context) (usage.Store, io.Closer, error) {
-		dial := DialWithin(ctx, built.Dial)
+		dial := DialWithin(ctx, dialer)
 		if dial.Err != nil {
 			return nil, nil, fmt.Errorf("dial: %w", dial.Err)
 		}
@@ -86,13 +132,13 @@ func openValkeyStore(built *valkeyexporter.Exporter) openUsageStore {
 
 		store, err := valkeystore.New(
 			client,
-			built.KeyPrefix,
+			keyPrefix,
 			valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
 		)
 		if err != nil {
 			client.Close()
 
-			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", built.KeyPrefix, err)
+			return nil, nil, fmt.Errorf("usage store of prefix %q: %w", keyPrefix, err)
 		}
 
 		return store, closeFunc(func() error {

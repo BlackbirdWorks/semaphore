@@ -44,7 +44,8 @@ port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/readi
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `kind` | string | required | `valkey` |
-| `connection` | string | required | A `valkey` connection |
+| `connection` | string | required | A `valkey` connection; the exporter writes through it |
+| `readConnection` | string | `connection` | A second `valkey` connection that the usage routes of the ops port read through; see [Global Datastore](#global-datastore-multi-region) |
 | `eventType` | string | required | `usage` |
 | `keyPrefix` | string | `semaphore:usage` | Starts every key; no braces |
 | `hourlyBuckets` | boolean | `true` | `false` turns the hourly counts off |
@@ -86,8 +87,23 @@ exporters:
     eventType: usage
 ```
 
-The usage routes of the ops port read with the connection of the exporter too, so a relay in a secondary region reads
-usage from the primary region.
+By default the usage routes of the ops port read with the connection of the exporter too, so a relay in a secondary
+region reads usage from the primary region. Name the cluster of the region of the relay in `readConnection` to read
+the counters locally, and keep `connection` for the writes:
+
+```yaml
+exporters:
+  usage:
+    kind: valkey
+    connection: primary-valkey       # the exporter writes here
+    readConnection: local-valkey     # the usage routes read here
+    eventType: usage
+```
+
+- `readConnection` must name a connection of the same type (`valkey` for this kind). Unset, or the name of `connection`, keeps the single connection.
+- The reader sends read commands only (`HMGET`, `HSCAN`, `ZMSCORE`, `ZSCAN`, `ZRANGEBYSCORE`, `ZRANGE`, `ZCOUNT`, `ZSCORE`, `ZRANK`), so a read-only replica answers it. The reader has its own client, closed when the reader closes; the exporter's client is separate.
+- A change of `readConnection` is a change of the `exporters` setting: it shows in `pendingRestart` in `/info` and applies at the next start, like a change of `connection`.
+- Verified against a real Valkey primary with a read-only replica: the exporter wrote to the primary, and the reader answered from the replica while the primary was not asked for the counts. How long the replica takes to hold a write is not tested here.
 
 ### When the connection is read-only
 

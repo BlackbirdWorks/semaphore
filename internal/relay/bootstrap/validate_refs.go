@@ -80,9 +80,9 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 	case ExporterOTel:
 		return exporterSpec{allowed: []string{"tracerName"}}, true
 	case ExporterValkey:
-		return exporterSpec{connType: TypeValkey, allowed: usageExporterKeys()}, true
+		return exporterSpec{connType: TypeValkey, allowed: append(usageExporterKeys(), keyReadConnection)}, true
 	case ExporterRedis:
-		return exporterSpec{connType: TypeRedis, allowed: usageExporterKeys()}, true
+		return exporterSpec{connType: TypeRedis, allowed: append(usageExporterKeys(), keyReadConnection)}, true
 	case ExporterPostgreSQL:
 		return tableUsageSpec(TypePostgreSQL), true
 	case ExporterMongoDB:
@@ -251,8 +251,10 @@ func (v *validator) exporterRequiredCloud(path string, exp *Exporter) {
 		v.require(path+".accountName", exp.AccountName != "", "")
 	case ExporterValkey:
 		v.usageStoreExporter(path, "a valkey exporter", exp)
+		v.readConnection(path, exp, TypeValkey)
 	case ExporterRedis:
 		v.usageStoreExporter(path, "a redis exporter", exp)
+		v.readConnection(path, exp, TypeRedis)
 	case ExporterPostgreSQL, ExporterMongoDB, ExporterDynamoDB:
 		v.databaseExporter(path, exp)
 	}
@@ -270,6 +272,16 @@ func (v *validator) usageBuckets(path string, exp *Exporter) {
 	if exp.HourlyBuckets != nil && !*exp.HourlyBuckets && exp.DailyBuckets != nil && !*exp.DailyBuckets {
 		v.failf(path, ErrInvalidValue, "hourlyBuckets and dailyBuckets cannot both be false")
 	}
+}
+
+// readConnection checks the readConnection of a valkey or redis usage exporter: when set it names a connection of the
+// same type as the connection of the exporter.
+func (v *validator) readConnection(path string, exp *Exporter, connType string) {
+	if exp.ReadConnection == "" {
+		return
+	}
+
+	v.connectionRef(path+".readConnection", exp.ReadConnection, connType)
 }
 
 // usageStoreExporter checks the keys of a valkey or redis exporter, in the order they were reported before the kinds

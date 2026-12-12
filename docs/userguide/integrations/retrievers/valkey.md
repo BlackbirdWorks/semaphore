@@ -70,7 +70,26 @@ A single server needs nothing more. For a cluster, add `+cluster|slots` to the l
 
 ## How changes are picked up
 
-The relay scans the prefix at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
+The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
+
+### The index: a sorted set `<prefix>:updated`
+
+A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its members are the flag keys, its scores the time of the change) is read from that set:
+
+- A poll where nothing changed is one small transaction on the set.
+- A full read (at the start, and every 10 minutes as a backstop) takes the flag keys from the members of the set and reads those keys, in batches. It costs the number of flags, not the number of keys of the database. Segments of the `keys` layout (one key for each member, possibly millions) can share the database.
+- **A key the set does not list is still served.** Once at the start and then once each hour the relay runs one `SCAN MATCH <prefix>*` over the database (the drift scan) to find keys under the prefix with no member. It serves them, and it logs a warning with their number (`keys under the prefix have no member in the sorted set`). Add them to the set (`ZADD`) so that a poll sees their changes; until then every poll reads the whole file.
+  - A key that the writer lists is seen within a poll.
+  - A key that nobody lists is seen at the next full read after the hour of the last drift scan: up to one hour plus the interval between full reads (10 minutes) after it was written.
+  - A deleted key is gone at the next read, listed or not. A member whose key is gone is not served, and the relay logs once that the set and the keys differ.
+  - To add a flag, add its member first (with the time of the server), then its key (the writer rule is in the package documentation of `keysync`).
+- Every command of the read is a read command, so a read-only replica serves it (the secondary region of a Global Datastore).
+
+### A prefix with no index
+
+A prefix without the set is found by `SCAN MATCH <prefix>*` over the **whole database**, at every poll, and every value under it is read again. The relay says so once in the log (`the prefix has no sorted set <prefix>:updated ... by a SCAN of the whole database`). The cost is every key of the database, every poll: keep such flags in a database of their own (`db`), or let the writer keep the sorted set. Verified against a real Valkey: with 200 flags and 100,000 other keys the first read of an indexed prefix sent the `SCAN` of the drift scan (at least 100 calls, one for each 1,000 keys) and a full read 10 minutes later sent none, and the read with no index sent that many at every full read.
+
+The relay does not build the index. There is no command in this release that builds it from existing keys: have the writer keep it, or add the members once with `ZADD <prefix>:updated <unix milliseconds> <flag key>` for each key.
 
 ## Limits
 

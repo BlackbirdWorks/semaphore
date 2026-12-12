@@ -418,7 +418,9 @@ redis-cli SET semaphore:segment:beta:version "$(date +%s)"
     read of a `version.key`: it answers `STALE` and the relay reports it, until a poll works.
   - The user of the connection needs `+hmget` too, for a `snapshot` segment and for a `lookup` segment that has a cache
     (both follow the metadata). Without it the relay logs one warning, follows no metadata, and a lookup segment keeps
-    its cached answers until their time-to-live.
+    its cached answers until their time-to-live. The relay tries again after one minute, then after twice the wait each
+    time, up to 15 minutes, with one `HMGET`; when the permission is granted it logs one line and follows the metadata
+    again, with no restart. Only a refusal (`NOPERM`) turns it off: a timeout or `LOADING` does not.
   - `/info` shows it for each flag set under `config.flagSets[].segments.dynamicStates.snapshots`: `versionSource`
     (`sdk` or `key`; left out when nothing versions the segment and it is pulled at every refresh), and for `sdk` the
     `version`, `updatedAt` (UTC), `members` and `pending` that the relay read. While the last read of the metadata
@@ -508,7 +510,10 @@ redis-cli SET semaphore:member:trial:alice 1
   a set and the membership of an id are then not read at the same instant. The relay checks this in the background
   after it first uses the connection; a lookup that meets the missing permission before is sent again without the
   transaction. With `atomic: true` the check fails and names the missing permission, and the lookups fail; with
-  `atomic: false` the relay never sends `MULTI`.
+  `atomic: false` the relay never sends `MULTI`. The relay tries the transaction again on the same schedule
+  as the metadata (one minute, doubling to 15 minutes, one lookup command in `MULTI`/`EXEC`), logs one line when it
+  works, and goes back to it with no restart. The state shows in the status of the provider (`Transaction`,
+  `MetadataDenied`).
 - A cached answer lives for the `lru` time: `ttl` for a member and `negativeTtl` for a non-member, for both layouts. A
   change that was announced with a raised version reaches the relay sooner, see
   [How changes are picked up](#how-changes-are-picked-up). Without any version, a change in place is seen at the latest

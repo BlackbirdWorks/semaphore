@@ -46,16 +46,16 @@ func eachServer(t *testing.T, run func(t *testing.T, server *segmenttest.Server)
 }
 
 // adminOn is a client that writes what the rows read: no store, no limit.
-func adminOn(t *testing.T, server *segmenttest.Server) *admin {
-	t.Helper()
+func adminOn(tb testing.TB, server *segmenttest.Server) *admin {
+	tb.Helper()
 
 	opt := server.ValkeyOption()
 	opt.DisableRetry = false
 
 	client, err := valkey.NewClient(opt)
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
-	t.Cleanup(client.Close)
+	tb.Cleanup(client.Close)
 
 	return &admin{Client: client}
 }
@@ -64,15 +64,15 @@ func adminOn(t *testing.T, server *segmenttest.Server) *admin {
 type admin struct{ valkey.Client }
 
 // set writes a string key.
-func set(t *testing.T, admin *admin, key, value string) {
-	t.Helper()
+func set(tb testing.TB, admin *admin, key, value string) {
+	tb.Helper()
 
-	require.NoError(t, admin.Do(t.Context(), admin.B().Set().Key(key).Value(value).Build()).Error())
+	require.NoError(tb, admin.Do(tb.Context(), admin.B().Set().Key(key).Value(value).Build()).Error())
 }
 
 // realStore is a store on a client of the server, with the settings of the client that the connection gives it.
-func realStore(t *testing.T, server *segmenttest.Server, cfg func(*valkeystore.Config)) *valkeystore.Store {
-	t.Helper()
+func realStore(tb testing.TB, server *segmenttest.Server, cfg func(*valkeystore.Config)) *valkeystore.Store {
+	tb.Helper()
 
 	opt := server.ValkeyOption()
 	opt.DisableRetry = false
@@ -83,9 +83,9 @@ func realStore(t *testing.T, server *segmenttest.Server, cfg func(*valkeystore.C
 	}
 
 	store, err := valkeystore.New(conf)
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+	tb.Cleanup(func() { require.NoError(tb, store.Close(context.Background())) })
 
 	return store
 }

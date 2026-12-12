@@ -142,7 +142,10 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 | A flag file of `flagFiles` | `SCAN` of its prefix, then `STRLEN` and `GETRANGE` of its keys, 1000 keys in one pipeline |
 
 - `SCAN` goes through the whole keyspace, whatever the prefix: keep the database small, or give the flags a database of
-  their own (`db`).
+  their own (`db`). A `flagFiles` prefix that has the sorted set `<prefix>:updated` is the exception: its full read takes
+  the flag keys from the members of the set; one `SCAN` (the drift scan) runs at the start and then at most once each
+  hour to find keys the set does not list, which are served (up to one hour and ten minutes after they were written, with a warning).
+  Without the set the relay logs once that it scans the whole database.
 - Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
   under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.
 - The length of the values is asked first (`STRLEN`, one pipeline for 1000 keys) and added up: when the values of a read together pass the size limit of the relay, see [flag sources](flag-sources.md#limits), the read is refused before any value is asked for. A value is then read with `GETRANGE key 0 <its length plus its share of the room that is left>`, so the server never sends more than that, whatever happens to the value in between. A value that grew a little is read whole; one that grew past its share makes the relay ask the lengths again (up to five times) and then fail until the next poll. A read receives at most the size limit plus one byte for each key, and at most five times that when the values keep growing while it reads. The ETag of a refused value is not known, so an unchanged oversized value is refused again at each poll. `EXISTS` tells an empty value from a key that is gone, and is sent only for an empty answer.

@@ -50,6 +50,11 @@ const (
 	serverAt = 1_000_000
 	// passesWhile is the number of passes that the crash scenarios count full reads over.
 	passesWhile = 2
+	// listedKeys is how many of the 5 keys of the drift scan scenario the set lists; secondScan and threeHoursScans are
+	// the SCAN passes after the first hour and after the third hour (one at the start, one each hour).
+	listedKeys      = 3
+	secondScan      = 2
+	threeHoursScans = 4
 	// tinyLimit is a size limit that no flag file fits.
 	tinyLimit = 3
 	// now is the time of the server in the crash scenarios, old the update time of the flags held before them: past
@@ -102,6 +107,7 @@ func RunScenarios(t *testing.T, factory Factory) {
 		{scenarioRetain, "retain"},
 		{scenarioUnreadable, "a value that is no JSON"},
 		{scenarioDriftKeyWithoutMember, "drift: key without member"},
+		{scenarioDriftScan, "the drift scan: unlisted keys, once an hour"},
 		{scenarioDriftMemberWithoutKey, "drift: member without key"},
 		{scenarioWriteCrash, "crash of a writer between its two commands"},
 		{scenarioRetainDuringPass, "a file dropped while a pass of it runs"},
@@ -344,14 +350,14 @@ func scenarioRace(t *testing.T, factory Factory) {
 	env.Stub.PutMember(set, keyB, old)
 	env.Stub.SetTime(now)
 
-	env.Stub.Before("SCAN", func() {
-		env.Stub.Before("SCAN", nil)
+	env.Stub.Before("STRLEN", func() {
+		env.Stub.Before("STRLEN", nil)
 		env.Stub.Put(keyC, valC)
 		env.Stub.PutMember(set, keyC, now)
 	})
 
 	body, etag := env.Get(ctx, "")
-	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`, body, "the keys are the truth")
+	assert.JSONEq(t, bodyAB, body, "the members of the probe are the flags of that read")
 
 	stats, _ := env.Stats()
 	assert.False(t, stats.Unreconciled, "a count that a writer moved is no difference of the store")
@@ -522,6 +528,8 @@ func scenarioUnreadable(t *testing.T, factory Factory) {
 	assert.Zero(t, stats.Unreadable, "a repaired item leaves the count")
 }
 
+// scenarioDriftKeyWithoutMember: a key that the set does not list is served (as when every full read was a SCAN), with
+// a WARN, once, and every pass is a full read until the writer lists it.
 func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {
 	t.Helper()
 
@@ -544,6 +552,61 @@ func scenarioDriftKeyWithoutMember(t *testing.T, factory Factory) {
 	assert.True(t, stats.Unreconciled)
 	assert.Zero(t, stats.Delta, "every pass is a full read")
 	assert.Equal(t, 1, out.Count(logNoMember), "once, not at every pass")
+	assert.Equal(t, 1, Commands(env.Stub, "SCAN"), "the drift scan ran once: the first read")
+}
+
+// scenarioDriftScan: the set lists 3 of 5 keys and all 5 are served at the start; a sixth key that nobody lists is
+// served after the next drift scan and not before; an unlisted key that is deleted is gone at the next read; the SCANs
+// of 3 simulated hours with a full read every 10 minutes are one for each hour.
+func scenarioDriftScan(t *testing.T, factory Factory) {
+	t.Helper()
+
+	env := NewEnv(t, factory)
+	ctx, out := Logged(t)
+	set := keysync.SetKey(Prefix)
+	names := []string{"a", "b", "c", "d", "e"}
+
+	for i, name := range names {
+		env.Stub.Put(Prefix+name, valA)
+
+		if i < listedKeys {
+			env.Stub.PutMember(set, Prefix+name, memberAt)
+		}
+	}
+
+	env.Stub.SetTime(serverAt)
+
+	body, _ := env.Get(ctx, "")
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":1},"c":{"v":1},"d":{"v":1},"e":{"v":1}}`, body, "5 of 5 at the start")
+	assert.Equal(t, 1, out.Count(logNoMember))
+	assert.Equal(t, 1, Commands(env.Stub, "SCAN"))
+
+	env.Stub.Put(Prefix+"f", valA)
+	env.Stub.Delete(Prefix + "e")
+
+	env.Advance(backstop)
+
+	body, _ = env.Get(ctx, "")
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":1},"c":{"v":1},"d":{"v":1}}`, body,
+		"the deleted unlisted key is gone at the next read; the sixth is not seen before the next drift scan")
+	assert.Equal(t, 1, Commands(env.Stub, "SCAN"), "no scan between two drift scans")
+
+	for range 5 {
+		env.Advance(backstop)
+		env.Get(ctx, "")
+	}
+
+	assert.Equal(t, secondScan, Commands(env.Stub, "SCAN"), "the scan is due an hour after the first")
+
+	body, _ = env.Get(ctx, "")
+	assert.JSONEq(t, `{"a":{"v":1},"b":{"v":1},"c":{"v":1},"d":{"v":1},"f":{"v":1}}`, body, "sixth key after the scan")
+
+	for range 6 * 2 {
+		env.Advance(backstop)
+		env.Get(ctx, "")
+	}
+
+	assert.Equal(t, threeHoursScans, Commands(env.Stub, "SCAN"), "3 simulated hours plus the start: 1 pass each hour")
 }
 
 func scenarioDriftMemberWithoutKey(t *testing.T, factory Factory) {
@@ -628,24 +691,22 @@ func crashCases() []crashCase {
 			wantStale:     true,
 		},
 		{
-			name: "write, other order: SET done, ZADD not (new flag): not seen by a delta, served at the backstop",
+			name: "write, other order: SET done, ZADD not (new flag): not a flag until the ZADD comes",
 			arrange: func(env *Env) {
 				env.Stub.Put(keyC, valC)
 			},
-			finish:        func(*Env) {},
+			finish:        func(env *Env) { env.Stub.PutMember(set, keyC, now) },
 			wantBody:      "",
 			wantAfterBody: `{"a":{"v":1},"b":{"v":2},"c":{"v":3}}`,
-			wantStale:     true,
 		},
 		{
-			name: "delete, safe order: ZREM done, DEL not: the flag stays served, every pass is a full read",
+			name: "delete, safe order: ZREM done, DEL not: the flag is gone at once",
 			arrange: func(env *Env) {
 				env.Stub.DropMember(set, keyB)
 			},
-			finish:         func(env *Env) { env.Stub.Delete(keyB) },
-			wantBody:       "",
-			wantAfterBody:  bodyA,
-			wantFullGrowth: true,
+			finish:        func(env *Env) { env.Stub.Delete(keyB) },
+			wantBody:      bodyA,
+			wantAfterBody: "",
 		},
 		{
 			name: "delete, other order: DEL done, ZREM not: the flag stays served until ZREM comes",

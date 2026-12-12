@@ -95,6 +95,10 @@ type Options struct {
 	Atomic *bool
 	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
 	Logger *slog.Logger
+	// Now (optional) is the clock of the schedule on which a refused feature (the read of the metadata, the
+	// transaction) is tried again, see Status. It is an elapsed-time reading, which a step of the system clock does not
+	// move. Nil means [clock.Mono].
+	Now func() time.Time
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
 	// MissingKey is what a missing set key means. Empty means MissingNotMember.
