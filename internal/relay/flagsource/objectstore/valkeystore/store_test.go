@@ -134,7 +134,8 @@ func TestValkeyStore_LazyClient(t *testing.T) {
 }
 
 // A read asks the length of each key, then reads the value with GETRANGE up to the size limit that the length left
-// room for, and EXISTS tells an empty value from a key that is gone; nothing else is sent.
+// room for, and EXISTS with a second GETRANGE tells an empty value from a key that is gone or was just written; nothing
+// else is sent.
 func TestValkeyStore_Wire(t *testing.T) {
 	t.Parallel()
 
@@ -157,7 +158,9 @@ func TestValkeyStore_Wire(t *testing.T) {
 	want := [][]string{
 		{cmdStrlen, keyFlagsA}, {cmdGetRange, keyFlagsA, "0", "1048576"},
 		{cmdStrlen, keyFlagsB}, {cmdGetRange, keyFlagsB, "0", "1048576"}, {"exists", keyFlagsB},
+		{cmdGetRange, keyFlagsB, "0", "1048576"},
 		{cmdStrlen, keyMissing}, {cmdGetRange, keyMissing, "0", "1048576"}, {"exists", keyMissing},
+		{cmdGetRange, keyMissing, "0", "1048576"},
 	}
 
 	assert.Equal(t, want, lower(dataCommands(stub)))

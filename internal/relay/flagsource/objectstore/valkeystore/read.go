@@ -126,12 +126,13 @@ func lengths(ctx context.Context, client valkey.Client, keys []string) ([]int64,
 type answer struct {
 	key   string
 	value []byte
+	end   int64 // the last byte that was asked for
 	ok    bool
 }
 
 // fetch is the GETRANGE of each key that holds a string, in one batch; the values that exist go to visit in the order
 // of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty: one more
-// batch (EXISTS) tells which.
+// batch (EXISTS, then GETRANGE again) tells which.
 func fetch(
 	ctx context.Context, client valkey.Client, keys []string, sizes []int64, share int64,
 	visit func(key string, value []byte) error,
@@ -162,7 +163,7 @@ func fetch(
 		case err == nil && int64(len(value)) > ends[i]:
 			return 0, errChanged() // nothing was handed to visit: the batch is read again
 		case err == nil:
-			answers = append(answers, answer{key: asked[i], value: value, ok: true})
+			answers = append(answers, answer{key: asked[i], value: value, end: ends[i], ok: true})
 		case valkey.IsValkeyNil(err), isWrongType(err):
 			answers = append(answers, answer{key: asked[i]}) // gone, or no string
 		default:
@@ -194,7 +195,10 @@ func fetch(
 }
 
 // checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one batch
-// of EXISTS for all of them, and none when no answer is empty.
+// for all of them, and none when no answer is empty. The batch asks EXISTS first and then the GETRANGE again, because
+// a key that was gone at the first GETRANGE can be written before the EXISTS runs: its EXISTS is then 1, and without the
+// second read the value would be served as empty. A second read that is not empty is a value that was written while the
+// batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no string, is gone).
 func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) error {
 	var (
 		index []int
@@ -204,7 +208,8 @@ func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) err
 	for i, one := range answers {
 		if one.ok && len(one.value) == 0 {
 			index = append(index, i)
-			cmds = append(cmds, client.B().Exists().Key(one.key).Build())
+			cmds = append(cmds, client.B().Exists().Key(one.key).Build(),
+				client.B().Getrange().Key(one.key).Start(0).End(one.end).Build())
 		}
 	}
 
@@ -212,13 +217,26 @@ func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) err
 		return nil
 	}
 
-	for i, res := range client.DoMulti(ctx, cmds...) {
-		count, err := res.AsInt64()
+	replies := client.DoMulti(ctx, cmds...)
+
+	for i, at := range index {
+		count, err := replies[2*i].AsInt64()
 		if err != nil {
 			return classify(ctx, err)
 		}
 
-		answers[index[i]].ok = count > 0
+		again, err := replies[2*i+1].AsBytes()
+
+		switch {
+		case err == nil && len(again) > 0:
+			return errChanged()
+		case err == nil, valkey.IsValkeyNil(err):
+			answers[at].ok = count > 0
+		case isWrongType(err):
+			answers[at].ok = false
+		default:
+			return classify(ctx, err)
+		}
 	}
 
 	return nil

@@ -135,12 +135,13 @@ type pending struct {
 type answer struct {
 	key   string
 	value []byte
+	end   int64 // the last byte that was asked for
 	ok    bool
 }
 
 // fetch is the GETRANGE of each key that holds a string, in one pipeline; the values that exist go to visit in the
 // order of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty:
-// one more pipeline (EXISTS) tells which.
+// one more pipeline (EXISTS, then GETRANGE again) tells which.
 func (s *Store) fetch(
 	ctx context.Context, keys []string, sizes []int64, spare int64, visit func(key string, value []byte) error,
 ) (int64, error) {
@@ -211,7 +212,7 @@ func collect(ctx context.Context, asked []pending) ([]answer, error) {
 		case err == nil && int64(len(value)) > item.size:
 			return nil, errChanged() // nothing was handed to visit: the batch is read again
 		case err == nil:
-			answers = append(answers, answer{key: item.key, value: value, ok: true})
+			answers = append(answers, answer{key: item.key, value: value, end: item.size, ok: true})
 		case errors.Is(err, redis.Nil), isWrongType(err):
 			answers = append(answers, answer{key: item.key}) // gone, or no string
 		default:
@@ -223,19 +224,25 @@ func collect(ctx context.Context, asked []pending) ([]answer, error) {
 }
 
 // checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one
-// pipeline of EXISTS for all of them, and none when no answer is empty.
+// pipeline for all of them, and none when no answer is empty. The pipeline asks EXISTS first and then the GETRANGE
+// again, because a key that was gone at the first GETRANGE can be written before the EXISTS runs: its EXISTS is then 1,
+// and without the second read the value would be served as empty. A second read that is not empty is a value that was
+// written while the batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no
+// string, is gone).
 func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 	pipe := s.client.Pipeline()
 
 	var (
 		index  []int
 		checks []*redis.IntCmd
+		reads  []*redis.StringCmd
 	)
 
 	for i, one := range answers {
 		if one.ok && len(one.value) == 0 {
 			index = append(index, i)
 			checks = append(checks, pipe.Exists(ctx, one.key))
+			reads = append(reads, pipe.GetRange(ctx, one.key, 0, one.end))
 		}
 	}
 
@@ -245,9 +252,9 @@ func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 
 	_, execErr := pipe.Exec(ctx)
 
-	cmds := make([]redis.Cmder, len(checks))
-	for i, check := range checks {
-		cmds[i] = check
+	cmds := make([]redis.Cmder, 0, len(checks)+len(reads))
+	for i := range checks {
+		cmds = append(cmds, checks[i], reads[i])
 	}
 
 	if execErr != nil && pipelineLevel(execErr, cmds) {
@@ -260,7 +267,18 @@ func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 			return classify(ctx, err)
 		}
 
-		answers[index[i]].ok = count > 0
+		again, err := reads[i].Bytes()
+
+		switch {
+		case err == nil && len(again) > 0:
+			return errChanged()
+		case err == nil, errors.Is(err, redis.Nil):
+			answers[index[i]].ok = count > 0
+		case isWrongType(err):
+			answers[index[i]].ok = false
+		default:
+			return classify(ctx, err)
+		}
 	}
 
 	return nil
