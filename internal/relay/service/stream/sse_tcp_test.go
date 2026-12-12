@@ -179,64 +179,134 @@ func labelled(value string) int {
 	return total
 }
 
-// A client that stops reading on a real socket costs the server one slot and nothing else: the publisher is never held
-// up, another client gets every change it can keep up with and ends on the newest one, and when the slow client reads
-// again it is told of the newest change (an older one it skipped is not replayed) and the events it did get are in
-// order. Nothing of the connections is left after the clients are gone.
-func TestSSEServiceSlowReaderOnARealSocket_LatestWins(t *testing.T) {
+// A client that stops reading on a real socket costs the server one slot and nothing else.
+//
+//   - Latest wins: the publisher is never held up, another client gets every change it can keep up with and ends on the
+//     newest one, and when the slow client reads again it is told of the newest change (an older one it skipped is not
+//     replayed) and the events it did get are in order.
+//   - Disconnected: a client that does not take what is written within the write timeout is disconnected by the server:
+//     its handler ends, its connection is closed and the service counts no client. The client is the only one in that
+//     row, so that the short deadline cannot touch another one (the other row holds its clients up for no longer than
+//     the stalled one).
+//
+// Nothing of the connections is left after the clients are gone.
+func TestSSEService_SlowReaderOnARealSocket(t *testing.T) {
 	t.Parallel()
 
-	pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) {
-		limiter := stream.NewLimiter()
-		svc := stream.NewSSEBroker(stream.WithLimiter(limiter), stream.WithWriteTimeout(tcpBlockedWrite))
-		server := startTCPServer(ctx, svc)
-		transport := &http.Transport{}
+	last := fmt.Sprintf("e%02d", tcpEvents-1)
 
-		slowReader, slowConn := slowClient(ctx, t, server)
-		fast := fastClient(ctx, t, server, transport)
-		fastReader := bufio.NewReaderSize(fast.Body, 1<<20)
+	tests := []tcpCase{
+		{
+			name: "latest wins", writeTimeout: tcpBlockedWrite, withFast: true, wantFastLast: last, wantSlowLast: last,
+			wantSlowSkipped: true, wantMinSuperseded: tcpEvents - 2,
+		},
+		{name: "disconnected after the write timeout", writeTimeout: 200 * time.Millisecond, wantConnections: 0},
+	}
 
-		awaitSubscribed(t, server, 2)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		// the publisher returns for every event: no client holds it up
-		for i := range tcpEvents {
-			require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: tcpEvent(i)}))
-		}
+			pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) { tt.run(ctx, t) })
 
-		last := fmt.Sprintf("e%02d", tcpEvents-1)
+			assert.Eventually(t, func() bool { return labelled(t.Name()) == 0 }, anonBound, time.Millisecond,
+				"goroutines of the server, the service or the clients are left")
+		})
+	}
+}
 
-		fastIDs := readIDs(t, fastReader, last)
-		assert.Equal(t, last, fastIDs[len(fastIDs)-1], "the fast client ends on the newest change")
+// tcpCase is a row of TestSSEService_SlowReaderOnARealSocket.
+type tcpCase struct {
+	name string
+	// wantFastLast is the head of the last event the fast client reads; empty without a fast client.
+	wantFastLast string
+	// wantSlowLast is the head of the last event the slow client reads when it reads again; empty when the server
+	// ends its connection first.
+	wantSlowLast string
+	writeTimeout time.Duration
+	// wantMinSuperseded is the least number of events that took the place of one that waited.
+	wantMinSuperseded int
+	// wantConnections is the number of clients the service counts when the row ends the slow connection.
+	wantConnections int
+	// withFast starts a client that keeps up with the stream next to the slow one.
+	withFast bool
+	// wantSlowSkipped is that the slow client was told of fewer changes than were published.
+	wantSlowSkipped bool
+}
+
+func (c *tcpCase) run(ctx context.Context, t *testing.T) {
+	t.Helper()
+
+	limiter := stream.NewLimiter()
+	svc := stream.NewSSEBroker(stream.WithLimiter(limiter), stream.WithWriteTimeout(c.writeTimeout))
+	server := startTCPServer(ctx, svc)
+	transport := &http.Transport{}
+
+	slowReader, slowConn := slowClient(ctx, t, server)
+	subscribed := 1
+
+	var fast *http.Response
+
+	if c.withFast {
+		fast = fastClient(ctx, t, server, transport)
+		subscribed++
+	}
+
+	awaitSubscribed(t, server, subscribed)
+
+	// the publisher returns for every event: no client holds it up
+	for i := range tcpEvents {
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: tcpEvent(i)}))
+	}
+
+	if fast != nil {
+		fastIDs := readIDs(t, bufio.NewReaderSize(fast.Body, 1<<20), c.wantFastLast)
+		assert.Equal(t, c.wantFastLast, fastIDs[len(fastIDs)-1], "the fast client ends on the newest change")
 		assert.IsIncreasing(t, fastIDs)
+	}
 
-		// the slow client held at most one event in its socket and one waiting for it: the others were superseded
-		assert.GreaterOrEqual(
-			t,
-			int(min(staleSSE(limiter), math.MaxInt64)),
-			tcpEvents-2,
-			"events that took the place of one that waited",
-		)
+	slowAddr := slowConn.LocalAddr().String()
 
-		// the slow client reads again: it gets the newest change last, in order, and not every change
-		slowIDs := readSlowIDs(t, slowReader, last)
-		assert.Equal(t, last, slowIDs[len(slowIDs)-1])
-		assert.IsIncreasing(t, slowIDs)
-		assert.Less(t, len(slowIDs), tcpEvents, "the changes in between were skipped, not queued")
-
-		slowAddr := slowConn.LocalAddr().String()
-
+	if c.wantSlowLast != "" {
+		c.slowReadsAgain(t, limiter, slowReader)
 		require.NoError(t, slowConn.Close())
-		waitClosed(t, server, slowAddr)
+	}
 
+	// the server ends the connection of the client: at once, or by its write deadline
+	waitClosed(t, server, slowAddr)
+
+	if c.wantSlowLast == "" {
+		assert.Equal(t, c.wantConnections, svc.Connections(), "the client that did not read is gone")
+		require.NoError(t, slowConn.Close())
+	}
+
+	if fast != nil {
 		require.NoError(t, fast.Body.Close())
-		transport.CloseIdleConnections()
+	}
 
-		_ = svc.Close(ctx)
-		server.srv.Close()
-	})
+	transport.CloseIdleConnections()
 
-	assert.Eventually(t, func() bool { return labelled(t.Name()) == 0 }, anonBound, time.Millisecond,
-		"goroutines of the server, the service or the clients are left")
+	_ = svc.Close(ctx)
+	server.srv.Close()
+}
+
+// slowReadsAgain reads what the slow client is told when it reads again.
+func (c *tcpCase) slowReadsAgain(t *testing.T, limiter *stream.Limiter, reader *bufio.Reader) {
+	t.Helper()
+
+	// the slow client held at most one event in its socket and one waiting for it: the others were superseded
+	assert.GreaterOrEqual(
+		t,
+		int(min(staleSSE(limiter), math.MaxInt64)),
+		c.wantMinSuperseded,
+		"events that took the place of one that waited",
+	)
+
+	// the slow client reads again: it gets the newest change last, in order, and not every change
+	slowIDs := readSlowIDs(t, reader, c.wantSlowLast)
+	assert.Equal(t, c.wantSlowLast, slowIDs[len(slowIDs)-1])
+	assert.IsIncreasing(t, slowIDs)
+	assert.Equal(t, c.wantSlowSkipped, len(slowIDs) < tcpEvents, "the changes in between were skipped, not queued")
 }
 
 // readSlowIDs reads the response of the raw client: the headers first, then the events.
@@ -254,37 +324,4 @@ func readSlowIDs(t *testing.T, reader *bufio.Reader, last string) []string {
 
 	// the body is chunked: a line that is the size of a chunk is not an event line, and readIDs skips it
 	return readIDs(t, reader, last)
-}
-
-// A client that does not take what is written within the write timeout is disconnected by the server: its handler
-// ends, its connection is closed and the service counts no client. The client is the only one here, so that the
-// short deadline cannot touch another one (the test above holds the other clients up for no longer than the stalled
-// one).
-func TestSSEServiceSlowReaderOnARealSocket_DisconnectedAfterTheWriteTimeout(t *testing.T) {
-	t.Parallel()
-
-	pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) {
-		svc := stream.NewSSEBroker(stream.WithWriteTimeout(200 * time.Millisecond))
-		server := startTCPServer(ctx, svc)
-
-		_, slowConn := slowClient(ctx, t, server)
-
-		awaitSubscribed(t, server, 1)
-
-		for i := range tcpEvents {
-			require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: tcpEvent(i)}))
-		}
-
-		// the server gives up on the client that does not read, by its write deadline
-		waitClosed(t, server, slowConn.LocalAddr().String())
-
-		assert.Zero(t, svc.Connections(), "the client that did not read is gone")
-
-		require.NoError(t, slowConn.Close())
-		_ = svc.Close(ctx)
-		server.srv.Close()
-	})
-
-	assert.Eventually(t, func() bool { return labelled(t.Name()) == 0 }, anonBound, time.Millisecond,
-		"goroutines of the server, the service or the clients are left")
 }

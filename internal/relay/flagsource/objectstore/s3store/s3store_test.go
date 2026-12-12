@@ -338,53 +338,79 @@ func TestS3Store_IfNoneMatchOnlyWithAnETag(t *testing.T) {
 	}
 }
 
-func TestS3Store_TransportErrorIsRetryable(t *testing.T) {
+func TestS3Store_Get_Failures(t *testing.T) {
 	t.Parallel()
 
-	transport := &scriptedTransport{
-		steps: []httpStep{{err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}},
+	const invalidArgumentXML = xmlHead + `<Error><Code>InvalidArgument</Code><Message>bad</Message></Error>`
+
+	tests := []struct {
+		wantIs error
+		name   string
+		// connection is the name of the connection the store reads through; s3Conn is the one the factory has.
+		connection string
+		wantReason string
+		steps      []httpStep
+		// cancelled cancels the context before the call.
+		cancelled bool
+		// wantFetchError is that the error is a FetchError with wantReason and wantRetryable; a cancelled context is
+		// the error of the context itself.
+		wantFetchError bool
+		wantRetryable  bool
+	}{
+		{
+			name: "a transport error is retryable", connection: s3Conn,
+			steps: []httpStep{
+				{err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF},
+			},
+			wantFetchError: true, wantReason: objectstore.ReasonError, wantRetryable: true,
+		},
+		{
+			name: "an unknown connection is not retryable", connection: "nope",
+			wantFetchError: true, wantReason: objectstore.ReasonDenied, wantIs: connection.ErrUnknownConnection,
+		},
+		{
+			name: "a cancelled context", connection: s3Conn, steps: []httpStep{okAnswer("x")}, cancelled: true,
+			wantIs: context.Canceled,
+		},
+		{
+			name: "an invalid argument without a version is a denial", connection: s3Conn,
+			steps:          []httpStep{{status: http.StatusBadRequest, body: invalidArgumentXML}},
+			wantFetchError: true, wantReason: objectstore.ReasonDenied,
+		},
 	}
-	fac := connection.New(connection.WithRoundTripper(transport))
-	require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-	_, err := s3store.New(fac, s3Conn, s3Bucket).
-		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var fetchErr *objectstore.FetchError
+			fac := connection.New(connection.WithRoundTripper(&scriptedTransport{steps: tt.steps}))
+			require.NoError(t, fac.Set(s3Conn, s3Spec()))
 
-	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, objectstore.ReasonError, fetchErr.Reason)
-	assert.True(t, fetchErr.Retryable)
-}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
 
-func TestS3Store_UnknownConnectionIsNotRetryable(t *testing.T) {
-	t.Parallel()
+			if tt.cancelled {
+				cancel()
+			}
 
-	fac := connection.New()
-	_, err := s3store.New(fac, "nope", s3Bucket).
-		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
+			_, err := s3store.New(fac, tt.connection, s3Bucket).Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
+			require.Error(t, err)
 
-	var fetchErr *objectstore.FetchError
+			if tt.wantIs != nil {
+				require.ErrorIs(t, err, tt.wantIs)
+			}
 
-	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
-	assert.False(t, fetchErr.Retryable)
-	assert.ErrorIs(t, err, connection.ErrUnknownConnection)
-}
+			if !tt.wantFetchError {
+				return
+			}
 
-func TestS3Store_CancelledContext(t *testing.T) {
-	t.Parallel()
+			var fetchErr *objectstore.FetchError
 
-	fac := connection.New(connection.WithRoundTripper(&scriptedTransport{steps: []httpStep{okAnswer("x")}}))
-	require.NoError(t, fac.Set(s3Conn, s3Spec()))
-
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	_, err := s3store.New(fac, s3Conn, s3Bucket).
-		Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
-	require.Error(t, err)
-	assert.ErrorIs(t, err, context.Canceled)
+			require.ErrorAs(t, err, &fetchErr)
+			assert.Equal(t, tt.wantReason, fetchErr.Reason)
+			assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
+		})
+	}
 }
 
 func TestS3Store_VersionID(t *testing.T) {
@@ -439,24 +465,6 @@ func TestS3Store_VersionID(t *testing.T) {
 			}}, transport.requests())
 		})
 	}
-}
-
-func TestS3Store_InvalidArgumentWithoutAVersionIsADenial(t *testing.T) {
-	t.Parallel()
-
-	const invalidArgumentXML = xmlHead + `<Error><Code>InvalidArgument</Code><Message>bad</Message></Error>`
-
-	transport := &scriptedTransport{steps: []httpStep{{status: http.StatusBadRequest, body: invalidArgumentXML}}}
-	fac := connection.New(connection.WithRoundTripper(transport))
-	require.NoError(t, fac.Set(s3Conn, s3Spec()))
-
-	_, err := s3store.New(fac, s3Conn, s3Bucket).
-		Get(t.Context(), objectstore.GetRequest{Key: "k", Limit: 10})
-
-	var fetchErr *objectstore.FetchError
-
-	require.ErrorAs(t, err, &fetchErr)
-	assert.Equal(t, objectstore.ReasonDenied, fetchErr.Reason)
 }
 
 func TestS3Store_ContentLengthSizesTheBuffer(t *testing.T) {

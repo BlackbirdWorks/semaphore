@@ -23,9 +23,10 @@ const (
 )
 
 // flushSpan is the span of one flush of the exporter, with its retries: its calls to the clients that have client spans
-// (AWS, Google Cloud, Azure over HTTP) are its children, so that they are not roots of traces of their own. Kafka and
-// MongoDB calls have no client span: only the flush span covers them. It does nothing when tracing is
-// off.
+// (AWS, Google Cloud, Azure over HTTP, Kafka) are its children, so that they are not roots of traces of their own. The
+// Kafka exporter starts a producer span for each send from the providers it is given ([Builder.kafkaSettings]) and
+// injects the trace context into the headers of the messages. MongoDB calls have no client span: only the flush span
+// covers them. It does nothing when tracing is off.
 type flushSpan struct {
 	span tracing.Span
 }
@@ -46,8 +47,9 @@ func (c *countingExporter) startFlush(
 
 // end ends the span; a failed flush is an error status without the message (it can carry a secret).
 func (s flushSpan) end(ctx context.Context, err error) {
-	// a flush cut because the relay stops (the end of the shutdown window) is not an error
-	if err != nil && ctx.Err() == nil {
+	// a flush cut because the relay stops (the end of the shutdown window) is not an error; one that ran past its
+	// deadline is
+	if err != nil && !tracing.CutByShutdown(ctx) {
 		s.span.SetStatus(codes.Error, "flush failed")
 	}
 

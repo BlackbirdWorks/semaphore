@@ -67,10 +67,17 @@ spans. A URL on a span has no user name, query or fragment; for webhook URLs it 
 | Redis and Valkey (segment stores and usage exporters) | the Redis and Valkey tracing hooks of the clients |
 | PostgreSQL source and exporter | `otelpgx`, below the span of the pass or the flush; no statement, parameter, user or error message |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google library, with the global providers the relay installs |
+| Kafka exporter | the exporter itself (the Kafka client has no OpenTelemetry instrumentation): one `send <topic>` producer span for each send, a child of the `exporter flush` span, with the `messaging.*` attributes (system, destination name, operation, batch message count) and the topic from the configuration only |
 
 These calls have no client span: the calls to MongoDB (a MongoDB source still has the `flagsource poll` and
-`flagsource mongodb watch` spans of its passes), and the calls of the Kafka exporter and the MongoDB exporter (their
-flush still has an `exporter flush` span).
+`flagsource mongodb watch` spans of its passes), and the calls of the MongoDB exporter (its flush still has an
+`exporter flush` span).
+
+The Kafka exporter puts the W3C trace context (`traceparent`, and `tracestate` when there is one) in the headers of every
+message it sends, so that a consumer can continue the trace. Baggage is never put in a message: a message stays in the
+topic for every consumer. A producer set to a Kafka version before 0.11 has no message headers: it gets the span and no
+header. With tracing off there is no span and no header. A send that is cut because the relay stops is not an error
+span.
 
 ## Span attributes
 

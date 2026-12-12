@@ -475,7 +475,7 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 			return builtExporter{}, err
 		}
 
-		kafka := &kafkaexporter.Exporter{Format: settings.format, Settings: kafkaCfg}
+		kafka := &kafkaexporter.Exporter{Format: settings.format, Settings: kafkaCfg, Tracing: b.tracing()}
 
 		return builtExporter{Exporter: kafka, closer: kafka}, nil
 	}

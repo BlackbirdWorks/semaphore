@@ -1,7 +1,10 @@
 package tracing_test
 
 import (
+	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -78,4 +81,48 @@ func TestRequestSpanOptions(t *testing.T) {
 		[]attribute.KeyValue{attribute.String(tracing.AttrWork, tracing.WorkRequest)},
 		ended[0].Attributes(),
 	)
+}
+
+func TestCutByShutdown(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		end   func() context.Context
+		name  string
+		isCut bool
+	}{
+		{name: "a live context", end: context.Background},
+		{name: "cancelled", end: func() context.Context {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			return ctx
+		}, isCut: true},
+		{name: "cancelled with a cause", end: func() context.Context {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			cancel(fmt.Errorf("stop: %w", context.Canceled))
+
+			return ctx
+		}, isCut: true},
+		{name: "cancelled with a deadline as the cause", end: func() context.Context {
+			ctx, cancel := context.WithCancelCause(context.Background())
+			cancel(fmt.Errorf("flush deadline: %w", context.DeadlineExceeded))
+
+			return ctx
+		}},
+		{name: "its own deadline passed", end: func() context.Context {
+			ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
+			t.Cleanup(cancel)
+
+			return ctx
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.isCut, tracing.CutByShutdown(tt.end()))
+		})
+	}
 }
