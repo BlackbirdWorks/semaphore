@@ -244,6 +244,16 @@ func (m *Memory) PlantMeta(key string, meta *store.MetaWrite) int64 {
 	return m.writeMetaLocked(key, meta)
 }
 
+// Wipe deletes the members of a segment and its metadata record without a call and without a lock, as a flush, a
+// failover without the data, or a person does: the next writer creates the record again, counting from one.
+func (m *Memory) Wipe(ref *store.Ref, metaKey string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.members, ref.Key)
+	delete(m.metas, metaKey)
+}
+
 // PlantValue sets a version key without a call and without a lock.
 func (m *Memory) PlantValue(key, value string) {
 	m.mu.Lock()

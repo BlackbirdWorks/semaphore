@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 // stampOf returns the stored fingerprint of a source: the one key that ends in the import source suffix.
@@ -333,6 +334,67 @@ func TestRun_syncFingerprintStoreRebuilt(t *testing.T) {
 
 			assert.ElementsMatch(t, wantIDs, members)
 			assert.Contains(t, row.syncX().stderr, outcomeUnchanged, "the stamp of the new record is valid")
+		})
+	}
+}
+
+// TestRun_syncFingerprintUpgrade: the store holds what a writer of the release before the epoch left: a record with no
+// epoch and a stamp of the form version|fingerprint. The first sync imports and records a stamp with the epoch of the
+// record, which it has written; the second skips.
+func TestRun_syncFingerprintUpgrade(t *testing.T) {
+	t.Parallel()
+
+	wantIDs := []string{"a", "b", "d", "e", "f", "g", "h", "i", "j", "k"}
+
+	for _, shape := range lostShapes() {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+
+			row := &fpRow{
+				admin: admintest.New(), mem: segmentstest.NewMemory(), client: newFakeS3(), shape: shape, t: t,
+			}
+			row.client.put(keyList, "a\nb\nd\ne\nf\ng\nh\ni\nj\nk\n")
+
+			require.NoError(t, row.syncX().err)
+
+			ref := refOfSegment(shape.segment)
+			metaKey := metaKeyOf(shape.segment)
+			stampKey, stamp := stampOf(t, row.admin)
+
+			parts := strings.SplitN(stamp, "|", 3)
+			require.Len(t, parts, 3, "the stamp is epoch|version|fingerprint")
+
+			written, found, err := row.mem.Meta(t.Context(), metaKey)
+			require.NoError(t, err)
+			require.True(t, found)
+
+			// what the old release left: the record without an epoch, at version one, and the old stamp
+			row.mem.Wipe(ref, metaKey)
+			row.mem.PlantMeta(metaKey, &store.MetaWrite{
+				UpdatedAt: written.UpdatedAt, Layout: written.Layout, Mode: written.Mode,
+			})
+			row.admin.Put(stampKey, "1|"+parts[2])
+
+			first := row.syncX()
+			require.NoError(t, first.err)
+			assert.Contains(t, first.stderr, outcomeChanged, "the first sync after the upgrade imports")
+
+			meta, found, err := row.mem.Meta(t.Context(), metaKey)
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.NotEmpty(t, meta.Epoch, "that import set the epoch")
+
+			_, now := stampOf(t, row.admin)
+			assert.True(t, strings.HasPrefix(now, meta.Epoch+"|"), "the stamp names the epoch of the record")
+
+			assert.Contains(t, row.syncX().stderr, outcomeUnchanged, "the second sync skips")
+
+			members := row.mem.Members(ref)
+			if !shape.diff {
+				members = row.admin.Members(ref.Key)
+			}
+
+			assert.ElementsMatch(t, wantIDs, members)
 		})
 	}
 }

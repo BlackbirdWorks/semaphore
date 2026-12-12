@@ -121,32 +121,35 @@ extend(KEYS[1], ARGV[2])
 return changed
 `
 
-	// MetaScript: KEYS lock, meta, and optionally set (a set in the slot of the metadata). ARGV token, updatedAt, layout,
-	// mode, members, known ("1" when members is the count; else the field is removed), clear (a pending id, or empty),
-	// versionOnly ("1" when the writer cannot prove its lock: only the version and the time are set; the layout, the mode
-	// and the count are left as the holder wrote them, except that a layout and a mode that are missing are set, so the
-	// record always decodes), epoch (the identity of the record: set only when the record has none, in this step, so that
-	// writers that create it at once end with one; empty sets nothing). The step begins with the lock: a lock key that
-	// does not hold the token returns -1 and writes nothing (an empty token skips the check: the adapter has renewed the
-	// lock before, for a lock key that lies in another slot than the metadata). Grows the version by one, sets the fields,
-	// removes the pending field when it holds the clear id, and returns the version. A version field that is not a plain
-	// non-negative integer of at most 15 digits (a damaged record; a longer number is not exact in a Lua double) counts as
-	// zero and is overwritten, so one write leaves a valid record. A key of another type than a hash is an error of the
-	// server, and nothing is written. With a set key the members are counted (SCARD) in the same step and the given count
-	// is not used.
+	// MetaScript: KEYS lock, meta, and optionally set (a set in the slot of the metadata). ARGV token, updatedAt,
+	// layout, mode, members, known ("1" when members is the count; else the field is removed), clear (a pending id, or
+	// empty), versionOnly ("1" when the writer cannot prove its lock: only the version and the time are set; the
+	// layout, the mode and the count are left as the holder wrote them, except that a layout and a mode that are
+	// missing are set, so the record always decodes), epoch (the identity of the record: set only when the record has
+	// none, by an HGET and then an HSET in this step, so that the writer needs no command outside its ACL, and writers
+	// that create it at once end with one; empty sets nothing). The step begins with the lock: a lock key that does
+	// not hold the token returns -1 and writes nothing (an empty token skips the check: the adapter has renewed the
+	// lock before, for a lock key that lies in another slot than the metadata). Grows the version by one, sets the
+	// fields, removes the pending field when it holds the clear id, and returns the version. A version field that is
+	// not a plain non-negative integer of at most 15 digits (a damaged record; a longer number is not exact in a Lua
+	// double) counts as zero and is overwritten, so one write leaves a valid record. A key of another type than a hash
+	// is an error of the server, and nothing is written. With a set key the members are counted (SCARD) in the same
+	// step and the given count is not used.
 	MetaScript = `-- meta
 if ARGV[1] ~= '' and redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 local raw = redis.call('HGET', KEYS[2], 'version')
 local version = 1
 if raw and string.match(raw, '^%d+$') and #raw <= 15 then version = tonumber(raw) + 1 end
 redis.call('HSET', KEYS[2], 'version', version, 'updatedAt', ARGV[2])
-if ARGV[9] ~= nil and ARGV[9] ~= '' then redis.call('HSETNX', KEYS[2], 'epoch', ARGV[9]) end
+if ARGV[9] ~= nil and ARGV[9] ~= '' and not redis.call('HGET', KEYS[2], 'epoch') then
+  redis.call('HSET', KEYS[2], 'epoch', ARGV[9])
+end
 local only = ARGV[8] == '1'
 if only then
   -- the writer cannot prove its lock: the layout, mode and count of the holder stay; a record that has no layout and
   -- mode yet (a first write, or one that holds only a pending mark) gets the writer's, so that it always decodes
-  redis.call('HSETNX', KEYS[2], 'layout', ARGV[3])
-  redis.call('HSETNX', KEYS[2], 'mode', ARGV[4])
+  if not redis.call('HGET', KEYS[2], 'layout') then redis.call('HSET', KEYS[2], 'layout', ARGV[3]) end
+  if not redis.call('HGET', KEYS[2], 'mode') then redis.call('HSET', KEYS[2], 'mode', ARGV[4]) end
 else
   redis.call('HSET', KEYS[2], 'layout', ARGV[3], 'mode', ARGV[4])
 end

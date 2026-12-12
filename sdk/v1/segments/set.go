@@ -13,7 +13,8 @@ import (
 // only what differs, under the lock of the segment. The same list again writes nothing and announces nothing. The
 // Report is nil only for a call that was refused before it touched the store (see [Report]).
 //
-// Errors (errors.Is): [ErrUnknownSegment], [ErrEmptyInput], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost],
+// Errors (errors.Is): [ErrUnknownSegment], [ErrEmptyInput], [ErrReadOnly], [ErrNoPermission], [ErrWriterRunning],
+// [ErrLockLost],
 // [ErrStore], [ErrPartial], [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType],
 // [ErrBadReply].
 func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {

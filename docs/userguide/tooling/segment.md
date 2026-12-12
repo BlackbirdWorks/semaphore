@@ -93,7 +93,7 @@ dry run: nothing written
   written again has another one, so a segment that was rebuilt by another writer up to the same version number is not
   mistaken for the one that was imported. `sync` skips a source only when the stored epoch and version are still the
   current ones and the metadata holds no pending mark. A segment whose record was written before the epoch existed has
-  none: the first `sync` after an upgrade imports once more, and that write sets the epoch. Any later change by any writer
+  none: the first `sync` after an upgrade imports once more, and that write sets the epoch. A writer of an older release that creates a record writes none, so `sync` imports on every round until a writer of this release writes the segment: upgrade every writer before relying on `sync` skipping. Any later change by any writer
   (the SDK, `add`, `remove`, another import, `bump`) moves the version, and a writer that began a change and died leaves
   its pending mark: either way the next `sync` of the source does its work again. The only cost is one unneeded import.
 - A difference import reads the whole input before its first write. An input that reports a read error (a connection
@@ -109,7 +109,7 @@ any:
 ```text
 meta version: 3
 meta updatedAt: 2026-12-10T12:00:00Z
-meta epoch: 6f1c0e4a9b7d4c2e8a53d1b0f2e7a914
+meta epoch: <epoch>
 meta members: 120
 meta layout: set
 meta mode: snapshot
@@ -156,7 +156,7 @@ relay's (region, endpoint, credentials, timeouts, retry), and the table is the c
 The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
 
 ```text
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hsetnx +hget +hdel +hgetall +sscan +smismember
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,

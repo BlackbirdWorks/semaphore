@@ -767,7 +767,7 @@ func (f *Fake) WriteMeta(
 	if !meta.VersionOnly { // a writer that lost its lock leaves the layout, mode and count of the holder
 		hash["layout"], hash["mode"] = meta.Layout, meta.Mode
 	} else {
-		// but a record without them gets the writer's, so that it decodes (HSETNX)
+		// but a record without them gets the writer's, so that it decodes (HGET, then HSET)
 		if _, has := hash["layout"]; !has {
 			hash["layout"] = meta.Layout
 		}

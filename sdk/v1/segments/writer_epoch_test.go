@@ -83,28 +83,31 @@ func TestWriter_epoch(t *testing.T) {
 	}
 }
 
-// TestWriter_epoch_record: a record that has no epoch is given one by the next write; a record that is lost is created
-// again with another epoch.
+// TestWriter_epoch_record: a record that has no epoch is given one by the next write, whatever the write, and keeps it.
 func TestWriter_epoch_record(t *testing.T) {
 	t.Parallel()
 
 	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		prepare   func(mem *segmentstest.Memory)
-		name      string
-		wantFirst string
-		wantSame  bool
+		write func(t *testing.T, w *segments.Writer, id string) (*segments.Report, error)
+		name  string
 	}{
-		{
-			name: "a record of the old form",
-			prepare: func(mem *segmentstest.Memory) {
-				mem.PlantMeta(plainMeta, &store.MetaWrite{
-					UpdatedAt: stamp, Layout: store.LayoutSet, Mode: store.ModeLookup,
-				})
-			},
-			wantSame: true,
-		},
+		{name: "a Set", write: func(t *testing.T, w *segments.Writer, id string) (*segments.Report, error) {
+			t.Helper()
+
+			return w.Set(instantCtx(t), segPlain, []string{id})
+		}},
+		{name: "an Add", write: func(t *testing.T, w *segments.Writer, id string) (*segments.Report, error) {
+			t.Helper()
+
+			return w.Add(instantCtx(t), segPlain, []string{id})
+		}},
+		{name: "a Bump", write: func(t *testing.T, w *segments.Writer, _ string) (*segments.Report, error) {
+			t.Helper()
+
+			return w.Bump(instantCtx(t), segPlain)
+		}},
 	}
 
 	for _, tt := range tests {
@@ -112,35 +115,43 @@ func TestWriter_epoch_record(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			tt.prepare(mem)
+			mem.PlantMeta(
+				plainMeta,
+				&store.MetaWrite{UpdatedAt: stamp, Layout: store.LayoutSet, Mode: store.ModeLookup},
+			)
 
 			old, found, err := mem.Meta(t.Context(), plainMeta)
 			require.NoError(t, err)
 			require.True(t, found)
-			assert.Equal(t, tt.wantFirst, old.Epoch, "the planted record has no epoch")
+			assert.Empty(t, old.Epoch, "the planted record has no epoch")
 
 			writer := newWriter(t, mem)
 
-			first, err := writer.Add(instantCtx(t), segPlain, []string{"a"})
+			first, err := tt.write(t, writer, "a")
 			require.NoError(t, err)
 			assert.NotEmpty(t, first.MetaEpoch, "the next write sets an epoch")
 
-			second, err := writer.Add(instantCtx(t), segPlain, []string{"b"})
+			second, err := tt.write(t, writer, "b")
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantSame, second.MetaEpoch == first.MetaEpoch, "and keeps it")
+			assert.Equal(t, first.MetaEpoch, second.MetaEpoch, "and keeps it")
 		})
 	}
 }
 
-// TestWriter_epoch_lost: the store loses the record and another writer creates it again: it counts from one again, with
-// an epoch of its own.
+// TestWriter_epoch_lost: the store loses the record and another writer creates it again in the same store: it counts
+// from one again, with an epoch of its own.
 func TestWriter_epoch_lost(t *testing.T) {
 	t.Parallel()
 
-	first, err := newWriter(t, segmentstest.NewMemory()).Add(instantCtx(t), segPlain, []string{"a"})
+	mem := segmentstest.NewMemory()
+	writer := newWriter(t, mem)
+
+	first, err := writer.Add(instantCtx(t), segPlain, []string{"a"})
 	require.NoError(t, err)
 
-	again, err := newWriter(t, segmentstest.NewMemory()).Add(instantCtx(t), segPlain, []string{"a"})
+	mem.Wipe(refOf(segPlain), plainMeta)
+
+	again, err := newWriter(t, mem).Add(instantCtx(t), segPlain, []string{"a"})
 	require.NoError(t, err)
 
 	assert.Equal(t, [2]int64{1, 1}, [2]int64{first.MetaWritten, again.MetaWritten}, "the same version number")

@@ -678,7 +678,8 @@ func sdkDefinitions() []segments.Definition {
 
 // writerPaths runs every path of the tools as the user of the backend and returns the first failure: the import of the
 // admin store, and, on a store that the SDK was verified on, the SDK writer that the command line uses (a
-// diff in place and by swap, an add, a remove, a dry run, a bump, a record, the metadata read, and a keys layout).
+// diff in place and by swap, an applied diff, an add, a remove, a dry run, a bump, a record, the metadata read, and a
+// keys layout).
 func writerPaths(ctx context.Context, back *backend) error {
 	set := e2eTarget(segEdit, redissegment.LayoutSet)
 	keys := e2eTarget(segFlags, redissegment.LayoutKeys)
@@ -881,6 +882,16 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 			call(func() (*segments.Report, error) {
 				return writer.RemoveFrom(ctx, name, list("a", 1), segments.WithDryRun())
 			}),
+			func() error {
+				diff, diffErr := writer.Diff(ctx, name, []string{"e0", "e1", "e2", "s0"})
+				if diffErr != nil {
+					return wrapStep("diff", diffErr)
+				}
+
+				_, applyErr := diff.Apply(ctx)
+
+				return wrapStep("apply the diff", applyErr)
+			},
 			call(func() (*segments.Report, error) { return writer.Bump(ctx, name) }),
 			call(func() (*segments.Report, error) {
 				mark, markErr := markUnderLock(ctx, backend, writer, name)
@@ -979,9 +990,21 @@ func TestE2EWriterACL(t *testing.T) {
 					continue
 				}
 
-				assert.Error(t, err, "without %s", command)
+				assertRefused(t, command, err)
 			}
 		})
+	}
+}
+
+// assertRefused: a path without a command of the line fails; the metadata script that lacks +hset or +hget is refused
+// by the ACL, and that refusal has its class (a refusal inside the other scripts is not classed yet).
+func assertRefused(t *testing.T, command string, err error) {
+	t.Helper()
+
+	require.Error(t, err, "without %s", command)
+
+	if slices.Contains([]string{"+hset", "+hget"}, command) {
+		assert.ErrorIs(t, err, segmentadmin.ErrNoPermission, "without %s", command)
 	}
 }
 

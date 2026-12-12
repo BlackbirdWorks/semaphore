@@ -261,7 +261,7 @@ func randomHex(n int) (string, error) {
 // claim takes the lock and removes the temporary key that the previous holder named, if it left one.
 func (run *importRun) claim(ctx context.Context) error {
 	held, err := run.lock(ctx)
-	if errors.Is(err, ErrReadOnly) && !run.lockUncertain {
+	if (errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNoPermission)) && !run.lockUncertain {
 		// the server refused the script at the first try: no lock was taken, nothing to release
 		return fmt.Errorf("take the lock: %w", err)
 	}
@@ -334,11 +334,12 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		}
 
-		if err != nil && !errors.Is(err, ErrReadOnly) {
+		if err != nil && !errors.Is(err, ErrReadOnly) && !errors.Is(err, ErrNoPermission) {
 			run.lockUncertain = true // the lock may have been taken by this try, whatever the reply
 		}
 
-		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, ErrReadOnly) {
+		if err == nil || ctx.Err() != nil || try == tries-1 ||
+			errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNoPermission) {
 			break // a read-only endpoint does not become writable in a moment: sending it again changes nothing
 		}
 
