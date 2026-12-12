@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/ratelimit"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
@@ -35,8 +37,16 @@ func opsDynamoUsageTable(tb testing.TB) (string, string) {
 	require.NoError(tb, err)
 	tb.Cleanup(func() { _ = srv.Terminate() })
 
+	// The exporter sends its items from parallel workers on this one client. The emulator drops connections now and
+	// then; each retry of a dropped connection takes 14 tokens from the retry quota of the SDK client (500), so on a
+	// loaded machine the quota runs out and a request fails with "retry quota exceeded" before its attempts are used.
+	// The quota is off for that reason, as in newTable of exporter/dynamodbexporter/docker_test.go.
 	client := dynamodb.New(dynamodb.Options{
-		Region: gopherstack.Region, BaseEndpoint: aws.String(srv.Endpoint), RetryMaxAttempts: 10,
+		Region: gopherstack.Region, BaseEndpoint: aws.String(srv.Endpoint),
+		Retryer: retry.NewStandard(func(o *retry.StandardOptions) {
+			o.MaxAttempts = 10
+			o.RateLimiter = ratelimit.None
+		}),
 		Credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
 			return aws.Credentials{AccessKeyID: gopherstack.AccessKey, SecretAccessKey: gopherstack.SecretKey}, nil
 		}),
