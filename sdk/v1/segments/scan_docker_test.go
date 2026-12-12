@@ -105,7 +105,7 @@ func seedMembers(t *testing.T, client valkey.Client, segment string, ids []strin
 	for from := 0; from < len(ids); from += seedChunk {
 		cmds := make(valkey.Commands, 0, seedChunk)
 
-		for _, id := range ids[from : from+seedChunk] {
+		for _, id := range ids[from:min(from+seedChunk, len(ids))] {
 			if segment == segCats {
 				cmds = append(cmds, client.B().Set().Key(catsKey+id).Value("1").Build())
 			} else {
