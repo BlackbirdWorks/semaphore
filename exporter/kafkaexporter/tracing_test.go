@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -132,6 +133,43 @@ func TestExporter_Export_Tracing(t *testing.T) {
 
 			assert.Equal(t, wantHeaders, rec.sent())
 		})
+	}
+}
+
+// A message stays in the log for every consumer: the baggage of the context (request data) never goes into its headers,
+// and a second export of the same events (the retry of a flush) adds no second trace context to them.
+func TestExporter_Export_HeadersCarryTraceContextOnly(t *testing.T) {
+	t.Parallel()
+
+	provider := sdktrace.NewTracerProvider()
+	member, err := baggage.NewMember("user", "alice")
+	require.NoError(t, err)
+
+	bag, err := baggage.New(member)
+	require.NoError(t, err)
+
+	ctx := baggage.ContextWithBaggage(context.Background(), bag)
+
+	rec := &headerRecorder{}
+	cfg := producerConfig(&recorder{})
+	cfg.Producer.Interceptors = append(cfg.Producer.Interceptors, rec)
+
+	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
+		Topic: mockTopic, Addresses: []string{broker(t, 0).Addr()}, Config: cfg,
+	}, Tracing: tracing.New(provider, nil, nil)}
+	t.Cleanup(func() { _ = exp.Close() })
+
+	events := []exporter.ExportableEvent{event("u1")}
+
+	require.NoError(t, exp.Export(ctx, events))
+	require.NoError(t, exp.Export(ctx, events))
+
+	sent := rec.sent()
+	require.Len(t, sent, 2)
+
+	for _, headers := range sent {
+		require.Len(t, headers, 1, "one header per message: the trace context")
+		assert.Equal(t, "traceparent", string(headers[0].Key))
 	}
 }
 

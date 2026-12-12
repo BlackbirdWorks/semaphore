@@ -7,9 +7,10 @@ import (
 	"fmt"
 
 	"github.com/IBM/sarama"
-	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -22,15 +23,6 @@ const (
 	// scopeName is the instrumentation scope of the producer spans.
 	scopeName = "github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 
-	// The attributes of a messaging span (OpenTelemetry messaging conventions). The topic is the only name they carry:
-	// never the key or the content of a message.
-	attrMessagingSystem     = "messaging.system"
-	attrMessagingDest       = "messaging.destination.name"
-	attrMessagingOpName     = "messaging.operation.name"
-	attrMessagingOpType     = "messaging.operation.type"
-	attrMessagingBatchCount = "messaging.batch.message_count"
-
-	systemKafka   = "kafka"
 	operationSend = "send"
 )
 
@@ -139,8 +131,8 @@ type sendSpan struct {
 	span tracing.Span
 }
 
-// startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context into the
-// headers of the messages. A producer of a version before 0.11 has no record headers: the span is started, the headers
+// startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context (never
+// baggage) into the headers of the messages. A producer of a version before 0.11 has no record headers: the span is started, the headers
 // are not set (sarama refuses a message with headers then).
 func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMessage) (context.Context, sendSpan) {
 	providers := e.Tracing
@@ -151,16 +143,18 @@ func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMes
 	ctx, span := providers.Start(ctx, scopeName, operationSend+" "+e.Settings.Topic, trace.SpanKindProducer)
 	if span.IsRecording() {
 		span.SetAttributes(
-			attribute.String(attrMessagingSystem, systemKafka),
-			attribute.String(attrMessagingDest, e.Settings.Topic),
-			attribute.String(attrMessagingOpName, operationSend),
-			attribute.String(attrMessagingOpType, operationSend),
-			attribute.Int(attrMessagingBatchCount, len(messages)))
+			semconv.MessagingSystemKafka,
+			semconv.MessagingDestinationName(e.Settings.Topic),
+			semconv.MessagingOperationName(operationSend),
+			semconv.MessagingOperationTypeSend,
+			semconv.MessagingBatchMessageCount(len(messages)))
 	}
 
 	if e.Settings.Config != nil && e.Settings.Version.IsAtLeast(sarama.V0_11_0_0) {
+		// A message stays in the log, readable by every consumer for as long as the topic keeps it: no baggage goes
+		// into it (the operator's propagator may carry it). The flush is background work and has none; this keeps it so.
 		carrier := propagation.MapCarrier{}
-		providers.Propagator.Inject(ctx, carrier)
+		providers.Propagator.Inject(baggage.ContextWithoutBaggage(ctx), carrier)
 
 		for _, msg := range messages {
 			for key, value := range carrier {
