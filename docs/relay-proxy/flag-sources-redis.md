@@ -387,7 +387,9 @@ Read the log of the relay, in this order:
    - that the `prefix` is inside the key patterns of the user.
 2. `the store could not be read now (error)` at every poll: the relay got no answer, or the server answered `READONLY`
    or `CLUSTERDOWN`. The log does not say which. (A server that answers `LOADING` is logged as `the server is still
-   loading its dataset`: wait for it to finish.) Check that the `addresses` can be reached from the relay
+   loading its dataset`: wait for it to finish; a key that changes at every read of the relay, five times in a row, is
+   logged as `the key kept changing while it was read`: the writer is faster than the read, and the next poll tries
+   again.) Check that the `addresses` can be reached from the relay
    (`redis-cli -h <host> PING`), then that the server is up.
 3. For a flag file of `flagFiles`, `flags redis/goff-flags.json: the store could not be read now (error)`: the same
    line, and also a value under the prefix that is not JSON. Look at the values: `redis-cli --scan --pattern 'goff:*'`,

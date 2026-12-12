@@ -72,6 +72,8 @@ A single server needs nothing more. For a cluster, add `+cluster|slots` to the l
 
 The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
 
+A key that changes at every one of the five reads of a poll is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
+
 ### The index: a sorted set `<prefix>:updated`
 
 A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its members are the flag keys, its scores the time of the change) is read from that set:

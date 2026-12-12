@@ -172,3 +172,27 @@ func TestSource_Poll_AServerStillLoadingIsUnavailableAndSaysSo(t *testing.T) {
 	assert.Contains(t, bad.Detail, "the server is still loading its dataset")
 	assert.NotContains(t, bad.Detail, errDown.Error())
 }
+
+// A key that changes on every read of the store, until the store gives up, is unavailable and says so in words, not
+// as a generic failure of the server: the store's own cause is never shown.
+func TestSource_Poll_AKeyThatKeepsChangingIsUnavailableAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	const keyA, keyB = setsPrefix + "a.yaml", setsPrefix + "b.yaml"
+
+	store := newMemStore(map[string]string{keyA: setA, fileA: flagFile(1), keyB: setB, fileB: flagFile(2)})
+	store.changing[keyB] = true
+
+	src := newSource(t, store, nil)
+
+	events, err := pass(t, src)
+	require.ErrorIs(t, err, polling.ErrPass)
+	assert.Contains(t, err.Error(), "the key kept changing while it was read")
+	assert.NotContains(t, err.Error(), errDown.Error())
+
+	bad := setEventOf(events, keyB)
+	require.NotNil(t, bad)
+	assert.Equal(t, flagsource.ReasonUnavailable, bad.Reason)
+	assert.Contains(t, bad.Detail, "the key kept changing while it was read")
+	assert.NotContains(t, bad.Detail, errDown.Error())
+}

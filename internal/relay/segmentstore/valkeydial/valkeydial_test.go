@@ -336,9 +336,13 @@ func TestHandleBindsTheMetadataReader(t *testing.T) {
 
 // A store that never answers does not hold a lookup for ever: with no lookupTimeout the default of the connection
 // (100ms) bounds the call, and with one the setting does. The call ends as a timeout and every lookup is unknown, which
-// the rule of the segment answers by its onError.
+// the rule of the segment answers by its onError. The timeouts of the connection itself are set far above the bound
+// (30s), so that a call that returns at once tells the bound of the lookup from the timeout of the connection: it
+// returns while the store still holds the command, long before the connection would give up.
 func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 	t.Parallel()
+
+	const connectionTimeout = 30 * time.Second
 
 	tests := []struct {
 		name string
@@ -353,7 +357,8 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 			t.Parallel()
 
 			stub := dialtest.StartStub(t, nil, nil)
-			body := `addresses: ["` + stub.Address() + `"], forceSingleClient: true` + tt.body
+			body := `addresses: ["` + stub.Address() + `"], forceSingleClient: true, timeouts: {io: ` +
+				connectionTimeout.String() + `}` + tt.body
 			plan := valkeydial.New().Plan(valkeyConn(t, body), &segmentstore.Env{})
 
 			handle, err := plan.Dial(t.Context())
@@ -378,8 +383,12 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 
 			lookups := []segment.Lookup{{Segment: segAudience, ID: "alice"}}
 
+			started := time.Now()
 			err = binding.Provider.Contains(t.Context(), lookups)
+			elapsed := time.Since(started)
+
 			require.ErrorIs(t, err, valkeysegment.ErrTimeout)
+			assert.Less(t, elapsed, connectionTimeout/2, "the bound of the lookup ended the call, not the connection")
 			assert.Equal(t, []segment.State{segment.Unknown}, []segment.State{lookups[0].State})
 		})
 	}

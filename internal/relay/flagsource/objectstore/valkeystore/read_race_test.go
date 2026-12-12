@@ -1,13 +1,17 @@
 package valkeystore_test
 
 import (
+	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
 
@@ -65,6 +69,73 @@ func TestValkeyStore_Get_EmptyAnswerRace(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantBytes, string(got.Bytes))
+		})
+	}
+}
+
+// A key that changes on every attempt of the read ends the pass with the reason "changing", not a generic server error:
+// [ErrChanged] stays the cause, the read stops after five attempts (one STRLEN and one EXISTS each) and sends nothing
+// more, and a key that steadies on the last attempt is served.
+func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		wantReason   string
+		wantAttempts int
+		changes      int32 // the attempts in which a writer sets a value between the EXISTS and the second GETRANGE
+	}{
+		{name: "changes on every attempt", changes: 5, wantAttempts: 5, wantReason: objectstore.ReasonChanging},
+		{
+			name: "changes on more attempts than there are", changes: 50, wantAttempts: 5,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "steady on the last attempt", changes: 4, wantAttempts: 5},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			stub.Put(keyFlagsA, "")
+
+			var exists atomic.Int32
+
+			// each attempt starts with an empty value and a writer lands before the EXISTS
+			stub.Before("STRLEN", func() { stub.Put(keyFlagsA, "") })
+			stub.Before("EXISTS", func() {
+				if exists.Add(1) <= tt.changes {
+					stub.Put(keyFlagsA, "a: 1\n")
+				}
+			})
+
+			store := storeOn(t, stub.Address(), nil, nil)
+
+			got, err := read(t.Context(), store, keyFlagsA, "")
+
+			counted := func(name string) int {
+				return len(slices.DeleteFunc(stub.Commands(), func(args []string) bool {
+					return !strings.EqualFold(args[0], name)
+				}))
+			}
+
+			assert.Equal(t, tt.wantAttempts, counted("EXISTS"), "attempts, and no read after the last")
+			assert.Equal(t, tt.wantAttempts, counted("STRLEN"))
+
+			if tt.wantReason == "" {
+				require.NoError(t, err)
+				assert.Empty(t, got.Bytes)
+
+				return
+			}
+
+			require.ErrorIs(t, err, valkeystore.ErrChanged)
+
+			fetch, ok := errorAs(err)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantReason, fetch.Reason)
+			assert.True(t, fetch.Retryable)
 		})
 	}
 }

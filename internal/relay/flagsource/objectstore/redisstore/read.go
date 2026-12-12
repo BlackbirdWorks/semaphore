@@ -46,7 +46,7 @@ func (s *Store) values(
 		}
 
 		if err != nil {
-			return err
+			return exhausted(err)
 		}
 
 		total += taken
@@ -229,6 +229,12 @@ func collect(ctx context.Context, asked []pending) ([]answer, error) {
 // and without the second read the value would be served as empty. A second read that is not empty is a value that was
 // written while the batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no
 // string, is gone).
+//
+// One case stays: a key that is absent at the first GETRANGE, then gets a non-empty SET before the EXISTS, and a DEL
+// before the second GETRANGE, is returned as an empty value that never existed. It needs two writes inside one round
+// trip, and the caller treats empty bytes as the transient problem "the object is empty": it keeps the flags it
+// serves and the next poll corrects it (TestSource_Poll_AProblemStaysInItsFlagSet, row "a flag file is empty"). It is
+// accepted because the only atomic forms are MULTI and EVAL_RO, which a +@read ACL user usually lacks.
 func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 	pipe := s.client.Pipeline()
 

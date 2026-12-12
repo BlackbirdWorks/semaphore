@@ -77,7 +77,8 @@ The relay scans the prefix at every `flagSets.pollInterval`; it does not subscri
 loaded again only when its content changed.
 
 A server that answers `LOADING` (it is still loading its dataset after a restart) is not an error of your setting: the
-relay logs that the server is still loading its dataset, keeps the flags it serves and reads again at the next poll.
+relay logs that the server is still loading its dataset, keeps the flags it serves and reads again at the next poll. A key that changes at every one of the five reads of a poll is logged as
+`the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
 
 ## Limits
 
