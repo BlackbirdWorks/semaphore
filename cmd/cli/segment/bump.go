@@ -37,7 +37,7 @@ func (s *session) bumpAllowed(ctx context.Context) error {
 		return nil // a snapshot segment without a version key: relays follow the version of the metadata
 	}
 
-	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+	meta, found, err := readMeta(ctx, s.seg, metaKey(s.res.prefix, s.target.Name))
 
 	switch {
 	case errors.Is(err, segments.ErrBadMeta):

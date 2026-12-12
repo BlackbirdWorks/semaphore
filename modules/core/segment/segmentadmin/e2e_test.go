@@ -24,6 +24,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -882,7 +883,7 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 				return writer.Record(ctx, name, mark)
 			}),
 			func() error {
-				_, _, readErr := segments.ReadMeta(ctx, backend, segments.MetaKey("", name))
+				_, _, readErr := backend.Meta(ctx, redisproto.MetaKey("", name))
 
 				return wrapStep("read the metadata", readErr)
 			},

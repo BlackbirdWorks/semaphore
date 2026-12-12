@@ -232,3 +232,7 @@ var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced wh
 // ErrBadReply is returned when a store answers with something that is not what was asked, for example the wrong number
 // of answers. Every adapter returns this one value, and [segments.ErrBadReply] is the same value.
 var ErrBadReply = errors.New("segments: the store gave an unexpected reply")
+
+// ErrBadMeta is returned by a store for a metadata record that cannot be read: a missing or malformed field. The error
+// also matches the cause of the adapter. [segments.ErrBadMeta] is the same value.
+var ErrBadMeta = errors.New("segments: the segment metadata is malformed")

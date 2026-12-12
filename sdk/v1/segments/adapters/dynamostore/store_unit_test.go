@@ -359,7 +359,7 @@ func TestWriter_lockLost(t *testing.T) {
 	require.ErrorIs(t, err, segments.ErrPartial)
 	assert.Equal(t, []string{"a"}, env.members(t, segKeys), "no member was written after the loss")
 
-	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segKeys))
+	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segKeys))
 	require.NoError(t, err)
 	// a known loss writes nothing more: no signal, no record, and the mark stays for the next writer or a bump
 	assert.Equal(t, int64(0), meta.Version)
@@ -445,7 +445,7 @@ func TestWriter_unprocessed(t *testing.T) {
 	require.ErrorIs(t, err, dynamostore.ErrUnprocessed)
 	require.ErrorIs(t, err, segments.ErrPartial)
 
-	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segKeys))
+	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segKeys))
 	require.NoError(t, err)
 	// no answer about the write: the call records the version only and leaves its mark for the next call to settle
 	assert.Equal(t, int64(1), meta.Version)
@@ -550,7 +550,7 @@ func TestStore_errors(t *testing.T) {
 				_, err := env.store.SetPending(
 					context.Background(),
 					leaseOf(segSet, ownerA),
-					segments.MetaKey("", segSet),
+					redisproto.MetaKey("", segSet),
 					"id",
 				)
 
@@ -565,7 +565,7 @@ func TestStore_errors(t *testing.T) {
 				return env.store.ClearPending(
 					context.Background(),
 					leaseOf(segSet, ownerA),
-					segments.MetaKey("", segSet),
+					redisproto.MetaKey("", segSet),
 					"id",
 				)
 			},
@@ -576,7 +576,7 @@ func TestStore_errors(t *testing.T) {
 			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
 			call: func(env *unit) error {
 				_, err := env.store.WriteMeta(
-					context.Background(), leaseOf(segSet, ownerA), segments.MetaKey("", segSet), &store.MetaWrite{
+					context.Background(), leaseOf(segSet, ownerA), redisproto.MetaKey("", segSet), &store.MetaWrite{
 						UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
 					})
 
@@ -598,7 +598,7 @@ func TestStore_errors(t *testing.T) {
 			name: "a failed read of the metadata passes through",
 			fail: func(op string, _ int) error { return failAt(op, "GetItem", 0, 0, throttled) },
 			call: func(env *unit) error {
-				_, _, err := env.store.Meta(context.Background(), segments.MetaKey("", segSet))
+				_, _, err := env.store.Meta(context.Background(), redisproto.MetaKey("", segSet))
 
 				return err
 			},
@@ -986,7 +986,7 @@ func TestStore_metadata(t *testing.T) {
 
 	env := newUnit(t)
 	ctx := t.Context()
-	key := segments.MetaKey("", segSet)
+	key := redisproto.MetaKey("", segSet)
 
 	_, found, err := env.store.Meta(ctx, key)
 	require.NoError(t, err)
@@ -1065,12 +1065,12 @@ func TestStore_WriteMeta_countsTheSet(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = env.store.WriteMeta(t.Context(), leaseOf(segSet, ownerA), segments.MetaKey("", segSet), &store.MetaWrite{
+	_, err = env.store.WriteMeta(t.Context(), leaseOf(segSet, ownerA), redisproto.MetaKey("", segSet), &store.MetaWrite{
 		UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", CountSet: ref,
 	})
 	require.NoError(t, err)
 
-	meta, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segSet))
+	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(2), true}, [2]any{meta.Members, meta.HasMembers})
 }
@@ -1118,7 +1118,7 @@ func TestStore_repairsAVersionThatIsText(t *testing.T) {
 			t.Parallel()
 
 			env := newUnit(t)
-			key := segments.MetaKey("", segSet)
+			key := redisproto.MetaKey("", segSet)
 
 			env.fake.put(attrsOf(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta, dynamoproto.AttrVersion, tt.stored))
 
@@ -1142,8 +1142,8 @@ func TestStore_Meta_damaged(t *testing.T) {
 	env := newUnit(t)
 	env.fake.put(attrsOf(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta, dynamoproto.AttrVersion, "xx"))
 
-	_, _, err := env.store.Meta(t.Context(), segments.MetaKey("", segSet))
-	require.ErrorIs(t, err, redisproto.ErrBadMeta)
+	_, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
+	require.ErrorIs(t, err, store.ErrBadMeta)
 }
 
 // TestWriter_normalizesIDs: ids go through the same normalisation as the relay's lookups before they are written.

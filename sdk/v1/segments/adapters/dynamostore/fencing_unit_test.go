@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -240,7 +241,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 			assert.Len(t, env.members(t, segSet), tt.wantMembers)
 
-			meta, _, metaErr := env.store.Meta(t.Context(), segments.MetaKey("", segSet))
+			meta, _, metaErr := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
 			require.NoError(t, metaErr)
 			assert.Equal(t, tt.wantVersion, meta.Version)
 

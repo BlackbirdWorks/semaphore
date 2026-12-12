@@ -10,7 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
 var (
@@ -174,7 +173,7 @@ func targetOf(cfg *bootstrap.Config, def *flagspec.SegmentDefinition, prefix str
 		target.Key = redissegment.DefaultKey(prefix, def.Name, layout)
 	}
 
-	target.MetaKey = segments.MetaKey(prefix, def.Name)
+	target.MetaKey = metaKey(prefix, def.Name)
 
 	if def.Version != nil {
 		target.VersionKey = def.Version.Key

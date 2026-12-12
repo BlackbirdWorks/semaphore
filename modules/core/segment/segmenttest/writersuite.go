@@ -200,7 +200,7 @@ func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)
-	require.NoError(t, raw.HSet(ctx, segments.MetaKey("", ref.Name), "version", "xx"))
+	require.NoError(t, raw.HSet(ctx, redisproto.MetaKey("", ref.Name), "version", "xx"))
 
 	_, err = writer.Stat(ctx, ref.Name)
 	require.ErrorIs(t, err, segments.ErrBadMeta)
@@ -249,7 +249,7 @@ func runLongVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)
-	require.NoError(t, raw.HSet(ctx, segments.MetaKey("", ref.Name), "version", long))
+	require.NoError(t, raw.HSet(ctx, redisproto.MetaKey("", ref.Name), "version", long))
 
 	_, err = writer.Bump(ctx, ref.Name)
 	require.NoError(t, err)
@@ -280,7 +280,7 @@ func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Re
 	_, err = backend.WriteMeta(
 		ctx,
 		&store.Lease{Ref: ref, Token: token, TTL: life},
-		segments.MetaKey("", ref.Name),
+		redisproto.MetaKey("", ref.Name),
 		write,
 	)
 	require.NoError(t, err)
@@ -350,7 +350,7 @@ func runSwapNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw
 	wrapped := &replaceDown{Store: backend}
 	writer, ref := damagedWriter(t, wrapped)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	before := []string{"a", "b"}
 
@@ -401,7 +401,7 @@ func runNoLayout(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	backend, raw := newStore(t)
 	writer, ref := damagedWriter(t, backend)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	require.NoError(t, raw.HSet(ctx, metaKey, "version", strconv.Itoa(storedVersion)))
 	require.NoError(t, raw.HSet(ctx, metaKey, "updatedAt", "2026-12-09T10:00:00Z"))
@@ -430,7 +430,7 @@ func runWrongType(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) 
 	backend, raw := newStore(t)
 	writer, ref := damagedWriter(t, backend)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)

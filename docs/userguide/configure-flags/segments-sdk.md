@@ -140,8 +140,6 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
 
-`segments.ReadMeta(ctx, store, segments.MetaKey(prefix, name))` reads the metadata alone.
-
 ## Look first: Diff and Apply
 
 Use `Diff` when you want to see a full `Set` before it happens. `Diff` writes nothing. `Apply` does it.

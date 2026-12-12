@@ -82,14 +82,14 @@ func orNone(val string, ok bool) string {
 // metaLines adds the metadata that the writer recorded (see segments.Meta), when there is any: the version, the time of
 // the last change in UTC, the members, the layout, the mode and the pending mark.
 func (s *session) metaLines(ctx context.Context, lines []string) ([]string, error) {
-	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+	meta, found, err := readMeta(ctx, s.seg, metaKey(s.res.prefix, s.target.Name))
 
 	switch {
 	case errors.Is(err, segments.ErrBadMeta):
 		return append(lines, "meta: unreadable"), nil
 	case errors.Is(err, segmentadmin.ErrWrongType):
 		return nil, s.hint(ctx, fmt.Errorf("%w: %s: %w", segments.ErrMetaKeyType,
-			segments.MetaKey(s.res.prefix, s.target.Name), err))
+			metaKey(s.res.prefix, s.target.Name), err))
 	case err != nil:
 		return nil, fmt.Errorf("metadata: %w", err)
 	case found:

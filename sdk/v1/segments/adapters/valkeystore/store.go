@@ -456,7 +456,7 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	decoded, err := redisproto.DecodeMeta(pairs)
 	if err != nil {
-		return store.Meta{}, true, fmt.Errorf("read the metadata: %w", err)
+		return store.Meta{}, true, fmt.Errorf("read the metadata: %w: %w", store.ErrBadMeta, err)
 	}
 
 	return store.Meta{

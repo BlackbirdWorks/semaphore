@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -98,7 +99,7 @@ func (r *rig) members(t *testing.T, name string) []string {
 func (r *rig) version(t *testing.T, name string) (int64, string) {
 	t.Helper()
 
-	meta, _, err := r.backend.Meta(t.Context(), segments.MetaKey("", name))
+	meta, _, err := r.backend.Meta(t.Context(), redisproto.MetaKey("", name))
 	require.NoError(t, err)
 
 	return meta.Version, meta.Pending

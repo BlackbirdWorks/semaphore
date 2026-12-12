@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -122,7 +123,7 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 				_, err := env.store.WriteMeta(
 					t.Context(),
 					env.leased(t, segSet, ownerA),
-					segments.MetaKey("", segSet),
+					redisproto.MetaKey("", segSet),
 					&store.MetaWrite{
 						UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: "snapshot",
 					},
@@ -139,7 +140,7 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 				_, err := env.store.SetPending(
 					t.Context(),
 					env.leased(t, segSet, ownerA),
-					segments.MetaKey("", segSet),
+					redisproto.MetaKey("", segSet),
 					"change-1",
 				)
 				require.NoError(t, err)

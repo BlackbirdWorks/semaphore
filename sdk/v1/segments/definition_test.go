@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
@@ -209,6 +210,6 @@ func TestDefinitionsOf_connections(t *testing.T) {
 func TestMetaKey(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "semaphore:segment:{vip}:meta", segments.MetaKey("", segVIP))
-	assert.Equal(t, "p:{vip}:meta", segments.MetaKey("p:", segVIP))
+	assert.Equal(t, "semaphore:segment:{vip}:meta", redisproto.MetaKey("", segVIP))
+	assert.Equal(t, "p:{vip}:meta", redisproto.MetaKey("p:", segVIP))
 }

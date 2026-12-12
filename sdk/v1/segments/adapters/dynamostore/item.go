@@ -12,7 +12,6 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -122,11 +121,11 @@ func idsOf(item map[string]types.AttributeValue) []string {
 	return set.Value
 }
 
-// decodeMeta reads a metadata item. A malformed one matches [redisproto.ErrBadMeta], which the writer knows.
+// decodeMeta reads a metadata item. A malformed one matches [store.ErrBadMeta], which the writer knows.
 func decodeMeta(item map[string]types.AttributeValue) (dynamoproto.Meta, error) {
 	meta, err := dynamoproto.DecodeMeta(raw(item))
 	if err != nil {
-		return meta, fmt.Errorf("%w: %w", redisproto.ErrBadMeta, err)
+		return meta, fmt.Errorf("%w: %w", store.ErrBadMeta, err)
 	}
 
 	return meta, nil

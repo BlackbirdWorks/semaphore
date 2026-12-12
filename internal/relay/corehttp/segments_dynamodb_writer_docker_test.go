@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
@@ -103,7 +104,7 @@ func (d *ddbWriterRig) await(t *testing.T, flag, key string, want bool, msg stri
 func (d *ddbWriterRig) version(t *testing.T, name string) int64 {
 	t.Helper()
 
-	meta, found, err := d.backed.Meta(t.Context(), segments.MetaKey("", name))
+	meta, found, err := d.backed.Meta(t.Context(), redisproto.MetaKey("", name))
 	require.NoError(t, err)
 	require.True(t, found, name)
 
