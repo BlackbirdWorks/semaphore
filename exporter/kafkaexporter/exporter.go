@@ -7,10 +7,23 @@ import (
 	"fmt"
 
 	"github.com/IBM/sarama"
+	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+const (
+	// scopeName is the instrumentation scope of the producer spans.
+	scopeName = "github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
+
+	operationSend = "send"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -29,6 +42,10 @@ type Exporter struct {
 	// abandoned is closed when the send that an expired context left running ends; nil when none was left. The
 	// producer takes one send at a time: the next one waits for it.
 	abandoned chan struct{}
+	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
+	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
+	// can continue the trace. The zero value (tracing off) adds no span and no header.
+	Tracing tracing.Providers
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -71,7 +88,11 @@ func (e *Exporter) Export(
 		})
 	}
 
-	return e.send(ctx, messages)
+	ctx, span := e.startSend(ctx, messages)
+	err := e.send(ctx, messages)
+	span.finish(ctx, err)
+
+	return err
 }
 
 // Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be
@@ -103,6 +124,57 @@ func (e *Exporter) Close() error {
 // IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
+type sendSpan struct {
+	span tracing.Span
+}
+
+// startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context (never
+// baggage) into the headers of the messages. A producer of a version before 0.11 has no record headers: the span is
+// started, the headers are not set (sarama refuses a message with headers then).
+func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMessage) (context.Context, sendSpan) {
+	providers := e.Tracing
+	if !providers.Enabled() {
+		return ctx, sendSpan{}
+	}
+
+	ctx, span := providers.Start(ctx, scopeName, operationSend+" "+e.Settings.Topic, trace.SpanKindProducer)
+	if span.IsRecording() {
+		span.SetAttributes(
+			semconv.MessagingSystemKafka,
+			semconv.MessagingDestinationName(e.Settings.Topic),
+			semconv.MessagingOperationName(operationSend),
+			semconv.MessagingOperationTypeSend,
+			semconv.MessagingBatchMessageCount(len(messages)))
+	}
+
+	if e.Settings.Config != nil && e.Settings.Version.IsAtLeast(sarama.V0_11_0_0) {
+		// A message stays in the log, readable by every consumer for as long as the topic keeps it: no baggage goes
+		// into it (the operator's propagator may carry it). The flush is background work and has none; this keeps it so.
+		carrier := propagation.MapCarrier{}
+		providers.Propagator.Inject(baggage.ContextWithoutBaggage(ctx), carrier)
+
+		for _, msg := range messages {
+			for key, value := range carrier {
+				msg.Headers = append(msg.Headers, sarama.RecordHeader{Key: []byte(key), Value: []byte(value)})
+			}
+		}
+	}
+
+	return ctx, sendSpan{span: span}
+}
+
+// finish ends the span; a failed send is an error status without the message (it can carry a secret). A send that
+// did not complete before its deadline passed (the flush deadline included) failed. A send cut because the relay
+// stops (the context was cancelled, no deadline) is not an error of the send: the status stays unset.
+func (s sendSpan) finish(ctx context.Context, err error) {
+	if err != nil && !tracing.CutByShutdown(ctx) {
+		s.span.SetStatus(codes.Error, "send failed")
+	}
+
+	s.span.End()
 }
 
 // send hands the messages to the producer and waits for the answer, or for the end of the context.
