@@ -80,7 +80,7 @@ A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its memb
 - A full read (at the start, and every 10 minutes as a backstop) takes the flag keys from the members of the set and reads those keys, in batches. It costs the number of flags, not the number of keys of the database. Segments of the `keys` layout (one key for each member, possibly millions) can share the database.
 - **A key the set does not list is still served.** Once at the start and then once each hour the relay runs one `SCAN MATCH <prefix>*` over the database (the drift scan) to find keys under the prefix with no member. It serves them, and it logs a warning with their number (`keys under the prefix have no member in the sorted set`). Add them to the set (`ZADD`) so that a poll sees their changes; until then every poll reads the whole file.
   - A key that the writer lists is seen within a poll.
-  - A key that nobody lists is seen at the next drift scan: up to one hour after it was written.
+  - A key that nobody lists is seen at the next full read after the hour of the last drift scan: up to one hour plus the interval between full reads (10 minutes) after it was written.
   - A deleted key is gone at the next read, listed or not. A member whose key is gone is not served, and the relay logs once that the set and the keys differ.
   - To add a flag, add its member first (with the time of the server), then its key (the writer rule is in the package documentation of `keysync`).
 - Every command of the read is a read command, so a read-only replica serves it (the secondary region of a Global Datastore).

@@ -55,7 +55,8 @@
 // each change of their number.
 //
 //   - a key that a writer lists (ZADD) is seen by the next poll;
-//   - a key under the prefix that nobody lists is seen at the next drift scan: up to one hour after it was written;
+//   - a key under the prefix that nobody lists is seen at the first full read after the hour of the last drift scan: up
+//     to one hour plus the interval between full reads (10 minutes) after it was written;
 //   - a member whose key is gone is not served; the count of members then differs from the flags, which is logged once
 //     and keeps the next passes full reads until the writer repairs the set.
 //

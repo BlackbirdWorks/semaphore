@@ -57,7 +57,8 @@ func TestDocker_ValkeyExporter_ReadConnectionIsAReplica(t *testing.T) {
 		"\"], forceSingleClient: true}\n"+
 		"exporters:\n  e: {kind: valkey, connection: primary, readConnection: local, eventType: usage}\n", nil)
 
-	used := time.Date(2026, time.December, 1, 12, 0, 0, 0, time.UTC)
+	// far ahead: the server expires the last-use key by its own clock
+	used := time.Date(2099, time.December, 1, 12, 0, 0, 0, time.UTC)
 
 	built, err := events.Builder{
 		Secrets: opts,

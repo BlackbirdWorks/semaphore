@@ -827,8 +827,8 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 // other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
 // did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
 // run at once, at most MaxClusterConcurrency at a time.
-func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool) ([]reply, int) {
-	groups := p.groupsOf(cmds, lone)
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, tx bool) ([]reply, int) {
+	groups := p.groupsOf(cmds, lone, tx)
 	out := make([]reply, len(cmds))
 	panics := make([]any, len(groups))
 
@@ -863,8 +863,8 @@ type group struct {
 // whole, also with replica reads: valkey-go (v1.0.80, cluster.go _pickMulti) sends a batch with MULTI, which has no
 // key slot, to one node and leaves the replica choice to the batches without it.
 // TestTransactionGoesToThePrimaryAsAWhole fails if an upgrade changes that.
-func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
-	if !p.tx.Load() {
+func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool, tx bool) []group {
+	if !tx {
 		return []group{{idx: allOf(len(cmds))}}
 	}
 
@@ -1048,6 +1048,15 @@ func (p *Provider) startRetryTx(ctx context.Context) {
 func (p *Provider) retryTx(ctx context.Context) {
 	defer p.txTries.Add(1)
 
+	// a panic of the client ends the try with no answer: the claim is given back, so that the next try can run
+	settled := false
+
+	defer func() {
+		if !settled {
+			p.txCheck.release()
+		}
+	}()
+
 	// a call that reached the transaction had a segment, so there is a probe; the first lookup probe is the command, a
 	// read of the first probe otherwise
 	builder := p.client.B()
@@ -1062,16 +1071,19 @@ func (p *Provider) retryTx(ctx context.Context) {
 	out := make([]reply, 1)
 	p.transaction(callCtx, cmd, []int{0}, out)
 
+	// a key of another kind (WRONGTYPE) is an answer of the command: MULTI and EXEC ran, so the permission is back
 	switch {
 	case out[0].err != nil && p.stopCtx.Err() != nil:
-		p.txCheck.release()
+		return // the provider is stopping: the schedule stays as it was
+	case out[0].err != nil && !isWrongType(out[0].err):
+		settled = true
 
-		return
-	case out[0].err != nil:
 		p.txCheck.failed(p.now())
 
 		return
 	}
+
+	settled = true
 
 	p.txCheck.done()
 	p.tx.Store(true)
@@ -1196,7 +1208,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	p.startRetryTx(ctx)
 
 	wasTx := p.tx.Load()
-	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))
+	replies, trips := p.do(callCtx, cmds, p.loneOf(steps), wasTx)
 
 	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
 	// that no evaluation fails for it (a command is sent once: the commands are built again)
@@ -1205,7 +1217,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 		var again int
 
-		replies, again = p.do(callCtx, p.commands(lookups, steps), p.loneOf(steps))
+		replies, again = p.do(callCtx, p.commands(lookups, steps), p.loneOf(steps), false)
 		trips += again
 	}
 

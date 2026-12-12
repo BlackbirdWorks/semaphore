@@ -178,7 +178,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 		return nil
 	}
 
-	replies, _ := p.do(callCtx, cmds, lone)
+	replies, _ := p.do(callCtx, cmds, lone, p.tx.Load())
 	denied := false
 
 	for i := range replies {

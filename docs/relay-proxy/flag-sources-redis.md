@@ -144,7 +144,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 - `SCAN` goes through the whole keyspace, whatever the prefix: keep the database small, or give the flags a database of
   their own (`db`). A `flagFiles` prefix that has the sorted set `<prefix>:updated` is the exception: its full read takes
   the flag keys from the members of the set; one `SCAN` (the drift scan) runs at the start and then at most once each
-  hour to find keys the set does not list, which are served (up to one hour after they were written, with a warning).
+  hour to find keys the set does not list, which are served (up to one hour and ten minutes after they were written, with a warning).
   Without the set the relay logs once that it scans the whole database.
 - Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
   under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.

@@ -26,6 +26,7 @@ const (
 	fileJSON = "f.json"
 	bodyA    = `{"a":{"v":1}}`
 	ghostVal = `{"v":9}`
+	valB     = `{"v":2}`
 	keyA     = "p:a"
 	keyB     = "p:b"
 	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
@@ -147,7 +148,7 @@ func (f *fakeSource) Values(
 
 func newFake() *fakeSource {
 	return &fakeSource{
-		values: map[string]string{keyA: `{"v":1}`, keyB: `{"v":2}`},
+		values: map[string]string{keyA: `{"v":1}`, keyB: valB},
 		scores: map[string]int64{keyA: 1000, keyB: 1000}, storeNow: 1_000_000,
 	}
 }
@@ -844,6 +845,44 @@ func TestReader_FullReadUsesTheIndex(t *testing.T) {
 			assert.Len(t, src.asked, tt.wantLastAsked)
 		})
 	}
+}
+
+// A key that the scan of a prefix without a usable set finds is not lost when the set comes back before the next drift
+// scan: the scan of the unusable read replaces what the drift scan remembered.
+func TestReader_KeysFoundWhileTheSetIsUnusable(t *testing.T) {
+	t.Parallel()
+
+	var elapsed atomic.Int64
+
+	src := newFake()
+	delete(src.scores, keyB) // the set lists a only, and the key b does not exist yet
+	delete(src.values, keyB)
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{
+		Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+	})
+	require.NoError(t, err)
+
+	first, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyA, string(first.Bytes), "the first drift scan found nothing unlisted")
+
+	src.values[keyB] = valB
+	src.probeErr = keysync.ErrWrongType
+
+	elapsed.Store(int64(10 * time.Minute))
+
+	during, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyAB, string(during.Bytes), "the scan of a prefix with no usable set finds b")
+
+	src.probeErr = nil
+
+	elapsed.Store(int64(20 * time.Minute))
+
+	after, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyAB, string(after.Bytes), "b is still served when the set is back, before the next drift scan")
 }
 
 // threeHours is a full read every 10 minutes for 3 hours, in minutes.

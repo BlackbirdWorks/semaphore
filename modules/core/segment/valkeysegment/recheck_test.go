@@ -169,13 +169,16 @@ func TestProvider_TransactionRecoversFromANoPerm(t *testing.T) {
 		// one MULTI and the calls send none while the transaction is off)
 		wantTries, wantMultis uint64
 		wantRecovered         int
+		// skipMultis leaves the MULTIs out of the check: the call that claims the recovering try may run before or
+		// after the try ends, and send a MULTI of its own or not
+		skipMultis bool
 	}{
 		{at: 59 * sec},
 		{at: 60 * sec, wantTries: 1, wantMultis: 1},
 		{at: 179 * sec, wantTries: 1, wantMultis: 1},
 		{at: 180 * sec, wantTries: 2, wantMultis: 2},
 		{at: 419 * sec, reply: allow, wantTries: 2, wantMultis: 2},
-		{at: 420 * sec, wantTries: 3, wantMultis: 3, wantRecovered: 1},
+		{at: 420 * sec, wantTries: 3, wantRecovered: 1, skipMultis: true},
 	}
 
 	for _, step := range steps {
@@ -188,15 +191,90 @@ func TestProvider_TransactionRecoversFromANoPerm(t *testing.T) {
 		awaitTries(t, prov, step.wantTries)
 
 		assert.Equal(t, step.wantTries, prov.Status().TransactionTries, "tries at %s", step.at)
-		assert.Equal(t, step.wantMultis, uint64(srv.count("multi")-base), "MULTIs at %s", step.at)
+
+		if !step.skipMultis {
+			assert.Equal(t, step.wantMultis, uint64(srv.count("multi")-base), "MULTIs at %s", step.at)
+		}
+
 		assert.Equal(t, step.wantRecovered == 1, prov.Status().Transaction, "state at %s", step.at)
 		assert.Equal(t, step.wantRecovered, strings.Count(logs.String(), lineBackMulti), "INFO at %s", step.at)
 		assert.Equal(t, 1, strings.Count(logs.String(), lineWarnMulti), "one WARN, never more, at %s", step.at)
 	}
 
 	// the call after the recovery runs in a transaction again: one MULTI of its own
+	before := srv.count("multi")
+
 	require.NoError(t, prov.Contains(ctx, lookups))
-	assert.Equal(t, uint64(4), uint64(srv.count("multi")-base))
+	assert.Equal(t, before+1, srv.count("multi"), "one MULTI for the call")
+}
+
+// TestProvider_TransactionRecheckAnswers: a try whose command ran but answered WRONGTYPE (the key of the probe holds
+// another kind of value) found MULTI and EXEC allowed: the transaction is back. A try whose client panicked ends with
+// no answer and gives the claim back, so the next try runs.
+func TestProvider_TransactionRecheckAnswers(t *testing.T) {
+	t.Parallel()
+
+	t.Run("wrongtype is an answer", func(t *testing.T) {
+		t.Parallel()
+
+		srv := loaded(t)
+		srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+		clk := &stepClock{}
+		clk.at(0)
+
+		opts := atomicOptions(nil)
+		opts.Now = clk.Now
+
+		prov := newProvider(t, srv, opts)
+		ctx, _ := loggedContext(t)
+
+		require.NoError(t, prov.Init(ctx))
+
+		srv.refuse("")
+		srv.FailSegment(segBeta)
+		srv.FailSegment(keyBeta)
+
+		clk.at(60 * sec)
+		require.NoError(t, prov.Contains(ctx, []segment.Lookup{lk(segFlags, idAlice)}))
+		awaitTries(t, prov, 1)
+		assert.True(t, prov.Status().Transaction, "the permission is back")
+	})
+
+	t.Run("a panic gives the claim back", func(t *testing.T) {
+		t.Parallel()
+
+		srv := loaded(t)
+		srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+		clk := &stepClock{}
+		clk.at(0)
+
+		client := faulty(t, srv, nil)
+		opts := atomicOptions(nil)
+		opts.Now = clk.Now
+
+		prov, err := valkeysegment.New(client, opts)
+		require.NoError(t, err)
+
+		ctx, _ := loggedContext(t)
+
+		require.NoError(t, prov.Init(ctx))
+
+		client.panics = true
+
+		clk.at(60 * sec)
+
+		_ = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+		awaitTries(t, prov, 1)
+
+		client.panics = false
+
+		clk.at(61 * sec)
+		require.NoError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}))
+		awaitTries(t, prov, 2)
+		assert.Equal(t, uint64(2), prov.Status().TransactionTries, "the next try ran: the claim was given back")
+	})
 }
 
 // TestProvider_TransactionRecheckIsOffTheEvaluationPath: with the transaction denied and the recheck due, 8 evaluations

@@ -476,6 +476,12 @@ func (r *Reader) fullKeys(
 			return nil, fmt.Errorf("scan: %w", err)
 		}
 
+		// the scan lists every key under the prefix, so what the drift scan remembered is stale: the next read
+		// with a usable set scans again, and keys found here (unlisted) are not lost when the set comes back
+		r.mu.Lock()
+		delete(r.drift, file)
+		r.mu.Unlock()
+
 		return slices.DeleteFunc(keys, func(key string) bool { return key == setKey }), nil
 	}
 
