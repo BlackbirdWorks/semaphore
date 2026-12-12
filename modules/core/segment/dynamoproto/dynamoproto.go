@@ -37,6 +37,10 @@ const (
 	AttrMode = "mode"
 	// AttrLayout is the layout the writer was told for the segment, "keys" or "set", a string.
 	AttrLayout = "layout"
+	// AttrEpoch is the identity of the item: a random id, a string, that the first write sets and no later write
+	// changes (if_not_exists), so an item that is lost and written again has another one. An item written before the
+	// attribute existed has none; the next write adds it.
+	AttrEpoch = "epoch"
 	// AttrPending is the mark of a change the writer has begun and not announced, a string (the id of the change).
 	AttrPending = "pending"
 	// AttrLockOwner is the owner of the writer lock, a string.
@@ -212,6 +216,8 @@ type Meta struct {
 	Layout string
 	// Pending is the mark of an unannounced change, empty for none.
 	Pending string
+	// Epoch is the identity of the item (see [AttrEpoch]); empty for an item that has none, or one of the wrong kind.
+	Epoch string
 	// Ignored are the informational attributes (mode, layout, pending) that have the wrong kind and were read as
 	// absent; empty for an item that is well formed.
 	Ignored []string
@@ -283,6 +289,8 @@ func DecodeMeta(raw Raw) (Meta, error) {
 	if !slices.Contains(meta.Ignored, AttrLayout) {
 		meta.Layout = raw.S[AttrLayout]
 	}
+
+	meta.Epoch = raw.S[AttrEpoch]
 
 	if !slices.Contains(meta.Ignored, AttrPending) {
 		meta.Pending = raw.S[AttrPending]

@@ -96,6 +96,8 @@ const (
 	retryDelay    = 100 * time.Millisecond
 	tokenBytes    = 16
 	versionBytes  = 8
+	// epochBytes is the size of the random identity that a new metadata record gets (see [Report.MetaEpoch]).
+	epochBytes = 16
 )
 
 // Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
@@ -103,7 +105,13 @@ const (
 // what was done until then.
 type Report struct {
 	// Announced is the value that the call wrote to the version key (empty when it wrote none).
-	Announced  string
+	Announced string
+	// MetaEpoch is the identity of the metadata record that MetaWritten (or, for a call that wrote none, MetaSeen)
+	// names: a random id that the first write of the record sets and no later write changes, so a record that was lost
+	// and created again has another one. A caller that records something about the state it looked at (the CLI
+	// keeps a stamp of the source it imported) keeps the epoch with the version. Empty when the call saw no record, or
+	// could not read the epoch after its write.
+	MetaEpoch  string
 	Rejected   Rejections
 	Read       int64
 	Accepted   int64

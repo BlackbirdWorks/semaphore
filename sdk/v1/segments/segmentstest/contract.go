@@ -7,6 +7,7 @@ import (
 	"hash/fnv"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -631,6 +632,22 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 		})
 	}
 
+	t.Run("the epoch of a record is set once, by the first write that has one", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		runEpoch(t.Context(), t, backend, refOf(t, store.LayoutSet))
+	})
+
+	t.Run("writers that create a record at once end with one epoch", func(t *testing.T) {
+		t.Parallel()
+
+		backend, _ := newStore(t)
+
+		runEpochRace(t.Context(), t, backend, refOf(t, store.LayoutSet))
+	})
+
 	t.Run("the pending mark is kept until the write that saw it ends it", func(t *testing.T) {
 		t.Parallel()
 
@@ -868,4 +885,94 @@ func runMetaCount(ctx context.Context, t *testing.T, backend store.Store, ref *s
 	meta, found, err := backend.Meta(ctx, key)
 	require.NoError(t, err)
 	assert.Equal(t, [3]any{true, true, int64(metaAdd)}, [3]any{found, meta.HasMembers, meta.Members})
+}
+
+// runEpoch: a record written without an epoch (the form of a record that an older writer made) has none; the first
+// write that carries one sets it, and no later write changes it, whatever it carries, even a write that lost the lock.
+func runEpoch(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	key := metaKeyOf(ref)
+	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+
+	lock(ctx, t, backend, ref)
+
+	const (
+		epochA = "epoch-a"
+		epochB = "epoch-b"
+		epochC = "epoch-c"
+	)
+
+	steps := []struct {
+		name        string
+		epoch       string
+		wantEpoch   string
+		versionOnly bool
+	}{
+		{name: "an old writer"},
+		{name: "the first write with an epoch", epoch: epochA, wantEpoch: epochA},
+		{name: "another epoch", epoch: epochB, wantEpoch: epochA},
+		{name: "a write that lost the lock", epoch: epochC, versionOnly: true, wantEpoch: epochA},
+		{name: "a write with none", wantEpoch: epochA},
+	}
+
+	for i := range steps {
+		step := &steps[i]
+
+		version, err := backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
+			UpdatedAt: stamp, Layout: ref.Layout, Mode: modeLookup, Epoch: step.epoch, VersionOnly: step.versionOnly,
+		})
+		require.NoError(t, err, step.name)
+		assert.Equal(t, int64(i+1), version, step.name)
+
+		got, found, err := backend.Meta(ctx, key)
+		require.NoError(t, err, step.name)
+		require.True(t, found, step.name)
+		assert.Equal(t, step.wantEpoch, got.Epoch, step.name)
+	}
+}
+
+// runEpochRace: writers that create the record at the same time, each with an epoch of its own, end with the epoch of
+// one of them, and it is the same for every reader afterwards.
+func runEpochRace(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) {
+	t.Helper()
+
+	const writers = 8
+
+	key := metaKeyOf(ref)
+	stamp := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+
+	lock(ctx, t, backend, ref)
+
+	var (
+		group sync.WaitGroup
+		errs  [writers]error
+		wants [writers]string
+	)
+
+	for i := range writers {
+		wants[i] = fmt.Sprintf("epoch-%d", i)
+
+		group.Go(func() {
+			_, errs[i] = backend.WriteMeta(ctx, leaseOf(ref, lockerA), key, &store.MetaWrite{
+				UpdatedAt: stamp, Layout: ref.Layout, Mode: modeLookup, Epoch: wants[i],
+			})
+		})
+	}
+
+	group.Wait()
+
+	for i := range writers {
+		require.NoError(t, errs[i])
+	}
+
+	first, found, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Contains(t, wants, first.Epoch, "the epoch is one that a writer carried")
+	assert.Equal(t, int64(writers), first.Version)
+
+	second, _, err := backend.Meta(ctx, key)
+	require.NoError(t, err)
+	assert.Equal(t, first.Epoch, second.Epoch, "every reader sees the same one")
 }

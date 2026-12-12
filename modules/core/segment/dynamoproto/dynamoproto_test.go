@@ -150,6 +150,9 @@ func TestCheckName(t *testing.T) {
 	}
 }
 
+// verTwo is the version text of a record at version two that has no time.
+const verTwo = "m:2"
+
 func TestDecodeMeta(t *testing.T) {
 	t.Parallel()
 
@@ -174,8 +177,19 @@ func TestDecodeMeta(t *testing.T) {
 			},
 			wantVer: "m:7:2026-12-01T10:00:00Z",
 		},
+		{
+			name: "with an epoch",
+			raw: dynamoproto.Raw{
+				N: map[string]string{keyVersion: "2"}, S: map[string]string{"epoch": "epoch-a"},
+			},
+			want:    dynamoproto.Meta{Version: 2, Epoch: "epoch-a"},
+			wantVer: verTwo,
+		},
+		{name: "an epoch of the wrong kind is no epoch",
+			raw:  dynamoproto.Raw{N: map[string]string{keyVersion: "2", "epoch": "5"}},
+			want: dynamoproto.Meta{Version: 2}, wantVer: verTwo},
 		{name: "version only", raw: dynamoproto.Raw{N: map[string]string{keyVersion: "2"}},
-			want: dynamoproto.Meta{Version: 2}, wantVer: "m:2"},
+			want: dynamoproto.Meta{Version: 2}, wantVer: verTwo},
 		{name: "empty count", raw: dynamoproto.Raw{N: map[string]string{keyMembers: "0"}},
 			want: dynamoproto.Meta{HasMembers: true}},
 		{

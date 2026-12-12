@@ -50,7 +50,7 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	return store.Meta{
 		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: store.Mode(meta.Mode),
-		Pending: meta.Pending,
+		Pending: meta.Pending, Epoch: meta.Epoch,
 		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
 	}, meta.HasVersion(), nil
 }
@@ -267,6 +267,14 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 	} else {
 		add = " ADD #v :one"
 		values[":one"] = num(1)
+	}
+
+	if meta.Epoch != "" {
+		// set only when the item has none, in the same request: writers that create the item at once end with one
+		names["#ep"] = dynamoproto.AttrEpoch // not #e: the condition of the lock names its expiry so
+		values[":ep"] = str(meta.Epoch)
+
+		sets = append(sets, "#ep = if_not_exists(#ep, :ep)")
 	}
 
 	names["#l"], names["#m"] = dynamoproto.AttrLayout, dynamoproto.AttrMode

@@ -188,6 +188,7 @@ metadata is in the slot of the default key of a set.
 | `members` | Number of members after the change. Left out when a `keys` segment of over 100,000 ids was changed by `Add` or `Remove`, because counting it would scan every key |
 | `layout` | `set` or `keys` |
 | `mode` | `snapshot` or `lookup` |
+| `epoch` | A random id that the first write of the record sets (in the same step, so two writers that create it at once end with one) and no later write changes. A record that is lost and written again has another one. A record written before the field existed has none, and its next write sets it. The relay ignores it |
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.

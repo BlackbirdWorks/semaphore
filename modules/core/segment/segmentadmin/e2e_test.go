@@ -757,7 +757,7 @@ func fingerprintPath(ctx context.Context, back *backend, target *segmentadmin.Ta
 		return wrapStep("fingerprint read", err)
 	}
 
-	err = back.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp(1, "fp"))
+	err = back.store.SetValue(ctx, keys.Source, segmentadmin.FingerprintStamp("epoch-a", 1, "fp"))
 	if err != nil {
 		return wrapStep("fingerprint write", err)
 	}

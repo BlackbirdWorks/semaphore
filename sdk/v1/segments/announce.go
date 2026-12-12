@@ -179,12 +179,27 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 		write.Members, write.HasMembers = members.n, members.ok
 	}
 
+	epoch, err := newToken(epochBytes) // the one place that makes an epoch; the store keeps the first one it is given
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	write.Epoch = epoch
+
 	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 
 	r.rep.MetaWritten = version
+	r.rep.MetaEpoch = "" // the one that was seen is of the record before this write
+
+	// The lock is held: no other writer's write falls between the two. A record that cannot be read leaves the epoch
+	// empty, and the caller records nothing for it.
+	written, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err == nil && found && written.Version == version {
+		r.rep.MetaEpoch = written.Epoch
+	}
 
 	return nil
 }

@@ -477,7 +477,8 @@ func (s *Store) WriteMeta(
 	}
 
 	version, err := s.meta.Run(ctx, s.client, keys, token, meta.UpdatedAt, meta.Layout, meta.Mode, meta.Members,
-		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending, segmentadmin.ScriptFlag(meta.VersionOnly)).Int64()
+		segmentadmin.ScriptFlag(meta.HasMembers), meta.ClearPending, segmentadmin.ScriptFlag(meta.VersionOnly),
+		meta.Epoch).Int64()
 	if err != nil {
 		return 0, storeErr("EVAL", err)
 	}

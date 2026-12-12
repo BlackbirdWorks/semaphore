@@ -87,9 +87,13 @@ dry run: nothing written
   failed leaves no fingerprint, so the same command again does the round.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.
-- The fingerprint is stored with the version that the metadata had when the run finished (the one its own record
-  produced, or, for a difference import that changed nothing, the one it read under its lock). `sync` skips a source only
-  when the stored version is still the current one and the metadata holds no pending mark. Any later change by any writer
+- The fingerprint is stored with the epoch and the version that the metadata had when the run finished (the ones its own
+  record produced, or, for a difference import that changed nothing, the ones it read under its lock), as
+  `epoch|version|fingerprint`. The epoch is the random id of the metadata record (see `stat`): a record that was lost and
+  written again has another one, so a segment that was rebuilt by another writer up to the same version number is not
+  mistaken for the one that was imported. `sync` skips a source only when the stored epoch and version are still the
+  current ones and the metadata holds no pending mark. A segment whose record was written before the epoch existed has
+  none: the first `sync` after an upgrade imports once more, and that write sets the epoch. Any later change by any writer
   (the SDK, `add`, `remove`, another import, `bump`) moves the version, and a writer that began a change and died leaves
   its pending mark: either way the next `sync` of the source does its work again. The only cost is one unneeded import.
 - A difference import reads the whole input before its first write. An input that reports a read error (a connection
@@ -105,6 +109,7 @@ any:
 ```text
 meta version: 3
 meta updatedAt: 2026-12-10T12:00:00Z
+meta epoch: 6f1c0e4a9b7d4c2e8a53d1b0f2e7a914
 meta members: 120
 meta layout: set
 meta mode: snapshot
@@ -151,7 +156,7 @@ relay's (region, endpoint, credentials, timeouts, retry), and the table is the c
 The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
 
 ```text
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
+ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hsetnx +hget +hdel +hgetall +sscan +smismember
 ```
 
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,

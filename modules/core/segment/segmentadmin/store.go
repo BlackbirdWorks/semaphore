@@ -141,6 +141,9 @@ type MetaWrite struct {
 	// ClearPending is the pending id that the write ends: the field is removed in the same step when it still holds
 	// this id (a newer one stays). Empty removes nothing.
 	ClearPending string
+	// Epoch is the identity that the record gets when it has none (HSETNX in the same step): a record that has one
+	// keeps it, so two writers that create the record at once end with one. Empty sets nothing.
+	Epoch string
 	// CountKey is a set whose members the server counts in the same step as the write, for the count: Members and
 	// HasMembers are then not used. The set must lie in the slot of the metadata key. Empty counts nothing.
 	CountKey string

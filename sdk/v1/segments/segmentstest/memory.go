@@ -218,6 +218,10 @@ func (m *Memory) Hash(key string) map[string]string {
 		out["version"] = strconv.FormatInt(meta.Version, 10)
 		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
 		out["layout"], out["mode"] = string(meta.Layout), string(meta.Mode)
+
+		if meta.Epoch != "" {
+			out["epoch"] = meta.Epoch
+		}
 	}
 
 	if meta.HasMembers {
@@ -777,6 +781,10 @@ func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
 func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	rec := m.metas[key]
 	rec.Version++
+
+	if rec.Epoch == "" {
+		rec.Epoch = meta.Epoch // set only when the record has none, in the same step
+	}
 
 	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
 		rec.UpdatedAt = meta.UpdatedAt.UTC()

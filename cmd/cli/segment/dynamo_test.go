@@ -407,7 +407,12 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			first := world.run(t, nil, "", args...)
 			require.NoError(t, first.err)
 			assert.ElementsMatch(t, []string{"a", "b"}, world.mem.Members(refFor(ddbSnap)))
-			assert.Equal(t, "1|"+fingerprintOf(t, world), world.plain.stamps[ddbSnap])
+
+			meta, found, err := world.mem.Meta(t.Context(), metaKeyOf(ddbSnap))
+			require.NoError(t, err)
+			require.True(t, found)
+			require.NotEmpty(t, meta.Epoch)
+			assert.Equal(t, meta.Epoch+"|"+fingerprintOf(t, world), world.plain.stamps[ddbSnap])
 
 			tt.between(t, world)
 

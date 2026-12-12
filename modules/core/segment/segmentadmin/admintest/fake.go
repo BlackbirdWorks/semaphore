@@ -762,6 +762,8 @@ func (f *Fake) WriteMeta(
 	hash["version"] = strconv.FormatInt(version, 10)
 	hash["updatedAt"] = meta.UpdatedAt
 
+	setIfAbsent(hash, "epoch", meta.Epoch)
+
 	if !meta.VersionOnly { // a writer that lost its lock leaves the layout, mode and count of the holder
 		hash["layout"], hash["mode"] = meta.Layout, meta.Mode
 	} else {

@@ -221,6 +221,8 @@ func TestWriter_Set_swapSignal(t *testing.T) {
 	hash := mem.Hash(vipMeta)
 	assert.Contains(t, hash, "pending")
 	delete(hash, "pending")
+	assert.NotEmpty(t, hash["epoch"])
+	delete(hash, "epoch") // random
 	assert.Equal(t, metaLost(), hash)
 	assert.False(t, mem.Held(refOf(segVIP)))
 }
@@ -238,7 +240,10 @@ func TestWriter_lookupMode(t *testing.T) {
 	assert.False(t, rep.Swapped)
 	assert.Empty(t, rep.Announced)
 	assert.Empty(t, mem.Version(plainVers))
-	assert.Equal(t, metaOf("4", layoutSet, "lookup"), mem.Hash(plainMeta))
+	plain := mem.Hash(plainMeta)
+	assert.NotEmpty(t, plain["epoch"])
+	delete(plain, "epoch") // random
+	assert.Equal(t, metaOf("4", layoutSet, "lookup"), plain)
 	assert.Equal(t, int64(1), rep.MetaWritten)
 }
 

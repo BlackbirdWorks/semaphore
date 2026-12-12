@@ -105,6 +105,10 @@ type MetaWrite struct {
 	// ClearPending is the pending id (see [Writer.SetPending]) that this write ends: the store removes the pending mark
 	// in the same step when it still holds this id, and leaves a newer one. Empty removes nothing.
 	ClearPending string
+	// Epoch is the identity that the record gets when it has none: the store sets it in the same step as the rest of
+	// the write and only when the record has no epoch, so that writers that create the record at once end with one, and
+	// a record that has one keeps it for as long as it lives. Empty sets nothing.
+	Epoch string
 	// Members is the number of members after the change; it counts only when HasMembers is true.
 	Members int64
 	// HasMembers says that Members is known. When it is false the store forgets the old count: a stale count is worse
@@ -126,6 +130,10 @@ type Meta struct {
 	Mode Mode
 	// Pending is the id of a change that was begun and not yet announced (see [Writer.SetPending]); empty when none.
 	Pending string
+	// Epoch is the identity of the record: set when the record is created, never changed after, and different for a
+	// record that was lost and created again. Empty for a record written before the field existed (the next write sets
+	// it).
+	Epoch string
 	// Version grows by one for each recorded change.
 	Version int64
 	// Members is the number of members after the last change; it counts only when HasMembers is true.

@@ -32,11 +32,14 @@ func dumpOf(mem *segmentstest.Memory, name string) storeDump {
 		version = "written" // the value carries the time and a random suffix
 	}
 
+	hash := mem.Hash(metaKeyOf(name))
+	delete(hash, "epoch") // random
+
 	return storeDump{
 		members: mem.Members(
 			refOf(name),
 		),
-		hash:    mem.Hash(metaKeyOf(name)),
+		hash:    hash,
 		version: version,
 		held:    mem.Held(refOf(name)),
 	}
@@ -149,7 +152,7 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 
 			assert.Equal(t, want.Announced == "", got.Announced == "")
 
-			got.Announced, want.Announced = "", "" // the time and a random suffix
+			got.Announced, want.Announced, got.MetaEpoch, want.MetaEpoch = "", "", "", "" // random
 
 			assert.Equal(t, want, got)
 			assert.Equal(t, dumpOf(viaSet, tt.segment), dumpOf(viaDiff, tt.segment))

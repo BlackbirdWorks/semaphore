@@ -824,6 +824,16 @@ func (s *Stub) scriptLoad(args []string) string {
 // versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
 const versionOnlyArg = 7
 
+// setIfAbsent is HSETNX of a field that is not empty.
+func setIfAbsent(hash map[string]string, field, value string) {
+	if _, has := hash[field]; !has && value != "" {
+		hash[field] = value
+	}
+}
+
+// epochArg is the place of the epoch among the arguments of the metadata script.
+const epochArg = 8
+
 // setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
 // missing (HSETNX), so that the record always decodes.
 func setLayoutAndMode(hash map[string]string, layout, mode string, onlyIfMissing bool) {
@@ -857,6 +867,10 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"] = argv[1]
+
+	if len(argv) > epochArg {
+		setIfAbsent(hash, "epoch", argv[epochArg])
+	}
 
 	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer cannot prove its lock
 

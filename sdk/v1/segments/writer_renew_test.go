@@ -330,6 +330,9 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 		pending := after["pending"]
 		delete(after, "pending")
 
+		assert.NotEmpty(t, after["epoch"], "the write that could not prove its lock still gives the record an identity")
+		delete(after, "epoch")
+
 		assert.NotEmpty(t, pending, "the mark of the call stays: it could not prove that it was the owner")
 		assert.Equal(t, "2", after["version"], "the version moved")
 		assert.NotEqual(t, before["updatedAt"], after["updatedAt"])

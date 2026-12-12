@@ -228,18 +228,23 @@ func TestRun_syncFingerprintAdopted(t *testing.T) {
 	assert.Contains(t, again.stderr, outcomeChanged, "the source is not claimed for members that include zz")
 }
 
+// lostShapes are the shapes of segment for which the store can lose its data and its metadata.
+func lostShapes() []fpShape {
+	return []fpShape{
+		{name: "lookup set in place", segment: segVIP, diff: true},
+		{name: "keys layout", segment: segFlags, diff: true},
+		{name: "snapshot in place", segment: segSnap, diff: true},
+		{name: "snapshot swap", segment: segSnap},
+	}
+}
+
 // TestRun_syncFingerprintStoreLost: the data and the metadata of a segment are gone (deleted by hand, expired, a store
 // that was restored from an older copy) and the fingerprint of the source is still there. The next sync of the same
 // source writes the members again; it is not skipped as unchanged.
 func TestRun_syncFingerprintStoreLost(t *testing.T) {
 	t.Parallel()
 
-	shapes := []fpShape{
-		{name: "lookup set in place", segment: segVIP, diff: true},
-		{name: "keys layout", segment: segFlags, diff: true},
-		{name: "snapshot in place", segment: segSnap, diff: true},
-		{name: "snapshot swap", segment: segSnap},
-	}
+	shapes := lostShapes()
 
 	wantIDs := []string{"a", "b", "d", "e", "f", "g", "h", "i", "j", "k"}
 
@@ -274,6 +279,60 @@ func TestRun_syncFingerprintStoreLost(t *testing.T) {
 			}
 
 			assert.ElementsMatch(t, wantIDs, members)
+		})
+	}
+}
+
+// TestRun_syncFingerprintStoreRebuilt: the data and the metadata of a segment are gone and another writer builds the
+// segment again, so that its metadata counts up to the same version number as the one the stamp was recorded at. The
+// record is a new one with another epoch: the stamp of the old record does not match it, and the next sync of the
+// source writes its members instead of being skipped.
+func TestRun_syncFingerprintStoreRebuilt(t *testing.T) {
+	t.Parallel()
+
+	shapes := lostShapes()
+
+	wantIDs := []string{"a", "b", "d", "e", "f", "g", "h", "i", "j", "k"}
+
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+
+			row := &fpRow{
+				admin: admintest.New(), mem: segmentstest.NewMemory(), client: newFakeS3(), shape: shape, t: t,
+			}
+			row.client.put(keyList, "a\nb\nd\ne\nf\ng\nh\ni\nj\nk\n")
+
+			require.NoError(t, row.syncX().err)
+
+			ref := refOfSegment(shape.segment)
+			_, before := stampOf(t, row.admin)
+
+			row.mem = segmentstest.NewMemory() // the data and the metadata of the writer's store are gone
+
+			if !shape.diff {
+				row.admin.Delete(ref.Key) // and the set of the swap
+			}
+
+			require.NoError(t, row.run(cmdAdd, "zz").err) // another writer builds the segment again
+
+			meta, found, err := row.mem.Meta(t.Context(), metaKeyOf(shape.segment))
+			require.NoError(t, err)
+			require.True(t, found)
+			assert.Equal(t, int64(1), meta.Version, "the new record counts up to the version that the stamp holds")
+			assert.NotContains(t, before, meta.Epoch, "the new record has an identity of its own")
+
+			again := row.syncX()
+			require.NoError(t, again.err)
+			assert.Contains(t, again.stderr, outcomeChanged, "the sync of x writes the members again")
+
+			members := row.mem.Members(ref)
+			if !shape.diff {
+				members = row.admin.Members(ref.Key)
+			}
+
+			assert.ElementsMatch(t, wantIDs, members)
+			assert.Contains(t, row.syncX().stderr, outcomeUnchanged, "the stamp of the new record is valid")
 		})
 	}
 }
