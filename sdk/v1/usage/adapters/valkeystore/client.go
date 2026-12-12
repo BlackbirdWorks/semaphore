@@ -51,7 +51,7 @@ func (s *Store) Counts(
 ) ([]store.KeySeries, error) {
 	series, err := s.inner.Counts(ctx, flagSet, res, from, until, keys)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("counts: %w", err)
 	}
 
 	return series, nil
@@ -61,7 +61,7 @@ func (s *Store) Counts(
 func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]store.KeyLastUsed, error) {
 	last, err := s.inner.LastUsed(ctx, flagSet, keys)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("last used: %w", err)
 	}
 
 	return last, nil
@@ -71,7 +71,7 @@ func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page store.Page) (store.KeyPage, error) {
 	res, err := s.inner.Scan(ctx, flagSet, before, page)
 	if err != nil {
-		return store.KeyPage{}, err
+		return store.KeyPage{}, fmt.Errorf("scan: %w", err)
 	}
 
 	return res, nil
@@ -99,15 +99,16 @@ func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
 
-// New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix with a
-// brace is [layout.ErrBadPrefix]; both are reported here, not at the first call. The options are [WithKeyPrefix] and
-// [WithReadTimeout].
+// New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
+// with a brace is [layout.ErrBadPrefix]; both are reported here, not at the first call. The options are
+// [WithKeyPrefix] and [WithReadTimeout].
 func New(client valkey.Client, opts ...Option) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
 
 	var cfg config
+
 	for _, opt := range opts {
 		if opt != nil {
 			opt(&cfg)

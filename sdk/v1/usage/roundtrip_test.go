@@ -37,7 +37,7 @@ func roundTripRecords() []*exporter.UsageEvent {
 	}
 }
 
-// TestRoundTrip writes with the exporter and reads back with usage.New(valkeystore.New(client)) on the same fake server.
+// TestRoundTrip writes with the exporter and reads back through the Valkey adapter on the same fake server.
 func TestRoundTrip(t *testing.T) {
 	t.Parallel()
 

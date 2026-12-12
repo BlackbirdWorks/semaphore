@@ -121,12 +121,12 @@ func TestClient_Total(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
+		from      time.Time
+		wantFrom  time.Time
 		name      string
 		flag      usage.Flag
-		from      time.Time
 		wantCount int64
-		wantFrom  time.Time
-		wantErr   error
 	}{
 		{name: "one flag", flag: flag("a", "f"), from: at(15, 0, 0), wantCount: 11, wantFrom: at(15, 0, 0)},
 		{name: "first bucket whole", flag: flag("a", "f"), from: at(15, 9, 30), wantCount: 11, wantFrom: at(15, 9, 0)},
@@ -148,7 +148,8 @@ func TestClient_Total(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, usage.FlagTotal{Flag: tt.flag, Count: tt.wantCount, From: tt.wantFrom, To: at(16, 12, 0)}, got)
+			want := usage.FlagTotal{Flag: tt.flag, Count: tt.wantCount, From: tt.wantFrom, To: at(16, 12, 0)}
+			assert.Equal(t, want, got)
 		})
 	}
 }

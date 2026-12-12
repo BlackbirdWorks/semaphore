@@ -58,7 +58,8 @@ func WithLastUsedRetention(d time.Duration) Option {
 // WithClock sets the clock; the default is [time.Now]. The client tests a bucket against the told retention with it.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
-// Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the settings: it is safe for
+// Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the
+// settings: it is safe for
 // concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
 // zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
 type Client struct {

@@ -489,8 +489,8 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 	return out, nil
 }
 
-// NeverUsed returns those of the known flags that the store has no last use for: a flag is never used when the store has no last use for it, so "never" means "not
-// since [Client.Horizon]".
+// NeverUsed returns those of the known flags that the store has no last use for, in the order given: "never" means
+// "not since [Client.Horizon]".
 func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 	err := c.ready()
 	if err != nil {
