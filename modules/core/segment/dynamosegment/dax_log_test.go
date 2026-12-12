@@ -438,8 +438,8 @@ func TestProvider_NeedsAcceleratorCheck_NothingToRead(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		setup func(t *testing.T) *dynamosegment.Provider
+		name  string
 	}{
 		{name: "no segments", setup: func(t *testing.T) *dynamosegment.Provider {
 			t.Helper()
