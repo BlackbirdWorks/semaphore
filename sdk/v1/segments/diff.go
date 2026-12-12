@@ -139,7 +139,7 @@ func (w *Writer) setHeld(
 
 	defer func() { _ = r.unlock(ctx) }() // also when the source panics: the lock does not stay until its ttl
 
-	err = r.diff(ctx, src)
+	err = r.execute(ctx, src)
 
 	return r.rep, r.lostErr(err)
 }
@@ -380,40 +380,61 @@ func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segment
 	return id, ""
 }
 
-func (r *run) diff(ctx context.Context, src Source) error {
-	err := r.observe(ctx)
+// execute is the whole of a call that changes a segment: [run.compare] reads the store and the input and counts what
+// differs, [run.write] does what the call is for (nothing for a dry run).
+func (r *run) execute(ctx context.Context, src Source) error {
+	stale, fresh, err := r.compare(ctx, src)
 	if err != nil {
 		return err
+	}
+
+	return r.write(ctx, stale, fresh)
+}
+
+// compare reads the store and the input and tells how many members are stale (to remove) and fresh (to add). A
+// held diff is checked here, before anything is written.
+func (r *run) compare(ctx context.Context, src Source) (stale, fresh int64, err error) {
+	err = r.observe(ctx)
+	if err != nil {
+		return 0, 0, err
 	}
 
 	err = r.readStore(ctx)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 
 	err = r.readInput(ctx, src)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 
 	if r.rep.Accepted == 0 && !r.call.allowEmpty {
-		return ErrEmptyInput
+		return 0, 0, ErrEmptyInput
 	}
 
-	stale, fresh := r.tally()
+	stale, fresh = r.tally()
 
 	err = r.checkFit(ctx, stale, fresh)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 
 	err = r.beforeWrite(ctx, stale+fresh)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 
 	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
 	r.stale, r.diffed = stale, true
+
+	return stale, fresh, nil
+}
+
+// write does what the call is for once [run.compare] has counted: nothing for a dry run, a signal that was lost
+// earlier for a call with nothing to change, else the swap or the in-place write and the announcement.
+func (r *run) write(ctx context.Context, stale, fresh int64) error {
+	var err error
 
 	switch {
 	case r.call.dryRun:

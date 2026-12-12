@@ -56,7 +56,7 @@ func (w *Writer) Diff(ctx context.Context, name string, members []string, opts .
 		return nil, err
 	}
 
-	err = r.diff(ctx, NewSource(members))
+	err = r.execute(ctx, NewSource(members))
 	if err != nil {
 		return nil, err
 	}
