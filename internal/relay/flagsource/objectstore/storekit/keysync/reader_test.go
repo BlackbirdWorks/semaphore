@@ -201,6 +201,12 @@ func TestReader_Get(t *testing.T) {
 			wantErr: errSource,
 		},
 		{
+			name:    "a drift scan that fails, with a set",
+			arrange: func(f *fakeSource) { f.scanErr = errSource },
+			limit:   1 << 20,
+			wantErr: errSource,
+		},
+		{
 			name:    "values that fail",
 			arrange: func(f *fakeSource) { f.valuesErr = errSource },
 			limit:   1 << 20,

@@ -317,6 +317,75 @@ func TestProvider_RecheckIgnoresACallerThatLeft(t *testing.T) {
 	})
 }
 
+// TestProvider_TransactionRecheckEndsWithShutdown: a try that is held by the store when Shutdown runs out of time ends
+// with the provider: it is a try that ended (the counter) and no try that found the transaction back.
+func TestProvider_TransactionRecheckEndsWithShutdown(t *testing.T) {
+	t.Parallel()
+
+	const heldCommands = 1 // the store holds the first command of the connection; the try waits behind it or is held
+
+	srv := loaded(t)
+	srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+	clk := &stepClock{}
+	clk.at(0)
+
+	opts := atomicOptions(nil)
+	opts.Now = clk.Now
+	opts.Timeout = time.Hour // only Shutdown can end the held commands
+
+	prov := newProvider(t, srv, opts)
+	ctx, _ := loggedContext(t)
+
+	require.NoError(t, prov.Init(ctx))
+
+	entered := srv.Hang()
+
+	clk.at(60 * sec)
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+	}()
+
+	require.Eventually(t, func() bool { return len(entered) >= heldCommands }, awaitBound, time.Millisecond,
+		"the store holds a command of the call")
+
+	stop, cancel := context.WithTimeout(ctx, time.Millisecond)
+	defer cancel()
+
+	require.Error(t, prov.Shutdown(stop), "the held commands do not end in time")
+	require.Error(t, <-done, "the call ends with Shutdown")
+	awaitTries(t, prov, 1)
+	assert.False(t, prov.Status().Transaction, "no recovery")
+}
+
+// TestProvider_MetadataRecheckAfterShutdown: a provider that was shut down makes no try, and the refresh answers.
+func TestProvider_MetadataRecheckAfterShutdown(t *testing.T) {
+	t.Parallel()
+
+	srv := newStubServer(t)
+	srv.refuseWith(nameHMGet, replyNoPermHMGet)
+	writeMeta(srv, snapAlpha, 3)
+
+	clk := &stepClock{}
+	clk.at(0)
+
+	prov := metaProviderOn(t, srv, clk.Now, snapAlpha)
+	ctx, _ := loggedContext(t)
+
+	require.NoError(t, prov.Init(ctx))
+	require.NoError(t, prov.Shutdown(ctx))
+
+	before := srv.count("hmget")
+
+	clk.at(60 * sec)
+
+	require.NoError(t, prov.RefreshMeta(ctx))
+	assert.Equal(t, before, srv.count("hmget"), "no try after Shutdown")
+}
+
 func metaProviderOn(
 	tb testing.TB, srv *stubServer, now func() time.Time, names ...string,
 ) *valkeysegment.Provider {
