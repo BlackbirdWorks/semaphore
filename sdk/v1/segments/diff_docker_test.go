@@ -29,7 +29,7 @@ func TestDocker_diffOnAReplica(t *testing.T) {
 	names := []string{segVIP, segPlain, segCats}
 
 	for _, name := range names {
-		_, err = writer.Set(t.Context(), name, []string{"a", "b", "c"})
+		_, err = writer.Set(instantCtx(t), name, []string{"a", "b", "c"})
 		require.NoError(t, err)
 	}
 
@@ -38,19 +38,19 @@ func TestDocker_diffOnAReplica(t *testing.T) {
 	for _, name := range names {
 		var primary *segments.Diff
 
-		primary, err = writer.Diff(t.Context(), name, []string{"b", "c", "d"})
+		primary, err = writer.Diff(instantCtx(t), name, []string{"b", "c", "d"})
 		require.NoError(t, err)
 
 		want[name] = slices.Concat(slices.Collect(primary.Adds()), []string{"|"}, slices.Collect(primary.Removes()))
 	}
 
-	require.NoError(t, client.Do(t.Context(), client.B().Replicaof().Host("127.0.0.1").Port(1).Build()).Error())
+	require.NoError(t, client.Do(instantCtx(t), client.B().Replicaof().Host("127.0.0.1").Port(1).Build()).Error())
 
-	size, err := client.Do(t.Context(), client.B().Dbsize().Build()).AsInt64()
+	size, err := client.Do(instantCtx(t), client.B().Dbsize().Build()).AsInt64()
 	require.NoError(t, err)
 
 	for _, name := range names {
-		diff, diffErr := writer.Diff(t.Context(), name, []string{"b", "c", "d"})
+		diff, diffErr := writer.Diff(instantCtx(t), name, []string{"b", "c", "d"})
 		require.NoError(t, diffErr, name)
 		assert.Equal(
 			t,
@@ -58,11 +58,11 @@ func TestDocker_diffOnAReplica(t *testing.T) {
 			slices.Concat(slices.Collect(diff.Adds()), []string{"|"}, slices.Collect(diff.Removes())),
 		)
 
-		_, applyErr := diff.Apply(t.Context())
+		_, applyErr := diff.Apply(instantCtx(t))
 		require.ErrorIs(t, applyErr, segments.ErrReadOnly, name)
 	}
 
-	after, err := client.Do(t.Context(), client.B().Dbsize().Build()).AsInt64()
+	after, err := client.Do(instantCtx(t), client.B().Dbsize().Build()).AsInt64()
 	require.NoError(t, err)
 	assert.Equal(t, size, after, "nothing was written")
 }

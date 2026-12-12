@@ -59,7 +59,7 @@ func newRig(t *testing.T) *rig {
 
 	client, table := newClient(t)
 
-	backend, err := dynamostore.New(client, table, dynamostore.WithWait(immediate))
+	backend, err := dynamostore.New(client, table)
 	require.NoError(t, err)
 
 	crash := &crashing{Store: backend}
@@ -67,7 +67,7 @@ func newRig(t *testing.T) *rig {
 	writer, err := segments.New(crash, []segments.Definition{
 		{Name: segSet, Mode: segments.ModeSnapshot, Layout: segments.LayoutSet},
 		{Name: segKeys, Mode: segments.ModeLookup, Layout: segments.LayoutKeys},
-	}, segments.WithWait(immediate), segments.WithSwapShare(0))
+	}, segments.WithSwapShare(0))
 	require.NoError(t, err)
 
 	return &rig{backend: backend, crash: crash, writer: writer}
@@ -87,7 +87,7 @@ func (r *rig) members(t *testing.T, name string) []string {
 
 	var out []string
 
-	require.NoError(t, r.backend.Scan(t.Context(), refOf(name), func(ids []string) error {
+	require.NoError(t, r.backend.Scan(instantCtx(t), refOf(name), func(ids []string) error {
 		out = append(out, ids...)
 
 		return nil
@@ -99,7 +99,7 @@ func (r *rig) members(t *testing.T, name string) []string {
 func (r *rig) version(t *testing.T, name string) (int64, string) {
 	t.Helper()
 
-	meta, _, err := r.backend.Meta(t.Context(), redisproto.MetaKey("", name))
+	meta, _, err := r.backend.Meta(instantCtx(t), redisproto.MetaKey("", name))
 	require.NoError(t, err)
 
 	return meta.Version, meta.Pending
@@ -113,7 +113,7 @@ func TestWriter_changes(t *testing.T) {
 			t.Parallel()
 
 			env := newRig(t)
-			ctx := t.Context()
+			ctx := instantCtx(t)
 
 			rep, err := env.writer.Add(ctx, name, []string{"a", "b", "c"})
 			require.NoError(t, err)
@@ -158,14 +158,14 @@ func TestWriter_oversizeSetIsRefusedBeforeAnyWrite(t *testing.T) {
 		ids = append(ids, "member-with-a-long-enough-id-"+strconv.Itoa(i))
 	}
 
-	_, err := env.writer.Add(t.Context(), segSet, []string{memberKeep})
+	_, err := env.writer.Add(instantCtx(t), segSet, []string{memberKeep})
 	require.NoError(t, err)
 
-	_, err = env.writer.Add(t.Context(), segSet, ids)
+	_, err = env.writer.Add(instantCtx(t), segSet, ids)
 	require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge)
 	assert.Equal(t, []string{memberKeep}, env.members(t, segSet))
 
-	_, err = env.writer.Set(t.Context(), segSet, ids)
+	_, err = env.writer.Set(instantCtx(t), segSet, ids)
 	require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge)
 	assert.Equal(t, []string{memberKeep}, env.members(t, segSet))
 
@@ -182,11 +182,11 @@ func TestWriter_aLiveLockRefusesASecondWriter(t *testing.T) {
 
 			env := newRig(t)
 
-			held, err := env.backend.Lock(t.Context(), refOf(name), other, segments.DefaultLockTTL)
+			held, err := env.backend.Lock(instantCtx(t), refOf(name), other, segments.DefaultLockTTL)
 			require.NoError(t, err)
 			require.True(t, held)
 
-			_, err = env.writer.Add(t.Context(), name, []string{"a"})
+			_, err = env.writer.Add(instantCtx(t), name, []string{"a"})
 			require.ErrorIs(t, err, segments.ErrWriterRunning)
 			assert.Empty(t, env.members(t, name))
 
@@ -196,7 +196,7 @@ func TestWriter_aLiveLockRefusesASecondWriter(t *testing.T) {
 				sibling = segSet
 			}
 
-			_, err = env.writer.Add(t.Context(), sibling, []string{"a"})
+			_, err = env.writer.Add(instantCtx(t), sibling, []string{"a"})
 			require.NoError(t, err)
 		})
 	}
@@ -212,7 +212,7 @@ func TestWriter_aCrashBeforeTheSignalIsRepairedByBump(t *testing.T) {
 			env := newRig(t)
 			env.crash.fail = true
 
-			_, err := env.writer.Add(t.Context(), name, []string{"a", "b"})
+			_, err := env.writer.Add(instantCtx(t), name, []string{"a", "b"})
 			require.Error(t, err)
 			assert.ElementsMatch(t, []string{"a", "b"}, env.members(t, name)) // the members are in, the signal is not
 
@@ -222,7 +222,7 @@ func TestWriter_aCrashBeforeTheSignalIsRepairedByBump(t *testing.T) {
 
 			env.crash.fail = false
 
-			_, err = env.writer.Bump(t.Context(), name)
+			_, err = env.writer.Bump(instantCtx(t), name)
 			require.NoError(t, err)
 
 			version, pending = env.version(t, name)

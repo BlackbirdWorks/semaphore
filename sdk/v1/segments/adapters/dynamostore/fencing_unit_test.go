@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -73,11 +74,11 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(segKeys)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute) // update 1
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute) // update 1
 			require.NoError(t, err)
 			require.True(t, held)
 
-			total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+			total, held, err := env.store.Apply(instantCtx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: [][]string{idsOfLen(0, tt.ids)},
 			})
 			require.NoError(t, err)
@@ -101,7 +102,7 @@ func TestStore_Apply_lockTakenBetweenChunks(t *testing.T) {
 	env := newUnit(t)
 	ref := refOf(segKeys)
 
-	held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute) // update nth 0
+	held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute) // update nth 0
 	require.NoError(t, err)
 	require.True(t, held)
 
@@ -114,7 +115,7 @@ func TestStore_Apply_lockTakenBetweenChunks(t *testing.T) {
 		return nil
 	}
 
-	total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+	total, held, err := env.store.Apply(instantCtx(t), ref, &store.Change{
 		Token: ownerA, TTL: time.Minute, Batches: [][]string{idsOfLen(0, 60)},
 	})
 	require.NoError(t, err)
@@ -145,10 +146,10 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, 19000))
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 19000))
 				require.NoError(t, err)
 
-				_, err = env.writer(t).Set(t.Context(), segSet, idsOfLen(1500, 19000)) // 1,500 out, 1,500 in
+				_, err = env.writer(t).Set(instantCtx(t), segSet, idsOfLen(1500, 19000)) // 1,500 out, 1,500 in
 
 				return err
 			},
@@ -159,7 +160,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, 40000))
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 40000))
 
 				return err
 			},
@@ -170,7 +171,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, fits))
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, fits))
 
 				return err
 			},
@@ -181,7 +182,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, fits+1))
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, fits+1))
 
 				return err
 			},
@@ -192,7 +193,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Add(t.Context(), segSet, idsOfLen(0, 40000))
+				_, err := env.writer(t).Add(instantCtx(t), segSet, idsOfLen(0, 40000))
 
 				return err
 			},
@@ -203,10 +204,10 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Add(t.Context(), segSet, idsOfLen(0, 10000))
+				_, err := env.writer(t).Add(instantCtx(t), segSet, idsOfLen(0, 10000))
 				require.NoError(t, err)
 
-				_, err = env.writer(t).Add(t.Context(), segSet, idsOfLen(10000, 40000))
+				_, err = env.writer(t).Add(instantCtx(t), segSet, idsOfLen(10000, 40000))
 
 				return err
 			},
@@ -217,7 +218,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).AddFrom(t.Context(), segSet, segments.NewSource(idsOfLen(0, 40000)))
+				_, err := env.writer(t).AddFrom(instantCtx(t), segSet, segments.NewSource(idsOfLen(0, 40000)))
 
 				return err
 			},
@@ -241,7 +242,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 			assert.Len(t, env.members(t, segSet), tt.wantMembers)
 
-			meta, _, metaErr := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
+			meta, _, metaErr := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segSet))
 			require.NoError(t, metaErr)
 			assert.Equal(t, tt.wantVersion, meta.Version)
 
@@ -277,8 +278,8 @@ func TestWriter_indexedIDLimit(t *testing.T) {
 			writer := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes))
 
 			for _, call := range []func() error{
-				func() error { _, err := writer.Set(t.Context(), tt.segment, []string{"ok", long}); return err },
-				func() error { _, err := writer.Add(t.Context(), tt.segment, []string{long}); return err },
+				func() error { _, err := writer.Set(instantCtx(t), tt.segment, []string{"ok", long}); return err },
+				func() error { _, err := writer.Add(instantCtx(t), tt.segment, []string{long}); return err },
 			} {
 				err := call()
 				if tt.wantErr == nil {
@@ -366,7 +367,7 @@ func TestStore_sizeMessages(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(segSet)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
@@ -379,11 +380,11 @@ func TestStore_sizeMessages(t *testing.T) {
 			}
 
 			if tt.viaApply {
-				_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+				_, _, err = env.store.Apply(instantCtx(t), ref, &store.Change{
 					Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a"}},
 				})
 			} else {
-				_, err = env.store.Replace(t.Context(), ref, &store.Replacement{
+				_, err = env.store.Replace(instantCtx(t), ref, &store.Replacement{
 					Token: ownerA, TTL: time.Minute, BatchSize: 10, IDs: slices.Values([]string{"a"}),
 				})
 			}
@@ -411,7 +412,7 @@ func TestWriter_replaceLockTakenOver(t *testing.T) {
 	}
 
 	_, err := env.writer(t, segments.WithSwapShare(segments.DefaultSwapShare)).
-		Set(t.Context(), segSet, []string{"a", "b"})
+		Set(instantCtx(t), segSet, []string{"a", "b"})
 
 	require.ErrorIs(t, err, segments.ErrLockLost)
 	assert.Empty(t, env.members(t, segSet), "nothing was swapped")
@@ -439,7 +440,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 		return nil
 	}
 
-	_, err := writer.Add(t.Context(), segKeys, []string{"a", "b", "c"})
+	_, err := writer.Add(instantCtx(t), segKeys, []string{"a", "b", "c"})
 	require.ErrorIs(t, err, segments.ErrLockLost)
 
 	item := env.fake.get(dynamoproto.MetaPK(segKeys), dynamoproto.SKMeta)
@@ -461,8 +462,10 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 
 		env := newUnit(t)
 		ticks := make(chan time.Time)
-		driven := segments.WithTicker(func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} })
-		writer := env.writer(t, segments.WithLockTTL(time.Minute), driven)
+		driven := segmentstest.WithTicker(instantCtx(t), func(time.Duration) (<-chan time.Time, func()) {
+			return ticks, func() {}
+		})
+		writer := env.writer(t, segments.WithLockTTL(time.Minute))
 		rival := env.writer(t, segments.WithLockTTL(time.Minute))
 
 		// a step of the clock is followed by two ticks of the keeper: the second is taken only when the renewal of the
@@ -481,13 +484,13 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 
 		src := &tickSource{ids: []string{"a", "b", "c", "d"}, tick: tick, step: 25 * time.Second}
 		src.onRead = func() {
-			_, err := rival.Add(t.Context(), segKeys, []string{"x"})
+			_, err := rival.Add(instantCtx(t), segKeys, []string{"x"})
 			if errors.Is(err, segments.ErrWriterRunning) {
 				refused++
 			}
 		}
 
-		_, err := writer.AddFrom(t.Context(), segKeys, src)
+		_, err := writer.AddFrom(driven, segKeys, src)
 		require.NoError(t, err)
 		assert.Equal(t, 4, refused, "refused at every step of the 100 s read")
 
@@ -500,13 +503,13 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 				return
 			}
 
-			held, lockErr := env.store.Lock(t.Context(), refOf(segKeys), ownerB, time.Minute)
+			held, lockErr := env.store.Lock(instantCtx(t), refOf(segKeys), ownerB, time.Minute)
 			assert.NoError(t, lockErr)
 
 			took = held
 		}
 
-		_, err = writer.AddFrom(t.Context(), segKeys, stall)
+		_, err = writer.AddFrom(driven, segKeys, stall)
 		require.True(t, took)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 	})

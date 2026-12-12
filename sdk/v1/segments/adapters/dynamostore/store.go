@@ -23,7 +23,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -91,24 +90,14 @@ type API interface {
 // Store is a [store.Store] over a DynamoDB client.
 type Store struct {
 	api   API
-	wait  func(ctx context.Context, delay time.Duration) error
 	table string
 }
 
 var _ store.Store = (*Store)(nil)
 
-// Option changes a [Store].
-type Option func(*Store)
-
-// WithWait sets the pause of the adapter (the pause before a batch is asked again). A test passes one
-// that returns at once.
-func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
-	return func(s *Store) { s.wait = wait }
-}
-
 // New returns a store over the client and the table of the relay. The client is the caller's: the store builds no
 // client, reads no AWS configuration or environment and never closes it. A nil client is refused with [ErrNilClient].
-func New(client API, table string, opts ...Option) (*Store, error) {
+func New(client API, table string) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
@@ -117,13 +106,7 @@ func New(client API, table string, opts ...Option) (*Store, error) {
 		return nil, fmt.Errorf("%w: the table name is empty", ErrBadOptions)
 	}
 
-	out := &Store{api: client, table: table, wait: ctxwait.Sleep}
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt(out)
-		}
-	}
+	out := &Store{api: client, table: table}
 
 	return out, nil
 }

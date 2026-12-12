@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const lineBreakID = "a\nb"
@@ -556,7 +557,8 @@ func TestImport_retryPauses(t *testing.T) {
 			require.NoError(t, err)
 
 			_, err = segmentadmin.Import(
-				t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken, Wait: wait})
+				segmentstest.WithWait(t.Context(), wait), store, vipTarget(), reader,
+				&segmentadmin.ImportOptions{Token: runToken})
 
 			require.ErrorIs(t, err, admintest.ErrInjected)
 

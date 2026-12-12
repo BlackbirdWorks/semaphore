@@ -46,9 +46,12 @@ func newKeeperLine() *keeperLine {
 	return &keeperLine{ticks: make(chan time.Time), renewed: make(chan struct{}, 16), gone: make(chan struct{})}
 }
 
-// option is the ticker of the writer: its stop function tells that the keeper ended.
-func (l *keeperLine) option() segments.Option {
-	return segments.WithTicker(func(time.Duration) (<-chan time.Time, func()) {
+// ctx is the context of the calls of the writer: the ticks of the keeper come from the line, and its stop function
+// tells that the keeper ended.
+func (l *keeperLine) ctx(t *testing.T) context.Context {
+	t.Helper()
+
+	return segmentstest.WithTicker(instantCtx(t), func(time.Duration) (<-chan time.Time, func()) {
 		return l.ticks, func() { l.once.Do(func() { close(l.gone) }) }
 	})
 }
@@ -116,13 +119,13 @@ func TestWriter_lockRenewedDuringLongReads(t *testing.T) {
 		line := newKeeperLine()
 		line.followRenewals(mem, nil)
 
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 
 		src := &slowSource{
 			ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second,
 		}
 
-		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
 		require.NoError(t, err)
 
 		assert.Equal(t, int64(4), rep.Added)
@@ -152,7 +155,7 @@ func TestWriter_lockLostDuringLongReads(t *testing.T) {
 
 		mem := segmentstest.NewMemory()
 		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, func() {
@@ -160,7 +163,7 @@ func TestWriter_lockLostDuringLongReads(t *testing.T) {
 			mem.Hold(refOf(segVIP), otherToken)
 		})
 
-		_, err := writer.SetFrom(t.Context(), segVIP, src)
+		_, err := writer.SetFrom(line.ctx(t), segVIP, src)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Empty(t, mem.Members(refOf(segVIP)))
 	})
@@ -180,16 +183,16 @@ func otherWriterTakesAndLeaves(t *testing.T, mem *segmentstest.Memory, nobody bo
 			return
 		}
 
-		held, err := mem.Lock(t.Context(), ref, otherToken, time.Minute)
+		held, err := mem.Lock(instantCtx(t), ref, otherToken, time.Minute)
 		require.NoError(t, err)
 		require.True(t, held)
 
-		_, applied, err := mem.Apply(t.Context(), ref, &store.Change{
+		_, applied, err := mem.Apply(instantCtx(t), ref, &store.Change{
 			Token: otherToken, Batches: [][]string{{"x"}}, TTL: time.Minute,
 		})
 		require.NoError(t, err)
 		require.True(t, applied)
-		require.NoError(t, mem.Unlock(t.Context(), ref, otherToken))
+		require.NoError(t, mem.Unlock(instantCtx(t), ref, otherToken))
 	}
 }
 
@@ -205,12 +208,12 @@ func strictRenewRow(t *testing.T, nobody bool, wantMembers []string) {
 
 		mem := segmentstest.NewMemory()
 		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, otherWriterTakesAndLeaves(t, mem, nobody))
 
-		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Equal(t, wantMembers, mem.Members(refOf(segVIP)))
 		assert.Zero(t, rep.Added)
@@ -256,7 +259,7 @@ func TestWriter_swapNeverTakesAnEndedLock(t *testing.T) {
 
 			mem.AfterCall("SETPENDING", otherWriterTakesAndLeaves(t, mem, tt.nobody))
 
-			rep, err := writer.Set(t.Context(), segVIP, []string{"a", "c"})
+			rep, err := writer.Set(instantCtx(t), segVIP, []string{"a", "c"})
 			require.ErrorIs(t, err, segments.ErrLockLost)
 
 			members := mem.Members(refOf(segVIP))
@@ -294,13 +297,13 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 		line := newKeeperLine()
 		writer := newWriter(
 			t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), segments.WithBatchSize(1),
-			segments.WithPipeline(1), line.option(),
+			segments.WithPipeline(1),
 		)
 		src := &slowSource{ctl: ctl, line: line, twice: true, ids: []string{"a", "b", "c"}, step: 25 * time.Second}
 
 		mem.Fail("RENEW", 1) // the first renewal
 
-		_, err := writer.AddFrom(t.Context(), segVIP, src)
+		_, err := writer.AddFrom(line.ctx(t), segVIP, src)
 		require.NoError(t, err)
 		require.NotErrorIs(t, err, segments.ErrLockLost)
 
@@ -344,7 +347,7 @@ func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
 
 			mem.AfterCall(tt.after, func() { mem.Hold(refOf(segVIP), otherToken) })
 
-			_, err := writer.Add(t.Context(), segVIP, []string{"a", "b"})
+			_, err := writer.Add(instantCtx(t), segVIP, []string{"a", "b"})
 			require.ErrorIs(t, err, segments.ErrLockLost)
 			assert.Equal(t, tt.wantPartial, errors.Is(err, segments.ErrPartial))
 			assert.Equal(t, tt.wantMembers, mem.Members(refOf(segVIP)))
@@ -364,7 +367,7 @@ func TestWriter_lockLostAtTheEnd(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a")
 
 		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, line: line, wait: true, twice: true, ids: []string{"a"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, func() {
@@ -372,7 +375,7 @@ func TestWriter_lockLostAtTheEnd(t *testing.T) {
 			mem.Hold(refOf(segVIP), otherToken)
 		})
 
-		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Zero(t, rep.Added+rep.Removed)
 		assert.Empty(t, writeCalls(mem), "nothing was written")
@@ -406,7 +409,7 @@ func TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup(t *testing.T) {
 	backend := &firstLockUncertain{Store: mem}
 	writer := newWriter(t, backend)
 
-	_, err := writer.Set(t.Context(), segVIP, []string{"a"})
+	_, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrReadOnly)
 	assert.Equal(t, 2, backend.locks)
 	assert.Equal(t, []string{"UNLOCK vip"}, mem.Calls(), "released by token, nothing else touched")

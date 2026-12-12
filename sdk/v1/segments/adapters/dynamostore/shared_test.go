@@ -15,7 +15,7 @@ func newBackend(t *testing.T) (*dynamostore.Store, *dynamoRaw) {
 
 	client, table := newClient(t)
 
-	backend, err := dynamostore.New(client, table, dynamostore.WithWait(immediate))
+	backend, err := dynamostore.New(client, table)
 	require.NoError(t, err)
 
 	return backend, &dynamoRaw{api: client, table: table}

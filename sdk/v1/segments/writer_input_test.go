@@ -127,11 +127,11 @@ func TestWriter_midInputFailure(t *testing.T) {
 
 			switch tt.call {
 			case set:
-				_, err = writer.SetFrom(t.Context(), tt.segment, src)
+				_, err = writer.SetFrom(instantCtx(t), tt.segment, src)
 			case add:
-				_, err = writer.AddFrom(t.Context(), tt.segment, src)
+				_, err = writer.AddFrom(instantCtx(t), tt.segment, src)
 			default:
-				_, err = writer.RemoveFrom(t.Context(), tt.segment, src)
+				_, err = writer.RemoveFrom(instantCtx(t), tt.segment, src)
 			}
 
 			require.ErrorIs(t, err, errSource)
@@ -184,7 +184,7 @@ func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
 
 	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithPipeline(1))
 
-	rep, err := writer.AddFrom(t.Context(), segVIP, &breaking{ids: []string{"x", "y"}})
+	rep, err := writer.AddFrom(instantCtx(t), segVIP, &breaking{ids: []string{"x", "y"}})
 
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, err, errSource)
@@ -256,7 +256,7 @@ func TestWriter_Record(t *testing.T) {
 				opts = append(opts, segments.WithKeyWritten())
 			}
 
-			rep, err := writer.Record(t.Context(), tt.segment, mark, opts...)
+			rep, err := writer.Record(instantCtx(t), tt.segment, mark, opts...)
 			require.NoError(t, err)
 
 			assert.Equal(t, int64(1), rep.MetaVersion)
@@ -282,7 +282,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Fail("META", 1)
 
 		before := len(mem.Calls())
-		_, err = writer.Record(t.Context(), segVIP, mark)
+		_, err = writer.Record(instantCtx(t), segVIP, mark)
 		require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Zero(t, countCalls(mem, before, announceVIP))
@@ -290,7 +290,7 @@ func TestWriter_Record(t *testing.T) {
 
 		mem.Heal("META")
 
-		rep, err := writer.Record(t.Context(), segVIP, mark)
+		rep, err := writer.Record(instantCtx(t), segVIP, mark)
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), rep.MetaVersion)
 		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
@@ -306,7 +306,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a", "b")
 		mem.Mark(vipMeta, "p1")
 
-		_, err := newWriter(t, mem).Record(t.Context(), segVIP, segments.PendingMark{})
+		_, err := newWriter(t, mem).Record(instantCtx(t), segVIP, segments.PendingMark{})
 		require.ErrorIs(t, err, segments.ErrNoPendingMark)
 		assert.Equal(t, map[string]string{"pending": "p1"}, mem.Hash(vipMeta), "nothing is written")
 	})
@@ -321,11 +321,11 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(t.Context(), segVIP, mark)
+		_, err = writer.Record(instantCtx(t), segVIP, mark)
 		require.NoError(t, err)
 
 		before := len(mem.Calls())
-		rep, err := writer.Record(t.Context(), segVIP, mark)
+		rep, err := writer.Record(instantCtx(t), segVIP, mark)
 		require.NoError(t, err)
 		assert.Zero(t, rep.MetaVersion)
 		assert.Empty(t, rep.Version)
@@ -341,7 +341,7 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(t.Context(), segNope, mark)
+		_, err = writer.Record(instantCtx(t), segNope, mark)
 		require.ErrorIs(t, err, segments.ErrUnknownSegment)
 	})
 }
@@ -399,7 +399,7 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 				return tt.stepErr
 			})
 
-			_, err := newWriter(t, mem).SetFrom(t.Context(), segPlain, tt.src, append(tt.options, step)...)
+			_, err := newWriter(t, mem).SetFrom(instantCtx(t), segPlain, tt.src, append(tt.options, step)...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -444,9 +444,9 @@ func TestWriter_AddRemove_inheritedMark(t *testing.T) {
 			id := "a"
 			if tt.remove {
 				id = "zz"
-				_, err = newWriter(t, mem).Remove(t.Context(), segVIP, []string{id})
+				_, err = newWriter(t, mem).Remove(instantCtx(t), segVIP, []string{id})
 			} else {
-				_, err = newWriter(t, mem).Add(t.Context(), segVIP, []string{id})
+				_, err = newWriter(t, mem).Add(instantCtx(t), segVIP, []string{id})
 			}
 
 			require.NoError(t, err)
@@ -488,9 +488,9 @@ func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = newWriter(t, mem).Remove(t.Context(), segVIP, tt.ids)
+				rep, err = newWriter(t, mem).Remove(instantCtx(t), segVIP, tt.ids)
 			} else {
-				rep, err = newWriter(t, mem).Add(t.Context(), segVIP, tt.ids)
+				rep, err = newWriter(t, mem).Add(instantCtx(t), segVIP, tt.ids)
 			}
 
 			require.NoError(t, err)

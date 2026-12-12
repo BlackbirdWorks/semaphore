@@ -26,7 +26,7 @@ func exampleWriter() *segments.Writer {
 	writer, err := segments.New(segmentstest.NewMemory(), []segments.Definition{
 		{Name: "beta-testers", Mode: segments.ModeLookup},
 		{Name: "vip", Mode: segments.ModeSnapshot, VersionKey: "semaphore:segment:vip:version"},
-	}, segments.WithWait(func(context.Context, time.Duration) error { return nil }))
+	})
 	if err != nil {
 		panic(err)
 	}

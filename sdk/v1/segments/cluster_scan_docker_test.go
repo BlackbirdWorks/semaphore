@@ -46,13 +46,13 @@ func TestDocker_clusterKeysLayoutScan(t *testing.T) {
 	require.Len(t, nodes, 3, "three primaries")
 
 	for addr, node := range nodes {
-		require.NoError(t, node.Do(t.Context(), node.B().ConfigResetstat().Build()).Error(), addr)
+		require.NoError(t, node.Do(instantCtx(t), node.B().ConfigResetstat().Build()).Error(), addr)
 	}
 
 	// two members leave, two come
 	want := append([]string{freshOne, freshTwo}, ids[2:]...)
 
-	rep, err := writer.Set(t.Context(), segCats, want)
+	rep, err := writer.Set(instantCtx(t), segCats, want)
 	require.NoError(t, err)
 
 	assert.EqualValues(t, 2, rep.Added)
@@ -64,19 +64,19 @@ func TestDocker_clusterKeysLayoutScan(t *testing.T) {
 	}
 
 	for _, id := range []string{ids[0], ids[1]} {
-		n, existsErr := client.Do(t.Context(), client.B().Exists().Key(catsKey+id).Build()).AsInt64()
+		n, existsErr := client.Do(instantCtx(t), client.B().Exists().Key(catsKey+id).Build()).AsInt64()
 		require.NoError(t, existsErr)
 		assert.Zero(t, n, "removed %s", id)
 	}
 
 	for _, id := range []string{freshOne, freshTwo, ids[2], ids[clusterMembers-1]} {
-		n, existsErr := client.Do(t.Context(), client.B().Exists().Key(catsKey+id).Build()).AsInt64()
+		n, existsErr := client.Do(instantCtx(t), client.B().Exists().Key(catsKey+id).Build()).AsInt64()
 		require.NoError(t, existsErr)
 		assert.EqualValues(t, 1, n, "present %s", id)
 	}
 
 	// a second call finds nothing to change: the cluster holds exactly the list
-	again, err := writer.Set(t.Context(), segCats, want)
+	again, err := writer.Set(instantCtx(t), segCats, want)
 	require.NoError(t, err)
 
 	assert.Zero(t, again.Added)

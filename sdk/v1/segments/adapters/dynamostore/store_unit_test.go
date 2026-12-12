@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -36,32 +37,17 @@ var errInjected = errors.New("injected")
 type unit struct {
 	fake  *fakeDynamo
 	store *dynamostore.Store
-	waits *[]time.Duration
 }
 
 func newUnit(t *testing.T) *unit {
 	t.Helper()
 
 	fake := newFake(dynamostore.RequiredActions())
-	waits := &[]time.Duration{}
 
-	var mu sync.Mutex
-
-	backend, err := dynamostore.New(
-		fake,
-		"segments",
-		dynamostore.WithWait(func(_ context.Context, d time.Duration) error {
-			mu.Lock()
-			defer mu.Unlock()
-
-			*waits = append(*waits, d)
-
-			return nil
-		}),
-	)
+	backend, err := dynamostore.New(fake, "segments")
 	require.NoError(t, err)
 
-	return &unit{fake: fake, store: backend, waits: waits}
+	return &unit{fake: fake, store: backend}
 }
 
 // leaseOf is the lease of a token on a segment.
@@ -73,7 +59,7 @@ func leaseOf(name, token string) *store.Lease {
 func (u *unit) leased(t *testing.T, name, token string) *store.Lease {
 	t.Helper()
 
-	held, err := u.store.Lock(t.Context(), refOf(name), token, time.Minute)
+	held, err := u.store.Lock(instantCtx(t), refOf(name), token, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
@@ -91,7 +77,7 @@ func (u *unit) members(t *testing.T, name string) []string {
 
 	var out []string
 
-	require.NoError(t, u.store.Scan(t.Context(), refOf(name), func(ids []string) error {
+	require.NoError(t, u.store.Scan(instantCtx(t), refOf(name), func(ids []string) error {
 		out = append(out, ids...)
 
 		return nil
@@ -103,7 +89,7 @@ func (u *unit) members(t *testing.T, name string) []string {
 func (u *unit) writer(t *testing.T, opts ...segments.Option) *segments.Writer {
 	t.Helper()
 
-	opts = append([]segments.Option{segments.WithWait(immediate), segments.WithSwapShare(0)}, opts...)
+	opts = append([]segments.Option{segments.WithSwapShare(0)}, opts...)
 
 	writer, err := segments.New(u.store, []segments.Definition{
 		{Name: segSet, Mode: segments.ModeSnapshot, Layout: segments.LayoutSet},
@@ -138,7 +124,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			backend, err := dynamostore.New(tt.client, tt.table, nil)
+			backend, err := dynamostore.New(tt.client, tt.table)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -205,7 +191,7 @@ func TestStore_Lock(t *testing.T) {
 			}
 
 			for _, c := range tt.calls {
-				held, err := env.store.Lock(t.Context(), refOf(c.segment), c.token, time.Minute)
+				held, err := env.store.Lock(instantCtx(t), refOf(c.segment), c.token, time.Minute)
 				require.NoError(t, err)
 				assert.Equal(t, c.want, held, c.segment+" "+c.token)
 			}
@@ -237,12 +223,12 @@ func TestStore_Unlock(t *testing.T) {
 			env := newUnit(t)
 
 			if tt.holder != "" {
-				held, err := env.store.Lock(t.Context(), refOf(segSet), tt.holder, time.Minute)
+				held, err := env.store.Lock(instantCtx(t), refOf(segSet), tt.holder, time.Minute)
 				require.NoError(t, err)
 				require.True(t, held)
 			}
 
-			require.NoError(t, env.store.Unlock(t.Context(), refOf(segSet), tt.by))
+			require.NoError(t, env.store.Unlock(instantCtx(t), refOf(segSet), tt.by))
 
 			owner, _ := env.lock(segSet)
 			assert.Equal(t, tt.wantOwner, owner)
@@ -260,7 +246,7 @@ func TestStore_Apply_lockMovesForward(t *testing.T) {
 		env := newUnit(t)
 		ref := refOf(segKeys)
 
-		held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+		held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 		require.NoError(t, err)
 		require.True(t, held)
 
@@ -277,7 +263,7 @@ func TestStore_Apply_lockMovesForward(t *testing.T) {
 			return nil
 		}
 
-		_, held, err = env.store.Apply(t.Context(), ref, &store.Change{
+		_, held, err = env.store.Apply(instantCtx(t), ref, &store.Change{
 			Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a"}, {"b"}, {"c"}},
 		})
 		require.NoError(t, err)
@@ -308,7 +294,7 @@ func TestStore_Apply_lockLost(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(name)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
@@ -326,7 +312,7 @@ func TestStore_Apply_lockLost(t *testing.T) {
 				return nil
 			}
 
-			total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+			total, held, err := env.store.Apply(instantCtx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a"}, {"b"}, {"c"}},
 			})
 			require.NoError(t, err)
@@ -354,12 +340,12 @@ func TestWriter_lockLost(t *testing.T) {
 		return nil
 	}
 
-	_, err := writer.Add(t.Context(), segKeys, []string{"a", "b", "c"})
+	_, err := writer.Add(instantCtx(t), segKeys, []string{"a", "b", "c"})
 	require.ErrorIs(t, err, segments.ErrLockLost)
 	require.ErrorIs(t, err, segments.ErrPartial)
 	assert.Equal(t, []string{"a"}, env.members(t, segKeys), "no member was written after the loss")
 
-	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segKeys))
+	meta, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segKeys))
 	require.NoError(t, err)
 	// a known loss writes nothing more: no signal, no record, and the mark stays for the next writer or a bump
 	assert.Equal(t, int64(0), meta.Version)
@@ -411,13 +397,15 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(segKeys)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
 			env.fake.leaveWrites, env.fake.leaveGets = tt.leaveWrites, tt.leaveGets
 
-			_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+			waits := &recordedWaits{}
+
+			_, _, err = env.store.Apply(waits.ctx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a", "b"}},
 			})
 
@@ -428,7 +416,7 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantMembers, len(env.members(t, segKeys)))
-			assert.Equal(t, tt.wantWaits, append([]time.Duration(nil), *env.waits...))
+			assert.Equal(t, tt.wantWaits, waits.got())
 		})
 	}
 }
@@ -441,11 +429,11 @@ func TestWriter_unprocessed(t *testing.T) {
 	env := newUnit(t)
 	env.fake.leaveWrites = 100
 
-	_, err := env.writer(t).Add(t.Context(), segKeys, []string{"a"})
+	_, err := env.writer(t).Add(instantCtx(t), segKeys, []string{"a"})
 	require.ErrorIs(t, err, dynamostore.ErrUnprocessed)
 	require.ErrorIs(t, err, segments.ErrPartial)
 
-	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segKeys))
+	meta, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segKeys))
 	require.NoError(t, err)
 	// no answer about the write: the call records the version only and leaves its mark for the next call to settle
 	assert.Equal(t, int64(1), meta.Version)
@@ -636,7 +624,7 @@ func TestStore_errors(t *testing.T) {
 
 			// the calls that need the lock hold it first, before the failure is armed
 			for _, name := range []string{segSet, segKeys} {
-				_, err := env.store.Lock(t.Context(), refOf(name), ownerA, time.Minute)
+				_, err := env.store.Lock(instantCtx(t), refOf(name), ownerA, time.Minute)
 				require.NoError(t, err)
 			}
 
@@ -684,7 +672,7 @@ func TestStore_Apply_cancelledContext(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(instantCtx(t))
 
 	cancel()
 
@@ -730,7 +718,7 @@ func TestStore_Apply_refusals(t *testing.T) {
 			t.Parallel()
 
 			env := newUnit(t)
-			_, _, err := env.store.Apply(t.Context(), tt.ref, tt.change)
+			_, _, err := env.store.Apply(instantCtx(t), tt.ref, tt.change)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
 	}
@@ -774,19 +762,19 @@ func TestStore_Apply_counts(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(tt.segment)
 
-			_, _, err := env.store.Apply(t.Context(), ref, &store.Change{Token: ownerA, TTL: time.Minute})
+			_, _, err := env.store.Apply(instantCtx(t), ref, &store.Change{Token: ownerA, TTL: time.Minute})
 			require.NoError(t, err)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
-			_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+			_, _, err = env.store.Apply(instantCtx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: [][]string{tt.seed},
 			})
 			require.NoError(t, err)
 
-			changed, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+			changed, held, err := env.store.Apply(instantCtx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: tt.batches, Remove: tt.remove,
 			})
 			require.NoError(t, err)
@@ -794,7 +782,7 @@ func TestStore_Apply_counts(t *testing.T) {
 			assert.Equal(t, tt.wantChanged, changed)
 			assert.ElementsMatch(t, tt.wantMembers, env.members(t, tt.segment))
 
-			count, more, err := env.store.Count(t.Context(), ref, 0)
+			count, more, err := env.store.Count(instantCtx(t), ref, 0)
 			require.NoError(t, err)
 			assert.Equal(t, [2]any{int64(len(tt.wantMembers)), false}, [2]any{count, more})
 		})
@@ -866,12 +854,12 @@ func TestStore_Replace(t *testing.T) {
 			env := newUnit(t)
 
 			if tt.holder != "" {
-				held, err := env.store.Lock(t.Context(), tt.ref, tt.holder, time.Minute)
+				held, err := env.store.Lock(instantCtx(t), tt.ref, tt.holder, time.Minute)
 				require.NoError(t, err)
 				require.True(t, held)
 			}
 
-			writes, err := env.store.Replace(t.Context(), tt.ref, tt.rep)
+			writes, err := env.store.Replace(instantCtx(t), tt.ref, tt.rep)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -903,7 +891,7 @@ func TestStore_Replace_tooLargeIsARefusal(t *testing.T) {
 		ids = append(ids, "member-with-a-long-enough-id-"+strconv.Itoa(i))
 	}
 
-	_, err := env.store.Replace(t.Context(), refOf(segSet), replacement(ownerA, ids...))
+	_, err := env.store.Replace(instantCtx(t), refOf(segSet), replacement(ownerA, ids...))
 	require.ErrorIs(t, err, store.ErrRefused)
 	assert.Zero(t, env.fake.count(dynamoproto.MetaPK(segSet)), "nothing was written")
 }
@@ -915,25 +903,25 @@ func TestStore_Scan_pages(t *testing.T) {
 	ref := refOf(segKeys)
 	env.fake.pageSize = 2
 
-	held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+	held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+	_, _, err = env.store.Apply(instantCtx(t), ref, &store.Change{
 		Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a", "b", "c", "d", "e"}},
 	})
 	require.NoError(t, err)
 
 	var pages [][]string
 
-	require.NoError(t, env.store.Scan(t.Context(), ref, func(ids []string) error {
+	require.NoError(t, env.store.Scan(instantCtx(t), ref, func(ids []string) error {
 		pages = append(pages, ids)
 
 		return nil
 	}))
 	assert.Equal(t, [][]string{{"a", "b"}, {"c", "d"}, {"e"}}, pages)
 
-	err = env.store.Scan(t.Context(), ref, func([]string) error { return errInjected })
+	err = env.store.Scan(instantCtx(t), ref, func([]string) error { return errInjected })
 	require.ErrorIs(t, err, errInjected)
 
 	tests := []struct {
@@ -948,7 +936,7 @@ func TestStore_Scan_pages(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		count, more, countErr := env.store.Count(t.Context(), ref, tt.limit)
+		count, more, countErr := env.store.Count(instantCtx(t), ref, tt.limit)
 		require.NoError(t, countErr, tt.name)
 		assert.Equal(t, [2]any{tt.wantCount, tt.wantMore}, [2]any{count, more}, tt.name)
 	}
@@ -962,20 +950,20 @@ func TestStore_Contains(t *testing.T) {
 	for _, name := range []string{segSet, segKeys} {
 		ref := refOf(name)
 
-		held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+		held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 		require.NoError(t, err)
 		require.True(t, held)
 
-		_, _, err = env.store.Apply(t.Context(), ref, &store.Change{
+		_, _, err = env.store.Apply(instantCtx(t), ref, &store.Change{
 			Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a", "c"}},
 		})
 		require.NoError(t, err)
 
-		got, err := env.store.Contains(t.Context(), ref, []string{"a", "b", "c", "", "a"})
+		got, err := env.store.Contains(instantCtx(t), ref, []string{"a", "b", "c", "", "a"})
 		require.NoError(t, err)
 		assert.Equal(t, []bool{true, false, true, false, true}, got, name)
 
-		none, err := env.store.Contains(t.Context(), ref, nil)
+		none, err := env.store.Contains(instantCtx(t), ref, nil)
 		require.NoError(t, err)
 		assert.Empty(t, none)
 	}
@@ -985,7 +973,7 @@ func TestStore_metadata(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	ctx := t.Context()
+	ctx := instantCtx(t)
 	key := redisproto.MetaKey("", segSet)
 
 	_, found, err := env.store.Meta(ctx, key)
@@ -1054,23 +1042,23 @@ func TestStore_WriteMeta_countsTheSet(t *testing.T) {
 	env := newUnit(t)
 	ref := refOf(segSet)
 
-	held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+	held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
 	_, _, err = env.store.Apply(
-		t.Context(),
+		instantCtx(t),
 		ref,
 		&store.Change{Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a", "b"}}},
 	)
 	require.NoError(t, err)
 
-	_, err = env.store.WriteMeta(t.Context(), leaseOf(segSet, ownerA), redisproto.MetaKey("", segSet), &store.MetaWrite{
+	_, err = env.store.WriteMeta(instantCtx(t), leaseOf(segSet, ownerA), redisproto.MetaKey("", segSet), &store.MetaWrite{
 		UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", CountSet: ref,
 	})
 	require.NoError(t, err)
 
-	meta, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
+	meta, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segSet))
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{int64(2), true}, [2]any{meta.Members, meta.HasMembers})
 }
@@ -1079,7 +1067,7 @@ func TestStore_Value_Announce(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	ctx := t.Context()
+	ctx := instantCtx(t)
 
 	_, found, err := env.store.Value(ctx, "ver")
 	require.NoError(t, err)
@@ -1124,13 +1112,13 @@ func TestStore_repairsAVersionThatIsText(t *testing.T) {
 
 			lease := env.leased(t, segSet, ownerA)
 
-			version, err := env.store.WriteMeta(t.Context(), lease, key, &store.MetaWrite{
+			version, err := env.store.WriteMeta(instantCtx(t), lease, key, &store.MetaWrite{
 				UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantVersion, version)
 
-			_, _, err = env.store.Meta(t.Context(), key)
+			_, _, err = env.store.Meta(instantCtx(t), key)
 			require.NoError(t, err)
 		})
 	}
@@ -1142,7 +1130,7 @@ func TestStore_Meta_damaged(t *testing.T) {
 	env := newUnit(t)
 	env.fake.put(attrsOf(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta, dynamoproto.AttrVersion, "xx"))
 
-	_, _, err := env.store.Meta(t.Context(), redisproto.MetaKey("", segSet))
+	_, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segSet))
 	require.ErrorIs(t, err, store.ErrBadMeta)
 }
 
@@ -1157,11 +1145,11 @@ func TestWriter_normalizesIDs(t *testing.T) {
 			env := newUnit(t)
 			writer := env.writer(t, segments.WithNormalize(resolver.NormalizeTrimLower))
 
-			_, err := writer.Add(t.Context(), name, []string{"  ABC ", "abc", "Def"})
+			_, err := writer.Add(instantCtx(t), name, []string{"  ABC ", "abc", "Def"})
 			require.NoError(t, err)
 			assert.ElementsMatch(t, []string{"abc", "def"}, env.members(t, name))
 
-			found, err := writer.Contains(t.Context(), name, " ABC", "zzz")
+			found, err := writer.Contains(instantCtx(t), name, " ABC", "zzz")
 			require.NoError(t, err)
 			assert.Equal(t, []bool{true, false}, found)
 		})
@@ -1185,11 +1173,11 @@ func TestWriter_idsAtTheByteLimit(t *testing.T) {
 			writer := env.writer(t, segments.WithMaxIDBytes(limit))
 			longest := strings.Repeat("x", limit)
 
-			_, err := writer.Add(t.Context(), name, []string{longest})
+			_, err := writer.Add(instantCtx(t), name, []string{longest})
 			require.NoError(t, err)
 			assert.Equal(t, []string{longest}, env.members(t, name))
 
-			rep, err := writer.Add(t.Context(), name, []string{longest + "y"})
+			rep, err := writer.Add(instantCtx(t), name, []string{longest + "y"})
 			require.NoError(t, err)
 			assert.Equal(
 				t,
@@ -1286,20 +1274,46 @@ func TestStore_lockEndsAtItsInstant(t *testing.T) {
 			take, renew := newUnit(t), newUnit(t)
 
 			for _, env := range []*unit{take, renew} {
-				held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+				held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 				require.NoError(t, err, tt.name)
 				require.True(t, held, tt.name)
 			}
 
 			ctl.StepWall(tt.step)
 
-			taken, err := take.store.Lock(t.Context(), ref, ownerB, time.Minute)
+			taken, err := take.store.Lock(instantCtx(t), ref, ownerB, time.Minute)
 			require.NoError(t, err, tt.name)
 			assert.Equal(t, tt.wantTaken, taken, tt.name+": another writer takes the lock")
-			assert.Equal(t, tt.wantRenew, renew.store.Renew(t.Context(), ref, ownerA, time.Minute) == nil,
+			assert.Equal(t, tt.wantRenew, renew.store.Renew(instantCtx(t), ref, ownerA, time.Minute) == nil,
 				tt.name+": the owner renews the lock")
 
 			ctl.StepWall(-tt.step)
 		}
 	})
+}
+
+// recordedWaits notes the pauses of a call, which end at once.
+type recordedWaits struct {
+	mu   sync.Mutex
+	list []time.Duration
+}
+
+func (r *recordedWaits) ctx(t *testing.T) context.Context {
+	t.Helper()
+
+	return segmentstest.WithWait(t.Context(), func(_ context.Context, delay time.Duration) error {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+
+		r.list = append(r.list, delay)
+
+		return nil
+	})
+}
+
+func (r *recordedWaits) got() []time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return append([]time.Duration(nil), r.list...)
 }

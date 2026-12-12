@@ -56,7 +56,7 @@ func TestEmulator_indexSortKeyLimit(t *testing.T) {
 
 			maps.Copy(item, key)
 
-			_, err = client.PutItem(t.Context(), &dynamodb.PutItemInput{TableName: aws.String(table), Item: item})
+			_, err = client.PutItem(instantCtx(t), &dynamodb.PutItemInput{TableName: aws.String(table), Item: item})
 
 			if tt.wantStored {
 				require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestEmulator_indexSortKeyLimit(t *testing.T) {
 				assert.Equal(t, "ValidationException", apiErr.ErrorCode())
 			}
 
-			got, err := client.GetItem(t.Context(), &dynamodb.GetItemInput{
+			got, err := client.GetItem(instantCtx(t), &dynamodb.GetItemInput{
 				TableName: aws.String(table), Key: key, ConsistentRead: aws.Bool(true),
 			})
 			require.NoError(t, err)

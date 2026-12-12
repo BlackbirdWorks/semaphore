@@ -121,10 +121,10 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 			viaSet.Seed(refOf(tt.segment), tt.seed...)
 			viaDiff.Seed(refOf(tt.segment), tt.seed...)
 
-			want, err := newWriter(t, viaSet).Set(t.Context(), tt.segment, tt.input)
+			want, err := newWriter(t, viaSet).Set(instantCtx(t), tt.segment, tt.input)
 			require.NoError(t, err)
 
-			diff, err := newWriter(t, viaDiff).Diff(t.Context(), tt.segment, tt.input)
+			diff, err := newWriter(t, viaDiff).Diff(instantCtx(t), tt.segment, tt.input)
 			require.NoError(t, err)
 
 			assert.Empty(t, writeCalls(viaDiff), "a diff writes nothing")
@@ -144,7 +144,7 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 			assert.Equal(t, tt.wantAdds, slices.Collect(diff.Adds()))
 			assert.Equal(t, tt.wantRemoves, slices.Collect(diff.Removes()))
 
-			got, err := diff.Apply(t.Context())
+			got, err := diff.Apply(instantCtx(t))
 			require.NoError(t, err)
 
 			assert.Equal(t, want.Version == "", got.Version == "")
@@ -192,14 +192,14 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 
 			writer := newWriter(t, mem)
 
-			diff, err := writer.Diff(t.Context(), tt.segment, tt.input)
+			diff, err := writer.Diff(instantCtx(t), tt.segment, tt.input)
 			require.NoError(t, err)
 
 			tt.change(mem, ref)
 
 			before := mem.Members(ref)
 
-			rep, err := diff.Apply(t.Context())
+			rep, err := diff.Apply(instantCtx(t))
 			require.ErrorIs(t, err, segments.ErrStale)
 			assert.NotNil(t, rep)
 			assert.Equal(t, before, mem.Members(ref))
@@ -211,10 +211,10 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 			}
 
 			// a new diff sees the change and applies
-			again, err := writer.Diff(t.Context(), tt.segment, tt.input)
+			again, err := writer.Diff(instantCtx(t), tt.segment, tt.input)
 			require.NoError(t, err)
 
-			_, err = again.Apply(t.Context())
+			_, err = again.Apply(instantCtx(t))
 			require.NoError(t, err)
 			assert.Equal(t, slices.Sorted(slices.Values(tt.input)), mem.Members(ref))
 		})
@@ -241,15 +241,15 @@ func TestDiff_Apply_once(t *testing.T) {
 			mem := segmentstest.NewMemory()
 			mem.Seed(refOf(segPlain), tt.seed...)
 
-			diff, err := newWriter(t, mem).Diff(t.Context(), segPlain, tt.input)
+			diff, err := newWriter(t, mem).Diff(instantCtx(t), segPlain, tt.input)
 			require.NoError(t, err)
 
-			_, err = diff.Apply(t.Context())
+			_, err = diff.Apply(instantCtx(t))
 			require.NoError(t, err)
 
 			calls := len(mem.Calls())
 
-			rep, err := diff.Apply(t.Context())
+			rep, err := diff.Apply(instantCtx(t))
 			require.ErrorIs(t, err, segments.ErrApplied)
 			assert.Nil(t, rep)
 			assert.Len(t, mem.Calls(), calls, "the second call does not touch the store")
@@ -290,7 +290,7 @@ func TestWriter_Diff_errors(t *testing.T) {
 
 			mem := segmentstest.NewMemory()
 
-			diff, err := newWriter(t, mem).Diff(t.Context(), tt.segment, tt.input, tt.opts...)
+			diff, err := newWriter(t, mem).Diff(instantCtx(t), tt.segment, tt.input, tt.opts...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, diff)
@@ -301,7 +301,7 @@ func TestWriter_Diff_errors(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantAdded, diff.Added())
 
-			_, err = diff.Apply(t.Context())
+			_, err = diff.Apply(instantCtx(t))
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantAdded, int64(len(mem.Members(refOf(tt.segment)))))
 		})
@@ -317,7 +317,7 @@ func TestWriter_Diff_normalises(t *testing.T) {
 
 	writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
 
-	diff, err := writer.Diff(t.Context(), segPlain, []string{" KEEP ", " New ", "new"})
+	diff, err := writer.Diff(instantCtx(t), segPlain, []string{" KEEP ", " New ", "new"})
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"new"}, slices.Collect(diff.Adds()))
@@ -341,11 +341,11 @@ func TestWriter_Diff_readOnly(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.Seed(refOf(segPlain), "a")
 
-	diff, err := newWriter(t, replica{Store: mem}).Diff(t.Context(), segPlain, []string{"a", "b"})
+	diff, err := newWriter(t, replica{Store: mem}).Diff(instantCtx(t), segPlain, []string{"a", "b"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), diff.Added())
 
-	_, err = diff.Apply(t.Context())
+	_, err = diff.Apply(instantCtx(t))
 	require.ErrorIs(t, err, segments.ErrReadOnly)
 	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
 	assert.Empty(t, writeCalls(mem))
@@ -358,19 +358,19 @@ func TestDiff_Apply_lockHeld(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	writer := newWriter(t, mem)
 
-	diff, err := writer.Diff(t.Context(), segPlain, []string{"a"})
+	diff, err := writer.Diff(instantCtx(t), segPlain, []string{"a"})
 	require.NoError(t, err)
 
 	mem.Hold(refOf(segPlain), otherToken)
 
-	_, err = diff.Apply(t.Context())
+	_, err = diff.Apply(instantCtx(t))
 	require.ErrorIs(t, err, segments.ErrWriterRunning)
 	assert.Empty(t, mem.Members(refOf(segPlain)))
 
 	// a refused Apply does not use the diff up
 	mem.Expire(refOf(segPlain))
 
-	_, err = diff.Apply(t.Context())
+	_, err = diff.Apply(instantCtx(t))
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
 }
@@ -391,19 +391,19 @@ func TestDiff_Apply_waitingCallStopsWithItsContext(t *testing.T) {
 		return nil
 	})
 
-	diff, err := newWriter(t, mem).Diff(t.Context(), segPlain, []string{"a"}, step)
+	diff, err := newWriter(t, mem).Diff(instantCtx(t), segPlain, []string{"a"}, step)
 	require.NoError(t, err)
 
 	first := make(chan error, 1)
 
 	go func() {
-		_, applyErr := diff.Apply(context.WithoutCancel(t.Context()))
+		_, applyErr := diff.Apply(context.WithoutCancel(instantCtx(t)))
 		first <- applyErr
 	}()
 
 	<-entered
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(instantCtx(t))
 	cancel()
 
 	rep, err := diff.Apply(ctx)

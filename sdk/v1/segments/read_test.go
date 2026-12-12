@@ -77,7 +77,7 @@ func TestWriter_Contains(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			got, err := newWriter(t, mem, tt.opts...).Contains(t.Context(), tt.segment, tt.ids...)
+			got, err := newWriter(t, mem, tt.opts...).Contains(instantCtx(t), tt.segment, tt.ids...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -132,7 +132,7 @@ func TestWriter_Members(t *testing.T) {
 				visited int
 			)
 
-			for id, err := range newWriter(t, mem).Members(t.Context(), tt.segment) {
+			for id, err := range newWriter(t, mem).Members(instantCtx(t), tt.segment) {
 				if err != nil {
 					gotErr = err
 
@@ -231,7 +231,7 @@ func TestWriter_Stat(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			got, err := newWriter(t, mem).Stat(t.Context(), tt.segment)
+			got, err := newWriter(t, mem).Stat(instantCtx(t), tt.segment)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 

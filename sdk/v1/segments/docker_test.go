@@ -45,7 +45,7 @@ func valkeyOf(t *testing.T) *box {
 
 	t.Cleanup(client.Close)
 
-	require.Eventually(t, func() bool { return client.Do(t.Context(), client.B().Ping().Build()).Error() == nil },
+	require.Eventually(t, func() bool { return client.Do(instantCtx(t), client.B().Ping().Build()).Error() == nil },
 		30*time.Second, 100*time.Millisecond, "the server does not answer")
 
 	return &box{Client: client}
@@ -164,7 +164,7 @@ func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provid
 		},
 	})
 	require.NoError(t, err)
-	require.NoError(t, prov.Init(t.Context()))
+	require.NoError(t, prov.Init(instantCtx(t)))
 
 	res, err := resolver.New(prov, &resolver.Options{
 		Now: clk.now,
@@ -188,7 +188,7 @@ func stateOf(t *testing.T, res *resolver.Resolver, id string) segment.State {
 	t.Helper()
 
 	lookups := []segment.Lookup{{Segment: segCats, ID: id}}
-	require.NoError(t, res.Contains(t.Context(), lookups))
+	require.NoError(t, res.Contains(instantCtx(t), lookups))
 
 	return lookups[0].State
 }
@@ -225,7 +225,7 @@ func TestDocker_lookupChangeIsSeenAfterTheCacheTime(t *testing.T) {
 
 	env := newEnv(t)
 
-	rep, err := env.writer.Set(t.Context(), segCats, []string{"Ada", nameGrace})
+	rep, err := env.writer.Set(instantCtx(t), segCats, []string{"Ada", nameGrace})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), rep.Added)
 	assert.Empty(t, rep.Version)
@@ -233,7 +233,7 @@ func TestDocker_lookupChangeIsSeenAfterTheCacheTime(t *testing.T) {
 	assert.Equal(t, segment.Member, stateOf(t, env.relay, " ADA "))
 	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
 
-	_, err = env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	_, err = env.writer.Set(instantCtx(t), segCats, []string{nameGrace, "linus"})
 	require.NoError(t, err)
 
 	// in place, nothing announced: the relay answers from its cache until the entry expires
@@ -251,29 +251,29 @@ func TestDocker_snapshotChangeIsAnnouncedOnce(t *testing.T) {
 
 	env := newEnv(t)
 
-	before, err := env.prov.Version(t.Context(), segVIP)
+	before, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 
-	rep, err := env.writer.Set(t.Context(), segVIP, []string{"a", "b", "c"})
+	rep, err := env.writer.Set(instantCtx(t), segVIP, []string{"a", "b", "c"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), rep.Added)
 	assert.NotEmpty(t, rep.Version)
 
-	after, err := env.prov.Version(t.Context(), segVIP)
+	after, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Contains(t, after, rep.Version)
 	assert.NotEqual(t, before, after)
 	assert.ElementsMatch(t, []string{"a", "b", "c"}, pulled(t, env.prov, segVIP))
 
-	same, err := env.writer.Set(t.Context(), segVIP, []string{"c", "b", "a"})
+	same, err := env.writer.Set(instantCtx(t), segVIP, []string{"c", "b", "a"})
 	require.NoError(t, err)
 	assert.Zero(t, same.Writes)
 
-	unchanged, err := env.prov.Version(t.Context(), segVIP)
+	unchanged, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, after, unchanged, "the same list announces nothing")
 
-	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	_, err = env.writer.Set(instantCtx(t), segVIP, []string{"c", "d", "e", "f"})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, pulled(t, env.prov, segVIP))
 }
@@ -283,19 +283,19 @@ func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
 
 	env := newEnv(t)
 
-	_, err := env.writer.Set(t.Context(), segCats, []string{nameGrace, "linus"})
+	_, err := env.writer.Set(instantCtx(t), segCats, []string{nameGrace, "linus"})
 	require.NoError(t, err)
 
-	_, err = env.writer.Set(t.Context(), segVIP, []string{"c", "d", "e", "f"})
+	_, err = env.writer.Set(instantCtx(t), segVIP, []string{"c", "d", "e", "f"})
 	require.NoError(t, err)
 
-	got, err := env.writer.Contains(t.Context(), segCats, " GRACE ", "ada", "linus")
+	got, err := env.writer.Contains(instantCtx(t), segCats, " GRACE ", "ada", "linus")
 	require.NoError(t, err)
 	assert.Equal(t, []bool{true, false, true}, got)
 
 	var members []string
 
-	for id, memberErr := range env.writer.Members(t.Context(), segVIP) {
+	for id, memberErr := range env.writer.Members(instantCtx(t), segVIP) {
 		require.NoError(t, memberErr)
 
 		members = append(members, id)
@@ -303,7 +303,7 @@ func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{"c", "d", "e", "f"}, members)
 
-	stat, err := env.writer.Stat(t.Context(), segVIP)
+	stat, err := env.writer.Stat(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), stat.Count)
 	require.NotNil(t, stat.Meta)
@@ -320,13 +320,13 @@ func TestDocker_secondWriterIsRefused(t *testing.T) {
 	env := newEnv(t)
 	ref := refOf(segVIP)
 
-	held, err := env.backend.Lock(t.Context(), ref, "someone", time.Minute)
+	held, err := env.backend.Lock(instantCtx(t), ref, "someone", time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	_, err = env.writer.Set(t.Context(), segVIP, []string{"z"})
+	_, err = env.writer.Set(instantCtx(t), segVIP, []string{"z"})
 	require.ErrorIs(t, err, segments.ErrWriterRunning)
-	require.NoError(t, env.backend.Unlock(t.Context(), ref, "someone"))
+	require.NoError(t, env.backend.Unlock(instantCtx(t), ref, "someone"))
 }
 
 func pulled(t *testing.T, prov *valkeysegment.Provider, name string) []string {
@@ -334,7 +334,7 @@ func pulled(t *testing.T, prov *valkeysegment.Provider, name string) []string {
 
 	var out []string
 
-	for id, err := range prov.Members(t.Context(), name) {
+	for id, err := range prov.Members(instantCtx(t), name) {
 		require.NoError(t, err)
 
 		out = append(out, id)
@@ -359,19 +359,19 @@ func TestDocker_largeChangeSwaps(t *testing.T) {
 		first = append(first, "m-"+string(rune('a'+i%26))+"-"+time.Duration(i).String())
 	}
 
-	rep, err := writer.Set(t.Context(), segVIP, first)
+	rep, err := writer.Set(instantCtx(t), segVIP, first)
 	require.NoError(t, err)
 	assert.True(t, rep.Swapped, "the first load of a snapshot set is a swap")
 
 	second := append([]string{"new-1", "new-2"}, first[:1000]...)
 
-	rep, err = writer.Set(t.Context(), segVIP, second)
+	rep, err = writer.Set(instantCtx(t), segVIP, second)
 	require.NoError(t, err)
 	assert.True(t, rep.Swapped)
 	assert.Equal(t, int64(2), rep.Added)
 	assert.Equal(t, int64(2000), rep.Removed)
 
-	stat, err := writer.Stat(t.Context(), segVIP)
+	stat, err := writer.Stat(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1002), stat.Count)
 	assert.Equal(t, int64(2), stat.Meta.Version)
@@ -400,13 +400,13 @@ func TestDocker_Set_diesBeforeSignal(t *testing.T) {
 
 	defs := []segments.Definition{{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: versionOf}}
 	writerOf := func(back store.Store) *segments.Writer {
-		writer, newErr := segments.New(back, defs, segments.WithSwapShare(0), segments.WithWait(instant))
+		writer, newErr := segments.New(back, defs, segments.WithSwapShare(0))
 		require.NoError(t, newErr)
 
 		return writer
 	}
 
-	ctx := t.Context()
+	ctx := instantCtx(t)
 
 	rep, err := writerOf(backend).Set(ctx, segVIP, []string{"a", "b"})
 	require.NoError(t, err)
@@ -450,40 +450,40 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 
 	env := newEnv(t)
 
-	_, err := env.writer.Set(t.Context(), segVIP, []string{"a", "b"})
+	_, err := env.writer.Set(instantCtx(t), segVIP, []string{"a", "b"})
 	require.NoError(t, err)
 
-	before, err := env.prov.Version(t.Context(), segVIP)
+	before, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 
 	mark, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
-	rep, err := env.writer.Record(t.Context(), segVIP, mark)
+	rep, err := env.writer.Record(instantCtx(t), segVIP, mark)
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version)
 	assert.Equal(t, int64(2), rep.MetaVersion)
 
-	after, err := env.prov.Version(t.Context(), segVIP)
+	after, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.NotEqual(t, before, after, "the record announced the change")
 
-	again, err := env.writer.Record(t.Context(), segVIP, mark)
+	again, err := env.writer.Record(instantCtx(t), segVIP, mark)
 	require.NoError(t, err)
 	assert.Zero(t, again.MetaVersion)
 
-	unchanged, err := env.prov.Version(t.Context(), segVIP)
+	unchanged, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, after, unchanged, "a second record of the mark writes nothing")
 
 	next, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
-	kept, err := env.writer.Record(t.Context(), segVIP, next, segments.WithKeyWritten())
+	kept, err := env.writer.Record(instantCtx(t), segVIP, next, segments.WithKeyWritten())
 	require.NoError(t, err)
 	assert.Empty(t, kept.Version)
 
-	final, err := env.prov.Version(t.Context(), segVIP)
+	final, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, after, final, "the key written by the change itself is not written again")
 }

@@ -232,7 +232,7 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 
 	var held bool
 
-	err := r.writer.retry(ctx, func() error {
+	err := retry(ctx, func() error {
 		var lockErr error
 
 		held, lockErr = r.writer.store.Lock(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
@@ -257,7 +257,6 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 
 	keeper, kctx := segmentadmin.StartKeeper(ctx, &segmentadmin.KeeperConfig{
 		LockTTL: r.writer.cfg.lockTTL,
-		Ticker:  r.writer.cfg.ticker,
 		Renew:   r.renewHeld,
 	})
 	r.keeper = keeper
@@ -1052,7 +1051,7 @@ func (r *run) announce(ctx context.Context) error {
 	if r.unproven {
 		err = send() // one attempt: a call that cannot prove its lock does not keep sending
 	} else {
-		err = r.writer.retry(ctx, send)
+		err = retry(ctx, send)
 	}
 
 	if err != nil {
@@ -1321,7 +1320,7 @@ func (w *Writer) setPending(ctx context.Context, lease *store.Lease, key, id str
 		sends    int
 	)
 
-	err := w.retry(ctx, func() error {
+	err := retry(ctx, func() error {
 		sends++
 
 		var setErr error

@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -127,8 +127,6 @@ type Report struct {
 
 // config is what the options of [New] set.
 type config struct {
-	wait      func(ctx context.Context, delay time.Duration) error
-	ticker    segmentadmin.Ticker
 	prefix    string
 	normalize resolver.Normalization
 	maxID     int
@@ -168,18 +166,6 @@ func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL 
 // replaces (default [DefaultSwapShare]). The share is the ids to add and to remove, of every id of the store and of
 // the list.
 func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare = share } }
-
-// WithWait sets the pause between the tries of a step whose reply may have been lost (default a timer). A test passes
-// one that returns at once.
-func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
-	return func(c *config) { c.wait = wait }
-}
-
-// WithTicker sets the ticks of the renewal of the lock (default a timer: every third of the life of the lock). A test
-// passes one that it drives.
-func WithTicker(ticker func(interval time.Duration) (<-chan time.Time, func())) Option {
-	return func(c *config) { c.ticker = ticker }
-}
 
 // CallOption changes one call of a [Writer].
 type CallOption func(*callConfig)
@@ -263,7 +249,6 @@ type Writer struct {
 func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,
-		wait: ctxwait.Sleep,
 	}
 
 	for _, opt := range opts {
@@ -471,7 +456,7 @@ func answered(err error) bool {
 }
 
 // retry runs a step whose reply may be lost up to three times, with a pause between the tries.
-func (w *Writer) retry(ctx context.Context, step func() error) error {
+func retry(ctx context.Context, step func() error) error {
 	var err error
 
 	for try := range tries {
@@ -480,7 +465,7 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 			return err
 		}
 
-		if w.cfg.wait(ctx, retryDelay<<try) != nil {
+		if segseam.Wait(ctx, retryDelay<<try) != nil {
 			return err
 		}
 	}

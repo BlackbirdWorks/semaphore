@@ -37,7 +37,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, 40000))
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 40000))
 
 				return err
 			},
@@ -48,7 +48,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Add(t.Context(), segSet, idsOfLen(0, 40000))
+				_, err := env.writer(t).Add(instantCtx(t), segSet, idsOfLen(0, 40000))
 
 				return err
 			},
@@ -59,7 +59,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Set(t.Context(), segSet, idsOfLen(0, 10), segments.WithDryRun())
+				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 10), segments.WithDryRun())
 
 				return err
 			},
@@ -70,7 +70,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).Remove(t.Context(), segKeys, []string{"nobody"})
+				_, err := env.writer(t).Remove(instantCtx(t), segKeys, []string{"nobody"})
 
 				return err
 			},
@@ -121,7 +121,7 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 				t.Helper()
 
 				_, err := env.store.WriteMeta(
-					t.Context(),
+					instantCtx(t),
 					env.leased(t, segSet, ownerA),
 					redisproto.MetaKey("", segSet),
 					&store.MetaWrite{
@@ -138,7 +138,7 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 				t.Helper()
 
 				_, err := env.store.SetPending(
-					t.Context(),
+					instantCtx(t),
 					env.leased(t, segSet, ownerA),
 					redisproto.MetaKey("", segSet),
 					"change-1",
@@ -175,11 +175,11 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 
 			tt.prepare(t, env)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
-			require.NoError(t, env.store.Unlock(t.Context(), ref, ownerA))
+			require.NoError(t, env.store.Unlock(instantCtx(t), ref, ownerA))
 
 			owner, _ := env.lock(segSet)
 			assert.Equal(t, [2]any{tt.wantItems, tt.wantOwner}, [2]any{env.fake.count(""), owner})
@@ -207,7 +207,7 @@ func TestStore_Unlock_failuresAreReported(t *testing.T) {
 			env := newUnit(t)
 			ref := &store.Ref{Name: segSet, Layout: store.LayoutSet, Key: segSet}
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
@@ -219,7 +219,7 @@ func TestStore_Unlock_failuresAreReported(t *testing.T) {
 				return nil
 			}
 
-			err = env.store.Unlock(t.Context(), ref, ownerA)
+			err = env.store.Unlock(instantCtx(t), ref, ownerA)
 			require.ErrorIs(t, err, errInjected)
 			assert.ErrorContains(t, err, tt.want)
 		})
@@ -234,7 +234,7 @@ func TestStore_Lock_itemIsNoRecordForTheRelay(t *testing.T) {
 	env := newUnit(t)
 	ref := &store.Ref{Name: segSet, Layout: store.LayoutSet, Key: segSet}
 
-	held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+	held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
@@ -302,7 +302,7 @@ func TestStore_sizeEstimateIsNeverBelowTheRule(t *testing.T) {
 			for _, count := range []int{len(ids) - 1, len(ids), len(ids) + 1} {
 				env := newUnit(t)
 
-				_, err := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes)).Add(t.Context(), segSet,
+				_, err := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes)).Add(instantCtx(t), segSet,
 					append(slices.Clone(ids), tt.id(len(ids)))[:count])
 				if count > len(ids) {
 					require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge, "one id more than the estimate allows")

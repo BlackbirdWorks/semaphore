@@ -55,7 +55,7 @@ func TestWriter_Set_diesBeforeSignal(t *testing.T) {
 	mem.FailFrom("ANNOUNCE", 1)
 	mem.FailFrom("WRITEMETA", 1)
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "c"})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, segments.ErrNotAnnounced)
 	assert.Equal(t, []string{"a", "c"}, mem.Members(ref))
 	assert.NotEmpty(t, mem.Hash(vipMeta)[pendingKey])
@@ -67,14 +67,14 @@ func TestWriter_Set_diesBeforeSignal(t *testing.T) {
 	before := len(mem.Calls())
 	next := newWriter(t, mem, segments.WithSwapShare(0)) // a new process: it remembers nothing
 
-	rep, err := next.Set(t.Context(), segVIP, []string{"c", "a"})
+	rep, err := next.Set(instantCtx(t), segVIP, []string{"c", "a"})
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version)
 	assert.Equal(t, int64(2), rep.MetaVersion)
 	assert.Equal(t, 1, countCalls(mem, before, announceVIP))
 	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
 
-	again, err := next.Set(t.Context(), segVIP, []string{"a", "c"})
+	again, err := next.Set(instantCtx(t), segVIP, []string{"a", "c"})
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Version, again.MetaVersion})
 	assert.Equal(t, 1, countCalls(mem, before, announceVIP))
@@ -103,7 +103,7 @@ func TestWriter_Bump_refusedWhileAWriterRuns(t *testing.T) {
 	mem.AfterCall("SETPENDING", func() { // the Set has marked the change and not yet written a batch
 		mem.AfterCall("SETPENDING", nil)
 
-		bumped, bumpErr = bumper.Bump(context.Background(), segVIP)
+		bumped, bumpErr = bumper.Bump(instantCtx(t), segVIP)
 		markDuring = mem.Hash(vipMeta)[pendingKey]
 
 		mem.FailFrom("APPLY", 1) // now the Set dies: its batch, its announcement and its record all fail
@@ -111,7 +111,7 @@ func TestWriter_Bump_refusedWhileAWriterRuns(t *testing.T) {
 		mem.FailFrom("WRITEMETA", 1)
 	})
 
-	_, err := setter.Set(t.Context(), segVIP, []string{"a", "c"})
+	_, err := setter.Set(instantCtx(t), segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, bumpErr, segments.ErrWriterRunning)
 	assert.Empty(t, bumped.Version)
@@ -124,7 +124,7 @@ func TestWriter_Bump_refusedWhileAWriterRuns(t *testing.T) {
 	mem.Heal("WRITEMETA")
 
 	// a change that never reached the relays after the Bump: the next call finds the mark and announces
-	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "c"})
+	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"a", "c"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a", "c"}, mem.Members(ref))
 	assert.NotEmpty(t, rep.Version)
@@ -143,11 +143,11 @@ func TestWriter_Bump_recoversOlderMark(t *testing.T) {
 
 	mem.Fail("WRITEMETA", 1)
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "c"})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
 	require.NotEmpty(t, mem.Hash(vipMeta)[pendingKey])
 
-	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
+	rep, err := newWriter(t, mem).Bump(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version)
 	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
@@ -161,7 +161,7 @@ func TestWriter_Add_nothingNewDropsMark(t *testing.T) {
 	mem.Seed(refOf(segVIP), "a")
 	seedMeta(t, mem, 1)
 
-	rep, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
+	rep, err := newWriter(t, mem).Add(instantCtx(t), segVIP, []string{"a"})
 	require.NoError(t, err)
 	assert.Equal(t, [2]any{"", int64(0)}, [2]any{rep.Version, rep.MetaVersion})
 	assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
@@ -176,7 +176,7 @@ func TestWriter_Set_markFails(t *testing.T) {
 	mem.Seed(ref, "a")
 	mem.FailFrom("SETPENDING", 1)
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"a", "b"})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"a", "b"})
 	require.ErrorIs(t, err, segments.ErrNotMarked)
 	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Equal(t, []string{"a"}, mem.Members(ref)) // nothing was written without the mark
@@ -310,15 +310,15 @@ func TestWriter_reservedMembers(t *testing.T) {
 			for _, remove := range []bool{false, true} {
 				mem := segmentstest.NewMemory()
 
-				writer, err := segments.New(mem, defs, append(tt.opts, segments.WithWait(instant))...)
+				writer, err := segments.New(mem, defs, tt.opts...)
 				require.NoError(t, err)
 
 				var rep *segments.Report
 
 				if remove {
-					rep, err = writer.Remove(t.Context(), "cats", []string{tt.id})
+					rep, err = writer.Remove(instantCtx(t), "cats", []string{tt.id})
 				} else {
-					rep, err = writer.Add(t.Context(), "cats", []string{tt.id})
+					rep, err = writer.Add(instantCtx(t), "cats", []string{tt.id})
 				}
 
 				require.NoError(t, err)
@@ -332,7 +332,7 @@ func TestWriter_reservedMembers(t *testing.T) {
 				if tt.wantInvalid > 0 {
 					assert.Equal(t, 0, countCalls(mem, 0, "APPLY cats"))
 
-					found, containsErr := writer.Contains(t.Context(), "cats", tt.id)
+					found, containsErr := writer.Contains(instantCtx(t), "cats", tt.id)
 					require.NoError(t, containsErr)
 					assert.Equal(t, []bool{false}, found)
 				}
@@ -360,13 +360,13 @@ func TestWriter_Set_swapLeavesNoGap(t *testing.T) {
 		mem.AfterCall("REPLACE", nil)
 		mem.AfterCall("COUNT", nil)
 
-		_, addErr = second.Add(context.Background(), segVIP, []string{"e"})
+		_, addErr = second.Add(instantCtx(t), segVIP, []string{"e"})
 	}
 
 	mem.AfterCall("REPLACE", hook)
 	mem.AfterCall("COUNT", hook) // a writer that counts by a command of its own is stale from here
 
-	rep, err := first.Set(t.Context(), segVIP, []string{"c", "d"})
+	rep, err := first.Set(instantCtx(t), segVIP, []string{"c", "d"})
 	require.NoError(t, err)
 	require.ErrorIs(t, addErr, segments.ErrWriterRunning)
 	assert.True(t, rep.Swapped)
@@ -383,7 +383,7 @@ func TestWriter_Set_panickingSource(t *testing.T) {
 	writer := newWriter(t, mem)
 
 	require.PanicsWithValue(t, "source failed", func() {
-		_, _ = writer.SetFrom(t.Context(), segVIP, panicSource{})
+		_, _ = writer.SetFrom(instantCtx(t), segVIP, panicSource{})
 	})
 	assert.False(t, mem.Held(ref))
 }
@@ -402,7 +402,7 @@ func TestWriter_Set_keysLostReply(t *testing.T) {
 	mem.Seed(ref, "a")
 	mem.LoseReply("APPLY", 1)
 
-	rep, err := newWriter(t, mem).Set(t.Context(), segCats, []string{"a", "b"})
+	rep, err := newWriter(t, mem).Set(instantCtx(t), segCats, []string{"a", "b"})
 	require.ErrorIs(t, err, segments.ErrPartial)
 	assert.Equal(t, []string{"a", "b"}, mem.Members(ref)) // the change was made, its reply was lost
 	assert.Equal(t, int64(1), rep.MetaVersion)
@@ -450,13 +450,13 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 			wantMark := mem.Hash(vipMeta)[pendingKey]
 			require.NotEmpty(t, wantMark)
 
-			held, err := mem.Lock(t.Context(), refOf(segVIP), otherToken, time.Hour)
+			held, err := mem.Lock(instantCtx(t), refOf(segVIP), otherToken, time.Hour)
 			require.NoError(t, err)
 			require.True(t, held)
 
 			before := len(mem.Calls())
 
-			res := tt.call(t.Context(), writer, mark)
+			res := tt.call(instantCtx(t), writer, mark)
 			rep := res.rep
 			require.ErrorIs(t, res.err, segments.ErrWriterRunning)
 			assert.Empty(t, rep.Version)
@@ -534,7 +534,7 @@ func TestWriter_MarkPending_noGap(t *testing.T) {
 	changeAndFail := func() {
 		mem.FailFrom("ANNOUNCE", 1)
 
-		_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
+		_, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"c", "d", "e"})
 		require.ErrorIs(t, err, segments.ErrNotAnnounced)
 
 		mem.Heal("ANNOUNCE")
@@ -560,10 +560,10 @@ func TestWriter_MarkPending_noGap(t *testing.T) {
 		changeAndFail() // the mark is set in one step: C comes after it and replaces it
 	}
 
-	require.NoError(t, writer.Unmark(t.Context(), segVIP, mark)) // the swap of A failed provably
+	require.NoError(t, writer.Unmark(instantCtx(t), segVIP, mark)) // the swap of A failed provably
 	assert.Contains(t, mem.Hash(vipMeta), pendingKey, "the change of C stays marked")
 
-	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(t.Context(), segVIP, []string{"c", "d", "e"})
+	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"c", "d", "e"})
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version, "the repeat tells the relays")
 }
@@ -585,7 +585,7 @@ func TestWriter_Record_laterMarkStays(t *testing.T) {
 		mem.Mark(vipMeta, "later")
 	})
 
-	rep, err := writer.Record(t.Context(), segVIP, mark, segments.WithKeyWritten())
+	rep, err := writer.Record(instantCtx(t), segVIP, mark, segments.WithKeyWritten())
 	require.NoError(t, err)
 	assert.Empty(t, rep.Version, "the mark that the record read was its own")
 	assert.Equal(t, "later", mem.Hash(vipMeta)[pendingKey])
@@ -623,7 +623,7 @@ func TestWriter_Unmark(t *testing.T) {
 				mem.Mark(vipMeta, tt.takeOver)
 			}
 
-			require.NoError(t, writer.Unmark(t.Context(), segVIP, mark))
+			require.NoError(t, writer.Unmark(instantCtx(t), segVIP, mark))
 
 			_, has := mem.Hash(vipMeta)["pending"]
 			assert.Equal(t, tt.wantPending, has)
@@ -639,7 +639,7 @@ func TestWriter_Unmark(t *testing.T) {
 		require.NoError(t, err)
 
 		mem.FailFrom("CLEARPENDING", 1)
-		require.ErrorIs(t, writer.Unmark(t.Context(), segVIP, mark), segments.ErrMetaNotWritten)
+		require.ErrorIs(t, writer.Unmark(instantCtx(t), segVIP, mark), segments.ErrMetaNotWritten)
 	})
 
 	t.Run("zero mark and unknown segment", func(t *testing.T) {
@@ -650,8 +650,8 @@ func TestWriter_Unmark(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		require.ErrorIs(t, writer.Unmark(t.Context(), segVIP, segments.PendingMark{}), segments.ErrNoPendingMark)
-		require.ErrorIs(t, writer.Unmark(t.Context(), segNope, mark), segments.ErrUnknownSegment)
+		require.ErrorIs(t, writer.Unmark(instantCtx(t), segVIP, segments.PendingMark{}), segments.ErrNoPendingMark)
+		require.ErrorIs(t, writer.Unmark(instantCtx(t), segNope, mark), segments.ErrUnknownSegment)
 	})
 }
 
@@ -662,7 +662,7 @@ func TestWriter_Add_pendingMarkUnreadable(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.FailFrom("META", 1)
 
-	_, err := newWriter(t, mem).Add(t.Context(), segVIP, []string{"a"})
+	_, err := newWriter(t, mem).Add(instantCtx(t), segVIP, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
@@ -676,7 +676,7 @@ func TestWriter_Bump_pendingMarkUnreadable(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.FailFrom("META", 1)
 
-	rep, err := newWriter(t, mem).Bump(t.Context(), segVIP)
+	rep, err := newWriter(t, mem).Bump(instantCtx(t), segVIP)
 	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 	require.NotErrorIs(t, err, segments.ErrMetaNotWritten)
 	assert.Empty(t, rep.Version)
@@ -704,10 +704,10 @@ func TestWriter_Bump_repairsUndecodableMeta(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
-	writer, err := segments.New(badMetaStore{Memory: mem}, definitions(), segments.WithWait(instant))
+	writer, err := segments.New(badMetaStore{Memory: mem}, definitions())
 	require.NoError(t, err)
 
-	rep, err := writer.Bump(t.Context(), segVIP)
+	rep, err := writer.Bump(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Version)
 	assert.Equal(t, int64(1), rep.MetaVersion)

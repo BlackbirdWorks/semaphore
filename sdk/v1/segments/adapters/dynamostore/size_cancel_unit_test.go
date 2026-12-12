@@ -35,13 +35,13 @@ func TestStore_Apply_transactionCancelledForSize(t *testing.T) {
 		env := newUnit(t)
 		writer := env.writer(t)
 
-		_, err := writer.Add(t.Context(), segSet, []string{"keep"})
+		_, err := writer.Add(instantCtx(t), segSet, []string{"keep"})
 		require.NoError(t, err)
 
 		before := env.fake.get(dynamoproto.MetaPK(segSet), dynamoproto.SKMeta)
 		padSet(env, segSet)
 
-		_, err = writer.Add(t.Context(), segSet, []string{"more"})
+		_, err = writer.Add(instantCtx(t), segSet, []string{"more"})
 		require.ErrorIs(t, err, dynamoproto.ErrSetTooLarge)
 		require.ErrorIs(t, err, store.ErrRefused)
 		require.NotErrorIs(t, err, segments.ErrPartial)
@@ -56,12 +56,12 @@ func TestStore_Apply_transactionCancelledForSize(t *testing.T) {
 		t.Parallel()
 
 		env := newUnit(t)
-		_, err := env.writer(t).Add(t.Context(), segSet, []string{"keep"})
+		_, err := env.writer(t).Add(instantCtx(t), segSet, []string{"keep"})
 		require.NoError(t, err)
 
 		padSet(env, segSet)
 
-		changed, held, err := env.store.Apply(t.Context(), refOf(segSet), &store.Change{
+		changed, held, err := env.store.Apply(instantCtx(t), refOf(segSet), &store.Change{
 			Token: ownerA, TTL: time.Minute, Batches: [][]string{{"more"}},
 		})
 		require.NoError(t, err)

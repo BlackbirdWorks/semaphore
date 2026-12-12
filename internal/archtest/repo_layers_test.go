@@ -137,6 +137,7 @@ func repositoryRules() []archtest.LayerRule {
 
 		{Path: "pkgs/...", Layer: layerPkgs},
 
+		{Path: "internal/segseam", Layer: layerDomain},
 		{Path: "modules/core/segment", Layer: layerDomain},
 		{Path: "modules/core/clock", Layer: layerDomain},
 		{Path: "modules/core/dto", Layer: layerDomain},

@@ -23,7 +23,7 @@ func TestStore_contract(t *testing.T) {
 	segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
 		t.Helper()
 
-		backend, err := dynamostore.New(client, table, dynamostore.WithWait(immediate))
+		backend, err := dynamostore.New(client, table)
 		require.NoError(t, err)
 
 		return backend, func(ctx context.Context, t *testing.T, ref *store.Ref) {

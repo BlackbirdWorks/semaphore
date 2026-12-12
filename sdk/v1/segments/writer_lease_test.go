@@ -1,6 +1,7 @@
 package segments_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -44,7 +45,9 @@ func (p *probeSource) Next() (segmentadmin.Record, error) {
 }
 
 // streaming runs one of the two streaming calls over the source.
-func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.Source) error {
+func streaming(
+	ctx context.Context, t *testing.T, writer *segments.Writer, remove bool, src segments.Source,
+) error {
 	t.Helper()
 
 	call := writer.AddFrom
@@ -52,7 +55,7 @@ func streaming(t *testing.T, writer *segments.Writer, remove bool, src segments.
 		call = writer.RemoveFrom
 	}
 
-	_, err := call(t.Context(), segVIP, src)
+	_, err := call(ctx, segVIP, src)
 	if err != nil {
 		return fmt.Errorf("streaming call: %w", err)
 	}
@@ -76,7 +79,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			line := newKeeperLine()
 			line.followRenewals(mem, nil)
 
-			first := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+			first := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 			second := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 
 			var refused, tries int
@@ -85,13 +88,13 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			src.onRead = func() {
 				tries++
 
-				_, err := second.Add(t.Context(), segVIP, []string{"x"})
+				_, err := second.Add(instantCtx(t), segVIP, []string{"x"})
 				if errors.Is(err, segments.ErrWriterRunning) {
 					refused++
 				}
 			}
 
-			err := streaming(t, first, remove, src)
+			err := streaming(line.ctx(t), t, first, remove, src)
 			require.NoError(t, err)
 
 			assert.Equal(t, 4, tries)
@@ -136,12 +139,12 @@ func TestWriter_streamingStallLosesTheLock(t *testing.T) {
 				if !took {
 					var err error
 
-					took, err = mem.Lock(t.Context(), refOf(segVIP), otherToken, time.Minute)
+					took, err = mem.Lock(instantCtx(t), refOf(segVIP), otherToken, time.Minute)
 					assert.NoError(t, err)
 				}
 			}
 
-			err := streaming(t, first, remove, src)
+			err := streaming(instantCtx(t), t, first, remove, src)
 
 			require.True(t, took, "the lock had lived its minute: the second writer took it")
 			require.ErrorIs(t, err, segments.ErrLockLost)

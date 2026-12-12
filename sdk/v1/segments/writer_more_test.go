@@ -88,9 +88,9 @@ func TestWriter_AddRemove(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = writer.Remove(t.Context(), tt.segment, tt.input)
+				rep, err = writer.Remove(instantCtx(t), tt.segment, tt.input)
 			} else {
-				rep, err = writer.Add(t.Context(), tt.segment, tt.input)
+				rep, err = writer.Add(instantCtx(t), tt.segment, tt.input)
 			}
 
 			require.NoError(t, err)
@@ -142,15 +142,15 @@ func TestWriter_AddRemove_failures(t *testing.T) {
 
 					var err error
 					if remove {
-						_, err = newWriter(t, mem).Remove(t.Context(), segment, []string{"a"})
+						_, err = newWriter(t, mem).Remove(instantCtx(t), segment, []string{"a"})
 					} else {
-						_, err = newWriter(t, mem).Add(t.Context(), segment, []string{"b"})
+						_, err = newWriter(t, mem).Add(instantCtx(t), segment, []string{"b"})
 					}
 
 					require.ErrorIs(t, err, tt.wantErr)
 					assert.Equal(t, []string{"a"}, mem.Members(refOf(segment)), "the members are kept")
 
-					_, err = newWriter(t, mem).Add(t.Context(), segNope, []string{"a"})
+					_, err = newWriter(t, mem).Add(instantCtx(t), segNope, []string{"a"})
 					require.ErrorIs(t, err, segments.ErrUnknownSegment)
 				})
 			}
@@ -212,9 +212,9 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = writer.Remove(t.Context(), tt.segment, tt.input)
+				rep, err = writer.Remove(instantCtx(t), tt.segment, tt.input)
 			} else {
-				rep, err = writer.Add(t.Context(), tt.segment, tt.input)
+				rep, err = writer.Add(instantCtx(t), tt.segment, tt.input)
 			}
 
 			require.NoError(t, err)
@@ -233,7 +233,7 @@ func TestWriter_Add_batches(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	ids := []string{"a", "b", "c", "d", "e"}
 
-	rep, err := newWriter(t, mem, segments.WithBatchSize(2), segments.WithPipeline(2)).Add(t.Context(), segPlain, ids)
+	rep, err := newWriter(t, mem, segments.WithBatchSize(2), segments.WithPipeline(2)).Add(instantCtx(t), segPlain, ids)
 	require.NoError(t, err)
 
 	// 5 ids, 2 to a command, 2 commands to a round trip: 2 and 2, then 1
@@ -287,7 +287,7 @@ func TestWriter_Bump(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			rep, err := newWriter(t, mem).Bump(t.Context(), tt.segment)
+			rep, err := newWriter(t, mem).Bump(instantCtx(t), tt.segment)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -349,9 +349,9 @@ func TestWriter_AddRemove_dryRun(t *testing.T) {
 
 			writer := newWriter(t, mem)
 			if tt.remove {
-				rep, err = writer.Remove(t.Context(), tt.segment, tt.input, segments.WithDryRun())
+				rep, err = writer.Remove(instantCtx(t), tt.segment, tt.input, segments.WithDryRun())
 			} else {
-				rep, err = writer.Add(t.Context(), tt.segment, tt.input, segments.WithDryRun())
+				rep, err = writer.Add(instantCtx(t), tt.segment, tt.input, segments.WithDryRun())
 			}
 
 			require.NoError(t, err)
@@ -400,9 +400,9 @@ func TestWriter_AddFromRemoveFrom(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = writer.RemoveFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+				rep, err = writer.RemoveFrom(instantCtx(t), segPlain, segments.NewSource(tt.input))
 			} else {
-				rep, err = writer.AddFrom(t.Context(), segPlain, segments.NewSource(tt.input))
+				rep, err = writer.AddFrom(instantCtx(t), segPlain, segments.NewSource(tt.input))
 			}
 
 			require.NoError(t, err)

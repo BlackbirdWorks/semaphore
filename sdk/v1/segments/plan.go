@@ -25,6 +25,7 @@ var (
 // so it is as large as the list; it is safe for concurrent use, and [Diff.Apply] works once.
 type Diff struct {
 	writer    *Writer
+	gate      chan struct{} // holds a token while one Apply runs: a waiting Apply can stop with its context
 	name      string
 	mode      Mode
 	layout    Layout
@@ -35,7 +36,6 @@ type Diff struct {
 	added     int64
 	removed   int64
 	unchanged int64
-	gate      chan struct{} // holds a token while one Apply runs: a waiting Apply can stop with its context
 	applied   bool
 }
 
@@ -62,7 +62,8 @@ func (w *Writer) Diff(ctx context.Context, name string, members []string, opts .
 
 	diff := &Diff{
 		writer: w, name: name, mode: r.seg.mode, layout: r.seg.ref.Layout, opts: slices.Clone(opts),
-		input: slices.Clone(members), gate: make(chan struct{}, 1), added: r.rep.Added, removed: r.rep.Removed, unchanged: r.rep.Unchanged,
+		input: slices.Clone(members), gate: make(chan struct{}, 1),
+		added: r.rep.Added, removed: r.rep.Removed, unchanged: r.rep.Unchanged,
 	}
 
 	for id, state := range r.members {
@@ -113,8 +114,8 @@ func (d *Diff) Removes() iter.Seq[string] { return slices.Values(d.removes) }
 // and writes nothing. Otherwise it writes as [Writer.Set] does for the layout and mode (a lookup segment in place, a
 // snapshot segment staged or swapped and announced once), so a diff applied and a [Writer.Set] leave the same state.
 // The report is that of [Writer.Set]. It returns [ErrReadOnly] on a read-only endpoint, [ErrLockLost] when the lock
-// was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before. Two calls
-// on one diff run one after the other; a call that waits returns the error of its context when that ends.
+// was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before.
+// Two calls on one diff run one after the other; a call that waits returns the error of its context when that ends.
 //
 // Apply does not trust a version that it saved: it reads the store once more under the lock, which costs one more scan
 // of the segment. Why: the one check works for a segment that has no metadata (hand-managed keys) as for one that has,

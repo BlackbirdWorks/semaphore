@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 var errNoAnswer = errors.New("no answer")
@@ -66,8 +67,8 @@ func (b *blockedSource) Next() (segmentadmin.Record, error) {
 }
 
 // driven is a ticker that the test drives: a tick is sent on the channel, and stops nothing.
-func driven(ticks chan time.Time) segmentadmin.Ticker {
-	return func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} }
+func driven(ctx context.Context, ticks chan time.Time) context.Context {
+	return segmentstest.WithTicker(ctx, func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} })
 }
 
 func tick(t *testing.T, ticks chan<- time.Time, spy *renewSpy) {
@@ -128,9 +129,8 @@ func TestImport_keeper(t *testing.T) {
 			out := make(chan result, 1)
 
 			go func() {
-				rep, err := segmentadmin.Import(t.Context(), spy, vipTarget(), src, &segmentadmin.ImportOptions{
-					Token: runToken, LockTTL: time.Minute, Ticker: driven(ticks),
-				})
+				rep, err := segmentadmin.Import(driven(t.Context(), ticks), spy, vipTarget(), src,
+					&segmentadmin.ImportOptions{Token: runToken, LockTTL: time.Minute})
 				out <- result{rep, err}
 			}()
 
@@ -163,14 +163,13 @@ func TestImport_readOnlyIsNotRetried(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{
-		Token: runToken,
-		Wait: func(context.Context, time.Duration) error {
-			waits++
+	ctx := segmentstest.WithWait(t.Context(), func(context.Context, time.Duration) error {
+		waits++
 
-			return nil
-		},
+		return nil
 	})
+
+	_, err = segmentadmin.Import(ctx, store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken})
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 
 	locks := 0
@@ -197,8 +196,7 @@ func TestImport_keeperStopsWhenTheSourcePanics(t *testing.T) {
 	store := admintest.New()
 
 	assert.PanicsWithValue(t, "the input failed", func() {
-		_, _ = segmentadmin.Import(t.Context(), store, vipTarget(), panicSource{}, &segmentadmin.ImportOptions{
-			Token: runToken, Ticker: driven(make(chan time.Time)),
-		})
+		_, _ = segmentadmin.Import(driven(t.Context(), make(chan time.Time)), store, vipTarget(), panicSource{},
+			&segmentadmin.ImportOptions{Token: runToken})
 	})
 }

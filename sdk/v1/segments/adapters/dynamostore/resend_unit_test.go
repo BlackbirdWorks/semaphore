@@ -82,14 +82,16 @@ func TestStore_Apply_renewsBeforeEveryResend(t *testing.T) {
 			env := newUnit(t)
 			ref := refOf(segKeys)
 
-			held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+			held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 			require.NoError(t, err)
 			require.True(t, held)
 
 			before := len(env.fake.operations())
 			env.fake.leaveWrites = tt.resends
 
-			total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+			waits := &recordedWaits{}
+
+			total, held, err := env.store.Apply(waits.ctx(t), ref, &store.Change{
 				Token: ownerA, TTL: time.Minute, Batches: [][]string{{"a", "b"}},
 			})
 			require.NoError(t, err)
@@ -101,7 +103,7 @@ func TestStore_Apply_renewsBeforeEveryResend(t *testing.T) {
 			}
 
 			assert.Equal(t, want, env.fake.operations()[before:], "one renewal immediately before each request")
-			assert.Len(t, *env.waits, tt.resends, "one pause for each resend")
+			assert.Len(t, waits.got(), tt.resends, "one pause for each resend")
 		})
 	}
 }
@@ -114,7 +116,7 @@ func TestStore_Apply_lockLostBetweenResends(t *testing.T) {
 	env := newUnit(t)
 	ref := refOf(segKeys)
 
-	held, err := env.store.Lock(t.Context(), ref, ownerA, time.Minute)
+	held, err := env.store.Lock(instantCtx(t), ref, ownerA, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
@@ -122,7 +124,7 @@ func TestStore_Apply_lockLostBetweenResends(t *testing.T) {
 
 	env.loseLockAtResend(segKeys)
 
-	total, held, err := env.store.Apply(t.Context(), ref, &store.Change{
+	total, held, err := env.store.Apply(instantCtx(t), ref, &store.Change{
 		Token: ownerA, TTL: time.Minute, Batches: [][]string{memberIDs(chunkIDs)},
 	})
 	require.NoError(t, err)
@@ -149,7 +151,7 @@ func TestWriter_lockLostBetweenResends(t *testing.T) {
 	env := newUnit(t)
 	writes := env.loseLockAtResend(segKeys)
 
-	_, err := env.writer(t).Add(t.Context(), segKeys, memberIDs(chunkIDs))
+	_, err := env.writer(t).Add(instantCtx(t), segKeys, memberIDs(chunkIDs))
 	require.ErrorIs(t, err, segments.ErrLockLost)
 	require.ErrorIs(t, err, segments.ErrPartial)
 	assert.ErrorContains(t, err, "25 added and 0 removed were confirmed")

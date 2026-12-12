@@ -7,6 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
@@ -14,17 +15,11 @@ import (
 // LockRenewDivisor is the share of the life of a lock after which a [Keeper] renews it: a third.
 const LockRenewDivisor = 3
 
-// Ticker makes the ticks of a [Keeper]: the channel that delivers one tick for every interval, and the function that
-// stops it. [poller.NewTicker] is the production one; a test passes a channel that it drives.
-type Ticker func(interval time.Duration) (<-chan time.Time, func())
-
 // KeeperConfig sets a [Keeper].
 type KeeperConfig struct {
 	// Renew pushes the life of the lock forward through the fenced renewal of the store. It tells whether the lock is
 	// still the run's. An error is a renewal that got no answer (the network): the keeper tries again at the next tick.
 	Renew func(ctx context.Context) (bool, error)
-	// Ticker makes the ticks. Nil means [poller.NewTicker].
-	Ticker Ticker
 	// LockTTL is the life of the lock; the keeper renews it every third of it.
 	LockTTL time.Duration
 }
@@ -47,12 +42,7 @@ func StartKeeper(ctx context.Context, cfg *KeeperConfig) (*Keeper, context.Conte
 	kctx, cancel := context.WithCancelCause(ctx)
 	keeper := &Keeper{cancel: cancel}
 
-	newTicker := cfg.Ticker
-	if newTicker == nil {
-		newTicker = poller.NewTicker
-	}
-
-	ticks, stop := newTicker(max(cfg.LockTTL/LockRenewDivisor, time.Millisecond))
+	ticks, stop := segseam.NewTicker(ctx, max(cfg.LockTTL/LockRenewDivisor, time.Millisecond))
 
 	keeper.wg.Go(func() {
 		defer stop()

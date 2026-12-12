@@ -2,8 +2,14 @@ package dynamostore_test
 
 import (
 	"context"
-	"time"
+	"testing"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
-// immediate is the pause of a test: none.
-func immediate(context.Context, time.Duration) error { return nil }
+// instantCtx is the context of a call whose pauses end at once.
+func instantCtx(t *testing.T) context.Context {
+	t.Helper()
+
+	return segmentstest.WithInstantWaits(t.Context())
+}

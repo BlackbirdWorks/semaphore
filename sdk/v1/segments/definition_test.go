@@ -131,15 +131,15 @@ func TestNewFromDocument(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	writer, err := segments.NewFromDocument(mem, doc, "main", segments.WithWait(instant))
+	writer, err := segments.NewFromDocument(mem, doc, "main")
 	require.NoError(t, err)
 
-	rep, err := writer.Set(t.Context(), segVIP, []string{"a"})
+	rep, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), rep.Added)
 	assert.NotEmpty(t, mem.Version("my:version"))
 
-	_, err = writer.Set(t.Context(), "static-one", []string{"a"})
+	_, err = writer.Set(instantCtx(t), "static-one", []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 
 	_, err = segments.NewFromDocument(
@@ -200,10 +200,10 @@ func TestDefinitionsOf_connections(t *testing.T) {
 		})
 	}
 
-	writer, err := segments.NewFromDocument(segmentstest.NewMemory(), doc, "east", segments.WithWait(instant))
+	writer, err := segments.NewFromDocument(segmentstest.NewMemory(), doc, "east")
 	require.NoError(t, err)
 
-	_, err = writer.Set(t.Context(), "west-one", []string{"a"})
+	_, err = writer.Set(instantCtx(t), "west-one", []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 }
 

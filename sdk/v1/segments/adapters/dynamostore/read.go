@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
+	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -235,7 +236,7 @@ func (s *Store) getChunk(ctx context.Context, name string, ids []string, present
 
 		request = out.UnprocessedKeys
 
-		err = s.wait(ctx, unprocessedDelay<<try)
+		err = segseam.Wait(ctx, unprocessedDelay<<try)
 		if err != nil {
 			return fmt.Errorf("BatchGetItem: %w", err)
 		}

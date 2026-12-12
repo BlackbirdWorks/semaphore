@@ -1,6 +1,7 @@
 package segments_test
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -65,10 +67,15 @@ func refOf(name string) *store.Ref {
 	return &store.Ref{Name: name, Key: vipKey, Layout: store.LayoutSet}
 }
 
-func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments.Writer {
+// instantCtx is the context of a call whose pauses between tries end at once.
+func instantCtx(t *testing.T) context.Context {
 	t.Helper()
 
-	opts = append([]segments.Option{segments.WithWait(instant)}, opts...)
+	return segmentstest.WithInstantWaits(t.Context())
+}
+
+func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments.Writer {
+	t.Helper()
 
 	writer, err := segments.New(mem, definitions(), opts...)
 	require.NoError(t, err)
@@ -85,13 +92,13 @@ func markUnderLock(
 
 	const owner = "mark-owner"
 
-	held, err := backend.Lock(t.Context(), refOf(name), owner, time.Minute)
+	held, err := backend.Lock(instantCtx(t), refOf(name), owner, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	defer func() { require.NoError(t, backend.Unlock(t.Context(), refOf(name), owner)) }()
+	defer func() { require.NoError(t, backend.Unlock(instantCtx(t), refOf(name), owner)) }()
 
-	mark, err := writer.MarkPending(t.Context(), name, owner)
+	mark, err := writer.MarkPending(instantCtx(t), name, owner)
 	if err != nil {
 		return mark, fmt.Errorf("mark: %w", err)
 	}

@@ -389,7 +389,7 @@ func TestWriter_Set(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(instantCtx(t))
 			t.Cleanup(cancel)
 
 			ref := refOf(tt.segment)
@@ -464,14 +464,14 @@ func TestWriter_Set_twice(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	writer := newWriter(t, mem, segments.WithSwapShare(0))
 
-	first, err := writer.Set(t.Context(), segVIP, []string{"a", "b"})
+	first, err := writer.Set(instantCtx(t), segVIP, []string{"a", "b"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), first.Added)
 
 	calls := len(mem.Calls())
 	version := mem.Version(vipVersion)
 
-	second, err := writer.Set(t.Context(), segVIP, []string{"b", "a"})
+	second, err := writer.Set(instantCtx(t), segVIP, []string{"b", "a"})
 	require.NoError(t, err)
 
 	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2, ObservedVersion: 1}, *second)
@@ -485,7 +485,7 @@ func TestWriter_Set_unknown(t *testing.T) {
 
 	writer := newWriter(t, segmentstest.NewMemory())
 
-	_, err := writer.Set(t.Context(), segNope, []string{"a"})
+	_, err := writer.Set(instantCtx(t), segNope, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 }
 
@@ -494,7 +494,7 @@ func TestWriter_Set_source(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(t.Context(), segVIP, failing{})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(instantCtx(t), segVIP, failing{})
 	require.ErrorIs(t, err, errSource)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
 	assert.False(t, mem.Held(refOf(segVIP)))

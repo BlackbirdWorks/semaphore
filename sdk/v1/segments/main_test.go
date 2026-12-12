@@ -1,10 +1,8 @@
 package segments_test
 
 import (
-	"context"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/leakwait"
@@ -19,5 +17,3 @@ func TestMain(m *testing.M) {
 	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the writer or a client of valkey-go",
 		leakwait.Contains("valkey-go", "/sdk/v1/segments.", "segmentadmin.StartKeeper")))
 }
-
-func instant(context.Context, time.Duration) error { return nil }

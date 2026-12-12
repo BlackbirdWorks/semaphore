@@ -17,7 +17,7 @@ func TestWriter_removingTheLastMemberOfASet(t *testing.T) {
 	t.Parallel()
 
 	env := newRig(t)
-	ctx := t.Context()
+	ctx := instantCtx(t)
 
 	_, err := env.writer.Add(ctx, segSet, []string{onlyMember})
 	require.NoError(t, err)

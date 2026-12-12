@@ -52,8 +52,8 @@ func dynamoBackend(
 }
 
 // NewDynamoBackend is the backend of a table, read and written with the client of the caller.
-func NewDynamoBackend(client dynamostore.API, table string, opts ...dynamostore.Option) (*Backend, error) {
-	seg, err := dynamostore.New(client, table, opts...)
+func NewDynamoBackend(client dynamostore.API, table string) (*Backend, error) {
+	seg, err := dynamostore.New(client, table)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
 	}
