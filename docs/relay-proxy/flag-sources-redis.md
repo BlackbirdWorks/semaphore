@@ -258,7 +258,8 @@ What happens in a failover:
 - Replication is asynchronous: a write that the old master acknowledged just before the failover can be lost. Check the
   flags you wrote shortly before a failover, and write them again if they are gone.
 - A relay that starts when no sentinel answers, or with a wrong `masterName`, behaves as one that starts with an
-  unreachable server: it is ready when `startTimeout` passes and tries again at each poll.
+  unreachable server: it is not ready, tries again at each poll, and the start fails when `startTimeout` passes with
+  the source still unread.
 - A wrong sentinel password fails the connection as a store that cannot be reached, and never prints a password or an
   address. The status text differs by kind: `valkey` says the store refused the credentials, `redis` says the store is
   unavailable (go-redis hands over the answers of all sentinels in one error).
