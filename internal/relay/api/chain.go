@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"path"
+	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -103,7 +103,7 @@ func (s *Server) tracingOptions() []tracing.Option {
 // later (the flag set, the error) are added to it through the logging middleware.
 func (s *Server) requestLogger() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		return logging.Handler(next, logging.WithLogger(s.logger))
+		return logging.Handler(next, logging.WithLogger(s.logger), logging.WithStats(s.services.Metrics.RequestLoggerStats()))
 	}
 }
 
@@ -180,38 +180,32 @@ func copyRequestState(dst, src *http.Request) {
 	}
 }
 
-// IsHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
-// listener does before the router. It builds nothing for a path that is clean already, which is every path a client
-// SDK calls: the answer is the one of [path.Clean]("/"+requestPath) in every case.
-func IsHealthPath(requestPath string) bool {
-	rel := cleanedPath(requestPath)
-
-	for _, health := range healthPaths() {
-		if len(health) == len(rel)+1 && health[1:] == rel {
-			return true
-		}
+// IsHealthPath reports whether the escaped path of a request ([url.URL.EscapedPath]) is one of the health and probe
+// endpoints, once cleaned like the listener does before the router: the answer is the one of [cleanpath.Clean]. A
+// path that is clean already, which is every path a client SDK calls, builds nothing. An encoded dot ("%2e") is a dot
+// segment and an encoded slash ("%2f") is data in its segment, as for the router; a trailing slash is kept, so
+// "/health/" is not the health endpoint, as the router sees it.
+func IsHealthPath(escapedPath string) bool {
+	cleaned := cleanpath.Clean(escapedPath, cleanpath.KeepSlash)
+	if slices.Contains(healthPaths(), cleaned) {
+		return true
 	}
 
-	return false
-}
-
-// IsAdminPath reports whether the path of a request is under /admin/, once cleaned like the listener does before the
-// router (see [IsHealthPath]).
-func IsAdminPath(requestPath string) bool {
-	return strings.HasPrefix(cleanedPath(requestPath), "admin/")
-}
-
-// cleanedPath returns [path.Clean]("/"+requestPath) without its leading slash. A path that has no empty segment, no
-// segment that starts with a dot and no trailing slash is its own clean form, and it is returned as it is (the
-// answer for a slash is the empty string); any other path is cleaned.
-func cleanedPath(requestPath string) string {
-	rel := strings.TrimLeft(requestPath, "/")
-	if rel == "" || (!strings.HasPrefix(rel, ".") && !strings.HasSuffix(rel, "/") &&
-		!strings.Contains(rel, "//") && !strings.Contains(rel, "/.")) {
-		return rel
+	// the router decodes the escapes of a segment ("/%68ealth" is the route "/health"): a name that is written with
+	// escapes is the endpoint too. An escaped slash cannot make one, it would leave a second slash in the text.
+	if !strings.Contains(cleaned, "%") {
+		return false
 	}
 
-	return strings.TrimPrefix(path.Clean("/"+requestPath), "/")
+	decoded, err := url.PathUnescape(cleaned)
+
+	return err == nil && slices.Contains(healthPaths(), decoded)
+}
+
+// IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does
+// before the router (see [IsHealthPath]).
+func IsAdminPath(escapedPath string) bool {
+	return strings.HasPrefix(cleanpath.Clean(escapedPath, cleanpath.KeepSlash), "/admin/")
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
@@ -222,7 +216,7 @@ func (s *Server) adminTracing() middleware.Func {
 		traced := s.tracing()(next)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if IsAdminPath(r.URL.Path) {
+			if IsAdminPath(r.URL.EscapedPath()) {
 				traced.ServeHTTP(w, r)
 
 				return
@@ -239,7 +233,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.
 		chain = append(chain, s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
-			return !IsHealthPath(r.URL.Path)
+			return !IsHealthPath(r.URL.EscapedPath())
 		})))
 	}
 
