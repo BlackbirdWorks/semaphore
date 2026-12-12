@@ -17,8 +17,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )

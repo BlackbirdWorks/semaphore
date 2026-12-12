@@ -6,7 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
 // The names of the expression placeholders, and the expressions that the reads send.

@@ -13,7 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

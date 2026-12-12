@@ -34,9 +34,9 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
-		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
-		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
-		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema", "dynamoschema": "dynamoschema",
+		"store": "store", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
+		"adapters/postgresstore": "postgresstore",
+		"adapters/mongostore":    "mongostore",
 		"adapters/dynamodbstore": "dynamodbstore",
 		"usagetest":              "usagetest", "internal/kvstore": "kvstore",
 	} {
@@ -59,25 +59,36 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 // publicUsageModule is the import path of the public usage family.
 const publicUsageModule = "github.com/blackbirdworks/semaphore/sdk/v1/usage"
 
-// usageProductFiles lists the non-test Go files of the public usage packages (the package, store, layout,
-// adapters/valkeystore and usagetest), as paths.
+// usagekitDir and usagekitModule are the helper packages of the family (key layout, SQLSTATE, DynamoDB and MongoDB
+// schemas) that the exporters and the relay share with the adapters; users never import them, and they follow the
+// same import boundary as the public packages.
+const (
+	usagekitDir    = "../../internal/usagekit"
+	usagekitModule = "github.com/blackbirdworks/semaphore/internal/usagekit"
+)
+
+// usageProductFiles lists the non-test Go files of the public usage packages (the package, store,
+// adapters/valkeystore and usagetest) and of internal/usagekit, as paths.
 func usageProductFiles(t *testing.T) []string {
 	t.Helper()
 
 	var files []string
 
-	err := filepath.WalkDir(publicUsageDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
+	for _, dir := range []string{publicUsageDir, usagekitDir} {
+		err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
 
-		if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-			files = append(files, path)
-		}
+			if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				files = append(files, path)
+			}
 
-		return nil
-	})
-	require.NoError(t, err)
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
 	require.NotEmpty(t, files)
 
 	return files
@@ -128,6 +139,12 @@ func underModule(importPath, module string) bool {
 	return importPath == module || strings.HasPrefix(importPath, module+"/")
 }
 
+// inUsageFamily reports that the import path is a package of the public usage family or of its helpers.
+func inUsageFamily(importPath string) bool {
+	return importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/") ||
+		strings.HasPrefix(importPath, usagekitModule+"/")
+}
+
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
 // (not in adapters/redisstore), go-redis (in adapters/redisstore only) and the other packages of the family: no
 // internal package of the repository, no relay, no exporter framework, no huma, no tracing library. Only usagetest
@@ -148,7 +165,7 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 			importPath, _ := strconv.Unquote(spec.Path.Value)
 			first, _, _ := strings.Cut(importPath, "/")
 			standard := !strings.Contains(first, ".")
-			family := importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/")
+			family := inUsageFamily(importPath)
 			testSupport := support &&
 				(importPath == "testing" || strings.HasPrefix(importPath, "github.com/stretchr/testify"))
 

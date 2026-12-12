@@ -20,8 +20,8 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or

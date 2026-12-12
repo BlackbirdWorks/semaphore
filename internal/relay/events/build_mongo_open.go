@@ -9,9 +9,9 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 )
 
 // mongoCloseTimeout bounds the disconnect of the client of a reader.

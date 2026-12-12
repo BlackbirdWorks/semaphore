@@ -8,7 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 )
 
 // fieldN is the count of a bucket.

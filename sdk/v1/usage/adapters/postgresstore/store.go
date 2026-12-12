@@ -28,7 +28,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

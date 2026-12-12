@@ -3,8 +3,8 @@ package dynamodbexporter
 import (
 	"context"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 )
 
 // state is what the exporter makes of the answer to one item.
