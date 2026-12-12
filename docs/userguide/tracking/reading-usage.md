@@ -140,7 +140,7 @@ The roll-up that folds closed DynamoDB buckets is a writer with its own package,
 
 ## One number for a flag
 
-`Total(ctx, from, flag)` is the count of one flag from `from` until now. A flag with no usage is a zero count, not an
+`Total(ctx, from, flag)` is the count of one flag from `from` to the end of the current hour. A flag with no usage is a zero count, not an
 error. `from` must be before now (`usage.ErrInvalidPeriod` otherwise). The count covers whole buckets: `from` is rounded
 down to the start of its hour (to the start of its day when only daily buckets can answer), and `total.From` and
 `total.To` say which period the number is for (`sdk/v1/usage/query.go:277`, `doc.go`).
@@ -189,8 +189,8 @@ this means:
   the greater of what the writers' items sum to and what is already stored, so a number never goes down.
   The relay's `dynamodb` exporter does this by default (`rollUp: true`); the table layout is on the
   [DynamoDB exporter](../integrations/exporters/dynamodb.md#global-tables) page.
-- The last use of a flag is one shared item: the later write wins, so across regions it can be minutes off. Use it for
-  "unused for days".
+- The last use of a flag is one shared item: the later write wins, so across regions it can be off by 10 minutes plus a
+  flush interval plus the replication lag. Use it for "unused for days".
 
 Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package. It needs
 `dynamodb:Query`, `dynamodb:BatchGetItem`, `dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` on the table, and
