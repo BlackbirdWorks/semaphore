@@ -1,4 +1,14 @@
-package dynamodbstore
+// Package dynamodbrollup is the writer side of the DynamoDB usage adapters: a [Roller] folds the closed buckets of the
+// usage table that the relay's dynamodb exporter writes into one aggregate item for each shard of a bucket, so that
+// the reader (package dynamodbstore) answers a flag of a closed bucket from one small item. The roll-up only adds
+// aggregates and markers: it never changes or deletes a packed item, and several rollers (in several regions, at
+// once) may fold the same bucket.
+//
+// Use: `roller, err := dynamodbrollup.New(client, dynamodbrollup.WithTable("semaphore_usage"))`, then
+// `roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{From: from, FlagSets: sets})` on a schedule. The client needs
+// dynamodb:Query, dynamodb:BatchGetItem, dynamodb:BatchWriteItem and dynamodb:UpdateItem on the table; the roller
+// never closes it and adds no spans (the caller's client carries the instrumentation).
+package dynamodbrollup
 
 import (
 	"cmp"
@@ -20,6 +30,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+type item = dynamoitems.Item
+
 // The codes of the answers of the service that are about the items of one bucket.
 const (
 	codeValidation     = "ValidationException"
@@ -39,14 +51,17 @@ var (
 	// ErrInvalidFlagSet is returned by [Roller.RollUp] for a flag set name that cannot be stored (not UTF-8 or over 1,024
 	// bytes), before anything is folded.
 	ErrInvalidFlagSet = errors.New("usage: roll-up: a flag set name cannot be stored")
-	// ErrNilRollUpClient is returned by [NewRoller] when the client is nil.
-	ErrNilRollUpClient = errors.New("usage: nil dynamodb client for the roll-up")
+	// ErrNilClient is returned by [New] when the client is nil.
+	ErrNilClient = errors.New("usage: nil dynamodb client for the roll-up")
+	// ErrInvalidTable is returned by [New] for a table name that DynamoDB does not accept: 3 to 255 characters of A-Z,
+	// a-z, 0-9, _, - and dot.
+	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
 
-// RollUpClient is what the roll-up needs of the DynamoDB client: the reads of [Client], BatchWriteItem (the shard
-// aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
-type RollUpClient interface {
-	Client
+// Client is what the roll-up needs of the DynamoDB client: Query and BatchGetItem for the reads, BatchWriteItem (the
+// shard aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
+type Client interface {
+	dynamoitems.Client
 	UpdateItem(
 		ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
 	) (*dynamodb.UpdateItemOutput, error)
@@ -55,7 +70,41 @@ type RollUpClient interface {
 	) (*dynamodb.BatchWriteItemOutput, error)
 }
 
-var _ RollUpClient = (*dynamodb.Client)(nil)
+var _ Client = (*dynamodb.Client)(nil)
+
+// DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
+const DefaultTable = dynamoschema.DefaultTable
+
+type config struct {
+	now            func() time.Time
+	table          string
+	requestTimeout time.Duration
+}
+
+// Option changes how [New] builds the roller.
+type Option func(*config)
+
+// WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
+// [ErrInvalidTable] from [New].
+func WithTable(table string) Option { return func(c *config) { c.table = table } }
+
+// WithNow sets the clock that tells which buckets are old enough to fold and which items have expired. It exists for
+// tests and for replaying a past run; the default is the real clock ([time.Now]). A nil function keeps the default.
+func WithNow(now func() time.Time) Option {
+	return func(c *config) {
+		if now != nil {
+			c.now = now
+		}
+	}
+}
+
+// WithRequestTimeout gives each call of the roller to DynamoDB (one Query, one BatchGetItem, one BatchWriteItem or one
+// UpdateItem, with the retries of the client) a deadline of its own, while the fold as a whole stays unbounded (a big
+// fold is a few hundred calls). Without it a call whose response stalls after the headers holds the caller until its
+// context ends. Zero or less sets no bound.
+func WithRequestTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.requestTimeout = max(timeout, 0) }
+}
 
 // RollUpOptions say what one call of [Roller.RollUp] folds.
 type RollUpOptions struct {
@@ -88,37 +137,45 @@ type RollUpReport struct {
 	Reads, Writes int
 }
 
-// Roller folds the closed buckets of the table of the exporter into aggregates, so that [Store.Counts] reads a flag of
+// Roller folds the closed buckets of the table of the exporter into aggregates, so that the reader adapter
+// (package dynamodbstore) reads a flag of
 // a closed bucket from one small item. It is safe for concurrent use when the client is, and several rollers (in
 // several regions, at once) may fold the same bucket: a fold is a pure function of the packed items it finds, writes
 // absolute values, and never changes or deletes a packed item.
 type Roller struct {
-	client RollUpClient
-	store  *Store
+	client Client
+	items  dynamoitems.Reader
 }
 
-// NewRoller returns the roller on the client for the table of the exporter ([WithTable], the default is
-// [DefaultTable]). The options are those of [New] and [WithRequestTimeout].
-func NewRoller(client RollUpClient, opts ...Option) (*Roller, error) {
+// New returns the roller on the caller's client for the table of the exporter ([WithTable], the default is
+// [DefaultTable]). A nil client is [ErrNilClient] and a table name that DynamoDB does not accept is [ErrInvalidTable];
+// both are reported here, not at the first call. The options are [WithTable], [WithNow] and [WithRequestTimeout].
+func New(client Client, opts ...Option) (*Roller, error) {
 	if client == nil {
-		return nil, ErrNilRollUpClient
+		return nil, ErrNilClient
 	}
 
-	cfg := config{}
+	cfg := config{now: time.Now, table: DefaultTable}
+
 	for _, opt := range opts {
-		opt(&cfg)
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	if cfg.table == "" {
+		cfg.table = DefaultTable
+	}
+
+	if !dynamoitems.ValidTable(cfg.table) {
+		return nil, ErrInvalidTable
 	}
 
 	if cfg.requestTimeout > 0 {
 		client = boundedClient{client: client, timeout: cfg.requestTimeout}
 	}
 
-	reader, err := New(client, opts...)
-	if err != nil {
-		return nil, err
-	}
-
-	return &Roller{client: client, store: reader}, nil
+	return &Roller{client: client, items: dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}}, nil
 }
 
 // counters is the calls of one RollUp, safe for the parallel shards.
@@ -148,7 +205,7 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 		return RollUpReport{}, wrap("roll-up", invalid)
 	}
 
-	now := r.store.items.Instant()
+	now := r.items.Instant()
 	until := opts.Until
 
 	if until.IsZero() {
@@ -273,7 +330,7 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 		byPartition[partition] = append(byPartition[partition], i)
 	}
 
-	now := r.store.items.Instant()
+	now := r.items.Instant()
 
 	reads := &markerReads{out: out, byPartition: byPartition, now: now}
 
@@ -281,7 +338,7 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 
 	for chunk := range dynamoitems.ChunksOf(keys) {
 		tasks = append(tasks, func(ctx context.Context) error {
-			reads.chunk(ctx, r.store, chunk, consistent)
+			reads.chunk(ctx, r.items, chunk, consistent)
 
 			return nil
 		})
@@ -324,13 +381,13 @@ func (m *markerReads) take(held item) {
 
 // chunk reads one chunk of keys. A chunk that fails is read again key by key, so that one key that stays unprocessed
 // (or is refused) fails only its own buckets: the others keep their answers and the caller goes on with them.
-func (m *markerReads) chunk(ctx context.Context, from *Store, keys []item, consistent bool) {
-	if from.items.GetChunk(ctx, keys, consistent, m.take) == nil {
+func (m *markerReads) chunk(ctx context.Context, from dynamoitems.Reader, keys []item, consistent bool) {
+	if from.GetChunk(ctx, keys, consistent, m.take) == nil {
 		return
 	}
 
 	for _, key := range keys {
-		err := from.items.GetChunk(ctx, []item{key}, consistent, m.take)
+		err := from.GetChunk(ctx, []item{key}, consistent, m.take)
 		if err == nil {
 			continue
 		}
@@ -500,7 +557,7 @@ func (r *Roller) readStored(
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
 	each := aggs.Collect(fold.now)
-	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(held item) bool {
+	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(held item) bool {
 		each(held)
 
 		return true
@@ -522,7 +579,7 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(held item) bool {
+	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(held item) bool {
 		got, ok := dynamoitems.ReadBucket(held, partition, fold.now)
 		if !ok {
 			return true
@@ -569,7 +626,7 @@ func (r *Roller) shard(
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(item item) bool {
+	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(item item) bool {
 		for flag, count := range dynamoitems.ReadPacked(item, partition, fold.now) {
 			sums[flag] += count
 		}
@@ -668,7 +725,7 @@ func (r *Roller) writePlans(
 func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 	parts := dynamoschema.SplitTotals(plan.totals)
 	out := make([]item, len(parts))
-	wrote := r.store.items.Instant()
+	wrote := r.items.Instant()
 	gen := rand.Text()
 
 	for i, part := range parts {
@@ -700,7 +757,7 @@ func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 // marker: that only costs a further fold.
 func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, pass int, expire int64) error {
 	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(r.store.items.Table),
+		TableName: aws.String(r.items.Table),
 		Key:       dynamoitems.KeyOf(fold.aggregate(), dynamoschema.MarkerSK),
 		UpdateExpression: aws.String(
 			"SET #at = :at, #pass = :pass, #final = :final, #confirmed = :confirmed, #exp = :exp"),
@@ -710,7 +767,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 			"#confirmed": dynamoschema.AttrConfirmed, "#exp": dynamoschema.AttrExp,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":at": dynamoitems.NumAttr(r.store.items.Instant()), ":pass": dynamoitems.NumAttr(int64(pass)),
+			":at": dynamoitems.NumAttr(r.items.Instant()), ":pass": dynamoitems.NumAttr(int64(pass)),
 			":final":     &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassFinal},
 			":confirmed": &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassConfirm},
 			":exp":       dynamoitems.NumAttr(max(expire, fold.retainUntil())),
@@ -769,7 +826,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		}
 
 		out, err := r.client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
-			RequestItems: map[string][]types.WriteRequest{r.store.items.Table: pending},
+			RequestItems: map[string][]types.WriteRequest{r.items.Table: pending},
 		})
 
 		run.add(func(rep *RollUpReport) { rep.Writes++ })
@@ -782,7 +839,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 			return fmt.Errorf("%w", store.ErrUnexpectedReply)
 		}
 
-		left := out.UnprocessedItems[r.store.items.Table]
+		left := out.UnprocessedItems[r.items.Table]
 		written := len(pending) - len(left)
 
 		run.add(func(rep *RollUpReport) { rep.ItemsWritten += written })
@@ -794,4 +851,8 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 	}
 
 	return fmt.Errorf("%w", dynamoitems.ErrUnprocessed)
+}
+
+func wrap(op string, err error) error {
+	return fmt.Errorf("usage dynamodbrollup adapter: %s: %w", op, err)
 }

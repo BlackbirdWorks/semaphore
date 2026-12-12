@@ -30,7 +30,7 @@
 // partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A last use is
 // one shared item for each flag.
 //
-// Roll-up: [Roller.RollUp] folds closed buckets into one item for each shard of the bucket ("u4#<h|d>#<bucket>#<flag
+// Roll-up: the roller of package dynamodbrollup folds closed buckets into one item for each shard of the bucket ("u4#<h|d>#<bucket>#<flag
 // set>", sort key the two hexadecimal digits of the shard): the attribute "c" maps each flag of the shard to its
 // total in the bucket, "pass", "at" and "gen" (a token of the write) say which write made it, "exp" when it expires.
 // A shard whose map would pass the size budget of the packed items ([dynamoschema.MaxItemBytes]) is cut into parts
@@ -93,12 +93,6 @@ import (
 // DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
 const DefaultTable = dynamoschema.DefaultTable
 
-// The bounds of a table name of DynamoDB.
-const (
-	minTableName = 3
-	maxTableName = 255
-)
-
 var (
 	// ErrNilClient is returned by [New] when the client is nil.
 	ErrNilClient = errors.New("usage: nil dynamodb client")
@@ -122,17 +116,16 @@ type Client interface {
 var _ Client = (*dynamodb.Client)(nil)
 
 type config struct {
-	now            func() time.Time
-	table          string
-	timeout        time.Duration
-	requestTimeout time.Duration
+	now     func() time.Time
+	table   string
+	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
 type Option func(*config)
 
 // WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
-// [ErrInvalidTable] from [New] and [NewRoller].
+// [ErrInvalidTable] from [New].
 func WithTable(table string) Option { return func(c *config) { c.table = table } }
 
 // WithNow sets the clock that tells which items have expired; the default is [time.Now]. A nil function keeps the
@@ -151,14 +144,6 @@ func WithNow(now func() time.Time) Option {
 // bound.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
-}
-
-// WithRequestTimeout is for [NewRoller]: each call of the roller to DynamoDB (one Query, one BatchGetItem, one
-// BatchWriteItem or one UpdateItem, with the retries of the client) gets this deadline of its own, while the fold as a
-// whole stays unbounded (a big fold is a few hundred calls). Without it a call whose response stalls after the headers
-// holds the caller until its context ends. Zero or less sets no bound; [New] ignores it.
-func WithRequestTimeout(timeout time.Duration) Option {
-	return func(c *config) { c.requestTimeout = max(timeout, 0) }
 }
 
 // Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.
@@ -189,28 +174,13 @@ func New(client Client, opts ...Option) (*Store, error) {
 		cfg.table = DefaultTable
 	}
 
-	if !validTable(cfg.table) {
+	if !dynamoitems.ValidTable(cfg.table) {
 		return nil, ErrInvalidTable
 	}
 
 	reader := dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}
 
 	return &Store{items: reader, timeout: cfg.timeout}, nil
-}
-
-func validTable(name string) bool {
-	if len(name) < minTableName || len(name) > maxTableName {
-		return false
-	}
-
-	for _, char := range name {
-		letter := char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9'
-		if !letter && char != '_' && char != '-' && char != '.' {
-			return false
-		}
-	}
-
-	return true
 }
 
 // bound limits the context of one call to the read timeout of the store, if it has one.

@@ -1,4 +1,4 @@
-package dynamodbstore_test
+package dynamodbrollup_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
@@ -80,7 +80,7 @@ func TestRoller_RollUp_CancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := w.roller(t, w.client).RollUp(ctx, &dynamodbstore.RollUpOptions{
+	_, err := w.roller(t, w.client).RollUp(ctx, &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollEnd().Add(24 * time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -94,16 +94,16 @@ func TestNewRoller_RequestTimeout(t *testing.T) {
 
 	tests := []struct {
 		name string
-		opts []dynamodbstore.Option
+		opts []dynamodbrollup.Option
 		want bool
 	}{
 		{
 			name: "a request timeout",
-			opts: []dynamodbstore.Option{dynamodbstore.WithRequestTimeout(time.Minute)},
+			opts: []dynamodbrollup.Option{dynamodbrollup.WithRequestTimeout(time.Minute)},
 			want: true,
 		},
 		{name: "none", want: false},
-		{name: "zero", opts: []dynamodbstore.Option{dynamodbstore.WithRequestTimeout(0)}, want: false},
+		{name: "zero", opts: []dynamodbrollup.Option{dynamodbrollup.WithRequestTimeout(0)}, want: false},
 	}
 
 	for _, row := range tests {
@@ -116,10 +116,10 @@ func TestNewRoller_RequestTimeout(t *testing.T) {
 
 			client := &refusing{Client: w.client}
 			opts := append(
-				[]dynamodbstore.Option{dynamodbstore.WithNow(w.table.Now), dynamodbstore.WithTable(rollTable)},
+				[]dynamodbrollup.Option{dynamodbrollup.WithNow(w.table.Now), dynamodbrollup.WithTable(rollTable)},
 				row.opts...)
 
-			roller, err := dynamodbstore.NewRoller(client, opts...)
+			roller, err := dynamodbrollup.New(client, opts...)
 			require.NoError(t, err)
 
 			_, err = roller.RollUp(t.Context(), w.window())

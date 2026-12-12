@@ -67,6 +67,9 @@ type fakeTable struct {
 var _ dynamodbstore.Client = (*fakeTable)(nil)
 
 // strOf is the string of an attribute value.
+// codeValidation is the code of an answer that is about the request, not the run.
+const codeValidation = "ValidationException"
+
 func strOf(attr types.AttributeValue) string {
 	got, _ := attr.(*types.AttributeValueMemberS)
 	if got == nil {

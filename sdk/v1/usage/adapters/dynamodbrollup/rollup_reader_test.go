@@ -1,4 +1,4 @@
-package dynamodbstore_test
+package dynamodbrollup_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
@@ -60,8 +60,8 @@ func (s slowWrites) BatchWriteItem(
 }
 
 var (
-	_ dynamodbstore.RollUpClient = beforeWrites{}
-	_ dynamodbstore.RollUpClient = slowWrites{}
+	_ dynamodbrollup.Client = beforeWrites{}
+	_ dynamodbrollup.Client = slowWrites{}
 )
 
 // packedWith puts the totals of one writer in the hour of the tests with an expiry of the caller.

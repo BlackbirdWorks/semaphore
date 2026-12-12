@@ -1,4 +1,4 @@
-package dynamodbstore_test
+package dynamodbrollup_test
 
 import (
 	"fmt"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
@@ -20,7 +21,7 @@ import (
 type reproWorld struct {
 	table *ddbglobal.Table
 	slow  map[string]time.Duration // partition + "|" + sort key -> lag
-	east  *dynamodbstore.Roller
+	east  *dynamodbrollup.Roller
 	west  *dynamodbstore.Store
 }
 
@@ -36,10 +37,10 @@ func newReproWorld(t *testing.T) *reproWorld {
 		return lag, ok
 	})
 
-	east, err := dynamodbstore.NewRoller(
+	east, err := dynamodbrollup.New(
 		table.Region("east"),
-		dynamodbstore.WithTable(rollTable),
-		dynamodbstore.WithNow(table.Now),
+		dynamodbrollup.WithTable(rollTable),
+		dynamodbrollup.WithNow(table.Now),
 	)
 	require.NoError(t, err)
 
@@ -79,7 +80,7 @@ func (w *reproWorld) advanceTo(at time.Time) { w.table.Advance(at.Sub(w.table.No
 func (w *reproWorld) fold(t *testing.T) {
 	t.Helper()
 
-	_, err := w.east.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	_, err := w.east.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
@@ -287,16 +288,16 @@ func TestRoller_Markers_RepeatedBucketsKeepEveryPosition(t *testing.T) {
 	require.NoError(t, err)
 
 	// 101 distinct buckets (two requests of at most 100 keys), the folded one is the 101st; a 102nd position repeats it
-	refs := make([]dynamodbstore.BucketRef, 102)
+	refs := make([]dynamodbrollup.BucketRef, 102)
 	for i := range 100 {
-		refs[i] = dynamodbstore.BucketRef{
+		refs[i] = dynamodbrollup.BucketRef{
 			FlagSet: rollSet,
 			Kind:    store.Hour,
 			Start:   rollHour().Add(-time.Duration(i+1) * time.Hour),
 		}
 	}
 
-	refs[100] = dynamodbstore.BucketRef{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()}
+	refs[100] = dynamodbrollup.BucketRef{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()}
 	refs[101] = refs[100]
 
 	got, err := roller.Markers(t.Context(), refs)
@@ -321,5 +322,5 @@ func TestRoller_RollUp_FromInsideABucketLeavesItOut(t *testing.T) {
 
 	report, err := w.roller(t, w.client).RollUp(t.Context(), opts)
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbstore.RollUpReport{BucketsWaiting: 1}, report, "only the next hour, which is young")
+	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsWaiting: 1}, report, "only the next hour, which is young")
 }

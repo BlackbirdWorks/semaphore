@@ -1,4 +1,4 @@
-package dynamodbstore_test
+package dynamodbrollup_test
 
 import (
 	"fmt"
@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
@@ -86,7 +87,7 @@ type propWorld struct {
 	totals map[string]map[string]int64 // writer -> flag -> running total
 	truth  map[string]int64
 	vers   map[string]int64
-	rolls  map[string]*dynamodbstore.Roller
+	rolls  map[string]*dynamodbrollup.Roller
 	reads  map[string]*dynamodbstore.Store
 	cursor map[string]int
 	flags  []string
@@ -104,15 +105,15 @@ func newPropWorld(
 	w := &propWorld{
 		table: table, rng: rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15)),
 		totals: map[string]map[string]int64{}, truth: map[string]int64{}, vers: map[string]int64{},
-		rolls: map[string]*dynamodbstore.Roller{}, reads: map[string]*dynamodbstore.Store{},
+		rolls: map[string]*dynamodbrollup.Roller{}, reads: map[string]*dynamodbstore.Store{},
 		flags: flags, cursor: map[string]int{}, big: len(flags) > len(propSmallFlags()),
 	}
 
 	for _, region := range propRegions() {
-		roller, err := dynamodbstore.NewRoller(
+		roller, err := dynamodbrollup.New(
 			table.Region(region),
-			dynamodbstore.WithTable(rollTable),
-			dynamodbstore.WithNow(table.Now),
+			dynamodbrollup.WithTable(rollTable),
+			dynamodbrollup.WithNow(table.Now),
 		)
 		require.NoError(t, err)
 
@@ -215,7 +216,7 @@ func (w *propWorld) fold(t *testing.T, region string) {
 
 	before := w.stored(region)
 
-	_, err := w.rolls[region].RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	_, err := w.rolls[region].RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
