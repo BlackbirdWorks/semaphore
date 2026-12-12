@@ -426,7 +426,8 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			strCtx, _ := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
+			strCtx, marshalErr := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
+			require.NoError(b, marshalErr)
 
 			var result bytes.Buffer
 

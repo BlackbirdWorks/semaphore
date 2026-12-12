@@ -368,14 +368,16 @@ type parityEventsGolden struct {
 
 // parityLog collects the answers of a run into a parityGolden.
 type parityLog struct {
+	t       testing.TB
 	digests map[string]hash.Hash
 	seen    map[string]bool
 	answers map[string][]string
 	golden  parityGolden
 }
 
-func newParityLog() *parityLog {
+func newParityLog(t testing.TB) *parityLog {
 	return &parityLog{
+		t: t,
 		digests: map[string]hash.Hash{}, seen: map[string]bool{}, answers: map[string][]string{},
 		golden: parityGolden{
 			Contexts: map[string]string{}, Bodies: map[string]parityRecord{}, Events: parityEventsGolden{},
@@ -408,7 +410,9 @@ func (l *parityLog) add(group, label, kind string, rec *httptest.ResponseRecorde
 		fmt.Sprintf("%s: status %d, etag %q: %s", label, rec.Code, answer.ETag, body),
 	)
 
-	text, _ := jsonv2.Marshal(answer, jsonkit.Wire())
+	text, marshalErr := jsonv2.Marshal(answer, jsonkit.Wire())
+	require.NoError(l.t, marshalErr)
+
 	_, _ = digest.Write(append([]byte(label+"\n"), text...))
 
 	reason := regexp.MustCompile(`"(?:errorCode|reason)":"[A-Z_]*"`).FindString(body)
@@ -433,7 +437,8 @@ func (l *parityLog) finish(events []string) []byte {
 		SHA256: hex.EncodeToString(sum[:]), First: events[:min(len(events), parityEventSample)], Count: len(events),
 	}
 
-	raw, _ := jsonv2.Marshal(l.golden, jsonkit.Indented("  "))
+	raw, err := jsonv2.Marshal(l.golden, jsonkit.Indented("  "))
+	require.NoError(l.t, err)
 
 	return append(raw, '\n')
 }
@@ -566,7 +571,7 @@ func TestContextParity_SameAnswersAsMain(t *testing.T) {
 			flags := flagNames(parityFlagsYAML)
 			cases := generateParityCases(20261205)
 
-			log := newParityLog()
+			log := newParityLog(t)
 
 			for i, current := range cases {
 				group := fmt.Sprintf("[%03d]", i)
@@ -881,7 +886,7 @@ func TestContextParity_NumbersAndShapes(t *testing.T) {
 	collector := startParityEvents(rig)
 	ends := newEndpoints(corehttp.NewAdapter(rig.source))
 	flags := flagNames(parityNumberFlagsYAML)
-	log := newParityLog()
+	log := newParityLog(t)
 
 	for i, body := range parityNumberBodies() {
 		group := fmt.Sprintf("[%03d] %s", i, body)

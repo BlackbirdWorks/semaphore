@@ -391,7 +391,7 @@ func (s *Server) operate(w http.ResponseWriter, target string, req *input) {
 
 	s.stamp(w)
 
-	_ = json.MarshalWrite(w, out, jsonkit.Wire())
+	s.writeJSON(w, out)
 }
 
 // stallAnswer sends the headers and holds the body until the client is gone.
@@ -444,10 +444,10 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 	if s.endless[input.TableName] {
 		s.stamp(w)
 
-		_ = json.MarshalWrite(w, map[string]any{
+		s.writeJSON(w, map[string]any{
 			fieldItems: []string{}, fieldCount: 0,
 			"LastEvaluatedKey": map[string]jsontext.Value{cursorField: jsontext.Value(`{"N":"1"}`)},
-		}, jsonkit.Wire())
+		})
 
 		return
 	}
@@ -464,18 +464,14 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 
 	s.stamp(w)
 
-	_ = json.MarshalWrite(w, out, jsonkit.Wire())
+	s.writeJSON(w, out)
 }
 
 func (s *Server) writeError(w http.ResponseWriter, failure Failure) {
 	s.stamp(w)
 	w.WriteHeader(failure.Status)
 
-	_ = json.MarshalWrite(
-		w,
-		map[string]string{"__type": typePrefix + failure.Code, "message": failure.Message},
-		jsonkit.Wire(),
-	)
+	s.writeJSON(w, map[string]string{"__type": typePrefix + failure.Code, "message": failure.Message})
 }
 
 // Transport is the HTTP transport for the clients that talk to a fake. It sends each request body from a copy of its
@@ -533,4 +529,16 @@ func (c copyBody) send(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
+}
+
+// writeJSON answers with the JSON of value; a value that cannot be encoded is a failure of the fake, answered as 500.
+func (*Server) writeJSON(w http.ResponseWriter, value any) {
+	body, err := json.Marshal(value, jsonkit.Wire())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
+
+	_, _ = w.Write(body)
 }
