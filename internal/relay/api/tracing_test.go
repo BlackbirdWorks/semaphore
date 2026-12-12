@@ -221,9 +221,18 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	spans := recorder.Ended()
 	require.Len(t, spans, 1)
 
+	attrs := map[attribute.Key]attribute.Value{}
+
 	for _, kv := range spans[0].Attributes() {
+		attrs[kv.Key] = kv.Value
+
 		assert.NotContains(t, kv.Value.String(), secret, "span attribute %s", kv.Key)
 	}
+
+	// the span records the path of the request and no query: nothing of the URL has to be hidden from it
+	assert.Equal(t, v1FlagChange, attrs["url.path"].AsString())
+	assert.NotContains(t, attrs, attribute.Key("url.query"))
+	assert.NotContains(t, attrs, attribute.Key("url.full"))
 
 	require.NotEmpty(t, logs.All())
 

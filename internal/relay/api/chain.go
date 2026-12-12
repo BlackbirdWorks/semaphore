@@ -122,6 +122,9 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || opentelemetry.Enabled(&s.settings.Telemetry)
 }
 
+// origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of
+// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
+// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
 type origURLKey struct{}
 
 func (s *Server) tracing(extra ...tracing.Option) middleware.Func {

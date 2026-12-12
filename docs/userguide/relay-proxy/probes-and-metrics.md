@@ -68,6 +68,7 @@ and build information.
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
 | `semaphore_http_panics_recovered_total` | Request panics that the relay recovered, by `listener` (`api`, `ops`). Both series start at 0. Alert on any increase |
+| `semaphore_http_request_loggers_built_total` | Request loggers that the relay built. A request builds its logger only when its code asks for one (a handler that logs, an enricher), so an evaluation or a probe adds nothing. A rise with no change in the log level means a handler asks for the logger on every call |
 | `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`, `not_public`, `panic`) |
 | `semaphore_exporter_read_only` | By `exporter` and `kind`: `1` while the destination of the exporter is read-only (a replica), `0` otherwise and for the kinds that cannot tell. Only the `valkey` and `redis` usage exporters tell |
 | `semaphore_usage_records_total` | Usage records by `result`: `queued` (an exporter took the record) and `deferred` (the queue refused it, its count goes into the next window). Present while an exporter takes `usage` |

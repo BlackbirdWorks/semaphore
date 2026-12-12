@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
@@ -66,6 +67,7 @@ type Metrics struct {
 	tlsReloadFailureCounter  prom.Counter
 	tlsCertExpiry            *prom.GaugeVec
 	httpPanics               *prom.CounterVec
+	requestLoggers           *logging.Stats
 	allFlagCounter           prom.Counter
 	bulkNotModifiedCounter   prom.Counter
 	flagDeleteCounter        prom.Counter
@@ -301,6 +303,13 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		return &Metrics{}, err
 	}
 
+	requestLoggers := &logging.Stats{}
+
+	err = registerRequestLoggers(customRegistry, requestLoggers)
+	if err != nil {
+		return &Metrics{}, err
+	}
+
 	return &Metrics{
 		opts:                     *metricsOpts,
 		flagEvaluationCounter:    *counterVecs.flagEvaluationCounter,
@@ -323,6 +332,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		tlsReloadFailureCounter:  counters.tlsReloadFailureCounter,
 		tlsCertExpiry:            counterVecs.tlsCertExpiry,
 		httpPanics:               counterVecs.httpPanics,
+		requestLoggers:           requestLoggers,
 		Registry:                 customRegistry,
 	}, nil
 }
