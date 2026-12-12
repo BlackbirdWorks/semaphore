@@ -74,9 +74,19 @@ and build information.
 | `semaphore_usage_flags_pending` | Flags that hold a usage count that the next window will report. Present while an exporter takes `usage` |
 | `semaphore_all_flag_not_modified_total` | Bulk evaluation requests answered `304` from the tag the client sent, with no flag evaluated. Each one also adds to `semaphore_all_flag_evaluations_total` and to the usage counts, as the `200` it replaces would |
 
-Series carry connection and exporter names, never a flag, flag set or key, unless you turn on `perFlagLabels` (flag
-key on the bulk evaluation counter) or `perSegmentLabels` (segment names, capped by `maxSegmentLabels`). Set
-`metrics.legacyNames: true` to also write the old `gofeatureflag_` names.
+Series carry connection and exporter names, never a flag set or key. Two series carry a flag name:
+
+- `semaphore_flag_evaluations_total{flag_name}` counts single evaluations. It always has the label. A name that no flag
+  set holds is counted under `flag_name="FLAG_NOT_FOUND"`: one series, never one per unknown name.
+- `semaphore_all_flags_evaluations_with_flag_total{flag_name}` counts each flag of a bulk answer. It exists only with
+  `perFlagLabels: true`.
+
+A flag that no flag set holds any more loses both series at the reload that removes it. A flag that stays in another
+flag set keeps them. `perSegmentLabels` adds segment names, capped by `maxSegmentLabels`. Set `metrics.legacyNames: true`
+to also write the old `gofeatureflag_` names.
+
+The WebSocket stream has its own series, all named `semaphore_streams_websocket_*`. `semaphore_streams_websocket_flagsets`
+is the number of flag sets that have a connected client.
 
 ## Limits
 

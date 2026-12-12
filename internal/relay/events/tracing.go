@@ -22,10 +22,11 @@ const (
 	attrExporterEvents = "semaphore.exporter.events"
 )
 
-// flushSpan is the span of one flush of the exporter, with its retries: its calls to the clients (AWS, Google Cloud,
-// Azure, Kafka) are its children, so that they are not roots of traces of their own. The Kafka exporter starts a
-// producer span for each send from the providers it is given ([Builder.kafkaSettings]) and injects the trace context
-// into the headers of the messages. It does nothing when tracing is off.
+// flushSpan is the span of one flush of the exporter, with its retries: its calls to the clients that have client spans
+// (AWS, Google Cloud, Azure over HTTP, Kafka) are its children, so that they are not roots of traces of their own. The
+// Kafka exporter starts a producer span for each send from the providers it is given ([Builder.kafkaSettings]) and
+// injects the trace context into the headers of the messages. MongoDB calls have no client span: only the flush span
+// covers them. It does nothing when tracing is off.
 type flushSpan struct {
 	span tracing.Span
 }

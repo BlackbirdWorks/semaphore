@@ -181,6 +181,7 @@ export default withMermaid({
           { text: 'Tracing', link: '/relay-proxy/tracing' },
           { text: 'Security', link: '/relay-proxy/security' },
           { text: 'Run, reload and stop', link: '/relay-proxy/run-reload-stop' },
+          { text: 'Deploy on Kubernetes', link: '/relay-proxy/deployment' },
           { text: 'Public flag sets', link: '/relay-proxy/public-flag-sets' },
           { text: 'Troubleshooting', link: '/relay-proxy/troubleshooting' },
         ],
