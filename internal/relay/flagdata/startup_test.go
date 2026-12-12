@@ -148,6 +148,8 @@ type startRig struct {
 	written []*flagdata.Generation
 	wg      sync.WaitGroup
 	wmu     sync.Mutex
+	// startFailed counts the calls of OnStartFailed.
+	startFailed atomic.Int32
 }
 
 // syncLogs is a log that the goroutines of a rig write to.
@@ -217,6 +219,7 @@ func startUp(
 	rig := &startRig{}
 	cons := flagdata.New(&flagdata.Config{
 		Applier: rec, Expected: expected, StartDeadline: deadline, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		OnStartFailed: func(context.Context, error) { rig.startFailed.Add(1) },
 		OnGeneration: func(gen *flagdata.Generation) {
 			rig.wmu.Lock()
 			defer rig.wmu.Unlock()
@@ -288,12 +291,13 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 		assert.False(t, status.StartTimedOut)
 		assert.Equal(t, []string{nameTeam}, rig.served(t))
 
-		// the bound passes: ready, the source that has not answered is a problem, and the log says it once
+		// the bound passes: not ready, the start fails, the source that has not answered is a problem, and the log says it once
 		time.Sleep(startBound)
 		synctest.Wait()
 
 		status = rig.cons.Status()
-		assert.True(t, status.Ready)
+		assert.False(t, status.Ready)
+		assert.Equal(t, int32(1), rig.startFailed.Load())
 		assert.True(t, status.StartTimedOut, "the start deadline passed")
 		assert.Equal(t, 1, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation, "the bound makes no generation")
@@ -303,8 +307,8 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 
 		select {
 		case <-rig.cons.Ready():
+			assert.Fail(t, "the ready channel is closed")
 		default:
-			assert.Fail(t, "the ready channel is not closed")
 		}
 
 		// the request that the start bound cut is an error; the source answers at its next poll: its flag set appears, and
@@ -353,8 +357,8 @@ func TestStartup_AllSourcesAnswerIsReadyAtOnce(t *testing.T) {
 	})
 }
 
-// A source whose first pass fails has reported: the relay is ready without waiting for the bound, the failed source is
-// a problem, and its flag sets appear when a later pass reads them.
+// A source whose first pass fails has reported but was never read: the relay is not ready, the failed source is a
+// problem, the flag set of the other source is served, and the relay is ready when a later pass reads the failed one.
 func TestStartup_FailedFirstPassIsReported(t *testing.T) {
 	t.Parallel()
 
@@ -369,7 +373,7 @@ func TestStartup_FailedFirstPassIsReported(t *testing.T) {
 		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs)
 
 		status := rig.cons.Status()
-		assert.True(t, status.Ready, "a failure is a report")
+		assert.False(t, status.Ready, "a source that was never read keeps the relay not ready")
 		assert.Zero(t, time.Since(start))
 		assert.False(t, status.StartTimedOut)
 		assert.Empty(t, status.Waiting)
@@ -383,6 +387,7 @@ func TestStartup_FailedFirstPassIsReported(t *testing.T) {
 		synctest.Wait()
 
 		status = rig.cons.Status()
+		assert.True(t, status.Ready, "every source was read once")
 		assert.Empty(t, status.Incomplete)
 		assert.Equal(t, 2, status.FlagSets)
 
@@ -528,7 +533,7 @@ func TestStartup_FileOfAnEarlierSourceIsNotServedByALaterOne(t *testing.T) {
 		synctest.Wait()
 
 		status = rig.cons.Status()
-		assert.True(t, status.Ready, "the bound passed")
+		assert.False(t, status.Ready, "the bound passed: the earlier source was never read")
 		assert.Equal(t, 0, status.FlagSets, "the file is still the earlier source's: nobody else serves it")
 
 		releaseEarlier()
@@ -648,16 +653,16 @@ func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 		time.Sleep(time.Second)
 		synctest.Wait()
 
-		assert.True(t, rig.cons.Status().Ready)
-		assert.Equal(t, 1, rig.writtenCount(), "the first pull is complete by the bound: the state is saved")
-		assert.Len(t, rig.written[0].Objects, 2, "the flag set of the source that answered")
+		assert.False(t, rig.cons.Status().Ready)
+		assert.Equal(t, 0, rig.writtenCount(), "the bound is not a complete first pull: still nothing is saved")
 
 		releaseB()
 		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
-		require.Equal(t, 2, rig.writtenCount())
-		assert.Len(t, rig.written[1].Objects, 4, "two flag sets, each with a flag file and its document")
+		assert.True(t, rig.cons.Status().Ready)
+		require.Equal(t, 1, rig.writtenCount())
+		assert.Len(t, rig.written[0].Objects, 4, "two flag sets, each with a flag file and its document")
 
 		rig.stop()
 	})

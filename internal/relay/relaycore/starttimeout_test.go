@@ -118,11 +118,10 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 }
 
 // A server that never answers does not hold the relay past the start timeout: when it passes, the request of the hung
-// source is cancelled and the source reports an error (a problem in the status, no secret in it), the relay is ready,
-// the flag set of the source that answered was served before that, and the hung source comes up by its next poll once
-// the server answers. The timeout is generous (5 s): the source that answers is served in milliseconds, long before it,
-// and the test then waits for the cut by the event of the relay becoming ready, never by a sleep.
-func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
+// source is cancelled, the relay is not ready, and the run ends with the start error that names the source (no secret
+// in it). The flag set of the source that answered was served before that. The timeout is generous (5 s): the source
+// that answers is served in milliseconds, long before it.
+func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 	t.Parallel()
 
 	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
@@ -150,70 +149,37 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 
 	harness.start(t, parse(t, doc, opts), deps)
 
-	// nothing here depends on how fast the runner is: the relay is ready when the deadline passes, the hung source is
-	// then a problem, and every flag set that is not behind the hung server is served, at the start or by a later poll
+	// nothing here depends on how fast the runner is: the start fails when the deadline passes, and the run says why
 	statusOf := func() flagdata.Status { return harness.core.Status().FlagSources.Data }
 
-	require.Eventually(t, func() bool { return statusOf().Ready }, waitBound*2, 10*time.Millisecond)
+	var runErr error
 
-	// the flag set file of the hung source was never served: it is left out, its own problem in the status (the
-	// source is not incomplete, so nothing else of it is held). Ready and the problem are two facts: the cut request
-	// ends a moment after the relay is ready, so the test waits for the problem it asserts
-	slowProblemOf := func() *flagdata.Problem {
-		for _, problem := range statusOf().Invalid {
-			if strings.Contains(problem.File, "two.yaml") {
-				return &problem
-			}
-		}
-
-		return nil
+	select {
+	case runErr = <-harness.runDone:
+	case <-time.After(waitBound * 2):
+		require.FailNow(t, "the start did not fail at the start timeout")
 	}
 
-	require.Eventually(t, func() bool { return slowProblemOf() != nil }, waitBound*2, 10*time.Millisecond,
-		"the flag set file of the hung source is a problem")
+	var startErr *flagdata.StartError
 
-	slowProblem := slowProblemOf()
-	require.NotNil(t, slowProblem)
-	assert.Equal(t, flagdata.ProblemUnreadable, slowProblem.Kind, "the cut request is an unreadable file")
-	assert.NotContains(t, slowProblem.Reason, httpToken())
-	assert.Empty(t, statusOf().Incomplete, "the source is complete: only the file is a problem")
+	require.ErrorAs(t, runErr, &startErr)
+	assert.Contains(t, runErr.Error(), "two.yaml")
+	assert.NotContains(t, runErr.Error(), httpToken())
+	assert.False(t, statusOf().Ready, "a source that was never read keeps the relay not ready")
 	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 
 	_, route := harness.value("key-two")
-	assert.Equal(t, flagruntime.RouteUnknown, route, "the cut source serves nothing yet")
+	assert.Equal(t, flagruntime.RouteUnknown, route, "the cut source serves nothing")
 
-	// the server answers: the normal polls bring every flag set up, with no restart
-	release()
-
-	served := func() bool {
-		_, one := harness.value("key-one")
-		_, two := harness.value("key-two")
-
-		return one == flagruntime.RouteFlagSet && two == flagruntime.RouteFlagSet && len(statusOf().Incomplete) == 0
-	}
-
-	for range 5 {
-		if served() {
-			break
-		}
-
-		harness.poll(t)
-	}
-
-	require.Eventually(t, served, waitBound*2, 10*time.Millisecond)
-
-	got, _ := harness.value("key-one")
+	got, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route, "the source that answered was served before the start failed")
 	assert.EqualValues(t, 1, got)
-
-	got, _ = harness.value("key-two")
-	assert.EqualValues(t, 2, got)
-	assert.True(t, statusOf().StartTimedOut, "sticky: the start deadline passed")
 }
 
 // A store whose LISTING never answers is not an object that the pass can go on without: only the start deadline cuts
 // it.
-// The relay is ready when the deadline passes, the status says that the start timed out, the hung source is a problem
-// with no address in it, and the source that answered was served before.
+// The relay is not ready when the deadline passes, the run ends with the start error, the status says that the start
+// timed out, the hung source is a problem with no address in it, and the source that answered was served before.
 func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
 	t.Parallel()
 
@@ -254,9 +220,22 @@ func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
 
 	statusOf := func() flagdata.Status { return harness.core.Status().FlagSources.Data }
 
-	require.Eventually(t, func() bool { return statusOf().Ready }, waitBound*2, 10*time.Millisecond)
+	var runErr error
+
+	select {
+	case runErr = <-harness.runDone:
+	case <-time.After(waitBound * 2):
+		require.FailNow(t, "the start did not fail at the start timeout")
+	}
+
+	var startErr *flagdata.StartError
+
+	require.ErrorAs(t, runErr, &startErr)
+	assert.Contains(t, runErr.Error(), "slow")
+	assert.NotContains(t, runErr.Error(), listener.Addr().String())
 
 	status := statusOf()
+	assert.False(t, status.Ready)
 	assert.True(t, status.StartTimedOut, "the start deadline cut the listing")
 
 	var found bool

@@ -302,7 +302,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{"starting", "waiting-for-flag-sets", "waiting-for-segment-stores", "shutting-down"},
+		[]string{"starting", "waiting-for-flag-sets", "flag-source-unread", "waiting-for-segment-stores", "shutting-down"},
 		corehttp.Reasons(),
 	)
 	assert.Equal(t, []string{"empty", "serving", stateDegraded}, corehttp.ReadyStates())

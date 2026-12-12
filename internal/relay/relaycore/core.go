@@ -174,6 +174,9 @@ type Core struct {
 	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
 	// its first request, and nothing holds it after the start. Zero is none.
 	startDeadline time.Time
+	// startErr is the cause of a start that failed: a flag source was never read when the start deadline passed. Run returns
+	// it. It is guarded by mu.
+	startErr error
 	engine        *flagruntime.Engine
 	eval          *flagruntime.Evaluator
 	// released is closed when the cleanup ran, exactly once, after the loops ended.

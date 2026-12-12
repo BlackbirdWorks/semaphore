@@ -23,9 +23,10 @@ What to do:
 - Alert on `semaphore_config_age_seconds`, not on `/readyz`.
 - A replica that restarts during the outage serves the saved state at once when `cacheDir` is set and holds a valid
   saved generation. Without one it has no flag sets from that store, and its clients get `401` until the store is back.
-- A store that fails its first look has reported: `/readyz` is ready as soon as that look ends, with the store as a
-  problem in `/info`. A store that does not answer keeps `/readyz` at `waiting-for-flag-sets` until
-  `startTimeout` (one minute by default, counted from the moment the relay is built) passes.
+- A store that fails its first look (usually IAM) keeps `/readyz` at `flag-source-unread`, with the cause in the
+  `ERROR` log and the store as a problem in `/info`. A store that does not answer keeps `/readyz` at
+  `waiting-for-flag-sets`. When `startTimeout` (one minute by default, counted from the moment the relay is built)
+  passes with a store never read, the relay exits with status 1.
 
 ## A flag set file is invalid
 

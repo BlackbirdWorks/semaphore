@@ -12,13 +12,13 @@ curl -s http://localhost:1031/readyz
 | Path | Answers 200 | Answers 503 |
 |---|---|---|
 | `/livez` | While the process serves. It never depends on a source | Never |
-| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `waiting-for-segment-stores` or `shutting-down` |
+| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores` or `shutting-down` |
 | `/startupz` | The bootstrap file is applied (a source may not have answered yet) | `reason` is `starting` |
 | `/health` | `{"initialized": true}` | Never |
 
-- `/readyz` is 200 when every source has answered once, or when `startTimeout` has passed. Use `/readyz`, not `/startupz`, to wait for the first load.
+- `/readyz` is 200 when every flag source has been read once. A source that fails its first read (IAM, a wrong bucket) keeps it at 503 `flag-source-unread`; the log names the source, and after `startTimeout` the relay exits with status 1. Use `/readyz`, not `/startupz`, to wait for the first load.
 - Once ready it stays ready through a source outage and serves the last good flags.
-- `degraded` means a source or a file has a problem. Read `/info`.
+- `degraded` means a source that was read before, or a file, has a problem now. Read `/info`.
 - A relay with no flag sets is ready (`empty`).
 
 ## Kubernetes

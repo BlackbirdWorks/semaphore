@@ -17,6 +17,10 @@ const (
 	// reported once yet (loaded or failed), and the start bound has not passed (nor is there a verified copy in the
 	// cache directory). The flag sets that are loaded are served meanwhile.
 	ReasonWaitingForFlagSets = "waiting-for-flag-sets"
+	// ReasonFlagSourceUnread: the first pull is not complete and a flag source has failed its first read (access denied,
+	// unreachable, no such bucket). The relay is not ready until every source has been read once; the cause is in the log
+	// and in /info.
+	ReasonFlagSourceUnread = "flag-source-unread"
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
@@ -30,14 +34,14 @@ const (
 	ReadyEmpty = "empty"
 	// ReadyServing: every flag set and every object is fine.
 	ReadyServing = "serving"
-	// ReadyDegraded: a flag set, an object or a source is not fine (a source that failed or has not answered); the relay
-	// still serves.
+	// ReadyDegraded: a flag set, an object or a source is not fine (a source that failed after it was read once); the
+	// relay still serves.
 	ReadyDegraded = "degraded"
 )
 
 // Reasons are the closed reasons of a 503.
 func Reasons() []string {
-	return []string{ReasonStarting, ReasonWaitingForFlagSets, ReasonWaitingForSegmentStores, ReasonShuttingDown}
+	return []string{ReasonStarting, ReasonWaitingForFlagSets, ReasonFlagSourceUnread, ReasonWaitingForSegmentStores, ReasonShuttingDown}
 }
 
 // ReadyStates are the closed states of a 200 of /readyz.
@@ -123,6 +127,11 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	case r.everReady.Load():
 		return http.StatusOK, model.ReadyResponse{Ready: true, State: r.state(&status), Reason: ""}
 	case r.started.Load():
+		data := &status.FlagSources.Data
+		if len(data.Waiting) == 0 && len(data.Incomplete) > 0 {
+			return http.StatusServiceUnavailable, notReady(ReasonFlagSourceUnread)
+		}
+
 		return http.StatusServiceUnavailable, notReady(ReasonWaitingForFlagSets)
 	}
 

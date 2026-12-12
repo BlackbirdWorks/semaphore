@@ -59,6 +59,10 @@ type Config struct {
 	// OnReady is called once, from the goroutine of the consumer, when the first pull is complete (the status says
 	// Ready). It must not block.
 	OnReady func(context.Context)
+	// OnStartFailed is called once, from the goroutine of the consumer, when the start deadline passes while a source
+	// has never been read (listed once without a failure): the relay is not ready, and the owner decides what to do (the
+	// relay process stops with the error). Without it the consumer stays not ready and goes on reading. It must not block.
+	OnStartFailed func(context.Context, error)
 	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source
 	// to report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the
 	// wait and cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has
@@ -143,6 +147,11 @@ type Consumer struct {
 	lastIncomplete string
 	incomplete     []IncompleteSource
 	waiting        []flagsource.Scope
+	// neverRead are the expected places that no pass has listed without a failure yet: the first pull is complete when
+	// none is left. A place that was read once never comes back: a later failure keeps the flag sets it served.
+	neverRead      []flagsource.Scope
+	// cached are the connections whose flag sets the cache directory brought back.
+	cached map[string]struct{}
 	moves          []claimMove
 	downScopes     []flagsource.Scope
 	cfg            Config
@@ -190,6 +199,8 @@ func New(cfg *Config) *Consumer {
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
+
+		neverRead: slices.Clone(conf.Expected),
 	}
 
 	cons.stats.Waiting = waitingOf(incompleteOf(scopesAsIncomplete(conf.Expected)))
@@ -319,25 +330,27 @@ func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.Canc
 	return startCtx.Done(), cancel
 }
 
-// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: it is told
-// first, so that the order of the two wake-ups does not change what the status says.
+// onEvent handles one event of the run. An event that comes at or after the deadline may be the one that completes the
+// first pull (a request that the deadline cut ends the first look): it is handled first, and the start fails only if the
+// first pull is still open after it.
 func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
+	c.process(ctx, event)
+
 	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
-	if ctx.Err() == nil && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
+	if ctx.Err() == nil && !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
 		c.expire(ctx)
 	}
-
-	c.process(ctx, event)
 }
 
-// expire ends the wait of the first pull when its bound is over: the relay is ready, and the sources that have not
-// reported stay in the status as problems until they do.
+// expire ends the wait of the first pull when its bound is over: a place that was never read keeps the relay not ready,
+// and the owner is told (the relay stops with the error). The consumer goes on reading: a later pass that reads the
+// place makes the relay ready, when nobody stopped it.
 func (c *Consumer) expire(ctx context.Context) {
-	if c.pulled {
+	if c.pulled || c.timedOut {
 		return
 	}
 
-	c.pulled, c.timedOut = true, true
+	c.timedOut = true
 
 	if c.lastPass == nil {
 		// no look ended at all: nothing was listed, and every place is waited for
@@ -348,23 +361,17 @@ func (c *Consumer) expire(ctx context.Context) {
 		}
 
 		c.decide(ctx, last)
-
-		return
+	} else {
+		c.mu.Lock()
+		c.stats.StartTimedOut = true
+		c.mu.Unlock()
 	}
 
-	c.mu.Lock()
-	c.stats.Ready = true
-	c.stats.StartTimedOut = true
-	c.mu.Unlock()
-
-	if c.unsaved && c.lastRes != nil {
-		c.persist(ctx, c.lastRes)
-	}
-
-	c.markReady(ctx)
 	c.noteTimeout(ctx)
-	// the bound ends the first pull: what is still wrong in the places that were read is told now, once
-	c.noteInvalid(ctx)
+
+	if c.cfg.OnStartFailed != nil {
+		c.cfg.OnStartFailed(ctx, &StartError{Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: c.incomplete})
+	}
 }
 
 func (c *Consumer) process(ctx context.Context, event *flagsource.Event) {
@@ -550,7 +557,22 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		c.restored = nil
 	}
 
-	if len(c.waiting) == 0 {
+	c.neverRead = slices.DeleteFunc(c.neverRead, func(place flagsource.Scope) bool {
+		if _, ok := c.cached[place.Connection]; ok {
+			return true
+		}
+
+		if c.allUnreadable(place) {
+			// the place lists, and no object of it can be read (access to the objects is denied): nothing was read from it
+			return false
+		}
+
+		return !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
+			return touches(place, inc.Scope)
+		})
+	})
+
+	if len(c.waiting) == 0 && len(c.neverRead) == 0 {
 		c.pulled = true
 	}
 
@@ -689,9 +711,9 @@ func (c *Consumer) prune(event *flagsource.Event) {
 	}
 }
 
-// noteTimeout logs, once, that the start bound ended the wait and which sources had not reported.
+// noteTimeout logs, once, that the start bound is over and which sources have never been read.
 func (c *Consumer) noteTimeout(ctx context.Context) {
-	if !c.timedOut || len(c.waiting) == 0 || c.timeoutLogged {
+	if !c.timedOut || len(c.neverRead) == 0 || c.timeoutLogged {
 		return
 	}
 
@@ -699,11 +721,50 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 
 	c.log.LogAttrs(
 		ctx,
-		slog.LevelWarn,
-		"flag data: the start timeout is over: the relay is ready without the sources that have not answered; their flag "+
-			"sets are served when they do",
-		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.waiting)))),
+		slog.LevelError,
+		"flag data: the start timeout is over and a flag source was never read: the relay is not ready",
+		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead)))),
 	)
+}
+
+// allUnreadable tells whether the place holds flag set files and the store could give none of them.
+func (c *Consumer) allUnreadable(place flagsource.Scope) bool {
+	var found bool
+
+	for ref, unt := range c.units {
+		if !place.Contains(ref) {
+			continue
+		}
+
+		if unt.kind != ProblemUnreadable {
+			return false
+		}
+
+		found = true
+	}
+
+	return found
+}
+
+// touches tells whether two places overlap: a failure of a place keeps the places inside it, and the one that holds it,
+// from being read.
+func touches(one, other flagsource.Scope) bool {
+	if one.Connection != other.Connection {
+		return false
+	}
+
+	keyOne, keyOther := one.Prefix+one.Key, other.Prefix+other.Key
+
+	return strings.HasPrefix(keyOne, keyOther) || strings.HasPrefix(keyOther, keyOne)
+}
+
+// neverReadPlace tells whether the failure of a place is one of a place that no pass has read yet.
+func (c *Consumer) neverReadPlace(source string) bool {
+	return slices.ContainsFunc(c.neverRead, func(place flagsource.Scope) bool {
+		name := place.String()
+
+		return strings.HasPrefix(name, source) || strings.HasPrefix(source, name)
+	})
 }
 
 // noteIncomplete logs the places that could not be listed, once until the set changes.
@@ -726,6 +787,15 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 	c.lastIncomplete = sig.String()
 
 	for _, inc := range reported {
+		if c.neverReadPlace(inc.Source) {
+			c.log.LogAttrs(ctx, slog.LevelError,
+				"flag data: a flag source cannot be read and has never been read: the relay is not ready until it is read once "+
+					"(check the access of its connection)",
+				slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
+
+			continue
+		}
+
 		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a source could not be listed, its flag sets stay as they are",
 			slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
 	}

@@ -113,6 +113,9 @@ type rig struct {
 	cons *flagdata.Consumer
 	rec  *recorder
 	clk  *fakeClock
+	// startFailed counts the calls of OnStartFailed, and startErr holds the last error it got.
+	startFailed atomic.Int32
+	startErr    atomic.Pointer[error]
 }
 
 func newRig(t *testing.T) *rig {

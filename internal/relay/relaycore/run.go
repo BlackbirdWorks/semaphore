@@ -89,7 +89,7 @@ func (c *Core) Run(ctx context.Context) error {
 	loops.Wait()
 	stateStop()
 
-	return nil
+	return c.startFailure()
 }
 
 // runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it

@@ -152,6 +152,7 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	}
 
 	dcfg.OnReady = c.firstPullComplete
+	dcfg.OnStartFailed = c.failStart
 
 	if c.writer != nil {
 		dcfg.OnGeneration = c.offerGeneration
@@ -392,4 +393,29 @@ func acceleratorWatches(cfg *bootstrap.Config) []eventaccel.Watch {
 	}
 
 	return watches
+}
+
+// failStart stops the run with the cause when the start deadline passes while a flag source was never read: the process
+// exits with the error, and the platform restarts it (the probes stay not ready until then).
+func (c *Core) failStart(_ context.Context, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.startErr != nil {
+		return
+	}
+
+	c.startErr = err
+
+	if c.cancel != nil {
+		c.cancel()
+	}
+}
+
+// startFailure is the error of a start that failed, nil when it did not.
+func (c *Core) startFailure() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return c.startErr
 }

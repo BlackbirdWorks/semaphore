@@ -161,10 +161,10 @@ At the start, with no restored state:
 
 - Every flag set is served as soon as its own source has loaded. A source that is slow or down holds back only its own
   flag sets.
-- The relay is ready (`/readyz`) when every source has reported once: its first look ended, listed or failed. A source
-  that fails reports at once.
-- A source that has not reported when `startTimeout` (one minute by default) passes does not keep the relay
-  from being ready. See [A source that never completes](#a-source-that-never-completes).
+- The relay is ready (`/readyz`) when every source has been read once. A source whose first read fails keeps it
+  not ready (`flag-source-unread`).
+- A source that was never read when `startTimeout` (one minute by default) passes ends the start: the relay exits
+  with status 1. See [A source that never completes](#a-source-that-never-completes).
 
 ## How the relay finds files
 
@@ -175,8 +175,8 @@ At the start, with no restored state:
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
 - A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository or a Kubernetes ConfigMap, a file that stops being served keeps its flags: see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - **The relay keeps no state on disk.** After a restart it reads everything again from the buckets, serves each flag set
-  as soon as its source has loaded, and is ready when every source has reported once, or when `startTimeout`
-  passes. With a bucket unreachable at the start, the flag sets of that bucket are served when it is reachable.
+  as soon as its source has loaded, and is ready when every source has been read once. With a bucket unreachable
+  at the start, the relay is not ready, and exits at `startTimeout`.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
   A file that goes over either, or names a prefix the store refuses to list, is invalid on its own: the others go on.
 
@@ -238,23 +238,23 @@ The relay keeps serving the last good state, and never serves half of a change.
   characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
 - At a start the relay serves each flag set as soon as its own source has loaded, and is ready when **every source has
-  reported once** (listed, or failed), or when `startTimeout` passes. Until then `/readyz` answers
-  `503` with the reason `waiting-for-flag-sets`, and the flag sets that are loaded are served: serving and readiness are
+  been read once**. Until then `/readyz` answers
+  `503` with the reason `waiting-for-flag-sets` (or `flag-source-unread` after a failed first read), and the flag sets that are loaded are served: serving and readiness are
   separate. A flag set file whose flag file is missing or invalid never delays either.
 - A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
   a request with its API key gets `401`, as for an unknown key.
   - The file is listed in `config.flagSources.invalid` of `/info` with the reason (`keptPrevious` is `false`).
   - The log has one `WARN` line, `flag data: a flag set file is not usable`, with the file and the reason. It is not
     repeated while the problem stays the same.
-- A source that stays down does not keep a new relay from becoming ready for longer than `startTimeout`, see below.
+- A source that stays unread ends the start at `startTimeout`, see below.
 
 ## A source that never completes
 
 A bucket that was deleted, a wrong region or a permission that is never granted never answers a look. It holds back only
 its own flag sets: the other sources are served as they load.
 
-- `/readyz` answers `503` with the reason `waiting-for-flag-sets` until every source has reported once, or until
-  `startTimeout` passes. Then it answers `200`, and its state is `degraded` while a source is a problem.
+- `/readyz` answers `503` with the reason `waiting-for-flag-sets` or `flag-source-unread` until every source has been
+  read once. At `startTimeout` the relay logs the cause at `ERROR` and exits with status 1.
 - `/info` on the `ops` listener names the sources that have not reported (a connection and a prefix, at most ten) in
   `waitingFor`, and every source that is a problem in `incompleteSources`. When the bound passes, the request of a source that has not
   finished is cancelled, and the source reports an error: it is in `incompleteSources`, and
@@ -444,9 +444,9 @@ without a volume: each replica reads the buckets itself.
 - `cacheDir` is optional.
 - Set it only if a restarted relay must serve the last good flags while the bucket is down.
 - It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
-- A restart serves the saved flag sets at once, but is ready only when the sources have reported once, as without a
-  cache. A saved flag set that its source does not confirm stays served only while that source cannot be listed.
-- The relay writes a generation to it only after every source has reported once, so a partial state is never saved.
+- A restart serves the saved flag sets at once, and a connection whose flag sets were saved counts as read, so the
+  relay is ready (degraded) with the store down. A saved flag set that its source does not confirm stays served only while that source cannot be listed.
+- The relay writes a generation to it only after every source has been read once, so a partial state is never saved.
 - The directory holds API keys in clear: see [security](security.md#cache-directory).
 - After a roll back to an earlier version of the relay, the old version does not know the cache: it logs one error and
   runs without it, reading from the stores. It does not fail to start.

@@ -11,7 +11,7 @@ type LiveResponse struct {
 type ReadyResponse struct {
 	// State is set when ready: empty, serving or degraded.
 	State string `example:"serving" json:"state,omitempty"`
-	// Reason is set when not ready: starting, waiting-for-flag-sets, waiting-for-segment-stores or shutting-down.
+	// Reason is set when not ready: starting, waiting-for-flag-sets, flag-source-unread, waiting-for-segment-stores or shutting-down.
 	Reason string `example:"waiting-for-flag-sets" json:"reason,omitempty"`
 	// Ready is true when the relay is able to serve.
 	Ready bool `example:"true" json:"ready"`

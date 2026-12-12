@@ -68,6 +68,16 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	c.revision++
 
+	// the flag sets of a connection that the cache directory brought back are served: a source of it that cannot be read
+	// does not keep the relay out of rotation (the flag sets show as unconfirmed)
+	c.cached = map[string]struct{}{}
+
+	for i := range doc.Objects {
+		if doc.Objects[i].Kind == flagspec.KindFlagSets && doc.Objects[i].Connection != VirtualConnection {
+			c.cached[doc.Objects[i].Connection] = struct{}{}
+		}
+	}
+
 	sorted := slices.Clone(doc.Objects)
 	slices.SortFunc(sorted, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 	c.dates = datesOf(sorted)

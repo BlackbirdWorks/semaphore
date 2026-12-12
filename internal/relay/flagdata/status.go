@@ -1,6 +1,7 @@
 package flagdata
 
 import (
+	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -107,4 +108,27 @@ type IncompleteSource struct {
 	Reason string `json:"reason"`
 	// Detail is bounded text about the failure.
 	Detail string `json:"detail"`
+}
+
+// StartError is the cause of a start that failed: the start deadline passed while flag sources had never been read.
+// The text names the sources and the reason of each failure, never a secret.
+type StartError struct {
+	// Sources are the places that were never read.
+	Sources []string
+	// Details are the failures of the last pass.
+	Details []IncompleteSource
+}
+
+// Error implements error.
+func (e *StartError) Error() string {
+	var out strings.Builder
+
+	_, _ = out.WriteString("the start timeout is over and a flag source was never read: ")
+	_, _ = out.WriteString(strings.Join(e.Sources, ", "))
+
+	for _, inc := range e.Details {
+		_, _ = out.WriteString("; " + inc.Source + ": " + inc.Reason + ": " + inc.Detail)
+	}
+
+	return out.String()
 }
