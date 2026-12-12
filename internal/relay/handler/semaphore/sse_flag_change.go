@@ -15,6 +15,8 @@ import (
 type SSEFlagChange struct {
 	sseService     stream.SSEService
 	flagsetManager service.FlagSetResolver
+	// logEnabled tells whether a level is logged without building the request logger; nil means it is.
+	logEnabled LevelCheck
 }
 
 // NewSSEFlagChange is the constructor to create a new controller to handle SSE
@@ -29,6 +31,14 @@ func NewSSEFlagChange(
 	}
 }
 
+// WithLogEnabled sets the check that tells whether a log level is on, so that the handler builds the request logger
+// only for a record that is written. It returns the handler.
+func (h *SSEFlagChange) WithLogEnabled(check LevelCheck) *SSEFlagChange {
+	h.logEnabled = check
+
+	return h
+}
+
 // Handler is the entry point for the SSE endpoint to be notified of flag changes.
 func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	apiKey := helper.StreamAPIKey(r)
@@ -41,11 +51,13 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	requestlog.From(r.Context()).LogAttrs(
-		r.Context(),
-		slog.LevelDebug,
-		"SSE client connecting",
-	)
+	if h.logEnabled.On(r.Context(), slog.LevelDebug) {
+		requestlog.From(r.Context()).LogAttrs(
+			r.Context(),
+			slog.LevelDebug,
+			"SSE client connecting",
+		)
+	}
 
 	// The stream service routes by the "stream" query parameter.
 	// We need to set the "stream" query parameter to the flagset name.

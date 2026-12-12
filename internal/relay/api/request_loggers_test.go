@@ -40,16 +40,21 @@ func loggersBuilt(t *testing.T, registry *prometheus.Registry) float64 {
 // TestServer_RequestLoggersBuilt: a request builds its request logger the first time its code asks for it. A request
 // that logs nothing builds none: an evaluation, a probe, and a request that the access log writes a line for (the
 // access log writes through a handler of its own, not through the request logger). A handler that asks for the logger
-// builds exactly one, whether its record is written or not: the event collector and the SSE stream do it on every
-// call, the stream for a record of the debug level that the default level drops.
+// builds exactly one when it writes a record: the event collector for the debug record of the events it did not take
+// as they were, the SSE stream for its debug record of a connecting client. At the default level both records are
+// dropped and the level is asked of the logger of the relay, so they build none.
 func TestServer_RequestLoggersBuilt(t *testing.T) {
 	t.Parallel()
 
 	const collectorBody = `{"meta":{"app":"x"},"events":[{"kind":"feature","contextKind":"user","userKey":"u",` +
 		`"creationDate":1,"key":"test-flag","variation":"True","value":true,"default":false}]}`
 
+	const millisBody = `{"meta":{"app":"x"},"events":[{"kind":"feature","contextKind":"user","userKey":"u",` +
+		`"creationDate":1700000000000,"key":"test-flag","variation":"True","value":true,"default":false}]}`
+
 	tests := []struct {
 		name       string
+		level      slog.Level
 		method     string
 		path       string
 		body       string
@@ -64,11 +69,23 @@ func TestServer_RequestLoggersBuilt(t *testing.T) {
 		{name: "access log line", method: http.MethodGet, path: nope, wantStatus: http.StatusNotFound, wantBuilt: 0},
 		{
 			name: "event collector", method: http.MethodPost, path: v1DataCollector, body: collectorBody,
-			wantStatus: http.StatusOK, wantBuilt: 1,
+			wantStatus: http.StatusOK, wantBuilt: 0,
+		},
+		{
+			name: "event collector, record dropped", method: http.MethodPost, path: v1DataCollector, body: millisBody,
+			wantStatus: http.StatusOK, wantBuilt: 0,
+		},
+		{
+			name: "event collector, record written", level: slog.LevelDebug, method: http.MethodPost,
+			path: v1DataCollector, body: millisBody, wantStatus: http.StatusOK, wantBuilt: 1,
 		},
 		{
 			name: "event stream", method: http.MethodGet, path: "/stream/v1/sse/flag/change",
-			wantStatus: http.StatusOK, wantBuilt: 1,
+			wantStatus: http.StatusOK, wantBuilt: 0,
+		},
+		{
+			name: "event stream, record written", level: slog.LevelDebug, method: http.MethodGet,
+			path: "/stream/v1/sse/flag/change", wantStatus: http.StatusOK, wantBuilt: 1,
 		},
 	}
 
@@ -79,7 +96,7 @@ func TestServer_RequestLoggersBuilt(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			logger, _ := slogutil.NewObserver(slog.LevelInfo)
+			logger, _ := slogutil.NewObserver(tt.level)
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
 			srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: emptySSE{}}, logger)

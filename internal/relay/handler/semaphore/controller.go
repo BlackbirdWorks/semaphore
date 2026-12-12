@@ -1,6 +1,8 @@
 package semaphore
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -92,3 +94,13 @@ func BodyOpts(operation *huma.Operation, readTimeout time.Duration, maxBodyBytes
 
 // compile-time check of the interface implemented by the type.
 var _ huma.Resolver = (*Request)(nil)
+
+// LevelCheck tells whether a log level is on, from the logger of the relay, without building the logger of a request
+// (the request logger is built the first time it is asked for, and a record that the level drops would have built it
+// for nothing). The zero value says every level is on, so that a handler built without one logs as before.
+type LevelCheck func(ctx context.Context, level slog.Level) bool
+
+// On reports whether level is logged.
+func (c LevelCheck) On(ctx context.Context, level slog.Level) bool {
+	return c == nil || c(ctx, level)
+}
