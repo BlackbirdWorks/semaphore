@@ -16,11 +16,13 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const oldID = "old"
+
 // storeDump is everything that a segment leaves in the store.
 type storeDump struct {
 	hash    map[string]string
-	members []string
 	version string
+	members []string
 	held    bool
 }
 
@@ -31,7 +33,12 @@ func dumpOf(mem *segmentstest.Memory, name string) storeDump {
 	}
 
 	return storeDump{
-		members: mem.Members(refOf(name)), hash: mem.Hash(metaKeyOf(name)), version: version, held: mem.Held(refOf(name)),
+		members: mem.Members(
+			refOf(name),
+		),
+		hash:    mem.Hash(metaKeyOf(name)),
+		version: version,
+		held:    mem.Held(refOf(name)),
 	}
 }
 
@@ -43,6 +50,8 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 	tests := []struct {
 		name        string
 		segment     string
+		wantMode    segments.Mode
+		wantLayout  segments.Layout
 		seed        []string
 		input       []string
 		wantAdds    []string
@@ -51,13 +60,28 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 		wantRemoved int64
 		wantSame    int64
 		wantEmpty   bool
-		wantMode    segments.Mode
-		wantLayout  segments.Layout
 	}{
 		{
-			name: "snapshot set, small change", segment: segVIP, seed: []string{"a", "b", "c", "d", "e", "f", "g"},
-			input: []string{"b", "c", "d", "e", "f", "g", "z", "b"}, wantAdds: []string{"z"}, wantRemoves: []string{"a"},
-			wantAdded: 1, wantRemoved: 1, wantSame: 6, wantMode: segments.ModeSnapshot, wantLayout: segments.LayoutSet,
+			name:    "snapshot set, small change",
+			segment: segVIP,
+			seed:    []string{"a", "b", "c", "d", "e", "f", "g"},
+			input: []string{
+				"b",
+				"c",
+				"d",
+				"e",
+				"f",
+				"g",
+				"z",
+				"b",
+			},
+			wantAdds:    []string{"z"},
+			wantRemoves: []string{"a"},
+			wantAdded:   1,
+			wantRemoved: 1,
+			wantSame:    6,
+			wantMode:    segments.ModeSnapshot,
+			wantLayout:  segments.LayoutSet,
 		},
 		{
 			name: "snapshot set, swap", segment: segVIP, seed: []string{"a", "b"}, input: []string{"x", "y", "b"},
@@ -65,9 +89,17 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 			wantMode: segments.ModeSnapshot, wantLayout: segments.LayoutSet,
 		},
 		{
-			name: "lookup set", segment: segPlain, seed: []string{"a", "b", "c", "d"}, input: []string{"a", "b", "c", "q"},
-			wantAdds: []string{"q"}, wantRemoves: []string{"d"}, wantAdded: 1, wantRemoved: 1, wantSame: 3,
-			wantMode: segments.ModeLookup, wantLayout: segments.LayoutSet,
+			name:        "lookup set",
+			segment:     segPlain,
+			seed:        []string{"a", "b", "c", "d"},
+			input:       []string{"a", "b", "c", "q"},
+			wantAdds:    []string{"q"},
+			wantRemoves: []string{"d"},
+			wantAdded:   1,
+			wantRemoved: 1,
+			wantSame:    3,
+			wantMode:    segments.ModeLookup,
+			wantLayout:  segments.LayoutSet,
 		},
 		{
 			name: "lookup keys", segment: segCats, seed: []string{"a", "b", "c"}, input: []string{"c", "d", "e"},
@@ -98,7 +130,11 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 			assert.Empty(t, writeCalls(viaDiff), "a diff writes nothing")
 			assert.NotContains(t, viaDiff.Calls(), "LOCK "+tt.segment, "a diff takes no lock")
 			assert.Equal(t, tt.seed, viaDiff.Members(refOf(tt.segment)))
-			assert.Equal(t, storeDump{members: slices.Sorted(slices.Values(tt.seed)), hash: map[string]string{}}, dumpOf(viaDiff, tt.segment))
+			assert.Equal(
+				t,
+				storeDump{members: slices.Sorted(slices.Values(tt.seed)), hash: map[string]string{}},
+				dumpOf(viaDiff, tt.segment),
+			)
 
 			assert.Equal(t, tt.segment, diff.Segment())
 			assert.Equal(t, tt.wantMode, diff.Mode())
@@ -228,15 +264,18 @@ func TestWriter_Diff_errors(t *testing.T) {
 	tests := []struct {
 		name      string
 		segment   string
+		wantErr   error
 		input     []string
 		opts      []segments.CallOption
-		wantErr   error
 		wantAdded int64
 	}{
 		{name: "empty input", segment: segPlain, input: nil, wantErr: segments.ErrEmptyInput},
 		{name: "only invalid ids", segment: segPlain, input: []string{newlineID}, wantErr: segments.ErrEmptyInput},
 		{
-			name: "empty input allowed", segment: segPlain, input: nil, opts: []segments.CallOption{segments.WithAllowEmpty()},
+			name:    "empty input allowed",
+			segment: segPlain,
+			input:   nil,
+			opts:    []segments.CallOption{segments.WithAllowEmpty()},
 		},
 		{name: "unknown segment", segment: segNope, input: []string{"a"}, wantErr: segments.ErrUnknownSegment},
 		{
@@ -274,7 +313,7 @@ func TestWriter_Diff_normalises(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
-	mem.Seed(refOf(segPlain), "keep", "old")
+	mem.Seed(refOf(segPlain), "keep", oldID)
 
 	writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
 
@@ -282,7 +321,7 @@ func TestWriter_Diff_normalises(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"new"}, slices.Collect(diff.Adds()))
-	assert.Equal(t, []string{"old"}, slices.Collect(diff.Removes()))
+	assert.Equal(t, []string{oldID}, slices.Collect(diff.Removes()))
 }
 
 // replica refuses every write as a read-only endpoint does and answers every read.

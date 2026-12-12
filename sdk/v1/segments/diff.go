@@ -117,12 +117,12 @@ func (w *Writer) Set(ctx context.Context, name string, members []string, opts ..
 
 // SetFrom is [Writer.Set] for a source that streams the members.
 func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
-	return w.set(ctx, name, src, opts, nil)
+	return w.setHeld(ctx, name, src, opts, nil)
 }
 
-// set is the one path of a full write: [Writer.Set], [Writer.SetFrom] and [Diff.Apply]. A held diff (not nil) is
+// setHeld is the one path of a full write: [Writer.Set], [Writer.SetFrom] and [Diff.Apply]. A held diff (not nil) is
 // checked under the lock, once the store has been read again, and a plan that differs is refused before any write.
-func (w *Writer) set(
+func (w *Writer) setHeld(
 	ctx context.Context, name string, src Source, opts []CallOption, held *Diff,
 ) (*Report, error) {
 	r, err := w.begin(name, opts)
@@ -402,12 +402,7 @@ func (r *run) diff(ctx context.Context, src Source) error {
 
 	stale, fresh := r.tally()
 
-	err = r.held.verify(r, stale, fresh)
-	if err != nil {
-		return err
-	}
-
-	err = r.checkFit(ctx, stale+fresh)
+	err = r.checkFit(ctx, stale, fresh)
 	if err != nil {
 		return err
 	}
@@ -482,9 +477,14 @@ func (r *run) beforeWrite(ctx context.Context, changes int64) error {
 
 // checkFit asks the store, once and before the first write, whether the final list of members fits: the members of the
 // store less the removes, plus the adds. A refusal writes nothing and raises no signal. A store without a limit
-// accepts every plan.
-func (r *run) checkFit(ctx context.Context, changes int64) error {
-	if r.call.dryRun || changes == 0 {
+// accepts every plan. A call that applies a held [Diff] first checks that the plan is the diff ([ErrStale]).
+func (r *run) checkFit(ctx context.Context, stale, fresh int64) error {
+	err := r.held.verify(r, stale, fresh) // a diff that is applied must still be the plan, before anything else
+	if err != nil {
+		return err
+	}
+
+	if r.call.dryRun || stale+fresh == 0 {
 		return nil
 	}
 
@@ -498,7 +498,7 @@ func (r *run) checkFit(ctx context.Context, changes int64) error {
 		}
 	}
 
-	err := r.writer.store.Check(ctx, &r.seg.ref, pick(stateNew), pick(stateStale))
+	err = r.writer.store.Check(ctx, &r.seg.ref, pick(stateNew), pick(stateStale))
 	if err != nil {
 		return fmt.Errorf("check the members: %w", err)
 	}

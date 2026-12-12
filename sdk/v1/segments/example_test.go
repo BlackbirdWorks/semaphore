@@ -16,10 +16,14 @@ import (
 // change is the first argument of segments.New: valkeystore.New(client), redisstore.New(client) or
 // dynamostore.New(client, table), with a client of your own (for example at "valkey.example.internal:6379").
 
-func exampleWriter() (*segments.Writer, *segmentstest.Memory) {
-	backend := segmentstest.NewMemory()
+const (
+	ada   = "ada"
+	grace = "grace"
+	linus = "linus"
+)
 
-	writer, err := segments.New(backend, []segments.Definition{
+func exampleWriter() *segments.Writer {
+	writer, err := segments.New(segmentstest.NewMemory(), []segments.Definition{
 		{Name: "beta-testers", Mode: segments.ModeLookup},
 		{Name: "vip", Mode: segments.ModeSnapshot, VersionKey: "semaphore:segment:vip:version"},
 	}, segments.WithWait(func(context.Context, time.Duration) error { return nil }))
@@ -27,19 +31,19 @@ func exampleWriter() (*segments.Writer, *segmentstest.Memory) {
 		panic(err)
 	}
 
-	return writer, backend
+	return writer
 }
 
 func ExampleWriter_Set() {
 	ctx := context.Background()
-	writer, _ := exampleWriter()
+	writer := exampleWriter()
 
-	report, err := writer.Set(ctx, "vip", []string{"ada", "grace", "linus"})
-	fmt.Println(report.Added, report.Removed, err)
+	report, err := writer.Set(ctx, "vip", []string{ada, grace, linus})
+	_, _ = fmt.Println(report.Added, report.Removed, err)
 
 	// the entire list again: the difference only
-	report, err = writer.Set(ctx, "vip", []string{"ada", "grace", "margaret"})
-	fmt.Println(report.Added, report.Removed, report.Unchanged, err)
+	report, err = writer.Set(ctx, "vip", []string{ada, grace, "margaret"})
+	_, _ = fmt.Println(report.Added, report.Removed, report.Unchanged, err)
 
 	// Output:
 	// 3 0 <nil>
@@ -48,18 +52,18 @@ func ExampleWriter_Set() {
 
 func ExampleWriter_Add() {
 	ctx := context.Background()
-	writer, _ := exampleWriter()
+	writer := exampleWriter()
 
-	_, err := writer.Set(ctx, "beta-testers", []string{"ada"})
+	_, err := writer.Set(ctx, "beta-testers", []string{ada})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
 	// a change: no scan of the segment
-	report, err := writer.Add(ctx, "beta-testers", []string{"grace", "ada"})
-	fmt.Println(report.Added, report.Unchanged, err)
+	report, err := writer.Add(ctx, "beta-testers", []string{grace, ada})
+	_, _ = fmt.Println(report.Added, report.Unchanged, err)
 
 	// Output:
 	// 1 1 <nil>
@@ -67,21 +71,21 @@ func ExampleWriter_Add() {
 
 func ExampleWriter_Remove() {
 	ctx := context.Background()
-	writer, _ := exampleWriter()
+	writer := exampleWriter()
 
-	_, err := writer.Set(ctx, "beta-testers", []string{"ada", "grace"})
+	_, err := writer.Set(ctx, "beta-testers", []string{ada, grace})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
-	report, err := writer.Remove(ctx, "beta-testers", []string{"grace"})
-	fmt.Println(report.Removed, err)
+	report, err := writer.Remove(ctx, "beta-testers", []string{grace})
+	_, _ = fmt.Println(report.Removed, err)
 
-	// what is left is exactly "ada"
-	diff, err := writer.Diff(ctx, "beta-testers", []string{"ada"})
-	fmt.Println(diff.Empty(), err)
+	// what is left is exactly ada
+	diff, err := writer.Diff(ctx, "beta-testers", []string{ada})
+	_, _ = fmt.Println(diff.Empty(), err)
 
 	// Output:
 	// 1 <nil>
@@ -90,28 +94,35 @@ func ExampleWriter_Remove() {
 
 func ExampleWriter_Diff() {
 	ctx := context.Background()
-	writer, _ := exampleWriter()
+	writer := exampleWriter()
 
-	_, err := writer.Set(ctx, "vip", []string{"ada", "grace"})
+	_, err := writer.Set(ctx, "vip", []string{ada, grace})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
 	// look first: nothing is written
-	diff, err := writer.Diff(ctx, "vip", []string{"grace", "linus"})
+	diff, err := writer.Diff(ctx, "vip", []string{grace, linus})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
-	fmt.Println("add", slices.Collect(diff.Adds()), "remove", slices.Collect(diff.Removes()), "empty", diff.Empty())
+	_, _ = fmt.Println(
+		"add",
+		slices.Collect(diff.Adds()),
+		"remove",
+		slices.Collect(diff.Removes()),
+		"empty",
+		diff.Empty(),
+	)
 
 	// then do it
 	report, err := diff.Apply(ctx)
-	fmt.Println(report.Added, report.Removed, report.Unchanged, err)
+	_, _ = fmt.Println(report.Added, report.Removed, report.Unchanged, err)
 
 	// Output:
 	// add [linus] remove [ada] empty false
@@ -120,35 +131,35 @@ func ExampleWriter_Diff() {
 
 func ExampleDiff_Apply() {
 	ctx := context.Background()
-	writer, _ := exampleWriter()
+	writer := exampleWriter()
 
-	diff, err := writer.Diff(ctx, "vip", []string{"ada"})
+	diff, err := writer.Diff(ctx, "vip", []string{ada})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
 	// another writer changes the segment after the diff was computed
-	_, err = writer.Add(ctx, "vip", []string{"grace"})
+	_, err = writer.Add(ctx, "vip", []string{grace})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
 	_, err = diff.Apply(ctx)
 	if errors.Is(err, segments.ErrStale) {
-		fmt.Println("the segment changed: compute the diff again")
+		_, _ = fmt.Println("the segment changed: compute the diff again")
 
-		diff, err = writer.Diff(ctx, "vip", []string{"ada"})
+		diff, err = writer.Diff(ctx, "vip", []string{ada})
 		if err != nil {
-			fmt.Println(err)
+			_, _ = fmt.Println(err)
 
 			return
 		}
 
-		fmt.Println("remove", slices.Collect(diff.Removes()))
+		_, _ = fmt.Println("remove", slices.Collect(diff.Removes()))
 	}
 
 	// Output:
@@ -170,21 +181,21 @@ func ExampleErrReadOnly() {
 	writer, err := segments.New(readOnlyReplica{Store: segmentstest.NewMemory()},
 		[]segments.Definition{{Name: "vip", Mode: segments.ModeSnapshot}})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
-	diff, err := writer.Diff(ctx, "vip", []string{"ada"})
+	diff, err := writer.Diff(ctx, "vip", []string{ada})
 	if err != nil {
-		fmt.Println(err)
+		_, _ = fmt.Println(err)
 
 		return
 	}
 
 	_, err = diff.Apply(ctx)
 	if errors.Is(err, segments.ErrReadOnly) {
-		fmt.Println("point the writer at the primary endpoint")
+		_, _ = fmt.Println("point the writer at the primary endpoint")
 	}
 
 	// Output:

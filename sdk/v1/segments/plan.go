@@ -7,14 +7,15 @@ import (
 	"iter"
 	"slices"
 	"sync"
-
 )
 
 var (
 	// ErrStale is returned by [Diff.Apply] when the segment is no longer what the diff was computed from: another
 	// writer (or a hand edit) changed the members between [Writer.Diff] and [Diff.Apply], so that applying the diff
 	// would not do what it showed. Nothing was written. Compute the diff again and look at it again.
-	ErrStale = errors.New("the segment changed since the diff was computed: nothing was written, compute the diff again")
+	ErrStale = errors.New(
+		"the segment changed since the diff was computed: nothing was written, compute the diff again",
+	)
 	// ErrApplied is returned by [Diff.Apply] for a diff that was applied already. A diff is applied once: compute a
 	// new one to look at what is left to do.
 	ErrApplied = errors.New("the diff was applied already: compute a new one")
@@ -128,7 +129,7 @@ func (d *Diff) Apply(ctx context.Context) (*Report, error) {
 
 	calls := append(slices.Clone(d.opts), func(c *callConfig) { c.dryRun = false })
 
-	rep, err := d.writer.set(ctx, d.name, NewSource(d.input), calls, d)
+	rep, err := d.writer.setHeld(ctx, d.name, NewSource(d.input), calls, d)
 	if err == nil {
 		d.applied = true
 	}
@@ -165,4 +166,3 @@ func inState(members map[string]uint8, ids []string, want uint8) bool {
 
 	return true
 }
-

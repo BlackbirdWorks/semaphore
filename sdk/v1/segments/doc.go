@@ -21,8 +21,10 @@
 // The writer works over a store adapter, which wraps a client that you own and close yourself. Give the client the
 // OpenTelemetry instrumentation of your choice and every command is a span.
 //
-//   - Valkey: valkeystore.New (package adapters/valkeystore) over a valkey-go client (a node, a sentinel set or a cluster).
-//   - Redis: redisstore.New (package adapters/redisstore) over a go-redis client with retries off (the adapter checks it).
+//   - Valkey: valkeystore.New (package adapters/valkeystore) over a valkey-go client (a node, a sentinel set or a
+//     cluster).
+//   - Redis: redisstore.New (package adapters/redisstore) over a go-redis client with retries off (the adapter checks
+//     it).
 //   - DynamoDB: dynamostore.New (package adapters/dynamostore) over a DynamoDB client and the table of the relay.
 //
 // [NewFromDocument] builds the definitions from the segments file of the relay.
@@ -65,7 +67,8 @@
 //   - [ErrEmptyInput]: the list has no valid id and would empty the segment: pass [WithAllowEmpty] if you mean it.
 //   - [ErrPartial] and its companions: the connection broke part way; the same call again finishes the work.
 //   - A segment too large for the store (the DynamoDB set layout keeps the members in one item of at most 400 KB) is
-//     refused before anything is written; the error matches store.ErrRefused (package store). Use the keys layout for a larger one.
+//     refused before anything is written; the error matches store.ErrRefused (package store). Use the keys layout
+//     for a larger one.
 //
 // No error, log or [Report] names a member.
 //
