@@ -104,6 +104,8 @@ type unit struct {
 	content string
 	// kind is the cause of err.
 	kind ProblemKind
+	// reason is the typed reason of the last unreadable event of the file.
+	reason flagsource.Reason
 	// pending is the content of each file of cur, by [goodKey]: it becomes good when a generation that serves cur is
 	// built, never before, so a refused generation or a lost claim leaves the last served content as it was.
 	pending map[string]flagsource.File
@@ -111,8 +113,6 @@ type unit struct {
 	fileProblems []Problem
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
-	// reason is the typed reason of the last unreadable event of the file.
-	reason flagsource.Reason
 	// defRead tells that the last unreadable event came with the bytes of the flag set file itself: the definition was
 	// read, and the problem is one of the files it names.
 	defRead bool
@@ -847,7 +847,10 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 
 	// a place that has not ended its first look is not a failure: it is told by the status, and by the start bound
 	reported := slices.DeleteFunc(slices.Clone(c.incomplete), func(inc IncompleteSource) bool {
-		return slices.ContainsFunc(c.waiting, func(scope flagsource.Scope) bool { return scope.String() == inc.Source }) ||
+		return slices.ContainsFunc(
+			c.waiting,
+			func(scope flagsource.Scope) bool { return scope.String() == inc.Source },
+		) ||
 			slices.ContainsFunc(c.unread, func(un IncompleteSource) bool { return un.Source == inc.Source })
 	})
 

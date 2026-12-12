@@ -220,7 +220,11 @@ func TestScope_Overlaps(t *testing.T) {
 		{name: "a prefix around a prefix", one: dir("sets/team/"), other: dir("sets/"), want: true},
 		{name: "the whole connection", one: dir(""), other: dir("sets/"), want: true},
 		{name: "two prefixes side by side", one: dir("sets/"), other: dir("other/")},
-		{name: "another connection", one: exact("sets/a.yaml"), other: flagsource.Scope{Connection: "b", Key: "sets/a.yaml"}},
+		{
+			name:  "a key of another connection",
+			one:   exact("sets/a.yaml"),
+			other: flagsource.Scope{Connection: "b", Key: "sets/a.yaml"},
+		},
 	}
 
 	for _, tt := range tests {

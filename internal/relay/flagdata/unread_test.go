@@ -39,8 +39,14 @@ func endOfPass(present []string, failed, waiting []flagsource.Scope) flagsource.
 	}
 
 	for _, scope := range waiting {
-		event.Incomplete = append(event.Incomplete,
-			flagsource.Incomplete{Scope: scope, Reason: flagsource.ReasonUnavailable, Detail: "the first look has not ended"})
+		event.Incomplete = append(
+			event.Incomplete,
+			flagsource.Incomplete{
+				Scope:  scope,
+				Reason: flagsource.ReasonUnavailable,
+				Detail: "the first look has not ended",
+			},
+		)
 	}
 
 	return event
@@ -58,9 +64,21 @@ func refusedObject(key string, withDefinition bool) flagsource.Event {
 	return event
 }
 
-// A flag source blocks readiness, and fails the start at the bound, only while it could not be read at all and has never
-// been read. Whatever was read of it (a listing, a definition of a flag set, one object) or restored from the cache
-// directory counts as read for good.
+type unreadCase struct {
+	name         string
+	restored     *flagdata.Restored
+	expected     []flagsource.Scope
+	events       []flagsource.Event
+	wantUnread   []string // the sources of Status.Unread before the bound
+	wantFailed   []string // the sources of the start error; nil when the start does not fail
+	wantCauses   []string // texts that the start error holds
+	wantReady    bool
+	wantErrLines int // the ERROR lines of a failure while waiting
+}
+
+// A flag source blocks readiness, and fails the start at the bound, only while it could not be read at all and has
+// never been read. Whatever was read of it (a listing, a definition of a flag set, one object) or restored from the
+// cache directory counts as read for good.
 func TestConsumer_Run_UnreadSources(t *testing.T) {
 	t.Parallel()
 
@@ -69,17 +87,7 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 	two := setEvent(setTwo, setSecond, map[string]string{fileB: flagFile(2)})
 	cached := restoredOf(generationOf(t, one, pass(setOne)))
 
-	tests := []struct {
-		name         string
-		restored     *flagdata.Restored
-		expected     []flagsource.Scope
-		events       []flagsource.Event
-		wantUnread   []string // the sources of Status.Unread before the bound
-		wantFailed   []string // the sources of the start error; nil when the start does not fail
-		wantCauses   []string // texts that the start error holds
-		wantReady    bool
-		wantErrLines int // the ERROR lines of a failure while waiting
-	}{
+	tests := []unreadCase{
 		{
 			name:       "a source failed its first read while another still waits: the failed one is reported",
 			expected:   []flagsource.Scope{down, srcPlace()},
@@ -110,8 +118,11 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 			wantFailed: []string{"other/" + dirSets},
 		},
 		{
-			name:     "a garbage cache file counts for nothing",
-			restored: &flagdata.Restored{Document: []byte("not: [a manifest")}, expected: []flagsource.Scope{srcPlace()},
+			name: "a garbage cache file counts for nothing",
+			restored: &flagdata.Restored{
+				Document: []byte("not: [a manifest"),
+			},
+			expected:   []flagsource.Scope{srcPlace()},
 			events:     []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{srcPlace()})},
 			wantFailed: []string{srcPlace().String()},
 		},
@@ -173,75 +184,89 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			synctest.Test(t, func(t *testing.T) {
-				logs := &bytes.Buffer{}
-
-				var (
-					failures []error
-					ready    bool
-				)
-
-				cons := flagdata.New(&flagdata.Config{
-					Applier:       &recorder{},
-					Now:           newFakeClock().Now,
-					StartDeadline: time.Now().Add(unreadBound),
-					Expected:      tt.expected,
-					Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
-					OnReady:       func(context.Context) { ready = true },
-					OnStartFailed: func(_ context.Context, err error) { failures = append(failures, err) },
-				})
-
-				if tt.restored != nil {
-					cons.Seed(tt.restored)
-				}
-
-				ctx, cancel := context.WithCancel(t.Context())
-				events := make(chan flagsource.Event)
-				done := make(chan error, 1)
-
-				go func() { done <- cons.Run(ctx, events) }()
-
-				for i := range tt.events {
-					events <- tt.events[i]
-				}
-
-				synctest.Wait()
-
-				var unread []string
-				for _, un := range cons.Status().Unread {
-					unread = append(unread, un.Source)
-				}
-
-				assert.Equal(t, tt.wantUnread, unread, "the sources that failed their first read")
-				assert.Equal(t, tt.wantErrLines, strings.Count(logs.String(), "has never been read: the relay is not ready until"))
-
-				time.Sleep(unreadBound)
-				synctest.Wait()
-
-				assert.Equal(t, tt.wantReady, cons.Status().Ready, "ready at the bound")
-				assert.Equal(t, tt.wantReady, ready)
-
-				if tt.wantFailed == nil {
-					assert.Empty(t, failures, "the start does not fail")
-				} else {
-					require.Len(t, failures, 1, "the owner is told once")
-
-					var startErr *flagdata.StartError
-
-					require.ErrorAs(t, failures[0], &startErr)
-					assert.Equal(t, tt.wantFailed, startErr.Sources, "a start error always names its sources")
-
-					for _, cause := range tt.wantCauses {
-						assert.Contains(t, failures[0].Error(), cause)
-					}
-
-					assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over and a flag source was never read"),
-						"one line at the bound")
-				}
-
-				cancel()
-				require.NoError(t, <-done)
-			})
+			runUnread(t, &tt)
 		})
 	}
+}
+
+func runUnread(t *testing.T, tt *unreadCase) {
+	t.Helper()
+
+	synctest.Test(t, func(t *testing.T) {
+		logs := &bytes.Buffer{}
+
+		var (
+			failures []error
+			ready    bool
+		)
+
+		cons := flagdata.New(&flagdata.Config{
+			Applier:       &recorder{},
+			Now:           newFakeClock().Now,
+			StartDeadline: time.Now().Add(unreadBound),
+			Expected:      tt.expected,
+			Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
+			OnReady:       func(context.Context) { ready = true },
+			OnStartFailed: func(_ context.Context, err error) { failures = append(failures, err) },
+		})
+
+		if tt.restored != nil {
+			cons.Seed(tt.restored)
+		}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		events := make(chan flagsource.Event)
+		done := make(chan error, 1)
+
+		go func() { done <- cons.Run(ctx, events) }()
+
+		for i := range tt.events {
+			events <- tt.events[i]
+		}
+
+		synctest.Wait()
+
+		unread := make([]string, 0, len(cons.Status().Unread))
+		for _, un := range cons.Status().Unread {
+			unread = append(unread, un.Source)
+		}
+
+		assert.ElementsMatch(t, tt.wantUnread, unread, "the sources that failed their first read")
+		assert.Equal(
+			t,
+			tt.wantErrLines,
+			strings.Count(logs.String(), "has never been read: the relay is not ready until"),
+		)
+
+		time.Sleep(unreadBound)
+		synctest.Wait()
+
+		assert.Equal(t, tt.wantReady, cons.Status().Ready, "ready at the bound")
+		assert.Equal(t, tt.wantReady, ready)
+
+		if tt.wantFailed == nil {
+			assert.Empty(t, failures, "the start does not fail")
+		} else {
+			require.Len(t, failures, 1, "the owner is told once")
+
+			var startErr *flagdata.StartError
+
+			require.ErrorAs(t, failures[0], &startErr)
+			assert.Equal(t, tt.wantFailed, startErr.Sources, "a start error always names its sources")
+
+			for _, cause := range tt.wantCauses {
+				assert.Contains(t, failures[0].Error(), cause)
+			}
+
+			assert.Equal(
+				t,
+				1,
+				strings.Count(logs.String(), "the start timeout is over and a flag source was never read"),
+				"one line at the bound",
+			)
+		}
+
+		cancel()
+		require.NoError(t, <-done)
+	})
 }
