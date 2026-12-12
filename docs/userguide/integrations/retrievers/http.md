@@ -45,7 +45,41 @@ new-checkout:
 | `timeouts.responseHeader` | duration | `20s` | Time to the response headers |
 | `timeouts.request` | duration | `30s` | Time for one read, body included |
 | `maxRedirects` | integer | `3` | 0 to 10; same origin only |
+| `client` | block | none | HTTP transport settings, see [Client settings](#client-settings) |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
+
+## Client settings
+
+The optional `client` block tunes the HTTP transport of the connection. Leave it out, or omit a key, and the relay keeps the transport it
+has always built (the defaults in the table). A key that is not in the table, a value out of its range or a wrong type stops the start, and the error
+names the key (`client.maxIdleConn`), never a value.
+
+```yaml
+version: 2
+connections:
+  web:
+    type: http
+    url: https://flags.example.com/semaphore
+    client:
+      maxIdleConnsPerHost: 4
+      idleConnTimeout: 2m
+flags:
+  sources:
+    - {connection: web, key: flags/checkout.yaml}
+```
+
+| Key | Range | Meaning |
+|---|---|---|
+| `maxIdleConns` | 0 to 1024 (default 4) | Idle connections kept in all (0 is no limit) |
+| `maxIdleConnsPerHost` | 0 to 1024 (default 4) | Idle connections kept for one host (0 is the Go default of 2, not no limit) |
+| `maxConnsPerHost` | 0 to 1024 (default no limit) | Open connections to one host (0 is no limit) |
+| `idleConnTimeout` | `0s` to `24h` (default `90s`) | How long an idle connection is kept (`0s` keeps it until the server closes it) |
+| `expectContinueTimeout` | `0s` to `1m` | Wait for `100 Continue` (`0s` sends the request body at once, without waiting) |
+| `disableKeepAlives`, `forceAttemptHTTP2` | true or false (defaults `false`, `true`) | One connection for each request; HTTP/2 |
+| `readBufferSize`, `writeBufferSize` | 0 to 1 MiB | Buffers of a connection (0 is the Go default) |
+
+Every duration is a string such as `0s` or `2m`, and a number is an integer: a bare or quoted number for a duration and a quoted number for a count are refused. The timeouts, the certificates and the TLS version have keys of their own (`timeouts`, `tls`); the proxy and the dialer
+cannot be set.
 
 ## Credentials and permissions
 

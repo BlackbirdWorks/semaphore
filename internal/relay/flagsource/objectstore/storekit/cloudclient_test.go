@@ -52,6 +52,20 @@ func TestNewCloudTransportWith(t *testing.T) {
 				assert.True(t, got.DisableKeepAlives)
 			},
 		},
+		{
+			name: "no section, today's transport", endpoint: secure, wantProxy: true,
+			check: func(t *testing.T, got *http.Transport) {
+				t.Helper()
+				assert.Equal(t, storekit.MaxIdle, got.MaxIdleConns)
+				assert.Equal(t, storekit.MaxIdle, got.MaxIdleConnsPerHost)
+				assert.Equal(t, storekit.IdleTimeout, got.IdleConnTimeout)
+				assert.Equal(t, storekit.DefaultHTTPConnectTimeout, got.TLSHandshakeTimeout)
+				assert.Equal(t, storekit.DefaultHTTPHeaderTimeout, got.ResponseHeaderTimeout)
+				assert.Equal(t, 0, got.MaxConnsPerHost)
+				assert.True(t, got.ForceAttemptHTTP2)
+				assert.False(t, got.DisableKeepAlives)
+			},
+		},
 		{name: "loopback http, no proxy", endpoint: "http://127.0.0.1:9", client: map[string]any{"maxConnsPerHost": 2}},
 		{
 			name: "proxy", endpoint: secure, client: map[string]any{keyProxy: "x"},
