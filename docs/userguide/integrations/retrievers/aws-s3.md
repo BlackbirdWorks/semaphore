@@ -39,7 +39,7 @@ new-checkout:
 
 ## The prefix
 
-The relay lists the keys that start with `prefix`. A `prefix` that does not end with a slash gets one, so `prefix: flags` reads `flags/`: it never reads `flags-old/checkout.yaml`. Write the slash anyway, so the setting says what it reads.
+The relay lists the keys that start with `prefix`. A `prefix` that does not end with a slash gets one, so `prefix: flags` reads `flags/`: it never reads `flags-old/checkout.yaml`. Write the slash anyway, so the setting says what it reads. To read one object, name it with `key` instead of `prefix`.
 
 ## Options
 

@@ -54,7 +54,7 @@ keys of `keyPrefix`. Reading needs Redis 6.2 or later (`ZMSCORE`).
 
 - One read of the usage routes ends after 30 seconds at the latest, with the deadline error, whatever the server does. The bound is not a setting.
 - The password is read when each connection is made, so a rotated password is picked up when a connection is made again. A `password` that reads as blank is refused with `password: secret cannot be resolved: the value is empty`.
-  - With a `sentinel` section the sentinel password is read once, when the exporter is built.
+  - With a `sentinel` section both passwords (the server's and the sentinel's) are read once, when the exporter is built.
 
 In Go, the adapter `redisstore` makes the store for the `usage` package (it never closes the client; the calls are in [Reading usage](../../tracking/reading-usage.md#from-go)):
 
