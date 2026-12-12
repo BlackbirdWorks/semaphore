@@ -2689,14 +2689,14 @@
                     "type": "boolean",
                     "default": true
                 },
-                "lookupTimeout": {
-                    "$ref": "#/$defs/Duration"
-                },
                 "type": {
                     "type": "string",
                     "enum": [
                         "mongodb"
                     ]
+                },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
                 },
                 "database": {
                     "type": "string",

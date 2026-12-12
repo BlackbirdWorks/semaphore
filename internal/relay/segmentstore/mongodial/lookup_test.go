@@ -95,7 +95,9 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 		Kinds: kinds, Secrets: secrets,
 		Timer: func(d time.Duration) <-chan time.Time {
 			tick := make(chan time.Time, 1)
+
 			durations <- d
+
 			waits <- tick
 
 			return tick
@@ -134,6 +136,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 	}()
 
 	assert.Equal(t, 10*time.Millisecond, <-durations)
+
 	(<-waits) <- time.Time{}
 
 	require.ErrorIs(t, <-result, segmentstore.ErrNotConnected)

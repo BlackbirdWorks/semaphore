@@ -92,7 +92,9 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 	timeout := requestTimeout(cfg)
 
 	return segmentstore.Plan{
-		Dial: dial(cfg, env.Secrets, timeout), DialBound: timeout, LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+		Dial:        dial(cfg, env.Secrets, timeout),
+		DialBound:   timeout,
+		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
 	}
 }
 
