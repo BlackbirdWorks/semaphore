@@ -37,6 +37,8 @@ const statLimit = 100_000
 // The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not
 // look up (not valid UTF-8 under a normalising segment, too long) is not a member. Rules that only refuse a write
 // (a control character) do not apply: a member that exists is found. The answers are in the order of the ids.
+//
+// Errors: [ErrUnknownSegment], [ErrStore], [ErrBadReply].
 func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bool, error) {
 	seg, err := w.segment(name)
 	if err != nil {
