@@ -312,8 +312,8 @@ github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xW
 github.com/benbjohnson/clock v1.1.0/go.mod h1:J11/hYXuz8f4ySSvYwY0FKfm+ezbsZBKZxNJlLklBHA=
 github.com/beorn7/perks v1.0.1 h1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
-github.com/blackbirdworks/huma-middleware v0.2.1-0.20261212170020-be253ca5d95c h1:mv1pzPR4DsIQe6DBmOKSrdpXGLnThpOq3DK5ApE17os=
-github.com/blackbirdworks/huma-middleware v0.2.1-0.20261212170020-be253ca5d95c/go.mod h1:bXGo/8NSFxn47UWyoYvgUUa2kYWvGvGAjAJfuxxmPrs=
+github.com/blackbirdworks/huma-middleware v0.3.0 h1:kiaxWZLhnWAbGhEdnaud0MnEmjEkqAQMxcQnMHx/prI=
+github.com/blackbirdworks/huma-middleware v0.3.0/go.mod h1:bXGo/8NSFxn47UWyoYvgUUa2kYWvGvGAjAJfuxxmPrs=
 github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM=
 github.com/blang/semver/v4 v4.0.0/go.mod h1:IbckMUScFkM3pff0VJDNKRiT6TG/YpiHIM2yvyW5YoQ=
 github.com/bobg/gcsobj v0.1.2/go.mod h1:vS49EQ1A1Ib8FgrL58C8xXYZyOCR2TgzAdopy6/ipa8=
