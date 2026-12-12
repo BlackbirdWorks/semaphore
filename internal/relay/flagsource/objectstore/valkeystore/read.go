@@ -196,9 +196,10 @@ func fetch(
 
 // checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one batch
 // for all of them, and none when no answer is empty. The batch asks EXISTS first and then the GETRANGE again, because
-// a key that was gone at the first GETRANGE can be written before the EXISTS runs: its EXISTS is then 1, and without the
-// second read the value would be served as empty. A second read that is not empty is a value that was written while the
-// batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no string, is gone).
+// a key that was gone at the first GETRANGE can be written before the EXISTS runs: its EXISTS is then 1, and without
+// the second read the value would be served as empty. A second read that is not empty is a value that was written
+// while the batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no string,
+// is gone).
 func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) error {
 	var (
 		index []int
@@ -219,7 +220,7 @@ func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) err
 
 	replies := client.DoMulti(ctx, cmds...)
 
-	for i, at := range index {
+	for i, which := range index {
 		count, err := replies[2*i].AsInt64()
 		if err != nil {
 			return classify(ctx, err)
@@ -231,9 +232,9 @@ func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) err
 		case err == nil && len(again) > 0:
 			return errChanged()
 		case err == nil, valkey.IsValkeyNil(err):
-			answers[at].ok = count > 0
+			answers[which].ok = count > 0
 		case isWrongType(err):
-			answers[at].ok = false
+			answers[which].ok = false
 		default:
 			return classify(ctx, err)
 		}

@@ -267,21 +267,32 @@ func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 			return classify(ctx, err)
 		}
 
-		again, err := reads[i].Bytes()
-
-		switch {
-		case err == nil && len(again) > 0:
-			return errChanged()
-		case err == nil, errors.Is(err, redis.Nil):
-			answers[index[i]].ok = count > 0
-		case isWrongType(err):
-			answers[index[i]].ok = false
-		default:
-			return classify(ctx, err)
+		present, err := stillEmpty(ctx, count, reads[i])
+		if err != nil {
+			return err
 		}
+
+		answers[index[i]].ok = present
 	}
 
 	return nil
+}
+
+// stillEmpty tells whether a key with an empty answer is there, from its EXISTS and its second read: a second read that
+// is not empty is [ErrChanged]; a key that is gone again, or that holds no string, is gone.
+func stillEmpty(ctx context.Context, exists int64, again *redis.StringCmd) (bool, error) {
+	value, err := again.Bytes()
+
+	switch {
+	case err == nil && len(value) > 0:
+		return false, errChanged()
+	case err == nil, errors.Is(err, redis.Nil):
+		return exists > 0, nil
+	case isWrongType(err):
+		return false, nil
+	}
+
+	return false, classify(ctx, err)
 }
 
 // errChanged is the failure of a value that grew between the question of its length and its read.

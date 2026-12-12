@@ -205,24 +205,24 @@ func TestValkeyStore_Failures(t *testing.T) {
 			wantReason: objectstore.ReasonLoading, wantRetry: true,
 		},
 		{
-			name: "BUSY", fail: "-BUSY Valkey is busy running a script.\r\n", wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "BUSY", fail: "-BUSY Valkey is busy running a script.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 		{
-			name: "TRYAGAIN", fail: "-TRYAGAIN Multiple keys request during rehashing of slot\r\n", wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "TRYAGAIN", fail: "-TRYAGAIN Multiple keys request during rehashing of slot\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 		{
-			name: "CLUSTERDOWN", fail: "-CLUSTERDOWN The cluster is down\r\n", wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "CLUSTERDOWN", fail: "-CLUSTERDOWN The cluster is down\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 		{
-			name: "MASTERDOWN", fail: "-MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.\r\n", wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "MASTERDOWN", fail: "-MASTERDOWN Link with MASTER is down.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 		{
-			name: "READONLY", fail: "-READONLY You can't write against a read only replica.\r\n", wantCause: valkeystore.ErrServer,
-			wantReason: objectstore.ReasonError, wantRetry: true,
+			name: "READONLY", fail: "-READONLY You can't write against a read only replica.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 	}
 

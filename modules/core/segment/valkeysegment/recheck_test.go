@@ -484,9 +484,9 @@ func metaProviderOn(
 	})
 }
 
-// TestProvider_TransactionRecheckSpanIsABackgroundRoot: the try of the transaction that a request claims runs as the root
-// span of a background pass: a trace of its own, no parent, the attributes that tell it from a request, and the span of
-// the request is left with no child of the try.
+// TestProvider_TransactionRecheckSpanIsABackgroundRoot: the try of the transaction that a request claims runs as the
+// root span of a background pass: a trace of its own, no parent, the attributes that tell it from a request, and the
+// span of the request is left with no child of the try.
 func TestProvider_TransactionRecheckSpanIsABackgroundRoot(t *testing.T) {
 	t.Parallel()
 
@@ -544,8 +544,8 @@ func TestProvider_TransactionRecheckSpanIsABackgroundRoot(t *testing.T) {
 	}, got.Attributes())
 }
 
-// TestProvider_TransactionRecheckNotStartedAfterShutdown: a call that was admitted before Shutdown began and reaches the
-// claim of the try after it started starts no try: no MULTI reaches the store and the try is not counted.
+// TestProvider_TransactionRecheckNotStartedAfterShutdown: a call that was admitted before Shutdown began and reaches
+// the claim of the try after it started starts no try: no MULTI reaches the store and the try is not counted.
 func TestProvider_TransactionRecheckNotStartedAfterShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -599,11 +599,12 @@ func TestProvider_TransactionRecheckNotStartedAfterShutdown(t *testing.T) {
 	go func() { down <- prov.Shutdown(stop) }()
 
 	// Shutdown marks the provider closed before it waits: the held call was admitted earlier
-	require.Eventually(t, func() bool { return prov.Status().Closed }, awaitBound, time.Millisecond, "the provider is closed")
+	require.Eventually(t, func() bool { return prov.Status().Closed }, awaitBound, time.Millisecond,
+		"the provider is closed")
 
 	close(gate)
 
-	<-call
+	require.NoError(t, <-call, "the held call is answered")
 	require.NoError(t, <-down, "the held call ended, so Shutdown had nothing to wait for")
 
 	assert.Zero(t, prov.Status().TransactionTries, "no try was started")

@@ -88,8 +88,8 @@ func TestRedisStore_Failures(t *testing.T) {
 		{
 			name: "MASTERDOWN",
 			arrange: func(s *dialtest.Stub) {
-				s.FailCommand("GET", "-MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.\r\n")
-				s.FailCommand("SCAN", "-MASTERDOWN Link with MASTER is down and replica-serve-stale-data is set to 'no'.\r\n")
+				s.FailCommand("GET", "-MASTERDOWN Link with MASTER is down.\r\n")
+				s.FailCommand("SCAN", "-MASTERDOWN Link with MASTER is down.\r\n")
 			},
 			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
 		},

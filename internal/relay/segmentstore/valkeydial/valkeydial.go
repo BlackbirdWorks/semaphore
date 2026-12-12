@@ -62,11 +62,11 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 
 // valkeyHandle is a valkey-go client shared by every generation.
 type valkeyHandle struct {
+	tracing tracing.Providers
 	client  valkey.Client
 	atomic  *bool
 	prefix  string
 	timeout time.Duration
-	tracing tracing.Providers
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and

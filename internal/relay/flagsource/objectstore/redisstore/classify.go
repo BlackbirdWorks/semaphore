@@ -72,15 +72,11 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	reply, replied := errors.AsType[redis.Error](err)
+	if replied {
+		return replyClass(reply.Error())
+	}
 
-	switch {
-	case replied && refused(reply.Error()):
-		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
-	case replied && isLoading(reply.Error()):
-		return &objectstore.FetchError{Err: ErrLoading, Reason: objectstore.ReasonLoading, Retryable: true}
-	case replied:
-		return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
-	case errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate):
+	if errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate) {
 		return &objectstore.FetchError{Err: dialkit.ErrCertificate, Reason: objectstore.ReasonDenied}
 	}
 
@@ -90,6 +86,19 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// replyClass is the result for an error that is an answer of the server: a refusal, a server that is still loading, or
+// any other error of the server.
+func replyClass(text string) error {
+	switch {
+	case refused(text):
+		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
+	case isLoading(text):
+		return &objectstore.FetchError{Err: ErrLoading, Reason: objectstore.ReasonLoading, Retryable: true}
+	}
+
+	return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
 }
 
 // classifyClose is the cause of a client that did not close: the text of the error is dropped.

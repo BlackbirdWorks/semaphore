@@ -353,7 +353,8 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 			t.Parallel()
 
 			stub := dialtest.StartStub(t, nil, nil)
-			plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`+tt.body), &segmentstore.Env{})
+			body := `addresses: ["` + stub.Address() + `"], forceSingleClient: true` + tt.body
+			plan := valkeydial.New().Plan(valkeyConn(t, body), &segmentstore.Env{})
 
 			handle, err := plan.Dial(t.Context())
 			require.NoError(t, err)
@@ -365,6 +366,7 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 
 			// the store holds every lookup command until the test ends: registered after the handle, so it runs first
 			gate := make(chan struct{})
+
 			t.Cleanup(func() {
 				close(gate)
 				assert.NoError(t, handle.Close())
