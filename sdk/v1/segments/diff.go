@@ -393,8 +393,8 @@ func (r *run) execute(ctx context.Context, src Source) error {
 
 // compare reads the store and the input and tells how many members are stale (to remove) and fresh (to add). A
 // held diff is checked here, before anything is written.
-func (r *run) compare(ctx context.Context, src Source) (stale, fresh int64, err error) {
-	err = r.observe(ctx)
+func (r *run) compare(ctx context.Context, src Source) (int64, int64, error) {
+	err := r.observe(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -413,7 +413,7 @@ func (r *run) compare(ctx context.Context, src Source) (stale, fresh int64, err 
 		return 0, 0, ErrEmptyInput
 	}
 
-	stale, fresh = r.tally()
+	stale, fresh := r.tally()
 
 	err = r.checkFit(ctx, stale, fresh)
 	if err != nil {

@@ -49,7 +49,8 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}
 
 	return store.Meta{
-		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: store.Mode(meta.Mode), Pending: meta.Pending,
+		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: store.Mode(meta.Mode),
+		Pending: meta.Pending,
 		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
 	}, meta.HasVersion(), nil
 }
