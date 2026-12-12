@@ -13,28 +13,32 @@ import (
 type AddCmd struct {
 	Common `embed:""`
 
-	LockTTL time.Duration `default:"1m" help:"${helpSegLockTTL}" name:"lock-ttl"`
 	From    string        `help:"${helpSegFrom}" name:"from"`
-	IDs     []string      `arg:""                help:"${helpSegIDs}" name:"id" optional:""`
+	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
+	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
 }
 
 // RemoveCmd removes ids.
 type RemoveCmd struct {
 	Common `embed:""`
 
-	LockTTL time.Duration `default:"1m" help:"${helpSegLockTTL}" name:"lock-ttl"`
 	From    string        `help:"${helpSegFrom}" name:"from"`
-	IDs     []string      `arg:""                help:"${helpSegIDs}" name:"id" optional:""`
+	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
+	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
 }
 
 // Run adds the ids.
 func (cmd *AddCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
-	return edit(ctx, &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL}, parent.Debug, streams, deps)
+	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL}
+
+	return edit(ctx, args, parent.Debug, streams, deps)
 }
 
 // Run removes the ids.
 func (cmd *RemoveCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
-	return edit(ctx, &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, remove: true}, parent.Debug, streams, deps)
+	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, remove: true}
+
+	return edit(ctx, args, parent.Debug, streams, deps)
 }
 
 // editArgs are what an add or a remove works on.

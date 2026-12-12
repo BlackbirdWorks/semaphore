@@ -34,9 +34,11 @@ func stampOf(t *testing.T, admin *admintest.Fake) (string, string) {
 }
 
 const (
-	keyOtherFP = "ids/other-fp.txt"
-	urlOtherFP = "s3://bkt/" + keyOtherFP
-	opReplace  = "REPLACE"
+	outcomeChanged   = "outcome=changed"
+	outcomeUnchanged = "outcome=unchanged"
+	keyOtherFP       = "ids/other-fp.txt"
+	urlOtherFP       = "s3://bkt/" + keyOtherFP
+	opReplace        = "REPLACE"
 )
 
 // fpShape is one shape of segment and the calls that mark where a writer of it is half way.
@@ -45,8 +47,8 @@ type fpShape struct {
 	segment string
 	window  string // the call after which the writer holds its lock and has changed members or marked
 	die     string // the call that fails from its first use on, so that the writer stops half way
-	diff    bool
 	dieNth  int
+	diff    bool
 	// noBump is a segment that bump refuses (a lookup segment with no version key and complete metadata).
 	noBump bool
 }
@@ -139,12 +141,12 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 		wantIDs     []string
 		bump        bool
 	}{
-		{name: "y finishes", wantOutcome: "outcome=changed", wantIDs: wantIDs},
-		{name: "y dies mid change", wantOutcome: "outcome=changed", wantIDs: wantIDs},
-		{name: "y has the late stamp of x in its window", wantOutcome: "outcome=changed", wantIDs: wantIDs},
-		{name: "an add", wantOutcome: "outcome=changed", wantIDs: wantIDs},
-		{name: "a hand edit and a bump", wantOutcome: "outcome=changed", wantIDs: wantIDs, bump: true},
-		{name: "a hand edit", wantOutcome: "outcome=unchanged", wantIDs: append(slices.Clone(wantIDs), "zz")},
+		{name: "y finishes", wantOutcome: outcomeChanged, wantIDs: wantIDs},
+		{name: "y dies mid change", wantOutcome: outcomeChanged, wantIDs: wantIDs},
+		{name: "y has the late stamp of x in its window", wantOutcome: outcomeChanged, wantIDs: wantIDs},
+		{name: "an add", wantOutcome: outcomeChanged, wantIDs: wantIDs},
+		{name: "a hand edit and a bump", wantOutcome: outcomeChanged, wantIDs: wantIDs, bump: true},
+		{name: "a hand edit", wantOutcome: outcomeUnchanged, wantIDs: append(slices.Clone(wantIDs), "zz")},
 	}
 
 	for _, shape := range shapes {
@@ -168,8 +170,8 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 
 				first := row.syncX()
 				require.NoError(t, first.err)
-				assert.Contains(t, first.stderr, "outcome=changed")
-				assert.Contains(t, row.syncX().stderr, "outcome=unchanged", "the fingerprint of x is valid as recorded")
+				assert.Contains(t, first.stderr, outcomeChanged)
+				assert.Contains(t, row.syncX().stderr, outcomeUnchanged, "the fingerprint of x is valid as recorded")
 
 				key, stamp := stampOf(t, row.admin)
 				row.scenario(scenario.name, key, stamp)
@@ -219,11 +221,11 @@ func TestRun_syncFingerprintAdopted(t *testing.T) {
 
 	first := row.syncX()
 	require.NoError(t, first.err)
-	assert.Contains(t, first.stderr, "outcome=changed")
+	assert.Contains(t, first.stderr, outcomeChanged)
 
 	again := row.syncX()
 	require.NoError(t, again.err)
-	assert.Contains(t, again.stderr, "outcome=changed", "the source is not claimed for members that include zz")
+	assert.Contains(t, again.stderr, outcomeChanged, "the source is not claimed for members that include zz")
 }
 
 // TestRun_syncFingerprintStoreLost: the data and the metadata of a segment are gone (deleted by hand, expired, a store
@@ -251,7 +253,7 @@ func TestRun_syncFingerprintStoreLost(t *testing.T) {
 			row.client.put(keyList, "a\nb\nd\ne\nf\ng\nh\ni\nj\nk\n")
 
 			require.NoError(t, row.syncX().err)
-			assert.Contains(t, row.syncX().stderr, "outcome=unchanged", "the fingerprint of x is valid as recorded")
+			assert.Contains(t, row.syncX().stderr, outcomeUnchanged, "the fingerprint of x is valid as recorded")
 
 			ref := refOfSegment(shape.segment)
 			_, _ = stampOf(t, row.admin) // the fingerprint is there and stays
@@ -264,7 +266,7 @@ func TestRun_syncFingerprintStoreLost(t *testing.T) {
 
 			again := row.syncX()
 			require.NoError(t, again.err)
-			assert.Contains(t, again.stderr, "outcome=changed", "the sync of x writes the members again")
+			assert.Contains(t, again.stderr, outcomeChanged, "the sync of x writes the members again")
 
 			members := row.mem.Members(ref)
 			if !shape.diff {

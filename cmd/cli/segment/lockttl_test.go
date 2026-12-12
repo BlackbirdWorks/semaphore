@@ -13,7 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
-const flagLockTTL = "--lock-ttl"
+const (
+	flagLockTTL = "--lock-ttl"
+	tinyTTL     = "500ms"
+)
 
 // TestRun_lockTTL: add, remove, import and sync take the life of the writer lock from --lock-ttl (one minute when it
 // is not given) and pass it to whichever lock the command takes: the lock of the writer (add, remove, import and sync
@@ -40,7 +43,7 @@ func TestRun_lockTTL(t *testing.T) {
 			wantWriter: 20 * time.Second, wantMembers: []string{"a", "x"},
 		},
 		{
-			name: "add: invalid", args: []string{cmdAdd, "x", flagLockTTL, "500ms"},
+			name: "add: invalid", args: []string{cmdAdd, "x", flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 		{
@@ -52,7 +55,7 @@ func TestRun_lockTTL(t *testing.T) {
 			wantWriter: 20 * time.Second, wantMembers: []string{},
 		},
 		{
-			name: "remove: invalid", args: []string{cmdRemove, "a", flagLockTTL, "500ms"},
+			name: "remove: invalid", args: []string{cmdRemove, "a", flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 		{
@@ -64,7 +67,7 @@ func TestRun_lockTTL(t *testing.T) {
 			wantWriter: 30 * time.Second, wantMembers: []string{"p", "q"},
 		},
 		{
-			name: "import diff: invalid", args: []string{cmdImport, flagFrom, urlIDs, flagDiff, flagLockTTL, "1ms"},
+			name: "import diff: invalid", args: []string{cmdImport, flagFrom, urlIDs, flagDiff, flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 		{
@@ -76,11 +79,12 @@ func TestRun_lockTTL(t *testing.T) {
 			wantSwapLock: 30 * time.Second, wantWriter: 30 * time.Second, wantMembers: []string{"p", "q"},
 		},
 		{
-			name: "import swap: invalid", args: []string{cmdImport, flagFrom, urlIDs, flagLockTTL, "1ms"},
+			name: "import swap: invalid", args: []string{cmdImport, flagFrom, urlIDs, flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 		{
-			name: "import swap dry run: invalid", args: []string{cmdImport, flagFrom, urlIDs, flagDry, flagLockTTL, "1ms"},
+			name:    "import swap dry run: invalid",
+			args:    []string{cmdImport, flagFrom, urlIDs, flagDry, flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 		{
@@ -100,7 +104,7 @@ func TestRun_lockTTL(t *testing.T) {
 			wantSwapLock: 45 * time.Second, wantWriter: 45 * time.Second, wantMembers: []string{"p", "q"},
 		},
 		{
-			name: "sync: invalid", args: []string{cmdSync, flagFrom, urlIDs, flagOnce, flagLockTTL, "1ms"},
+			name: "sync: invalid", args: []string{cmdSync, flagFrom, urlIDs, flagOnce, flagLockTTL, tinyTTL},
 			wantErr: segments.ErrBadOptions, wantMembers: []string{"a"},
 		},
 	}

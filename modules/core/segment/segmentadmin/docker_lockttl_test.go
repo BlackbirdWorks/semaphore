@@ -94,7 +94,7 @@ func TestDocker_importLockLife(t *testing.T) {
 	require.Greater(t, len(temps), firstBatch)
 
 	for i, tmp := range temps[:firstBatch] {
-		assert.EqualValues(t, segmentadmin.TTLMissing, tmp, "the temporary key does not exist before the first batch (look %d)", i)
+		assert.EqualValues(t, segmentadmin.TTLMissing, tmp, "no temporary key before the first batch (look %d)", i)
 	}
 
 	for i, tmp := range temps[firstBatch:] {

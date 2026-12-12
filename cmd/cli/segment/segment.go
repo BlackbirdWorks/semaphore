@@ -57,8 +57,9 @@ func HelpVars() kong.Vars {
 		"helpSegBatch":   "Ids of one SADD",
 		"helpSegMaxLine": "Longest line; a longer one is rejected",
 		"helpSegTTL":     "Life of the temporary key, refreshed by each batch",
-		"helpSegLockTTL": "Life of the writer lock, renewed while the command works; a command that dies holds the segment this long (one second or more)",
-		"helpSegEmpty":   "Accept an input with no id: the segment is emptied",
+		"helpSegLockTTL": "Life of the writer lock, renewed while the command works; " +
+			"a command that dies holds the segment this long (one second or more)",
+		"helpSegEmpty": "Accept an input with no id: the segment is emptied",
 		"helpSegDry": "Read and validate the input, write nothing; with --diff or a keys layout segment, print the " +
 			"planned counts",
 		"helpSegIDs":  "Ids to add or remove",
@@ -99,11 +100,11 @@ type session struct {
 	res    *resolved
 	target *segmentadmin.Target
 	com    *Common
+	log    *slog.Logger
+	out    io.Writer
+	warn   io.Writer
 	// lockTTL is the life of the writer lock; zero means the default of the writer.
 	lockTTL time.Duration
-	log     *slog.Logger
-	out     io.Writer
-	warn    io.Writer
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {

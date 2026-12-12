@@ -27,10 +27,10 @@ func TestView_SnapshotKeepsThePreviousSetUntilTheChangeIsAnnounced(t *testing.T)
 	steps := []struct {
 		act         func()
 		name        string
+		wantVersion int64
+		wantPulls   int
 		wantAlice   segment.State
 		wantBob     segment.State
-		wantPulls   int
-		wantVersion int64
 		wantPending bool
 	}{
 		{
