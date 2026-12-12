@@ -86,20 +86,30 @@ empty and logs `dynamodb file: the partition v1#<file> of the table holds no ite
 To copy the flags into the new table (the old table is `checkout`; `jq` is needed):
 
 ```shell
-(
-  set -euo pipefail
-  NOW=$(( $(date +%s) * 1000 ))
-  aws dynamodb scan --region eu-west-1 --table-name checkout --output json |
-    jq -c --arg now "$NOW" '.Items[] | {pk: {S: "v1#checkout"}, sk: {S: ("flag#" + .flag.S)}, flag: .flag, upd: {N: $now}, def: {M: del(.flag)}}' |
-    while read -r item; do aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "$item"; done
-)
+bash -euo pipefail <<'EOF'
+NOW=$(( $(date +%s) * 1000 ))
+aws dynamodb scan --region eu-west-1 --table-name checkout --output json |
+  jq -c --arg now "$NOW" '.Items[] | {pk: {S: "v1#checkout"}, sk: {S: ("flag#" + .flag.S)}, flag: .flag, upd: {N: $now}, def: {M: del(.flag)}}' |
+  while read -r item; do
+    aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "$item" </dev/null
+  done
+EOF
 echo "exit status: $?"
 ```
 
-The subshell stops at the first failed scan, `jq` or `put-item`, and the command exits with a non-zero status. Switch to
-the new table only when the status is 0.
+The command runs under `bash` whatever shell you type it in (zsh, for one, does not stop a loop at a failed command).
+`bash` stops at the first failed scan, `jq` or `put-item` and exits with a non-zero status. Then count the items on both
+sides. The two numbers must be equal:
 
-The AWS CLI pages through the whole table by itself. The copy was run on the emulator with two flags.
+```shell
+aws dynamodb scan --region eu-west-1 --table-name checkout --select COUNT --query Count
+aws dynamodb query --region eu-west-1 --table-name semaphore_flags --select COUNT --query Count \
+  --key-condition-expression 'pk = :p' --expression-attribute-values '{":p": {"S": "v1#checkout"}}'
+```
+
+Switch to the new table only when the status is 0 and the counts are equal.
+
+The AWS CLI pages through the whole table by itself. The copy, the status and the two counts were run on the emulator with two flags (status 0, counts 2 and 2), and under `dash` as the calling shell with a fake `aws` that failed the scan or the second `put-item` (status not 0, the loop stopped). `zsh` was not available.
 
 ## Options
 
