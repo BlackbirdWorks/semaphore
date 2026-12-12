@@ -84,6 +84,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/valkey-io/valkey-go"
 )
 
@@ -94,8 +95,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	// Add usage.WithKeyPrefix("...") when the exporter entry sets keyPrefix.
-	reader := usage.NewValkey(client)
+	// Add valkeystore.WithKeyPrefix("...") when the exporter entry sets keyPrefix.
+	backend, err := valkeystore.New(client)
+	if err != nil {
+		log.Fatal(err)
+	}
+	reader := usage.New(backend)
 	// Uses of one flag since the start of the day (UTC).
 	day := time.Now().UTC().Truncate(24 * time.Hour)
 	totals, err := reader.FlagsFrom(ctx, day, usage.Flag{FlagSet: "shop", Key: "new-checkout"})

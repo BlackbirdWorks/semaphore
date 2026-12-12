@@ -606,10 +606,10 @@ func TestClient_ConcurrentUse(t *testing.T) {
 	wg.Wait()
 }
 
-func TestNewValkey_BuildErrors(t *testing.T) {
+func TestNew_NilStore(t *testing.T) {
 	t.Parallel()
 
-	nilClient := usage.NewValkey(nil)
+	nilClient := usage.New(nil)
 
 	_, err := nilClient.FlagsHourly(t.Context(), flag("a", "f"))
 	require.Error(t, err)

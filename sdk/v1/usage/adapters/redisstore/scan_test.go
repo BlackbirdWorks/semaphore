@@ -38,7 +38,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 
 			server := newFake(t)
 
-			scanner, err := redisstore.New(server.client, "")
+			scanner, err := redisstore.New(server.client)
 			require.NoError(t, err)
 
 			keys, err := layout.New("")
@@ -94,7 +94,7 @@ func newScanRig(t *testing.T, members map[string]int64, hook func(rig *scanRig, 
 
 	server := newFake(t)
 
-	scanner, err := redisstore.New(server.client, "")
+	scanner, err := redisstore.New(server.client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")

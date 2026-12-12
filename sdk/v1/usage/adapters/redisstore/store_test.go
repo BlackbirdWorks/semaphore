@@ -76,7 +76,7 @@ func newStore(t *testing.T) (*redisstore.Store, seeder) {
 
 	client := newFake(t).client
 
-	reader, err := redisstore.New(client, "")
+	reader, err := redisstore.New(client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -102,10 +102,10 @@ func TestNew_Refuses(t *testing.T) {
 
 	client := newFake(t).client
 
-	_, err := redisstore.New(nil, "")
+	_, err := redisstore.New(nil)
 	require.ErrorIs(t, err, redisstore.ErrNilClient)
 
-	_, err = redisstore.New(client, "a{b")
+	_, err = redisstore.New(client, redisstore.WithKeyPrefix("a{b"))
 	require.ErrorIs(t, err, layout.ErrBadPrefix)
 }
 
@@ -122,7 +122,7 @@ func TestStore_Prefix(t *testing.T) {
 
 	prefixes := map[string]int64{"other:prefix": 4, "": 0}
 	for prefix, want := range prefixes {
-		reader, newErr := redisstore.New(client, prefix)
+		reader, newErr := redisstore.New(client, redisstore.WithKeyPrefix(prefix))
 		require.NoError(t, newErr)
 
 		got, countErr := reader.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
@@ -238,7 +238,7 @@ func TestStore_ServerErrors(t *testing.T) {
 				t.Parallel()
 
 				server := newFake(t)
-				reader, err := redisstore.New(server.client, secretKey)
+				reader, err := redisstore.New(server.client, redisstore.WithKeyPrefix(secretKey))
 				require.NoError(t, err)
 
 				server.store.InjectReply(reply.text, 0)
@@ -270,7 +270,7 @@ func TestStore_ConnectionErrors(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := redisstore.New(client, "")
+			reader, err := redisstore.New(client)
 			require.NoError(t, err)
 
 			fake.Close()
@@ -306,7 +306,7 @@ func TestStore_Faults(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			reader, err := redisstore.New(server.client, "")
+			reader, err := redisstore.New(server.client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultError, 0)
@@ -320,7 +320,7 @@ func TestStore_ReplyWithoutCode(t *testing.T) {
 	t.Parallel()
 
 	server := newFake(t)
-	reader, err := redisstore.New(server.client, "")
+	reader, err := redisstore.New(server.client)
 	require.NoError(t, err)
 
 	server.store.InjectReply("", 0)
@@ -348,7 +348,7 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := redisstore.New(client, "")
+			reader, err := redisstore.New(client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)

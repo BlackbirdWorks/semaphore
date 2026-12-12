@@ -30,35 +30,12 @@ func (r retention) expired(end, now time.Time) bool {
 // config is what the options set.
 type config struct {
 	now           func() time.Time
-	prefix        string
 	hourly, daily retention
 	lastUsed      retention
 }
 
-// Option changes a [Client]; every constructor takes it.
+// Option changes a [Client]; [New] takes it.
 type Option func(*config)
-
-// ValkeyOption changes a client made by [NewValkey]: any [Option], or the [PrefixOption] of [WithKeyPrefix]. [New]
-// takes [Option] only, so a Valkey-only setting cannot be passed to it.
-type ValkeyOption interface {
-	applyValkey(*config)
-}
-
-func (o Option) applyValkey(cfg *config) {
-	if o != nil {
-		o(cfg)
-	}
-}
-
-// PrefixOption is the [ValkeyOption] that [WithKeyPrefix] returns.
-type PrefixOption string
-
-func (p PrefixOption) applyValkey(cfg *config) { cfg.prefix = string(p) }
-
-// WithKeyPrefix sets the key prefix of the Valkey store; it must be the prefix of the exporter. It is an option of
-// [NewValkey] only: `usage.New(store, usage.WithKeyPrefix("x"))` does not compile. A prefix with a brace makes every
-// call of the client fail with [ErrBadPrefix].
-func WithKeyPrefix(prefix string) PrefixOption { return PrefixOption(prefix) }
 
 // WithHourlyRetention tells the client how long the writer keeps hourly buckets after their end; zero or less says
 // hourly buckets are off. Without it the client assumes nothing and reads whatever is there (and
@@ -87,16 +64,16 @@ func WithClock(now func() time.Time) Option { return func(c *config) { c.now = n
 type Client struct {
 	store         Store
 	now           func() time.Time
-	setup         error
 	hourly, daily retention
 	lastUsed      retention
 }
 
 var _ Reader = (*Client)(nil)
 
-// New returns a client on the store. A nil store is not a panic: every call of the client returns [ErrNilStore] (not
-// wrapped in [ErrStore]: it is a programming error that a retry cannot cure).
-func New(store Store, opts ...Option) *Client {
+// New returns a client on the store, which is the adapter that its own package built from the caller's client (for
+// example valkeystore.New). A nil store is not a panic: every call of the client returns [ErrNilStore] (not wrapped in
+// [ErrStore]: it is a programming error that a retry cannot cure).
+func New(backend Store, opts ...Option) *Client {
 	cfg := &config{now: time.Now}
 
 	for _, opt := range opts {
@@ -105,25 +82,13 @@ func New(store Store, opts ...Option) *Client {
 		}
 	}
 
-	return build(store, cfg)
+	return &Client{store: backend, now: cfg.now, hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed}
 }
 
-func build(store Store, cfg *config) *Client {
-	client := &Client{store: store, now: cfg.now, hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed}
-	if store == nil {
-		client.setup = ErrNilStore
-	}
-
-	return client
-}
-
-// ready is the error of a client that cannot work: a nil or zero client, a nil store, or a failed Valkey setup.
+// ready is the error of a client that cannot work: a nil or zero client, or a nil store.
 func (c *Client) ready() error {
-	switch {
-	case c == nil || (c.store == nil && c.setup == nil):
+	if c == nil || c.store == nil {
 		return ErrNilStore
-	case c.setup != nil:
-		return c.setup
 	}
 
 	return nil

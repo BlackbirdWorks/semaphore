@@ -1,7 +1,8 @@
 // Package usage reads the flag usage counts that the relay's `valkey` usage exporter writes. A control plane imports
 // it and asks questions about flags; it never sees a key or a command:
 //
-//	uc := usage.NewValkey(valkeyClient)
+//	backend, err := valkeystore.New(valkeyClient)
+//	uc := usage.New(backend)
 //	totals, err := uc.FlagsFrom(ctx, since, usage.Flag{FlagSet: "default", Key: "checkout"})
 //	series, err := uc.FlagsHourly(ctx, usage.FlagSet{Name: "default"}) // every flag of the set that has usage
 //
@@ -9,8 +10,8 @@
 //
 //   - [Reader] is the interface a caller depends on; [Client] implements it. All query logic (bucket choice, summing,
 //     grouping, ordering, paging, never-used) is in [Client], once.
-//   - [Store] is the port an adapter implements: fetch only. [NewValkey] uses the Valkey adapter
-//     (package adapters/valkeystore); [New] takes any store. The data types of the port live in package store and are
+//   - [Store] is the port an adapter implements: fetch only. [New] takes any store, built by its own
+//     package from the caller's client (adapters/valkeystore, redisstore, and the others). The data types of the port live in package store and are
 //     aliased here, so one import is enough.
 //   - Package usagetest has an in-memory store, a contract suite every adapter must pass, and so tests of a caller
 //     need no Valkey.

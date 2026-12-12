@@ -51,7 +51,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			reader, err := valkeystore.New(server.client, "")
+			reader, err := valkeystore.New(server.client)
 			require.NoError(t, err)
 
 			server.store.Close()
@@ -104,7 +104,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 			server := newFake(t)
 			server.store.Inject(valkeyfake.FaultHang, 0)
 
-			reader, err := valkeystore.New(server.client, "", valkeystore.WithReadTimeout(50*time.Millisecond))
+			reader, err := valkeystore.New(server.client, valkeystore.WithReadTimeout(50*time.Millisecond))
 			require.NoError(t, err)
 
 			guard, cancel := context.WithTimeout(t.Context(), 30*time.Second)

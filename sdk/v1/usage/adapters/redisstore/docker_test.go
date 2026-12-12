@@ -42,7 +42,7 @@ func realStore(srv *segmenttest.Server) func(t *testing.T) (usage.Store, usagete
 
 		prefix := prefixOf(t)
 
-		store, err := redisstore.New(client, prefix)
+		store, err := redisstore.New(client, redisstore.WithKeyPrefix(prefix))
 		require.NoError(t, err)
 
 		keys, err := layout.New(prefix)
@@ -123,7 +123,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-	store, err := redisstore.New(client, prefixOf(t))
+	store, err := redisstore.New(client, redisstore.WithKeyPrefix(prefixOf(t)))
 	require.NoError(t, err)
 
 	reader := usage.New(store, usage.WithClock(now))

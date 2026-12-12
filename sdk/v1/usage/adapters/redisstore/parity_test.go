@@ -47,10 +47,10 @@ func newParityRig(t *testing.T, prefix string) parityRig {
 
 	require.NoError(t, drivers.exporter.Export(t.Context(), events))
 
-	viaRedis, err := redisstore.New(drivers.viaRedis, prefix)
+	viaRedis, err := redisstore.New(drivers.viaRedis, redisstore.WithKeyPrefix(prefix))
 	require.NoError(t, err)
 
-	viaValkey, err := valkeystore.New(drivers.viaValkey, prefix)
+	viaValkey, err := valkeystore.New(drivers.viaValkey, valkeystore.WithKeyPrefix(prefix))
 	require.NoError(t, err)
 
 	return parityRig{viaRedis: viaRedis, viaValkey: viaValkey}

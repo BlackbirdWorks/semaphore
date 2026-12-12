@@ -31,7 +31,7 @@ func storeOn(t *testing.T, reply, prefix string) *valkeystore.Store {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	reader, err := valkeystore.New(client, prefix)
+	reader, err := valkeystore.New(client, valkeystore.WithKeyPrefix(prefix))
 	require.NoError(t, err)
 
 	return reader

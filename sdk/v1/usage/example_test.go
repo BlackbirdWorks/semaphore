@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -52,14 +53,15 @@ func exampleClient() exampleEnv {
 	}}
 }
 
-func ExampleNewValkey() {
+func ExampleClient_FlagsFrom() {
 	env := exampleClient()
 	defer env.done()
 
 	client := env.client
 
 	ctx := context.Background()
-	reader := usage.NewValkey(client, usage.WithClock(now))
+	backend, _ := valkeystore.New(client)
+	reader := usage.New(backend, usage.WithClock(now))
 	since := at(nowDay-1, 0, 0)
 
 	checkout := usage.Flag{FlagSet: setDefault, Key: keyCheckout}
@@ -84,7 +86,8 @@ func ExampleClient_UnusedSince() {
 
 	client := env.client
 
-	reader := usage.NewValkey(client, usage.WithClock(now))
+	backend, _ := valkeystore.New(client)
+	reader := usage.New(backend, usage.WithClock(now))
 
 	page, _ := reader.UnusedSince(context.Background(), usage.FlagSet{Name: setDefault},
 		at(nowDay, 0, 0), usage.Page{Limit: 10})

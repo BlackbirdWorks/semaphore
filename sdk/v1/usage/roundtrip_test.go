@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -36,7 +37,7 @@ func roundTripRecords() []*exporter.UsageEvent {
 	}
 }
 
-// TestRoundTrip writes with the exporter and reads back with usage.NewValkey on the same fake server.
+// TestRoundTrip writes with the exporter and reads back with usage.New(valkeystore.New(client)) on the same fake server.
 func TestRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +63,10 @@ func TestRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	reader := usage.NewValkey(client, usage.WithClock(now))
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	reader := usage.New(backend, usage.WithClock(now))
 	beta := usage.Flag{FlagSet: "other", Key: "beta"}
 
 	totals, err := reader.FlagsFrom(t.Context(), at(15, 0, 0), usage.FlagSet{Name: setDefault}, beta)
