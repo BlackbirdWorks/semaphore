@@ -377,28 +377,55 @@ func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
 func TestWriter_lockLostAtTheEnd(t *testing.T) {
 	t.Parallel()
 
-	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
-		t.Helper()
+	tests := []struct {
+		wantErr     error
+		name        string
+		wantWrites  []string
+		ids         []string
+		wantChanged int64
+	}{
+		{
+			name: "the input equals the members", ids: []string{"a"}, wantErr: segments.ErrLockLost,
+			wantWrites: []string{}, wantChanged: 0,
+		},
+	}
 
-		mem := segmentstest.NewMemory()
-		mem.Seed(refOf(segVIP), "a")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
-		src := &slowSource{
-			ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: []string{"a"}, step: 25 * time.Second,
-		}
+			clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+				t.Helper()
 
-		line.followRenewals(mem, func() {
-			mem.Expire(refOf(segVIP))
-			mem.Hold(refOf(segVIP), otherToken)
+				mem := segmentstest.NewMemory()
+				mem.Seed(refOf(segVIP), "a")
+
+				line := newKeeperLine()
+				writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
+				src := &slowSource{
+					ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: tt.ids, step: 25 * time.Second,
+				}
+
+				line.followRenewals(mem, func() {
+					mem.Expire(refOf(segVIP))
+					mem.Hold(refOf(segVIP), otherToken)
+				})
+
+				rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantChanged, rep.Added+rep.Removed)
+				assert.Equal(t, tt.wantWrites, nonNilStrings(writeCalls(mem)), "nothing was written")
+			})
 		})
+	}
+}
 
-		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
-		require.ErrorIs(t, err, segments.ErrLockLost)
-		assert.Zero(t, rep.Added+rep.Removed)
-		assert.Empty(t, writeCalls(mem), "nothing was written")
-	})
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+
+	return in
 }
 
 // firstLockUncertain answers the first try of the lock with a failure that may hide a taken lock, and the next with
@@ -424,13 +451,33 @@ func (f *firstLockUncertain) Lock(context.Context, *store.Ref, string, time.Dura
 func TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup(t *testing.T) {
 	t.Parallel()
 
-	mem := segmentstest.NewMemory()
-	backend := &firstLockUncertain{Store: mem}
-	writer := newWriter(t, backend)
+	tests := []struct {
+		wantErr     error
+		name        string
+		ids         []string
+		wantCalls   []string
+		wantMembers []string
+		wantLocks   int
+	}{
+		{
+			name: "a set", ids: []string{"a"}, wantErr: segments.ErrReadOnly, wantLocks: 2,
+			wantCalls: []string{"UNLOCK vip"}, wantMembers: []string{},
+		},
+	}
 
-	_, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
-	require.ErrorIs(t, err, segments.ErrReadOnly)
-	assert.Equal(t, 2, backend.locks)
-	assert.Equal(t, []string{"UNLOCK vip"}, mem.Calls(), "released by token, nothing else touched")
-	assert.Empty(t, mem.Members(refOf(segVIP)))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			backend := &firstLockUncertain{Store: mem}
+			writer := newWriter(t, backend)
+
+			_, err := writer.Set(instantCtx(t), segVIP, tt.ids)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantLocks, backend.locks)
+			assert.Equal(t, tt.wantCalls, mem.Calls(), "released by token, nothing else touched")
+			assert.Equal(t, tt.wantMembers, nonNilStrings(mem.Members(refOf(segVIP))))
+		})
+	}
 }

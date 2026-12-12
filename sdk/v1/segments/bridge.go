@@ -7,9 +7,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 )
 
-// Bridge hands the access of the writer to op. It is the one door for the relay's own tools (the pending mark of a
-// change made outside the writer, the step before a write); the types of its signature are internal to this module,
-// so an SDK user can neither call nor implement it. See package segbridge.
+// Bridge is the hook that the semaphore CLI uses for crash recovery of a swap. Code outside this module cannot call it
+// (its parameter types are internal) and should use [Writer.Set], [Writer.Add], [Writer.Remove] and [Writer.Diff].
 func (w *Writer) Bridge(op segbridge.Op[Report, CallOption]) {
 	op.Run(access{w: w})
 }

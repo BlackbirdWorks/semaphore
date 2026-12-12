@@ -12,7 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 )
 
-var errHook = errors.New("hook")
+var (
+	errHook  = errors.New("hook")
+	errOuter = errors.New("outer wait")
+	errInner = errors.New("inner wait")
+)
 
 func TestWait(t *testing.T) {
 	t.Parallel()
@@ -72,35 +76,97 @@ func TestWait(t *testing.T) {
 	}
 }
 
+func TestWith(t *testing.T) {
+	t.Parallel()
+
+	outerHooks := func(given chan time.Time, stopped *bool) segseam.Hooks {
+		return segseam.Hooks{
+			Wait: func(context.Context, time.Duration) error { return errOuter },
+			Ticker: func(time.Duration) (<-chan time.Time, func()) {
+				return given, func() { *stopped = true }
+			},
+		}
+	}
+
+	tests := []struct {
+		wantWaitErr error
+		inner       segseam.Hooks
+		name        string
+		wantStopped bool
+	}{
+		{name: "an empty inner keeps both outer hooks", wantWaitErr: errOuter, wantStopped: true},
+		{
+			name: "an inner wait overrides the outer wait and keeps the outer ticker",
+			inner: segseam.Hooks{
+				Wait: func(context.Context, time.Duration) error { return errInner },
+			},
+			wantWaitErr: errInner, wantStopped: true,
+		},
+		{
+			name: "an inner ticker overrides the outer ticker and keeps the outer wait",
+			inner: segseam.Hooks{
+				Ticker: func(time.Duration) (<-chan time.Time, func()) { return nil, func() {} },
+			},
+			wantWaitErr: errOuter,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			given := make(chan time.Time)
+			stopped := false
+
+			ctx := segseam.With(segseam.With(t.Context(), outerHooks(given, &stopped)), tt.inner)
+
+			require.ErrorIs(t, segseam.Wait(ctx, 0), tt.wantWaitErr)
+
+			_, stop := segseam.NewTicker(ctx, time.Second)
+			stop()
+
+			assert.Equal(t, tt.wantStopped, stopped)
+		})
+	}
+}
+
 func TestNewTicker(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a hook gives the ticks", func(t *testing.T) {
-		t.Parallel()
+	tests := []struct {
+		name        string
+		hook        bool
+		wantGiven   bool
+		wantStopped bool
+	}{
+		{name: "a hook gives the ticks and the stop", hook: true, wantGiven: true, wantStopped: true},
+		{name: "no hook gives a timer", wantGiven: false},
+	}
 
-		given := make(chan time.Time)
-		stopped := false
-		ctx := segseam.With(t.Context(), segseam.Hooks{
-			Ticker: func(time.Duration) (<-chan time.Time, func()) {
-				return given, func() { stopped = true }
-			},
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			given := make(chan time.Time)
+			stopped := false
+			ctx := t.Context()
+
+			if tt.hook {
+				ctx = segseam.With(ctx, segseam.Hooks{
+					Ticker: func(time.Duration) (<-chan time.Time, func()) {
+						return given, func() { stopped = true }
+					},
+				})
+			}
+
+			ticks, stop := segseam.NewTicker(ctx, time.Hour)
+			stop()
+
+			var want <-chan time.Time = given
+
+			assert.Equal(t, tt.wantGiven, ticks == want)
+			assert.NotNil(t, ticks)
+			assert.Equal(t, tt.wantStopped, stopped)
 		})
-
-		ticks, stop := segseam.NewTicker(ctx, time.Second)
-		stop()
-
-		var want <-chan time.Time = given
-
-		assert.Equal(t, want, ticks)
-		assert.True(t, stopped)
-	})
-
-	t.Run("no hook gives a timer", func(t *testing.T) {
-		t.Parallel()
-
-		ticks, stop := segseam.NewTicker(t.Context(), time.Hour)
-		defer stop()
-
-		assert.NotNil(t, ticks)
-	})
+	}
 }

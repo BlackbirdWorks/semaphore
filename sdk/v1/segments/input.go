@@ -2,6 +2,7 @@ package segments
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 
@@ -85,6 +86,9 @@ func newSeqSource(seq iter.Seq2[string, error]) *seqSource {
 	return &seqSource{next: next, stop: stop}
 }
 
+// errYieldedEOF is the error of an input that yields an error that matches [io.EOF].
+var errYieldedEOF = errors.New("segments: the input yielded an end-of-file error")
+
 // Next implements [segmentadmin.Source].
 func (s *seqSource) Next() (segmentadmin.Record, error) {
 	id, err, ok := s.next()
@@ -100,6 +104,12 @@ func (s *seqSource) Next() (segmentadmin.Record, error) {
 	}
 
 	if err != nil {
+		if errors.Is(err, io.EOF) {
+			// The end of the input is the end of the iterator, never an error value: an error that matches io.EOF
+			// would be read as the end and the call would remove the members that the input did not reach.
+			return segmentadmin.Record{}, fmt.Errorf("%w: %s", errYieldedEOF, err.Error())
+		}
+
 		return segmentadmin.Record{}, err
 	}
 

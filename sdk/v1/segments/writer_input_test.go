@@ -3,6 +3,8 @@ package segments_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"iter"
 	"strings"
 	"testing"
@@ -550,6 +552,39 @@ func TestWriter_AddFrom_rejectedLines(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantRejected, rep.Rejected)
 			assert.Equal(t, [2]int64{tt.wantRead, tt.wantAdded}, [2]int64{rep.Read, rep.Added})
+		})
+	}
+}
+
+// TestWriter_SetFrom_yieldedEOF: an error that matches [io.EOF] is an error of the input, never its end: the members
+// that the input did not reach stay.
+func TestWriter_SetFrom_yieldedEOF(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		yield error
+		name  string
+	}{
+		{name: "a bare EOF", yield: io.EOF},
+		{name: "a wrapped EOF", yield: fmt.Errorf("fetch next page: %w", io.EOF)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segPlain), "a", "b")
+
+			input := func(yield func(string, error) bool) {
+				if yield("a", nil) {
+					yield("", tt.yield)
+				}
+			}
+
+			_, err := newWriter(t, mem).SetFrom(instantCtx(t), segPlain, input)
+			require.Error(t, err)
+			assert.Equal(t, []string{"a", "b"}, mem.Members(refOf(segPlain)), "nothing is removed")
 		})
 	}
 }

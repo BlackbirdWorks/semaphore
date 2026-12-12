@@ -124,6 +124,10 @@ func (d *Diff) Removes() iter.Seq[string] { return slices.Values(d.removes) }
 //
 // Errors: [ErrApplied], [ErrStale], and those of [Writer.Set].
 //
+// When Apply returns [ErrPartial], a second Apply of the same diff does not finish the work: part of the change is
+// in the store, so the plan no longer matches the diff and the call returns [ErrStale]. Compute a new diff, review it,
+// and apply that one.
+//
 // Apply does not trust a version that it saved: it reads the store once more under the lock, which costs one more scan
 // of the segment. Why: the one check works for a segment that has no metadata (hand-managed keys) as for one that has,
 // and a change of the members that did not touch the metadata cannot slip by.

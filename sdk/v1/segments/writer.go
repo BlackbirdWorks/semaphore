@@ -38,7 +38,8 @@ var (
 	ErrStore = segmentadmin.ErrStore
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
 	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
-	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work.
+	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work,
+	// except [Diff.Apply]: its plan is stale after a partial write, so compute a new [Diff] and apply that.
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].

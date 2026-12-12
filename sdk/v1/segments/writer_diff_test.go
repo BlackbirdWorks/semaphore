@@ -375,43 +375,86 @@ func TestDiff_Apply_lockHeld(t *testing.T) {
 	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
 }
 
-// TestDiff_Apply_waitingCallStopsWithItsContext: an Apply that waits for another Apply of the same diff returns when
-// its own context ends, and the running call still finishes and applies the diff once.
-func TestDiff_Apply_waitingCallStopsWithItsContext(t *testing.T) {
+// TestDiff_Apply_waiting: an Apply that waits for another Apply of the same diff returns when its own context ends; one
+// whose context lives waits for the running call and finds the diff applied. The running call applies the diff once.
+func TestDiff_Apply_waiting(t *testing.T) {
 	t.Parallel()
 
-	mem := segmentstest.NewMemory()
-	entered := make(chan struct{})
-	release := make(chan struct{})
+	tests := []struct {
+		wantErr     error
+		name        string
+		wantMembers []string
+		cancel      bool
+	}{
+		{
+			name: "the waiting call's context ends", cancel: true, wantErr: context.Canceled,
+			wantMembers: []string{"a"},
+		},
+		{name: "the waiting call's context lives", wantErr: segments.ErrApplied, wantMembers: []string{"a"}},
+	}
 
-	writer := newWriter(t, mem)
-	step := segmentpending.BeforeWrite(writer, func(context.Context) error {
-		close(entered)
-		<-release
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		return nil
-	})
+			mem := segmentstest.NewMemory()
+			entered := make(chan struct{})
+			release := make(chan struct{})
 
-	diff, err := writer.Diff(instantCtx(t), segPlain, []string{"a"}, step)
-	require.NoError(t, err)
+			writer := newWriter(t, mem)
+			step := segmentpending.BeforeWrite(writer, func(context.Context) error {
+				close(entered)
+				<-release
 
-	first := make(chan error, 1)
+				return nil
+			})
 
-	go func() {
-		_, applyErr := diff.Apply(context.WithoutCancel(instantCtx(t)))
-		first <- applyErr
-	}()
+			diff, err := writer.Diff(instantCtx(t), segPlain, []string{"a"}, step)
+			require.NoError(t, err)
 
-	<-entered
+			first := make(chan error, 1)
 
-	ctx, cancel := context.WithCancel(instantCtx(t))
-	cancel()
+			go func() {
+				_, applyErr := diff.Apply(context.WithoutCancel(instantCtx(t)))
+				first <- applyErr
+			}()
 
-	rep, err := diff.Apply(ctx)
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Nil(t, rep)
+			<-entered
 
-	close(release)
-	require.NoError(t, <-first)
-	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
+			ctx, cancel := context.WithCancel(instantCtx(t))
+			defer cancel()
+
+			if tt.cancel {
+				cancel()
+			}
+
+			type result struct {
+				rep *segments.Report
+				err error
+			}
+
+			second := make(chan result, 1)
+
+			go func() {
+				rep, applyErr := diff.Apply(ctx)
+				second <- result{rep: rep, err: applyErr}
+			}()
+
+			if tt.cancel {
+				got := <-second
+				require.ErrorIs(t, got.err, tt.wantErr)
+				assert.Nil(t, got.rep)
+
+				second <- got
+			}
+
+			close(release)
+			require.NoError(t, <-first)
+
+			got := <-second
+			require.ErrorIs(t, got.err, tt.wantErr)
+			assert.Nil(t, got.rep)
+			assert.Equal(t, tt.wantMembers, mem.Members(refOf(segPlain)))
+		})
+	}
 }

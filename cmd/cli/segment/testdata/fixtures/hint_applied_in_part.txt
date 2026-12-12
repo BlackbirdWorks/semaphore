@@ -1,0 +1,3 @@
+run: segment: partially or possibly applied: 0 added and 0 removed were confirmed: write a batch: memory store: APPLY: injected failure
+state: the change was applied in part, or may have been: the segment may hold some of the ids
+next: run the same command again, it finishes the work
