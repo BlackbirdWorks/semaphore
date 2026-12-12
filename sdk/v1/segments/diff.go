@@ -110,7 +110,8 @@ func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
 // Report is nil only for a call that was refused before it touched the store (see [Report]).
 //
 // Errors (errors.Is): [ErrUnknownSegment], [ErrEmptyInput], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost],
-// [ErrStore], [ErrPartial], [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType], [ErrBadReply].
+// [ErrStore], [ErrPartial], [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType],
+// [ErrBadReply].
 func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.setHeld(ctx, name, segmentadmin.NewSliceSource(members), opts, nil)
 }
