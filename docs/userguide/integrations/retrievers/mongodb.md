@@ -45,12 +45,44 @@ A document without a string `flag` is left out. `_id` is no part of the flag.
 | `tls.caBundleFile` | string | none | A PEM file; replaces the system roots and turns TLS on |
 | `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
+| `client` | block | none | MongoDB client settings, see [Client settings](#client-settings) |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
 ## Certificate check
 
 `tlsInsecure=true` (or `sslInsecure=true`) with TLS on turns the certificate check off: one warning at start, and `/info`
 shows `insecureTls: true` in `mongodbWatches`. Prefer `tls.caBundleFile`.
+
+## Client settings
+
+The optional `client` block tunes the MongoDB client. Leave it out and the relay keeps the driver defaults. A key that is
+not in the table, a value out of its range or a wrong type stops the start, and the error names the key, never a value.
+The block is applied after the `uri`: a value here replaces the same parameter of the `uri`.
+
+```yaml
+connections:
+  flags-mongo:
+    type: mongodb
+    database: flags
+    uri: {fromEnv: MONGODB_URI}
+    client:
+      maxPoolSize: 16
+      minPoolSize: 2
+      connectTimeout: 5s
+      compressors: [zstd]
+```
+
+| Key | Range | Meaning |
+|---|---|---|
+| `maxPoolSize` | 1 to 256 (driver default 100) | Maximum connections in one pool |
+| `minPoolSize` | 0 to 256, at most `maxPoolSize` | Minimum connections in one pool |
+| `maxConnecting` | 1 to 64 (driver default 2) | Connections opened at once |
+| `maxConnIdleTime` | 0 to 24h | Idle lifetime before a connection is closed |
+| `connectTimeout` | 1s to 1m (driver default 30s) | Dial and handshake timeout |
+| `heartbeatInterval` | 1s to 1h (driver default 10s) | Pause between server checks |
+| `compressors` | `snappy`, `zlib`, `zstd` | Wire compressors to negotiate |
+
+The hosts, the credentials, TLS and the read preference are not keys: they belong to `uri` and `tls`.
 
 ## Credentials and permissions
 

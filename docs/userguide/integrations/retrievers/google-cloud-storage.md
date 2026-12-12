@@ -43,7 +43,34 @@ new-checkout:
 | `credentialsJson` | secret | ambient credentials | The key file of a service account |
 | `endpoint` | string | Google | The JSON API address of an emulator; `https`, or `http` for a loopback host |
 | `timeouts.request` | duration | `30s` | Time for one request, at most `10m` |
+| `client` | block | none | HTTP transport settings, see [Client settings](#client-settings) |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
+
+## Client settings
+
+The optional `client` block tunes the HTTP transport of the connection. Leave it out and the relay keeps the transport it
+has always built. A key that is not in the table, a value out of its range or a wrong type stops the start, and the error
+names the key, never a value.
+
+```yaml
+connections:
+  flags-gcs:
+    type: googleStorage
+    bucket: acme-flags
+    client:
+      maxIdleConnsPerHost: 4
+      responseHeaderTimeout: 30s
+```
+
+| Key | Range | Meaning |
+|---|---|---|
+| `maxIdleConns`, `maxIdleConnsPerHost`, `maxConnsPerHost` | 0 to 1024 | Idle and open connections (0 is no limit) |
+| `idleConnTimeout` | 0 to 24h | How long an idle connection is kept |
+| `tlsHandshakeTimeout`, `responseHeaderTimeout`, `expectContinueTimeout` | 0 to 1m | Waits of one request |
+| `disableKeepAlives`, `forceAttemptHTTP2` | true or false | One connection for each request; HTTP/2 |
+| `readBufferSize`, `writeBufferSize` | 0 to 1 MiB | Buffers of a connection (0 is the Go default) |
+
+The retries stay with the relay, and no key changes the proxy, the dialer or the certificates.
 
 ## Credentials and permissions
 
