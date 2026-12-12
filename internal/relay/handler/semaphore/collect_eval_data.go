@@ -30,18 +30,10 @@ type CollectEvalData struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
-	// maxEvents is the largest number of events in one request.
-	maxEvents int
 	// logEnabled tells whether a level is logged without building the request logger; nil means it is.
 	logEnabled LevelCheck
-}
-
-// WithLogEnabled sets the check that tells whether a log level is on, so that the handler builds the request logger
-// only for a record that is written. It returns the handler.
-func (h *CollectEvalData) WithLogEnabled(check LevelCheck) *CollectEvalData {
-	h.logEnabled = check
-
-	return h
+	// maxEvents is the largest number of events in one request.
+	maxEvents int
 }
 
 // NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
@@ -62,6 +54,14 @@ func NewCollectEvalData(
 		maxEvents:      maxEvents,
 		tracing:        TracingOf(opts),
 	}
+}
+
+// WithLogEnabled sets the check that tells whether a log level is on, so that the handler builds the request logger
+// only for a record that is written. It returns the handler.
+func (h *CollectEvalData) WithLogEnabled(check LevelCheck) *CollectEvalData {
+	h.logEnabled = check
+
+	return h
 }
 
 // CollectEvalDataInput is the request of the data collector endpoint.

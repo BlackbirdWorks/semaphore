@@ -28,50 +28,6 @@ const (
 	AdminAuth AuthMiddlewareType = "ADMIN"
 )
 
-// New is used to create a new instance of the API server.
-func New(settings *Settings,
-	keys service.APIKeys,
-	services *service.Services,
-	logger *slog.Logger,
-	opts ...Option,
-) Server {
-	stopCtx, stop := context.WithCancel(context.Background())
-
-	otelService := opentelemetry.NewOtelService()
-
-	srv := Server{
-		settings:    *settings,
-		keys:        keys,
-		services:    *services,
-		logger:      logger,
-		exit:        func() {},
-		otelService: &otelService,
-		stopCtx:     stopCtx,
-		stop:        stop,
-		stopped:     make(chan struct{}),
-		shutdown:    &shutdownState{},
-		certs:       &certRegistry{},
-		readTimeout: defaultReadTimeout,
-	}
-	for _, opt := range opts {
-		opt(&srv)
-	}
-	// the metrics (Go runtime and HTTP server) are set up before the routes: the middleware gets the meter provider
-	// of the service when it is built.
-	// a service that was handed in was initialised by its owner, which logged a failure: it is not tried again
-	if !srv.otelHandedIn {
-		err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
-		if err != nil {
-			logger.LogAttrs(context.Background(), slog.LevelError,
-				"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
-		}
-	}
-
-	srv.initRoutes()
-
-	return srv
-}
-
 // Option customizes the Server that New creates.
 type Option func(*Server)
 
@@ -210,6 +166,50 @@ type Server struct {
 	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
 	otelHandedIn   bool
 	httpMetricsSet bool
+}
+
+// New is used to create a new instance of the API server.
+func New(settings *Settings,
+	keys service.APIKeys,
+	services *service.Services,
+	logger *slog.Logger,
+	opts ...Option,
+) Server {
+	stopCtx, stop := context.WithCancel(context.Background())
+
+	otelService := opentelemetry.NewOtelService()
+
+	srv := Server{
+		settings:    *settings,
+		keys:        keys,
+		services:    *services,
+		logger:      logger,
+		exit:        func() {},
+		otelService: &otelService,
+		stopCtx:     stopCtx,
+		stop:        stop,
+		stopped:     make(chan struct{}),
+		shutdown:    &shutdownState{},
+		certs:       &certRegistry{},
+		readTimeout: defaultReadTimeout,
+	}
+	for _, opt := range opts {
+		opt(&srv)
+	}
+	// the metrics (Go runtime and HTTP server) are set up before the routes: the middleware gets the meter provider
+	// of the service when it is built.
+	// a service that was handed in was initialised by its owner, which logged a failure: it is not tried again
+	if !srv.otelHandedIn {
+		err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
+		if err != nil {
+			logger.LogAttrs(context.Background(), slog.LevelError,
+				"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
+		}
+	}
+
+	srv.initRoutes()
+
+	return srv
 }
 
 // Handler returns the handler that serves the main listener: the endpoints a client SDK calls, nothing else.

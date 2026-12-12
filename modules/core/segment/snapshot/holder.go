@@ -91,15 +91,6 @@ type Holder struct {
 	overdue atomic.Bool
 }
 
-var (
-	_ segment.Provider      = (*Holder)(nil)
-	_ segment.StaleReporter = (*Holder)(nil)
-	_ segment.Live          = (*Holder)(nil)
-)
-
-// Capabilities implements [segment.Provider]: the holder can answer from a set that is older than it should be.
-func (h *Holder) Capabilities() segment.Capabilities { return segment.Capabilities{Stale: h} }
-
 // New returns a holder of the segment name, empty until the first successful Refresh.
 func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error) {
 	if src == nil {
@@ -116,6 +107,15 @@ func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error)
 
 	return &Holder{src: src, name: name, opts: opts}, nil
 }
+
+var (
+	_ segment.Provider      = (*Holder)(nil)
+	_ segment.StaleReporter = (*Holder)(nil)
+	_ segment.Live          = (*Holder)(nil)
+)
+
+// Capabilities implements [segment.Provider]: the holder can answer from a set that is older than it should be.
+func (h *Holder) Capabilities() segment.Capabilities { return segment.Capabilities{Stale: h} }
 
 // Lookup answers a membership question from the held set. It does not allocate and does not lock. Before the first
 // pull the answer is Unknown, never NotMember.
