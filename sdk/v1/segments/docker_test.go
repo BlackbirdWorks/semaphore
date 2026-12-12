@@ -310,7 +310,7 @@ func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
 	assert.Equal(
 		t,
 		[3]any{layoutSet, modeSnapshot, int64(4)},
-		[3]any{string(stat.Meta.Layout), stat.Meta.Mode, stat.Meta.Members},
+		[3]any{string(stat.Meta.Layout), string(stat.Meta.Mode), stat.Meta.Members},
 	)
 }
 
