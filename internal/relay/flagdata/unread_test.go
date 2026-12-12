@@ -1,10 +1,10 @@
 package flagdata_test
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -193,9 +193,10 @@ func runUnread(t *testing.T, tt *unreadCase) {
 	t.Helper()
 
 	synctest.Test(t, func(t *testing.T) {
-		logs := &bytes.Buffer{}
+		logs := &syncLogs{}
 
 		var (
+			mu       sync.Mutex
 			failures []error
 			ready    bool
 		)
@@ -206,8 +207,18 @@ func runUnread(t *testing.T, tt *unreadCase) {
 			StartDeadline: time.Now().Add(unreadBound),
 			Expected:      tt.expected,
 			Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
-			OnReady:       func(context.Context) { ready = true },
-			OnStartFailed: func(_ context.Context, err error) { failures = append(failures, err) },
+			OnReady: func(context.Context) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				ready = true
+			},
+			OnStartFailed: func(_ context.Context, err error) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				failures = append(failures, err)
+			},
 		})
 
 		if tt.restored != nil {
@@ -242,6 +253,9 @@ func runUnread(t *testing.T, tt *unreadCase) {
 		synctest.Wait()
 
 		assert.Equal(t, tt.wantReady, cons.Status().Ready, "ready at the bound")
+		mu.Lock()
+		defer mu.Unlock()
+
 		assert.Equal(t, tt.wantReady, ready)
 
 		if tt.wantFailed == nil {
