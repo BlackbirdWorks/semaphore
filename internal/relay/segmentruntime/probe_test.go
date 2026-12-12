@@ -121,20 +121,21 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 // last one for ever); the provider says that a lookup kept the state fresh when traffic is set. The binder counts the
 // questions (NeedsAcceleratorCheck) and the checks, each with the number of the tick that it came at.
 type accelBinder struct {
-	source  *segmenttest.MemorySource
-	tick    *atomic.Int32
-	script  []string
-	asks    []int
-	checks  []int
-	mu      sync.Mutex
-	noAccel bool
+	// when gated, the first check tells it has begun and waits to be released: the loop goes on while it takes its time
+	reached chan struct{}
+	release chan struct{}
+
+	source *segmenttest.MemorySource
+	tick   *atomic.Int32
+	script []string
+	asks   []int
+	checks []int
 
 	// lookups go through the cache from the tick trafficFrom up to the tick trafficTo
 	trafficFrom, trafficTo int
 
-	// when gated, the first check tells it has begun and waits to be released: the loop goes on while it takes its time
-	reached chan struct{}
-	release chan struct{}
+	mu      sync.Mutex
+	noAccel bool
 }
 
 type accelProvider struct {
@@ -166,17 +167,17 @@ func (p accelProvider) CheckAccelerator(context.Context) string {
 	p.owner.mu.Lock()
 	defer p.owner.mu.Unlock()
 
-	n := len(p.owner.checks)
+	done := len(p.owner.checks)
 	p.owner.checks = append(p.owner.checks, int(p.owner.tick.Load()))
 
-	if n == 0 && p.owner.reached != nil {
+	if done == 0 && p.owner.reached != nil {
 		p.owner.mu.Unlock()
 		close(p.owner.reached)
 		<-p.owner.release
 		p.owner.mu.Lock()
 	}
 
-	return p.owner.script[min(n, len(p.owner.script)-1)]
+	return p.owner.script[min(done, len(p.owner.script)-1)]
 }
 
 func (b *accelBinder) Bind(
@@ -296,7 +297,8 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.New(provider, nil, nil),
 				func(source *segmenttest.MemorySource) segmentruntime.Binder {
 					binder = &accelBinder{
-						source: source, script: tt.script, trafficFrom: tt.trafficFrom, trafficTo: tt.trafficTo, noAccel: tt.noAccel,
+						source: source, script: tt.script, noAccel: tt.noAccel,
+						trafficFrom: tt.trafficFrom, trafficTo: tt.trafficTo,
 						tick: new(atomic.Int32),
 					}
 

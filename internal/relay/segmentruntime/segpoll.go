@@ -272,7 +272,8 @@ func (r *passRunner) start(
 		// the checks of the caches come after the refresh of every binding: a cache that does not answer holds none of
 		// them back in this pass
 		for _, b := range list {
-			if perr := panicguard.Call(ctx, "segment poll", func() { b.settle(ctx, now, env) }); perr != nil {
+			perr := panicguard.Call(ctx, "segment poll", func() { b.settle(ctx, now, env) })
+			if perr != nil {
 				errs = append(errs, perr)
 			}
 		}
