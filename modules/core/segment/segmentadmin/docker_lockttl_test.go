@@ -4,6 +4,7 @@ package segmentadmin_test
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -201,6 +202,9 @@ func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
 	rig := newLockRig(t)
 	spy := &renewSpy{Store: rig.store, renewed: make(chan struct{}, 64)}
 	src := &blockedSource{gate: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(src.gate) })
+
+	t.Cleanup(release) // the blocked source ends whatever happens below
 
 	type result struct {
 		rep *segmentadmin.Report
@@ -216,7 +220,12 @@ func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
 	}()
 
 	for range 7 {
-		<-spy.renewed
+		select {
+		case <-spy.renewed:
+		case got := <-out: // the run ended before seven renewals: the lock was lost, or the run failed
+			require.NoError(t, got.err, "the run ended after %d renewals", got.rep.Renewed)
+			require.FailNow(t, "the run ended before the source was released")
+		}
 	}
 
 	reader, err := segmentadmin.NewReader(strings.NewReader("x\n"), segmentadmin.ReaderOptions{})
@@ -226,7 +235,7 @@ func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
 		&segmentadmin.ImportOptions{Token: otherToken, LockTTL: time.Second})
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
-	close(src.gate)
+	release()
 
 	got := <-out
 

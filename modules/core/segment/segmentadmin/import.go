@@ -189,6 +189,8 @@ type importRun struct {
 	opts   ImportOptions
 	locked bool
 	staged bool
+	// lockUncertain is set when a try of the lock got no clear answer: a later refusal does not prove it was not taken
+	lockUncertain bool
 	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
 	stageSent bool
 }
@@ -269,8 +271,8 @@ func randomHex(n int) (string, error) {
 // claim takes the lock and removes the temporary key that the previous holder named, if it left one.
 func (run *importRun) claim(ctx context.Context) error {
 	held, err := run.lock(ctx)
-	if errors.Is(err, ErrReadOnly) {
-		// the server refused the script: no lock was taken, nothing to release
+	if errors.Is(err, ErrReadOnly) && !run.lockUncertain {
+		// the server refused the script at the first try: no lock was taken, nothing to release
 		return fmt.Errorf("take the lock: %w", err)
 	}
 
@@ -340,6 +342,10 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 			held, err = run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		} else {
 			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
+		}
+
+		if err != nil && !errors.Is(err, ErrReadOnly) {
+			run.lockUncertain = true // the lock may have been taken by this try, whatever the reply
 		}
 
 		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, ErrReadOnly) {
@@ -468,9 +474,11 @@ func (run *importRun) read(ctx context.Context, src Source) error {
 		},
 	})
 
+	defer keeper.Stop() // also when the source panics and the caller recovers: the lock is not kept for ever
+
 	err := run.fill(kctx, src)
 
-	keeper.Stop()
+	keeper.Stop() // before the counts are read, and before the swap
 
 	run.rep.Renewed = keeper.Renewals()
 

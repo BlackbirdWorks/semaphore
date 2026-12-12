@@ -282,7 +282,7 @@ func wrapErr(err error) error {
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
-	case errors.Is(err, segmentadmin.ErrReadOnly) && !changed(err):
+	case errors.Is(err, segmentadmin.ErrReadOnly) && !changed(err) && !errors.As(err, new(*hinted)):
 		return fmt.Errorf("%w", helper.WithExitCode(&readOnlyError{err: err}, helper.ExitTransport))
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
 		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrMetaUnreadable),

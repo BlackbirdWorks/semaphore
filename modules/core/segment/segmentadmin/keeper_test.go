@@ -183,3 +183,22 @@ func TestImport_readOnlyIsNotRetried(t *testing.T) {
 
 	assert.Equal(t, [2]int{1, 0}, [2]int{locks, waits})
 }
+
+// panicSource is an input whose read panics.
+type panicSource struct{}
+
+func (panicSource) Next() (segmentadmin.Record, error) { panic("the input failed") }
+
+// TestImport_keeperStopsWhenTheSourcePanics: a caller that recovers a panic of the input does not leave the keeper
+// renewing the lock of an abandoned run (the leak guard of this package fails for the goroutine that stays).
+func TestImport_keeperStopsWhenTheSourcePanics(t *testing.T) {
+	t.Parallel()
+
+	store := admintest.New()
+
+	assert.PanicsWithValue(t, "the input failed", func() {
+		_, _ = segmentadmin.Import(t.Context(), store, vipTarget(), panicSource{}, &segmentadmin.ImportOptions{
+			Token: runToken, Ticker: driven(make(chan time.Time)),
+		})
+	})
+}

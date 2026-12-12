@@ -291,11 +291,15 @@ func (r *run) lockLost() bool { return r.lostLock || r.keeper.Lost() }
 
 // lostErr turns the stop that the keeper caused (the context that it cancelled) into [ErrLockLost].
 func (r *run) lostErr(err error) error {
-	if err == nil || !r.keeper.Lost() || errors.Is(err, ErrLockLost) {
-		return err
+	if !r.keeper.Lost() || errors.Is(err, ErrLockLost) {
+		return err // a call that the keeper found lost never reports success: what it had to announce was skipped
 	}
 
 	r.lostLock = true
+
+	if err == nil {
+		return ErrLockLost
+	}
 
 	return fmt.Errorf("%w: %w", ErrLockLost, err)
 }
