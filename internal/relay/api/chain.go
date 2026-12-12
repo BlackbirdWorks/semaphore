@@ -221,9 +221,19 @@ func IsQuietPath(escapedPath string) bool {
 }
 
 // IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does
-// before the router (see [IsHealthPath]).
+// before the router (see [IsHealthPath]). The first segment is decoded ("/%61dmin/v1" is the admin route for the
+// router); an encoded slash stays data in its segment, so "/admin%2fv1" is not an admin path.
 func IsAdminPath(escapedPath string) bool {
-	return strings.HasPrefix(cleanpath.Clean(escapedPath, cleanpath.KeepSlash), "/admin/")
+	rest := strings.TrimPrefix(cleanpath.Clean(escapedPath, cleanpath.KeepSlash), "/")
+
+	first, _, found := strings.Cut(rest, "/")
+	if !found {
+		return false
+	}
+
+	decoded, err := url.PathUnescape(first)
+
+	return err == nil && decoded == "admin"
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
