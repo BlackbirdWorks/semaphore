@@ -458,7 +458,7 @@ func namingFlag(tree *flagspec.FlagsTree, err error) error {
 		one := make(map[string]dto.DTO, 1)
 
 		if tree.DecodeEntries(entries[i:i+1], &one) != nil {
-			return dto.NamedFlagError(entries[i].Name, err)
+			return fmt.Errorf("%w", dto.NamedFlagError(entries[i].Name, err))
 		}
 	}
 

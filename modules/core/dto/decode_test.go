@@ -21,6 +21,11 @@ const (
 
 const formatJSON = "json"
 
+const (
+	flagOK   = `flag "ok"`
+	flagWord = "flag "
+)
+
 func TestConvertToFlagStruct(t *testing.T) {
 	t.Parallel()
 
@@ -141,14 +146,14 @@ func TestConvertToFlagStruct_NamesTheFlag(t *testing.T) {
 			format:  formatYAML,
 			content: good + "second:\n  variations: {a: true}\nlast:\n  variations: 1\n",
 			want:    `flag "last": `,
-			notWant: `flag "ok"`,
+			notWant: flagOK,
 		},
 		{
 			name:    "yaml, a nested rule",
 			format:  formatYAML,
 			content: good + "nested:\n  variations: {a: true}\n  targeting:\n    - query: a\n      variation: [1]\n",
 			want:    `flag "nested": `,
-			notWant: `flag "ok"`,
+			notWant: flagOK,
 		},
 		{
 			name:    "yaml, a key with a quote and a line break",
@@ -167,7 +172,7 @@ func TestConvertToFlagStruct_NamesTheFlag(t *testing.T) {
 			name:    "yaml, an error no flag shows",
 			format:  formatYAML,
 			content: good + "bad: [\n",
-			notWant: "flag ",
+			notWant: flagWord,
 		},
 		{name: "yaml, not a mapping", format: formatYAML, content: "- 1\n- 2\n", notWant: "flag "},
 		{
@@ -175,7 +180,7 @@ func TestConvertToFlagStruct_NamesTheFlag(t *testing.T) {
 			format:  formatTOML,
 			content: "[ok]\n[ok.variations]\na = true\n[last]\nvariations = 1\n",
 			want:    `flag "last": `,
-			notWant: `flag "ok"`,
+			notWant: flagOK,
 		},
 		{
 			name:    "toml, a key with a quote",
