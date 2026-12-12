@@ -71,6 +71,7 @@ dry run: nothing written
 
 - `--dry-run` with the difference (`--diff`, or a `keys` layout) prints the planned `added`, `removed`, `unchanged` and
   `rejected` counts and writes nothing.
+- `--dry-run` is the CLI form of `Diff` in the [Go package](../configure-flags/segments-sdk.md): it prints counts, never ids.
 - A difference import of the same input writes no member and sends no announcement. It writes only these keys:
   - the lock of the segment, taken and released;
   - for an S3 source, its current fingerprint (a local file has none, and the fingerprint that was there stays);

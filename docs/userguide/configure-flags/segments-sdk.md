@@ -131,6 +131,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | Call | What it does |
 |---|---|
 | `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
+| `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
 | `MarkPending(ctx, name, token)` | Sets a mark of your own under the token of a lock that you hold, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
@@ -140,6 +141,44 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
 
 `segments.ReadMeta(ctx, store, segments.MetaKey(prefix, name))` reads the metadata alone.
+
+## Look first: Diff and Apply
+
+Use `Diff` when you want to see a full `Set` before it happens. `Diff` writes nothing. `Apply` does it.
+
+```go
+diff, err := writer.Diff(ctx, "vip", []string{"ada", "linus"})
+if err != nil {
+	log.Fatal(err)
+}
+
+log.Printf("add %d, remove %d, keep %d", diff.Added(), diff.Removed(), diff.Unchanged())
+
+for id := range diff.Removes() { // sorted; Adds() is the same
+	log.Printf("would remove %s", id)
+}
+
+if diff.Empty() {
+	return
+}
+
+report, err := diff.Apply(ctx) // same report as Set
+if errors.Is(err, segments.ErrStale) {
+	// another writer changed the segment after the diff: nothing was written, compute the diff again
+}
+```
+
+- `Apply` takes the lock and reads the segment again. When the changes it would make are not the ones you saw, it returns
+  `ErrStale` and writes nothing.
+- A diff is applied once: a second `Apply` returns `ErrApplied`.
+- `Apply` leaves the same state as `Set` would: a `lookup` segment changes in place, a `snapshot` segment is written and
+  announced once.
+- On a read-only endpoint `Diff` works and `Apply` returns `ErrReadOnly`: point the writer at the writable endpoint.
+- Why the second read: `Apply` does not trust a saved version, so it also works for a segment that has no metadata
+  (members edited by hand). It costs one more scan of the segment.
+- The diff holds your list in memory (for a segment of 500,000 members that is small). `Diff` does not check the size
+  limit of the store (the DynamoDB `set` layout); `Apply` refuses a list that does not fit, before it writes.
+- The package documentation has runnable examples: `go doc github.com/blackbirdworks/semaphore/sdk/v1/segments`.
 
 ## Metadata
 
