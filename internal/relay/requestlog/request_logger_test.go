@@ -517,7 +517,10 @@ func TestSkip(t *testing.T) {
 		{name: "health is skipped", path: healthPath, want: true},
 		{name: "an evaluation is logged", path: "/v1/allflags"},
 		{name: "debug logs everything", path: healthPath, debug: true},
-		{name: "the query is not part of the decision", path: healthPath, query: strings.Repeat("q", 64<<10), want: true},
+		{
+			name: "the query is not part of the decision", path: healthPath,
+			query: strings.Repeat("q", 64<<10), want: true,
+		},
 	}
 
 	for _, tt := range tests {

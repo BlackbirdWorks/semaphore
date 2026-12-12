@@ -47,7 +47,7 @@ func TestIsHealthPath(t *testing.T) {
 		want        bool
 		wantChanged bool
 	}{
-		{name: "health", path: "/health", want: true},
+		{name: "health", path: healthPath, want: true},
 		{name: "livez", path: "/livez", want: true},
 		{name: "readyz", path: strings.TrimPrefix(readyzPath, "/"), want: true},
 		{name: "startup probe", path: startupzPath, want: true},
@@ -118,7 +118,7 @@ func TestServer_HealthPathRouting(t *testing.T) {
 		target     string
 		wantHealth bool
 	}{
-		{name: "plain", target: "/health", wantHealth: true},
+		{name: "plain", target: healthPath, wantHealth: true},
 		{name: "doubled slash", target: doubledSlashHealth, wantHealth: true},
 		{name: "target encoded dot", target: "/%2e/health", wantHealth: true},
 		{name: "encoded dot upper case", target: "/%2E/health", wantHealth: true},
@@ -176,15 +176,15 @@ func TestIsQuietPath(t *testing.T) {
 		path string
 		want bool
 	}{
-		{name: "health", path: "/health", want: true},
+		{name: "health endpoint", path: healthPath, want: true},
 		{name: "probe", path: readyzPath, want: true},
-		{name: "info", path: info, want: true},
-		{name: "metrics", path: metricsPath, want: true},
+		{name: "info endpoint", path: info, want: true},
+		{name: "metrics endpoint", path: metricsPath, want: true},
 		{name: "metrics encoded letter", path: "/%6detrics", want: true},
 		{name: "info encoded parent", path: "/x/%2e%2e/info", want: true},
-		{name: "trailing slash", path: "/metrics/", want: false},
+		{name: "slash after metrics", path: "/metrics/", want: false},
 		{name: "root", path: "/", want: false},
-		{name: "evaluation", path: "/v1/allflags", want: false},
+		{name: "an evaluation", path: "/v1/allflags", want: false},
 	}
 
 	for _, tt := range tests {

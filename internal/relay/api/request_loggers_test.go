@@ -54,10 +54,10 @@ func TestServer_RequestLoggersBuilt(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		level      slog.Level
 		method     string
 		path       string
 		body       string
+		level      slog.Level
 		wantStatus int
 		wantBuilt  float64
 	}{
