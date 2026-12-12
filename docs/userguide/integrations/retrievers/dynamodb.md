@@ -66,10 +66,11 @@ aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "{
 To delete the flag, write a tombstone over it, seven days of time to live in seconds:
 
 ```shell
+NOW=$(( $(date +%s) * 1000 ))
 EXP=$(( $(date +%s) + 7*24*3600 ))
 aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "{
   \"pk\": {\"S\": \"v1#checkout\"}, \"sk\": {\"S\": \"flag#new-checkout\"}, \"flag\": {\"S\": \"new-checkout\"},
-  \"upd\": {\"N\": \"$(( NOW + 1000 ))\"}, \"del\": {\"BOOL\": true},
+  \"upd\": {\"N\": \"$NOW\"}, \"del\": {\"BOOL\": true},
   \"ttl\": {\"N\": \"$EXP\"}, \"exp\": {\"N\": \"$EXP\"}
 }"
 ```
@@ -85,11 +86,18 @@ empty and logs `dynamodb file: the partition v1#<file> of the table holds no ite
 To copy the flags into the new table (the old table is `checkout`; `jq` is needed):
 
 ```shell
-NOW=$(( $(date +%s) * 1000 ))
-aws dynamodb scan --region eu-west-1 --table-name checkout --output json |
-  jq -c --arg now "$NOW" '.Items[] | {pk: {S: "v1#checkout"}, sk: {S: ("flag#" + .flag.S)}, flag: .flag, upd: {N: $now}, def: {M: del(.flag)}}' |
-  while read -r item; do aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "$item"; done
+(
+  set -euo pipefail
+  NOW=$(( $(date +%s) * 1000 ))
+  aws dynamodb scan --region eu-west-1 --table-name checkout --output json |
+    jq -c --arg now "$NOW" '.Items[] | {pk: {S: "v1#checkout"}, sk: {S: ("flag#" + .flag.S)}, flag: .flag, upd: {N: $now}, def: {M: del(.flag)}}' |
+    while read -r item; do aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item "$item"; done
+)
+echo "exit status: $?"
 ```
+
+The subshell stops at the first failed scan, `jq` or `put-item`, and the command exits with a non-zero status. Switch to
+the new table only when the status is 0.
 
 The AWS CLI pages through the whole table by itself. The copy was run on the emulator with two flags.
 
