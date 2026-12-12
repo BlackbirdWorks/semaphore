@@ -55,7 +55,8 @@ func WithLastUsedRetention(d time.Duration) Option {
 	return func(c *config) { c.lastUsed = retention{d: d, known: true} }
 }
 
-// WithClock sets the clock; the default is [time.Now]. The client tests a bucket against the told retention with it.
+// WithClock sets the clock that the client tests a bucket against the told retention with. It exists for tests and for
+// replaying a past moment; the default is the real clock ([time.Now]), read as UTC.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
 // Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the

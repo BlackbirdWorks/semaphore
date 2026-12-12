@@ -122,7 +122,7 @@ type RollUpOptions struct {
 	// Kinds are the bucket kinds, [store.Hour] and [store.Day]; empty means both.
 	Kinds []store.Granularity
 	// Force folds each bucket of the window as the pass that is due says, whatever its marker says (even one that is
-	// confirmed): the remedy for a replication outage longer than [dynamoschema.ConfirmDelay].
+	// confirmed): the remedy for a replication outage longer than an hour (the confirm delay).
 	Force bool
 }
 
@@ -196,10 +196,17 @@ func (c *counters) add(change func(*RollUpReport)) {
 	change(&c.report)
 }
 
-// RollUp folds the buckets of the options that are old enough: one whose first pass is due ([dynamoschema.FirstPassAt])
-// and that is not final yet. The first passes run from that time and the final one from [dynamoschema.FinalPassAt]; in
-// between, a count that a writer wrote late is not in the aggregate until the next pass (a pass repeats only the
-// shards whose packed items changed). A bucket that failed leaves no marker and the next call redoes what is missing.
+// RollUp folds the buckets of the options that are old enough: one whose first pass is due (every writer has sealed
+// it and what they wrote has reached every region) and that is not final yet. The first passes run from that time
+// and the final one later (after the age cap of a writer, the seal delay and a replication margin); in between, a
+// count that a writer wrote late is not in the aggregate until the next pass (a pass repeats only the shards whose
+// packed items changed). A bucket that failed leaves no marker and the next call redoes what is missing. The options
+// are a pointer because the struct is large, and must not be nil.
+//
+// Errors: [ErrNoFlagSets], [ErrInvalidFlagSet], [store.ErrInvalidPeriod] (From is zero or not before Until),
+// [store.ErrInvalidGranularity] (a kind that is not hour or day), or a failure of the service with the report of what
+// was done before it (the class is [store.ErrUnavailable], [store.ErrReplied] or [store.ErrUnexpectedReply], and the
+// end of the context passes through).
 func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport, error) {
 	if len(opts.FlagSets) == 0 {
 		return RollUpReport{}, wrap("roll-up", ErrNoFlagSets)
@@ -276,7 +283,7 @@ func itemFailure(err error) bool {
 }
 
 // Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass is the number
-// of the last pass that did ([dynamoschema.PassFirst] to [dynamoschema.PassConfirm]), Final that the final pass ran
+// of the last pass that did (1 first, 2 second, 3 final, 4 confirm), Final that the final pass ran
 // and Confirmed that the confirm pass did (nothing folds the bucket after it). It is the bookkeeping of the relays that
 // run the roll-up, and no read of counts uses it: a reader trusts one shard aggregate at a time. At is when the marker
 // was written.
@@ -300,8 +307,10 @@ type BucketRef struct {
 }
 
 // Markers reads the markers of the buckets, strongly consistently, in batches of up to 100 keys (BatchGetItem); the
-// answer is in the order of the buckets. Each request keeps the timeout of the connection: there is no bound on the
-// whole call.
+// answer is in the order of the buckets. A call has no bound as a whole (see [WithRequestTimeout] for each request).
+//
+// Errors: [store.ErrInvalidGranularity] or [store.ErrInvalidPeriod] for a bucket that cannot exist, or a failure of the
+// service (the markers that were read are returned too, and Unread is set on those that were not).
 func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
 	return r.readMarkers(ctx, refs, true)
 }
@@ -309,6 +318,8 @@ func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error
 // PeekMarkers is [Roller.Markers] with eventually consistent reads (half the read units). It is how a caller learns
 // which buckets may need a pass before it spends the reads of one: a marker that has not reached the replica yet only
 // delays the answer by a round, or costs one claim that finds the bucket folded (the fold reads the marker strongly).
+//
+// Errors: those of [Roller.Markers].
 func (r *Roller) PeekMarkers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
 	return r.readMarkers(ctx, refs, false)
 }

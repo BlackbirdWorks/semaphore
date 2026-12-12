@@ -71,8 +71,9 @@ type Option func(*config)
 // default is [DefaultTablePrefix]; a prefix that makes no valid table name is [ErrInvalidTablePrefix] from [New].
 func WithTablePrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
 
-// WithNow sets the clock that tells which rows have expired; the default is [time.Now]. The instant is sent to the
-// server as an argument, in UTC: the adapter never asks the server for its time. A nil function keeps the default.
+// WithNow sets the clock that tells which rows have expired. It exists for tests and for replaying a past moment; the
+// default is the real clock ([time.Now]). The instant is sent to the server as an argument, in UTC: the adapter never
+// asks the server for its time. A nil function keeps the default.
 func WithNow(now func() time.Time) Option {
 	return func(c *config) {
 		if now != nil {

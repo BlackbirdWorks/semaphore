@@ -1,5 +1,5 @@
 // Package valkeystore is the Valkey adapter of the usage store port: it reads the keys that the relay's valkey usage
-// exporter writes (see package layout) with a pipelined valkey-go client. It only fetches; every query decision
+// exporter writes with a pipelined valkey-go client. It only fetches; every query decision
 // (bucket choice, summing, paging arithmetic) is made by the usage client.
 //
 // The adapter never closes the client and adds no spans: the caller's client carries the instrumentation. An error
@@ -29,7 +29,7 @@ import (
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("usage: nil valkey client")
-	// ErrBadPrefix is [layout.ErrBadPrefix]: [New] was given a key prefix with a brace.
+	// ErrBadPrefix is returned by [New] for a key prefix with a brace.
 	ErrBadPrefix = layout.ErrBadPrefix
 	// ErrUnexpectedReply is [store.ErrUnexpectedReply].
 	ErrUnexpectedReply = store.ErrUnexpectedReply
@@ -91,7 +91,7 @@ type config struct {
 }
 
 // WithKeyPrefix sets the key prefix of the keys to read; it must be the prefix of the exporter (the default is
-// [layout.DefaultPrefix]). A prefix with a brace is [layout.ErrBadPrefix] from [New].
+// "semaphore:usage"). A prefix with a brace is [ErrBadPrefix] from [New].
 func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
 
 // WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
@@ -103,7 +103,7 @@ func WithReadTimeout(timeout time.Duration) Option {
 }
 
 // New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
-// with a brace is [layout.ErrBadPrefix]; both are reported here, not at the first call. The options are
+// with a brace is [ErrBadPrefix]; both are reported here, not at the first call. The options are
 // [WithKeyPrefix] and [WithReadTimeout].
 func New(client valkey.Client, opts ...Option) (*Store, error) {
 	if client == nil {
