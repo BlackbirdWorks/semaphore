@@ -91,10 +91,10 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 
 	atLate := dynamodbstore.WithNow(func() time.Time { return late })
 
-	roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, atLate)
+	roller, err := dynamodbstore.NewRoller(tbl.client, dynamodbstore.WithTable(tbl.name), atLate)
 	require.NoError(t, err)
 
-	reader, err := dynamodbstore.New(tbl.client, tbl.name, atLate)
+	reader, err := dynamodbstore.New(tbl.client, dynamodbstore.WithTable(tbl.name), atLate)
 	require.NoError(t, err)
 
 	var counts int64

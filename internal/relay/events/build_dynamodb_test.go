@@ -339,7 +339,7 @@ func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
 
 			want := storekit.ValidDynamoTable(tt.in)
 
-			_, newErr := dynamodbstore.New((*dynamodb.Client)(nil), tt.in)
+			_, newErr := dynamodbstore.New((*dynamodb.Client)(nil), dynamodbstore.WithTable(tt.in))
 			assert.Equal(t, want, newErr == nil, "the adapter")
 
 			checkErr := dynamodbexporter.CheckTable(tt.in)
@@ -350,7 +350,7 @@ func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
 	t.Run("empty takes the default in both", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := dynamodbstore.New((*dynamodb.Client)(nil), "")
+		_, err := dynamodbstore.New((*dynamodb.Client)(nil))
 		require.NoError(t, err)
 		require.NoError(t, dynamodbexporter.CheckTable(""))
 	})

@@ -122,14 +122,14 @@ For a `redis`, `postgresql`, `mongodb` or `dynamodb` exporter, make the store wi
 `postgresstore`, `mongostore`, `dynamodbstore` under `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/`) and
 pass it to `usage.New`; the calls are the same, and the adapters never close what you give them. Redis (6.2 or later):
 see its [page](../integrations/exporters/redis.md#reading-it-back). The adapters only read (the PostgreSQL one only runs `SELECT`), and
-`""` is only the default (`semaphore_usage`; `semaphore:usage` for Redis and Valkey), so pass the `tableName` or `keyPrefix` of the entry. PostgreSQL: `pool` is a `*pgxpool.Pool`.
+the name of the exporter's entry is an option (`postgresstore.WithTablePrefix`, `mongostore.WithKeyPrefix`, `dynamodbstore.WithTable`, `redisstore.WithKeyPrefix`, `valkeystore.WithKeyPrefix`) and its default is `semaphore_usage` (`semaphore:usage` for Redis and Valkey). PostgreSQL: `pool` is a `*pgxpool.Pool`.
 MongoDB: `db` is a `*mongo.Database` of the v2 driver. DynamoDB: `client` is a `*dynamodb.Client` of the AWS SDK for Go
 v2 (see [the permissions](../integrations/exporters/dynamodb.md#credentials-and-permissions)):
 
 ```go
-store, err := postgresstore.New(pool.Query, "")
-// store, err := mongostore.New(mongostore.DatabaseFind(db), "")
-// store, err := dynamodbstore.New(client, "")
+store, err := postgresstore.New(pool.Query)
+// store, err := mongostore.New(mongostore.DatabaseFind(db))
+// store, err := dynamodbstore.New(client)
 if err != nil {
 	log.Fatal(err)
 }

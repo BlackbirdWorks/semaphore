@@ -7,6 +7,9 @@
 // Redis 6.2 or later (ZMSCORE). Cost: named keys are one pipelined round trip per call (one HMGET per bucket and
 // 1,000 keys); a whole flag set uses HSCAN pages of 1,000 fields, 32 buckets at a time.
 //
+// Use: two lines, `store, err := redisstore.New(client, redisstore.WithKeyPrefix("semaphore:usage"))` and
+// `reader := usage.New(store)`; the prefix is optional.
+//
 // An error never holds the address of the server, a key name or a credential: a reply of the server is reduced to its
 // code word ([store.ErrReplied]), any other failure of the connection to [store.ErrUnavailable]; the end of the
 // context passes through.

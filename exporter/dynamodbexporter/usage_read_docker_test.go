@@ -76,7 +76,7 @@ func readPair(t *testing.T, lastUsedRetention time.Duration) (table, *dynamodbst
 
 	reader, err := dynamodbstore.New(
 		tbl.client,
-		tbl.name,
+		dynamodbstore.WithTable(tbl.name),
 		dynamodbstore.WithNow(readNow),
 		dynamodbstore.WithReadTimeout(bound),
 	)

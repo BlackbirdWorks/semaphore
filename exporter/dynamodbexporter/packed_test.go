@@ -151,7 +151,11 @@ func TestGlobalTable_PartsWhenTheShardIsLarge(t *testing.T) {
 		assert.Equal(t, 1, parts, "a flag is in one part: %s", flag[:8])
 	}
 
-	reader, err := dynamodbstore.New(w.table.Region(westRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(westRegion),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	got, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), flags)
@@ -184,7 +188,11 @@ func TestGlobalTable_WholeSetEqualsFlags(t *testing.T) {
 
 	w.converge()
 
-	reader, err := dynamodbstore.New(w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(eastRegion),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	whole, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), nil)

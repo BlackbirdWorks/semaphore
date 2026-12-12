@@ -36,10 +36,18 @@ func newReproWorld(t *testing.T) *reproWorld {
 		return lag, ok
 	})
 
-	east, err := dynamodbstore.NewRoller(table.Region("east"), rollTable, dynamodbstore.WithNow(table.Now))
+	east, err := dynamodbstore.NewRoller(
+		table.Region("east"),
+		dynamodbstore.WithTable(rollTable),
+		dynamodbstore.WithNow(table.Now),
+	)
 	require.NoError(t, err)
 
-	west, err := dynamodbstore.New(table.Region("west"), rollTable, dynamodbstore.WithNow(table.Now))
+	west, err := dynamodbstore.New(
+		table.Region("west"),
+		dynamodbstore.WithTable(rollTable),
+		dynamodbstore.WithNow(table.Now),
+	)
 	require.NoError(t, err)
 
 	world.east, world.west = east, west

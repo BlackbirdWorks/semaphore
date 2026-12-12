@@ -79,7 +79,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := postgresstore.New(tt.query, tt.prefix)
+			got, err := postgresstore.New(tt.query, postgresstore.WithTablePrefix(tt.prefix))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -97,7 +97,7 @@ func TestNew_NilClock(t *testing.T) {
 	t.Parallel()
 
 	fake := newStub()
-	reader, err := postgresstore.New(fake.Query, "", postgresstore.WithNow(nil))
+	reader, err := postgresstore.New(fake.Query, postgresstore.WithNow(nil))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
@@ -692,7 +692,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 				return nil, fmt.Errorf("held: %w", ctx.Err())
 			}
 
-			reader, err := postgresstore.New(held, "", postgresstore.WithReadTimeout(10*time.Millisecond))
+			reader, err := postgresstore.New(held, postgresstore.WithReadTimeout(10*time.Millisecond))
 			require.NoError(t, err)
 
 			done := make(chan error, 1)

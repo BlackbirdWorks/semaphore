@@ -48,7 +48,7 @@ func TestKeyPrefix_ReaderAgrees(t *testing.T) {
 			t.Parallel()
 
 			wrote := mongoexporter.CheckKeyPrefix(tt.prefix)
-			_, read := mongostore.New(noFind, tt.prefix)
+			_, read := mongostore.New(noFind, mongostore.WithKeyPrefix(tt.prefix))
 
 			assert.Equal(t, wrote == nil, read == nil, "the exporter says %v, the reader says %v", wrote, read)
 		})
@@ -66,8 +66,10 @@ func TestStore_NoServer(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
 
-	reader, err := mongostore.New(mongostore.DatabaseFind(client.Database("usage")), "",
-		mongostore.WithNow(now))
+	reader, err := mongostore.New(
+		mongostore.DatabaseFind(client.Database("usage")),
+		mongostore.WithNow(now),
+	)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

@@ -198,7 +198,9 @@ func TestRollupCmd_Run(t *testing.T) {
 
 			if row.wantAggs > 0 {
 				reader, rerr := dynamodbstore.New(
-					table.Region(region), dynamoschema.DefaultTable, dynamodbstore.WithNow(table.Now),
+					table.Region(region),
+					dynamodbstore.WithTable(dynamoschema.DefaultTable),
+					dynamodbstore.WithNow(table.Now),
 				)
 				require.NoError(t, rerr)
 

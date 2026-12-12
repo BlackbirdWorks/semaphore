@@ -357,9 +357,9 @@ func hostile(code string) error {
 func newStore(t *testing.T, fake *fakeTable, opts ...dynamodbstore.Option) *dynamodbstore.Store {
 	t.Helper()
 
-	opts = append([]dynamodbstore.Option{dynamodbstore.WithNow(now)}, opts...)
+	opts = append([]dynamodbstore.Option{dynamodbstore.WithNow(now), dynamodbstore.WithTable(tableName)}, opts...)
 
-	reader, err := dynamodbstore.New(fake, tableName, opts...)
+	reader, err := dynamodbstore.New(fake, opts...)
 	require.NoError(t, err)
 
 	return reader

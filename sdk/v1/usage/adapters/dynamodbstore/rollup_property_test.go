@@ -109,10 +109,18 @@ func newPropWorld(
 	}
 
 	for _, region := range propRegions() {
-		roller, err := dynamodbstore.NewRoller(table.Region(region), rollTable, dynamodbstore.WithNow(table.Now))
+		roller, err := dynamodbstore.NewRoller(
+			table.Region(region),
+			dynamodbstore.WithTable(rollTable),
+			dynamodbstore.WithNow(table.Now),
+		)
 		require.NoError(t, err)
 
-		reader, err := dynamodbstore.New(table.Region(region), rollTable, dynamodbstore.WithNow(table.Now))
+		reader, err := dynamodbstore.New(
+			table.Region(region),
+			dynamodbstore.WithTable(rollTable),
+			dynamodbstore.WithNow(table.Now),
+		)
 		require.NoError(t, err)
 
 		w.rolls[region], w.reads[region] = roller, reader

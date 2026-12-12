@@ -51,7 +51,7 @@ func openPostgresStore(
 
 		usageStore, err := postgresstore.New(
 			pool.Query,
-			prefix,
+			postgresstore.WithTablePrefix(prefix),
 			postgresstore.WithNow(now),
 			postgresstore.WithReadTimeout(readTimeout),
 		)

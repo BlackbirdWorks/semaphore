@@ -72,6 +72,9 @@
 // An error never holds the address of the service, a table, a key or a flag name: an answer of the service is reduced
 // to its error code ([store.ErrReplied]; AccessDeniedException is the usual one), a call that failed to reach it to
 // [store.ErrUnavailable]; the end of the context passes through.
+//
+// Use: two lines, `store, err := dynamodbstore.New(client, dynamodbstore.WithTable("semaphore_usage"))` and
+// `reader := usage.New(store)`; the table is optional.
 package dynamodbstore
 
 import (
@@ -117,12 +120,17 @@ var _ Client = (*dynamodb.Client)(nil)
 
 type config struct {
 	now            func() time.Time
+	table          string
 	timeout        time.Duration
 	requestTimeout time.Duration
 }
 
 // Option changes how [New] builds the store.
 type Option func(*config)
+
+// WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
+// [ErrInvalidTable] from [New] and [NewRoller].
+func WithTable(table string) Option { return func(c *config) { c.table = table } }
 
 // WithNow sets the clock that tells which items have expired; the default is [time.Now]. A nil function keeps the
 // default.
@@ -160,27 +168,31 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// New returns the adapter on the client for the table of the exporter (empty takes [DefaultTable]). A nil client is
-// [ErrNilClient]; a name that is no table name is [ErrInvalidTable].
-func New(client Client, table string, opts ...Option) (*Store, error) {
+// New returns the adapter on the caller's DynamoDB client, which it never closes. A nil client is [ErrNilClient]; a
+// table name that DynamoDB does not accept is [ErrInvalidTable]; both are reported here, not at the first call. The
+// options are [WithTable], [WithNow] and [WithReadTimeout].
+func New(client Client, opts ...Option) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
 
-	if table == "" {
-		table = DefaultTable
+	cfg := config{now: time.Now, table: DefaultTable}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 
-	if !validTable(table) {
+	if cfg.table == "" {
+		cfg.table = DefaultTable
+	}
+
+	if !validTable(cfg.table) {
 		return nil, ErrInvalidTable
 	}
 
-	cfg := config{now: time.Now}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-
-	return &Store{client: client, now: cfg.now, timeout: cfg.timeout, table: table}, nil
+	return &Store{client: client, now: cfg.now, timeout: cfg.timeout, table: cfg.table}, nil
 }
 
 func validTable(name string) bool {

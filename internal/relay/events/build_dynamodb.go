@@ -83,7 +83,7 @@ func (b Builder) dynamoExporter(
 		// the roll-up has no bound on a whole fold (it is a few hundred calls, so nothing cuts a big fold short); each
 		// call to AWS has the request timeout of the connection as its own deadline
 		written.Roller, err = dynamodbstore.NewRoller(
-			client, table, dynamodbstore.WithNow(b.Now),
+			client, dynamodbstore.WithTable(table), dynamodbstore.WithNow(b.Now),
 			dynamodbstore.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
 		)
 		if err != nil {
@@ -120,7 +120,10 @@ func openDynamoStore(
 ) openUsageStore {
 	return func(context.Context) (usage.Store, io.Closer, error) {
 		reader, err := dynamodbstore.New(
-			client, table, dynamodbstore.WithNow(now), dynamodbstore.WithReadTimeout(readTimeout),
+			client,
+			dynamodbstore.WithTable(table),
+			dynamodbstore.WithNow(now),
+			dynamodbstore.WithReadTimeout(readTimeout),
 		)
 		if err != nil {
 			return nil, nil, fmt.Errorf("usage store: %w", err)

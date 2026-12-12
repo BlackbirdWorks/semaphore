@@ -42,7 +42,11 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	tbl, reader, seed := readPair(t, time.Hour)
 	rollSeed(t, seed)
 
-	roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, dynamodbstore.WithNow(readNow))
+	roller, err := dynamodbstore.NewRoller(
+		tbl.client,
+		dynamodbstore.WithTable(tbl.name),
+		dynamodbstore.WithNow(readNow),
+	)
 	require.NoError(t, err)
 
 	report, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
@@ -147,7 +151,9 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 
 	// the confirm pass, and the projection of the marker: every attribute the code reads comes back
 	later, err := dynamodbstore.NewRoller(
-		tbl.client, tbl.name, dynamodbstore.WithNow(func() time.Time {
+		tbl.client,
+		dynamodbstore.WithTable(tbl.name),
+		dynamodbstore.WithNow(func() time.Time {
 			return dynamoschema.ConfirmPassAt(rollHour().Add(time.Hour)).Add(time.Minute)
 		}),
 	)
@@ -239,7 +245,11 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			tbl, _, _ := readPair(t, time.Hour)
 			putClaim(t, tbl, row.until)
 
-			roller, err := dynamodbstore.NewRoller(tbl.client, tbl.name, dynamodbstore.WithNow(readNow))
+			roller, err := dynamodbstore.NewRoller(
+				tbl.client,
+				dynamodbstore.WithTable(tbl.name),
+				dynamodbstore.WithNow(readNow),
+			)
 			require.NoError(t, err)
 
 			ticks := make(chan time.Time)

@@ -29,6 +29,9 @@
 // An error never holds the address of the server, a database, a collection, a filter or a key name: a reply of the
 // server is reduced to its numeric error code ([store.ErrReplied]; 13 is Unauthorized), a server that cannot be
 // selected and every other failure of the connection to [store.ErrUnavailable]; the end of the context passes through.
+//
+// Use: two lines, `store, err := mongostore.New(mongostore.DatabaseFind(db))` and `reader := usage.New(store)`; the
+// exporter's prefix is optional ([WithKeyPrefix]).
 package mongostore
 
 import (
@@ -94,11 +97,16 @@ func DatabaseFind(database *mongo.Database) FindFunc {
 
 type config struct {
 	now     func() time.Time
+	prefix  string
 	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
 type Option func(*config)
+
+// WithKeyPrefix sets the key prefix of the exporter: the collections read are <prefix>_buckets and <prefix>_last. The
+// default is [DefaultKeyPrefix]; a prefix that makes no valid collection name is [ErrInvalidKeyPrefix] from [New].
+func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
 
 // WithNow sets the clock that tells which documents have expired; the default is [time.Now]. The instant is sent to
 // the server as a date in UTC: the adapter never asks the server for its time. A nil function keeps the default.
@@ -129,21 +137,25 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// New returns the adapter on the find function for the key prefix of the exporter (empty takes [DefaultKeyPrefix]). A
-// nil function is [ErrNilClient]; a prefix that makes no valid collection name is [ErrInvalidKeyPrefix].
-func New(find FindFunc, prefix string, opts ...Option) (*Store, error) {
+// New returns the adapter on the find function of the caller's database, which it never closes. A nil function is
+// [ErrNilClient]; a key prefix that makes no valid collection name is [ErrInvalidKeyPrefix]; both are reported here,
+// not at the first call. The options are [WithKeyPrefix], [WithNow] and [WithReadTimeout].
+func New(find FindFunc, opts ...Option) (*Store, error) {
 	if find == nil {
 		return nil, ErrNilClient
 	}
 
-	names, ok := mongoschema.CollectionsOf(prefix)
-	if !ok {
-		return nil, ErrInvalidKeyPrefix
+	cfg := config{now: time.Now}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 
-	cfg := config{now: time.Now}
-	for _, opt := range opts {
-		opt(&cfg)
+	names, ok := mongoschema.CollectionsOf(cfg.prefix)
+	if !ok {
+		return nil, ErrInvalidKeyPrefix
 	}
 
 	return &Store{

@@ -168,10 +168,11 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	// each call to DynamoDB has the request timeout of the connection; the fold as a whole has none
 	clientOpts := append(
 		nowOption(deps),
+		dynamodbstore.WithTable(dynamoTable(cmd.Table)),
 		dynamodbstore.WithRequestTimeout(requestTimeout(conn.Cloud.DynamoDB().Timeouts)),
 	)
 
-	roller, err := dynamodbstore.NewRoller(client, dynamoTable(cmd.Table), clientOpts...)
+	roller, err := dynamodbstore.NewRoller(client, clientOpts...)
 	if err != nil {
 		return fmt.Errorf("roll-up: %w", err)
 	}

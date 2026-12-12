@@ -115,9 +115,11 @@ func TestNewRoller_RequestTimeout(t *testing.T) {
 			w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
 
 			client := &refusing{Client: w.client}
-			opts := append([]dynamodbstore.Option{dynamodbstore.WithNow(w.table.Now)}, row.opts...)
+			opts := append(
+				[]dynamodbstore.Option{dynamodbstore.WithNow(w.table.Now), dynamodbstore.WithTable(rollTable)},
+				row.opts...)
 
-			roller, err := dynamodbstore.NewRoller(client, rollTable, opts...)
+			roller, err := dynamodbstore.NewRoller(client, opts...)
 			require.NoError(t, err)
 
 			_, err = roller.RollUp(t.Context(), w.window())

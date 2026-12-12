@@ -99,7 +99,11 @@ func (w *rollWorld) packed(t *testing.T, res store.Granularity, writer string, t
 func (w *rollWorld) roller(t *testing.T, client dynamodbstore.RollUpClient) *dynamodbstore.Roller {
 	t.Helper()
 
-	roller, err := dynamodbstore.NewRoller(client, rollTable, dynamodbstore.WithNow(w.table.Now))
+	roller, err := dynamodbstore.NewRoller(
+		client,
+		dynamodbstore.WithTable(rollTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	return roller
@@ -108,7 +112,7 @@ func (w *rollWorld) roller(t *testing.T, client dynamodbstore.RollUpClient) *dyn
 func (w *rollWorld) reader(t *testing.T) *dynamodbstore.Store {
 	t.Helper()
 
-	reader, err := dynamodbstore.New(w.client, rollTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(w.client, dynamodbstore.WithTable(rollTable), dynamodbstore.WithNow(w.table.Now))
 	require.NoError(t, err)
 
 	return reader
@@ -139,10 +143,10 @@ func (w *rollWorld) advanceTo(at time.Time) { w.table.Advance(at.Sub(w.table.Now
 func TestNewRoller(t *testing.T) {
 	t.Parallel()
 
-	_, err := dynamodbstore.NewRoller(nil, rollTable)
+	_, err := dynamodbstore.NewRoller(nil, dynamodbstore.WithTable(rollTable))
 	require.ErrorIs(t, err, dynamodbstore.ErrNilRollUpClient)
 
-	_, err = dynamodbstore.NewRoller(newRollWorld().client, "")
+	_, err = dynamodbstore.NewRoller(newRollWorld().client)
 	require.NoError(t, err, "an empty table name is the default")
 }
 

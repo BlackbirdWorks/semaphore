@@ -96,9 +96,9 @@ type Roller struct {
 	store  *Store
 }
 
-// NewRoller returns the roller on the client for the table of the exporter (empty takes [DefaultTable]). The options
-// are those of [New].
-func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, error) {
+// NewRoller returns the roller on the client for the table of the exporter ([WithTable], the default is
+// [DefaultTable]). The options are those of [New] and [WithRequestTimeout].
+func NewRoller(client RollUpClient, opts ...Option) (*Roller, error) {
 	if client == nil {
 		return nil, ErrNilRollUpClient
 	}
@@ -112,7 +112,7 @@ func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, erro
 		client = boundedClient{client: client, timeout: cfg.requestTimeout}
 	}
 
-	reader, err := New(client, table, opts...)
+	reader, err := New(client, opts...)
 	if err != nil {
 		return nil, err
 	}

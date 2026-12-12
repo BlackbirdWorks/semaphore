@@ -38,7 +38,11 @@ func firstPass() time.Duration {
 func (w *world) roller(t *testing.T, client dynamodbstore.RollUpClient) *dynamodbstore.Roller {
 	t.Helper()
 
-	roller, err := dynamodbstore.NewRoller(client, globalTable, dynamodbstore.WithNow(w.table.Now))
+	roller, err := dynamodbstore.NewRoller(
+		client,
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	return roller
@@ -58,7 +62,11 @@ func (w *world) rollUp(t *testing.T, client dynamodbstore.RollUpClient) (dynamod
 func (w *world) whole(t *testing.T, region string) map[string]int64 {
 	t.Helper()
 
-	reader, err := dynamodbstore.New(w.table.Region(region), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(region),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	series, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), nil)
@@ -519,7 +527,11 @@ func TestRollUp_Cost(t *testing.T) {
 	}
 
 	oneFlag := func() {
-		reader, err := dynamodbstore.New(w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+		reader, err := dynamodbstore.New(
+			w.table.Region(eastRegion),
+			dynamodbstore.WithTable(globalTable),
+			dynamodbstore.WithNow(w.table.Now),
+		)
 		require.NoError(t, err)
 
 		got, err := reader.Counts(

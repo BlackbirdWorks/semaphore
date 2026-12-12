@@ -147,7 +147,9 @@ func TestRollUp_DayBucket(t *testing.T) {
 
 	read := func() map[string]int64 {
 		reader, err := dynamodbstore.New(
-			w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now),
+			w.table.Region(eastRegion),
+			dynamodbstore.WithTable(globalTable),
+			dynamodbstore.WithNow(w.table.Now),
 		)
 		require.NoError(t, err)
 

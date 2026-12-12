@@ -54,7 +54,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := dynamodbstore.New(tt.client, tt.table)
+			got, err := dynamodbstore.New(tt.client, dynamodbstore.WithTable(tt.table))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -888,7 +888,6 @@ func TestStore_WithReadTimeout(t *testing.T) {
 
 		reader, err := dynamodbstore.New(
 			&fakeTable{},
-			"",
 			dynamodbstore.WithReadTimeout(-time.Second),
 			dynamodbstore.WithNow(nil),
 		)
@@ -909,7 +908,7 @@ func TestStore_Contract(t *testing.T) {
 		t.Helper()
 
 		fake := &fakeTable{page: 3}
-		reader, err := dynamodbstore.New(fake, tableName, dynamodbstore.WithNow(now))
+		reader, err := dynamodbstore.New(fake, dynamodbstore.WithTable(tableName), dynamodbstore.WithNow(now))
 		require.NoError(t, err)
 
 		return reader, fake

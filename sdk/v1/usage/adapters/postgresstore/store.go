@@ -13,6 +13,9 @@
 // An error never holds the address of the server, a table name, a statement or a key name: a reply of the server is
 // reduced to its SQLSTATE ([store.ErrReplied]; a missing table is the code 42P01), any other failure of the connection
 // to [store.ErrUnavailable]; the end of the context passes through.
+//
+// Use: two lines, `store, err := postgresstore.New(pool.Query, postgresstore.WithTablePrefix("semaphore_usage"))` and
+// `reader := usage.New(store)`; the prefix is optional.
 package postgresstore
 
 import (
@@ -52,16 +55,21 @@ var (
 
 // QueryFunc is what the adapter needs of the driver: a function that runs a query and returns its rows. The method
 // Query of a [*pgxpool.Pool], of a [*pgx.Conn] and of a [pgx.Tx] is one: pass it as a method value, as in
-// postgresstore.New(pool.Query, ""). The adapter closes the rows of every call.
+// postgresstore.New(pool.Query). The adapter closes the rows of every call.
 type QueryFunc func(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 
 type config struct {
 	now     func() time.Time
+	prefix  string
 	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
 type Option func(*config)
+
+// WithTablePrefix sets the table prefix of the exporter: the tables read are <prefix>_buckets and <prefix>_last. The
+// default is [DefaultTablePrefix]; a prefix that makes no valid table name is [ErrInvalidTablePrefix] from [New].
+func WithTablePrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
 
 // WithNow sets the clock that tells which rows have expired; the default is [time.Now]. The instant is sent to the
 // server as an argument, in UTC: the adapter never asks the server for its time. A nil function keeps the default.
@@ -91,26 +99,29 @@ type Store struct {
 
 var _ store.Store = (*Store)(nil)
 
-// New returns the adapter on the query function for the table prefix of the exporter (empty takes
-// [DefaultTablePrefix]). A nil function is [ErrNilClient]; a prefix that makes no valid table name is
-// [ErrInvalidTablePrefix].
-func New(query QueryFunc, prefix string, opts ...Option) (*Store, error) {
+// New returns the adapter on the query function of the caller's pool, connection or transaction, which it never
+// closes. A nil function is [ErrNilClient]; a table prefix that makes no valid table name is [ErrInvalidTablePrefix];
+// both are reported here, not at the first call. The options are [WithTablePrefix], [WithNow] and [WithReadTimeout].
+func New(query QueryFunc, opts ...Option) (*Store, error) {
 	if query == nil {
 		return nil, ErrNilClient
 	}
 
-	if prefix == "" {
-		prefix = DefaultTablePrefix
+	cfg := config{now: time.Now, prefix: DefaultTablePrefix}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 
-	buckets, last := prefix+bucketsSuffix, prefix+lastSuffix
+	if cfg.prefix == "" {
+		cfg.prefix = DefaultTablePrefix
+	}
+
+	buckets, last := cfg.prefix+bucketsSuffix, cfg.prefix+lastSuffix
 	if !validIdentifier(buckets) || !validIdentifier(last) {
 		return nil, ErrInvalidTablePrefix
-	}
-
-	cfg := config{now: time.Now}
-	for _, opt := range opts {
-		opt(&cfg)
 	}
 
 	return &Store{

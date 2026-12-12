@@ -100,7 +100,7 @@ func openMongoStore(
 
 		usageStore, err := mongostore.New(
 			mongostore.DatabaseFind(reader.client.Database(database)),
-			prefix,
+			mongostore.WithKeyPrefix(prefix),
 			mongostore.WithNow(now),
 			mongostore.WithReadTimeout(readTimeout),
 		)
