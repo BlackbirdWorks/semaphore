@@ -187,7 +187,7 @@ func TestDocker_ValkeyStore_ReadOnlyReplica(t *testing.T) {
 
 	seedFlags(t, write, prefixGOFF, true)
 	seedFlags(t, write, plainPrefix, false)
-	primary.AwaitReplica(t)
+	primary.AwaitReplica(t, replica)
 
 	refused := adminOn(t, replica).Do(t.Context(), write.B().Set().Key("x").Value("1").Build()).Error()
 	require.ErrorContains(t, refused, "READONLY", "the replica takes no write")
@@ -206,7 +206,7 @@ func TestDocker_ValkeyStore_ReadOnlyReplica(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	require.NoError(t, plainWrite(t.Context(), write, prefixGOFF, "f0003", flagTwo))
-	primary.AwaitReplica(t)
+	primary.AwaitReplica(t, replica)
 
 	changed, err := read(t.Context(), store, goffKey, first.ETag)
 	require.NoError(t, err)

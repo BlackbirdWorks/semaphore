@@ -75,7 +75,7 @@ func TestDocker_ValkeyExporter_ReadConnectionIsAReplica(t *testing.T) {
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
 		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "the-flag", 3, used, used, used)}))
 
-	primary.AwaitReplica(t)
+	primary.AwaitReplica(t, replica)
 
 	require.NotNil(t, built[0].Usage)
 
