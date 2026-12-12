@@ -19,6 +19,9 @@ type Stats struct {
 	Writes, Refused int
 	// WriteUnits is the write capacity units of the applied writes: 1 for each 1 KB of the item, rounded up.
 	WriteUnits int
+	// Puts is the number of items written by BatchWriteItem (they count in Writes and WriteUnits too) and BatchWrites the
+	// number of those calls.
+	Puts, BatchWrites int
 	// Queries is the number of Query calls, which is the number of pages read, and Batches the BatchGetItem calls.
 	Queries, Batches int
 	// Items is the number of items evaluated by the reads, and Bytes their size.
@@ -239,6 +242,50 @@ func (c *Client) BatchGetItem(
 	}
 
 	return out, nil
+}
+
+// batchWriteLimit is the requests of one BatchWriteItem.
+const batchWriteLimit = 25
+
+// BatchWriteItem puts the items on the replica, each one whole (a put replaces the item), as the service does: no
+// condition, a write unit for each 1 KB of an item. Deletes are not modelled and are refused.
+func (c *Client) BatchWriteItem(
+	_ context.Context, req *dynamodb.BatchWriteItemInput, _ ...func(*dynamodb.Options),
+) (*dynamodb.BatchWriteItemOutput, error) {
+	t := c.table
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	region := c.route()
+	count := 0
+
+	for _, requests := range req.RequestItems {
+		count += len(requests)
+	}
+
+	if count > batchWriteLimit {
+		return nil, validationError()
+	}
+
+	stat := t.stats[region]
+	stat.BatchWrites++
+
+	for _, requests := range req.RequestItems {
+		for _, request := range requests {
+			if request.PutRequest == nil {
+				return nil, validationError()
+			}
+
+			attrs := clone(request.PutRequest.Item)
+			t.write(region, itemKey{pk: text(attrs["pk"]), sk: text(attrs["sk"])}, attrs)
+
+			stat.Writes++
+			stat.Puts++
+			stat.WriteUnits += max(1, int(math.Ceil(float64(sizeOf(attrs))/bytesPerWriteUnit)))
+		}
+	}
+
+	return &dynamodb.BatchWriteItemOutput{}, nil
 }
 
 // partition is the rows of the key condition after the start key, in sort key order.

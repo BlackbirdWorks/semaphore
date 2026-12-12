@@ -60,7 +60,7 @@ func newDDBWriterRig(t *testing.T) *ddbWriterRig {
 		require.NoError(t, err)
 	}
 
-	env := map[string]string{"E2E_DDB_AK": gopherstack.AccessKey, "E2E_DDB_SK": gopherstack.SecretKey}
+	env := map[string]string{ddbEnvAK: gopherstack.AccessKey, ddbEnvSK: gopherstack.SecretKey}
 
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +

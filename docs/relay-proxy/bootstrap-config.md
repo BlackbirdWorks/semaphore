@@ -829,6 +829,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 | `dailyRetention` | duration | `720h` | `valkey`: how long after its end a daily bucket lives |
 | `lastUsedRetention` | duration | `8760h` | `valkey`: how long the last use of a flag is kept after that use; `0` keeps it for ever |
 | `hourlyBuckets`, `dailyBuckets` | boolean | `true` | `valkey`: `false` turns that kind of bucket off; not both |
+| `rollUp` | boolean | `true` | `dynamodb`: `false` turns off the roll-up of closed usage buckets by this relay (see the [DynamoDB exporter](../userguide/integrations/exporters/dynamodb.md#roll-up)) |
 | `kafka` | object | required for `kafka` | see [Kafka producer settings](#exporters-name-kafka) |
 
 The pipeline settings of an exporter (see [Events and notifiers](../concepts/events-and-notifiers.md)):

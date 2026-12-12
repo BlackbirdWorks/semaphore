@@ -46,7 +46,17 @@ func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
 	defer cancel()
 
-	require.NoError(s.tb, s.exporter().Export(ctx, []exporter.ExportableEvent{
+	// the relay that wrote this is a relay of its time: it counted the record within a day of its bucket
+	relay := s.exporter()
+	relay.Now = func() time.Time {
+		if soon := when.Add(time.Minute); soon.Before(readNow()) {
+			return soon
+		}
+
+		return readNow()
+	}
+
+	require.NoError(s.tb, relay.Export(ctx, []exporter.ExportableEvent{
 		exporter.NewUsageEvent(flag.FlagSet, flag.Key, count, when, when.Add(-time.Minute), when),
 	}))
 }

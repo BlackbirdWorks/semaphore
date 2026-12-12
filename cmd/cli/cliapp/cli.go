@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
+	"github.com/blackbirdworks/semaphore/cmd/cli/usage"
 )
 
 type runOptions struct {
@@ -43,12 +44,13 @@ func Main(
 }
 
 // deps are the dependencies of the commands, with the environment and the file reader of the process.
-func (opts *runOptions) deps() (config.Deps, segment.Deps) {
+func (opts *runOptions) deps() (config.Deps, segment.Deps, usage.Deps) {
 	segDeps := segment.DefaultDeps()
 	segDeps.LookupEnv = opts.LookupEnv
 	segDeps.ReadFile = opts.ReadFile
 
-	return config.Deps{LookupEnv: opts.LookupEnv, ReadFile: opts.ReadFile}, segDeps
+	return config.Deps{LookupEnv: opts.LookupEnv, ReadFile: opts.ReadFile}, segDeps,
+		usage.Deps{LookupEnv: opts.LookupEnv, ReadFile: opts.ReadFile}
 }
 
 func run(ctx context.Context, opts *runOptions) int {
@@ -94,11 +96,11 @@ func execute(ctx context.Context, opts *runOptions) (int, error) {
 	}
 
 	streams := helper.Streams{Stdout: opts.Stdout, Stderr: opts.Stderr}
-	cfgDeps, segDeps := opts.deps()
+	cfgDeps, segDeps, usageDeps := opts.deps()
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	err = kctx.Run(&command.Config, &command.Segment, &streams, &cfgDeps, &segDeps)
+	err = kctx.Run(&command.Config, &command.Segment, &command.Usage, &streams, &cfgDeps, &segDeps, &usageDeps)
 	if err != nil {
 		return helper.ExitCodeOf(err), err
 	}

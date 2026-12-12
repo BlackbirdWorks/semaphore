@@ -16,14 +16,14 @@ import (
 const (
 	// lateness is how long after its end a bucket keeps the running totals of this writer. A record of a bucket that
 	// is older than that, and that has no running total any more, goes the late way (see [ledger.absorb]).
-	lateness = time.Hour
+	lateness = dynamoschema.Lateness
 	// lateIdle is how long an item of the late way (a record for a bucket that closed and has no running total any more)
 	// stays in memory after its last change: a stream of late records of one (bucket, kind, shard) rewrites that one
 	// item, with absolute totals and a rising version, in place of making an item for each batch.
 	lateIdle = time.Hour
-	// maxDirtyAge is how long a total that could not be written is kept after its bucket closed: older than that it
+	// maxDirtyAge is how long a total that could not be written is kept after its bucket ended: older than that it
 	// is dropped (and counted in [Stats.Aged]), so that a store that stays down does not grow the memory for ever.
-	maxDirtyAge = 24 * time.Hour
+	maxDirtyAge = dynamoschema.MaxDirtyAge
 	// lastUseInterval is how often one relay writes the last use of one flag: the first use it sees in the process, and
 	// then at most once in this time.
 	lastUseInterval = 10 * time.Minute
@@ -32,18 +32,16 @@ const (
 	writerBytes = 12
 	// hoursPerDay is the length of a daily bucket.
 	hoursPerDay = 24
-	// maxItemBytes is the size budget of one counter item: DynamoDB refuses an item over 400 KB, and the totals of a
-	// shard that would pass this go to a further item (part) of the same writer. The room up to the limit is for the
-	// growth of the totals themselves (a total grows by a few digits) and for the estimate of the sizes.
-	maxItemBytes = 300 * 1024
+	// maxItemBytes is the size budget of one counter item ([dynamoschema.MaxItemBytes], shared with the aggregates):
+	// the totals of a shard that would pass this go to a further item (part) of the same writer.
+	maxItemBytes = dynamoschema.MaxItemBytes
 	// writerBytesLen is the length of the writer part of a sort key (see [writerKey]), maxParts the most parts the
 	// estimate counts digits for, numberSize the size of a number attribute at most, mapOverhead the overhead of the map
-	// and entryOverhead the one of an entry of it.
+	// and the overhead of an entry of it is [dynamoschema.EntryOverhead].
 	writerBytesLen = 32
 	maxParts       = 99999
 	numberSize     = 21
 	mapOverhead    = 3
-	entryOverhead  = 3
 )
 
 // itemKey is one counter item of this writer: one shard of one bucket of one flag set. The flags of a shard share the
@@ -81,8 +79,6 @@ type counter struct {
 // part for the life of the bucket in the process, so no flag is in two parts.
 type packed struct {
 	expire time.Time
-	// since is when the item was made in memory: with the end of its bucket it dates the age cap.
-	since time.Time
 	// touched is when a record last came into the item: it dates the idle end of an item of the late way.
 	touched time.Time
 	placed  map[string]int
@@ -143,8 +139,27 @@ type Stats struct {
 	// Refused is the number of items (parts) that DynamoDB refused for good (a validation error of the item itself) and
 	// that were dropped: never written again and never sealed, what they stored earlier stays stored.
 	Refused int
+	// TooLate is the number of flag-bucket entries dropped because their bucket ended more than the age cap ago: the
+	// roll-up may have folded that bucket for good, so nothing is written for it any more. The unit is one flag in one
+	// bucket of one flag set, not one record: several records of a flag in one bucket count once, and a record that
+	// falls in an hour and a day bucket that are both too old counts twice.
+	TooLate int
 	// Lost is the number of totals that the last Close could not write.
 	Lost int
+	// RollUpRounds is the number of rounds of the roll-up loop that ended (a round that finds nothing to do counts).
+	RollUpRounds int
+	// RollUpPasses is the number of folds this exporter made of a closed bucket (a first or a final pass).
+	RollUpPasses int
+	// RollUpSkippedMarker is the number of passes it did not make because the marker of the bucket already covered them
+	// (another relay folded it).
+	RollUpSkippedMarker int
+	// RollUpSkippedClaim is the number of passes it did not make because another relay held the claim of the bucket.
+	RollUpSkippedClaim int
+	// RollUpMarkerReads is the number of marker keys it asked for (eventually consistent reads): only for buckets whose
+	// pass that is due it has not seen covered.
+	RollUpMarkerReads int
+	// RollUpFailed is the number of passes that failed (marker, claim or fold): each is tried again later.
+	RollUpFailed int
 }
 
 // ledger is what one exporter knows of what it counted: the running totals of the flags in each bucket that is not past
@@ -156,10 +171,27 @@ type ledger struct {
 	last  map[lastKey]*lastUse
 	// lateGen is the generation of the late item of each (bucket, kind, shard) that is held in memory (the key has
 	// generation 0); generation is the last number given.
-	lateGen    map[itemKey]uint32
+	lateGen map[itemKey]uint32
+	// sets is the flag sets this exporter has counted in since it started: the roll-up looks at the closed buckets of
+	// these. It is memory only and never shrinks (a relay serves a bounded number of flag sets).
+	sets map[string]struct{}
+	// covered is, for each closed bucket in the horizon, the highest pass this exporter has seen covered by a marker
+	// (read, or written by its own fold); a bucket is not asked about again until a higher pass is due.
+	covered map[bucketRef]int64
+	// failing are the buckets whose last roll-up attempt failed and that no fold or marker has settled since.
+	failing map[bucketRef]struct{}
+	// retry is when a failing bucket is tried again, and how many failures in a row it has had.
+	retry      map[bucketRef]retryState
 	writer     string
 	stats      Stats
 	generation uint32
+}
+
+// bucketRef names a bucket in the memory of the covered passes.
+type bucketRef struct {
+	set   string
+	start int64
+	day   bool
 }
 
 // identity is the random part of the writer keys, made on first use.
@@ -229,9 +261,7 @@ func baseSize(key itemKey) int {
 }
 
 // entrySize is the size of one flag in the map: its key, the digits of its total and the overhead of an entry.
-func entrySize(flag string, count int64) int {
-	return len(flag) + len(strconv.FormatInt(count, 10)) + entryOverhead
-}
+func entrySize(flag string, count int64) int { return dynamoschema.EntrySize(flag, count) }
 
 // add counts delta into the total of the flag, in the part the flag is in; a flag that is new goes to the first part
 // with room for it, and to a new part when there is none.
@@ -364,6 +394,15 @@ func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bu
 
 			key := itemKey{set: set, shard: dynamoschema.Shard(flag), start: bucket.Start.Unix(), day: day}
 
+			if !now.Before(bucketEnd(key).Add(maxDirtyAge)) {
+				// the roll-up may have folded this bucket for good (see [dynamoschema.MaxDirtyAge]): never write it
+				l.stats.TooLate++
+
+				continue
+			}
+
+			l.know(set)
+
 			held := l.items[key]
 			if held == nil && closed(key, now) {
 				key.generation = l.lateGeneration(key)
@@ -371,7 +410,7 @@ func (l *ledger) absorbBuckets(now time.Time, set string, buckets []usagefold.Bu
 			}
 
 			if held == nil {
-				held = &packed{since: now, placed: map[string]int{}, base: baseSize(key)}
+				held = &packed{placed: map[string]int{}, base: baseSize(key)}
 				l.items[key] = held
 			}
 
@@ -531,12 +570,9 @@ func (l *ledger) age(now time.Time) {
 			continue
 		}
 
-		from := bucketEnd(key)
-		if held.since.After(from) {
-			from = held.since
-		}
-
-		if now.Sub(from) >= maxDirtyAge {
+		// the age is the one of the bucket, whenever the item was made in memory: nothing is written once the final
+		// pass of the roll-up may have run (see [dynamoschema.MaxDirtyAge])
+		if now.Sub(bucketEnd(key)) >= maxDirtyAge {
 			l.forget(key)
 			l.stats.Aged += dirty
 		}
@@ -645,4 +681,10 @@ func (l *ledger) remaining() int {
 	}
 
 	return count
+}
+
+// retryState is the backoff of one failing bucket of the roll-up.
+type retryState struct {
+	at     time.Time
+	streak int
 }

@@ -78,7 +78,7 @@ func TestExporter_Export_RefusedPart(t *testing.T) {
 			err:  api("ItemCollectionSizeLimitExceededException"), wantRead: 12, wantRefused: 2,
 		},
 		{name: "throttling is retried", err: api("ThrottlingException"), wantRead: 17},
-		{name: "access denied is retried", err: api("AccessDeniedException"), wantRead: 17},
+		{name: "access denied is retried", err: api(accessDenied), wantRead: 17},
 		{name: "a network error is retried", err: errRefused, wantRead: 17},
 	}
 
