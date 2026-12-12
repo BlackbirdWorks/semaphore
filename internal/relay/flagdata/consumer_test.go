@@ -491,33 +491,38 @@ func (f *fakeSource) Run(ctx context.Context, out chan<- flagsource.Event) error
 func TestConsumer_Run_FakeSource(t *testing.T) {
 	t.Parallel()
 
-	rig := newRig(t)
-	src := &fakeSource{
-		stopped: make(chan struct{}),
-		script: []flagsource.Event{
-			setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne),
-			setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}), pass(setOne),
-		},
-	}
+	// the bubble ends every goroutine the test starts before it returns, and synctest.Wait returns only when each of
+	// them is blocked: the generation is read after the whole script went through the consumer, with no time budget
+	synctest.Test(t, func(t *testing.T) {
+		rig := newRig(t)
+		src := &fakeSource{
+			stopped: make(chan struct{}),
+			script: []flagsource.Event{
+				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne),
+				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}), pass(setOne),
+			},
+		}
 
-	// an unbuffered channel: the source blocks until the consumer takes each event, and none is dropped
-	events := make(chan flagsource.Event)
-	ctx, cancel := context.WithCancel(t.Context())
+		// an unbuffered channel: the source blocks until the consumer takes each event, and none is dropped
+		events := make(chan flagsource.Event)
+		ctx, cancel := context.WithCancel(t.Context())
 
-	done := make(chan error, 1)
-	go func() { done <- rig.cons.Run(ctx, events) }()
+		done := make(chan error, 1)
+		go func() { done <- rig.cons.Run(ctx, events) }()
 
-	srcDone := make(chan error, 1)
-	go func() { srcDone <- src.Run(ctx, events) }()
+		srcDone := make(chan error, 1)
+		go func() { srcDone <- src.Run(ctx, events) }()
 
-	require.Eventually(t, func() bool { return rig.cons.Status().Generation == 2 }, 5*time.Second, time.Millisecond)
+		synctest.Wait()
+		assert.EqualValues(t, 2, rig.cons.Status().Generation)
 
-	cancel()
+		cancel()
 
-	require.NoError(t, <-done)
-	require.NoError(t, <-srcDone)
-	<-src.stopped
-	assert.Len(t, rig.rec.all(), 2)
+		require.NoError(t, <-done)
+		require.NoError(t, <-srcDone)
+		<-src.stopped
+		assert.Len(t, rig.rec.all(), 2)
+	})
 }
 
 func TestConsumer_Run_StopsOnClosedChannelAndMidEvent(t *testing.T) {

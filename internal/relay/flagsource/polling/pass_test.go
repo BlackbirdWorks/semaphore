@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -270,22 +271,28 @@ func TestSource_New_Refuses(t *testing.T) {
 	}
 }
 
-// The default scheduler waits on a timer and ends with its context or a nudge.
+// The default scheduler waits on a timer and ends with its context or a nudge. The test runs in a synctest bubble: the
+// timer of the default scheduler is on the fake clock of the bubble, so a pass is counted only once the source is
+// blocked on that timer, and no wall-clock time is involved.
 func TestSource_Run_TimerScheduler(t *testing.T) {
 	t.Parallel()
 
-	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
-	src := newSource(t, store, func(c *polling.Config) { c.DisableJitter = true })
+	synctest.Test(t, func(t *testing.T) {
+		store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+		src := newSource(t, store, func(c *polling.Config) { c.DisableJitter = true })
 
-	run := start(t, src)
+		run := start(t, src)
 
-	// the first pass runs at once; the source then waits a minute on the real timer, which a nudge ends
-	require.Eventually(t, func() bool { return src.Stats().Passes == 1 }, 5*time.Second, time.Millisecond)
+		// the first pass runs at once; the source then waits a minute on the timer, which a nudge ends
+		synctest.Wait()
+		assert.EqualValues(t, 1, src.Stats().Passes)
 
-	assert.True(t, src.Nudge())
-	require.Eventually(t, func() bool { return src.Stats().Passes == 2 }, 5*time.Second, time.Millisecond)
+		assert.True(t, src.Nudge())
+		synctest.Wait()
+		assert.EqualValues(t, 2, src.Stats().Passes)
 
-	run.stop(t)
+		run.stop(t)
+	})
 }
 
 // The flag set of the bootstrap file is sent as a flag set file whose content is the section: nothing is read from a
