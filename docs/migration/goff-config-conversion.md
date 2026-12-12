@@ -259,7 +259,7 @@ and report the difference.
 |---|---|---|---|
 | `pollingInterval`, `flagsets[].pollingInterval` | `flagSets.pollInterval` | Milliseconds to a duration: `30000` is `30s`. Default `60000` and `60s`. Minimum `1s`. A negative value (polling off) has no equivalent | renamed |
 | `enablePollingJitter`, `flagsets[].enablePollingJitter` | `flagSets.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
-| `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [behaviour differences](#behaviour-differences) | not needed |
+| `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | A source that was never read keeps the relay not ready and ends the start at `startTimeout`, see [behaviour differences](#behaviour-differences) | not needed |
 | `disableNotifierOnInit`, `flagsets[].disableNotifierOnInit` | | No key. A new flag set announces all its flags as added to the notifiers at the first generation, as with the old default `false`. Report it when the old value is `true` | not supported |
 | `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | none; `cacheDir` is an optional cache | The relay keeps no flag data on disk and does not need a cache directory. The file itself is not read | restructured |
 | `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension (`.yaml`, `.yml`, `.json`, `.toml`) | not needed |
@@ -994,7 +994,7 @@ Renamed or restructured
 - githubToken -> connections.repo.githubToken (read from GITHUB_TOKEN)
 
 Dropped (no equivalent)
-- startWithRetrieverError: the relay always starts and retries
+- startWithRetrieverError: a source that was never read keeps the relay not ready and ends the start at `startTimeout`
 - disableNotifierOnInit: no key; the first generation notifies Slack
 - exporterCleanQueueInterval: an exporter queue is bounded by maxEventInMemory
 - disableVersionHeader: the version header is always sent
@@ -1023,7 +1023,7 @@ Only what the code does today.
   location.
 - **Start with an unreachable store.**
   - The old relay stopped unless `startWithRetrieverError` was `true`.
-  - Semaphore always starts. `/readyz` answers `503` with `waiting-for-flag-sets` until every source has reported once (loaded or failed) or `startTimeout` (one minute) passes; each flag set is served as soon as its own source has loaded.
+  - `/readyz` answers `503` (`waiting-for-flag-sets`, or `flag-source-unread` after a failed first read) until every source has been read once; each flag set is served as soon as its own source has loaded. A source that was never read when `startTimeout` (one minute) passes ends the start: the relay exits with status 1. A source restored from `cacheDir` counts as read.
   - With `cacheDir`, a restart serves the last good generation at once.
   - See [probes](../relay-proxy/probes.md).
 - **Reload.** The old relay watched its file and the retrievers. Semaphore looks at the sources every

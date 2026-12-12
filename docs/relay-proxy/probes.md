@@ -39,13 +39,14 @@ curl -s http://localhost:1031/readyz
   - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
 - The wait is bounded by `startTimeout` (a duration, `1m` by default, positive). When it passes while a source was
   never read, the start fails: the relay logs the cause at `ERROR` and exits with status 1, so the platform restarts it
-  and shows the reason. A source that was read once and fails later never does this: it keeps its last good flags.
+  and shows the reason. A first load that takes longer than `startTimeout` exits too: raise `startTimeout` for a very
+  large first load. A source that was read once and fails later never does this: it keeps its last good flags.
   - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
     unauthenticated caller learns no name. To see the sources that have not answered (a connection and a prefix, at
     most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
   - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
     cache directory restored the flag set: it is served as it was saved.
-  - A `WARN` log names the sources once, and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
+  - A source that cannot be listed is logged once (`ERROR` while it was never read, else `WARN`), and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set

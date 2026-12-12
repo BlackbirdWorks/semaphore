@@ -204,7 +204,7 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
   - The log has one `ERROR` line, `a flag source cannot be read and has never been read`, with the source and the cause.
   - A source counts as read once anything of it was read, or restored from `cacheDir`; the reason is `flag-source-unread` as soon as one source failed, also while others still wait.
   - If the source is still unread after `startTimeout` (default `60s`), the relay exits with status 1 and the same cause
-    in the log. Kubernetes restarts it, and `kubectl logs --previous` shows the reason.
+    in the log. A first load that is slower than `startTimeout` exits too: raise `startTimeout` for a very large first load. Kubernetes restarts it, and `kubectl logs --previous` shows the reason.
   - The flag sets of the sources that did load are served meanwhile.
 - Once ready, the pod stays ready through a source outage and serves the last good flags.
 - A restart does not fix a source outage, so liveness stays on `/livez`.

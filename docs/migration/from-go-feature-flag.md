@@ -156,7 +156,7 @@ A strict loader refuses a key it does not know, so remove each of these from the
 | `fileFormat` | No equivalent: flag files are read from `flags/` as YAML or JSON, see [Differences you can hit](#differences-you-can-hit) |
 | `disableNotifierOnInit` | No equivalent key |
 | `envVariablePrefix` | No equivalent: the environment variables are the `SEMAPHORE_*` ones |
-| `startWithRetrieverError` | No equivalent: the relay always starts and waits for the first look at the flag set files, see [Start](#differences-you-can-hit) |
+| `startWithRetrieverError` | No equivalent: the relay is not ready until every source was read once and exits at `startTimeout` otherwise, see [Start](#differences-you-can-hit) |
 | `studio`, `startAsAwsLambda`, `awsLambdaAdapter`, `awsApiGatewayBasePath`, `server.mode: lambda` | Removed with the AWS Lambda mode and the studio |
 | `swagger`, `enableSwagger`, `host` (Swagger) | Removed with the Swagger UI |
 | `disableVersionHeader` | Removed: the version header is always sent |
@@ -215,9 +215,10 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
 - **Per flag set settings.** A flag set file has a name, keys, flags and segments only: no per flag set retriever kind, polling interval, exporter or notifier.
 - **Changing flags.** A change in the bucket reaches the relay at its next poll (default `60s`), with no restart. The
   relay does not watch a file on disk, and `SIGHUP` applies `auth.adminKeys` and `flagSets` only.
-- **Start.** The relay stays up when the store is unreachable at the first start and retries with backoff. `/readyz`
-  answers `503` with `waiting-for-flag-sets` until every source has reported once, loaded or failed, or until
-  `startTimeout` (one minute) passes (a copy in the cache directory is served at once, but does not make the relay ready). Each flag set is served as
+- **Start.** The relay is not ready while a store has never been read: `/readyz` answers `503` with
+  `waiting-for-flag-sets` while a source has not answered and `flag-source-unread` after a failed first read. When
+  `startTimeout` (one minute) passes with a source never read, the relay exits with status 1 (a source whose flag sets
+  the cache directory restored counts as read). Each flag set is served as
   soon as its own source has loaded. There is no `startWithRetrieverError`.
 - **Removed.** The `studio` key, the AWS Lambda mode, the Swagger UI (the OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation)),
   the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
