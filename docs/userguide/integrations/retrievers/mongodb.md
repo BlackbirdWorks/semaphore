@@ -108,15 +108,18 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "read
 On a replica set or Atlas the relay watches the database and reads a changed collection at once. It also reads every
 collection at each `flagSets.pollInterval`, so a lost watch only delays a change.
 
-A poll reads the whole collection, unless you opt in with one index of this name:
+A poll reads the whole collection, unless you opt in with one index of this name. The examples use the collection
+`checkout` of `key: checkout.json`:
 
 ```js
-db.flags.createIndex({ updatedAt: 1, flag: 1 }, { name: "semaphore_updated_at" })
+db.checkout.createIndex({ updatedAt: 1, flag: 1 }, { name: "semaphore_updated_at" })
 ```
 
-- A poll then reads only the documents changed. It counts the flags from the index: all N keys per poll (covered, no
-  document), and only the changed documents as documents (5,000 documents, 10 changed: 5,010 keys, 10 documents
-  examined; `{ updatedAt: 1 }` alone: 5,010 documents). An index of that name on other keys gives right answers, slower.
+- A poll then reads only the documents changed. The one `aggregate` counts the flags from the index keys, so it
+  examines every key of the collection on each poll but, apart from the changed documents, no document. The cost of
+  a poll grows with the number of flags in index keys, and with the number of changes in documents. The index must
+  hold both fields, `updatedAt` first and `flag` second: an index of that name on other keys gives right answers, only
+  slower, because the counts then read every document.
 - No such index: the served flags and ETag do not change. The relay sends one `aggregate` that the server refuses, at
   first use and every 10 minutes (a network error at first use is retried at the next 3 polls first). MongoDB does not
   log it at the default level, but it counts in `serverStatus().asserts.user`. Drop the index to opt out.
@@ -124,7 +127,7 @@ db.flags.createIndex({ updatedAt: 1, flag: 1 }, { name: "semaphore_updated_at" }
 Every write must set `updatedAt` from the server clock (`$currentDate` or `$$NOW`):
 
 ```js
-db.flags.updateOne({ flag: "new-checkout" },
+db.checkout.updateOne({ flag: "new-checkout" },
   { $set: { variations: { on: true, off: false }, defaultRule: { variation: "on" } }, $currentDate: { updatedAt: true } },
   { upsert: true })
 ```
@@ -132,10 +135,27 @@ db.flags.updateOne({ flag: "new-checkout" },
 A Date `updatedAt` is the update time and is not served (elsewhere it stays in the flag). A stamp over 2 minutes older
 than the last seen, or a write that keeps its `updatedAt`, is found at the full read every 10 minutes, with a warning.
 
+## Move an existing collection to the index
+
+Nothing changes for a collection until the index exists: no new log line, and the served flags and the ETag stay as
+they were. To move one, in this order:
+
+1. Make every writer set `updatedAt` with `$currentDate` or `$$NOW`, as above.
+2. Stamp the documents that have none: `db.checkout.updateMany({ updatedAt: { $not: { $type: "date" } } }, { $currentDate: { updatedAt: true } })`.
+3. Create the index.
+
+If you create the index first, nothing breaks: while a document has no Date `updatedAt` the relay reads the whole
+collection at each poll and logs one warning. Once the index is there and the relay has seen it, a Date `updatedAt` is
+no longer part of the flag, so the ETag of the flag set can change once. If the index is later dropped, the relay logs one
+warning and reads in full again.
+
 ## Limits
-- One `aggregate` with the index as hint; a count finds a delete (then a full read). A replica set reads at `snapshot`.
-  A standalone server cannot: count and delta are two reads, and a torn pair costs a full read (replica set, concurrent
-  writes: 1,354 of 1,952 torn at `local`, 0 of 1,781 at `snapshot`). An array in `flag`: right counts, slower plan.
+- One `aggregate` with the index as hint; a count finds a delete (then a full read). A replica set reads at the read
+  concern `snapshot`, so the count and the changed documents come from one point in time. A standalone server answers
+  `snapshot` with error code 123 (`NotAReplicaSet`, "node needs to be a replica set member to use readConcern:
+  snapshot"). The relay then asks the same statement again with the default read concern, and uses that concern for every
+  later statement until it restarts. It logs nothing for this. The count and the changed documents are then two reads, and a pair that a write
+  tore costs a full read. An array in `flag`: right counts, slower plan.
 - A document without a Date `updatedAt`, or two with one `flag`: full reads, one warning. `/info` `incremental` lists
   a collection with the index; `reason` says why it is read in full (`documentsWithoutUpdateTime`, `duplicateNames`,
   `staleUpdateTimes`, `indexDropped`, `statementRefused`, `statementFailing`); no reason means deltas.

@@ -3,6 +3,7 @@
 The relay can send OpenTelemetry traces to any OTLP collector. Tracing is off until you give it an endpoint.
 
 ```yaml
+version: 2
 observability:
   tracing:
     otlpEndpoint: "http://localhost:4318"
@@ -32,7 +33,7 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 
 - Each request is a server span with the attribute `semaphore.work` set to `request`. Send `traceparent` and `baggage`
   headers and it joins your trace.
-- The calls a request makes are child spans. The request spans the relay starts itself are `flagEvaluation`,
+- The calls a request makes are child spans. The handlers start these spans themselves: `flagEvaluation`,
   `AllFlagsState`, `flagConfiguration`, `collectEventData`, `validateFlags`, `retrieverRefresh` and `getManifest`.
 - Background work has its own root trace, never a child of a request: one pass of a poll, a flush, a segment check.
   The root span has `semaphore.work` set to `background` and `semaphore.component` set to the part that does the
@@ -50,7 +51,7 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 | `segments` | `segments accelerator check`, `segments store check`, `segments snapshot refresh`, `segments version check`, `segments hold refresh`, `segments transaction recheck` |
 | `eventqueue` | `eventqueue receive` |
 | `configsync` | `configsync check` |
-| `schedule` | `schedule tick` |
+| `schedule` | `schedule schedule tick` (the component name comes first; one span for each tick that made a scheduled step take effect, with the attribute `semaphore.schedule.flagsets`, the number of flag sets it changed) |
 
 ### Calls to other services
 
@@ -63,18 +64,19 @@ spans. A URL on a span has no user name, query or fragment; for webhook URLs it 
 | DAX | one client span for each call |
 | HTTP, GitHub, GitLab, Bitbucket, Google Cloud Storage and Azure sources; webhook exporter and notifiers; Azure exporter | `otelhttp` on the HTTP transport |
 | Kubernetes ConfigMap source | `otelhttp` on the client transport |
-| Redis and Valkey (segment stores) | the Redis and Valkey tracing hooks of the clients |
-| PostgreSQL source | `otelpgx`, below the span of the poll pass; no statement, parameter, user or error message |
+| Redis and Valkey (segment stores and usage exporters) | the Redis and Valkey tracing hooks of the clients |
+| PostgreSQL source and exporter | `otelpgx`, below the span of the pass or the flush; no statement, parameter, user or error message |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google library, with the global providers the relay installs |
 
 These calls are not traced: MongoDB (the source and the segment store; only the `flagsource mongodb watch` pass has a
-span), and the Kafka exporter.
+span), and the Kafka exporter and the MongoDB exporter.
 
 ## Span attributes
 
 Put chosen request headers and flag metadata on the spans.
 
 ```yaml
+version: 2
 observability:
   tracing:
     otlpEndpoint: "http://localhost:4318"
@@ -105,13 +107,13 @@ observability:
 A flag can add its own lists with `spanAttributes` in the flag file. This is a relay setting, not part of the flag as a
 client sees it:
 
-- It is not in the flag configuration the relay serves. A change to it alone changes no ETag and no flag hash, and sends
-  no change event to the streams.
+- It is not in the flag configuration the relay serves. A change to it alone changes no ETag and no flag hash, and is
+  not a change in the diff that the streams send.
 - A scheduled rollout step cannot set it: the flag is invalid.
 - A flag that asks for a refused header is invalid. A flag that is not valid is not served and, as for any invalid
   flag, the relay keeps the last good version of the file.
 
-A failed single evaluation over OFREP (the flag is not found, or the evaluation ends in an error) carries the request
+A single evaluation over OFREP of a flag that is not found carries the request
 headers of the bootstrap `requestHeaders` on its span. It has no flag metadata and none of the flag's own entries.
 
 ## Limits
