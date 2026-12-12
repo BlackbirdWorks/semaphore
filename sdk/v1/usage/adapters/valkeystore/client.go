@@ -128,4 +128,3 @@ func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = p
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
-

@@ -364,24 +364,31 @@ func TestLoadPath_Differential(t *testing.T) {
 
 				fixture.Assert(t, goldenFS, mode.golden, out.String())
 
-				// the path that the golden files describe is the one with trees
-				want := map[string]int{
-					"flags-types.yaml": mode.wantTrees,
-					"flags-types.json": mode.wantTrees,
-					"flags-types.toml": 0,
-				}
-
-				for i := range cases {
-					if wantCount, named := want[cases[i].name]; named {
-						assert.Equal(t, wantCount, trees[i], cases[i].name)
-					}
-				}
+				assertTreeCounts(t, cases, trees, mode.wantTrees)
 
 				if t.Failed() {
 					reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
 				}
 			})
 		})
+	}
+}
+
+// assertTreeCounts checks, for the cases that hold one file of each format, how many flags objects the builders read
+// from a tree: the path that the golden files describe is the one with trees.
+func assertTreeCounts(t *testing.T, cases []corpusCase, trees []int, wantTrees int) {
+	t.Helper()
+
+	want := map[string]int{
+		"flags-types.yaml": wantTrees,
+		"flags-types.json": wantTrees,
+		"flags-types.toml": 0,
+	}
+
+	for i := range cases {
+		if wantCount, named := want[cases[i].name]; named {
+			assert.Equal(t, wantCount, trees[i], cases[i].name)
+		}
 	}
 }
 

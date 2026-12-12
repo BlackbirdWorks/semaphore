@@ -375,9 +375,9 @@ type parityLog struct {
 	golden  parityGolden
 }
 
-func newParityLog(t testing.TB) *parityLog {
+func newParityLog(tb testing.TB) *parityLog {
 	return &parityLog{
-		t: t,
+		t:       tb,
 		digests: map[string]hash.Hash{}, seen: map[string]bool{}, answers: map[string][]string{},
 		golden: parityGolden{
 			Contexts: map[string]string{}, Bodies: map[string]parityRecord{}, Events: parityEventsGolden{},
