@@ -376,6 +376,8 @@ type parityLog struct {
 }
 
 func newParityLog(tb testing.TB) *parityLog {
+	tb.Helper()
+
 	return &parityLog{
 		t:       tb,
 		digests: map[string]hash.Hash{}, seen: map[string]bool{}, answers: map[string][]string{},
