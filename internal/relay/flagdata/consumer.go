@@ -304,26 +304,6 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	}
 }
 
-// settleBuffered handles the events that wait in the channel when the start bound passes, the ones that were there when
-// it began (the select of the run may take the bound before an event that is already ready). It returns false when the
-// channel is closed.
-func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.Event) bool {
-	for range len(events) {
-		event, open := <-events
-		if !open {
-			return false
-		}
-
-		c.guardedEvent(ctx, &event)
-
-		if c.pulled || ctx.Err() != nil {
-			break
-		}
-	}
-
-	return true
-}
-
 // Handle reacts to one event. It is what Run calls for each event; it must not be called while Run runs.
 func (c *Consumer) Handle(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
@@ -346,6 +326,26 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
 		}
 	}
+}
+
+// settleBuffered handles the events that wait in the channel when the start bound passes, the ones that were there when
+// it began (the select of the run may take the bound before an event that is already ready). It returns false when the
+// channel is closed.
+func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.Event) bool {
+	for range len(events) {
+		event, open := <-events
+		if !open {
+			return false
+		}
+
+		c.guardedEvent(ctx, &event)
+
+		if c.pulled || ctx.Err() != nil {
+			break
+		}
+	}
+
+	return true
 }
 
 // guardedEvent is [Consumer.onEvent] under a recover: the unit of work of the loop is one event. A panic drops that
@@ -420,7 +420,8 @@ func (c *Consumer) expire(ctx context.Context) {
 		c.cfg.OnStartFailed(
 			ctx,
 			&StartError{
-				Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: firstOf(c.unread, maxWaiting),
+				Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))),
+				Details: firstOf(c.unread, maxWaiting),
 			},
 		)
 	}

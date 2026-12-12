@@ -93,10 +93,8 @@ func TestConsumer_Run_StartErrorIsBounded(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const total = 14
 
-		var (
-			expected []flagsource.Scope
-			failed   []flagsource.Scope
-		)
+		expected := make([]flagsource.Scope, 0, total)
+		failed := make([]flagsource.Scope, 0, total)
 
 		for i := range total {
 			scope := flagsource.Scope{Connection: connSrc, Prefix: fmt.Sprintf("dir%02d/", i)}
@@ -104,7 +102,7 @@ func TestConsumer_Run_StartErrorIsBounded(t *testing.T) {
 		}
 
 		var (
-			mu     sync.Mutex
+			mu      sync.Mutex
 			failure error
 		)
 
