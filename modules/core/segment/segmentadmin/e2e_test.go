@@ -190,7 +190,7 @@ func e2eFingerprint(t *testing.T, back *backend) {
 	require.NoError(t, err)
 	require.True(t, held)
 
-	added, staged, err := back.store.StageAdd(ctx, keys.Lock, keys.Tmp, token, []string{"x"}, time.Minute, true)
+	added, staged, err := back.store.StageAdd(ctx, keys.Lock, keys.Tmp, token, []string{"x"}, time.Minute, time.Minute, true)
 	require.NoError(t, err)
 	require.Equal(t, segmentadmin.Staged, staged)
 

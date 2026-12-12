@@ -24,6 +24,12 @@ const (
 	DefaultBatchSize = 1000
 	// MaxBatchSize is the most members of one SADD: a batch is one command that the server runs alone.
 	MaxBatchSize = 100_000
+	// DefaultLockTTL is the life of the import lock when ImportOptions.LockTTL is zero: one minute, as the lock of the
+	// SDK writer. Every batch (and every long wait for the input) renews it, so it only bounds how long a run that died
+	// holds the segment.
+	DefaultLockTTL = time.Minute
+	// lockRenewDivisor is the share of the life of the lock after which a wait for the input renews it: a third.
+	lockRenewDivisor = 3
 	// DefaultTempTTL is the life of the temporary key when ImportOptions.TempTTL is zero.
 	DefaultTempTTL = time.Hour
 	// cleanupTimeout bounds the removal of the temporary key and the release of the lock after a failure.
@@ -80,9 +86,12 @@ type ImportOptions struct {
 	Fingerprint string
 	// BatchSize is the members of one batch. Zero means [DefaultBatchSize].
 	BatchSize int
-	// TempTTL is the life of the temporary key and of the lock, refreshed by every batch. Zero means [DefaultTempTTL];
-	// the least is one second.
+	// TempTTL is the life of the temporary key, refreshed by every batch. Zero means [DefaultTempTTL]; the least is
+	// one second. It does not set the life of the lock: see LockTTL.
 	TempTTL time.Duration
+	// LockTTL is the life of the lock, refreshed by every batch and while the input is read. A run that dies holds the
+	// segment this long. Zero means [DefaultLockTTL]; the least is one second.
+	LockTTL time.Duration
 	// AllowEmpty lets an input without a valid id empty the segment.
 	AllowEmpty bool
 	// Held says that the caller already holds the lock with Token and has read what its list is based on (the swap of
@@ -122,8 +131,11 @@ type Report struct {
 	DuplicatesUnknown bool
 	// FallbackLarge tells that DEL (no UNLINK on the server) removed a set above [DelWarnMembers]: it may have blocked.
 	FallbackLarge bool
-	// CleanupFailed tells that the temporary key could not be removed after a failure: it expires.
+	// CleanupFailed tells that the temporary key could not be removed after a failure: it expires. A run that sent no
+	// batch made no key, so it never sets this.
 	CleanupFailed bool
+	// LockLeft tells that the lock could not be released after the run: it expires by its ttl.
+	LockLeft bool
 	// FellBackToDel tells that the server has no UNLINK and DEL removed the old set.
 	FellBackToDel bool
 	// DryRun tells that nothing was written.
@@ -147,6 +159,14 @@ func (opts *ImportOptions) fill() error {
 		return fmt.Errorf("%w: the ttl of the temporary key must be %s or more", ErrBadOptions, minTempTTL)
 	}
 
+	if opts.LockTTL == 0 {
+		opts.LockTTL = DefaultLockTTL
+	}
+
+	if opts.LockTTL < minTempTTL {
+		return fmt.Errorf("%w: the ttl of the lock must be %s or more", ErrBadOptions, minTempTTL)
+	}
+
 	if opts.Wait == nil {
 		opts.Wait = ctxwait.Sleep
 	}
@@ -165,6 +185,10 @@ type importRun struct {
 	opts   ImportOptions
 	locked bool
 	staged bool
+	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
+	stageSent bool
+	// renewedAt is when the lock was last taken, renewed or extended by a batch.
+	renewedAt clock.Mark
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:
@@ -238,6 +262,10 @@ func randomHex(n int) (string, error) {
 // claim takes the lock and removes the temporary key that the previous holder named, if it left one.
 func (run *importRun) claim(ctx context.Context) error {
 	held, err := run.lock(ctx)
+	if errors.Is(err, ErrReadOnly) {
+		return fmt.Errorf("take the lock: %w", err) // the server refused the script: no lock was taken, nothing to release
+	}
+
 	if err != nil {
 		run.locked = true // it may have been taken: release it by token
 		run.release(ctx, err)
@@ -254,6 +282,7 @@ func (run *importRun) claim(ctx context.Context) error {
 	}
 
 	run.locked = true
+	run.renewedAt = clock.Start()
 
 	prev, found, err := run.store.Value(ctx, run.keys.Last)
 	if err != nil {
@@ -295,9 +324,9 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 
 	for try := range tries {
 		if run.opts.Held {
-			held, err = run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+			held, err = run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		} else {
-			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.TempTTL)
+			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		}
 
 		if err == nil || ctx.Err() != nil || try == tries-1 {
@@ -334,7 +363,7 @@ func (run *importRun) release(ctx context.Context, failure error) {
 
 	if failure != nil && !errors.Is(failure, ErrSwapped) {
 		_, _, err := run.store.Unlink(cctx, run.keys.Tmp)
-		run.rep.CleanupFailed = err != nil // the ttl removes the key
+		run.rep.CleanupFailed = err != nil && run.stageSent // the ttl removes the key
 	}
 
 	run.locked = false
@@ -344,7 +373,7 @@ func (run *importRun) release(ctx context.Context, failure error) {
 	}
 
 	err := run.store.Unlock(cctx, run.keys.Lock, run.keys.Last, run.keys.Committed, run.token)
-	run.rep.CleanupFailed = run.rep.CleanupFailed || err != nil // the ttl removes the lock
+	run.rep.LockLeft = err != nil // the ttl removes the lock
 }
 
 // fill reads the input and writes its ids to the temporary key in batches.
@@ -353,6 +382,11 @@ func (run *importRun) fill(ctx context.Context, src Source) error {
 		err := ctx.Err()
 		if err != nil {
 			return fmt.Errorf("import stopped: %w", err)
+		}
+
+		err = run.renewDue(ctx)
+		if err != nil {
+			return err
 		}
 
 		rec, err := src.Next()
@@ -409,6 +443,28 @@ func (run *importRun) accept(rec *Record) (string, Reason) {
 	return id, ""
 }
 
+// renewDue renews the lock when a third of its life has passed since the last batch or renewal: an input that is slow
+// to read (an object store, a pipe) must not lose it between batches. A lock that is not the run's any more is
+// [ErrLockLost]; nothing is staged after it. A dry run holds no lock.
+func (run *importRun) renewDue(ctx context.Context) error {
+	if run.opts.DryRun || clock.Since(run.renewedAt) < run.opts.LockTTL/lockRenewDivisor {
+		return nil
+	}
+
+	held, err := run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
+	if err != nil {
+		return fmt.Errorf("renew the lock: %w", err)
+	}
+
+	if !held {
+		return ErrLockLost
+	}
+
+	run.renewedAt = clock.Start()
+
+	return nil
+}
+
 func (run *importRun) flush(ctx context.Context) error {
 	if len(run.batch) == 0 || run.opts.DryRun {
 		run.batch = run.batch[:0]
@@ -430,6 +486,7 @@ func (run *importRun) flush(ctx context.Context) error {
 	}
 
 	run.staged = true
+	run.renewedAt = clock.Start()
 	run.rep.Batches++
 	run.rep.Added += added
 	run.batch = run.batch[:0]
@@ -446,9 +503,11 @@ func (run *importRun) stage(ctx context.Context) (int64, StageResult, error) {
 		err    error
 	)
 
+	run.stageSent = true
+
 	for try := range tries {
 		added, result, err = run.store.StageAdd(
-			ctx, run.keys.Lock, run.keys.Tmp, run.token, run.batch, run.opts.TempTTL, !run.staged)
+			ctx, run.keys.Lock, run.keys.Tmp, run.token, run.batch, run.opts.TempTTL, run.opts.LockTTL, !run.staged)
 		if err == nil || ctx.Err() != nil || try == tries-1 {
 			break
 		}

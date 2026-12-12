@@ -31,7 +31,7 @@ func TestFake_lostReplies(t *testing.T) {
 		op      string
 	}{
 		{name: "a batch", op: "SADD", call: func(store *admintest.Fake) error {
-			_, _, err := store.StageAdd(t.Context(), lock, tmp, token, []string{"a"}, time.Hour, true)
+			_, _, err := store.StageAdd(t.Context(), lock, tmp, token, []string{"a"}, time.Hour, time.Minute, true)
 			if err != nil {
 				return fmt.Errorf("stage add: %w", err)
 			}
@@ -81,7 +81,7 @@ func TestFake_commitMore(t *testing.T) {
 	ctx := t.Context()
 
 	_, _ = store.Lock(ctx, lock, token, time.Hour)
-	_, staged, _ := store.StageAdd(ctx, lock, tmp, token, []string{"a"}, time.Hour, true)
+	_, staged, _ := store.StageAdd(ctx, lock, tmp, token, []string{"a"}, time.Hour, time.Minute, true)
 	require.Equal(t, segmentadmin.Staged, staged)
 
 	first, _, err := store.Commit(ctx, commitOf(1))
@@ -90,7 +90,7 @@ func TestFake_commitMore(t *testing.T) {
 	again, _, err := store.Commit(ctx, commitOf(1))
 	require.NoError(t, err)
 
-	_, later, err := store.StageAdd(ctx, lock, tmp, token, []string{"b"}, time.Hour, false)
+	_, later, err := store.StageAdd(ctx, lock, tmp, token, []string{"b"}, time.Hour, time.Minute, false)
 	require.NoError(t, err)
 
 	store.WithoutUnlink()

@@ -974,9 +974,9 @@ func (s *Stub) evalStage(keys, argv []string) string {
 		return integer(-2)
 	}
 
-	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[3:]...), false)
+	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[4:]...), false)
 	s.ttl[keys[1]] = argv[1]
-	s.extend(keys[0], argv[1])
+	s.extend(keys[0], argv[3])
 
 	return reply
 }

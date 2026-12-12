@@ -28,6 +28,13 @@ var (
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
 	// would empty the segment.
 	ErrEmptyInput = segmentadmin.ErrEmptyInput
+	// ErrReadOnly is returned, wrapped, by a call whose store refused to write because the endpoint is read-only (a
+	// replica, or the secondary region of a global datastore). Nothing was written; a repeat fails the same way. Point
+	// the writer at the endpoint of the primary. The error also matches [ErrStore].
+	ErrReadOnly = segmentadmin.ErrReadOnly
+	// ErrStore is returned, wrapped, by a call whose store command failed. The error names the command, never a key or
+	// an id.
+	ErrStore = segmentadmin.ErrStore
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
 	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
 	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work.
@@ -78,7 +85,7 @@ const (
 	// DefaultLockTTL is the life of the lock of a writer: one minute. A healthy writer renews it as it works (every
 	// batch, and during the long reads of the store and of the input), so the life only bounds how long a writer that
 	// died holds the segment.
-	DefaultLockTTL = time.Minute
+	DefaultLockTTL = segmentadmin.DefaultLockTTL
 
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
 	// lockRenewDivisor is the share of the life of the lock after which a long read renews it: a third.

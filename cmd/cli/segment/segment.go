@@ -282,6 +282,8 @@ func wrapErr(err error) error {
 		code = helper.ExitConflict
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
+	case errors.Is(err, segmentadmin.ErrReadOnly) && !changed(err):
+		return fmt.Errorf("%w", helper.WithExitCode(&readOnlyError{err: err}, helper.ExitTransport))
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
 		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrMetaUnreadable),
 		errors.Is(err, segments.ErrNotMarked),
@@ -292,6 +294,23 @@ func wrapErr(err error) error {
 	}
 
 	return fmt.Errorf("%w", helper.WithExitCode(err, code))
+}
+
+// readOnlyError is the failure of a write against a read-only endpoint, in one line for the operator. The cause stays
+// in the chain, so errors.Is still finds it.
+type readOnlyError struct{ err error }
+
+func (e *readOnlyError) Error() string {
+	return "the store is read-only (a replica): point the segment at the writable endpoint; " +
+		"on a global datastore that is the primary region's endpoint"
+}
+
+func (e *readOnlyError) Unwrap() error { return e.err }
+
+// changed tells that a failure may come after a write: the members may be changed, so the operator's hints stay.
+func changed(err error) bool {
+	return errors.Is(err, segments.ErrPartial) || errors.Is(err, segmentadmin.ErrSwapped) ||
+		errors.Is(err, segmentadmin.ErrSwapUnknown) || errors.Is(err, segmentadmin.ErrNotBumped)
 }
 
 // report prints the counts of a swap import.
@@ -333,6 +352,10 @@ func (s *session) report(ctx context.Context, name string, rep *segmentadmin.Rep
 
 	if rep.CleanupFailed {
 		_, _ = lines.WriteString("note: the temporary key was not removed, it expires\n")
+	}
+
+	if rep.LockLeft {
+		_, _ = lines.WriteString("note: the lock was not released, it expires\n")
 	}
 
 	return s.write(ctx, "import", lines.String(), rep.Read, rep.Accepted, rep.Added)

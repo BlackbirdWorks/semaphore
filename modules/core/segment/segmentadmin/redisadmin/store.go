@@ -59,13 +59,7 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error {
-	if strings.Contains(err.Error(), "WRONGTYPE") {
-		return fmt.Errorf("%w: %s: %w: %w", segmentadmin.ErrStore, op, segmentadmin.ErrWrongType, err)
-	}
-
-	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
-}
+func storeErr(op string, err error) error { return segmentadmin.StoreErr(op, err) }
 
 // Close implements [segmentadmin.Store].
 func (s *Store) Close() { _ = s.client.Close() }
@@ -161,9 +155,10 @@ func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string)
 
 // StageAdd implements [segmentadmin.Store].
 func (s *Store) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
+	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first)}, toAny(members)...)
+	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first), lockTTL.Milliseconds()},
+		toAny(members)...)
 
 	added, err := s.stage.Run(ctx, s.client, []string{lock, tmp}, args...).Int64()
 	if err != nil {

@@ -14,8 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
-// scriptArgs is how many arguments the stage script takes before the members.
-const scriptArgs = 3
+const (
+	// scriptArgs is how many arguments the apply script takes before the members.
+	scriptArgs = 3
+	// stageArgs is how many arguments the stage script takes before the members.
+	stageArgs = 4
+)
 
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
@@ -59,13 +63,7 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error {
-	if strings.Contains(err.Error(), "WRONGTYPE") {
-		return fmt.Errorf("%w: %s: %w: %w", segmentadmin.ErrStore, op, segmentadmin.ErrWrongType, err)
-	}
-
-	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
-}
+func storeErr(op string, err error) error { return segmentadmin.StoreErr(op, err) }
 
 // Close implements [segmentadmin.Store].
 func (s *Store) Close() { s.client.Close() }
@@ -154,10 +152,11 @@ func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string)
 
 // StageAdd implements [segmentadmin.Store].
 func (s *Store) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
+	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := make([]string, 0, len(members)+scriptArgs)
-	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.ScriptFlag(first))
+	args := make([]string, 0, len(members)+stageArgs)
+	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.ScriptFlag(first),
+		strconv.FormatInt(lockTTL.Milliseconds(), 10))
 	args = append(args, members...)
 
 	added, err := s.stage.Exec(ctx, s.client, []string{lock, tmp}, args).AsInt64()

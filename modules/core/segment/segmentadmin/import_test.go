@@ -566,6 +566,8 @@ func TestImport_badOptions(t *testing.T) {
 		{name: "negative batch", opts: segmentadmin.ImportOptions{BatchSize: -1}},
 		{name: "negative ttl", opts: segmentadmin.ImportOptions{TempTTL: -1}},
 		{name: "ttl under a second", opts: segmentadmin.ImportOptions{TempTTL: 500 * time.Millisecond}},
+		{name: "negative lock ttl", opts: segmentadmin.ImportOptions{LockTTL: -1}},
+		{name: "lock ttl under a second", opts: segmentadmin.ImportOptions{LockTTL: 500 * time.Millisecond}},
 	}
 
 	for _, tt := range tests {

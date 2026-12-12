@@ -48,20 +48,22 @@ redis.call('SET', KEYS[2], ARGV[2])
 return 1
 `
 
-	// StageScript: KEYS lock, tmp. ARGV token, ttl in ms, first ("1" for the first batch), members. Returns -1 when the
-	// lock is not the run's, -2 when a batch after the first finds no temporary key, else the members that were new.
+	// StageScript: KEYS lock, tmp. ARGV token, ttl of the temporary key in ms, first ("1" for the first batch), ttl of
+	// the lock in ms, members. Returns -1 when the lock is not the run's, -2 when a batch after the first finds no
+	// temporary key, else the members that were new. The lock gets its own life, so a run that dies holds it for that
+	// life and not for the one of the temporary key.
 	StageScript = `
 ` + extendLua + `if redis.call('GET', KEYS[1]) ~= ARGV[1] then return -1 end
 if ARGV[3] ~= '1' and redis.call('EXISTS', KEYS[2]) == 0 then return -2 end
 local added = 0
-local first = 4
+local first = 5
 while first <= #ARGV do
   local last = math.min(first + 999, #ARGV)
   added = added + redis.call('SADD', KEYS[2], unpack(ARGV, first, last))
   first = last + 1
 end
 redis.call('PEXPIRE', KEYS[2], ARGV[2])
-extend(KEYS[1], ARGV[2])
+extend(KEYS[1], ARGV[4])
 return added
 `
 
