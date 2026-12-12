@@ -17,37 +17,69 @@ const (
 	stateNew                // in the list, not in the store: to add
 )
 
-// run is the state of one call that writes.
+// run is the state of one call that writes. The mutable flags are in four groups; each group says which fields change
+// together, who sets them and which combinations can happen. The fields of the groups are embedded, so a flag is read as
+// r.locked, whatever its group.
 type run struct {
+	// the fixed part: set by begin and not changed by the call
+	writer *Writer
+	seg    *segment
+	rep    *Report
+	call   callConfig
+	token  string
+	held   *Diff // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan under the lock differs
+
+	lockState
+	sendState
+	markState
+	modeState
+
+	members map[string]uint8
+	planned map[string]struct{} // the ids of a dry run that were looked up
+	chunk   []string
+	stale   int64
+}
+
+// lockState is what the call knows about its lock. Set by start (locked, keeper), by the keeper and the writes (lostLock)
+// and by the renewals (unproven). Invariants: a dry run takes no lock (keeper is nil); lostLock is a known
+// loss (a write was refused because another writer holds the lock) and unproven is an unknown one (a renewal got no
+// answer): both only ever turn true, and a call with either true never writes a record.
+type lockState struct {
 	// keeper renews the lock while the call holds it: nil for a dry run.
 	keeper   *segmentadmin.Keeper
-	held     *Diff // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan under the lock differs
-	seg      *segment
-	rep      *Report
-	members  map[string]uint8
-	planned  map[string]struct{} // the ids of a dry run that were looked up
-	writer   *Writer
-	call     callConfig
-	token    string
-	pending  string // the pending id that the signal of this call clears
-	chunk    []string
-	stale    int64
 	locked   bool
 	lostLock bool // a write found the lock taken by another writer: the record is not this call's to fill
 	unproven bool // a renewal failed with no answer about the lock: the call cannot prove that it still holds it
-	unsure   bool // a call failed after it was sent: what it confirmed is not all it did
-	force    bool // the call is an explicit announcement: the version key is written for a lookup segment too
-	record   bool // the call records a change that was made elsewhere: it ends its own mark only
-	// keyDone: the change that the call records wrote the version key itself, so the call does not write it again
-	keyDone bool
-	sent    bool
-	diffed  bool
-	// replaced: the mark of a pending mark replaced a mark that another call had left: this call announces too
-	replaced bool
-	// inherited: the pending mark was set by an earlier call that did not finish telling the relays; this call sends it
-	inherited bool
-	// adopted: a record found the mark of another writer in place of its own and ended it
-	adopted bool
+}
+
+// sendState is what the call sent to the store. Set by the write steps (sent, unsure) and by compare (diffed).
+// Invariants: unsure implies sent; diffed is true once the plan counted the stale ids, which is when the member count
+// can be derived from the report.
+type sendState struct {
+	sent   bool // a batch or a swap went out: a lost reply may hide a change that was applied
+	unsure bool // a call failed after it was sent: what it confirmed is not all it did
+	diffed bool // the plan of the call counted the stale ids (stale is valid)
+}
+
+// markState is the pending mark of the call. Set by markPending, inheritMark, seePending and settleRecord, and by the
+// pending mark that a caller of the bridge hands in. Invariants: pending is the id that the signal of this call clears
+// (empty for none); inherited means the mark came from an earlier call that did not finish, so this call sends the
+// signal even when it changes nothing; replaced means the caller's own mark replaced another one, so the signal of the
+// change covers both; adopted is set only by a record, never by a plain write.
+type markState struct {
+	pending   string // the pending id that the signal of this call clears
+	inherited bool   // the pending mark was set by an earlier call that did not finish telling the relays: send it
+	replaced  bool   // the mark of a pending mark replaced a mark that another call had left: this call announces too
+	adopted   bool   // a record found the mark of another writer in place of its own and ended it
+}
+
+// modeState is what kind of call this is. Set once, by the entry point, before the call starts. Invariants: force (Bump)
+// and record (a record of the bridge) are never both true; keyDone is meaningful only with record, and settleRecord
+// turns record and keyDone off when it adopts the mark of another writer.
+type modeState struct {
+	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
+	record  bool // the call records a change that was made elsewhere: it ends its own mark only
+	keyDone bool // the change that the call records wrote the version key itself, so the call does not write it again
 }
 
 // count is a number of members that may be unknown.
