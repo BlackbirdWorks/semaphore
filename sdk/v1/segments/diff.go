@@ -106,7 +106,8 @@ func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
 }
 
 // Set makes the members of the segment exactly the given list: it reads what the store holds, compares, and sends
-// only what differs, under the lock of the segment. The same list again writes nothing and announces nothing.
+// only what differs, under the lock of the segment. The same list again writes nothing and announces nothing. The
+// Report is nil only for a call that was refused before it touched the store (see [Report]).
 func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.setHeld(ctx, name, segmentadmin.NewSliceSource(members), opts, nil)
 }
@@ -148,7 +149,7 @@ func (w *Writer) setHeld(
 
 // Add adds members to the segment and leaves the others as they are. The list is in memory, so the store judges the
 // final list once, before the first write, as it does for [Writer.Set]: a list that would not fit (a store with a
-// limit on the size of a segment) is refused whole, and nothing is written.
+// limit on the size of a segment) is refused whole, and nothing is written. The Report is as for [Writer.Set].
 func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.change(ctx, name, segmentadmin.NewSliceSource(members), false, opts, members)
 }
@@ -163,7 +164,7 @@ func (w *Writer) AddFrom(
 	return w.change(ctx, name, src, false, opts, nil)
 }
 
-// Remove takes members out of the segment and leaves the others as they are.
+// Remove takes members out of the segment and leaves the others as they are. The Report is as for [Writer.Set].
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.change(ctx, name, segmentadmin.NewSliceSource(members), true, opts, nil)
 }
@@ -480,7 +481,7 @@ func (r *run) observe(ctx context.Context) error {
 		return r.seg.unreadable("look at the version", err)
 	}
 
-	r.rep.ObservedVersion = meta.Version
+	r.rep.MetaSeen = meta.Version
 
 	return nil
 }
@@ -1070,7 +1071,7 @@ func (r *run) announce(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
 	}
 
-	r.rep.Version = version
+	r.rep.Announced = version
 
 	return nil
 }
@@ -1136,7 +1137,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 
-	r.rep.MetaVersion = version
+	r.rep.MetaWritten = version
 
 	return nil
 }

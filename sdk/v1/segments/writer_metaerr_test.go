@@ -172,7 +172,7 @@ func TestWriter_Set_observedVersion(t *testing.T) {
 
 			rep, err := newWriter(t, mem).Set(instantCtx(t), segVIP, tt.seed, tt.opts...)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantObserved, rep.ObservedVersion)
+			assert.Equal(t, tt.wantObserved, rep.MetaSeen)
 		})
 	}
 }

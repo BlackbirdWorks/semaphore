@@ -42,7 +42,7 @@ func TestWriter_AddRemove(t *testing.T) {
 			wantWrites:  []string{applyVIP, announceVIP, metaVIP},
 			wantMeta:    metaOf("3", layoutSet, "snapshot"),
 			want: segments.Report{
-				Read: 4, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1,
+				Read: 4, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaWritten: 1,
 				Rejected: segments.Rejections{Empty: 1},
 			},
 		},
@@ -55,19 +55,19 @@ func TestWriter_AddRemove(t *testing.T) {
 			name: "remove counts the members that were there", segment: segVIP, seed: []string{"a", "b"},
 			input: []string{"b", "z"}, remove: true, wantMembers: []string{"a"},
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantMeta: metaOf("1", layoutSet, "snapshot"),
-			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "a lookup keys add is never announced", segment: segCats, input: []string{"a", "b"},
 			wantMembers: []string{"a", "b"}, wantWrites: []string{applyCats, "WRITEMETA " + catsMeta},
 			wantMeta: metaOf("2", layoutKeys, "lookup"),
-			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaVersion: 1},
+			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "a lookup keys remove counts the members that were there", segment: segCats,
 			seed: []string{"a", "b"}, input: []string{"b", "z"}, remove: true, wantMembers: []string{"a"},
 			wantWrites: []string{applyCats, "WRITEMETA " + catsMeta}, wantMeta: metaOf("1", layoutKeys, "lookup"),
-			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 	}
 
@@ -94,7 +94,7 @@ func TestWriter_AddRemove(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Version = ""
+			rep.Announced = ""
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, nonNil(tt.wantMembers), nonNil(mem.Members(ref)))
@@ -173,16 +173,16 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 	}{
 		{
 			name: "set add", segment: segVIP, input: []string{spacedA, "a", "B"}, wantMembers: []string{"a", "b"},
-			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "set remove", segment: segVIP, seed: []string{"a", "b"}, input: []string{spacedA, "a"}, remove: true,
 			wantMembers: []string{"b"},
-			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "keys add", segment: segCats, input: []string{spacedA, "a", "B"}, wantMembers: []string{"a", "b"},
-			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name:        "keys remove",
@@ -191,7 +191,7 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 			input:       []string{spacedA, "a"},
 			remove:      true,
 			wantMembers: []string{"b"},
-			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want:        segments.Report{Read: 2, Accepted: 2, Removed: 1, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 	}
 
@@ -218,7 +218,7 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Version = ""
+			rep.Announced = ""
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantMembers, mem.Members(ref))
@@ -296,7 +296,7 @@ func TestWriter_Bump(t *testing.T) {
 			assert.Equal(t, nonNil(tt.wantWrites), nonNil(writesSince(mem, 0)))
 
 			if rep != nil {
-				assert.Equal(t, tt.wantVersion, rep.Version != "")
+				assert.Equal(t, tt.wantVersion, rep.Announced != "")
 			}
 		})
 	}
@@ -374,12 +374,12 @@ func TestWriter_AddFromRemoveFrom(t *testing.T) {
 	}{
 		{
 			name: "add from a stream", seed: []string{"a"}, input: []string{"a", "b"}, wantMembers: []string{"a", "b"},
-			want: segments.Report{Read: 2, Accepted: 2, Added: 1, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 2, Accepted: 2, Added: 1, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "remove from a stream", seed: []string{"a", "b"}, input: []string{"b"}, remove: true,
 			wantMembers: []string{"a"},
-			want:        segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
+			want:        segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaWritten: 1},
 		},
 	}
 
@@ -406,7 +406,7 @@ func TestWriter_AddFromRemoveFrom(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Version = ""
+			rep.Announced = ""
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantMembers, mem.Members(ref))

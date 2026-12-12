@@ -415,8 +415,8 @@ func (s *session) reportWrite(ctx context.Context, name, verb string, rep *segme
 
 	_, _ = lines.WriteString(rejectedLines((*segmentadmin.Rejections)(&rep.Rejected)))
 
-	if rep.Version != "" {
-		fmt.Fprintf(&lines, "version: %s\n", rep.Version)
+	if rep.Announced != "" {
+		fmt.Fprintf(&lines, "version: %s\n", rep.Announced)
 	}
 
 	return s.write(ctx, verb, lines.String(), rep.Read, rep.Accepted, rep.Added)

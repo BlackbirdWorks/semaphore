@@ -259,8 +259,8 @@ func TestWriter_Record(t *testing.T) {
 			rep, err := writer.Record(instantCtx(t), tt.segment, mark, opts...)
 			require.NoError(t, err)
 
-			assert.Equal(t, int64(1), rep.MetaVersion)
-			assert.Equal(t, tt.wantKey, rep.Version != "")
+			assert.Equal(t, int64(1), rep.MetaWritten)
+			assert.Equal(t, tt.wantKey, rep.Announced != "")
 			assert.Equal(t, tt.wantKey, mem.Version(versionKeyOf(tt.segment)) != "")
 
 			hash := mem.Hash(metaKeyOf(tt.segment))
@@ -292,7 +292,7 @@ func TestWriter_Record(t *testing.T) {
 
 		rep, err := writer.Record(instantCtx(t), segVIP, mark)
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), rep.MetaVersion)
+		assert.Equal(t, int64(1), rep.MetaWritten)
 		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
 		assert.Equal(t, 1, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.NotContains(t, mem.Hash(vipMeta), "pending")
@@ -327,8 +327,8 @@ func TestWriter_Record(t *testing.T) {
 		before := len(mem.Calls())
 		rep, err := writer.Record(instantCtx(t), segVIP, mark)
 		require.NoError(t, err)
-		assert.Zero(t, rep.MetaVersion)
-		assert.Empty(t, rep.Version)
+		assert.Zero(t, rep.MetaWritten)
+		assert.Empty(t, rep.Announced)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Equal(t, "1", mem.Hash(vipMeta)["version"], "the metadata version counted up once")
 	})
@@ -495,7 +495,7 @@ func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantInvalid, rep.Rejected.Invalid)
-			assert.NotEmpty(t, rep.Version, "the earlier change is announced")
+			assert.NotEmpty(t, rep.Announced, "the earlier change is announced")
 			assert.NotEmpty(t, mem.Version(vipVersion))
 			assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
 			assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])

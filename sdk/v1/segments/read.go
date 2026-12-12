@@ -15,10 +15,10 @@ var errStopped = errors.New("stopped")
 
 // Stats is what [Writer.Stat] tells of a segment.
 type Stats struct {
-	// Meta is the metadata, nil when no change was made through a writer.
-	Meta *Meta
-	// Version is the value of the version key, empty when there is none.
+	// Version is the value of the version key; HasVersion is false when there is none.
 	Version string
+	// Meta is the metadata; HasMeta is false when no change was made through a writer.
+	Meta Meta
 	// Count is the number of members; AtLeast says that it is a lower bound (a keys layout segment is counted by SCAN
 	// up to a limit).
 	Count int64
@@ -26,6 +26,8 @@ type Stats struct {
 	AtLeast bool
 	// HasVersion tells that the version key exists.
 	HasVersion bool
+	// HasMeta tells that the metadata exists.
+	HasMeta bool
 }
 
 // statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
@@ -150,9 +152,7 @@ func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 		return nil, fmt.Errorf("stat: %w", err) // the store names the read once
 	}
 
-	if found {
-		out.Meta = &meta
-	}
+	out.Meta, out.HasMeta = meta, found
 
 	return out, nil
 }

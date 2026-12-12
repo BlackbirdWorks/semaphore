@@ -146,9 +146,9 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 			got, err := diff.Apply(instantCtx(t))
 			require.NoError(t, err)
 
-			assert.Equal(t, want.Version == "", got.Version == "")
+			assert.Equal(t, want.Announced == "", got.Announced == "")
 
-			got.Version, want.Version = "", "" // the time and a random suffix
+			got.Announced, want.Announced = "", "" // the time and a random suffix
 
 			assert.Equal(t, want, got)
 			assert.Equal(t, dumpOf(viaSet, tt.segment), dumpOf(viaDiff, tt.segment))

@@ -180,14 +180,14 @@ func (s *session) swap(
 	}
 
 	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
-	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, exclusive(recorded),
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaWritten, exclusive(recorded),
 		"it replaces the members once more and signals the relays once more")
 }
 
 // exclusive tells whether the record of a swap is this run's alone. It is not when another writer's record ended the
 // mark (version zero) or this record ended an unannounced change of another writer (adopted): the set may then hold
 // more than the source.
-func exclusive(rep *segments.Report) bool { return rep.MetaVersion != 0 && !rep.Adopted }
+func exclusive(rep *segments.Report) bool { return rep.MetaWritten != 0 && !rep.Adopted }
 
 // recordFailure is the error of a record that failed after a swap that is done. A failure that recordHint names is
 // returned as it is: the generic hint would add "run the same command again", which swaps once more.
@@ -369,9 +369,9 @@ func (s *session) diff(
 	}
 
 	// a call that wrote nothing has no version of its own: the one it read under its lock is the state it looked at
-	version := rep.MetaVersion
+	version := rep.MetaWritten
 	if version == 0 {
-		version = rep.ObservedVersion
+		version = rep.MetaSeen
 	}
 
 	return rep, s.recordFingerprint(ctx, fingerprint, version, true, "it writes nothing and records the fingerprint")

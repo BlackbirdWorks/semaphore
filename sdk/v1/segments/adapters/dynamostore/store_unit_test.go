@@ -1052,9 +1052,14 @@ func TestStore_WriteMeta_countsTheSet(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = env.store.WriteMeta(instantCtx(t), leaseOf(segSet, ownerA), redisproto.MetaKey("", segSet), &store.MetaWrite{
-		UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", CountSet: ref,
-	})
+	_, err = env.store.WriteMeta(
+		instantCtx(t),
+		leaseOf(segSet, ownerA),
+		redisproto.MetaKey("", segSet),
+		&store.MetaWrite{
+			UpdatedAt: clock.Now(), Layout: store.LayoutSet, Mode: "snapshot", CountSet: ref,
+		},
+	)
 	require.NoError(t, err)
 
 	meta, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segSet))

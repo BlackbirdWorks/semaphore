@@ -115,7 +115,8 @@ func (d *Diff) Removes() iter.Seq[string] { return slices.Values(d.removes) }
 // again and compares the plan with the diff. When the segment is no longer what the diff showed it returns [ErrStale]
 // and writes nothing. Otherwise it writes as [Writer.Set] does for the layout and mode (a lookup segment in place, a
 // snapshot segment staged or swapped and announced once), so a diff applied and a [Writer.Set] leave the same state.
-// The report is that of [Writer.Set]. It returns [ErrReadOnly] on a read-only endpoint, [ErrLockLost] when the lock
+// The report is that of [Writer.Set]: nil for a call refused before the store was touched ([ErrApplied], a context that
+// ended while it waited). It returns [ErrReadOnly] on a read-only endpoint, [ErrLockLost] when the lock
 // was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before.
 // Two calls on one diff run one after the other; a call that waits returns the error of its context when that ends.
 //

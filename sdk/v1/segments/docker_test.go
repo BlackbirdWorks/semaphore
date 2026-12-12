@@ -228,7 +228,7 @@ func TestDocker_lookupChangeIsSeenAfterTheCacheTime(t *testing.T) {
 	rep, err := env.writer.Set(instantCtx(t), segCats, []string{"Ada", nameGrace})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), rep.Added)
-	assert.Empty(t, rep.Version)
+	assert.Empty(t, rep.Announced)
 
 	assert.Equal(t, segment.Member, stateOf(t, env.relay, " ADA "))
 	assert.Equal(t, segment.NotMember, stateOf(t, env.relay, "linus"))
@@ -257,11 +257,11 @@ func TestDocker_snapshotChangeIsAnnouncedOnce(t *testing.T) {
 	rep, err := env.writer.Set(instantCtx(t), segVIP, []string{"a", "b", "c"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), rep.Added)
-	assert.NotEmpty(t, rep.Version)
+	assert.NotEmpty(t, rep.Announced)
 
 	after, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
-	assert.Contains(t, after, rep.Version)
+	assert.Contains(t, after, rep.Announced)
 	assert.NotEqual(t, before, after)
 	assert.ElementsMatch(t, []string{"a", "b", "c"}, pulled(t, env.prov, segVIP))
 
@@ -306,7 +306,7 @@ func TestDocker_readsMatchWhatTheRelayReads(t *testing.T) {
 	stat, err := env.writer.Stat(instantCtx(t), segVIP)
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), stat.Count)
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(
 		t,
 		[3]any{layoutSet, modeSnapshot, int64(4)},
@@ -410,7 +410,7 @@ func TestDocker_Set_diesBeforeSignal(t *testing.T) {
 
 	rep, err := writerOf(backend).Set(ctx, segVIP, []string{"a", "b"})
 	require.NoError(t, err)
-	require.Equal(t, int64(1), rep.MetaVersion)
+	require.Equal(t, int64(1), rep.MetaWritten)
 
 	_, err = writerOf(dyingStore{Store: backend}).Set(ctx, segVIP, []string{"a", "c"})
 	require.ErrorIs(t, err, errDied)
@@ -426,8 +426,8 @@ func TestDocker_Set_diesBeforeSignal(t *testing.T) {
 
 	rep, err = next.Set(ctx, segVIP, []string{"c", "a"})
 	require.NoError(t, err)
-	assert.NotEmpty(t, rep.Version)
-	assert.Equal(t, int64(2), rep.MetaVersion)
+	assert.NotEmpty(t, rep.Announced)
+	assert.Equal(t, int64(2), rep.MetaWritten)
 
 	after, _, err := backend.Value(ctx, versionOf)
 	require.NoError(t, err)
@@ -439,7 +439,7 @@ func TestDocker_Set_diesBeforeSignal(t *testing.T) {
 
 	again, err := next.Set(ctx, segVIP, []string{"a", "c"})
 	require.NoError(t, err)
-	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Version, again.MetaVersion})
+	assert.Equal(t, [2]any{"", int64(0)}, [2]any{again.Announced, again.MetaWritten})
 }
 
 // TestDocker_recordSendsTheSignalOfSet: on a real Valkey, Record of a snapshot segment with a version key writes it
@@ -461,8 +461,8 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 
 	rep, err := env.writer.Record(instantCtx(t), segVIP, mark)
 	require.NoError(t, err)
-	assert.NotEmpty(t, rep.Version)
-	assert.Equal(t, int64(2), rep.MetaVersion)
+	assert.NotEmpty(t, rep.Announced)
+	assert.Equal(t, int64(2), rep.MetaWritten)
 
 	after, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
@@ -470,7 +470,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 
 	again, err := env.writer.Record(instantCtx(t), segVIP, mark)
 	require.NoError(t, err)
-	assert.Zero(t, again.MetaVersion)
+	assert.Zero(t, again.MetaWritten)
 
 	unchanged, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)
@@ -481,7 +481,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 
 	kept, err := env.writer.Record(instantCtx(t), segVIP, next, segments.WithKeyWritten())
 	require.NoError(t, err)
-	assert.Empty(t, kept.Version)
+	assert.Empty(t, kept.Announced)
 
 	final, err := env.prov.Version(instantCtx(t), segVIP)
 	require.NoError(t, err)

@@ -99,25 +99,29 @@ const (
 	versionBytes  = 8
 )
 
-// Report is what a change did. It holds counts only, never a member.
+// Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
+// (an unknown segment, a bad option) returns a nil Report; every other call returns its Report with its error, with
+// what was done until then.
 type Report struct {
-	Version     string
-	Rejected    Rejections
-	Read        int64
-	Accepted    int64
-	Added       int64
-	Removed     int64
-	Unchanged   int64
-	Duplicates  int64
-	Writes      int64
-	MetaVersion int64
-	// ObservedVersion is the version of the metadata that [Writer.Set] and [Writer.SetFrom] read under the lock before
-	// they read the store: zero when the segment has no record. A call that wrote nothing has no MetaVersion of its own;
+	// Announced is the value that the call wrote to the version key (empty when it wrote none).
+	Announced  string
+	Rejected   Rejections
+	Read       int64
+	Accepted   int64
+	Added      int64
+	Removed    int64
+	Unchanged  int64
+	Duplicates int64
+	Writes     int64
+	// MetaWritten is the version of the metadata that the call wrote: zero when it wrote none.
+	MetaWritten int64
+	// MetaSeen is the version of the metadata that [Writer.Set] and [Writer.SetFrom] read under the lock before they
+	// read the store: zero when the segment has no record. A call that wrote nothing has no MetaWritten of its own;
 	// a caller that records something about the state it looked at (a fingerprint of its input) conditions the write on
 	// this version, so that a change by another writer since the look refuses the record.
-	ObservedVersion int64
-	Swapped         bool
-	DryRun          bool
+	MetaSeen int64
+	Swapped  bool
+	DryRun   bool
 	// Adopted tells that a record ([Writer.Record]) found the pending mark of another writer in place of its own, and
 	// ended it: the members that the record covers may then include that writer's change, so a caller that stamps a
 	// source fingerprint on the record must not.

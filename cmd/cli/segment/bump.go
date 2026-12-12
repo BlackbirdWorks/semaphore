@@ -75,13 +75,13 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 
 	text := "segment: " + cmd.Segment + "\n"
-	if rep.Version != "" {
-		text += "version: " + rep.Version + "\n"
+	if rep.Announced != "" {
+		text += "version: " + rep.Announced + "\n"
 	}
 
-	text += fmt.Sprintf("meta version: %d\n", rep.MetaVersion)
+	text += fmt.Sprintf("meta version: %d\n", rep.MetaWritten)
 
-	if rep.Version == "" && sess.res.def.Mode != flagspec.SegmentModeLookup {
+	if rep.Announced == "" && sess.res.def.Mode != flagspec.SegmentModeLookup {
 		text += "note: the SDK metadata version was raised; relays that follow it pull again within their refresh interval\n"
 	}
 

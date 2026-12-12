@@ -116,7 +116,7 @@ func (cmd *SyncCmd) applyDiff(
 		}
 
 		return &segmentadmin.Report{
-			Version: rep.Version, Rejected: segmentadmin.Rejections(rep.Rejected), Read: rep.Read,
+			Version: rep.Announced, Rejected: segmentadmin.Rejections(rep.Rejected), Read: rep.Read,
 			Accepted: rep.Accepted, Added: rep.Added,
 			Removed: rep.Removed, Duplicates: rep.Duplicates, Swapped: rep.Swapped,
 		}, err

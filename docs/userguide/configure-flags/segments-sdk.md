@@ -265,8 +265,8 @@ metadata is in the slot of the default key of a set.
   holds a value that is not a hash (a string, for example) is `ErrMetaKeyType`: the writer never overwrites it, writes
   nothing, and every call returns the error until you remove the key by hand. It does not match `ErrMetaNotWritten`,
   so a loop that repeats on `ErrMetaNotWritten` does not repeat it.
-- `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.ObservedVersion`
-  (zero when the segment has no record). A call that wrote nothing has no `MetaVersion` of its own; a caller that stores
+- `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.MetaSeen`
+  (zero when the segment has no record). A call that wrote nothing has no `MetaWritten` of its own; a caller that stores
   something about the state it looked at conditions its write on this version.
 - `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
   return `ErrWriterRunning`; call again when that writer has ended.

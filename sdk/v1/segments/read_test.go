@@ -194,7 +194,8 @@ func TestWriter_Stat(t *testing.T) {
 				Count:      2,
 				Version:    "v1",
 				HasVersion: true,
-				Meta: &segments.Meta{
+				HasMeta:    true,
+				Meta: segments.Meta{
 					Version:    1,
 					Members:    2,
 					HasMembers: true,
