@@ -307,7 +307,7 @@ func TestParseProblem(t *testing.T) {
 			`"h":{"variations":5}}`
 		yamlBadFlag = "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n"
 		wantYAML    = "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: " +
-			"line 5: cannot unmarshal !!int `5` into map[string]*interface {}"
+			"flag \"h\": line 5: cannot unmarshal !!int `5` into map[string]*interface {}"
 	)
 
 	tests := []struct {
@@ -323,14 +323,14 @@ func TestParseProblem(t *testing.T) {
 			wantErr: wantYAML},
 		{name: "yaml: two other failures are on one line", format: formatYAML,
 			body: "g:\n  x: 1\n  x: 2\nh:\n  variations: 5\nk:\n  variations: 6\n", wantRepeat: 1,
-			wantErr: "unmarshal errors: line 5: cannot unmarshal !!int `5` into map[string]*interface {} " +
-				"line 7: cannot unmarshal !!int `6` into map[string]*interface {}"},
+			wantErr: "unmarshal errors: flag \"h\": line 5: cannot unmarshal !!int `5` into map[string]*interface {} " +
+				"flag \"k\": line 7: cannot unmarshal !!int `6` into map[string]*interface {}"},
 		{name: "yaml: the repeat alone", format: formatYAML, body: "g:\n  x: 1\n  x: 2\n", wantRepeat: 1},
 		{name: "toml: the repeat is the failure", format: formatTOML, body: "[g]\n[g]\n", wantRepeat: 1},
 		{name: "toml: no repeat, the failure stays", format: formatTOML, body: brokenTOML,
 			wantErr: "could not parse file (toml): decoding the flags: "},
 		{name: "yaml: no repeat, the failure stays", format: formatYAML, body: "h:\n  variations: 5\n",
-			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: line 2: "},
+			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: flag \"h\": line 2: "},
 		{name: "a file that parses", format: formatYAML, body: "g:\n  x: 1\n"},
 		{name: "yaml syntax error with no repeat", format: formatYAML, body: brokenYAML,
 			wantErr: "could not parse file (yaml): decoding the flags: yaml: line 1: "},

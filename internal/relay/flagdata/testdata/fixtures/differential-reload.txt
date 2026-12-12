@@ -28,7 +28,7 @@ flagset diff flags=1
   flag "base" d495a294b162ef90
 == flags-bool.toml
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-852d87cc","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: cannot decode TOML integer into struct field dto.DTO.Version of type string","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-852d87cc","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"untracked\": toml: cannot decode TOML integer into struct field dto.DTO.Version of type string","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == flags-bool.yaml
@@ -642,12 +642,12 @@ flagset diff flags=1
   flag "f" d495a294b162ef90
 == toml-duplicate
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-33a56578","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: table f already exists","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-33a56578","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"f\": toml: table f already exists","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == toml-duplicate-key
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-17c26da1","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: key a is already defined","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-17c26da1","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"f\": toml: key a is already defined","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == toml-empty
@@ -687,7 +687,7 @@ flagset diff flags=1
   flag "f" 15dc04a648126087
 == toml-int-over
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-bed9e580","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: decimal number is too large to fit in a 64-bit signed integer","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-bed9e580","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"f\": toml: decimal number is too large to fit in a 64-bit signed integer","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == toml-invalid-utf8
@@ -727,7 +727,7 @@ flagset diff flags=1
   flag "a b" d495a294b162ef90
 == toml-type-error
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-2f1e222a","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: toml: cannot decode TOML array into struct field dto.DTO.Variations of type map[string]*interface {}","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-2f1e222a","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"f\": toml: cannot decode TOML array into struct field dto.DTO.Variations of type map[string]*interface {}","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == toml-unknown-field

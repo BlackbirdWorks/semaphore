@@ -56,7 +56,8 @@ func TestLinter_Lint(t *testing.T) {
 				InputFormat: protocol.FormatYAML,
 			},
 			wantErrs: []string{
-				"testdata/invalid.yaml: could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n  line 7: " +
+				"testdata/invalid.yaml: could not parse file (yaml): decoding the flags: " +
+					"yaml: unmarshal errors:\n  flag \"test-flag\": line 7: " +
 					"cannot unmarshal !!str \u0060toto\u0060 into map[string]float64",
 			},
 		},
@@ -158,7 +159,8 @@ func TestLinter_Lint(t *testing.T) {
 				"testdata/duplicate-and-invalid.yaml: invalid flag g: duplicate name in field g.defaultRule " +
 					"(repeated at line 7)",
 				"testdata/duplicate-and-invalid.yaml: could not parse file (yaml): decoding the flags: " +
-					"yaml: unmarshal errors: line 10: cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
+					"yaml: unmarshal errors: flag \"h\": line 10: " +
+					"cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
 			},
 		},
 		{

@@ -75,7 +75,8 @@ type Exporter struct {
 	// [storekit.DefaultCloudRequestTimeout].
 	Timeout time.Duration
 	// CloseTimeout bounds the wait of Close for the client to disconnect (the driver can take as long as its connect
-	// timeout on a server that does not answer). Zero means 10 seconds.
+	// timeout on a server that does not answer, or as long as its heartbeat interval when the monitor misses the
+	// signal to stop). Zero means 25 seconds.
 	CloseTimeout time.Duration
 	// droppedCode is the code of the write errors that made the last flush drop operations, zero for none.
 	droppedCode int

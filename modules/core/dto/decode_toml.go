@@ -25,7 +25,7 @@ import (
 // file with such a date that cannot be read that way is an error: it is never decoded in the zone of the machine.
 func unmarshalTOML(data []byte, out any) error {
 	if !hasLocalDate(data) {
-		return wrapTOML(toml.Unmarshal(data, out))
+		return wrapTOML(data, toml.Unmarshal(data, out))
 	}
 
 	err := decodeUTC(data, out)
@@ -36,7 +36,7 @@ func unmarshalTOML(data []byte, out any) error {
 	// the decode of the file itself gives the error of a file that is not valid, with the position of the fault
 	plain := toml.Unmarshal(data, reflect.New(reflect.TypeOf(out).Elem()).Interface())
 	if plain != nil {
-		return wrapTOML(plain)
+		return wrapTOML(data, plain)
 	}
 
 	return err
@@ -84,13 +84,62 @@ func decodeUTC(data []byte, out any) error {
 	return nil
 }
 
-// wrapTOML is err, which the decoder of the library gave, with its message and its type kept.
-func wrapTOML(err error) error {
+// wrapTOML is err, which the decoder of the library gave for data, with its message and its type kept (and the flag
+// key).
+// A value that is not read names its flag, as a JSON file does. The flag is the one whose table holds the line of the
+// failure, not the key of the failure: the library gives a key written twice in a table without the table
+// ([a] then version twice gives "version"). A failure with no key (a syntax error) names no flag.
+func wrapTOML(data []byte, err error) error {
 	if err == nil {
 		return nil
 	}
 
+	decodeErr, isDecode := errors.AsType[*toml.DecodeError](err)
+	if isDecode && len(decodeErr.Key()) > 0 {
+		row, _ := decodeErr.Position()
+
+		if flag, ok := tomlFlagAt(data, row); ok {
+			return NamedFlagError(flag, err)
+		}
+	}
+
 	return fmt.Errorf("%w", err)
+}
+
+// tomlFlagAt is the key of the flag that holds the line of a TOML file: the first part of the table that the line is
+// in, or of its own key when no table comes before it.
+func tomlFlagAt(data []byte, row int) (string, bool) {
+	var (
+		parser unstable.Parser
+		isIn   bool
+		flag   string
+		found  bool
+	)
+
+	parser.Reset(data)
+
+	for parser.NextExpression() {
+		expr := parser.Expression()
+		keys := expr.Key()
+
+		if !keys.Next() {
+			continue
+		}
+
+		first := keys.Node()
+		if parser.Shape(first.Raw).Start.Line > row {
+			break
+		}
+
+		if expr.Kind == unstable.Table || expr.Kind == unstable.ArrayTable {
+			isIn = true
+			flag, found = string(first.Data), true
+		} else if expr.Kind == unstable.KeyValue && !isIn {
+			flag, found = string(first.Data), true
+		}
+	}
+
+	return flag, found
 }
 
 // hasLocalDate tells if the file holds a date, a date-time with no offset or a time of day, in any place of its tree.
