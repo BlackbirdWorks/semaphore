@@ -2695,6 +2695,9 @@
                         "mongodb"
                     ]
                 },
+                "lookupTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "database": {
                     "type": "string",
                     "pattern": "\\S"

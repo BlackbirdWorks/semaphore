@@ -701,6 +701,7 @@ Extra keys per type:
 | `dynamodb` | `daxItemTtl` | duration | `5m` | with `daxEndpoint` only: must equal the item TTL of the cluster, from `1s` to `24h`; a segment that changed is read from the table for `max(daxItemTtl, metadata interval)` plus one metadata interval and 5 seconds |
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
+| `mongodb` | `lookupTimeout` | duration | `100ms` | for segments: how long a segment call waits for the first connection; it bounds no read (snapshot reads use `timeouts.request`) |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |
 | `mongodb` | `watch` | boolean | `true` | a change stream on the database, so that a change is read at once instead of at the next poll; needs a replica set (or Atlas) and the privilege `changeStream`; the poll goes on either way, see [The watch](flag-sources-mongodb.md#the-watch) |
 | `postgresql` | `uri` | secret | required | `fromEnv` or `fromFile`; the connection string with the user and the password, see [PostgreSQL](flag-sources-postgresql.md) |
