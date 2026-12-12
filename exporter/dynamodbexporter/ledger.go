@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
 const (

@@ -15,8 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
@@ -51,7 +52,7 @@ func run(t *testing.T, table *ddbglobal.Table, cmd *usage.RollupCmd) (string, er
 	deps := &usage.Deps{
 		LookupEnv: func(string) (string, bool) { return "", false },
 		ReadFile:  func(string) ([]byte, error) { return []byte(bootstrapFile), nil },
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbstore.RollUpClient, error) {
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbrollup.Client, error) {
 			return table.Region(region), nil
 		},
 		Now: table.Now,
@@ -157,7 +158,7 @@ func TestRollupCmd_Run(t *testing.T) {
 		{
 			name:    "no flag set",
 			cmd:     usage.RollupCmd{Connection: connDDB, From: day15},
-			wantErr: dynamodbstore.ErrNoFlagSets,
+			wantErr: dynamodbrollup.ErrNoFlagSets,
 		},
 		{
 			name:    "a bad time",
@@ -198,7 +199,9 @@ func TestRollupCmd_Run(t *testing.T) {
 
 			if row.wantAggs > 0 {
 				reader, rerr := dynamodbstore.New(
-					table.Region(region), dynamoschema.DefaultTable, dynamodbstore.WithNow(table.Now),
+					table.Region(region),
+					dynamodbstore.WithTable(dynamoschema.DefaultTable),
+					dynamodbstore.WithNow(table.Now),
 				)
 				require.NoError(t, rerr)
 
@@ -281,7 +284,7 @@ func TestRollupCmd_Run_ReportWriteFails(t *testing.T) {
 	deps := &usage.Deps{
 		LookupEnv: func(string) (string, bool) { return "", false },
 		ReadFile:  func(string) ([]byte, error) { return []byte(bootstrapFile), nil },
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbstore.RollUpClient, error) {
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbrollup.Client, error) {
 			return table.Region(region), nil
 		},
 		Now: table.Now,
@@ -306,7 +309,7 @@ func TestRollupCmd_Run_ConnectError(t *testing.T) {
 	deps := &usage.Deps{
 		LookupEnv: func(string) (string, bool) { return "", false },
 		ReadFile:  func(string) ([]byte, error) { return []byte(bootstrapFile), nil },
-		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbstore.RollUpClient, error) {
+		Connect: func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbrollup.Client, error) {
 			return nil, errConnect
 		},
 	}

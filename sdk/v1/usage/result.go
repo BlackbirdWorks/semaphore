@@ -25,7 +25,7 @@ type FlagLastUsed struct {
 // FlagPage is a page of flags last used before an instant, oldest first (then by key). Next is the cursor of the
 // following page, empty when this is the last one.
 type FlagPage struct {
-	// Horizon is [Reader.Horizon]: flags last used before it may be missing from the list.
+	// Horizon is [Client.Horizon]: flags last used before it may be missing from the list.
 	Horizon time.Time
 	Next    string
 	Flags   []FlagLastUsed

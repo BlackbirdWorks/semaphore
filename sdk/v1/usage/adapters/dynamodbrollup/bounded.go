@@ -1,4 +1,4 @@
-package dynamodbstore
+package dynamodbrollup
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 // few hundred calls and has no bound on the whole fold, but a call whose response stalls after the headers (the shared
 // HTTP client has a response header timeout and no total one) must not hold the loop until the process ends.
 type boundedClient struct {
-	client  RollUpClient
+	client  Client
 	timeout time.Duration
 }
 

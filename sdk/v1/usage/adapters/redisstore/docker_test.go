@@ -14,10 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -42,7 +42,7 @@ func realStore(srv *segmenttest.Server) func(t *testing.T) (usage.Store, usagete
 
 		prefix := prefixOf(t)
 
-		store, err := redisstore.New(client, prefix)
+		store, err := redisstore.New(client, redisstore.WithKeyPrefix(prefix))
 		require.NoError(t, err)
 
 		keys, err := layout.New(prefix)
@@ -123,7 +123,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-	store, err := redisstore.New(client, prefixOf(t))
+	store, err := redisstore.New(client, redisstore.WithKeyPrefix(prefixOf(t)))
 	require.NoError(t, err)
 
 	reader := usage.New(store, usage.WithClock(now))

@@ -88,7 +88,7 @@ func TestStore_UnexpectedReplies(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			reader, err := redisstore.New(answerWith(t, tt.reply), "")
+			reader, err := redisstore.New(answerWith(t, tt.reply))
 			require.NoError(t, err)
 
 			require.ErrorIs(t, tt.call(reader), store.ErrUnexpectedReply)

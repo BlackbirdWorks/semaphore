@@ -9,7 +9,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -86,7 +87,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 // startBefore reports that the start key of a page is inside the range of the query (DynamoDB refuses one that is not).
 func startBefore(start item, end string) bool {
-	gsk, _ := text(start, dynamoschema.AttrGSK)
+	gsk, _ := dynamoitems.Text(start, dynamoschema.AttrGSK)
 
 	return gsk < end
 }
@@ -108,8 +109,8 @@ func position(flagSet, cursor string) (item, error) {
 	partition := dynamoschema.LastPK(flagSet)
 
 	return item{
-		dynamoschema.AttrPK: strAttr(partition), dynamoschema.AttrSK: strAttr(flag),
-		dynamoschema.AttrGPK: strAttr(partition), dynamoschema.AttrGSK: strAttr(gsk),
+		dynamoschema.AttrPK: dynamoitems.StrAttr(partition), dynamoschema.AttrSK: dynamoitems.StrAttr(flag),
+		dynamoschema.AttrGPK: dynamoitems.StrAttr(partition), dynamoschema.AttrGSK: dynamoitems.StrAttr(gsk),
 	}, nil
 }
 
@@ -117,14 +118,18 @@ func position(flagSet, cursor string) (item, error) {
 // fetch entries. An index cannot be read consistently, so the query does not ask for it.
 func (s *Store) scanQuery(partition, end string, now int64, start item, fetch int) *dynamodb.QueryInput {
 	return &dynamodb.QueryInput{
-		TableName:                aws.String(s.table),
+		TableName:                aws.String(s.items.Table),
 		IndexName:                aws.String(dynamoschema.LastIndex),
-		KeyConditionExpression:   aws.String(keyCondition),
-		FilterExpression:         aws.String(filterLive),
-		ProjectionExpression:     aws.String(nameProject),
-		ExpressionAttributeNames: names(),
+		KeyConditionExpression:   aws.String(dynamoitems.KeyCondition),
+		FilterExpression:         aws.String(dynamoitems.FilterLive),
+		ProjectionExpression:     aws.String(dynamoitems.NameProject),
+		ExpressionAttributeNames: dynamoitems.Names(),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			valP: strAttr(partition), valEnd: strAttr(end), valNow: numAttr(now),
+			dynamoitems.ValP: dynamoitems.StrAttr(
+				partition,
+			),
+			dynamoitems.ValEnd: dynamoitems.StrAttr(end),
+			dynamoitems.ValNow: dynamoitems.NumAttr(now),
 		},
 		ExclusiveStartKey: start,
 		Limit:             roundLimit(fetch),
@@ -150,7 +155,7 @@ func (s *Store) collect(
 	var entries []store.KeyLastUsed
 
 	partition := dynamoschema.LastPK(flagSet)
-	now := s.instant()
+	now := s.items.Instant()
 	fetch := limit + 1
 
 	for range maxRounds {
@@ -161,18 +166,18 @@ func (s *Store) collect(
 
 		var out *dynamodb.QueryOutput
 
-		err = guarded(func() error {
+		err = dynamoitems.Guarded(func() error {
 			var callErr error
 
-			out, callErr = s.client.Query(ctx, s.scanQuery(partition, end, now, start, fetch))
+			out, callErr = s.items.Client.Query(ctx, s.scanQuery(partition, end, now, start, fetch))
 			if callErr != nil {
-				return reduced(callErr)
+				return dynamoitems.Reduced(callErr)
 			}
 
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, wrapped(err)
 		}
 
 		if out == nil {
@@ -180,12 +185,12 @@ func (s *Store) collect(
 		}
 
 		for _, held := range out.Items {
-			got, ok := readLast(held, flagSet, now)
+			got, ok := dynamoitems.ReadLast(held, flagSet, now)
 			if !ok {
 				continue
 			}
 
-			entries = append(entries, store.KeyLastUsed{Key: got.flag, At: time.Unix(got.at, 0).UTC(), Seen: true})
+			entries = append(entries, store.KeyLastUsed{Key: got.Flag, At: time.Unix(got.At, 0).UTC(), Seen: true})
 			if len(entries) > limit {
 				return entries, nil
 			}

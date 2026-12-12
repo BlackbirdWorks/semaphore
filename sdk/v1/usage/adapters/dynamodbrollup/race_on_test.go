@@ -1,6 +1,6 @@
-//go:build !race
+//go:build race
 
-package dynamodbstore_test
+package dynamodbrollup_test
 
 // raceBuild tells that the test binary is built with the race detector.
-const raceBuild = false
+const raceBuild = true

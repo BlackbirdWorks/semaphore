@@ -171,6 +171,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "sdk/...", Layer: layerSupport},
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
+		{Path: "internal/usagekit/...", Layer: layerSupport},
 		{Path: "exporter/usagefold", Layer: layerSupport},
 		{Path: "exporter/kvusage", Layer: layerSupport},
 		{Path: "internal/relay/requestlog", Layer: layerSupport},

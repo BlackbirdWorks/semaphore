@@ -8,8 +8,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 )
 
 const (

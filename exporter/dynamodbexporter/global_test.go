@@ -17,8 +17,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
@@ -75,7 +75,11 @@ func (w *world) flush(t *testing.T, exp *dynamodbexporter.Exporter, flag string,
 func (w *world) read(t *testing.T, region, flag string) int64 {
 	t.Helper()
 
-	reader, err := dynamodbstore.New(w.table.Region(region), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(region),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	got, err := reader.Counts(
@@ -188,7 +192,11 @@ func TestGlobalTable_OldWriteShapeLosesCounts(t *testing.T) {
 	require.NoError(t, oldShape(w.table.Region(westRegion), "f1", 7))
 	w.converge()
 
-	reader, err := dynamodbstore.New(w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(eastRegion),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	got, err := reader.Counts(

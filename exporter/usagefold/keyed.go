@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 )
 
 // KeyedBucket is a bucket with the key of its hash in the key layout.

@@ -20,9 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 

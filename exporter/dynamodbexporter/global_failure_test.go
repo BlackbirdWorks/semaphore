@@ -565,7 +565,11 @@ func TestGlobalTable_NewerLastUseSurvivesOlderWrite(t *testing.T) {
 	require.NoError(t, exp.Close())
 	w.converge()
 
-	reader, err := dynamodbstore.New(w.table.Region(westRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(westRegion),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	got, err := reader.LastUsed(t.Context(), globalSet, []string{"f1"})

@@ -117,6 +117,43 @@ func totalsOf(got []usage.FlagTotal) map[usage.Flag]int64 {
 	return out
 }
 
+func TestClient_Total(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		from      time.Time
+		wantFrom  time.Time
+		name      string
+		flag      usage.Flag
+		wantCount int64
+	}{
+		{name: "one flag", flag: flag("a", "f"), from: at(15, 0, 0), wantCount: 11, wantFrom: at(15, 0, 0)},
+		{name: "first bucket whole", flag: flag("a", "f"), from: at(15, 9, 30), wantCount: 11, wantFrom: at(15, 9, 0)},
+		{name: "no data is zero", flag: flag("a", "nope"), from: at(15, 0, 0), wantFrom: at(15, 0, 0)},
+		{name: "future from", flag: flag("a", "f"), from: at(17, 0, 0), wantErr: usage.ErrInvalidPeriod},
+		{name: "empty key", flag: flag("a", ""), from: at(15, 0, 0), wantErr: usage.ErrEmptyKey},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := newRig().client.Total(t.Context(), tt.from, tt.flag)
+			require.ErrorIs(t, err, tt.wantErr)
+
+			if tt.wantErr != nil {
+				assert.Equal(t, usage.FlagTotal{}, got)
+
+				return
+			}
+
+			want := usage.FlagTotal{Flag: tt.flag, Count: tt.wantCount, From: tt.wantFrom, To: at(16, 12, 0)}
+			assert.Equal(t, want, got)
+		})
+	}
+}
+
 func TestClient_FlagsFrom(t *testing.T) {
 	t.Parallel()
 
@@ -606,10 +643,10 @@ func TestClient_ConcurrentUse(t *testing.T) {
 	wg.Wait()
 }
 
-func TestNewValkey_BuildErrors(t *testing.T) {
+func TestNew_NilStore(t *testing.T) {
 	t.Parallel()
 
-	nilClient := usage.NewValkey(nil)
+	nilClient := usage.New(nil)
 
 	_, err := nilClient.FlagsHourly(t.Context(), flag("a", "f"))
 	require.Error(t, err)

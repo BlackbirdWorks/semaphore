@@ -9,9 +9,9 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 )
 
 // mongoCloseTimeout bounds the disconnect of the client of a reader.
@@ -100,7 +100,7 @@ func openMongoStore(
 
 		usageStore, err := mongostore.New(
 			mongostore.DatabaseFind(reader.client.Database(database)),
-			prefix,
+			mongostore.WithKeyPrefix(prefix),
 			mongostore.WithNow(now),
 			mongostore.WithReadTimeout(readTimeout),
 		)

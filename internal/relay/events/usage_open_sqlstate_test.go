@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

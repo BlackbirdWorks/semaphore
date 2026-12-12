@@ -40,7 +40,7 @@ func TestTablePrefix_ReaderAgrees(t *testing.T) {
 
 			wrote := postgresexporter.CheckTablePrefix(tt.prefix)
 			noQuery := func(context.Context, string, ...any) (pgx.Rows, error) { return nil, errNoQuery }
-			_, read := postgresstore.New(noQuery, tt.prefix)
+			_, read := postgresstore.New(noQuery, postgresstore.WithTablePrefix(tt.prefix))
 
 			assert.Equal(t, wrote == nil, read == nil, "the exporter says %v, the reader says %v", wrote, read)
 

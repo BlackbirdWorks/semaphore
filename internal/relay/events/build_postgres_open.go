@@ -8,9 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/sqlstate"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
 )
 
 // openPostgresStore opens the reader store of a postgresql exporter: it makes a pool on the connection of the entry and
@@ -51,7 +51,7 @@ func openPostgresStore(
 
 		usageStore, err := postgresstore.New(
 			pool.Query,
-			prefix,
+			postgresstore.WithTablePrefix(prefix),
 			postgresstore.WithNow(now),
 			postgresstore.WithReadTimeout(readTimeout),
 		)

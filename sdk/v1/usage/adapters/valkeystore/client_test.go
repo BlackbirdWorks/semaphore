@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	valkeygo "github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -73,7 +73,7 @@ func newStore(t *testing.T) (*valkeystore.Store, seeder) {
 
 	client := newFake(t).client
 
-	store, err := valkeystore.New(client, "")
+	store, err := valkeystore.New(client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -99,10 +99,10 @@ func TestNew_Refuses(t *testing.T) {
 
 	client := newFake(t).client
 
-	_, err := valkeystore.New(nil, "")
+	_, err := valkeystore.New(nil)
 	require.ErrorIs(t, err, valkeystore.ErrNilClient)
 
-	_, err = valkeystore.New(client, "a{b")
+	_, err = valkeystore.New(client, valkeystore.WithKeyPrefix("a{b"))
 	require.ErrorIs(t, err, layout.ErrBadPrefix)
 }
 
@@ -111,7 +111,7 @@ func TestStore_Prefix(t *testing.T) {
 
 	client := newFake(t).client
 
-	store, err := valkeystore.New(client, "other:prefix")
+	store, err := valkeystore.New(client, valkeystore.WithKeyPrefix("other:prefix"))
 	require.NoError(t, err)
 
 	keys, err := layout.New("other:prefix")
@@ -124,7 +124,7 @@ func TestStore_Prefix(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), got[0].Buckets[0].Count)
 
-	plain, err := valkeystore.New(client, "")
+	plain, err := valkeystore.New(client)
 	require.NoError(t, err)
 
 	got, err = plain.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
@@ -213,7 +213,7 @@ func TestStore_StoreFaults(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			store, err := valkeystore.New(server.client, "")
+			store, err := valkeystore.New(server.client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultError, 0)

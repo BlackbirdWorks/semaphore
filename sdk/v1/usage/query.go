@@ -187,7 +187,17 @@ func expand[T any](sel []Selector, byName map[string]T, keysOf func(T) []string)
 	return out
 }
 
-// FlagsBetween implements [Reader].
+// FlagsBetween is the count of each selected flag for [from, until): the window also says the effective period, which
+// buckets answered and whether some may have expired. Buckets are hourly when the instant is inside the hourly
+// retention and daily buckets answer the part the hourly ones cannot; the first bucket is counted whole, so the period
+// is rounded outward. The relay's ops API answers from it.
+//
+// A call with no selector returns an empty result and makes no store call. Results follow the order of the selectors,
+// one entry per selected flag (a [Flag] gives exactly one entry, zero count when there is no data; a [FlagSet] gives
+// one entry per flag with usage data, sorted by key); duplicates give duplicates.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod], [ErrResolutionUnavailable], [ErrStore],
+// or the error of the context.
 func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ...Selector) (Window, error) {
 	err := c.ready()
 	if err != nil {
@@ -241,7 +251,10 @@ func (c *Client) between(ctx context.Context, from, until, now time.Time, sel []
 	return out, nil
 }
 
-// FlagsFrom implements [Reader]: [Client.FlagsBetween] until now.
+// FlagsFrom is [Client.FlagsBetween] from the instant until now: the count of each selected flag.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod] (from is not before now),
+// [ErrResolutionUnavailable], [ErrStore], or the error of the context.
 func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector) ([]FlagTotal, error) {
 	err := c.ready()
 	if err != nil {
@@ -255,7 +268,25 @@ func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector)
 	return win.Totals, err
 }
 
-// SeriesBetween implements [Reader].
+// Total is the count of one flag from the instant until now: [Client.FlagsFrom] for a single flag, without the slice.
+// A flag with no usage data is a zero count, not an error; the period is rounded outward like that of FlagsFrom
+// ([FlagTotal.From] says to what).
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod] (from is not before now),
+// [ErrResolutionUnavailable], [ErrStore], or the error of the context.
+func (c *Client) Total(ctx context.Context, from time.Time, flag Flag) (FlagTotal, error) {
+	totals, err := c.FlagsFrom(ctx, from, flag)
+	if err != nil {
+		return FlagTotal{}, err
+	}
+
+	return totals[0], nil
+}
+
+// SeriesBetween is the zero-filled buckets of [from, until) at the granularity for each selected flag.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod], [ErrInvalidGranularity],
+// [ErrResolutionUnavailable], [ErrPeriodTooLarge], [ErrStore], or the error of the context.
 func (c *Client) SeriesBetween(
 	ctx context.Context, from, until time.Time, gran Granularity, sel ...Selector,
 ) (SeriesWindow, error) {
@@ -326,7 +357,10 @@ func (c *Client) series(
 	return out, nil
 }
 
-// FlagsHourly implements [Reader]: every hourly bucket that the retention keeps, up to the current hour.
+// FlagsHourly is every hourly bucket that the retention keeps, up to the current hour.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrResolutionUnavailable], [ErrStore], or the error of the
+// context.
 func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
 	err := c.ready()
 	if err != nil {
@@ -336,7 +370,10 @@ func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries
 	return c.retained(ctx, Hour, c.hourly, DefaultHourlyRetention, sel)
 }
 
-// FlagsDaily implements [Reader]: every daily bucket that the retention keeps, up to the current day.
+// FlagsDaily is every daily bucket that the retention keeps, up to the current day.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrResolutionUnavailable], [ErrStore], or the error of the
+// context.
 func (c *Client) FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
 	err := c.ready()
 	if err != nil {
@@ -366,7 +403,9 @@ func (c *Client) retained(
 	return win.Series, err
 }
 
-// LastUsed implements [Reader].
+// LastUsed is the last use of each selected flag.
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrStore], or the error of the context.
 func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error) {
 	notReady := c.ready()
 	if notReady != nil {
@@ -424,7 +463,13 @@ func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed,
 	return out, nil
 }
 
-// UnusedSince implements [Reader].
+// UnusedSince lists the flags of the set last used before the instant, oldest first (then by key), one page at a
+// time: pass [FlagPage.Next] as [Page.Cursor] for the next page; a page is stable under writes between calls. Last
+// uses have whole-second precision. Only flags used at least once and not yet pruned by the writer can be listed: see
+// [Client.NeverUsed].
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrInvalidPage], [ErrStore], or the error of the context ([ErrScanMoved]
+// is wrapped in [ErrStore]).
 func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error) {
 	err := c.ready()
 	if err != nil {
@@ -467,8 +512,10 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 	return out, nil
 }
 
-// NeverUsed implements [Reader]: a flag is never used when the store has no last use for it, so "never" means "not
-// since [Client.Horizon]".
+// NeverUsed returns those of the known flags that the store has no last use for, in the order given: "never" means
+// "not since [Client.Horizon]".
+//
+// Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrStore], or the error of the context.
 func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 	err := c.ready()
 	if err != nil {
@@ -496,7 +543,12 @@ func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 	return never, nil
 }
 
-// Horizon implements [Reader].
+// Horizon is the oldest instant that the last-use data can still tell about: a flag that is absent from
+// [Client.NeverUsed] answers, or from [Client.UnusedSince] pages, was not used since the horizon at most, and anything
+// older is unknown. The zero time means "unknown": the writer never prunes, or the client was not told that it does
+// (see [WithLastUsedRetention]).
+//
+// Errors: [ErrNilStore] or the error of the context; it asks the store nothing.
 func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 	err := c.ready()
 	if err != nil {

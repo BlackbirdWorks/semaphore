@@ -36,7 +36,7 @@ func openRedisStore(dialer func() (redis.UniversalClient, error), keyPrefix stri
 
 		usageStore, err := redisstore.New(
 			reader.client,
-			keyPrefix,
+			redisstore.WithKeyPrefix(keyPrefix),
 			redisstore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
 		)
 		if err != nil {

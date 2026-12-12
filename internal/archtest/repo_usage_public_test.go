@@ -34,9 +34,9 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
-		"store": "store", "layout": "layout", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
-		"adapters/postgresstore": "postgresstore", "sqlstate": "sqlstate",
-		"adapters/mongostore": "mongostore", "mongoschema": "mongoschema", "dynamoschema": "dynamoschema",
+		"store": "store", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
+		"adapters/postgresstore": "postgresstore",
+		"adapters/mongostore":    "mongostore",
 		"adapters/dynamodbstore": "dynamodbstore",
 		"usagetest":              "usagetest", "internal/kvstore": "kvstore",
 	} {
@@ -59,25 +59,36 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 // publicUsageModule is the import path of the public usage family.
 const publicUsageModule = "github.com/blackbirdworks/semaphore/sdk/v1/usage"
 
-// usageProductFiles lists the non-test Go files of the public usage packages (the package, store, layout,
-// adapters/valkeystore and usagetest), as paths.
+// usagekitDir and usagekitModule are the helper packages of the family (key layout, SQLSTATE, DynamoDB and MongoDB
+// schemas) that the exporters and the relay share with the adapters; users never import them, and they follow the
+// same import boundary as the public packages.
+const (
+	usagekitDir    = "../../internal/usagekit"
+	usagekitModule = "github.com/blackbirdworks/semaphore/internal/usagekit"
+)
+
+// usageProductFiles lists the non-test Go files of the public usage packages (the package, store,
+// adapters/valkeystore and usagetest) and of internal/usagekit, as paths.
 func usageProductFiles(t *testing.T) []string {
 	t.Helper()
 
 	var files []string
 
-	err := filepath.WalkDir(publicUsageDir, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
+	for _, dir := range []string{publicUsageDir, usagekitDir} {
+		err := filepath.WalkDir(dir, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
 
-		if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-			files = append(files, path)
-		}
+			if !entry.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				files = append(files, path)
+			}
 
-		return nil
-	})
-	require.NoError(t, err)
+			return nil
+		})
+		require.NoError(t, err)
+	}
+
 	require.NotEmpty(t, files)
 
 	return files
@@ -94,13 +105,14 @@ const pkgPgx = "github.com/jackc/pgx/v5"
 // adapter and the mongoschema package that it shares with the exporter.
 const pkgMongo = "go.mongodb.org/mongo-driver/v2"
 
-// pkgAWS is the module of the AWS SDK for Go v2, the only public usage package that may import it is the dynamodbstore
-// adapter (dynamoschema stays free of it).
+// pkgAWS is the module of the AWS SDK for Go v2, the only public usage packages that may import it are the
+// dynamodbstore and dynamodbrollup adapters and the internal dynamoitems package that they share (dynamoschema stays
+// free of it).
 const pkgAWS = "github.com/aws/aws-sdk-go-v2"
 
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
 // the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only, the
-// AWS SDK in the dynamodbstore adapter only, and valkey-go anywhere else.
+// AWS SDK in the dynamodbstore and dynamodbrollup adapters and dynamoitems only, and valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
@@ -115,7 +127,9 @@ func driverAllowed(path, importPath string) bool {
 	case underModule(importPath, pkgMongo):
 		return inMongo
 	case underModule(importPath, pkgAWS):
-		return strings.Contains(slashed, "/adapters/dynamodbstore/")
+		return strings.Contains(slashed, "/adapters/dynamodbstore/") ||
+			strings.Contains(slashed, "/adapters/dynamodbrollup/") ||
+			strings.Contains(slashed, "/internal/dynamoitems/")
 	case importPath == pkgValkeyGo:
 		return !inRedis && !inPgx && !inMongo
 	}
@@ -126,6 +140,12 @@ func driverAllowed(path, importPath string) bool {
 // underModule reports that the import path is the module or a package of it.
 func underModule(importPath, module string) bool {
 	return importPath == module || strings.HasPrefix(importPath, module+"/")
+}
+
+// inUsageFamily reports that the import path is a package of the public usage family or of its helpers.
+func inUsageFamily(importPath string) bool {
+	return importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/") ||
+		strings.HasPrefix(importPath, usagekitModule+"/")
 }
 
 // TestUsagePublic_ImportBoundary fails when a public usage package imports anything but the standard library, valkey-go
@@ -148,7 +168,7 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 			importPath, _ := strconv.Unquote(spec.Path.Value)
 			first, _, _ := strings.Cut(importPath, "/")
 			standard := !strings.Contains(first, ".")
-			family := importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/")
+			family := inUsageFamily(importPath)
 			testSupport := support &&
 				(importPath == "testing" || strings.HasPrefix(importPath, "github.com/stretchr/testify"))
 

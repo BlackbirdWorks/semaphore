@@ -19,9 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -67,6 +67,9 @@ type fakeTable struct {
 var _ dynamodbstore.Client = (*fakeTable)(nil)
 
 // strOf is the string of an attribute value.
+// codeValidation is the code of an answer that is about the request, not the run.
+const codeValidation = "ValidationException"
+
 func strOf(attr types.AttributeValue) string {
 	got, _ := attr.(*types.AttributeValueMemberS)
 	if got == nil {
@@ -357,9 +360,9 @@ func hostile(code string) error {
 func newStore(t *testing.T, fake *fakeTable, opts ...dynamodbstore.Option) *dynamodbstore.Store {
 	t.Helper()
 
-	opts = append([]dynamodbstore.Option{dynamodbstore.WithNow(now)}, opts...)
+	opts = append([]dynamodbstore.Option{dynamodbstore.WithNow(now), dynamodbstore.WithTable(tableName)}, opts...)
 
-	reader, err := dynamodbstore.New(fake, tableName, opts...)
+	reader, err := dynamodbstore.New(fake, opts...)
 	require.NoError(t, err)
 
 	return reader

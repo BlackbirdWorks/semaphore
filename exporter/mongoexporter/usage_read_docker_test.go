@@ -129,7 +129,7 @@ func (s *servers) pairOn(t *testing.T, lastUsedRetention time.Duration, now func
 	database := s.admin.Database(name)
 	log := &findLog{inner: mongostore.DatabaseFind(database)}
 
-	reader, err := mongostore.New(log.find, "", mongostore.WithNow(now))
+	reader, err := mongostore.New(log.find, mongostore.WithNow(now))
 	require.NoError(t, err)
 
 	return &pair{reader: reader, seed: exporterSeeder{tb: t, exp: exp}, exp: exp, base: database, finds: log}
@@ -623,7 +623,7 @@ func TestStore_RealServer_Denied(t *testing.T) {
 		return rig.base.Collection(collection).Find(ctx, bson.D{{Key: "$nope", Value: 1}}, opts)
 	})
 
-	reader, err := mongostore.New(bad, "")
+	reader, err := mongostore.New(bad)
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(ctx, "s", nil)

@@ -9,11 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
-// TestClient_Unusable: a client without a store, without a Valkey client, with a bad prefix, or a zero client never
+// TestClient_Unusable: a client without a store, or a zero client never
 // panics: every call returns the programming error, which is not an ErrStore (a retry cannot cure it).
 func TestClient_Unusable(t *testing.T) {
 	t.Parallel()
@@ -29,11 +30,6 @@ func TestClient_Unusable(t *testing.T) {
 		name    string
 	}{
 		{client: usage.New(nil), wantErr: usage.ErrNilStore, name: "New(nil)"},
-		{client: usage.NewValkey(nil), wantErr: usage.ErrNilClient, name: "NewValkey(nil)"},
-		{
-			client: usage.NewValkey(env.client, usage.WithKeyPrefix("a{b")), wantErr: usage.ErrBadPrefix,
-			name: "bad prefix",
-		},
 		{client: &usage.Client{}, wantErr: usage.ErrNilStore, name: "zero client"},
 		{client: nilClient, wantErr: usage.ErrNilStore, name: "nil client"},
 	}
@@ -112,7 +108,10 @@ func TestClient_NilOptions(t *testing.T) {
 	_, err := plain.FlagsFrom(t.Context(), at(nowDay-1, 0, 0), flag("s", "f"))
 	require.NoError(t, err)
 
-	remote := usage.NewValkey(env.client, nil, nilOption, usage.WithClock(now))
+	backend, err := valkeystore.New(env.client)
+	require.NoError(t, err)
+
+	remote := usage.New(backend, nil, nilOption, usage.WithClock(now))
 	_, err = remote.FlagsFrom(t.Context(), at(nowDay-1, 0, 0), flag("s", "f"))
 	require.NoError(t, err)
 }

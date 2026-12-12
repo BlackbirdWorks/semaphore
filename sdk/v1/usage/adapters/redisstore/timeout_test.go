@@ -36,7 +36,7 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := redisstore.New(client, "")
+			reader, err := redisstore.New(client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)
@@ -63,7 +63,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 			server := newFake(t)
 			server.store.Inject(valkeyfake.FaultHang, 0)
 
-			reader, err := redisstore.New(server.client, "", redisstore.WithReadTimeout(50*time.Millisecond))
+			reader, err := redisstore.New(server.client, redisstore.WithReadTimeout(50*time.Millisecond))
 			require.NoError(t, err)
 
 			guard, cancel := context.WithTimeout(t.Context(), 30*time.Second)

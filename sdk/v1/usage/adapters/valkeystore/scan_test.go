@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -42,7 +42,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 
 			server := newFake(t)
 
-			scanner, err := valkeystore.New(server.client, "")
+			scanner, err := valkeystore.New(server.client)
 			require.NoError(t, err)
 
 			keys, err := layout.New("")
@@ -99,7 +99,7 @@ func newScanRig(t *testing.T, members map[string]int64, hook func(rig *scanRig, 
 
 	server := newFake(t)
 
-	scanner, err := valkeystore.New(server.client, "")
+	scanner, err := valkeystore.New(server.client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -250,7 +250,7 @@ func TestStore_Scan_NeverSettles(t *testing.T) {
 	_, err := rig.store.Scan(t.Context(), "s", time.Unix(100, 0), store.Page{Cursor: cursor, Limit: 10})
 	require.ErrorIs(t, err, valkeystore.ErrScanMoved)
 
-	reader := usage.NewValkey(rig.server.client, usage.WithClock(now))
+	reader := usage.New(rig.store, usage.WithClock(now))
 
 	_, err = reader.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, time.Unix(100, 0), usage.Page{Cursor: cursor})
 	require.ErrorIs(t, err, usage.ErrStore)

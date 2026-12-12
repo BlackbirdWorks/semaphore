@@ -14,9 +14,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -179,7 +179,7 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	w.table.Advance(firstPass())
 	first.tick(w.table.Now())
 
-	markers, err := first.exp.Roller.PeekMarkers(t.Context(), []dynamodbstore.BucketRef{
+	markers, err := first.exp.Roller.PeekMarkers(t.Context(), []dynamodbrollup.BucketRef{
 		{FlagSet: globalSet, Kind: store.Hour, Start: hourOfStart()},
 	})
 	require.NoError(t, err)
@@ -329,12 +329,12 @@ func TestExporter_RollUpDuty_CloseDuringFold(t *testing.T) {
 // markerAt is the marker of one bucket, read as the duty reads it.
 func markerAt(
 	t *testing.T, roller dynamodbexporter.Roller, res store.Granularity, start time.Time,
-) dynamodbstore.Marker {
+) dynamodbrollup.Marker {
 	t.Helper()
 
 	got, err := roller.PeekMarkers(
 		t.Context(),
-		[]dynamodbstore.BucketRef{{FlagSet: globalSet, Kind: res, Start: start}},
+		[]dynamodbrollup.BucketRef{{FlagSet: globalSet, Kind: res, Start: start}},
 	)
 	require.NoError(t, err)
 	require.Len(t, got, 1)

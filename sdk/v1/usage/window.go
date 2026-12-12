@@ -1,6 +1,6 @@
 package usage
 
-// Window is the answer of [Reader.FlagsBetween].
+// Window is the answer of [Client.FlagsBetween].
 type Window struct {
 	// Period is the effective period: the asked one rounded outward to whole hours (or days).
 	Period Period
@@ -17,7 +17,7 @@ type Window struct {
 	Mixed bool
 }
 
-// SeriesWindow is the answer of [Reader.SeriesBetween].
+// SeriesWindow is the answer of [Client.SeriesBetween].
 type SeriesWindow struct {
 	// Period is the effective period: the asked one rounded outward to whole buckets.
 	Period Period

@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 )
 
 // TestUsageOps_RealValkeyEqualsPublicReader runs the whole path against a real server: evaluations on the main port,
@@ -67,7 +68,10 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 
 	require.Eventually(t, func() bool { return rig.core.Usage().Stats().Drains > before }, waitBound, time.Millisecond)
 
-	own := usage.NewValkey(store.client, usage.WithKeyPrefix(opsUsagePrefix), usage.WithClock(clk.Now))
+	backend, err := valkeystore.New(store.client, valkeystore.WithKeyPrefix(opsUsagePrefix))
+	require.NoError(t, err)
+
+	own := usage.New(backend, usage.WithClock(clk.Now))
 
 	from, until := usageEpoch(), usageEpoch().Add(time.Hour)
 	query := "?from=" + from.Format(time.RFC3339) + "&to=" + until.Format(time.RFC3339)

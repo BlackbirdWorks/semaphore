@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

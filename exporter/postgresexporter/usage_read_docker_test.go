@@ -91,7 +91,7 @@ func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (*pos
 	// the pool is closed by the cleanup of openPool, after the exporter: the exporter must not close it first
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	reader, err := postgresstore.New(pool.Query, "", postgresstore.WithNow(readNow))
+	reader, err := postgresstore.New(pool.Query, postgresstore.WithNow(readNow))
 	require.NoError(t, err)
 
 	return reader, exporterSeeder{tb: t, exp: exp}
@@ -168,7 +168,7 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	reader, err := postgresstore.New(pool.Query, "", postgresstore.WithNow(clock.Now))
+	reader, err := postgresstore.New(pool.Query, postgresstore.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	used := readNow().Add(-10 * time.Minute)
@@ -218,7 +218,7 @@ func TestStore_RealServer_MissingTables(t *testing.T) {
 
 	pool := openPool(t, startDatabase(t))
 
-	reader, err := postgresstore.New(pool.Query, "", postgresstore.WithNow(readNow))
+	reader, err := postgresstore.New(pool.Query, postgresstore.WithNow(readNow))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), "s", nil)

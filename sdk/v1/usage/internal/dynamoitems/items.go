@@ -1,4 +1,9 @@
-package dynamodbstore
+// Package dynamoitems is what the DynamoDB usage reader and the roll-up share: the layout of the items of the usage
+// table (key builders, the expressions that the reads send, the parsing of an item that skips what the exporter could
+// not have written), the calls that every read makes (a Query with its pages, a BatchGetItem with the repeats of its
+// unprocessed keys, bounded parallel runs) and the shard aggregates a read collects. It is internal to the usage SDK:
+// the adapters are its only users.
+package dynamoitems
 
 import (
 	"strconv"
@@ -6,31 +11,31 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
 // The names of the expression placeholders, and the expressions that the reads send.
 const (
-	nameCondExp  = "#exp"
-	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts, #gen"
-	nameCounts   = "#c"
-	filterLive   = "attribute_not_exists(#exp) OR #exp > :now"
-	valNow       = ":now"
-	keyCondition = "#gpk = :p AND #gsk < :end"
-	partitionEq  = "#pk = :p"
-	valP         = ":p"
-	valEnd       = ":end"
+	NameCondExp  = "#exp"
+	NameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts, #gen"
+	NameCounts   = "#c"
+	FilterLive   = "attribute_not_exists(#exp) OR #exp > :now"
+	ValNow       = ":now"
+	KeyCondition = "#gpk = :p AND #gsk < :end"
+	PartitionEq  = "#pk = :p"
+	ValP         = ":p"
+	ValEnd       = ":end"
 )
 
-// names are the placeholders of the attribute names that the expressions use.
-func names() map[string]string {
+// Names are the placeholders of the attribute names that the expressions use.
+func Names() map[string]string {
 	return map[string]string{
 		"#pk":        dynamoschema.AttrPK,
 		"#sk":        dynamoschema.AttrSK,
 		"#n":         dynamoschema.AttrN,
-		nameCounts:   dynamoschema.AttrCounts,
+		NameCounts:   dynamoschema.AttrCounts,
 		"#at":        dynamoschema.AttrAt,
-		nameCondExp:  dynamoschema.AttrExp,
+		NameCondExp:  dynamoschema.AttrExp,
 		"#gpk":       dynamoschema.AttrGPK,
 		"#gsk":       dynamoschema.AttrGSK,
 		"#pass":      dynamoschema.AttrPass,
@@ -41,16 +46,18 @@ func names() map[string]string {
 	}
 }
 
-func strAttr(value string) *types.AttributeValueMemberS {
+// StrAttr is a string attribute.
+func StrAttr(value string) *types.AttributeValueMemberS {
 	return &types.AttributeValueMemberS{Value: value}
 }
 
-func numAttr(value int64) *types.AttributeValueMemberN {
+// NumAttr is a number attribute.
+func NumAttr(value int64) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(value, 10)}
 }
 
-// text is the string attribute of the item.
-func text(item map[string]types.AttributeValue, name string) (string, bool) {
+// Text is the string attribute of the item.
+func Text(item map[string]types.AttributeValue, name string) (string, bool) {
 	got, ok := item[name].(*types.AttributeValueMemberS)
 	if !ok || got == nil {
 		return "", false
@@ -59,8 +66,8 @@ func text(item map[string]types.AttributeValue, name string) (string, bool) {
 	return got.Value, true
 }
 
-// number is the attribute of the item that holds a whole number of 64 bits.
-func number(item map[string]types.AttributeValue, name string) (int64, bool) {
+// Number is the attribute of the item that holds a whole number of 64 bits.
+func Number(item map[string]types.AttributeValue, name string) (int64, bool) {
 	got, ok := item[name].(*types.AttributeValueMemberN)
 	if !ok || got == nil {
 		return 0, false
@@ -155,48 +162,48 @@ func signOf(text string) (string, string) {
 	return "", text
 }
 
-// live reports that the item has not expired: no "exp" never expires; an "exp" that is not a number is not an item of
+// Live reports that the item has not expired: no "exp" never expires; an "exp" that is not a number is not an item of
 // the exporter, so it is not live either.
-func live(item map[string]types.AttributeValue, now int64) bool {
+func Live(item map[string]types.AttributeValue, now int64) bool {
 	if _, held := item[dynamoschema.AttrExp]; !held {
 		return true
 	}
 
-	expires, ok := number(item, dynamoschema.AttrExp)
+	expires, ok := Number(item, dynamoschema.AttrExp)
 
 	return ok && expires > now
 }
 
-// bucketItem is a counter of the exporter.
-type bucketItem struct {
-	flag string
-	n    int64
+// BucketItem is a counter of the exporter.
+type BucketItem struct {
+	Flag string
+	N    int64
 }
 
-// readBucket reads an item of a counter of the shared layout of earlier versions at the partition: a flag that was
+// ReadBucket reads an item of a counter of the shared layout of earlier versions at the partition: a flag that was
 // storable then, a count that is a whole number
 // that is not negative, a live expiry.
-func readBucket(item map[string]types.AttributeValue, partition string, now int64) (bucketItem, bool) {
-	key, okPK := text(item, dynamoschema.AttrPK)
-	flag, okSK := text(item, dynamoschema.AttrSK)
-	count, okN := number(item, dynamoschema.AttrN)
+func ReadBucket(item map[string]types.AttributeValue, partition string, now int64) (BucketItem, bool) {
+	key, okPK := Text(item, dynamoschema.AttrPK)
+	flag, okSK := Text(item, dynamoschema.AttrSK)
+	count, okN := Number(item, dynamoschema.AttrN)
 
 	if !okPK || !okSK || !okN || key != partition || count < 0 || !dynamoschema.HoldableFlag(flag) ||
-		!live(item, now) {
-		return bucketItem{}, false
+		!Live(item, now) {
+		return BucketItem{}, false
 	}
 
-	return bucketItem{flag: flag, n: count}, true
+	return BucketItem{Flag: flag, N: count}, true
 }
 
-// readPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose
+// ReadPacked reads an item of a packed counter at the partition: the total of each flag of its map, for an item whose
 // key is the partition and whose expiry is live. An entry that is not a whole number that is not negative, or whose
 // flag cannot be stored, is skipped (the exporter did not write it); so is an item with no map.
-func readPacked(item map[string]types.AttributeValue, partition string, now int64) map[string]int64 {
-	key, okPK := text(item, dynamoschema.AttrPK)
+func ReadPacked(item map[string]types.AttributeValue, partition string, now int64) map[string]int64 {
+	key, okPK := Text(item, dynamoschema.AttrPK)
 	totals, okC := item[dynamoschema.AttrCounts].(*types.AttributeValueMemberM)
 
-	if !okPK || !okC || totals == nil || key != partition || !live(item, now) {
+	if !okPK || !okC || totals == nil || key != partition || !Live(item, now) {
 		return nil
 	}
 
@@ -219,30 +226,30 @@ func readPacked(item map[string]types.AttributeValue, partition string, now int6
 	return out
 }
 
-// lastItem is a last use of the exporter.
-type lastItem struct {
-	flag string
-	at   int64
+// LastItem is a last use of the exporter.
+type LastItem struct {
+	Flag string
+	At   int64
 }
 
-// readLast reads an item of a last use of the flag set: the key, the time and the keys of the index agree.
-func readLast(item map[string]types.AttributeValue, flagSet string, now int64) (lastItem, bool) {
+// ReadLast reads an item of a last use of the flag set: the key, the time and the keys of the index agree.
+func ReadLast(item map[string]types.AttributeValue, flagSet string, now int64) (LastItem, bool) {
 	partition := dynamoschema.LastPK(flagSet)
-	key, okPK := text(item, dynamoschema.AttrPK)
-	flag, okSK := text(item, dynamoschema.AttrSK)
-	gpk, okGPK := text(item, dynamoschema.AttrGPK)
-	gsk, okGSK := text(item, dynamoschema.AttrGSK)
-	usedAt, okAt := number(item, dynamoschema.AttrAt)
+	key, okPK := Text(item, dynamoschema.AttrPK)
+	flag, okSK := Text(item, dynamoschema.AttrSK)
+	gpk, okGPK := Text(item, dynamoschema.AttrGPK)
+	gsk, okGSK := Text(item, dynamoschema.AttrGSK)
+	usedAt, okAt := Number(item, dynamoschema.AttrAt)
 
 	if !okPK || !okSK || !okGPK || !okGSK || !okAt || key != partition || gpk != partition ||
-		!dynamoschema.HoldableFlag(flag) || !live(item, now) {
-		return lastItem{}, false
+		!dynamoschema.HoldableFlag(flag) || !Live(item, now) {
+		return LastItem{}, false
 	}
 
 	want, ok := dynamoschema.LastGSK(usedAt, flag)
 	if !ok || gsk != want {
-		return lastItem{}, false
+		return LastItem{}, false
 	}
 
-	return lastItem{flag: flag, at: usedAt}, true
+	return LastItem{Flag: flag, At: usedAt}, true
 }

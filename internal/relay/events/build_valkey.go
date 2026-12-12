@@ -132,7 +132,7 @@ func openValkeyStore(dialer func() (valkey.Client, error), keyPrefix string) ope
 
 		store, err := valkeystore.New(
 			client,
-			keyPrefix,
+			valkeystore.WithKeyPrefix(keyPrefix),
 			valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
 		)
 		if err != nil {
