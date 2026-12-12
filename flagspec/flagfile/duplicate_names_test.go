@@ -330,7 +330,7 @@ func TestParseProblem(t *testing.T) {
 		{name: "toml: no repeat, the failure stays", format: formatTOML, body: brokenTOML,
 			wantErr: "could not parse file (toml): decoding the flags: "},
 		{name: "yaml: no repeat, the failure stays", format: formatYAML, body: "h:\n  variations: 5\n",
-			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: line 2: "},
+			wantErr: "could not parse file (yaml): decoding the flags: flag \"h\": yaml: unmarshal errors: line 2: "},
 		{name: "a file that parses", format: formatYAML, body: "g:\n  x: 1\n"},
 		{name: "yaml syntax error with no repeat", format: formatYAML, body: brokenYAML,
 			wantErr: "could not parse file (yaml): decoding the flags: yaml: line 1: "},

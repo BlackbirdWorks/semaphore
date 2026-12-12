@@ -252,7 +252,7 @@ func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *par
 
 	err := tree.Decode(&raw)
 	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(namingFlag(tree, err)))}
 	}
 
 	out := &parsedFlags{
@@ -443,4 +443,24 @@ func (c *checkResults) report(sources map[string]flagSource, entries []flagspec.
 	}
 
 	return len(all), CapUnknownFieldPaths(all)
+}
+
+// namingFlag says which flag a decode failure of a whole file belongs to, as the engine parser does ([dto]): it decodes
+// the flags one at a time and names the first one that fails. A file that is not a plain mapping, or a failure that no
+// single flag shows, keeps err as it is.
+func namingFlag(tree *flagspec.FlagsTree, err error) error {
+	entries, plain := tree.Entries()
+	if !plain {
+		return err
+	}
+
+	for i := range entries {
+		one := make(map[string]dto.DTO, 1)
+
+		if tree.DecodeEntries(entries[i:i+1], &one) != nil {
+			return fmt.Errorf("flag %q: %w", entries[i].Name, err)
+		}
+	}
+
+	return err
 }

@@ -84,10 +84,15 @@ func decodeUTC(data []byte, out any) error {
 	return nil
 }
 
-// wrapTOML is err, which the decoder of the library gave, with its message and its type kept.
+// wrapTOML is err, which the decoder of the library gave, with its message and its type kept (and the flag key).
 func wrapTOML(err error) error {
 	if err == nil {
 		return nil
+	}
+
+	// a value that is not read names its flag, as a JSON file does: the first key of the failure is the flag key
+	if decodeErr, ok := errors.AsType[*toml.DecodeError](err); ok && len(decodeErr.Key()) > 0 {
+		return fmt.Errorf("flag %q: %w", decodeErr.Key()[0], err)
 	}
 
 	return fmt.Errorf("%w", err)

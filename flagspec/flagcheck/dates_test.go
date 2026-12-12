@@ -95,7 +95,7 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatYAML, name: "no zone",
 			literal:   dateNoZone,
 			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
 		},
 		{
@@ -107,7 +107,7 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatYAML, name: "space and zone",
 			literal:   "2030-01-01 12:00:00Z",
 			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01 12:00:00Z\" as \"2006-01-02" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01 12:00:00Z\" as \"2006-01-02" +
 				"T15:04:05Z07:00\": cannot parse \" 12:00:00Z\" as \"T\"",
 		},
 		{
@@ -124,21 +124,21 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatYAML, name: "lower case t and z",
 			literal:   "2030-01-01t12:00:00z",
 			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
 				"T15:04:05Z07:00\": cannot parse \"t12:00:00z\" as \"T\"",
 		},
 		{
 			format: formatYAML, name: "no seconds",
 			literal:   "2030-01-01T12:00Z",
 			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01T12:00Z\" as \"2006-01-02T15" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00Z\" as \"2006-01-02T15" +
 				":04:05Z07:00\": cannot parse \"Z\" as \":\"",
 		},
 		{
 			format: formatYAML, name: "unix seconds",
 			literal:   "1893499200",
 			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: parsing time \"1893499200\" as \"2006-01-02T15:04:05Z" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"1893499200\" as \"2006-01-02T15:04:05Z" +
 				"07:00\": cannot parse \"499200\" as \"-\"",
 		},
 		{
@@ -150,21 +150,21 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatYAML, name: "quoted no zone",
 			literal:   quoted(dateNoZone),
 			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
 		},
 		{
 			format: formatYAML, name: "quoted space",
 			literal:   quoted(dateSpace),
 			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \" 12:00:00\" as \"T\"",
 		},
 		{
 			format: formatYAML, name: "quoted date only",
 			literal:   quoted(dateOnly),
 			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
+			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
 				"07:00\": cannot parse \"\" as \"T\"",
 		},
 		{
@@ -256,7 +256,7 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatTOML, name: "short month",
 			literal:   "2030-1-1T12:00:00Z",
 			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: toml: dates are expected to have the format YYYY-M" +
+			wantDecode: "decoding the flags: flag \"f\": toml: dates are expected to have the format YYYY-M" +
 				"M-DD",
 		},
 		{
@@ -268,14 +268,14 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatTOML, name: "quoted no zone",
 			literal:   quoted(dateNoZone),
 			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: toml: parsing time \"2030-01-01T12:00:00\" as \"2006-" +
+			wantDecode: "decoding the flags: flag \"f\": toml: parsing time \"2030-01-01T12:00:00\" as \"2006-" +
 				"01-02T15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
 		},
 		{
 			format: formatTOML, name: "quoted date only",
 			literal:   quoted(dateOnly),
 			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: toml: parsing time \"2030-01-01\" as \"2006-01-02T15:" +
+			wantDecode: "decoding the flags: flag \"f\": toml: parsing time \"2030-01-01\" as \"2006-01-02T15:" +
 				"04:05Z07:00\": cannot parse \"\" as \"T\"",
 		},
 	}

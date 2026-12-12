@@ -31,7 +31,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = yaml.Unmarshal(loadedFlags, &newFlags)
+		err = nameYAMLFlag(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
 	}
 
 	if err != nil {
@@ -127,4 +127,31 @@ var errTrailingData = errors.New("invalid data after the top-level value")
 // A reader that decodes the file by another path reports its failure the same way.
 func DecodeFlagsError(err error) error {
 	return fmt.Errorf("decoding the flags: %w", err)
+}
+
+// nameYAMLFlag says which flag a failure to decode a YAML file belongs to, as a JSON file does: it decodes the flags
+// one at a time and names the first one that fails. A failure that no single flag shows (a syntax error, a file that is
+// not a mapping) is err as it is.
+func nameYAMLFlag(data []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var root yaml.Node
+
+	if yaml.Unmarshal(data, &root) != nil || len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
+		return err
+	}
+
+	pairs := root.Content[0].Content
+
+	for i := 0; i+1 < len(pairs); i += 2 {
+		var flag DTO
+
+		if pairs[i+1].Decode(&flag) != nil {
+			return fmt.Errorf("flag %q: %w", pairs[i].Value, err)
+		}
+	}
+
+	return err
 }
