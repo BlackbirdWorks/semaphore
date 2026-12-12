@@ -91,6 +91,55 @@ A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its memb
 
 A prefix without the set is found by `SCAN MATCH <prefix>*` over the **whole database**, at every poll, and every value under it is read again. The relay says so once in the log (`the prefix has no sorted set <prefix>:updated ... by a SCAN of the whole database`). The cost is every key of the database, every poll: keep such flags in a database of their own (`db`), or let the writer keep the sorted set. Verified against a real Valkey: with 200 flags and 100,000 other keys the first read of an indexed prefix sent the `SCAN` of the drift scan (at least 100 calls, one for each 1,000 keys) and a full read 10 minutes later sent none, and the read with no index sent that many at every full read.
 
+### Writing the index
+
+The relay never writes the set: the writer keeps it. Give the member the time of the server (`TIME`) as score, in milliseconds. Two ways, both with the prefix `{goff}:` in this example (the flag key is `{goff}:new-checkout`, the set is `{goff}::updated`).
+
+One script, atomic. The hash tag keeps the key and the set in one slot of a cluster; without it the script fails with `CROSSSLOT`:
+
+```lua
+-- KEYS[1] flag key, KEYS[2] set key (prefix .. ":updated"), ARGV[1] value ("" deletes), ARGV[2] member (the key)
+if ARGV[1] == "" then
+  redis.call("ZREM", KEYS[2], ARGV[2]); redis.call("DEL", KEYS[1])
+else
+  local t = redis.call("TIME")
+  redis.call("ZADD", KEYS[2], t[1] * 1000 + math.floor(t[2] / 1000), ARGV[2])
+  redis.call("SET", KEYS[1], ARGV[1])
+end
+return 1
+```
+
+```shell
+valkey-cli --eval write.lua '{goff}:new-checkout' '{goff}::updated' , "$(cat new-checkout.json)" '{goff}:new-checkout'
+```
+
+Or two commands, always in this order:
+
+- Write: `ZADD` the member (score from `TIME`), then `SET` the key.
+- Delete: `ZREM` the member, then `DEL` the key.
+
+The other order (`SET` then `ZADD`, or `DEL` then `ZREM`) is not supported: a poll does not see the change until the next full read, up to 10 minutes later.
+
+A writer that stops between the two commands leaves a member with no key (a new flag is not served and the relay logs a warning once) or a key with no member (a deleted flag is gone at once). Do not give the flag keys a TTL, and use `noeviction` (or a volatile policy with no TTL on them): a key that disappears while its member stays is seen at the next full read, up to 10 minutes later.
+
+### What `/info` shows
+
+For each `flagFiles` entry that was read, `/info` lists under `incremental` the counters of its reads, with no keys and no flag content:
+
+| Field | Meaning |
+|---|---|
+| `fullReads`, `deltaReads` | Reads of the whole prefix, and reads of only the changed keys |
+| `lastFullReason` | Why the last full read happened: `first`, `mismatch`, `noUpdateTime`, `backstop`, `reconcile`, `noCount` or `deltaUnavailable` |
+| `deltaUnavailable` | `true` while the server cannot answer the delta (the index is missing or refused): every read is a full read |
+| `countOffset`, `unreconciled` | The set and the keys differ by a constant (a member with no key): `unreconciled` is `true` and the flags served are the keys that exist |
+| `unreadableItems` | Keys whose value cannot be read as a flag now; the flag keeps its last good definition |
+| `fullRereads` | Full reads done again because the keys and the set disagreed while it read; a count that keeps rising is a store whose keys and members differ |
+
+### What is not verified
+
+- Verified against real servers: Valkey 8 and Redis 7 (one node, a user with the restricted ACL, a concurrent writer, a string at the set key), Redis 8 and Valkey 9 with the go-redis store, and a real Valkey cluster of three primaries (a prefix with a hash tag by script, one without by two commands).
+- Not verified on a real server: eviction under `maxmemory` (only a manual `DEL`), a failover with asynchronous replication, a slot migration during a full read.
+
 The relay does not build the index. There is no command in this release that builds it from existing keys: have the writer keep it, or add the members once with `ZADD <prefix>:updated <unix milliseconds> <flag key>` for each key.
 
 ## Limits

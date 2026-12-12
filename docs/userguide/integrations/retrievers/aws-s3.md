@@ -37,6 +37,10 @@ new-checkout:
   defaultRule: {variation: enabled}
 ```
 
+## The prefix
+
+The relay lists the keys that start with `prefix`. A `prefix` that does not end with a slash gets one, so `prefix: flags` reads `flags/`: it never reads `flags-old/checkout.yaml`. Write the slash anyway, so the setting says what it reads.
+
 ## Options
 
 | Key | Type | Default | Meaning |
