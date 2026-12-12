@@ -1,10 +1,14 @@
 package dto_test
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
@@ -118,4 +122,102 @@ func TestConvertToFlagStruct_JSONNull(t *testing.T) {
 	flags, err := dto.ConvertToFlagStruct([]byte(`null`), formatJSON)
 	require.NoError(t, err)
 	assert.Nil(t, flags)
+}
+
+func TestConvertToFlagStruct_NamesTheFlag(t *testing.T) {
+	t.Parallel()
+
+	const good = "ok:\n  variations: {a: true}\n"
+
+	tests := []struct {
+		name    string
+		format  string
+		content string
+		want    string
+		notWant string
+	}{
+		{
+			name:    "yaml, the last flag",
+			format:  formatYAML,
+			content: good + "second:\n  variations: {a: true}\nlast:\n  variations: 1\n",
+			want:    `flag "last": `,
+			notWant: `flag "ok"`,
+		},
+		{
+			name:    "yaml, a nested rule",
+			format:  formatYAML,
+			content: good + "nested:\n  variations: {a: true}\n  targeting:\n    - query: a\n      variation: [1]\n",
+			want:    `flag "nested": `,
+			notWant: `flag "ok"`,
+		},
+		{
+			name:    "yaml, a key with a quote and a line break",
+			format:  formatYAML,
+			content: "\"a\\\"b\\nc\":\n  variations: 1\n",
+			want:    `flag "a\"b\nc": `,
+		},
+		{
+			name:    "yaml, a very long key",
+			format:  formatYAML,
+			content: strings.Repeat("k", 500) + ":\n  variations: 1\n",
+			want:    `flag "` + strings.Repeat("k", 63) + `…": `,
+			notWant: strings.Repeat("k", 65),
+		},
+		{
+			name:    "yaml, an error no flag shows",
+			format:  formatYAML,
+			content: good + "bad: [\n",
+			notWant: "flag ",
+		},
+		{name: "yaml, not a mapping", format: formatYAML, content: "- 1\n- 2\n", notWant: "flag "},
+		{
+			name:    "toml, the last flag",
+			format:  formatTOML,
+			content: "[ok]\n[ok.variations]\na = true\n[last]\nvariations = 1\n",
+			want:    `flag "last": `,
+			notWant: `flag "ok"`,
+		},
+		{
+			name:    "toml, a key with a quote",
+			format:  formatTOML,
+			content: "['a\"b']\nvariations = 1\n",
+			want:    `flag "a\"b": `,
+		},
+		{name: "toml, a syntax error", format: formatTOML, content: "[f", notWant: "flag "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := dto.ConvertToFlagStruct([]byte(tt.content), tt.format)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+
+			if tt.notWant != "" {
+				assert.NotContains(t, err.Error(), tt.notWant)
+			}
+
+			// the key never adds a line of its own: its line break is escaped
+			assert.NotContains(t, strings.SplitN(err.Error(), ": yaml", 2)[0], "\n")
+		})
+	}
+}
+
+func TestConvertToFlagStruct_NamedErrorsKeepTheirTypes(t *testing.T) {
+	t.Parallel()
+
+	_, err := dto.ConvertToFlagStruct([]byte("f:\n  variations: 1\n"), formatYAML)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `flag "f"`)
+
+	_, isYAML := errors.AsType[*yaml.TypeError](err)
+	assert.True(t, isYAML)
+
+	_, err = dto.ConvertToFlagStruct([]byte("[f]\nvariations = 1\n"), formatTOML)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `flag "f"`)
+
+	_, isTOML := errors.AsType[*toml.DecodeError](err)
+	assert.True(t, isTOML)
 }

@@ -93,7 +93,7 @@ func wrapTOML(err error) error {
 	// a value that is not read names its flag, as a JSON file does: the first key of the failure is the flag key
 	decodeErr, isDecode := errors.AsType[*toml.DecodeError](err)
 	if isDecode && len(decodeErr.Key()) > 0 {
-		return fmt.Errorf("flag %q: %w", decodeErr.Key()[0], err)
+		return NamedFlagError(decodeErr.Key()[0], err)
 	}
 
 	return fmt.Errorf("%w", err)

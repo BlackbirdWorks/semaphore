@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
@@ -149,9 +150,19 @@ func nameYAMLFlag(data []byte, err error) error {
 		var flag DTO
 
 		if pairs[i+1].Decode(&flag) != nil {
-			return fmt.Errorf("flag %q: %w", pairs[i].Value, err)
+			return NamedFlagError(pairs[i].Value, err)
 		}
 	}
 
 	return err
+}
+
+// maxFlagKey is the number of characters of a flag key that an error repeats.
+const maxFlagKey = 64
+
+// NamedFlagError is err with the key of the flag it belongs to: the key is cut at 64 characters and quoted, so a key
+// with a quote, a line break or a great length keeps the message on one short line. err stays reachable with errors.Is
+// and errors.As.
+func NamedFlagError(key string, err error) error {
+	return fmt.Errorf("flag %q: %w", stringsx.TruncateRunes(key, maxFlagKey), err)
 }

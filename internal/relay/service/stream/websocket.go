@@ -762,18 +762,8 @@ func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 		return
 	}
 
-	// a set that has shrunk to a quarter of its room gives the room back: after a spike of clients the index would keep
-	// the peak size until the last client left
-	set = set[:last]
-	if cap(set) > shrinkFloor && last < cap(set)/4 {
-		set = slices.Clone(set)
-	}
-
-	w.index[client.flagset] = set
+	w.index[client.flagset] = set[:last]
 }
-
-// shrinkFloor is the room, in clients, below which a flag set of the index is never copied to a smaller slice.
-const shrinkFloor = 64
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
 // never blocks on the connection. The message is counted as pending before a writer can see it.
