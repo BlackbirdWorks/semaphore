@@ -374,3 +374,43 @@ func TestDiff_Apply_lockHeld(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
 }
+
+// TestDiff_Apply_waitingCallStopsWithItsContext: an Apply that waits for another Apply of the same diff returns when
+// its own context ends, and the running call still finishes and applies the diff once.
+func TestDiff_Apply_waitingCallStopsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	step := segments.WithBeforeWrite(func(context.Context) error {
+		close(entered)
+		<-release
+
+		return nil
+	})
+
+	diff, err := newWriter(t, mem).Diff(t.Context(), segPlain, []string{"a"}, step)
+	require.NoError(t, err)
+
+	first := make(chan error, 1)
+
+	go func() {
+		_, applyErr := diff.Apply(context.WithoutCancel(t.Context()))
+		first <- applyErr
+	}()
+
+	<-entered
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	rep, err := diff.Apply(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, rep)
+
+	close(release)
+	require.NoError(t, <-first)
+	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
+}

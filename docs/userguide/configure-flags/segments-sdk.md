@@ -156,10 +156,8 @@ for id := range diff.Removes() { // sorted; Adds() is the same
 	log.Printf("would remove %s", id)
 }
 
-if diff.Empty() {
-	return
-}
-
+// Empty() is true when no member changes. Apply still runs the same repair as Set
+// (it announces a change that an earlier writer left unannounced), so call it anyway.
 report, err := diff.Apply(ctx) // same report as Set
 if errors.Is(err, segments.ErrStale) {
 	// another writer changed the segment after the diff: nothing was written, compute the diff again

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"iter"
 	"slices"
-	"sync"
 )
 
 var (
@@ -36,7 +35,7 @@ type Diff struct {
 	added     int64
 	removed   int64
 	unchanged int64
-	mu        sync.Mutex
+	gate      chan struct{} // holds a token while one Apply runs: a waiting Apply can stop with its context
 	applied   bool
 }
 
@@ -63,7 +62,7 @@ func (w *Writer) Diff(ctx context.Context, name string, members []string, opts .
 
 	diff := &Diff{
 		writer: w, name: name, mode: r.seg.mode, layout: r.seg.ref.Layout, opts: slices.Clone(opts),
-		input: slices.Clone(members), added: r.rep.Added, removed: r.rep.Removed, unchanged: r.rep.Unchanged,
+		input: slices.Clone(members), gate: make(chan struct{}, 1), added: r.rep.Added, removed: r.rep.Removed, unchanged: r.rep.Unchanged,
 	}
 
 	for id, state := range r.members {
@@ -114,14 +113,19 @@ func (d *Diff) Removes() iter.Seq[string] { return slices.Values(d.removes) }
 // and writes nothing. Otherwise it writes as [Writer.Set] does for the layout and mode (a lookup segment in place, a
 // snapshot segment staged or swapped and announced once), so a diff applied and a [Writer.Set] leave the same state.
 // The report is that of [Writer.Set]. It returns [ErrReadOnly] on a read-only endpoint, [ErrLockLost] when the lock
-// was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before.
+// was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before. Two calls
+// on one diff run one after the other; a call that waits returns the error of its context when that ends.
 //
 // Apply does not trust a version that it saved: it reads the store once more under the lock, which costs one more scan
 // of the segment. Why: the one check works for a segment that has no metadata (hand-managed keys) as for one that has,
 // and a change of the members that did not touch the metadata cannot slip by.
 func (d *Diff) Apply(ctx context.Context) (*Report, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	select {
+	case d.gate <- struct{}{}:
+		defer func() { <-d.gate }()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("segments: apply stopped while it waited for another apply of the diff: %w", ctx.Err())
+	}
 
 	if d.applied {
 		return nil, ErrApplied
