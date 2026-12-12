@@ -1,7 +1,9 @@
 package segments_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -348,4 +350,65 @@ func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
 			assert.Equal(t, tt.wantMembers, mem.Members(refOf(segVIP)))
 		})
 	}
+}
+
+// TestWriter_lockLostAtTheEnd: the lock is found lost at the very end of a call that has nothing to write. The call
+// returns ErrLockLost, never success: what it read may be stale.
+func TestWriter_lockLostAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a")
+
+		line := newKeeperLine()
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		src := &slowSource{ctl: ctl, line: line, wait: true, twice: true, ids: []string{"a"}, step: 25 * time.Second}
+
+		line.followRenewals(mem, func() {
+			mem.Expire(refOf(segVIP))
+			mem.Hold(refOf(segVIP), otherToken)
+		})
+
+		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		require.ErrorIs(t, err, segments.ErrLockLost)
+		assert.Zero(t, rep.Added+rep.Removed)
+		assert.Empty(t, writeCalls(mem), "nothing was written")
+	})
+}
+
+// firstLockUncertain answers the first try of the lock with a failure that may hide a taken lock, and the next with
+// a read-only refusal.
+type firstLockUncertain struct {
+	store.Store
+
+	locks int
+}
+
+func (f *firstLockUncertain) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {
+	f.locks++
+
+	if f.locks == 1 {
+		return false, segmentstest.ErrInjected
+	}
+
+	return false, fmt.Errorf("lock: %w", segments.ErrReadOnly)
+}
+
+// TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup: the first try of the lock got no answer, so the lock may be
+// taken: the call releases it by its token even though the second try was refused as read-only.
+func TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	backend := &firstLockUncertain{Store: mem}
+	writer := newWriter(t, backend)
+
+	_, err := writer.Set(t.Context(), segVIP, []string{"a"})
+	require.ErrorIs(t, err, segments.ErrReadOnly)
+	assert.Equal(t, 2, backend.locks)
+	assert.Equal(t, []string{"UNLOCK vip"}, mem.Calls(), "released by token, nothing else touched")
+	assert.Empty(t, mem.Members(refOf(segVIP)))
 }
