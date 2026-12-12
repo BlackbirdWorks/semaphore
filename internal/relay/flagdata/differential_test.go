@@ -341,8 +341,10 @@ func TestLoadPath_Differential(t *testing.T) {
 			details := make([]string, len(cases))
 			trees := make([]int, len(cases))
 
-			// the group returns when its parallel cases have ended
+			// the group runs in parallel; the answers are read when every case has ended (the cleanup below)
 			t.Run("cases", func(t *testing.T) {
+				t.Parallel()
+
 				for i := range cases {
 					t.Run(cases[i].name, func(t *testing.T) {
 						t.Parallel()
@@ -353,30 +355,32 @@ func TestLoadPath_Differential(t *testing.T) {
 				}
 			})
 
-			var out strings.Builder
+			t.Cleanup(func() {
+				var out strings.Builder
 
-			for i := range cases {
-				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
-			}
-
-			fixture.Assert(t, goldenFS, mode.golden, out.String())
-
-			// the path that the golden files describe is the one with trees
-			want := map[string]int{
-				"flags-types.yaml": mode.wantTrees,
-				"flags-types.json": mode.wantTrees,
-				"flags-types.toml": 0,
-			}
-
-			for i := range cases {
-				if wantCount, named := want[cases[i].name]; named {
-					assert.Equal(t, wantCount, trees[i], cases[i].name)
+				for i := range cases {
+					fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
 				}
-			}
 
-			if t.Failed() {
-				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
-			}
+				fixture.Assert(t, goldenFS, mode.golden, out.String())
+
+				// the path that the golden files describe is the one with trees
+				want := map[string]int{
+					"flags-types.yaml": mode.wantTrees,
+					"flags-types.json": mode.wantTrees,
+					"flags-types.toml": 0,
+				}
+
+				for i := range cases {
+					if wantCount, named := want[cases[i].name]; named {
+						assert.Equal(t, wantCount, trees[i], cases[i].name)
+					}
+				}
+
+				if t.Failed() {
+					reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
+				}
+			})
 		})
 	}
 }
@@ -592,6 +596,8 @@ func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
 			trees := make([]int, len(cases))
 
 			t.Run("cases", func(t *testing.T) {
+				t.Parallel()
+
 				for i := range cases {
 					t.Run(cases[i].name, func(t *testing.T) {
 						t.Parallel()
@@ -602,20 +608,22 @@ func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
 				}
 			})
 
-			var out strings.Builder
+			t.Cleanup(func() {
+				var out strings.Builder
 
-			for i := range cases {
-				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
-			}
+				for i := range cases {
+					fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+				}
 
-			// the golden files are written by the test above: in an update run the answer with trees is the reference
-			want := fixture.ReadString(t, goldenFS, mode.golden)
-			if os.Getenv(fixture.UpdateEnv) != "" {
-				want = withTrees(t, cases, mode.load)
-			}
+				// the golden files are written by the test above: in an update run the answer with trees is the reference
+				want := fixture.ReadString(t, goldenFS, mode.golden)
+				if os.Getenv(fixture.UpdateEnv) != "" {
+					want = withTrees(t, cases, mode.load)
+				}
 
-			assert.Equal(t, want, out.String())
-			assert.Zero(t, slices.Max(trees), "a tree was read although none was held")
+				assert.Equal(t, want, out.String())
+				assert.Zero(t, slices.Max(trees), "a tree was read although none was held")
+			})
 		})
 	}
 }
