@@ -127,8 +127,14 @@ type accelBinder struct {
 	asks    []int
 	checks  []int
 	mu      sync.Mutex
-	traffic bool
 	noAccel bool
+
+	// lookups go through the cache from the tick trafficFrom up to the tick trafficTo
+	trafficFrom, trafficTo int
+
+	// when gated, the first check tells it has begun and waits to be released: the loop goes on while it takes its time
+	reached chan struct{}
+	release chan struct{}
 }
 
 type accelProvider struct {
@@ -151,7 +157,9 @@ func (p accelProvider) NeedsAcceleratorCheck() bool {
 
 	p.owner.asks = append(p.owner.asks, int(p.owner.tick.Load()))
 
-	return !p.owner.traffic
+	tick := int(p.owner.tick.Load())
+
+	return tick < p.owner.trafficFrom || tick >= p.owner.trafficTo
 }
 
 func (p accelProvider) CheckAccelerator(context.Context) string {
@@ -160,6 +168,13 @@ func (p accelProvider) CheckAccelerator(context.Context) string {
 
 	n := len(p.owner.checks)
 	p.owner.checks = append(p.owner.checks, int(p.owner.tick.Load()))
+
+	if n == 0 && p.owner.reached != nil {
+		p.owner.mu.Unlock()
+		close(p.owner.reached)
+		<-p.owner.release
+		p.owner.mu.Lock()
+	}
 
 	return p.owner.script[min(n, len(p.owner.script)-1)]
 }
@@ -217,7 +232,8 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 		ticks       int
 		wantChecks  int
 		wantErrors  int
-		traffic     bool
+		trafficTo   int
+		trafficFrom int
 		noAccel     bool
 	}{
 		{
@@ -248,8 +264,16 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			wantAskGaps: []int{60, 60, 5, 10, 20},
 		},
 		{
+			name:   "traffic after the failures: the wait starts again at 5 seconds when the cache fails after it",
+			script: []string{failing, failing, failing, failing, failing, ok}, ticks: 130,
+			trafficFrom: 20, trafficTo: 60,
+			wantChecks: 6, wantErrors: 5,
+			wantGaps:    []int{5, 10, 80, 5, 10},
+			wantAskGaps: []int{5, 10, 20, 60, 5, 10},
+		},
+		{
 			name:   "ok with lookups going through the cache: asked once a minute, never checked",
-			script: []string{ok}, ticks: 200, traffic: true,
+			script: []string{ok}, ticks: 200, trafficTo: 1 << 30,
 			wantChecks: 0, wantAskGaps: []int{60, 60, 60},
 		},
 		{
@@ -272,7 +296,7 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.New(provider, nil, nil),
 				func(source *segmenttest.MemorySource) segmentruntime.Binder {
 					binder = &accelBinder{
-						source: source, script: tt.script, traffic: tt.traffic, noAccel: tt.noAccel,
+						source: source, script: tt.script, trafficFrom: tt.trafficFrom, trafficTo: tt.trafficTo, noAccel: tt.noAccel,
 						tick: new(atomic.Int32),
 					}
 
@@ -318,4 +342,43 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			assert.Equal(t, tt.wantErrors, failed, "spans of a check that found the cache failing")
 		})
 	}
+}
+
+// The wait before the next check runs from the end of a check, not from the start of the pass: a check that takes 4
+// seconds (the loop goes on in that time) is followed by the wait of 5 seconds, 9 after its start.
+func TestRunVersions_AcceleratorWaitRunsFromTheEndOfTheCheck(t *testing.T) {
+	t.Parallel()
+
+	binder := &accelBinder{
+		script: []string{segment.AcceleratorFailing, segment.AcceleratorOK}, tick: new(atomic.Int32),
+		reached: make(chan struct{}), release: make(chan struct{}),
+	}
+
+	rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.Providers{},
+		func(source *segmenttest.MemorySource) segmentruntime.Binder {
+			binder.source = source
+
+			return binder
+		}, plainLogger)
+
+	rig.source.Set(audienceSegmentName, []string{memberAlice})
+
+	binder.tick.Add(1)
+	rig.tick.step(t, 1)
+	<-binder.reached
+
+	binder.tick.Add(4)
+	rig.tick.step(t, 4)
+	close(binder.release)
+	rig.tick.joined(t, 0)
+
+	for range 6 {
+		binder.tick.Add(1)
+		rig.tick.joined(t, 1)
+	}
+
+	binder.mu.Lock()
+	defer binder.mu.Unlock()
+
+	assert.Equal(t, []int{1, 10}, binder.checks, "the ticks of the checks")
 }

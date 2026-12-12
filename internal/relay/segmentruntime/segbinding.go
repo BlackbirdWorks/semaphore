@@ -645,14 +645,16 @@ const (
 )
 
 // checkAccelerator checks the cache when it is due, under a root span of its own (an error status when the check
-// finds the cache failing). It runs at the end of the pass, after the refresh of the snapshot sets and the reads of the
-// versions, so that a cache that does not answer delays none of them; the check is bound by the pull timeout.
+// finds the cache failing). The pass runs it after the refresh of every binding of the connection, so that a cache
+// that does not answer delays none of them in that pass; the check is bound by the pull timeout.
 func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) {
 	if b.accel == nil || b.needsProbe() || now.UnixNano() < b.accelNext.Load() {
 		return
 	}
 
 	if !b.accel.NeedsAcceleratorCheck() {
+		// a lookup through the cache proved it works: a failure after this starts the retry wait again
+		b.accelWait.Store(0)
 		b.accelNext.Store(now.Add(acceleratorIdle).UnixNano())
 
 		return
@@ -682,7 +684,8 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 		b.accelWait.Store(int64(wait))
 	}
 
-	b.accelNext.Store(now.Add(wait).UnixNano())
+	// the wait runs from the end of the check, not from the start of the pass: the refresh before it does not use it up
+	b.accelNext.Store(env.now().Add(wait).UnixNano())
 }
 
 var errAcceleratorFailing = errors.New("the accelerator check failed")
@@ -872,12 +875,21 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 
 	errs = append(errs, b.refreshHeld(ctx, now, env)...)
 
-	b.checkAccelerator(ctx, now, env)
-
 	next := b.nextWake(now)
 	b.next.Store(next)
 
 	return errs
+}
+
+// settle runs the check of the cache that is due, after the refresh, and schedules the next poll again (the check moves
+// the deadline of the cache).
+func (b *segBinding) settle(ctx context.Context, now time.Time, env *pollEnv) {
+	if b.accel == nil {
+		return
+	}
+
+	b.checkAccelerator(ctx, now, env)
+	b.next.Store(b.nextWake(now))
 }
 
 // refreshHeld reads the sets that the resolver holds whole when one is due, under a root span of its own. A failure is

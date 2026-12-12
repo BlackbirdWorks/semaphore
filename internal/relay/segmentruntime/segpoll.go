@@ -269,6 +269,14 @@ func (r *passRunner) start(
 			errs = append(errs, found...)
 		}
 
+		// the checks of the caches come after the refresh of every binding: a cache that does not answer holds none of
+		// them back in this pass
+		for _, b := range list {
+			if perr := panicguard.Call(ctx, "segment poll", func() { b.settle(ctx, now, env) }); perr != nil {
+				errs = append(errs, perr)
+			}
+		}
+
 		r.reportErrors(ctx, all, errs)
 	})
 }
@@ -512,7 +520,10 @@ func (v *View) RefreshVersions(ctx context.Context, now time.Time) error {
 
 	for _, group := range v.groups {
 		if group.bind.due(now, nil) {
-			errs = append(errs, group.bind.poll(ctx, now, &pollEnv{now: func() time.Time { return now }})...)
+			env := &pollEnv{now: func() time.Time { return now }}
+
+			errs = append(errs, group.bind.poll(ctx, now, env)...)
+			group.bind.settle(ctx, now, env)
 		}
 	}
 
