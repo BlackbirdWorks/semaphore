@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Client is the part of a valkey-go client that the provider uses. A [valkey.Client] (a single node, a sentinel
@@ -57,6 +58,7 @@ type Provider struct {
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
 	// now is the clock of the schedules of metaCheck and txCheck.
 	now       func() time.Time
+	tracing   tracing.Providers
 	missing   MissingKey
 	probeSets []string // keys of the set segments that Init probes: one per namespace
 	probeKeys []string // member keys that Init probes for the keys layout: one per namespace
@@ -121,6 +123,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		missing:  opts.MissingKey,
 		maxID:    opts.MaxIDBytes,
 		now:      opts.Now,
+		tracing:  opts.Tracing,
 	}
 
 	if prov.now == nil {
@@ -1038,7 +1041,12 @@ func (p *Provider) startRetryTx(ctx context.Context) {
 	panicguard.Go(own, "valkey segment transaction recheck", func() {
 		defer p.inflight.Done()
 
-		p.retryTx(own)
+		// the try is background work: a root span of its own, never a child of the request that claimed it; it ends
+		// before the call is counted as done, so Shutdown sees it ended
+		spanCtx, span := p.tracing.Background(own, tracing.ComponentSegments, "transaction recheck")
+		defer span.End()
+
+		p.retryTx(spanCtx)
 	})
 }
 

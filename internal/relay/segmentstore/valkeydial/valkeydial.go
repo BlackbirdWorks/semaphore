@@ -66,6 +66,7 @@ type valkeyHandle struct {
 	atomic  *bool
 	prefix  string
 	timeout time.Duration
+	tracing tracing.Providers
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -387,7 +388,7 @@ func dial(
 
 		return &valkeyHandle{
 			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
-			atomic: conn.Atomic,
+			atomic: conn.Atomic, tracing: providers,
 		}, nil
 	}
 }
@@ -475,7 +476,7 @@ func (h *valkeyHandle) Bind(
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
-		Atomic: h.atomic,
+		Atomic: h.atomic, Tracing: h.tracing,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)
