@@ -17,17 +17,21 @@ type Status struct {
 	Invalid         []Problem          `json:"invalid,omitempty"`
 	Incomplete      []IncompleteSource `json:"incompleteSources,omitempty"`
 	Waiting         []string           `json:"waitingFor,omitempty"`
-	Objects         []flagspec.Object  `json:"objects,omitempty"`
-	Passes          uint64             `json:"passes"`
-	Failures        uint64             `json:"failures"`
-	Generation      uint64             `json:"generation"`
-	ObjectCount     int                `json:"objectCount"`
-	FlagSets        int                `json:"flagSets"`
-	Flags           int                `json:"flags"`
-	Revision        uint64             `json:"revision"`
-	PassesSeen      uint64             `json:"passesSeen"`
-	Ready           bool               `json:"ready"`
-	StartTimedOut   bool               `json:"startTimedOut,omitzero"`
+	// Unread are the sources that were never read and have reported a failure (a listing that failed, or no flag set
+	// file of the place could be read), with the cause. A source that only waits for its first look is not in it. The
+	// relay is not ready while there is one.
+	Unread        []IncompleteSource `json:"unreadSources,omitempty"`
+	Objects       []flagspec.Object  `json:"objects,omitempty"`
+	Passes        uint64             `json:"passes"`
+	Failures      uint64             `json:"failures"`
+	Generation    uint64             `json:"generation"`
+	ObjectCount   int                `json:"objectCount"`
+	FlagSets      int                `json:"flagSets"`
+	Flags         int                `json:"flags"`
+	Revision      uint64             `json:"revision"`
+	PassesSeen    uint64             `json:"passesSeen"`
+	Ready         bool               `json:"ready"`
+	StartTimedOut bool               `json:"startTimedOut,omitzero"`
 	// Unconfirmed counts the flag sets of a restored state that no source has confirmed yet: they are served as they
 	// were saved, and go when their place is listed without them.
 	Unconfirmed int `json:"restoredUnconfirmed,omitzero"`

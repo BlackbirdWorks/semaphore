@@ -405,7 +405,7 @@ func (c *Core) failStart(_ context.Context, err error) {
 		return
 	}
 
-	c.startErr = err
+	c.startErr = fmt.Errorf("%w: %w", ErrStartFailed, err)
 
 	if c.cancel != nil {
 		c.cancel()

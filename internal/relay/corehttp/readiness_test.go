@@ -189,6 +189,7 @@ func TestReadiness(t *testing.T) {
 				&flagdata.Status{
 					Generation: 1,
 					Incomplete: []flagdata.IncompleteSource{{Source: slowSets, Reason: "access-denied"}},
+					Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: "access-denied"}},
 				},
 			), wantReadyz: 503, wantReadyBod: notReadyUnread, wantStartz: 200, wantStartBod: bodyStarted},
 			{name: "the start bound passed: still not ready, the process stops", status: withData(
@@ -196,9 +197,18 @@ func TestReadiness(t *testing.T) {
 				&flagdata.Status{
 					StartTimedOut: true, Generation: 1,
 					Incomplete: []flagdata.IncompleteSource{{Source: slowSets, Reason: "access-denied"}},
+					Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: "access-denied"}},
 				},
 			), wantReadyz: 503, wantReadyBod: notReadyUnread, wantStartz: 200, wantStartBod: bodyStarted},
-			{name: "one source failed and another has not reported: still waiting", status: withData(
+			{name: "one source failed its first read and another has not reported: the failure names the reason", status: withData(
+				runtimeStatus(2, 1, serving(), okObject),
+				&flagdata.Status{
+					Generation: 1, Waiting: []string{"other/"},
+					Incomplete: []flagdata.IncompleteSource{{Source: slowSets}, {Source: "other/"}},
+					Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: "refused"}},
+				},
+			), wantReadyz: 503, wantReadyBod: notReadyUnread, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "a source that was read fails later and another has not reported: only waiting", status: withData(
 				runtimeStatus(2, 1, serving(), okObject),
 				&flagdata.Status{
 					Generation: 1, Waiting: []string{"other/"},

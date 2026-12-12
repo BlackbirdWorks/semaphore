@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,4 +176,16 @@ func TestE2E_RelayStartTimeoutWithAnUnreadSourceExitsWithStatusOne(t *testing.T)
 	assert.Contains(t, logs, "the start timeout is over and a flag source was never read")
 	assert.Contains(t, logs, "other/flagsets/second.yaml")
 	assert.NotContains(t, logs, httpToken())
+
+	// one ERROR line at the bound carries the unread sources; the line of the stop does not repeat them
+	var carrying int
+
+	for line := range strings.SplitSeq(logs, "\n") {
+		if strings.Contains(line, `"level":"error"`) && strings.Contains(line, "other/flagsets/second.yaml") {
+			carrying++
+		}
+	}
+
+	assert.Equal(t, 1, carrying, "exactly one ERROR line names the unread source")
+	assert.Contains(t, logs, "the core stopped: the start failed")
 }

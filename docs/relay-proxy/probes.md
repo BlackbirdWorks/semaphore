@@ -30,6 +30,12 @@ curl -s http://localhost:1031/readyz
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
   - A source that fails its first look has not been read: it is a problem in `/info`, and it keeps the relay not ready.
+  - The reason is `flag-source-unread` as soon as one source failed its first read, also while other sources only wait;
+    otherwise it is `waiting-for-flag-sets`.
+  - Anything read of a source counts as read for good: a listing with no object, the definition of a flag set (also when
+    every flag file it names is refused), or one object. A listing where no object can be read does not.
+  - A source restored from the cache directory is read: at `startTimeout` the relay is ready (degraded) without waiting
+    for its live listing.
   - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
 - The wait is bounded by `startTimeout` (a duration, `1m` by default, positive). When it passes while a source was
   never read, the start fails: the relay logs the cause at `ERROR` and exits with status 1, so the platform restarts it

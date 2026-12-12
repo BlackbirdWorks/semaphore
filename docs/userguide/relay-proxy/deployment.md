@@ -202,6 +202,7 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 - The pod does not become ready until every flag source has been read once. A source that fails its first read (a wrong
   bucket name, access denied, the bucket unreachable) keeps `/readyz` at 503 `flag-source-unread`. The usual cause is IAM.
   - The log has one `ERROR` line, `a flag source cannot be read and has never been read`, with the source and the cause.
+  - A source counts as read once anything of it was read, or restored from `cacheDir`; the reason is `flag-source-unread` as soon as one source failed, also while others still wait.
   - If the source is still unread after `startTimeout` (default `60s`), the relay exits with status 1 and the same cause
     in the log. Kubernetes restarts it, and `kubectl logs --previous` shows the reason.
   - The flag sets of the sources that did load are served meanwhile.

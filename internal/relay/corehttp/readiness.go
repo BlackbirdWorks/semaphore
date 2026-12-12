@@ -153,11 +153,11 @@ func (r *Readiness) Started() (int, model.ReadyResponse) {
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
 }
 
-// waitingReason is the reason of a relay that started and has not finished its first pull: a source that failed its
-// first read (it has reported, and was not read) or a source that has not reported yet.
+// waitingReason is the reason of a relay that started and has not finished its first pull: flag-source-unread when at
+// least one source failed its first read (whatever the others do), else waiting-for-flag-sets (a source has not
+// reported yet).
 func waitingReason(status *relaycore.Status) string {
-	data := &status.FlagSources.Data
-	if len(data.Waiting) == 0 && len(data.Incomplete) > 0 {
+	if len(status.FlagSources.Data.Unread) > 0 {
 		return ReasonFlagSourceUnread
 	}
 

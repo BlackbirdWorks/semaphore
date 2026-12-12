@@ -197,3 +197,38 @@ func TestProblemf(t *testing.T) {
 
 	assert.EqualError(t, flagsource.Problemf("line %d", 3), "line 3")
 }
+
+func TestScope_Overlaps(t *testing.T) {
+	t.Parallel()
+
+	exact := func(key string) flagsource.Scope { return flagsource.Scope{Connection: connSrc, Key: key} }
+	dir := func(prefix string) flagsource.Scope { return flagsource.Scope{Connection: connSrc, Prefix: prefix} }
+
+	tests := []struct {
+		name  string
+		one   flagsource.Scope
+		other flagsource.Scope
+		want  bool
+	}{
+		{name: "the same key", one: exact("sets/a.yaml"), other: exact("sets/a.yaml"), want: true},
+		{name: "a key below another key", one: exact("sets/a.yaml"), other: exact("sets/a.yaml/child.yaml")},
+		{name: "a key that starts with another key", one: exact("sets/a.yaml"), other: exact("sets/a.yaml.bak")},
+		{name: "a key in a listed place", one: exact("sets/a.yaml"), other: dir("sets/"), want: true},
+		{name: "a listed place and a key in it", one: dir("sets/"), other: exact("sets/a.yaml"), want: true},
+		{name: "a key beside a listed place", one: exact("sets/a.yaml"), other: dir("set/")},
+		{name: "a prefix inside a prefix", one: dir("sets/"), other: dir("sets/team/"), want: true},
+		{name: "a prefix around a prefix", one: dir("sets/team/"), other: dir("sets/"), want: true},
+		{name: "the whole connection", one: dir(""), other: dir("sets/"), want: true},
+		{name: "two prefixes side by side", one: dir("sets/"), other: dir("other/")},
+		{name: "another connection", one: exact("sets/a.yaml"), other: flagsource.Scope{Connection: "b", Key: "sets/a.yaml"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.one.Overlaps(tt.other))
+			assert.Equal(t, tt.want, tt.other.Overlaps(tt.one), "the relation is symmetric")
+		})
+	}
+}

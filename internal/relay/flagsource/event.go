@@ -176,6 +176,26 @@ func (s Scope) Contains(ref Ref) bool {
 	return ref.Connection == s.Connection && strings.HasPrefix(ref.Key, s.Prefix)
 }
 
+// Overlaps tells whether the two places can hold the same flag set file. Two named keys overlap when they are the same
+// key; a named key and a listed place overlap when the place [Scope.Contains] the key; two listed places overlap when
+// one prefix starts with the other (a prefix ends with a slash, so the comparison is at a path boundary).
+func (s Scope) Overlaps(other Scope) bool {
+	if s.Connection != other.Connection {
+		return false
+	}
+
+	switch {
+	case s.Key != "" && other.Key != "":
+		return s.Key == other.Key
+	case s.Key != "":
+		return other.Contains(Ref{Connection: s.Connection, Key: s.Key})
+	case other.Key != "":
+		return s.Contains(Ref{Connection: other.Connection, Key: other.Key})
+	}
+
+	return strings.HasPrefix(s.Prefix, other.Prefix) || strings.HasPrefix(other.Prefix, s.Prefix)
+}
+
 // String is how a message names the place.
 func (s Scope) String() string { return Label(s.Connection + "/" + s.Prefix + s.Key) }
 
