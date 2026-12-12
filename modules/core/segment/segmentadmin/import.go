@@ -28,8 +28,6 @@ const (
 	// SDK writer. Every batch (and every long wait for the input) renews it, so it only bounds how long a run that died
 	// holds the segment.
 	DefaultLockTTL = time.Minute
-	// lockRenewDivisor is the share of the life of the lock after which a wait for the input renews it: a third.
-	lockRenewDivisor = 3
 	// DefaultTempTTL is the life of the temporary key when ImportOptions.TempTTL is zero.
 	DefaultTempTTL = time.Hour
 	// cleanupTimeout bounds the removal of the temporary key and the release of the lock after a failure.
@@ -78,6 +76,9 @@ type ImportOptions struct {
 	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
 	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
 	AfterLock func(ctx context.Context, token string) error
+	// Ticker makes the ticks of the renewal of the lock. Nil means a timer ([poller.NewTicker]); a test injects one that
+	// it drives.
+	Ticker Ticker
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
@@ -89,8 +90,9 @@ type ImportOptions struct {
 	// TempTTL is the life of the temporary key, refreshed by every batch. Zero means [DefaultTempTTL]; the least is
 	// one second. It does not set the life of the lock: see LockTTL.
 	TempTTL time.Duration
-	// LockTTL is the life of the lock, refreshed by every batch and while the input is read. A run that dies holds the
-	// segment this long. Zero means [DefaultLockTTL]; the least is one second.
+	// LockTTL is the life of the lock, renewed every third of it by a [Keeper] while the run reads and writes, and
+	// extended by every batch. A run that dies holds the segment this long. Zero means [DefaultLockTTL]; the least is
+	// one second.
 	LockTTL time.Duration
 	// AllowEmpty lets an input without a valid id empty the segment.
 	AllowEmpty bool
@@ -109,6 +111,8 @@ type Report struct {
 	Version string
 	// Rejected counts the lines that are not an id, by reason.
 	Rejected Rejections
+	// Renewed is the renewals that the keeper of the lock made (zero for a dry run and for a caller that holds the lock).
+	Renewed int64
 	// Read is the lines read.
 	Read int64
 	// Applied is the ids that an add or a remove sent to the store, whatever they changed.
@@ -176,17 +180,15 @@ func (opts *ImportOptions) fill() error {
 
 // importRun is the state of one import.
 type importRun struct {
-	// renewedAt is when the lock was last taken, renewed or extended by a batch.
-	renewedAt clock.Mark
-	store     Store
-	target    *Target
-	rep       *Report
-	keys      RunKeys
-	token     string
-	batch     []string
-	opts      ImportOptions
-	locked    bool
-	staged    bool
+	store  Store
+	target *Target
+	rep    *Report
+	keys   RunKeys
+	token  string
+	batch  []string
+	opts   ImportOptions
+	locked bool
+	staged bool
 	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
 	stageSent bool
 }
@@ -240,7 +242,7 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts *
 		}
 	}
 
-	err = run.fill(ctx, src)
+	err = run.read(ctx, src)
 	if err == nil {
 		err = run.finish(ctx)
 	}
@@ -288,7 +290,6 @@ func (run *importRun) claim(ctx context.Context) error {
 	}
 
 	run.locked = true
-	run.renewedAt = clock.Start()
 
 	return run.record(ctx)
 }
@@ -341,8 +342,8 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 			held, err = run.store.Lock(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		}
 
-		if err == nil || ctx.Err() != nil || try == tries-1 {
-			break
+		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, ErrReadOnly) {
+			break // a read-only endpoint does not become writable in a moment: sending it again changes nothing
 		}
 
 		if run.opts.Wait(ctx, retryPause(try)) != nil {
@@ -394,11 +395,6 @@ func (run *importRun) fill(ctx context.Context, src Source) error {
 		err := ctx.Err()
 		if err != nil {
 			return fmt.Errorf("import stopped: %w", err)
-		}
-
-		err = run.renewDue(ctx)
-		if err != nil {
-			return err
 		}
 
 		rec, err := src.Next()
@@ -455,26 +451,34 @@ func (run *importRun) accept(rec *Record) (string, Reason) {
 	return id, ""
 }
 
-// renewDue renews the lock when a third of its life has passed since the last batch or renewal: an input that is slow
-// to read (an object store, a pipe) must not lose it between batches. A lock that is not the run's any more is
-// [ErrLockLost]; nothing is staged after it. A dry run holds no lock.
-func (run *importRun) renewDue(ctx context.Context) error {
-	if run.opts.DryRun || clock.Since(run.renewedAt) < run.opts.LockTTL/lockRenewDivisor {
-		return nil
+// read reads the input into the temporary key while a keeper renews the lock, whatever blocks (a slow input). A lock
+// that the keeper finds lost cancels the read and the run ends with [ErrLockLost]; nothing is swapped. The keeper
+// stops before the swap and before the release. A dry run holds no lock, and a caller that holds it
+// ([ImportOptions.Held]) keeps it itself.
+func (run *importRun) read(ctx context.Context, src Source) error {
+	if run.opts.DryRun || run.opts.Held {
+		return run.fill(ctx, src)
 	}
 
-	held, err := run.store.Renew(ctx, run.keys.Lock, run.token, run.opts.LockTTL)
-	if err != nil {
-		return fmt.Errorf("renew the lock: %w", err)
-	}
+	keeper, kctx := StartKeeper(ctx, &KeeperConfig{
+		LockTTL: run.opts.LockTTL,
+		Ticker:  run.opts.Ticker,
+		Renew: func(rctx context.Context) (bool, error) {
+			return run.store.Renew(rctx, run.keys.Lock, run.token, run.opts.LockTTL)
+		},
+	})
 
-	if !held {
+	err := run.fill(kctx, src)
+
+	keeper.Stop()
+
+	run.rep.Renewed = keeper.Renewals()
+
+	if keeper.Lost() {
 		return ErrLockLost
 	}
 
-	run.renewedAt = clock.Start()
-
-	return nil
+	return err
 }
 
 func (run *importRun) flush(ctx context.Context) error {
@@ -498,7 +502,6 @@ func (run *importRun) flush(ctx context.Context) error {
 	}
 
 	run.staged = true
-	run.renewedAt = clock.Start()
 	run.rep.Batches++
 	run.rep.Added += added
 	run.batch = run.batch[:0]

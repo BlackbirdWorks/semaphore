@@ -98,41 +98,6 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 	assert.Equal(t, []string{"a"}, store.Members(liveKey))
 }
 
-// TestImport_renewsWhileReading: an input that is slow between two records does not lose the lock: a third of its life
-// after the last batch the run renews it.
-func TestImport_renewsWhileReading(t *testing.T) {
-	t.Parallel()
-
-	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
-		t.Helper()
-
-		store := admintest.New()
-
-		src := &genSource{n: 4, onLine: func(line int) {
-			if line == 3 {
-				ctl.StepElapsed(25 * time.Second) // more than a third of the minute
-			}
-		}}
-
-		reader, err := segmentadmin.NewReader(src, segmentadmin.ReaderOptions{})
-		require.NoError(t, err)
-
-		_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader,
-			&segmentadmin.ImportOptions{Token: runToken, BatchSize: 2})
-		require.NoError(t, err)
-
-		renews := 0
-
-		for _, call := range store.Calls() {
-			if strings.HasPrefix(call, "RENEW ") {
-				renews++
-			}
-		}
-
-		assert.Equal(t, 1, renews, "one renewal for the one slow read")
-	})
-}
-
 // TestImport_renewFindsLockGone: the lock ended while the input was slow: the run stops with ErrLockLost, and stages
 // nothing more.
 func TestImport_renewFindsLockGone(t *testing.T) {

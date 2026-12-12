@@ -191,3 +191,50 @@ func TestDocker_importReadOnly(t *testing.T) {
 	_, err = rig.store.Lock(t.Context(), lockKey, runToken, time.Minute)
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 }
+
+// TestDocker_importSlowInputKeepsTheLock: the lock lives one second and the input blocks for three of its lives: the
+// keeper renews it, a second import is refused while the first waits, and the first swaps. The time that passes is the
+// time of the renewals: the test follows seven of them (a third of a second apart), it does not sleep.
+func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
+	t.Parallel()
+
+	rig := newLockRig(t)
+	spy := &renewSpy{Store: rig.store, renewed: make(chan struct{}, 64)}
+	src := &blockedSource{gate: make(chan struct{})}
+
+	type result struct {
+		rep *segmentadmin.Report
+		err error
+	}
+
+	out := make(chan result, 1)
+
+	go func() {
+		rep, err := segmentadmin.Import(t.Context(), spy, vipTarget(), src,
+			&segmentadmin.ImportOptions{Token: runToken, LockTTL: time.Second})
+		out <- result{rep, err}
+	}()
+
+	for range 7 {
+		<-spy.renewed
+	}
+
+	reader, err := segmentadmin.NewReader(strings.NewReader("x\n"), segmentadmin.ReaderOptions{})
+	require.NoError(t, err)
+
+	_, err = segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader,
+		&segmentadmin.ImportOptions{Token: otherToken, LockTTL: time.Second})
+	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
+
+	close(src.gate)
+
+	got := <-out
+
+	require.NoError(t, got.err)
+	assert.True(t, got.rep.Swapped)
+	assert.GreaterOrEqual(t, got.rep.Renewed, int64(7))
+
+	members, err := rig.client.Do(t.Context(), rig.client.B().Smembers().Key(liveKey).Build()).AsStrSlice()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, members)
+}

@@ -332,6 +332,10 @@ var errCounted = errors.New("counted")
 
 // EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time (at most
 // [segmentadmin.MaxScanConcurrency] of them); visit is called by this goroutine only, one page after the other.
+//
+// The first error ends the call: an error of one node, or of visit, cancels the scan of the others, and that first
+// error is returned once, after every worker has ended. A page that was already on its way when the cancel happened is
+// dropped: visit is not called after the call has seen the cancel (best effort: a call that began before it ends).
 func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	nodes, err := s.masters(ctx)
 	if err != nil {
@@ -348,9 +352,19 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	var (
 		pages   = make(chan []string)
 		workers sync.WaitGroup
-		failure = make(chan error, len(nodes))
+		once    sync.Once
+		first   error
 		gate    = make(chan struct{}, segmentadmin.MaxScanConcurrency)
 	)
+
+	// fail keeps the first error, whoever meets it, and stops the others: what they report after it is its echo
+	fail := func(err error) {
+		once.Do(func() {
+			first = err
+
+			cancel()
+		})
+	}
 
 	for _, node := range nodes {
 		workers.Go(func() {
@@ -358,7 +372,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 
 			defer func() { <-gate }()
 
-			failure <- scanNode(scanCtx, node, prefix, func(keys []string) error {
+			scanErr := scanNode(scanCtx, node, prefix, func(keys []string) error {
 				select {
 				case pages <- keys:
 					return nil
@@ -366,6 +380,9 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 					return fmt.Errorf("scan stopped: %w", scanCtx.Err())
 				}
 			})
+			if scanErr != nil {
+				fail(scanErr)
+			}
 		})
 	}
 
@@ -374,34 +391,17 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 		close(pages)
 	}()
 
-	var first error
-
 	for page := range pages {
-		if first != nil {
+		if scanCtx.Err() != nil {
+			// a page that the call will not visit: a stop by the caller must not read as a complete scan
+			fail(fmt.Errorf("scan stopped: %w", context.Cause(scanCtx)))
+
 			continue // drain: the workers end at the cancel
 		}
 
-		first = visit(page)
-		if first != nil {
-			cancel()
-		}
-	}
-
-	if first != nil {
-		return first
-	}
-
-	return firstScanFailure(failure, len(nodes))
-}
-
-// firstScanFailure returns the first error of the workers that ended; every worker has sent exactly one result.
-func firstScanFailure(failure <-chan error, workers int) error {
-	var first error
-
-	for range workers {
-		err := <-failure
-		if first == nil {
-			first = err
+		err = visit(page)
+		if err != nil {
+			fail(err)
 		}
 	}
 

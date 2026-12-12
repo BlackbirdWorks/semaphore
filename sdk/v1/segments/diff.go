@@ -33,24 +33,24 @@ const (
 
 // run is the state of one call that writes.
 type run struct {
-	// renewedAt is when the lock was last taken or renewed, by the clock of the writer.
-	renewedAt clock.Mark
-	seg       *segment
-	rep       *Report
-	members   map[string]uint8
-	planned   map[string]struct{} // the ids of a dry run that were looked up
-	writer    *Writer
-	call      callConfig
-	token     string
-	pending   string // the pending id that the signal of this call clears
-	chunk     []string
-	stale     int64
-	locked    bool
-	lostLock  bool // a write found the lock taken by another writer: the record is not this call's to fill
-	unproven  bool // a renewal failed with no answer about the lock: the call cannot prove that it still holds it
-	unsure    bool // a call failed after it was sent: what it confirmed is not all it did
-	force     bool // the call is an explicit announcement: the version key is written for a lookup segment too
-	record    bool // the call records a change that was made elsewhere: it ends its own mark only
+	// keeper renews the lock while the call holds it: nil for a dry run.
+	keeper   *segmentadmin.Keeper
+	seg      *segment
+	rep      *Report
+	members  map[string]uint8
+	planned  map[string]struct{} // the ids of a dry run that were looked up
+	writer   *Writer
+	call     callConfig
+	token    string
+	pending  string // the pending id that the signal of this call clears
+	chunk    []string
+	stale    int64
+	locked   bool
+	lostLock bool // a write found the lock taken by another writer: the record is not this call's to fill
+	unproven bool // a renewal failed with no answer about the lock: the call cannot prove that it still holds it
+	unsure   bool // a call failed after it was sent: what it confirmed is not all it did
+	force    bool // the call is an explicit announcement: the version key is written for a lookup segment too
+	record   bool // the call records a change that was made elsewhere: it ends its own mark only
 	// keyDone: the change that the call records wrote the version key itself, so the call does not write it again
 	keyDone bool
 	sent    bool
@@ -121,7 +121,7 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 		return nil, err
 	}
 
-	err = r.start(ctx)
+	ctx, err = r.start(ctx)
 	if err != nil {
 		return r.rep, err
 	}
@@ -130,7 +130,7 @@ func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...C
 
 	err = r.diff(ctx, src)
 
-	return r.rep, err
+	return r.rep, r.lostErr(err)
 }
 
 // Add adds members to the segment and leaves the others as they are. The list is in memory, so the store judges the
@@ -165,7 +165,7 @@ func (w *Writer) change(
 		return nil, err
 	}
 
-	err = r.start(ctx)
+	ctx, err = r.start(ctx)
 	if err != nil {
 		return r.rep, err
 	}
@@ -174,12 +174,12 @@ func (w *Writer) change(
 
 	err = r.checkList(ctx, listed)
 	if err != nil {
-		return r.rep, err
+		return r.rep, r.lostErr(err)
 	}
 
 	err = r.applyAll(ctx, src, remove)
 
-	return r.rep, err
+	return r.rep, r.lostErr(err)
 }
 
 // checkList asks the store, once and before the first write, whether the members that remain after an in-memory add
@@ -212,10 +212,11 @@ func (r *run) checkList(ctx context.Context, listed []string) error {
 	return nil
 }
 
-// start takes the lock (not for a dry run: nothing is written).
-func (r *run) start(ctx context.Context) error {
+// start takes the lock (not for a dry run: nothing is written) and starts the keeper that renews it while the call
+// works. The context that it returns ends when the keeper finds the lock lost: the call uses it from here on.
+func (r *run) start(ctx context.Context) (context.Context, error) {
 	if r.call.dryRun {
-		return nil
+		return ctx, nil
 	}
 
 	var held bool
@@ -234,35 +235,74 @@ func (r *run) start(ctx context.Context) error {
 		r.locked = true // it may have been taken: release it by token
 		_ = r.unlock(ctx)
 
-		return fmt.Errorf("take the lock: %w", err)
+		return ctx, fmt.Errorf("take the lock: %w", err)
 	}
 
 	if !held {
-		return ErrWriterRunning
+		return ctx, ErrWriterRunning
 	}
 
 	r.locked = true
-	r.renewedAt = clock.Start()
+
+	keeper, kctx := segmentadmin.StartKeeper(ctx, &segmentadmin.KeeperConfig{
+		LockTTL: r.writer.cfg.lockTTL,
+		Ticker:  r.writer.cfg.ticker,
+		Renew:   r.renewHeld,
+	})
+	r.keeper = keeper
+
+	return kctx, nil
+}
+
+// renewHeld is the strict renewal of the keeper ([store.Locker.Renew]): a lock that has expired is not taken again,
+// even when no other writer came in between, because the members that the call has read may be stale by then.
+func (r *run) renewHeld(ctx context.Context) (bool, error) {
+	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
+	if errors.Is(err, store.ErrLockNotHeld) {
+		return false, nil
+	}
+
+	if err != nil {
+		return false, fmt.Errorf("renew the lock: %w", err)
+	}
+
+	return true, nil
+}
+
+// keepLock stops a call whose lock the keeper found lost or whose renewal got no answer ([run.unproven]): the keeper
+// renews the lock by time, so a step that blocks (a slow input, a run of empty scan pages) does not lose it. A lost
+// lock is [ErrLockLost]: nothing was written yet in a read phase (or the write phase finds out by its own fence).
+func (r *run) keepLock(_ context.Context) error {
+	if r.keeper.Unproven() {
+		r.unproven = true
+	}
+
+	if r.keeper.Lost() {
+		r.lostLock = true
+
+		return ErrLockLost
+	}
 
 	return nil
 }
 
-// keepLock renews the lock during a long read (the listing of the store, the reading of the input) once a third of its
-// life has passed since it was last taken or renewed, so that a healthy writer never loses it. The renewal is strict
-// ([store.Locker.Renew]): a lock that has expired is not taken again, even when no other writer came in between,
-// because the members that the call has read may be stale by then. Such a lock is [ErrLockLost]: nothing was written
-// yet in a read phase (or the write phase finds out by its own fence), and the call ends.
-func (r *run) keepLock(ctx context.Context) error {
-	if !r.locked || clock.Since(r.renewedAt) < r.writer.cfg.lockTTL/lockRenewDivisor {
-		return nil
+// lockLost tells that a write or the keeper found the lock taken by another writer.
+func (r *run) lockLost() bool { return r.lostLock || r.keeper.Lost() }
+
+// lostErr turns the stop that the keeper caused (the context that it cancelled) into [ErrLockLost].
+func (r *run) lostErr(err error) error {
+	if err == nil || !r.keeper.Lost() || errors.Is(err, ErrLockLost) {
+		return err
 	}
 
-	return r.renew(ctx)
+	r.lostLock = true
+
+	return fmt.Errorf("%w: %w", ErrLockLost, err)
 }
 
-// renew renews the lock now, strictly. A lock that is not the token's or has ended is [ErrLockLost]. A renewal that
-// fails with no answer about the lock (the network) leaves the call unable to prove that it holds the lock: it may
-// not write what only the holder may write (see [run.writeMeta]).
+// renew renews the lock now, strictly, right before a step that is not a call of the port. A lock that is not the
+// token's or has ended is [ErrLockLost]. A renewal that fails with no answer about the lock (the network) leaves the
+// call unable to prove that it holds the lock: it may not write what only the holder may write (see [run.writeMeta]).
 func (r *run) renew(ctx context.Context) error {
 	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
 	if errors.Is(err, store.ErrLockNotHeld) {
@@ -277,8 +317,6 @@ func (r *run) renew(ctx context.Context) error {
 		return fmt.Errorf("renew the lock: %w", err)
 	}
 
-	r.renewedAt = clock.Start()
-
 	return nil
 }
 
@@ -292,6 +330,8 @@ func (r *run) unlock(ctx context.Context) error {
 	defer cancel()
 
 	r.locked = false
+
+	r.keeper.Stop() // the keeper ends before the lock is released: it does not renew a lock that is gone
 
 	err := r.writer.store.Unlock(cctx, &r.seg.ref, r.token) // the ttl removes a lock that stays
 	if err != nil {
@@ -757,7 +797,7 @@ func (r *run) partial(ctx context.Context, err error) error {
 	}
 
 	// the first batch met a lock that is not the call's: it wrote nothing, so the call is not partial
-	if errors.Is(err, ErrLockLost) && r.lostLock && !r.unproven && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
+	if errors.Is(err, ErrLockLost) && r.lockLost() && !r.unproven && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
 		return err
 	}
 
@@ -848,7 +888,7 @@ func (r *run) dropPending(ctx context.Context) {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	if r.lostLock {
+	if r.lockLost() {
 		return // the lock is not ours: the mark stays for the next writer
 	}
 
@@ -916,7 +956,7 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 // of its own. The metadata write clears the pending mark (when it is still the one of this call) only when the version
 // key was written: otherwise the mark stays in the store for the next call, of any writer, to find.
 func (r *run) signal(ctx context.Context) error {
-	if r.lostLock {
+	if r.lockLost() {
 		return nil // a known loss: the call changes nothing more, the new holder signals
 	}
 
@@ -1276,7 +1316,7 @@ func (w *Writer) Unmark(ctx context.Context, name string, mark PendingMark) erro
 		return nil
 	}
 
-	err = r.start(ctx)
+	ctx, err = r.start(ctx)
 	if err != nil {
 		return fmt.Errorf("%w: take the lock: %w", ErrMetaNotWritten, err)
 	}
@@ -1302,7 +1342,7 @@ func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run))
 
 	mode(r)
 
-	err = r.start(ctx)
+	ctx, err = r.start(ctx)
 	if err != nil {
 		return r.rep, err
 	}

@@ -17,7 +17,7 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 
 	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the writer or a client of valkey-go",
-		leakwait.Contains("valkey-go", "/sdk/v1/segments.")))
+		leakwait.Contains("valkey-go", "/sdk/v1/segments.", "segmentadmin.StartKeeper")))
 }
 
 func instant(context.Context, time.Duration) error { return nil }

@@ -82,14 +82,12 @@ const (
 	MaxPipeline = 1024
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
 	DefaultSwapShare = 0.5
-	// DefaultLockTTL is the life of the lock of a writer: one minute. A healthy writer renews it as it works (every
-	// batch, and during the long reads of the store and of the input), so the life only bounds how long a writer that
+	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
+	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
 	// died holds the segment.
 	DefaultLockTTL = segmentadmin.DefaultLockTTL
 
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
-	// lockRenewDivisor is the share of the life of the lock after which a long read renews it: a third.
-	lockRenewDivisor = 3
 
 	finishTimeout = 10 * time.Second
 	tries         = 3
@@ -126,6 +124,7 @@ type Report struct {
 // config is what the options of [New] set.
 type config struct {
 	wait      func(ctx context.Context, delay time.Duration) error
+	ticker    segmentadmin.Ticker
 	prefix    string
 	normalize resolver.Normalization
 	maxID     int
@@ -170,6 +169,12 @@ func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare 
 // one that returns at once.
 func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
 	return func(c *config) { c.wait = wait }
+}
+
+// WithTicker sets the ticks of the renewal of the lock (default a timer: every third of the life of the lock). A test
+// passes one that it drives.
+func WithTicker(ticker func(interval time.Duration) (<-chan time.Time, func())) Option {
+	return func(c *config) { c.ticker = ticker }
 }
 
 // CallOption changes one call of a [Writer].
@@ -455,14 +460,20 @@ func newToken(size int) (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
+// answered tells that the error is an answer, not a lost reply, so that sending the step again changes nothing: a
+// refusal by the lock, or by a read-only endpoint (which does not become writable in a moment).
+func answered(err error) bool {
+	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly)
+}
+
 // retry runs a step whose reply may be lost up to three times, with a pause between the tries.
 func (w *Writer) retry(ctx context.Context, step func() error) error {
 	var err error
 
 	for try := range tries {
 		err = step()
-		if err == nil || ctx.Err() != nil || try == tries-1 || errors.Is(err, store.ErrLockNotHeld) {
-			return err // a refusal by the lock is an answer, not a lost reply: sending it again changes nothing
+		if err == nil || ctx.Err() != nil || try == tries-1 || answered(err) {
+			return err
 		}
 
 		if w.cfg.wait(ctx, retryDelay<<try) != nil {

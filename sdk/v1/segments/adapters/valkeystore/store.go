@@ -225,7 +225,6 @@ func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error)
 	return out, nil
 }
 
-// storeErr marks an error of a command, as the admin store does: the command and the cause, never a key or an id.
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
 	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))

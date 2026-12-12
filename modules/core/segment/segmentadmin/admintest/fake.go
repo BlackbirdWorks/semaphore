@@ -69,7 +69,7 @@ const cmdSScan = "SSCAN"
 // answersReadOnly tells whether a read-only endpoint answers the command.
 func answersReadOnly(command string) bool {
 	switch command {
-	case "GET", "HGETALL", "PTTL", "SCAN", "SCARD", cmdSScan, "PING":
+	case "GET", "HGETALL", "PTTL", opSCAN, "SCARD", cmdSScan, "PING":
 		return true
 	default:
 		return false

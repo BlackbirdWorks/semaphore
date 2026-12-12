@@ -93,23 +93,23 @@ func (g *genSource) Read(buf []byte) (int, error) {
 type importCase struct {
 	afterFn        func(store *admintest.Fake)
 	hook           func(store *admintest.Fake, line int)
-	afterOp        string
 	lockedBy       string
-	input          string
+	lose           string
+	afterOp        string
 	normalize      resolver.Normalization
 	layout         redissegment.Layout
 	failOp         string
+	input          string
 	name           string
-	lose           string
 	wantErrs       []error
-	preload        []string
 	wantOrder      []string
 	wantKeys       []string
 	wantLive       []string
+	preload        []string
 	opts           segmentadmin.ImportOptions
 	wantRejected   segmentadmin.Rejections
+	failNth        int
 	wantBumps      int
-	wantDuplicates int64
 	failFrom       int
 	wantAdded      int64
 	loseNth        int
@@ -117,7 +117,7 @@ type importCase struct {
 	generate       int
 	wantRead       int64
 	maxID          int
-	failNth        int
+	wantDuplicates int64
 	cancelLine     int
 	loseAlways     bool
 	afterCancel    bool

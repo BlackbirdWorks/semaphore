@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -66,7 +65,7 @@ func refOf(name string) *store.Ref {
 	return &store.Ref{Name: name, Key: vipKey, Layout: store.LayoutSet}
 }
 
-func newWriter(t *testing.T, mem *segmentstest.Memory, opts ...segments.Option) *segments.Writer {
+func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments.Writer {
 	t.Helper()
 
 	opts = append([]segments.Option{segments.WithWait(instant)}, opts...)

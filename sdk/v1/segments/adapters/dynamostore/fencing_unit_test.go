@@ -459,10 +459,22 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 		t.Helper()
 
 		env := newUnit(t)
-		writer := env.writer(t, segments.WithLockTTL(time.Minute))
+		ticks := make(chan time.Time)
+		driven := segments.WithTicker(func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} })
+		writer := env.writer(t, segments.WithLockTTL(time.Minute), driven)
 		rival := env.writer(t, segments.WithLockTTL(time.Minute))
 
-		tick := func(d time.Duration) { ctl.StepElapsed(d); ctl.StepWall(d) }
+		// a step of the clock is followed by two ticks of the keeper: the second is taken only when the renewal of the
+		// first has ended
+		tick := func(d time.Duration) {
+			ctl.StepElapsed(d)
+			ctl.StepWall(d)
+
+			if d < time.Minute {
+				ticks <- time.Time{}
+				ticks <- time.Time{}
+			}
+		}
 
 		var refused int
 
