@@ -83,7 +83,7 @@ func (r *run) compare(ctx context.Context, src source) (int64, int64, error) {
 	}
 
 	r.rep.Unchanged = int64(len(r.members)) - stale - fresh
-	r.stale, r.diffed = stale, true
+	r.stale, r.out.diffed = stale, true
 
 	return stale, fresh, nil
 }
@@ -214,7 +214,7 @@ func (r *run) reconcile(ctx context.Context) error {
 		return nil // nothing to do: no write, no signal
 	}
 
-	r.pending = meta.Pending
+	r.pend.pending = meta.Pending
 
 	return r.signal(ctx)
 }

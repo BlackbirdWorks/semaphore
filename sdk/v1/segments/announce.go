@@ -13,22 +13,23 @@ import (
 // partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
 // with the counts of the store, on a context of its own.
 func (r *run) partial(ctx context.Context, err error) error {
-	if !r.sent {
+	if !r.out.sent {
 		return err
 	}
 
-	if errors.Is(err, store.ErrRefused) && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
+	if errors.Is(err, store.ErrRefused) && r.rep.Added+r.rep.Removed == 0 && !r.pend.inherited {
 		r.dropPending(ctx) // the store refused the call before it wrote anything: nothing to announce
 
 		return err
 	}
 
 	// the first batch met a lock that is not the call's: it wrote nothing, so the call is not partial
-	if errors.Is(err, ErrLockLost) && r.lockLost() && !r.unproven && r.rep.Added+r.rep.Removed == 0 && !r.inherited {
+	if errors.Is(err, ErrLockLost) && r.lockLost() && !r.hold.unproven && r.rep.Added+r.rep.Removed == 0 &&
+		!r.pend.inherited {
 		return err
 	}
 
-	r.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
+	r.out.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
 
 	signalErr := r.signal(ctx) // nothing after a known loss of the lock
 
@@ -42,7 +43,7 @@ func (r *run) complete(ctx context.Context) error {
 		return nil
 	}
 
-	if r.rep.Added+r.rep.Removed == 0 && !r.inherited {
+	if r.rep.Added+r.rep.Removed == 0 && !r.pend.inherited {
 		r.dropPending(ctx) // nothing changed: the relay has nothing to learn
 
 		return nil
@@ -62,7 +63,7 @@ func (r *run) signal(ctx context.Context) error {
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	if r.record {
+	if r.kind.record {
 		done, err := r.settleRecord(fctx)
 		if err != nil || done {
 			return err
@@ -79,8 +80,8 @@ func (r *run) signal(ctx context.Context) error {
 		return fmt.Errorf("%w: %w", ErrLockLost, announceErr) // nothing more: not the record, not the mark
 	}
 
-	ends := r.pending
-	if announceErr != nil || r.unproven { // a call that cannot prove its lock does not end a mark as its owner
+	ends := r.pend.pending
+	if announceErr != nil || r.hold.unproven { // a call that cannot prove its lock does not end a mark as its owner
 		ends = ""
 	}
 
@@ -95,7 +96,7 @@ func (r *run) signal(ctx context.Context) error {
 // announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
 // hex characters, so that two writes never leave the same value: a relay that compares it always sees a change.
 func (r *run) announce(ctx context.Context) error {
-	if r.keyDone || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.force {
+	if r.kind.keyDone || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.kind.force {
 		return nil
 	}
 
@@ -107,7 +108,7 @@ func (r *run) announce(ctx context.Context) error {
 	version := stamp() + "." + suffix
 
 	send := func() error { return r.writer.store.Announce(ctx, r.lease(), r.seg.versionKey, version) }
-	if r.unproven {
+	if r.hold.unproven {
 		err = send() // one attempt: a call that cannot prove its lock does not keep sending
 	} else {
 		err = retry(ctx, send)
@@ -125,7 +126,7 @@ func (r *run) announce(ctx context.Context) error {
 // known is the number of members that the call established: after a diff it is what the store held, less what was
 // removed, plus what was added; a call that did not read the store knows none.
 func (r *run) known() count {
-	if !r.diffed {
+	if !r.out.diffed {
 		return count{}
 	}
 
@@ -136,8 +137,8 @@ func (r *run) known() count {
 // of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
 // were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
 func (r *run) memberCount(ctx context.Context) (count, error) {
-	if r.seg.ref.Layout == LayoutKeys && r.diffed {
-		if r.unsure {
+	if r.seg.ref.Layout == LayoutKeys && r.out.diffed {
+		if r.out.unsure {
 			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
 		}
 
@@ -162,11 +163,11 @@ func (r *run) countAtWrite() bool {
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
 		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: r.seg.mode, ClearPending: clearPending,
-		VersionOnly: r.unproven,
+		VersionOnly: r.hold.unproven,
 	}
 
 	switch {
-	case r.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder alone
+	case r.hold.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder alone
 	case r.countAtWrite():
 		write.CountSet = &r.seg.ref
 	default:
@@ -202,7 +203,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 // Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost], [ErrStore], [ErrNotAnnounced],
 // [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
-	rep, _, err := w.announceOnly(ctx, name, func(r *run) { r.force = true })
+	rep, _, err := w.announceOnly(ctx, name, func(r *run) { r.kind.force = true })
 
 	return rep, err
 }

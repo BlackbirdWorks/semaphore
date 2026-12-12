@@ -56,9 +56,9 @@ type Definition struct {
 	Layout Layout
 }
 
-// withDefaults is the definition with the defaults of the writer applied: the one place that says what an empty mode
+// setDefaults applies the defaults of the writer to the definition: the one place that says what an empty mode
 // and an empty layout mean (a snapshot set).
-func (def Definition) withDefaults() Definition {
+func (def *Definition) setDefaults() {
 	if def.Mode == "" {
 		def.Mode = ModeSnapshot
 	}
@@ -66,8 +66,6 @@ func (def Definition) withDefaults() Definition {
 	if def.Layout == "" {
 		def.Layout = LayoutSet
 	}
-
-	return def
 }
 
 func (def *Definition) check() error {

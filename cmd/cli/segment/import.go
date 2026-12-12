@@ -175,7 +175,13 @@ func (s *session) swap(
 		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	recorded, adopted, err := segmentpending.RecordAdopted(ctx, writer, s.target.Name, mark, segmentpending.WithKeyWritten())
+	recorded, adopted, err := segmentpending.RecordAdopted(
+		ctx,
+		writer,
+		s.target.Name,
+		mark,
+		segmentpending.WithKeyWritten(),
+	)
 	if err != nil {
 		return rep, s.recordFailure(ctx, err)
 	}

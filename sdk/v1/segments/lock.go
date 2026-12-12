@@ -29,7 +29,7 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 		return nil
 	})
 	if err != nil {
-		r.locked = true // it may have been taken: release it by token
+		r.hold.locked = true // it may have been taken: release it by token
 		_ = r.unlock(ctx)
 
 		return ctx, fmt.Errorf("take the lock: %w", err)
@@ -39,13 +39,13 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 		return ctx, ErrWriterRunning
 	}
 
-	r.locked = true
+	r.hold.locked = true
 
 	keeper, kctx := segmentadmin.StartKeeper(ctx, &segmentadmin.KeeperConfig{
 		LockTTL: r.writer.cfg.lockTTL,
 		Renew:   r.renewHeld,
 	})
-	r.keeper = keeper
+	r.hold.keeper = keeper
 
 	return kctx, nil
 }
@@ -65,16 +65,16 @@ func (r *run) renewHeld(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// keepLock stops a call whose lock the keeper found lost or whose renewal got no answer ([run.unproven]): the keeper
+// keepLock stops a call whose lock the keeper found lost or whose renewal got no answer (hold.unproven): the keeper
 // renews the lock by time, so a step that blocks (a slow input, a run of empty scan pages) does not lose it. A lost
 // lock is [ErrLockLost]: nothing was written yet in a read phase (or the write phase finds out by its own fence).
 func (r *run) keepLock(_ context.Context) error {
-	if r.keeper.Unproven() {
-		r.unproven = true
+	if r.hold.keeper.Unproven() {
+		r.hold.unproven = true
 	}
 
-	if r.keeper.Lost() {
-		r.lostLock = true
+	if r.hold.keeper.Lost() {
+		r.hold.lostLock = true
 
 		return ErrLockLost
 	}
@@ -83,15 +83,15 @@ func (r *run) keepLock(_ context.Context) error {
 }
 
 // lockLost tells that a write or the keeper found the lock taken by another writer.
-func (r *run) lockLost() bool { return r.lostLock || r.keeper.Lost() }
+func (r *run) lockLost() bool { return r.hold.lostLock || r.hold.keeper.Lost() }
 
 // lostErr turns the stop that the keeper caused (the context that it cancelled) into [ErrLockLost].
 func (r *run) lostErr(err error) error {
-	if !r.keeper.Lost() || errors.Is(err, ErrLockLost) {
+	if !r.hold.keeper.Lost() || errors.Is(err, ErrLockLost) {
 		return err // a call that the keeper found lost never reports success: what it had to announce was skipped
 	}
 
-	r.lostLock = true
+	r.hold.lostLock = true
 
 	if err == nil {
 		return ErrLockLost
@@ -106,13 +106,13 @@ func (r *run) lostErr(err error) error {
 func (r *run) renew(ctx context.Context) error {
 	err := r.writer.store.Renew(ctx, &r.seg.ref, r.token, r.writer.cfg.lockTTL)
 	if errors.Is(err, store.ErrLockNotHeld) {
-		r.lostLock = true
+		r.hold.lostLock = true
 
 		return ErrLockLost
 	}
 
 	if err != nil {
-		r.unproven = true
+		r.hold.unproven = true
 
 		return fmt.Errorf("renew the lock: %w", err)
 	}
@@ -122,16 +122,16 @@ func (r *run) renew(ctx context.Context) error {
 
 // unlock releases the lock, on a context of its own: the one of the call may be the failure.
 func (r *run) unlock(ctx context.Context) error {
-	if !r.locked {
+	if !r.hold.locked {
 		return nil
 	}
 
 	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 
-	r.locked = false
+	r.hold.locked = false
 
-	r.keeper.Stop() // the keeper ends before the lock is released: it does not renew a lock that is gone
+	r.hold.keeper.Stop() // the keeper ends before the lock is released: it does not renew a lock that is gone
 
 	err := r.writer.store.Unlock(cctx, &r.seg.ref, r.token) // the ttl removes a lock that stays
 	if err != nil {

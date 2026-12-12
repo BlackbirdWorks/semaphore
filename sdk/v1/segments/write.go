@@ -73,7 +73,7 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 		return err
 	}
 
-	r.sent = true // from here on, a lost reply may hide a batch that was applied
+	r.out.sent = true // from here on, a lost reply may hide a batch that was applied
 
 	batches := slices.Collect(slices.Chunk(ids, r.writer.cfg.batch))
 	for i := range batches {
@@ -93,14 +93,14 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 
 	if err != nil {
 		if !r.refused(err) && !errors.Is(err, store.ErrRefused) {
-			r.unproven = true // no answer about the write: the call cannot prove what it did
+			r.hold.unproven = true // no answer about the write: the call cannot prove what it did
 		}
 
 		return fmt.Errorf("write a batch: %w", err)
 	}
 
 	if !held {
-		r.lostLock = true
+		r.hold.lostLock = true
 
 		return ErrLockLost
 	}
@@ -168,20 +168,20 @@ func (r *run) swap(ctx context.Context, stale, fresh int64) error {
 	r.rep.Writes = writes
 
 	if errors.Is(err, store.ErrMaybeChanged) {
-		r.sent = true // the swap may have happened: the relays are told as for a partial change
-		r.unproven = true
+		r.out.sent = true // the swap may have happened: the relays are told as for a partial change
+		r.hold.unproven = true
 
 		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
 	}
 
 	// the lock was taken over: nothing was swapped
 	if errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, segmentadmin.ErrLockLost) {
-		r.lostLock = true
+		r.hold.lostLock = true
 
 		return fmt.Errorf("replace the members: %w: %w", ErrLockLost, err)
 	}
 
-	if errors.Is(err, store.ErrRefused) && !r.inherited {
+	if errors.Is(err, store.ErrRefused) && !r.pend.inherited {
 		r.dropPending(ctx) // the store refused the swap before it wrote anything: nothing to announce
 	}
 
@@ -266,7 +266,7 @@ func (r *run) applyAll(ctx context.Context, src source, remove bool) error {
 		return r.partial(ctx, err)
 	}
 
-	if r.pending == "" && !r.call.dryRun {
+	if r.pend.pending == "" && !r.call.dryRun {
 		err = r.inheritMark(ctx) // no id was sent: a mark that an earlier call left is still announced
 		if err != nil {
 			return err

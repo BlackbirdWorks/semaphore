@@ -17,33 +17,30 @@ const (
 	stateNew                // in the list, not in the store: to add
 )
 
-// run is the state of one call that writes. The mutable flags are in four groups; each group says which fields change
-// together, who sets them and which combinations can happen. The fields of the groups are embedded, so a flag is read as
-// r.locked, whatever its group.
+// run is the state of one call that writes. The mutable flags are in four groups; each group says which fields
+// change together, who sets them and which combinations can happen. A flag is read through its group:
+// r.hold (the lock), r.out (what was sent), r.pend (the pending mark) and r.kind (the kind of call).
 type run struct {
-	// the fixed part: set by begin and not changed by the call
-	writer *Writer
-	seg    *segment
-	rep    *Report
-	call   callConfig
-	token  string
-	held   *Diff // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan under the lock differs
-
-	lockState
-	sendState
-	markState
-	modeState
-
-	members map[string]uint8
+	seg     *segment
+	writer  *Writer
+	rep     *Report             // the report of the call, filled as it goes
 	planned map[string]struct{} // the ids of a dry run that were looked up
+	held    *Diff               // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan differs
+	members map[string]uint8
+	call    callConfig
+	hold    lockState
+	token   string
+	pend    markState
 	chunk   []string
 	stale   int64
+	kind    modeState
+	out     sendState
 }
 
-// lockState is what the call knows about its lock. Set by start (locked, keeper), by the keeper and the writes (lostLock)
-// and by the renewals (unproven). Invariants: a dry run takes no lock (keeper is nil); lostLock is a known
-// loss (a write was refused because another writer holds the lock) and unproven is an unknown one (a renewal got no
-// answer): both only ever turn true, and a call with either true never writes a record.
+// lockState is what the call knows about its lock. Set by start (locked, keeper), by the keeper and the writes
+// (lostLock) and by the renewals (unproven). Invariants: a dry run takes no lock (keeper is nil); lostLock is a
+// known loss (a write was refused because another writer holds the lock) and unproven is an unknown one (a
+// renewal got no answer): both only ever turn true, and a call with either true never writes a record.
 type lockState struct {
 	// keeper renews the lock while the call holds it: nil for a dry run.
 	keeper   *segmentadmin.Keeper
@@ -73,9 +70,9 @@ type markState struct {
 	adopted   bool   // a record found the mark of another writer in place of its own and ended it
 }
 
-// modeState is what kind of call this is. Set once, by the entry point, before the call starts. Invariants: force (Bump)
-// and record (a record of the bridge) are never both true; keyDone is meaningful only with record, and settleRecord
-// turns record and keyDone off when it adopts the mark of another writer.
+// modeState is what kind of call this is. Set once, by the entry point, before the call starts. Invariants: force
+// (Bump) and record (a record of the bridge) are never both true; keyDone is meaningful only with record, and
+// settleRecord turns record and keyDone off when it adopts the mark of another writer.
 type modeState struct {
 	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
 	record  bool // the call records a change that was made elsewhere: it ends its own mark only
@@ -97,7 +94,7 @@ func (r *run) lease() *store.Lease {
 // loss, after which the call writes nothing more (the pending mark that it set stays for the next writer or a bump).
 func (r *run) refused(err error) bool {
 	if errors.Is(err, store.ErrLockNotHeld) {
-		r.lostLock = true
+		r.hold.lostLock = true
 
 		return true
 	}

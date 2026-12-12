@@ -306,11 +306,16 @@ func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 			switch {
 			case len(tt.set) > 0:
-				_, err = writer.Set(ctx, ref.Name, tt.set, segmentpending.BeforeWrite(writer, func(context.Context) error {
-					check()
+				_, err = writer.Set(
+					ctx,
+					ref.Name,
+					tt.set,
+					segmentpending.BeforeWrite(writer, func(context.Context) error {
+						check()
 
-					return nil
-				}))
+						return nil
+					}),
+				)
 			case tt.remove:
 				_, err = writer.RemoveFrom(ctx, ref.Name, (&lifeSource{ids: []string{"a"}, check: check}).all())
 			default:

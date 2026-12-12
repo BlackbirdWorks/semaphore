@@ -652,7 +652,11 @@ func TestWriter_Unmark(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		require.ErrorIs(t, segmentpending.Unmark(instantCtx(t), writer, segVIP, segmentpending.Mark{}), segmentpending.ErrNoPendingMark)
+		require.ErrorIs(
+			t,
+			segmentpending.Unmark(instantCtx(t), writer, segVIP, segmentpending.Mark{}),
+			segmentpending.ErrNoPendingMark,
+		)
 		require.ErrorIs(t, segmentpending.Unmark(instantCtx(t), writer, segNope, mark), segments.ErrUnknownSegment)
 	})
 }

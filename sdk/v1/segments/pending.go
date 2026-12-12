@@ -11,7 +11,7 @@ import (
 // markPending records in the store, before the first write of the call, that a change is under way and not yet
 // announced. A writer that dies after its writes leaves the mark, and the next call of any writer signals.
 func (r *run) markPending(ctx context.Context) error {
-	if r.pending != "" || r.call.dryRun {
+	if r.pend.pending != "" || r.call.dryRun {
 		return nil
 	}
 
@@ -38,8 +38,8 @@ func (r *run) markPending(ctx context.Context) error {
 	}
 
 	// the store reports what the write replaced, in the same step: a mark that came after the read above is noted too
-	r.inherited = r.inherited || replaced
-	r.pending = id
+	r.pend.inherited = r.pend.inherited || replaced
+	r.pend.pending = id
 
 	return nil
 }
@@ -57,7 +57,7 @@ func (r *run) inheritMark(ctx context.Context) error {
 		return nil
 	}
 
-	r.pending, r.inherited = meta.Pending, true
+	r.pend.pending, r.pend.inherited = meta.Pending, true
 
 	return nil
 }
@@ -65,7 +65,7 @@ func (r *run) inheritMark(ctx context.Context) error {
 // dropPending removes the mark of a call that wrote nothing new. A failure leaves it: the next call signals once more,
 // which is harmless.
 func (r *run) dropPending(ctx context.Context) {
-	if r.pending == "" {
+	if r.pend.pending == "" {
 		return
 	}
 
@@ -76,7 +76,7 @@ func (r *run) dropPending(ctx context.Context) {
 		return // the lock is not ours: the mark stays for the next writer
 	}
 
-	_ = r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pending)
+	_ = r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pend.pending)
 }
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
@@ -85,7 +85,7 @@ func (r *run) dropPending(ctx context.Context) {
 // that cannot be decoded ([ErrBadMeta]) is the exception: the store answered, the record is what the signal rewrites,
 // and no mark can be read from it, so none is cleared (a mark stays for the next call to announce).
 func (r *run) seePending(ctx context.Context) error {
-	if r.pending != "" {
+	if r.pend.pending != "" {
 		return nil
 	}
 
@@ -98,7 +98,7 @@ func (r *run) seePending(ctx context.Context) error {
 		return r.seg.unreadable("read the pending mark", err)
 	}
 
-	r.pending = meta.Pending
+	r.pend.pending = meta.Pending
 
 	return nil
 }
@@ -113,7 +113,7 @@ func (r *run) seePending(ctx context.Context) error {
 // fails is an error and nothing is written: it does not say that the mark is gone, and a write on that guess would
 // count the metadata up and announce a second time.
 func (r *run) settleRecord(ctx context.Context) (bool, error) {
-	own := r.pending
+	own := r.pend.pending
 
 	meta, _, err := r.writer.store.Meta(ctx, r.seg.metaKey)
 	if err != nil {
@@ -124,13 +124,13 @@ func (r *run) settleRecord(ctx context.Context) (bool, error) {
 	case meta.Pending == "":
 		return true, nil
 	case meta.Pending != own:
-		r.adopted = true
-		r.pending = meta.Pending
-		r.record, r.keyDone = false, false
-	case r.replaced:
+		r.pend.adopted = true
+		r.pend.pending = meta.Pending
+		r.kind.record, r.kind.keyDone = false, false
+	case r.pend.replaced:
 		// the older mark was set before the caller's own write, so that write (and its version key) covers that change
 		// too: only a mark that came after MarkPending may postdate the key
-		r.record = false
+		r.kind.record = false
 	}
 
 	return false, nil
@@ -181,5 +181,5 @@ func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run))
 
 	err = r.signal(ctx)
 
-	return r.rep, r.adopted, err
+	return r.rep, r.pend.adopted, err
 }

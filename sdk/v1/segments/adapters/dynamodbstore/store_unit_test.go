@@ -383,10 +383,15 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			name: "a read left once is asked again", leaveGets: 1, wantMembers: 2,
 			wantWaits: []time.Duration{50 * time.Millisecond},
 		},
-		{name: "a read left for ever", leaveGets: 100, wantErr: dynamodbstore.ErrUnprocessed, wantWaits: []time.Duration{
-			50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
-			800 * time.Millisecond, 1600 * time.Millisecond,
-		}},
+		{
+			name:      "a read left for ever",
+			leaveGets: 100,
+			wantErr:   dynamodbstore.ErrUnprocessed,
+			wantWaits: []time.Duration{
+				50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
+				800 * time.Millisecond, 1600 * time.Millisecond,
+			},
+		},
 	}
 
 	for _, tt := range tests {

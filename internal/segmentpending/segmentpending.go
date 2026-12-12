@@ -6,6 +6,7 @@ package segmentpending
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -34,7 +35,11 @@ func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (M
 
 	use(w, func(a access) { mark, err = a.MarkPending(ctx, name, token) })
 
-	return mark, err
+	if err != nil {
+		return mark, fmt.Errorf("mark pending: %w", err)
+	}
+
+	return mark, nil
 }
 
 // RecordOption changes one call of [Record].
@@ -46,7 +51,8 @@ func WithKeyWritten() RecordOption { return func(keyWritten *bool) { *keyWritten
 
 // Record writes the metadata of a segment whose members were changed outside the writer: the version counts up, the
 // member count is the true one and the mark is cleared. See [segments.Writer.Bump] for the lock rules. It returns
-// [ErrNoPendingMark] for the zero mark. The record may find the mark of another writer in place of its own and end it (see [RecordAdopted]): the members that the record covers may then include that writer's change, so a caller that
+// [ErrNoPendingMark] for the zero mark. The record may find the mark of another writer in place of its own and end it
+// (see [RecordAdopted]): the members that the record covers may then include that writer's change, so a caller that
 // stamps a source fingerprint on the record must not.
 func Record(
 	ctx context.Context, w *segments.Writer, name string, mark Mark, opts ...RecordOption,
@@ -59,8 +65,13 @@ func Record(
 // RecordAdopted is [Record] that also tells whether the record adopted the mark of another writer.
 func RecordAdopted(
 	ctx context.Context, w *segments.Writer, name string, mark Mark, opts ...RecordOption,
-) (rep *segments.Report, adopted bool, err error) {
-	var keyWritten bool
+) (*segments.Report, bool, error) {
+	var (
+		keyWritten bool
+		rep        *segments.Report
+		adopted    bool
+		err        error
+	)
 
 	for _, opt := range opts {
 		if opt != nil {
@@ -70,7 +81,11 @@ func RecordAdopted(
 
 	use(w, func(a access) { rep, adopted, err = a.Record(ctx, name, mark, keyWritten) })
 
-	return rep, adopted, err
+	if err != nil {
+		return rep, adopted, fmt.Errorf("record: %w", err)
+	}
+
+	return rep, adopted, nil
 }
 
 // Unmark removes the mark of a change that provably did not happen, by comparison of the id: a mark of another writer
@@ -80,7 +95,11 @@ func Unmark(ctx context.Context, w *segments.Writer, name string, mark Mark) err
 
 	use(w, func(a access) { err = a.Unmark(ctx, name, mark) })
 
-	return err
+	if err != nil {
+		return fmt.Errorf("unmark: %w", err)
+	}
+
+	return nil
 }
 
 // BeforeWrite is the call option of a step that [segments.Writer.Set] and [segments.Writer.SetFrom] run once, under the

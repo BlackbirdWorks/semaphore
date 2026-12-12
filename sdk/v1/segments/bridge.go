@@ -83,9 +83,9 @@ func (a access) Record(
 	}
 
 	return a.w.announceOnly(ctx, name, func(r *run) {
-		r.keyDone = keyWritten
-		r.record = true
-		r.pending, r.replaced = mark.ID, mark.Replaced
+		r.kind.keyDone = keyWritten
+		r.kind.record = true
+		r.pend.pending, r.pend.replaced = mark.ID, mark.Replaced
 	})
 }
 

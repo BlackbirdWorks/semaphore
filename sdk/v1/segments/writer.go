@@ -258,7 +258,9 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	}
 
 	for i := range defs {
-		def := defs[i].withDefaults()
+		def := defs[i]
+
+		def.setDefaults()
 
 		err = def.check()
 		if err != nil {
