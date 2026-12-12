@@ -100,7 +100,10 @@ db.createRole({
 ## Options
 
 The settings of the connection are in the [MongoDB flag source](../relay-proxy/flag-sources-mongodb.md#connection-settings):
-`uri`, `database`, `tls` and `timeouts.request`, which also bounds one read of a segment. Every read goes to the
+`uri`, `database`, `tls` and `timeouts.request`, which also bounds one read of a segment. `lookupTimeout` (default
+`100ms`, the same as before it was a setting) bounds how long a segment call waits for the first connection to MongoDB. A call that is not served
+by then fails as not connected and the segment is unknown until the connection is up. It does not bound a read: MongoDB
+serves snapshots only, there is no lookup per evaluation, and the snapshot reads keep `timeouts.request`. Every read goes to the
 primary; a URI with another `readPreference` is refused, and a direct connection to a secondary fails the read (see the flag source page). The `watch` setting is for
 flags only: the segments are found by the version poll.
 
