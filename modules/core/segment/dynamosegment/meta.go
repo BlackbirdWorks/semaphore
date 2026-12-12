@@ -258,20 +258,25 @@ func (p *Provider) probeAccelerator(ctx context.Context) {
 	p.accelStats.record(ctx, p.now(), res.trips, res.class, res.cause)
 }
 
-// CheckAccelerator implements [segment.AcceleratorChecker]: one check of the DAX client while its state is a client
-// still being built or a failure. A connection whose segments follow no metadata has no metadata pass to repeat the
-// check, so the relay calls this at each poll until it reports true.
-func (p *Provider) CheckAccelerator(ctx context.Context) bool {
+// NeedsAcceleratorCheck implements [segment.AcceleratorChecker]: true while the state is not ok, and while it is ok
+// but no lookup went through the cache since the last time this said false or a check was sent. A lookup that went
+// through the cache is as good as a check, so the relay sends none then.
+func (p *Provider) NeedsAcceleratorCheck() bool {
+	return p.accelStats != nil && p.accelStats.needsCheck()
+}
+
+// CheckAccelerator implements [segment.AcceleratorChecker]: one request to the DAX client, and the state after it. A
+// client that is still being built is no outcome (see [Accelerator]).
+func (p *Provider) CheckAccelerator(ctx context.Context) string {
 	if p.accelStats == nil || !p.admit() {
-		return true
+		return segment.AcceleratorIdle
 	}
 	defer p.inflight.Done()
 
-	if p.accelStats.unsettled() {
-		p.probeAccelerator(ctx)
-	}
+	p.probeAccelerator(ctx)
+	p.accelStats.untouch()
 
-	return !p.accelStats.unsettled()
+	return p.accelStats.Status().State
 }
 
 // RefreshMeta implements [segment.MetaWatcher]: the metadata items of every segment of the connection, one
@@ -284,16 +289,7 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 	}
 	defer p.inflight.Done()
 
-	err := p.readAllMeta(ctx)
-
-	// the check of the cluster is repeated at each pass while the last outcome is a client still being built or a
-	// failure: a client built after the start (or a cluster that works again) is seen without a lookup, and a client
-	// that never gets built becomes a failure after [AcceleratorConnectBound]
-	if p.accelStats != nil && p.accelStats.unsettled() {
-		p.probeAccelerator(ctx)
-	}
-
-	return err
+	return p.readAllMeta(ctx)
 }
 
 // MetaOf implements [segment.MetaWatcher]: the metadata that the last read found for the segment, marked Stale while

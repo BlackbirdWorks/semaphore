@@ -85,7 +85,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	res, route := p.fetchRouted(ctx, callCtx, slots, obs)
 	err := p.answer(ctx, lookups, slots, &res, obs)
 
-	p.attribute(ctx, &route, res.wrongPlain, res.wrongFast)
+	p.attribute(ctx, &route)
 
 	return err
 }
@@ -124,12 +124,6 @@ func (p *Provider) answer(
 			held, found := res.items[each.key]
 			if found && held.idsBad {
 				wrong++
-
-				if each.fast {
-					res.wrongFast++
-				} else {
-					res.wrongPlain++
-				}
 
 				p.reportWrongType(ctx, each.name, true, each.fast)
 

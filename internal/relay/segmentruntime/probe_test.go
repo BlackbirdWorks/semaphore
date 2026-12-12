@@ -3,10 +3,14 @@ package segmentruntime_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -112,12 +116,18 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 	}
 }
 
-// accelBinder binds a provider with a cache in front of its store: its check reports an unsettled state for the first
-// unsettled calls, then a settled one.
+// accelBinder binds a provider with a cache in front of its store. Each check answers the next state of the script (the
+// last one for ever); the provider says that a lookup kept the state fresh when traffic is set. The binder counts the
+// questions (NeedsAcceleratorCheck) and the checks, each with the number of the tick that it came at.
 type accelBinder struct {
-	source    *segmenttest.MemorySource
-	calls     atomic.Int32
-	unsettled int32
+	source  *segmenttest.MemorySource
+	tick    *atomic.Int32
+	script  []string
+	asks    []int
+	checks  []int
+	mu      sync.Mutex
+	traffic bool
+	noAccel bool
 }
 
 type accelProvider struct {
@@ -127,11 +137,30 @@ type accelProvider struct {
 }
 
 func (p accelProvider) Capabilities() segment.Capabilities {
+	if p.owner.noAccel {
+		return segment.Capabilities{}
+	}
+
 	return segment.Capabilities{Accelerator: p}
 }
 
-func (p accelProvider) CheckAccelerator(context.Context) bool {
-	return p.owner.calls.Add(1) > p.owner.unsettled
+func (p accelProvider) NeedsAcceleratorCheck() bool {
+	p.owner.mu.Lock()
+	defer p.owner.mu.Unlock()
+
+	p.owner.asks = append(p.owner.asks, int(p.owner.tick.Load()))
+
+	return !p.owner.traffic
+}
+
+func (p accelProvider) CheckAccelerator(context.Context) string {
+	p.owner.mu.Lock()
+	defer p.owner.mu.Unlock()
+
+	n := len(p.owner.checks)
+	p.owner.checks = append(p.owner.checks, int(p.owner.tick.Load()))
+
+	return p.owner.script[min(n, len(p.owner.script)-1)]
 }
 
 func (b *accelBinder) Bind(
@@ -142,29 +171,109 @@ func (b *accelBinder) Bind(
 	}, nil
 }
 
-// The poll asks a provider that has a cache for a check, off the request path, until the state of the cache is
-// settled and then leaves it: a connection with no metadata pass still shows the true state of its cache.
+// gaps is the distance between neighbours of the numbers.
+func gaps(at []int) []int {
+	out := make([]int, 0, len(at))
+	for i := 1; i < len(at); i++ {
+		out = append(out, at[i]-at[i-1])
+	}
+
+	return out
+}
+
+// checkSpans counts the spans of the checks of the cache, and those with the error status.
+func checkSpans(sink *tracetest.SpanRecorder) (int, int) {
+	var spans, failed int
+
+	for _, span := range sink.Ended() {
+		if span.Name() != "segments accelerator check" {
+			continue
+		}
+
+		spans++
+
+		if span.Status().Code == codes.Error {
+			failed++
+		}
+	}
+
+	return spans, failed
+}
+
+// The poll checks a cache (DAX) off the request path at one cadence: while the state is not ok, at once, then after 5
+// seconds, doubling up to a minute (and from 5 again after an ok); while it is ok, once a minute, and not at all while
+// lookups go through the cache. A provider with no cache is never asked. Each tick of the rig is one second.
 func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 	t.Parallel()
 
+	failing, ok := segment.AcceleratorFailing, segment.AcceleratorOK
+
 	tests := []struct {
-		name      string
-		unsettled int32
-		wantCalls int32
+		name        string
+		script      []string
+		wantGaps    []int
+		wantAskGaps []int
+		ticks       int
+		wantChecks  int
+		wantErrors  int
+		traffic     bool
+		noAccel     bool
 	}{
-		{name: "settled at the first check: one call", unsettled: 0, wantCalls: 1},
-		{name: "unsettled twice: three calls, then no more", unsettled: 2, wantCalls: 3},
+		{
+			name: "down for ten minutes: the wait doubles to a minute, then one a minute after the recovery",
+			script: []string{
+				failing,
+				failing,
+				failing,
+				failing,
+				failing,
+				failing,
+				failing,
+				failing,
+				failing,
+				ok,
+			},
+			ticks:       500,
+			wantChecks:  12,
+			wantErrors:  9,
+			wantGaps:    []int{5, 10, 20, 40, 60, 60, 60, 60, 60, 60, 60},
+			wantAskGaps: []int{5, 10, 20, 40, 60, 60, 60, 60, 60, 60, 60},
+		},
+		{
+			name:   "ok, then it dies with no traffic: found within a minute, and the wait starts again at 5 seconds",
+			script: []string{ok, ok, failing, failing, failing, ok}, ticks: 200,
+			wantChecks: 6, wantErrors: 3,
+			wantGaps:    []int{60, 60, 5, 10, 20},
+			wantAskGaps: []int{60, 60, 5, 10, 20},
+		},
+		{
+			name:   "ok with lookups going through the cache: asked once a minute, never checked",
+			script: []string{ok}, ticks: 200, traffic: true,
+			wantChecks: 0, wantAskGaps: []int{60, 60, 60},
+		},
+		{
+			name:   "no cache: never asked, never checked",
+			script: []string{ok}, ticks: 200, noAccel: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			sink := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
 			var binder *accelBinder
 
-			rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.Providers{},
+			rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.New(provider, nil, nil),
 				func(source *segmenttest.MemorySource) segmentruntime.Binder {
-					binder = &accelBinder{source: source, unsettled: tt.unsettled}
+					binder = &accelBinder{
+						source: source, script: tt.script, traffic: tt.traffic, noAccel: tt.noAccel,
+						tick: new(atomic.Int32),
+					}
 
 					return binder
 				}, plainLogger)
@@ -174,11 +283,37 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			member, _ := rig.answer(t)
 			assert.True(t, member)
 
-			for range 12 {
+			for range tt.ticks {
+				binder.tick.Add(1)
 				rig.tick.joined(t, 1)
 			}
 
-			assert.Equal(t, tt.wantCalls, binder.calls.Load(), "calls of CheckAccelerator")
+			binder.mu.Lock()
+			defer binder.mu.Unlock()
+
+			assert.Len(t, binder.checks, tt.wantChecks, "checks")
+
+			if tt.wantGaps != nil {
+				assert.Equal(t, tt.wantGaps, gaps(binder.checks), "seconds between the checks")
+			}
+
+			if tt.wantAskGaps != nil {
+				assert.Equal(
+					t,
+					tt.wantAskGaps,
+					gaps(binder.asks)[:len(tt.wantAskGaps)],
+					"seconds between the questions",
+				)
+			}
+
+			if tt.noAccel {
+				assert.Empty(t, binder.asks, "questions")
+			}
+
+			spans, failed := checkSpans(sink)
+
+			assert.Equal(t, tt.wantChecks, spans, "one span for each check, none for a question")
+			assert.Equal(t, tt.wantErrors, failed, "spans of a check that found the cache failing")
 		})
 	}
 }

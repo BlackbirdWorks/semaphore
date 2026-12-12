@@ -222,7 +222,13 @@ func (p *Provider) Status() Status {
 // Capabilities implements [segment.Provider]: the provider checks its table at the start, stops its calls on
 // Shutdown and reports its health.
 func (p *Provider) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: p, Shutdowner: p, Health: p, Accelerator: p}
+	caps := segment.Capabilities{Initializer: p, Shutdowner: p, Health: p}
+
+	if p.accel != nil {
+		caps.Accelerator = p
+	}
+
+	return caps
 }
 
 // Health implements [segment.HealthReporter].

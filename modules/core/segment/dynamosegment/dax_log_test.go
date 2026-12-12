@@ -229,15 +229,15 @@ func TestProvider_AcceleratorStillBuilding(t *testing.T) {
 	require.Error(t, daxLookup(ctx, rig))
 	assert.Equal(t, want, rig.prov.AcceleratorStatus())
 
-	// the check is repeated at each metadata pass, within the bound it stays quiet
+	// the check is repeated by the relay, within the bound it stays quiet
 	rig.clock.advance(dynamosegment.AcceleratorConnectBound - time.Nanosecond)
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
+	rig.prov.CheckAccelerator(ctx)
 	assert.Equal(t, want, rig.prov.AcceleratorStatus())
 	assert.Zero(t, logs.count())
 
 	// at the bound it is a failure: class timeout, told once
 	rig.clock.advance(time.Nanosecond)
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
+	rig.prov.CheckAccelerator(ctx)
 
 	got := rig.prov.AcceleratorStatus()
 	assert.Equal(t, segment.AcceleratorFailing, got.State)
@@ -247,20 +247,16 @@ func TestProvider_AcceleratorStillBuilding(t *testing.T) {
 	assert.Contains(t, logs.text(), `"class":"`+dynamosegment.ClassTimeout.String()+`"`)
 	assert.Contains(t, logs.text(), `"cause":"`+string(dynamosegment.CauseNotReady)+`"`)
 
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
+	rig.prov.CheckAccelerator(ctx)
 	require.Error(t, daxLookup(ctx, rig))
 	assert.Equal(t, 1, logs.count(), "told once")
 
 	// the client is built and answers
 	rig.dax.fail(nil)
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
+	rig.prov.CheckAccelerator(ctx)
 	assert.Equal(t, segment.AcceleratorOK, rig.prov.AcceleratorStatus().State)
 	assert.Equal(t, 2, logs.count())
 	assert.Contains(t, logs.text(), "work again")
-
-	asked := len(rig.dax.asked())
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
-	assert.Len(t, rig.dax.asked(), asked, "the check stops once the cluster answered")
 }
 
 // A client that is built after the start answers the next check: no failure was ever told.
@@ -278,7 +274,7 @@ func TestProvider_AcceleratorBuiltAfterTheStart(t *testing.T) {
 	assert.Equal(t, segment.AcceleratorConnecting, rig.prov.AcceleratorStatus().State)
 
 	rig.dax.fail(nil)
-	require.NoError(t, rig.prov.RefreshMeta(ctx))
+	rig.prov.CheckAccelerator(ctx)
 
 	got := rig.prov.AcceleratorStatus()
 	assert.Equal(t, segment.AcceleratorOK, got.State)
@@ -344,18 +340,17 @@ func TestProvider_AcceleratorCallerLeavesWhileBuilding(t *testing.T) {
 	assert.Zero(t, logs.count())
 }
 
-// With no metadata pass (a connection whose segments follow no version) the relay calls CheckAccelerator: a client
-// that is built later, a cluster that fails and one that recovers show their true state without a lookup.
+// CheckAccelerator sends one request to the DAX client and says the state after it: a client built later, a cluster
+// that fails and one that works show their true state without a lookup.
 func TestProvider_CheckAccelerator(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		failure     error
-		name        string
-		wantState   string
-		wantSettled bool
+		failure   error
+		name      string
+		wantState string
 	}{
-		{name: "the cluster works", wantState: segment.AcceleratorOK, wantSettled: true},
+		{name: "the cluster works", wantState: segment.AcceleratorOK},
 		{name: "the client is still being built", failure: buildingError{}, wantState: segment.AcceleratorConnecting},
 		{name: "the cluster fails", failure: errBoom, wantState: segment.AcceleratorFailing},
 	}
@@ -374,7 +369,7 @@ func TestProvider_CheckAccelerator(t *testing.T) {
 
 			rig.dax.fail(tt.failure)
 
-			assert.Equal(t, tt.wantSettled, rig.prov.CheckAccelerator(ctx))
+			assert.Equal(t, tt.wantState, rig.prov.CheckAccelerator(ctx))
 			assert.Equal(t, tt.wantState, rig.prov.AcceleratorStatus().State)
 		})
 	}
@@ -386,6 +381,65 @@ func TestProvider_CheckAccelerator_NoDAX(t *testing.T) {
 
 	prov, _ := newProvider(t, newFake(), &dynamosegment.Options{})
 
-	assert.True(t, prov.CheckAccelerator(t.Context()))
+	assert.False(t, prov.NeedsAcceleratorCheck())
+	assert.Equal(t, segment.AcceleratorIdle, prov.CheckAccelerator(t.Context()))
 	assert.Equal(t, segment.AcceleratorStatus{}, prov.AcceleratorStatus())
+}
+
+// The relay sends a check while the state is not ok, and while it is ok when no lookup went through the cache since
+// the last check: a lookup is as good as a check, and counts once.
+func TestProvider_NeedsAcceleratorCheck(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		failure    error
+		name       string
+		checked    bool
+		lookup     bool
+		wantFirst  bool
+		wantSecond bool
+	}{
+		{name: "not checked yet", wantFirst: true, wantSecond: true},
+		{name: "ok after a check, no lookup since", checked: true, wantFirst: true, wantSecond: true},
+		{name: "ok after a check, a lookup since", checked: true, lookup: true, wantFirst: false, wantSecond: true},
+		{name: "failing after a check", checked: true, failure: errBoom, wantFirst: true, wantSecond: true},
+		{
+			name: "failing, a lookup since", checked: true, failure: errBoom, lookup: true,
+			wantFirst: true, wantSecond: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newDAXRig(t)
+			rig.plain.member(segHand, memAlice)
+			rig.dax.fail(tt.failure)
+
+			ctx := t.Context()
+
+			if tt.checked {
+				rig.prov.CheckAccelerator(ctx)
+			}
+
+			if tt.lookup {
+				_ = daxLookup(ctx, rig) // a failing cluster fails it: only its effect on the state counts
+			}
+
+			assert.Equal(t, tt.wantFirst, rig.prov.NeedsAcceleratorCheck(), "first")
+			assert.Equal(t, tt.wantSecond, rig.prov.NeedsAcceleratorCheck(), "second")
+		})
+	}
+}
+
+// The real provider offers the accelerator to the relay when a DAX client is configured, and only then.
+func TestProvider_Capabilities_Accelerator(t *testing.T) {
+	t.Parallel()
+
+	rig := newDAXRig(t)
+	plain, _ := newProvider(t, newFake(), &dynamosegment.Options{})
+
+	assert.Equal(t, rig.prov, rig.prov.Capabilities().Accelerator)
+	assert.Nil(t, plain.Capabilities().Accelerator)
 }

@@ -149,38 +149,29 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 	return merged, route
 }
 
-// routing keeps what each client of one call returned, so that the health of each is recorded after the items are
-// decoded: an item that cannot be decoded is a failure of the client that served it.
+// routing keeps what each client of one call returned, so that the health of each is recorded after the call: only
+// what the client itself did counts (transport and service errors), never the data of an item it answered.
 type routing struct {
 	plain, fast         fetched
 	sentPlain, sentFast bool
 }
 
-// attribute records the outcome of the call for each client that it used, with the items that failed to decode: a
-// failure of the cluster says nothing of the table, and the other way round. Without a DAX client the call records
-// its own outcome and nothing is done here.
-func (p *Provider) attribute(ctx context.Context, route *routing, wrongPlain, wrongFast int) {
+// attribute records the outcome of the call for each client that it used: a failure of the cluster says nothing of
+// the table, and the other way round. An item that cannot be decoded is a fault of the data of its segment, not of the
+// client that answered: it is logged for the segment (with the client it came through) and answered as Unknown, and
+// it never changes the state of a client. Without a DAX client the call records its own outcome and nothing is done
+// here.
+func (p *Provider) attribute(ctx context.Context, route *routing) {
 	if p.accel == nil {
 		return
 	}
 
 	if route.sentFast {
-		class, cause := route.fast.class, route.fast.cause
-
-		if wrongFast > 0 {
-			class, cause = worse(class, ClassServer), CauseOther
-		}
-
-		p.accelStats.record(ctx, p.now(), route.fast.trips, class, cause)
+		p.accelStats.record(ctx, p.now(), route.fast.trips, route.fast.class, route.fast.cause)
 	}
 
 	if route.sentPlain {
-		class := route.plain.class
-		if wrongPlain > 0 {
-			class = worse(class, ClassServer)
-		}
-
-		p.record(class)
+		p.record(route.plain.class)
 	}
 }
 

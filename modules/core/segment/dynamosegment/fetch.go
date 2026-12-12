@@ -148,9 +148,6 @@ type fetched struct {
 	class Class
 	// trips is the number of BatchGetItem requests that were sent.
 	trips int
-	// wrongPlain and wrongFast count the lookups whose item came back and could not be decoded, by the client that
-	// served them; the answer step sets them.
-	wrongPlain, wrongFast int
 }
 
 func (f *fetched) merge(other *fetched) {
