@@ -25,7 +25,7 @@
 //     cluster).
 //   - Redis: redisstore.New (package adapters/redisstore) over a go-redis client with retries off (the adapter checks
 //     it).
-//   - DynamoDB: dynamostore.New (package adapters/dynamostore) over a DynamoDB client and the table of the relay.
+//   - DynamoDB: dynamodbstore.New (package adapters/dynamodbstore) over a DynamoDB client and the table of the relay.
 //
 // [NewFromDocument] builds the definitions from the segments file of the relay.
 //

@@ -1,6 +1,6 @@
 //go:build !docker
 
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"os"

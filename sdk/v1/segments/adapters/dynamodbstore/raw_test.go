@@ -1,4 +1,4 @@
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"context"
@@ -12,7 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 var errRawUnsupported = errors.New("not a state of a DynamoDB table")
@@ -22,7 +22,7 @@ var errRawUnsupported = errors.New("not a state of a DynamoDB table")
 // plain key is the item with that partition key and the sort key "meta"; the lock key of the suites names its segment
 // between braces.
 type dynamoRaw struct {
-	api   dynamostore.API
+	api   dynamodbstore.API
 	table string
 }
 

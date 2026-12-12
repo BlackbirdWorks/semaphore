@@ -1,6 +1,6 @@
 //go:build !docker
 
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"context"
@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -35,15 +35,15 @@ var errInjected = errors.New("injected")
 // unit is a store over a fake table, and the pauses it asked for.
 type unit struct {
 	fake  *fakeDynamo
-	store *dynamostore.Store
+	store *dynamodbstore.Store
 }
 
 func newUnit(t *testing.T) *unit {
 	t.Helper()
 
-	fake := newFake(dynamostore.RequiredActions())
+	fake := newFake(dynamodbstore.RequiredActions())
 
-	backend, err := dynamostore.New(fake, "segments")
+	backend, err := dynamodbstore.New(fake, "segments")
 	require.NoError(t, err)
 
 	return &unit{fake: fake, store: backend}
@@ -109,21 +109,21 @@ func TestNew(t *testing.T) {
 	fake := newFake(nil)
 
 	tests := []struct {
-		client  dynamostore.API
+		client  dynamodbstore.API
 		name    string
 		table   string
 		wantErr error
 	}{
 		{name: "a client and a table", client: fake, table: "t"},
-		{name: "no client", table: "t", wantErr: dynamostore.ErrNilClient},
-		{name: "no table", client: fake, wantErr: dynamostore.ErrBadOptions},
+		{name: "no client", table: "t", wantErr: dynamodbstore.ErrNilClient},
+		{name: "no table", client: fake, wantErr: dynamodbstore.ErrBadOptions},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			backend, err := dynamostore.New(tt.client, tt.table)
+			backend, err := dynamodbstore.New(tt.client, tt.table)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -373,7 +373,7 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 		{
 			name:        "a write left for ever is never dropped silently",
 			leaveWrites: 100,
-			wantErr:     dynamostore.ErrUnprocessed,
+			wantErr:     dynamodbstore.ErrUnprocessed,
 			wantWaits: []time.Duration{
 				50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
 				800 * time.Millisecond, 1600 * time.Millisecond,
@@ -383,7 +383,7 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			name: "a read left once is asked again", leaveGets: 1, wantMembers: 2,
 			wantWaits: []time.Duration{50 * time.Millisecond},
 		},
-		{name: "a read left for ever", leaveGets: 100, wantErr: dynamostore.ErrUnprocessed, wantWaits: []time.Duration{
+		{name: "a read left for ever", leaveGets: 100, wantErr: dynamodbstore.ErrUnprocessed, wantWaits: []time.Duration{
 			50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
 			800 * time.Millisecond, 1600 * time.Millisecond,
 		}},
@@ -429,7 +429,7 @@ func TestWriter_unprocessed(t *testing.T) {
 	env.fake.leaveWrites = 100
 
 	_, err := env.writer(t).Add(instantCtx(t), segKeys, []string{"a"})
-	require.ErrorIs(t, err, dynamostore.ErrUnprocessed)
+	require.ErrorIs(t, err, dynamodbstore.ErrUnprocessed)
 	require.ErrorIs(t, err, segments.ErrPartial)
 
 	meta, _, err := env.store.Meta(instantCtx(t), redisproto.MetaKey("", segKeys))
@@ -693,7 +693,7 @@ func TestStore_Apply_refusals(t *testing.T) {
 		wantErr error
 	}{
 		{
-			name: "a life of zero", ref: refOf(segSet), wantErr: dynamostore.ErrBadOptions,
+			name: "a life of zero", ref: refOf(segSet), wantErr: dynamodbstore.ErrBadOptions,
 			change: &store.Change{Token: ownerA, Batches: [][]string{{"a"}}},
 		},
 		{
@@ -824,7 +824,7 @@ func TestStore_Replace(t *testing.T) {
 			name: "another writer holds the lock", ref: refOf(segSet), rep: replacement(ownerA, "a"), holder: ownerB,
 			wantErr: store.ErrLockNotHeld, wantOwner: ownerB,
 		},
-		{name: "no member", ref: refOf(segSet), rep: replacement(ownerA), wantErr: dynamostore.ErrEmptyReplacement},
+		{name: "no member", ref: refOf(segSet), rep: replacement(ownerA), wantErr: dynamodbstore.ErrEmptyReplacement},
 		{
 			name: "no member, allowed", ref: refOf(segSet), holder: ownerA,
 			rep: &store.Replacement{Token: ownerA, TTL: time.Minute, AllowEmpty: true, IDs: replacement(ownerA).IDs},
@@ -980,7 +980,7 @@ func TestStore_metadata(t *testing.T) {
 	assert.False(t, found, "nothing recorded")
 
 	_, _, err = env.store.Meta(ctx, "not-a-meta-key")
-	require.ErrorIs(t, err, dynamostore.ErrBadMetaName)
+	require.ErrorIs(t, err, dynamodbstore.ErrBadMetaName)
 
 	lease := env.leased(t, segSet, ownerA)
 
@@ -1025,13 +1025,13 @@ func TestStore_metadata(t *testing.T) {
 
 	for _, bad := range []string{"x", "x}:meta", "{}:meta", "{" + strings.Repeat("n", 200) + "}:meta"} {
 		_, err = env.store.SetPending(ctx, lease, bad, "id")
-		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+		require.ErrorIs(t, err, dynamodbstore.ErrBadMetaName, bad)
 
 		err = env.store.ClearPending(ctx, lease, bad, "id")
-		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+		require.ErrorIs(t, err, dynamodbstore.ErrBadMetaName, bad)
 
 		_, err = env.store.WriteMeta(ctx, lease, bad, &store.MetaWrite{})
-		require.ErrorIs(t, err, dynamostore.ErrBadMetaName, bad)
+		require.ErrorIs(t, err, dynamodbstore.ErrBadMetaName, bad)
 	}
 }
 
@@ -1235,7 +1235,7 @@ func TestStore_refusesWhatTheWriterPolicyDoesNotAllow(t *testing.T) {
 
 	require.NoError(t, workflow(t, newUnit(t)), "the documented list is enough")
 
-	for _, action := range dynamostore.RequiredActions() {
+	for _, action := range dynamodbstore.RequiredActions() {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
 

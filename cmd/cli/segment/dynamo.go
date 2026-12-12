@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 // dynamoConnectionName names the connection in the factory: the command has one.
@@ -52,8 +52,8 @@ func dynamoBackend(
 }
 
 // NewDynamoBackend is the backend of a table, read and written with the client of the caller.
-func NewDynamoBackend(client dynamostore.API, table string) (*Backend, error) {
-	seg, err := dynamostore.New(client, table)
+func NewDynamoBackend(client dynamodbstore.API, table string) (*Backend, error) {
+	seg, err := dynamodbstore.New(client, table)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
 	}
@@ -63,7 +63,7 @@ func NewDynamoBackend(client dynamostore.API, table string) (*Backend, error) {
 
 // dynamoPlain keeps the fingerprint of a source in the item of the segment that the table reserves for it.
 type dynamoPlain struct {
-	api   dynamostore.API
+	api   dynamodbstore.API
 	table string
 }
 

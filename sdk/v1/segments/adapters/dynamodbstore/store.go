@@ -1,4 +1,4 @@
-// Package dynamostore is the store adapter of the segment writer over a DynamoDB client that the caller owns: the
+// Package dynamodbstore is the store adapter of the segment writer over a DynamoDB client that the caller owns: the
 // table of the relay (the one of the flags, see the user guide) with the layouts "set" and "keys". The writer never
 // closes the client. Give it a client that is instrumented and every request is a client span.
 //
@@ -13,7 +13,7 @@
 //
 // The IAM actions that the adapter needs on the table are listed by [RequiredActions]; Query is also needed on the
 // index members_idx.
-package dynamostore
+package dynamodbstore
 
 import (
 	"context"

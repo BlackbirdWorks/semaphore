@@ -162,7 +162,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "sdk/v1/segments", Layer: layerCore},
 		{Path: "sdk/v1/segments/adapters/valkeystore", Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: "sdk/v1/segments/adapters/redisstore", Layer: layerAdapter, Unit: unitRedisAdmin},
-		{Path: "sdk/v1/segments/adapters/dynamostore", Layer: layerAdapter, Unit: unitDynamoWriter},
+		{Path: "sdk/v1/segments/adapters/dynamodbstore", Layer: layerAdapter, Unit: unitDynamoWriter},
 
 		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
 		// ops API use it

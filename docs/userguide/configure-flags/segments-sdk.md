@@ -317,7 +317,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 func main() {
@@ -328,7 +328,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	store, err := dynamostore.New(dynamodb.NewFromConfig(cfg), "<table>")
+	store, err := dynamodbstore.New(dynamodb.NewFromConfig(cfg), "<table>")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -399,7 +399,7 @@ answers, so there is no step on the relay side.
   item in one transaction (readers see the old list or the new one). Every other change of members is made in place,
   in steps of up to 16,000 ids: removes first, then adds. Each step is atomic for its item, the call is not.
 
-The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamostore.RequiredActions()` lists
+The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamodbstore.RequiredActions()` lists
 them):
 
 ```json

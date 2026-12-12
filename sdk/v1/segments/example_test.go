@@ -14,7 +14,7 @@ import (
 
 // The examples use the in-memory store of package segmentstest, which needs no server. Over a real store the only
 // change is the first argument of segments.New: valkeystore.New(client), redisstore.New(client) or
-// dynamostore.New(client, table), with a client of your own (for example at "valkey.example.internal:6379").
+// dynamodbstore.New(client, table), with a client of your own (for example at "valkey.example.internal:6379").
 
 const (
 	ada   = "ada"

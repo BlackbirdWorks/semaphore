@@ -1,4 +1,4 @@
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -49,7 +49,7 @@ func (c *crashing) WriteMeta(
 }
 
 type rig struct {
-	backend *dynamostore.Store
+	backend *dynamodbstore.Store
 	crash   *crashing
 	writer  *segments.Writer
 }
@@ -59,7 +59,7 @@ func newRig(t *testing.T) *rig {
 
 	client, table := newClient(t)
 
-	backend, err := dynamostore.New(client, table)
+	backend, err := dynamodbstore.New(client, table)
 	require.NoError(t, err)
 
 	crash := &crashing{Store: backend}

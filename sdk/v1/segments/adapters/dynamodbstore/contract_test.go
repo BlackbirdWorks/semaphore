@@ -1,4 +1,4 @@
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -23,7 +23,7 @@ func TestStore_contract(t *testing.T) {
 	segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
 		t.Helper()
 
-		backend, err := dynamostore.New(client, table)
+		backend, err := dynamodbstore.New(client, table)
 		require.NoError(t, err)
 
 		return backend, func(ctx context.Context, t *testing.T, ref *store.Ref) {

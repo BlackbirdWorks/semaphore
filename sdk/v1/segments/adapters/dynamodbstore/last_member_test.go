@@ -1,4 +1,4 @@
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"testing"

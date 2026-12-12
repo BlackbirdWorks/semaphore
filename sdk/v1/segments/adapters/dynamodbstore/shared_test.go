@@ -1,4 +1,4 @@
-package dynamostore_test
+package dynamodbstore_test
 
 import (
 	"testing"
@@ -6,16 +6,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-func newBackend(t *testing.T) (*dynamostore.Store, *dynamoRaw) {
+func newBackend(t *testing.T) (*dynamodbstore.Store, *dynamoRaw) {
 	t.Helper()
 
 	client, table := newClient(t)
 
-	backend, err := dynamostore.New(client, table)
+	backend, err := dynamodbstore.New(client, table)
 	require.NoError(t, err)
 
 	return backend, &dynamoRaw{api: client, table: table}
