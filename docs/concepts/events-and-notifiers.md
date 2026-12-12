@@ -131,7 +131,9 @@ When a drain is cut, what still waits is counted as dropped at once; the context
 | Metric | Labels |
 | --- | --- |
 | `semaphore_events_queue_capacity`, `semaphore_events_queue_length`, `semaphore_events_accepted_total` | |
-| `semaphore_events_dropped_total` | `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`) |
+| `semaphore_events_dropped_total` | `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`, `not_public`, `panic`). `no_exporter`: a worker took the event while the set of exporters was empty, or had none that takes the type of the event (a reload removed the last one) |
+| `semaphore_usage_records_total` | `result` (`queued`, `deferred`); the usage window records of the flags, see [probes and metrics](../userguide/relay-proxy/probes-and-metrics.md#metrics) |
+| `semaphore_usage_flags_pending` | |
 | `semaphore_exporter_queued_events`, `semaphore_exporter_waiting_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
 | `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`) |
 | `semaphore_exporter_read_only` | `exporter`, `kind` (`1` while the destination of the exporter is read-only, `0` otherwise and for the kinds that cannot tell; only the valkey and redis usage exporters tell) |

@@ -21,7 +21,7 @@ exporters:
 
 ## What arrives
 
-Each flush writes a new file in `outputDir`, named `flag-variation-<hostname>-<timestamp>.json`. With `format: json`
+Each flush writes a new file in `outputDir`, named `flag-variation-<hostname>-<timestamp>.json` (`flag-usage-<hostname>-<timestamp>.json` for `eventType: usage`). With `format: json`
 it holds one JSON object for each event:
 
 ```json

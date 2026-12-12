@@ -22,7 +22,7 @@ exporters:
 
 ## What arrives
 
-Each flush writes one blob, `flag-variation-<hostname>-<timestamp>.json` below `path`, with one JSON object for each
+Each flush writes one blob, `flag-variation-<hostname>-<timestamp>.json` below `path` (`flag-usage-<hostname>-<timestamp>.json` for `eventType: usage`), with one JSON object for each
 event, as on the [file exporter page](file.md#what-arrives). `format: csv` and `format: parquet` write those formats.
 
 ## Options

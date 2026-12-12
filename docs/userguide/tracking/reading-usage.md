@@ -101,13 +101,13 @@ func main() {
 		log.Fatal(err)
 	}
 	reader := usage.New(backend)
-	// Uses of one flag since the start of the day (UTC).
+	// Uses of one flag since the start of the day (UTC): one number.
 	day := time.Now().UTC().Truncate(24 * time.Hour)
-	totals, err := reader.FlagsFrom(ctx, day, usage.Flag{FlagSet: "shop", Key: "new-checkout"})
+	total, err := reader.Total(ctx, day, usage.Flag{FlagSet: "shop", Key: "new-checkout"})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(totals)
+	fmt.Println(total.Count, total.From, total.To)
 	// The first 100 flags of the set not used for a week; pass unused.Next as Cursor for the next page.
 	cutoff := time.Now().UTC().Add(-7 * 24 * time.Hour)
 	unused, err := reader.UnusedSince(ctx, usage.FlagSet{Name: "shop"}, cutoff, usage.Page{Limit: 100})
@@ -136,9 +136,124 @@ if err != nil {
 reader := usage.New(store)
 ```
 
-The roll-up that folds closed DynamoDB buckets into aggregates is a writer, and has its own package, `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup` (`dynamodbrollup.New(client, dynamodbrollup.WithTable(...))`); `dynamodbstore` only reads.
+The roll-up that folds closed DynamoDB buckets is a writer with its own package, `dynamodbrollup` (see [DynamoDB on a global table](#dynamodb-on-a-global-table)); `dynamodbstore` only reads.
 
-Other calls: `FlagsHourly`, `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed`; pass `usage.FlagSet{Name: ...}` for every flag.
+## One number for a flag
+
+`Total(ctx, from, flag)` is the count of one flag from `from` to the end of the current hour. A flag with no usage is a zero count, not an
+error. `from` must be before now (`usage.ErrInvalidPeriod` otherwise). The count covers whole buckets: `from` is rounded
+down to the start of its hour (to the start of its day when only daily buckets can answer), and `total.From` and
+`total.To` say which period the number is for (`sdk/v1/usage/query.go:277`, `doc.go`).
+
+`FlagsFrom(ctx, from, selectors...)` is the same for many flags: pass `usage.FlagSet{Name: "shop"}` for every flag of the
+set that has usage. Both answer with the sum that the store holds, whatever the number of relays that wrote it.
+
+## Other calls
+
+`FlagsHourly`, `FlagsDaily` and `SeriesBetween` give a zero-filled series per flag, `FlagsBetween` a period with its
+bounds and `Partial`, `LastUsed` the last use, `UnusedSince` and `NeverUsed` the flags nobody uses. Pass
+`usage.FlagSet{Name: ...}` for every flag of a set, or `usage.Flag{...}` for one. A call with no selector returns an
+empty result and asks the store nothing.
+
+Build the client with the retention that the exporter has, so that it can tell an expired count from a flag nobody uses
+(the exporter's `hourlyRetention`, `dailyRetention` and `lastUsedRetention`):
+
+```go
+reader := usage.New(backend,
+	usage.WithHourlyRetention(7*24*time.Hour),
+	usage.WithDailyRetention(30*24*time.Hour),
+	usage.WithLastUsedRetention(365*24*time.Hour),
+)
+```
+
+## Errors
+
+Test errors with `errors.Is`. `usage.ErrNilStore` is a client built on a nil store. `usage.ErrEmptyFlagSet`,
+`ErrEmptyKey`, `ErrInvalidPage`, `ErrInvalidPeriod`, `ErrInvalidGranularity`, `ErrResolutionUnavailable` and
+`ErrPeriodTooLarge` are mistakes of the call: a retry does not help. `usage.ErrStore` wraps a failure of the store; it
+is also `usage.ErrUnavailable` (could not reach it, retry) or `usage.ErrReplied` (the server answered with an error, read
+the code with `usage.ReplyCode(err)`). A key prefix with a brace is refused by the adapter's `New` with
+`ErrInvalidKeyPrefix`; an empty prefix means `DefaultKeyPrefix` of that adapter (`sdk/v1/usage/errors.go`,
+`adapters/valkeystore/client.go:28-36`).
+
+## DynamoDB on a global table
+
+The caller sees one number for each flag, whichever relay in whichever region counted it. Underneath, every relay
+instance writes its own items (one for each hour or day, flag set and shard of flags), so two regions never write the
+same item, and the reader adds the items of all the writers (`dynamodbstore/store.go`, "Layout"). On a global table
+this means:
+
+- A reader sees what its own replica has received. A count can be a little low while a write is on its way between
+  regions, and it is never too high from that cause. Point the reader at the table of its own region.
+- The roll-up folds a closed hour or day into one aggregate item for each shard. It only adds items, and each flag takes
+  the greater of what the writers' items sum to and what is already stored, so a number never goes down.
+  The relay's `dynamodb` exporter does this by default (`rollUp: true`); the table layout is on the
+  [DynamoDB exporter](../integrations/exporters/dynamodb.md#global-tables) page.
+- The last use of a flag is one shared item: the later write wins, so across regions it can be off by 10 minutes plus a
+  flush interval plus the replication lag. Use it for "unused for days".
+
+Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package. It needs
+`dynamodb:Query`, `dynamodb:BatchGetItem`, `dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` on the table, and
+the flag sets are named by you:
+
+```go
+roller, err := dynamodbrollup.New(client, dynamodbrollup.WithTable("semaphore_usage"))
+if err != nil {
+	log.Fatal(err)
+}
+report, err := roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{
+	From:     time.Now().UTC().Add(-48 * time.Hour),
+	FlagSets: []string{"shop"},
+})
+if err != nil {
+	log.Fatal(err)
+}
+fmt.Println(report.BucketsFolded, report.BucketsDone)
+```
+
+`From` is required, and `Until` defaults to now. Several rollers, in several regions, may fold the same bucket.
+
+## Test code that reads usage
+
+`usagetest.NewStore()` is an in-memory store with the same answers as the adapters. Seed it with `Add(flag, time,
+count)`, build a client on it, and make it fail with `FailWith(err)` (`FailWith(nil)` makes it answer again). The package
+imports `testing`: use it in tests only.
+
+```go
+fake := usagetest.NewStore()
+fake.Add(usage.Flag{FlagSet: "shop", Key: "new-checkout"}, time.Now().UTC().Add(-time.Hour), 3)
+reader := usage.New(fake)
+total, err := reader.Total(ctx, time.Now().UTC().Add(-24*time.Hour), usage.Flag{FlagSet: "shop", Key: "new-checkout"})
+// total.Count is 3
+
+fake.FailWith(errors.New("store is down"))
+_, err = reader.Total(ctx, time.Now().UTC().Add(-24*time.Hour), usage.Flag{FlagSet: "shop", Key: "new-checkout"})
+// errors.Is(err, usage.ErrStore) is true
+```
+
+## Write an adapter for another store
+
+An adapter implements `usage.Store` (`sdk/v1/usage/store/store.go:234`): `Counts`, `LastUsed` and `Scan`, all read-only.
+Make it pass the contract suite that every adapter passes, in a test of your package:
+
+```go
+func TestStore_Contract(t *testing.T) {
+	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		return newMyStore(t), newMySeeder(t) // a fresh, empty store, and a writer for it
+	})
+}
+```
+
+The seeder adds a count to the hourly and the daily bucket of the instant and moves the last use forward, the way the
+exporter writes.
+
+## What was tested on what
+
+The contract suite runs on the in-memory store and on every adapter. The runs that need Docker (`-tags docker`) use
+real servers for Valkey and Redis (`valkeystore`, `redisstore`), PostgreSQL (`postgresexporter`) and MongoDB
+(`mongoexporter`), with records written by the real exporter. DynamoDB runs on the gopherstack emulator and on a model
+of a global table, never on AWS (`exporter/dynamodbexporter/usage_read_docker_test.go`). The roll-up is tested on the
+emulator and its fakes too.
 
 ## Limits
 

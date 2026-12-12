@@ -25,9 +25,9 @@ exporters:
 ```
 
 `flushInterval` (default `60s`) is how often an exporter writes what it has. For a `usage` exporter it is also the
-length of the counting window. Each kind of exporter has its own page with its settings. The `valkey` exporter keeps
-usage counts that you can read back, see [reading usage](reading-usage.md). The exporters work for the whole relay, not
-for one flag set.
+length of the counting window. Each kind of exporter has its own page with its settings. The usage exporters that keep counts in a store (`valkey`, `redis`,
+`postgresql`, `mongodb`, `dynamodb`) can be read back, see [reading usage](reading-usage.md). The exporters work for the
+whole relay, not for one flag set.
 
 ## Choose which flags are recorded
 
@@ -68,5 +68,14 @@ The same relay writes this `usage` record, one per flag and window:
 
 `count` is the number of evaluations in the window. Counts from several relays add up. All times are UTC. The file
 exporter names its files `flag-variation-<host>-<timestamp>.json`, and `flag-usage-<host>-<timestamp>.json` for usage.
+
+## Watch it
+
+`/metrics` has `semaphore_usage_records_total{result="queued"|"deferred"}` and `semaphore_usage_flags_pending`, and
+`/info` shows the same counters under `events.usage`, while an exporter takes `usage` records; a bulk evaluation answered
+`304` is counted in `semaphore_all_flag_not_modified_total` and in the usage counts, as the `200` it replaces would be. See
+[probes and metrics](../relay-proxy/probes-and-metrics.md#metrics). At shutdown the relay ends the open window and
+sends its records to the exporters before they stop; a reload that removes the last usage exporter ends the window to
+that exporter first (`internal/relay/events/runtime.go:294-315`).
 
 Next: [tracking API](tracking-api.md).
