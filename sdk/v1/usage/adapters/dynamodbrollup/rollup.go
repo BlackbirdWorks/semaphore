@@ -537,7 +537,7 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 
 	err = dynamoitems.RunAll(ctx, tasks)
 	if err != nil {
-		return err
+		return wrapped(err)
 	}
 
 	newest, err := r.writePlans(ctx, run, fold, pass, plans)
@@ -568,7 +568,7 @@ func (r *Roller) readStored(
 		return true
 	})
 
-	return aggs.ByPos[0], err
+	return aggs.ByPos[0], wrapped(err)
 }
 
 // legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
@@ -606,7 +606,7 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 		return true
 	})
 
-	return out, err
+	return out, wrapped(err)
 }
 
 // shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
@@ -644,7 +644,7 @@ func (r *Roller) shard(
 		return true
 	})
 	if err != nil {
-		return shardPlan{}, err
+		return shardPlan{}, wrapped(err)
 	}
 
 	if legacy != nil {
@@ -788,7 +788,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 	}
 
 	if err != nil {
-		return dynamoitems.Reduced(err)
+		return wrapped(dynamoitems.Reduced(err))
 	}
 
 	run.add(func(rep *RollUpReport) {
@@ -826,7 +826,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		if round > 0 {
 			err := dynamoitems.Pause(ctx, time.Duration(round)*dynamoitems.BatchPause)
 			if err != nil {
-				return err
+				return wrapped(err)
 			}
 		}
 
@@ -837,7 +837,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		run.add(func(rep *RollUpReport) { rep.Writes++ })
 
 		if err != nil {
-			return dynamoitems.Reduced(err)
+			return wrapped(dynamoitems.Reduced(err))
 		}
 
 		if out == nil {
@@ -860,4 +860,13 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage dynamodbrollup adapter: %s: %w", op, err)
+}
+
+// wrapped is the error of a call to the shared helpers, or nil: it keeps its class ([errors.Is] still sees it).
+func wrapped(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
 }

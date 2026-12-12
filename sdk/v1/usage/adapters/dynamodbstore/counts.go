@@ -97,13 +97,13 @@ func (s *Store) fillCounts(
 
 	err := dynamoitems.RunAll(ctx, tasks)
 	if err != nil {
-		return err
+		return wrapped(err)
 	}
 
 	if len(keys) > 0 {
 		err = dynamoitems.RunAll(ctx, s.items.BatchGet(followUps(aggs), aggs.Collect(now)))
 		if err != nil {
-			return err
+			return wrapped(err)
 		}
 	}
 
@@ -119,7 +119,7 @@ func (s *Store) fillCounts(
 		rest = append(rest, s.shardsTasks(found, flagSet, res, starts[pos], pos, again.shards[pos], now)...)
 	}
 
-	return dynamoitems.RunAll(ctx, rest)
+	return wrapped(dynamoitems.RunAll(ctx, rest))
 }
 
 // packedTasks are the reads of the packed items (and of the shared items of earlier versions) of the buckets at the
@@ -207,8 +207,8 @@ func (s *Store) shardsTasks(
 }
 
 // wholeBucket reads every flag of one bucket: one query for each of the 256 shard partitions (each pages through all
-// the items of the writers in it) and one of the shared partition of earlier versions. They are tasks of [dynamoitems.RunAll], so
-// at most [maxParallel] run at once and a cancelled context stops the rest.
+// the items of the writers in it) and one of the shared partition of earlier versions. They are tasks of
+// [dynamoitems.RunAll], so at most 32 run at once and a cancelled context stops the rest.
 func (s *Store) wholeBucket(
 	found *tally, flagSet string, res store.Granularity, start time.Time, pos int, now int64,
 ) []func(context.Context) error {

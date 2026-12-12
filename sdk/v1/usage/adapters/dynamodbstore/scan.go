@@ -177,7 +177,7 @@ func (s *Store) collect(
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, wrapped(err)
 		}
 
 		if out == nil {

@@ -105,8 +105,9 @@ const pkgPgx = "github.com/jackc/pgx/v5"
 // adapter and the mongoschema package that it shares with the exporter.
 const pkgMongo = "go.mongodb.org/mongo-driver/v2"
 
-// pkgAWS is the module of the AWS SDK for Go v2, the only public usage packages that may import it are the dynamodbstore
-// and dynamodbrollup adapters and the internal dynamoitems package that they share (dynamoschema stays free of it).
+// pkgAWS is the module of the AWS SDK for Go v2, the only public usage packages that may import it are the
+// dynamodbstore and dynamodbrollup adapters and the internal dynamoitems package that they share (dynamoschema stays
+// free of it).
 const pkgAWS = "github.com/aws/aws-sdk-go-v2"
 
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in

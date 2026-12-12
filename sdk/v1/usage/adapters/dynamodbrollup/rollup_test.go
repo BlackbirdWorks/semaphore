@@ -150,7 +150,11 @@ func TestNew(t *testing.T) {
 		name    string
 		opts    []dynamodbrollup.Option
 	}{
-		{name: "nil client", opts: []dynamodbrollup.Option{dynamodbrollup.WithTable(rollTable)}, wantErr: dynamodbrollup.ErrNilClient},
+		{
+			name:    "nil client",
+			opts:    []dynamodbrollup.Option{dynamodbrollup.WithTable(rollTable)},
+			wantErr: dynamodbrollup.ErrNilClient,
+		},
 		{name: "empty table name is the default", client: newRollWorld().client},
 		{
 			name: "invalid table name", client: newRollWorld().client,

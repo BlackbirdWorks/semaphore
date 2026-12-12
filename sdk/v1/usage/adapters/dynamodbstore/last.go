@@ -65,7 +65,7 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 	}
 
 	if len(keys) == 0 {
-		return dynamoitems.Guarded(func() error {
+		return wrapped(dynamoitems.Guarded(func() error {
 			return s.items.QueryAll(
 				ctx,
 				s.items.PartitionQuery(dynamoschema.LastPK(flagSet), now),
@@ -75,7 +75,7 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 					return true
 				},
 			)
-		})
+		}))
 	}
 
 	partition := dynamoschema.LastPK(flagSet)
@@ -86,5 +86,5 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 		wanted[i] = dynamoitems.KeyOf(partition, key)
 	}
 
-	return dynamoitems.RunAll(ctx, s.items.BatchGet(wanted, keep))
+	return wrapped(dynamoitems.RunAll(ctx, s.items.BatchGet(wanted, keep)))
 }
