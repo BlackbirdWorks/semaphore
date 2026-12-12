@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -113,6 +114,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 	t.Parallel()
 
 	huge := strings.Repeat("X", 2048)
+	multibyte := strings.Repeat("é", 1100)
 
 	tests := []struct {
 		name             string
@@ -120,7 +122,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 		wantBodySubstr   string
 		wantStatus       int
 		wantPanics       float64
-		wantMaxLogLen    int
+		wantLogRunes     int
 		writeBeforePanic bool
 	}{
 		{
@@ -130,7 +132,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			wantStatus:       http.StatusOK,
 			wantBodySubstr:   "partial",
 			wantPanics:       1,
-			wantMaxLogLen:    1024,
+			wantLogRunes:     1024,
 		},
 		{
 			name:           "panic before writing returns 500 and is counted and capped",
@@ -138,7 +140,23 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			wantStatus:     http.StatusInternalServerError,
 			wantBodySubstr: "Internal Server Error",
 			wantPanics:     1,
-			wantMaxLogLen:  1024,
+			wantLogRunes:   1024,
+		},
+		{
+			name:           "panic value of multi-byte characters is cut on a character boundary",
+			panicVal:       multibyte,
+			wantStatus:     http.StatusInternalServerError,
+			wantBodySubstr: "Internal Server Error",
+			wantPanics:     1,
+			wantLogRunes:   1024,
+		},
+		{
+			name:           "panic value within the bound is logged whole",
+			panicVal:       "short value",
+			wantStatus:     http.StatusInternalServerError,
+			wantBodySubstr: "Internal Server Error",
+			wantPanics:     1,
+			wantLogRunes:   len("short value"),
 		},
 	}
 
@@ -178,7 +196,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			}
 
 			require.NotEmpty(t, panicAttr)
-			assert.Less(t, len(panicAttr), tt.wantMaxLogLen)
+			assert.Equal(t, tt.wantLogRunes, utf8.RuneCountInString(panicAttr))
 		})
 	}
 }
