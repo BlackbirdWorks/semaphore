@@ -13,7 +13,7 @@
 //
 // Every store is built the same way: make the adapter of the store from your own client with its own package's New,
 // then pass it to [New]. The adapter never closes your client. A nil client or a bad key prefix is an error of the
-// adapter's New (ErrNilClient, ErrBadPrefix in the adapter's package), not of the first call.
+// adapter's New (ErrNilClient, ErrInvalidKeyPrefix in the adapter's package), not of the first call.
 //
 //	valkeyClient, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{"valkey.example.internal:6379"}})
 //	backend, err := valkeystore.New(valkeyClient, valkeystore.WithKeyPrefix("semaphore")) // the prefix of the exporter

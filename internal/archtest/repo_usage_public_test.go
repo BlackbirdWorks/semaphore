@@ -35,25 +35,40 @@ func TestUsagePublic_PathAndName(t *testing.T) {
 	// the leaf packages of the family keep their names
 	for dir, name := range map[string]string{
 		"store": "store", "adapters/valkeystore": "valkeystore", "adapters/redisstore": "redisstore",
-		"adapters/postgresstore": "postgresstore",
-		"adapters/mongostore":    "mongostore",
-		"adapters/dynamodbstore": "dynamodbstore",
-		"usagetest":              "usagetest", "internal/kvstore": "kvstore",
+		"adapters/postgresstore":  "postgresstore",
+		"adapters/mongostore":     "mongostore",
+		"adapters/dynamodbstore":  "dynamodbstore",
+		"adapters/dynamodbrollup": "dynamodbrollup",
+		"usagetest":               "usagetest", "internal/kvstore": "kvstore", "internal/dynamoitems": "dynamoitems",
 	} {
-		leaf, globErr := filepath.Glob(filepath.Join(publicUsageDir, dir, "*.go"))
-		require.NoError(t, globErr)
-		require.NotEmpty(t, leaf, dir)
+		assertPackageName(t, filepath.Join(publicUsageDir, dir), name)
+	}
 
-		for _, path := range leaf {
-			file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
-			require.NoError(t, parseErr)
-
-			assert.Contains(t, []string{name, name + "_test"}, file.Name.Name, "package clause of %s", path)
-		}
+	// the helper packages that moved to internal/usagekit keep their names too
+	for dir, name := range map[string]string{
+		"layout": "layout", "sqlstate": "sqlstate", "mongoschema": "mongoschema", "dynamoschema": "dynamoschema",
+	} {
+		assertPackageName(t, filepath.Join(usagekitDir, dir), name)
 	}
 
 	_, statErr := os.Stat("../../usage")
 	assert.True(t, os.IsNotExist(statErr), "the old usage/ directory must not exist")
+}
+
+// assertPackageName fails when the directory has no Go file, or a file whose package clause is not name (or name_test).
+func assertPackageName(t *testing.T, dir, name string) {
+	t.Helper()
+
+	leaf, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	require.NoError(t, err)
+	require.NotEmpty(t, leaf, dir)
+
+	for _, path := range leaf {
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.PackageClauseOnly)
+		require.NoError(t, parseErr)
+
+		assert.Contains(t, []string{name, name + "_test"}, file.Name.Name, "package clause of %s", path)
+	}
 }
 
 // publicUsageModule is the import path of the public usage family.

@@ -31,8 +31,8 @@ const DefaultPrefix = "semaphore:usage"
 // Version is the layout version segment that follows the prefix in every key.
 const Version = "v1"
 
-// ErrBadPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
-var ErrBadPrefix = errors.New("usage: key prefix must not hold a brace")
+// ErrInvalidKeyPrefix is returned for a key prefix that holds a brace: the braces of the hash tag would be ambiguous.
+var ErrInvalidKeyPrefix = errors.New("usage: key prefix must not hold a brace")
 
 const (
 	hour = time.Hour
@@ -47,14 +47,14 @@ type Layout struct {
 	prefix string
 }
 
-// New returns the layout for a key prefix; empty takes [DefaultPrefix]. A prefix with a brace is [ErrBadPrefix].
+// New returns the layout for a key prefix; empty takes [DefaultPrefix]. A prefix with a brace is [ErrInvalidKeyPrefix].
 func New(prefix string) (Layout, error) {
 	if prefix == "" {
 		prefix = DefaultPrefix
 	}
 
 	if strings.ContainsAny(prefix, "{}") {
-		return Layout{}, ErrBadPrefix
+		return Layout{}, ErrInvalidKeyPrefix
 	}
 
 	return Layout{prefix: prefix}, nil

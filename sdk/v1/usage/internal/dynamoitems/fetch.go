@@ -19,8 +19,8 @@ import (
 const (
 	// keyChunk is the most keys of one BatchGetItem (the limit of DynamoDB).
 	keyChunk = 100
-	// maxParallel is the most calls of one read that run at once.
-	maxParallel = 32
+	// MaxParallel is the most calls of one read that run at once.
+	MaxParallel = 32
 	// MaxBatchRounds is the most times one chunk of keys is sent: the first time and the repeats of the keys that the
 	// service did not process.
 	MaxBatchRounds = 6
@@ -220,7 +220,7 @@ func ChunksOf(keys []Item) func(yield func([]Item) bool) {
 	}
 }
 
-// RunAll runs the tasks, at most [maxParallel] at once, and returns the first error (the others are cancelled). Every
+// RunAll runs the tasks, at most [MaxParallel] at once, and returns the first error (the others are cancelled). Every
 // goroutine is over when it returns, on every path; a task that panics is an error of the read, never a crash.
 func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -240,7 +240,7 @@ func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
 		})
 	}
 
-	slots := make(chan struct{}, maxParallel)
+	slots := make(chan struct{}, MaxParallel)
 
 launch:
 	for _, task := range tasks {

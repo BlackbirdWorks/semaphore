@@ -81,6 +81,11 @@ func (b Builder) mongoExporter(
 		return client, nil
 	}
 
+	readerClient := b.MongoReader
+	if readerClient == nil {
+		readerClient = driverReader(newClient, database)
+	}
+
 	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
 	readTimeout := cmp.Or(requestTimeout(mongoConn.Timeouts), storekit.DefaultCloudRequestTimeout)
 
@@ -109,6 +114,6 @@ func (b Builder) mongoExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    ret.source(openMongoStore(newClient, database, prefix, b.Now, readTimeout), b.Now, b.tracing()),
+		usage:    ret.source(openMongoStore(readerClient, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }

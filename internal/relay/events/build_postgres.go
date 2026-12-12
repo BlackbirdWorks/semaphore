@@ -73,6 +73,18 @@ func (b Builder) postgresExporter(
 		return pool, nil
 	}
 
+	readerPool := b.PostgresReader
+	if readerPool == nil {
+		readerPool = func() (PostgresReaderPool, error) {
+			pool, poolErr := newPool()
+			if poolErr != nil {
+				return nil, poolErr
+			}
+
+			return pgxPool{pool}, nil
+		}
+	}
+
 	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
 	readTimeout := cmp.Or(requestTimeout(pgConn.Timeouts), storekit.DefaultCloudRequestTimeout)
 
@@ -96,7 +108,7 @@ func (b Builder) postgresExporter(
 	return builtExporter{
 		Exporter: built,
 		closer:   built,
-		usage:    ret.source(openPostgresStore(newPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
+		usage:    ret.source(openPostgresStore(readerPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
 

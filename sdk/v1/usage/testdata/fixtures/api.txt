@@ -286,6 +286,7 @@ var (
 )
 
 ## sdk/v1/usage/adapters/redisstore
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/internal/usagekit/layout".DefaultPrefix
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
@@ -301,10 +302,11 @@ type Store struct {
 var (
 	ErrNilClient	= "errors".New("usage: nil redis client")
 
-	ErrBadPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrBadPrefix
+	ErrInvalidKeyPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrInvalidKeyPrefix
 )
 
 ## sdk/v1/usage/adapters/valkeystore
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/internal/usagekit/layout".DefaultPrefix
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
@@ -320,7 +322,7 @@ type Store struct {
 var (
 	ErrNilClient	= "errors".New("usage: nil valkey client")
 
-	ErrBadPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrBadPrefix
+	ErrInvalidKeyPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrInvalidKeyPrefix
 
 	ErrUnexpectedReply	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnexpectedReply
 

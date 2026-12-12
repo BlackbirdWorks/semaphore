@@ -182,13 +182,13 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 	t.Parallel()
 
 	type row struct {
-		name    string
-		segment string
+		want    error    // nil: the diff is still good
 		add     []string // members that another writer adds
 		drop    []string // members that another writer removes
-		bump    bool     // another writer announces, with no change of the members
+		name    string
+		segment string
 		input   []string
-		want    error // nil: the diff is still good
+		bump    bool // another writer announces, with no change of the members
 	}
 
 	segmentsUnderTest := []struct{ name, segment string }{
@@ -197,7 +197,10 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 		{"keys layout, lookup", segCats},
 	}
 
-	tests := []row{
+	const gone = "gone"
+
+	tests := make([]row, 0, 3+5*len(segmentsUnderTest))
+	tests = append(tests, []row{
 		{
 			name: "a member was added by another writer", segment: segPlain, input: []string{"a", "b"},
 			add: []string{"x"}, want: segments.ErrStale,
@@ -210,7 +213,7 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 			name: "keys layout, one more key", segment: segCats, input: []string{"a", "b"},
 			add: []string{"y"}, want: segments.ErrStale,
 		},
-	}
+	}...)
 
 	for _, seg := range segmentsUnderTest {
 		input := []string{"a", "b"}
@@ -218,7 +221,7 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 		tests = append(tests,
 			row{
 				name: seg.name + ": a member that the diff would remove was removed", segment: seg.segment,
-				input: input, drop: []string{"gone"}, want: segments.ErrStale,
+				input: input, drop: []string{gone}, want: segments.ErrStale,
 			},
 			row{
 				name: seg.name + ": a member that the diff keeps was removed", segment: seg.segment,
@@ -226,11 +229,11 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 			},
 			row{
 				name: seg.name + ": the segment was emptied", segment: seg.segment,
-				input: input, drop: []string{"a", "gone"}, want: segments.ErrStale,
+				input: input, drop: []string{"a", gone}, want: segments.ErrStale,
 			},
 			row{
 				name: seg.name + ": one removed and one added, the same count", segment: seg.segment,
-				input: input, drop: []string{"gone"}, add: []string{"x"}, want: segments.ErrStale,
+				input: input, drop: []string{gone}, add: []string{"x"}, want: segments.ErrStale,
 			},
 			row{
 				name: seg.name + ": a bump of the metadata alone is not stale", segment: seg.segment,

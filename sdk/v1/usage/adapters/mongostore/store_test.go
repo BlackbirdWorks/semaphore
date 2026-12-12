@@ -875,3 +875,49 @@ func TestStore_WholeDoubles(t *testing.T) {
 		assert.Equal(t, want, scanned.Keys)
 	})
 }
+
+func TestWithKeyPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		prefix      string
+		wantBuckets string
+		wantLast    string
+	}{
+		{
+			name: "the default prefix", prefix: "",
+			wantBuckets: mongostore.DefaultKeyPrefix + "_buckets", wantLast: mongostore.DefaultKeyPrefix + "_last",
+		},
+		{
+			name: "the default prefix, named", prefix: mongostore.DefaultKeyPrefix,
+			wantBuckets: "semaphore_usage_buckets", wantLast: "semaphore_usage_last",
+		},
+		{name: "another prefix", prefix: "acme_mongo", wantBuckets: "acme_mongo_buckets", wantLast: "acme_mongo_last"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+
+			reader, err := mongostore.New(fake.Find, mongostore.WithKeyPrefix(tt.prefix))
+			require.NoError(t, err)
+
+			_, err = reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+			require.NoError(t, err)
+
+			_, err = reader.LastUsed(t.Context(), flagSetName, []string{flagA})
+			require.NoError(t, err)
+
+			_, err = reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 1})
+			require.NoError(t, err)
+
+			require.Len(t, fake.calls, 3)
+			assert.Equal(t, tt.wantBuckets, fake.calls[0].collection, "counts read the buckets collection")
+			assert.Equal(t, tt.wantLast, fake.calls[1].collection, "last used reads the last collection")
+			assert.Equal(t, tt.wantLast, fake.calls[2].collection, "a scan reads the last collection")
+		})
+	}
+}

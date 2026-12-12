@@ -28,13 +28,16 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// DefaultKeyPrefix is the key prefix of [New] for an empty one: the keys of the exporter's default.
+const DefaultKeyPrefix = layout.DefaultPrefix
+
 // Errors of the adapter; test them with [errors.Is]. The classes of a failure of a call are [store.ErrUnavailable],
 // [store.ErrReplied], [store.ErrUnexpectedReply] and [store.ErrScanMoved].
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("usage: nil redis client")
-	// ErrBadPrefix is returned by [New] for a key prefix with a brace.
-	ErrBadPrefix = layout.ErrBadPrefix
+	// ErrInvalidKeyPrefix is returned by [New] for a key prefix with a brace.
+	ErrInvalidKeyPrefix = layout.ErrInvalidKeyPrefix
 )
 
 // Store implements [store.Store] on a Redis client. It is safe for concurrent use.
@@ -89,7 +92,7 @@ type config struct {
 }
 
 // WithKeyPrefix sets the key prefix of the keys to read; it must be the prefix of the exporter (the default is
-// "semaphore:usage"). A prefix with a brace is [ErrBadPrefix] from [New].
+// [DefaultKeyPrefix]). A prefix with a brace is [ErrInvalidKeyPrefix] from [New].
 func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = prefix } }
 
 // WithReadTimeout bounds each call of the store ([store.Store.Counts], [store.Store.LastUsed], [store.Store.Scan], all
@@ -107,7 +110,7 @@ func WithReadTimeout(timeout time.Duration) Option {
 }
 
 // New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
-// with a brace is [ErrBadPrefix]; both are reported here, not at the first call. The options are
+// with a brace is [ErrInvalidKeyPrefix]; both are reported here, not at the first call. The options are
 // [WithKeyPrefix] and [WithReadTimeout].
 func New(client redis.UniversalClient, opts ...Option) (*Store, error) {
 	if client == nil {

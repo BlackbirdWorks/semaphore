@@ -103,7 +103,7 @@ func TestNew_Refuses(t *testing.T) {
 	require.ErrorIs(t, err, valkeystore.ErrNilClient)
 
 	_, err = valkeystore.New(client, valkeystore.WithKeyPrefix("a{b"))
-	require.ErrorIs(t, err, layout.ErrBadPrefix)
+	require.ErrorIs(t, err, layout.ErrInvalidKeyPrefix)
 }
 
 func TestStore_Prefix(t *testing.T) {
@@ -130,6 +130,20 @@ func TestStore_Prefix(t *testing.T) {
 	got, err = plain.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Zero(t, got[0].Buckets[0].Count, "another prefix is another store")
+
+	defaults, err := layout.New(valkeystore.DefaultKeyPrefix)
+	require.NoError(t, err)
+
+	seeder{tb: t, client: client, keys: defaults}.Add(usage.Flag{FlagSet: "s", Key: "d"}, moment, 6)
+
+	named, err := valkeystore.New(client, valkeystore.WithKeyPrefix(valkeystore.DefaultKeyPrefix))
+	require.NoError(t, err)
+
+	for label, reader := range map[string]*valkeystore.Store{"no prefix": plain, "the default prefix, named": named} {
+		got, err = reader.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"d"})
+		require.NoError(t, err)
+		assert.Equal(t, int64(6), got[0].Buckets[0].Count, label)
+	}
 }
 
 func TestStore_BadResolution(t *testing.T) {

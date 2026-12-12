@@ -74,10 +74,10 @@ func TestNew_Prefix(t *testing.T) {
 	assert.Equal(t, layout.DefaultPrefix, keys.Prefix())
 
 	_, err = layout.New("a}")
-	require.ErrorIs(t, err, layout.ErrBadPrefix)
+	require.ErrorIs(t, err, layout.ErrInvalidKeyPrefix)
 
 	_, err = layout.New("{a")
-	require.ErrorIs(t, err, layout.ErrBadPrefix)
+	require.ErrorIs(t, err, layout.ErrInvalidKeyPrefix)
 }
 
 func TestLayout_GoldenKeys(t *testing.T) {
