@@ -68,8 +68,9 @@ spans. A URL on a span has no user name, query or fragment; for webhook URLs it 
 | PostgreSQL source and exporter | `otelpgx`, below the span of the pass or the flush; no statement, parameter, user or error message |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google library, with the global providers the relay installs |
 
-These calls are not traced: MongoDB (the source and the segment store; only the `flagsource mongodb watch` pass has a
-span), and the Kafka exporter and the MongoDB exporter.
+These calls have no client span: the calls to MongoDB (a MongoDB source still has the `flagsource poll` and
+`flagsource mongodb watch` spans of its passes), and the calls of the Kafka exporter and the MongoDB exporter (their
+flush still has an `exporter flush` span).
 
 ## Span attributes
 
