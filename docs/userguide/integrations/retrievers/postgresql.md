@@ -97,6 +97,8 @@ CREATE INDEX IF NOT EXISTS flags_changed ON flags (flagset, updated_at);
   column list) and have no `WHEN` condition. The relay checks this in the catalog. A trigger that is dropped, disabled
   or changed while the relay runs is found within ten minutes: one WARN, a full read at every poll, and incremental
   reads again once the check passes.
+- A relay that is already running finds the new column and trigger at its next catalog check, within ten minutes, and reads
+  only what changed from then on. A restart does it at once.
 - `ADD COLUMN` with the volatile default rewrites the table under an `ACCESS EXCLUSIVE` lock, which a small flag table
   does not notice. For a large table add the column without a default, fill it in batches, then run
   `ALTER TABLE flags ALTER COLUMN updated_at SET DEFAULT clock_timestamp();` and

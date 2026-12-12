@@ -35,7 +35,7 @@ variation = "disabled"
 
 A TOML flag with two keys for one field that differ only in case (`variation` and `Variation` in one rule, say) is
 refused, because the decoder would pick one of them silently. The relay, `semaphore-cli lint` and the validate endpoint
-give the same text (the endpoint is `/admin/v1/flags/validate`):
+give the same text (the endpoint is `POST /admin/v1/flags/validate` on the ops listener, behind the admin key):
 
 ```text
 flag "f": the keys "variation" and "Variation" name the same field and differ only in case

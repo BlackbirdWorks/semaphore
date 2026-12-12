@@ -82,7 +82,8 @@ flags:
   give the same bytes, so the ETag does not depend on the order DynamoDB returns them in.
 - A partition with no item is an empty flag file: its flags are removed, and the relay logs `dynamodb file: the partition v1#<file> of the table holds no items, so the file is empty; if the flags are in the table of an older layout, move them or change the setting table`.
   A table that does not exist is not found: the flags already served are kept, see [If it does not work](#if-it-does-not-work).
-- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits).
+- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits). The size of every
+  definition that was read counts toward the limit, and the read stops as soon as the file would be over it.
 - DynamoDB limits one item to 400 KB. A flag whose definition is larger cannot be stored in the table.
 - The old layout (one item for each flag with the key `flag`, read with `Scan`) is not read any more.
   The [user guide page](../userguide/integrations/retrievers/dynamodb.md#move-from-the-old-table) has a recipe to copy it.
