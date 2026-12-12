@@ -47,6 +47,8 @@ type fpShape struct {
 	die     string // the call that fails from its first use on, so that the writer stops half way
 	diff    bool
 	dieNth  int
+	// noBump is a segment that bump refuses (a lookup segment with no version key and complete metadata).
+	noBump bool
 }
 
 // fpRow is the state of one row: the doubles and the commands of the two writers.
@@ -91,7 +93,26 @@ func (r *fpRow) scenario(name, key, stamp string) {
 		require.Error(r.t, r.importY().err)
 	case "an add":
 		require.NoError(r.t, r.run(cmdAdd, "zz").err)
+	case "a hand edit":
+		r.handEdit()
+	case "a hand edit and a bump":
+		r.handEdit()
+		require.NoError(r.t, r.run(cmdBump).err)
 	}
+}
+
+// handEdit adds a member as an operator does with redis-cli: no version, no metadata, no signal.
+func (r *fpRow) handEdit() {
+	ref := refOfSegment(r.shape.segment)
+
+	if r.shape.diff {
+		r.mem.Seed(ref, "zz")
+
+		return
+	}
+
+	_, err := r.admin.Seed(r.t.Context(), ref.Key, []string{"zz"}, 0)
+	require.NoError(r.t, err)
 }
 
 // TestRun_syncFingerprintValidity: a fingerprint of a source counts only for the metadata version at which it was
@@ -103,17 +124,36 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 
 	shapes := []fpShape{
 		{name: "lookup set in place", segment: segVIP, diff: true, window: opApply, die: opApply, dieNth: 2},
-		{name: "keys layout", segment: segFlags, diff: true, window: opApply, die: opApply, dieNth: 2},
+		{name: "keys layout", segment: segFlags, diff: true, window: opApply, die: opApply, dieNth: 2, noBump: true},
 		{name: "snapshot in place", segment: segSnap, diff: true, window: opApply, die: opApply, dieNth: 2},
 		{name: "snapshot swap", segment: segSnap, window: opReplace, die: opWriteMeta, dieNth: 1},
 	}
 
-	scenarios := []string{"y finishes", "y dies mid change", "y has the late stamp of x in its window", "an add"}
 	wantIDs := []string{"a", "b", "d", "e", "f", "g", "h", "i", "j", "k"}
+
+	// wantOutcome is the outcome of the sync of X that follows. A hand edit that nobody announces is the one case that
+	// is not seen: the version did not move, so the fingerprint still stands (a bump announces it).
+	scenarios := []struct {
+		name        string
+		wantOutcome string
+		wantIDs     []string
+		bump        bool
+	}{
+		{name: "y finishes", wantOutcome: "outcome=changed", wantIDs: wantIDs},
+		{name: "y dies mid change", wantOutcome: "outcome=changed", wantIDs: wantIDs},
+		{name: "y has the late stamp of x in its window", wantOutcome: "outcome=changed", wantIDs: wantIDs},
+		{name: "an add", wantOutcome: "outcome=changed", wantIDs: wantIDs},
+		{name: "a hand edit and a bump", wantOutcome: "outcome=changed", wantIDs: wantIDs, bump: true},
+		{name: "a hand edit", wantOutcome: "outcome=unchanged", wantIDs: append(slices.Clone(wantIDs), "zz")},
+	}
 
 	for _, shape := range shapes {
 		for _, scenario := range scenarios {
-			t.Run(shape.name+": "+scenario, func(t *testing.T) {
+			if scenario.bump && shape.noBump {
+				continue // bump refuses the segment: nothing announces the edit
+			}
+
+			t.Run(shape.name+": "+scenario.name, func(t *testing.T) {
 				t.Parallel()
 
 				row := &fpRow{
@@ -132,12 +172,12 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 				assert.Contains(t, row.syncX().stderr, "outcome=unchanged", "the fingerprint of x is valid as recorded")
 
 				key, stamp := stampOf(t, row.admin)
-				row.scenario(scenario, key, stamp)
+				row.scenario(scenario.name, key, stamp)
 				row.mem.Heal(shape.die)
 
 				again := row.syncX()
 				require.NoError(t, again.err)
-				assert.Contains(t, again.stderr, "outcome=changed", "the sync of x is not skipped")
+				assert.Contains(t, again.stderr, scenario.wantOutcome, "the sync of x after: "+scenario.name)
 
 				ref := refOfSegment(shape.segment)
 				members := row.mem.Members(ref) // a swap works in the admin store, an edit in the writer's
@@ -146,7 +186,7 @@ func TestRun_syncFingerprintValidity(t *testing.T) {
 					members = row.admin.Members(ref.Key)
 				}
 
-				assert.ElementsMatch(t, wantIDs, members)
+				assert.ElementsMatch(t, scenario.wantIDs, members)
 			})
 		}
 	}
@@ -184,4 +224,54 @@ func TestRun_syncFingerprintAdopted(t *testing.T) {
 	again := row.syncX()
 	require.NoError(t, again.err)
 	assert.Contains(t, again.stderr, "outcome=changed", "the source is not claimed for members that include zz")
+}
+
+// TestRun_syncFingerprintStoreLost: the data and the metadata of a segment are gone (deleted by hand, expired, a store
+// that was restored from an older copy) and the fingerprint of the source is still there. The next sync of the same
+// source writes the members again; it is not skipped as unchanged.
+func TestRun_syncFingerprintStoreLost(t *testing.T) {
+	t.Parallel()
+
+	shapes := []fpShape{
+		{name: "lookup set in place", segment: segVIP, diff: true},
+		{name: "keys layout", segment: segFlags, diff: true},
+		{name: "snapshot in place", segment: segSnap, diff: true},
+		{name: "snapshot swap", segment: segSnap},
+	}
+
+	wantIDs := []string{"a", "b", "d", "e", "f", "g", "h", "i", "j", "k"}
+
+	for _, shape := range shapes {
+		t.Run(shape.name, func(t *testing.T) {
+			t.Parallel()
+
+			row := &fpRow{
+				admin: admintest.New(), mem: segmentstest.NewMemory(), client: newFakeS3(), shape: shape, t: t,
+			}
+			row.client.put(keyList, "a\nb\nd\ne\nf\ng\nh\ni\nj\nk\n")
+
+			require.NoError(t, row.syncX().err)
+			assert.Contains(t, row.syncX().stderr, "outcome=unchanged", "the fingerprint of x is valid as recorded")
+
+			ref := refOfSegment(shape.segment)
+			_, _ = stampOf(t, row.admin) // the fingerprint is there and stays
+
+			row.mem = segmentstest.NewMemory() // the data and the metadata of the writer's store are gone
+
+			if !shape.diff {
+				row.admin.Delete(ref.Key) // and the set of the swap
+			}
+
+			again := row.syncX()
+			require.NoError(t, again.err)
+			assert.Contains(t, again.stderr, "outcome=changed", "the sync of x writes the members again")
+
+			members := row.mem.Members(ref)
+			if !shape.diff {
+				members = row.admin.Members(ref.Key)
+			}
+
+			assert.ElementsMatch(t, wantIDs, members)
+		})
+	}
 }
