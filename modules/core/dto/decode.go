@@ -161,8 +161,8 @@ func nameYAMLFlag(data []byte, err error) error {
 const maxFlagKey = 64
 
 // NamedFlagError is err with the key of the flag it belongs to: the key is cut at 64 characters and quoted, so a key
-// with a quote, a line break or a great length keeps the message on one short line. err stays reachable with [errors.Is]
-// and [errors.As].
+// with a quote, a line break or a great length keeps the message on one short line. err stays reachable with
+// [errors.Is] and [errors.As].
 func NamedFlagError(key string, err error) error {
 	return fmt.Errorf("flag %q: %w", stringsx.TruncateRunes(key, maxFlagKey), err)
 }
