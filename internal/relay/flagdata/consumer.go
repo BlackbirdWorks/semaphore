@@ -230,6 +230,11 @@ func scopesAsIncomplete(scopes []flagsource.Scope) []flagsource.Incomplete {
 // maxWaiting is the number of places that the status names while the relay waits for them.
 const maxWaiting = 10
 
+// firstOf is the first n of the list: the text of a start error and its log line stay short however many sources fail.
+func firstOf(list []IncompleteSource, n int) []IncompleteSource {
+	return list[:min(len(list), n)]
+}
+
 // waitingOf names the places that a start waits for, at most [maxWaiting].
 func waitingOf(list []IncompleteSource) []string {
 	if len(list) == 0 {
@@ -286,12 +291,37 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 				return nil
 			}
 
+			// what the source already sent may read the last place: it is handled before the start is given up
+			if !c.settleBuffered(ctx, events) {
+				return nil
+			}
+
 			c.expire(ctx)
 			endStart()
 
 			expired = nil
 		}
 	}
+}
+
+// settleBuffered handles the events that wait in the channel when the start bound passes, the ones that were there when
+// it began (the select of the run may take the bound before an event that is already ready). It returns false when the
+// channel is closed.
+func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.Event) bool {
+	for range len(events) {
+		event, open := <-events
+		if !open {
+			return false
+		}
+
+		c.guardedEvent(ctx, &event)
+
+		if c.pulled || ctx.Err() != nil {
+			break
+		}
+	}
+
+	return true
 }
 
 // Handle reacts to one event. It is what Run calls for each event; it must not be called while Run runs.
@@ -345,7 +375,8 @@ func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
 	c.process(ctx, event)
 
 	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
-	pending := !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero()
+	// and only the end of a pass can complete the first pull: the events of a pass that come before it are not the end
+	pending := event.Kind == flagsource.KindPass && !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero()
 	if ctx.Err() == nil && pending && !time.Now().Before(c.cfg.StartDeadline) {
 		c.expire(ctx)
 	}
@@ -388,7 +419,9 @@ func (c *Consumer) expire(ctx context.Context) {
 	if c.cfg.OnStartFailed != nil {
 		c.cfg.OnStartFailed(
 			ctx,
-			&StartError{Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: c.unread},
+			&StartError{
+				Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: firstOf(c.unread, maxWaiting),
+			},
 		)
 	}
 }
@@ -763,7 +796,7 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 
 	attrs := []slog.Attr{slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))))}
 	if len(c.unread) > 0 {
-		attrs = append(attrs, slog.Any("causes", c.unread))
+		attrs = append(attrs, slog.Any("causes", firstOf(c.unread, maxWaiting)))
 	}
 
 	c.log.LogAttrs(
