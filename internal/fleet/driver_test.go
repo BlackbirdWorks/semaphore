@@ -497,20 +497,20 @@ type v1Request struct {
 // are two of them, and a connection of either keeps its goroutines.
 type idler interface{ CloseIdleConnections() }
 
-// settle waits until the goroutines of the process are no more than before the run, and fails with their stacks. It
-// closes the idle connections of every client of the run at each look: a connection that was in use at the first look
-// is idle at a later one.
+// settle waits until the goroutines of the process are no more than before the run, and fails with their stacks. The
+// idle connections of every client of the run are closed once, before the first look and after the run has stopped:
+// closing them at each look would hide a server that keeps its side of an idle connection after its shutdown, as the
+// goroutines of the server are counted too.
 func settle(t *testing.T, baseline int, clients ...idler) {
 	t.Helper()
 
-	// Eventually runs the condition in a goroutine of its own, which is counted too
-	ok := assert.Eventually(t, func() bool {
-		for _, client := range clients {
-			client.CloseIdleConnections()
-		}
+	for _, client := range clients {
+		client.CloseIdleConnections()
+	}
 
-		return runtime.NumGoroutine() <= baseline+1
-	}, settleBound, settleTick, "goroutines left after the shutdown")
+	// Eventually runs the condition in a goroutine of its own, which is counted too
+	ok := assert.Eventually(t, func() bool { return runtime.NumGoroutine() <= baseline+1 }, settleBound, settleTick,
+		"goroutines left after the shutdown")
 	if !ok {
 		var dump bytes.Buffer
 

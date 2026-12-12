@@ -294,6 +294,28 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 	}
 }
 
+// minCorpus is a floor for the size of the corpus that does not come from the golden files: a loader that skips cases,
+// with the golden files rewritten to match, would shrink both, and this number would still hold. Raise it when cases
+// are added; lower it only when cases are removed on purpose.
+const minCorpus = 280
+
+// assertCorpusSize checks that the corpus is no smaller than the floor, also while the golden files are being
+// rewritten, and that every golden file has one section for each case of the corpus. The second check is not made
+// while the golden files are being rewritten: they are about to say what the corpus is.
+func assertCorpusSize(t *testing.T, cases []corpusCase) {
+	t.Helper()
+
+	assert.GreaterOrEqual(t, len(cases), minCorpus, "cases of the corpus")
+
+	if os.Getenv(fixture.UpdateEnv) != "" {
+		return
+	}
+
+	for _, golden := range []string{goldenCold, goldenReload} {
+		assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
+	}
+}
+
 // Every flag set file of the corpus, loaded cold and loaded as a reload of an earlier version, gives the answer that
 // the golden files hold. The golden files were written by the load path as it was before the change that parses a
 // changed file once, so a change of that path that moves an accepted file, a refused one, an error text, a problem or
@@ -303,14 +325,7 @@ func TestLoadPath_Differential(t *testing.T) {
 
 	cases := corpusCases(t)
 
-	// the size of the corpus is the number of sections of the golden file, counted: a case that is dropped from the
-	// corpus and from the golden file together would be a change of the corpus that this line names. Not while the
-	// golden files are being rewritten: they are about to say what the corpus is.
-	if os.Getenv(fixture.UpdateEnv) == "" {
-		for _, golden := range []string{goldenCold, goldenReload} {
-			assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
-		}
-	}
+	assertCorpusSize(t, cases)
 
 	for _, mode := range []struct {
 		golden string
