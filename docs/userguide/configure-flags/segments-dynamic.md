@@ -586,6 +586,20 @@ segments:
 
 Other connection keys are in [bootstrap config](../relay-proxy/bootstrap-config.md).
 
+## What was tested on Valkey and Redis
+
+Valkey segments (the relay and the [writer](segments-sdk.md)) were tested against single-node containers, against one
+container that runs a Valkey Cluster of three primaries, and against a stub that speaks the protocol. Redis was tested
+against a single node. These were NOT tested on real infrastructure:
+
+- ElastiCache Global Datastore. Point the writer at the primary region (a replica refuses writes with `ErrReadOnly`);
+  the relay sends only read commands, but this was not run on a real datastore.
+- A cluster with replicas.
+- TLS connections.
+- Sentinel (Valkey and Redis).
+
+Try these in a test environment before you rely on them.
+
 ## Limits
 
 - A definition whose connection is missing or cannot serve segments is rejected alone. The other segments and the flags
