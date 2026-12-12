@@ -26,8 +26,10 @@ type MongoDBConnection struct {
 	// Watch turns the change stream on the database on (the default) or off. With it a change of a collection is read
 	// at once; the polling of the flag sources stays the safety net either way. It needs a replica set (or Atlas) and
 	// the changeStream privilege; a standalone server is one warning and the polling alone.
-	Watch *bool  `json:"watch,omitempty" jsonschema:"default=true" validate:"-" yaml:"watch,omitempty"`
-	Type  string `json:"type"            jsonschema:"enum=mongodb" validate:"-" yaml:"type"`
+	Watch *bool `json:"watch,omitempty" jsonschema:"default=true" validate:"-" yaml:"watch,omitempty"`
+	// LookupTimeout bounds how long a segment call waits for the first connection to the database. Unset means 100ms.
+	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
+	Type string `json:"type" jsonschema:"enum=mongodb" validate:"-" yaml:"type"`
 	// Database is the database that holds the collections.
 	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 	// URI is the connection string, as a secret reference: it holds the user and the password.

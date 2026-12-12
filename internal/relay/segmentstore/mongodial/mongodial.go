@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
@@ -80,7 +81,8 @@ func (Kind) Capabilities() segment.StoreCapabilities {
 	return segment.StoreCapabilities{Source: (*Source)(nil), Versioner: (*Source)(nil)}
 }
 
-// Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.request.
+// Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.request, and the wait of a
+// segment call for the first connection, bounded by lookupTimeout (100ms when unset).
 func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Cloud.MongoDB()
 	if cfg == nil {
@@ -89,7 +91,9 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 
 	timeout := requestTimeout(cfg)
 
-	return segmentstore.Plan{Dial: dial(cfg, env.Secrets, timeout), DialBound: timeout}
+	return segmentstore.Plan{
+		Dial: dial(cfg, env.Secrets, timeout), DialBound: timeout, LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+	}
 }
 
 func requestTimeout(cfg *bootstrap.MongoDBConnection) time.Duration {

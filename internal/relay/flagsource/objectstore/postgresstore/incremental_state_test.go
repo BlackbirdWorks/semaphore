@@ -1,6 +1,7 @@
 package postgresstore_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -440,4 +441,67 @@ func TestStore_Get_ProbeErrorAtTheBackstopKeepsTheCapability(t *testing.T) {
 	assert.Len(t, env.srv.Probes(), 3, "asked at the next interval")
 	assert.Equal(t, 1, countLines(env.logs, "WARN", "BEFORE INSERT OR UPDATE row trigger"), "an answer demotes")
 	assert.True(t, env.stats(t).DeltaUnavailable)
+}
+
+// Two flag sets of one table ask the catalog at once. The probe that started first answers last, and its answer is
+// older than the one held: it must not replace it, and a change it saw (a trigger that is gone by then) is no news.
+func TestStore_Get_ProbeThatStartedEarlierDoesNotReplaceANewerAnswer(t *testing.T) {
+	t.Parallel()
+
+	env := newRig(t, pgfake.StampTrigger)
+	env.put(flagA, `{"v":"1"}`, baseMs)
+	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"other"}`).InFlagset("other").At(baseMs))
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	// the first probe is held, before the server answers it; every other statement passes
+	env.srv.Hold(func(ctx context.Context) error {
+		if len(env.srv.Probes()) != 1 {
+			return nil
+		}
+
+		close(entered)
+
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+
+		return nil
+	})
+
+	slow := make(chan error, 1)
+
+	go func() {
+		_, err := env.store.Get(t.Context(), objectstore.GetRequest{Key: fileKey, Limit: limit})
+		slow <- err
+	}()
+
+	<-entered
+	env.env.advance(time.Minute)
+
+	other, err := env.store.Get(t.Context(), objectstore.GetRequest{Key: otherKey, Limit: limit})
+	require.NoError(t, err)
+
+	// the trigger is gone when the held probe is answered
+	env.srv.SetStamping("", table, pgfake.StampReplicaTrigger)
+	close(release)
+	require.NoError(t, <-slow)
+
+	require.Len(t, env.srv.Probes(), 2)
+	assert.Zero(t, countLines(env.logs, "WARN", "BEFORE INSERT OR UPDATE row trigger"), "the older answer is not kept")
+
+	env.srv.Upsert("", table, pgfake.JSON(flagA, `{"v":"changed"}`).InFlagset("other").At(baseMs+10*minute))
+
+	got, err := env.store.Get(t.Context(), objectstore.GetRequest{Key: otherKey, ETag: other.ETag, Limit: limit})
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":"changed"}}`, string(got.Bytes))
+	assert.Len(t, env.srv.Probes(), 2, "the held answer stands: the catalog is not asked again")
+
+	for _, one := range env.store.Stats() {
+		if one.Key == "flags/other" {
+			assert.Equal(t, 1, one.Stats.DeltaPasses, "the read after the old answer is a delta")
+		}
+	}
 }
