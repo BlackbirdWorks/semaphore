@@ -75,9 +75,6 @@ type KafkaTLS struct {
 	KeyFile  string `json:"keyFile,omitempty"  validate:"-" yaml:"keyFile,omitempty"`
 }
 
-// SkipsVerify reports whether the file turns InsecureSkipVerify on; it is off when the file does not say.
-func (t *KafkaTLS) SkipsVerify() bool { return t != nil && t.InsecureSkipVerify != nil && *t.InsecureSkipVerify }
-
 // KafkaSASL is sarama `Net.SASL`. Password is `Net.SASL.Password`; Enable, Handshake, Mechanism (PLAIN when
 // empty), User, AuthIdentity, SCRAMAuthzID and Version are the fields of the same names.
 type KafkaSASL struct {
