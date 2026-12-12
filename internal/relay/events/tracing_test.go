@@ -8,6 +8,7 @@ import (
 	"crypto/md5"
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -449,33 +450,50 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 	}
 }
 
-// A flush that is cut because the relay stops (its context ends) is not an error.
-func TestExporterFlush_CutIsNoError(t *testing.T) {
+// A flush that is cut because the relay stops (its context is cancelled) is not an error; one that ran past its
+// deadline is, also when the context that the exporter gets is cancelled with the deadline as its cause.
+func TestExporterFlush_CutStatus(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(server.Close)
+	tests := []struct {
+		name       string
+		cause      error
+		wantStatus codes.Code
+	}{
+		{name: "the relay stops", cause: context.Canceled, wantStatus: codes.Unset},
+		{name: "the flush deadline passed", cause: fmt.Errorf("flush deadline: %w", context.DeadlineExceeded),
+			wantStatus: codes.Error},
+	}
 
-	providers, sink := tracedProviders(t)
-	specs, conns := sqsSpecs(server.URL)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	fac := connection.New(connection.WithTracing(providers))
-	require.NoError(t, fac.Replace(conns))
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(server.Close)
 
-	built, err := events.Builder{Factory: fac}.Exporters(t.Context(), specs)
-	require.NoError(t, err)
-	require.Len(t, built, 1)
+			providers, sink := tracedProviders(t)
+			specs, conns := sqsSpecs(server.URL)
 
-	ctx, cancel := context.WithCancel(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
-	cancel()
+			fac := connection.New(connection.WithTracing(providers))
+			require.NoError(t, fac.Replace(conns))
 
-	require.Error(t, built[0].Config.Exporter.Export(ctx, []exporter.ExportableEvent{ev(1)}))
+			built, err := events.Builder{Factory: fac}.Exporters(t.Context(), specs)
+			require.NoError(t, err)
+			require.Len(t, built, 1)
 
-	flush, _ := findSpans(sink)
-	require.NotNil(t, flush)
-	assert.Equal(t, codes.Unset, flush.Status().Code)
+			ctx, cancel := context.WithCancelCause(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
+			cancel(tt.cause)
+
+			require.Error(t, built[0].Config.Exporter.Export(ctx, []exporter.ExportableEvent{ev(1)}))
+
+			flush, _ := findSpans(sink)
+			require.NotNil(t, flush)
+			assert.Equal(t, tt.wantStatus, flush.Status().Code)
+		})
+	}
 }
 
 func tracedSecret() string {

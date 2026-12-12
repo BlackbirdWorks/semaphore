@@ -105,7 +105,7 @@ How many background traces with the defaults:
 
 Sampling does not tell the two apart. `parentbased_traceidratio` samples requests and background roots alike. To keep requests and drop (or sample apart) the background work, filter or sample in the collector on `semaphore.work`. The relay has no setting of its own for it.
 
-A shutdown is not an error: a poll, a flush or a refresh that is cut because the relay stops has no error status.
+A shutdown is not an error: a poll, a flush or a refresh that is cut because the relay stops has no error status (this includes the Kafka `send` span). A flush or a send that is cut because its deadline passed is a failure and has one, also while the relay keeps running.
 
 How many spans, and what happens to them:
 

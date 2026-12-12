@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/IBM/sarama"
 	"github.com/stretchr/testify/assert"
@@ -41,10 +43,55 @@ func (r *headerRecorder) sent() [][]sarama.RecordHeader {
 	return append([][]sarama.RecordHeader(nil), r.headers...)
 }
 
+// cutLatency is the time that the broker takes to answer in the rows where the context cuts the send.
+const cutLatency = 100 * time.Millisecond
+
+// cutter is a producer interceptor that ends the context of the export, with a cause, once the producer has taken the
+// last of the messages: the send is then cut while it waits for the broker, when the call into the producer has
+// nothing left to hand over (a cut before that would race with the close of the producer).
+type cutter struct {
+	cancel context.CancelCauseFunc
+	cause  error
+	taken  atomic.Int32
+	last   int32
+}
+
+func (c *cutter) OnSend(*sarama.ProducerMessage) {
+	if c.taken.Add(1) == c.last {
+		c.cancel(c.cause)
+	}
+}
+
+// cutAfterTake returns the context of an export that the producer config cuts with cause once the producer has taken
+// both messages; with no cause it returns ctx itself. The broker answers long after the cut: the cut, not the answer,
+// ends the send.
+func cutAfterTake(
+	ctx context.Context, t *testing.T, mock *sarama.MockBroker, cfg *sarama.Config, cause error,
+) context.Context {
+	t.Helper()
+
+	if cause == nil {
+		return ctx
+	}
+
+	mock.SetLatency(cutLatency)
+
+	cut, cancel := context.WithCancelCause(ctx)
+
+	t.Cleanup(func() { cancel(nil) })
+
+	cfg.Producer.Interceptors = append(cfg.Producer.Interceptors, &cutter{cancel: cancel, cause: cause, last: 2})
+
+	return cut
+}
+
 func TestExporter_Export_Tracing(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		// ctxCause, when set, cancels the context of the export before it starts, with this cause (the way the flush
+		// ends the context of its exporter)
+		ctxCause         error
 		name             string
 		version          sarama.KafkaVersion
 		produceErr       sarama.KError
@@ -61,6 +108,11 @@ func TestExporter_Export_Tracing(t *testing.T) {
 			wantSpan: true, wantHeader: true, wantStatus: codes.Error, wantExportFailed: true},
 		{name: "a producer without record headers gets the span only", version: sarama.V0_10_2_1,
 			wantSpan: true, wantStatus: codes.Unset},
+		{name: "a send cut because the relay stops is no error of the send", version: sarama.V2_0_0_0,
+			ctxCause: context.Canceled, wantSpan: true, wantStatus: codes.Unset, wantExportFailed: true},
+		{name: "a send cut by the flush deadline is an error status", version: sarama.V2_0_0_0,
+			ctxCause: fmt.Errorf("flush deadline: %w", context.DeadlineExceeded),
+			wantSpan: true, wantStatus: codes.Error, wantExportFailed: true},
 	}
 
 	for _, tt := range tests {
@@ -84,12 +136,16 @@ func TestExporter_Export_Tracing(t *testing.T) {
 			cfg.Version = tt.version
 			cfg.Producer.Interceptors = append(cfg.Producer.Interceptors, rec)
 
+			mock := broker(t, tt.produceErr)
+			exportCtx := cutAfterTake(flushCtx, t, mock, cfg, tt.ctxCause)
+
 			exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
-				Topic: mockTopic, Addresses: []string{broker(t, tt.produceErr).Addr()}, Config: cfg,
+				Topic: mockTopic, Addresses: []string{mock.Addr()}, Config: cfg,
 			}, Tracing: providers}
+
 			t.Cleanup(func() { _ = exp.Close() })
 
-			err := exp.Export(flushCtx, []exporter.ExportableEvent{event("u1"), event("u2")})
+			err := exp.Export(exportCtx, []exporter.ExportableEvent{event("u1"), event("u2")})
 
 			flush.End()
 
@@ -122,6 +178,11 @@ func TestExporter_Export_Tracing(t *testing.T) {
 				attribute.String("messaging.operation.type", "send"),
 				attribute.Int("messaging.batch.message_count", 2),
 			}, span.Attributes())
+
+			if tt.ctxCause != nil {
+				// the producer goroutine may not have reached the interceptor when the context cut the send
+				return
+			}
 
 			wantHeaders := [][]sarama.RecordHeader{nil, nil}
 

@@ -166,10 +166,11 @@ func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMes
 	return ctx, sendSpan{span: span}
 }
 
-// finish ends the span; a failed send is an error status without the message (it can carry a secret). A send cut
-// because the relay stops is not an error.
+// finish ends the span; a failed send is an error status without the message (it can carry a secret). A send that
+// did not complete before its deadline passed (the flush deadline included) failed. A send cut because the relay
+// stops (the context was cancelled, no deadline) is not an error of the send: the status stays unset.
 func (s sendSpan) finish(ctx context.Context, err error) {
-	if err != nil && ctx.Err() == nil {
+	if err != nil && !tracing.CutByShutdown(ctx) {
 		s.span.SetStatus(codes.Error, "send failed")
 	}
 

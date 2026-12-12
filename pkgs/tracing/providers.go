@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -111,4 +112,13 @@ func (p Providers) Start(ctx context.Context, scope, name string, kind trace.Spa
 // started wraps the span that a tracer started.
 func started(ctx context.Context, span trace.Span) (context.Context, Span) {
 	return ctx, Span{span: span}
+}
+
+// CutByShutdown reports whether ctx ended because the relay stops (its context was cancelled) and not because a
+// deadline passed. A call cut by a deadline failed for the operator, whoever set the deadline, and the context that the
+// flush gives its exporter is cancelled with the deadline as its cause (see [context.Cause]), so its Err alone does not
+// tell the two apart. Client spans end without an error status when this is true, and with one when a call failed
+// otherwise.
+func CutByShutdown(ctx context.Context) bool {
+	return ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded)
 }
