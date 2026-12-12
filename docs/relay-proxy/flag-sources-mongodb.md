@@ -169,7 +169,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 | `database` | required | The database that holds the collections |
 | `tls.caBundleFile` | none | A PEM file with the certificate authority of the server. It replaces the system roots, and turns TLS on |
 | `tls.minVersion` | `1.2` | `1.2` or `1.3`. It applies when the connection uses TLS (`tls=true` or a `mongodb+srv` URI in the URI, or a CA bundle) |
-| `timeouts.request` | `30s` | The longest one read may take, at most `10m` |
+| `timeouts.request` | `30s` | The longest one read may take, at most `10m`. A poll waits for one read only as long as the poll interval, at least 5 s and at most 30 s; a read that takes longer goes on, shows as `timeout` meanwhile, and its answer is applied at the next pass |
 | `watch` | `true` | A change stream on the database, so that a change is read at once. Needs a replica set, see [The watch](#the-watch) |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
