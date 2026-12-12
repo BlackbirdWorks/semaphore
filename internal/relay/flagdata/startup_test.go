@@ -291,7 +291,7 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 		assert.False(t, status.StartTimedOut)
 		assert.Equal(t, []string{nameTeam}, rig.served(t))
 
-		// the bound passes: not ready, the start fails, the source that has not answered is a problem, and the log says it once
+		// the bound passes: not ready, the start fails, the source that has not answered is a problem, the log says it once
 		time.Sleep(startBound)
 		synctest.Wait()
 

@@ -1021,8 +1021,8 @@ func TestConsumer_Run_StartBound(t *testing.T) {
 		answer          bool
 		wantReady       bool
 		wantTimedOut    bool
-		wantTimeoutLogs int
 		wantFailed      int32
+		wantTimeoutLogs int
 		wantFlagSets    int
 		wantIncomplete  int
 	}{
@@ -1119,7 +1119,7 @@ func TestConsumer_Run_StartBoundWithNoLook(t *testing.T) {
 		assert.True(t, status.StartTimedOut)
 		assert.Equal(t, int32(1), rig.startFailed.Load())
 		require.NotNil(t, rig.startErr.Load())
-		assert.ErrorContains(t, *rig.startErr.Load(), downScope().String())
+		require.ErrorContains(t, *rig.startErr.Load(), downScope().String())
 		assert.Equal(t, 0, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation)
 		require.Len(t, status.Incomplete, 1)

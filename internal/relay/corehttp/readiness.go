@@ -41,7 +41,13 @@ const (
 
 // Reasons are the closed reasons of a 503.
 func Reasons() []string {
-	return []string{ReasonStarting, ReasonWaitingForFlagSets, ReasonFlagSourceUnread, ReasonWaitingForSegmentStores, ReasonShuttingDown}
+	return []string{
+		ReasonStarting,
+		ReasonWaitingForFlagSets,
+		ReasonFlagSourceUnread,
+		ReasonWaitingForSegmentStores,
+		ReasonShuttingDown,
+	}
 }
 
 // ReadyStates are the closed states of a 200 of /readyz.
@@ -127,12 +133,7 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	case r.everReady.Load():
 		return http.StatusOK, model.ReadyResponse{Ready: true, State: r.state(&status), Reason: ""}
 	case r.started.Load():
-		data := &status.FlagSources.Data
-		if len(data.Waiting) == 0 && len(data.Incomplete) > 0 {
-			return http.StatusServiceUnavailable, notReady(ReasonFlagSourceUnread)
-		}
-
-		return http.StatusServiceUnavailable, notReady(ReasonWaitingForFlagSets)
+		return http.StatusServiceUnavailable, notReady(waitingReason(&status))
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
@@ -150,6 +151,17 @@ func (r *Readiness) Started() (int, model.ReadyResponse) {
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
+}
+
+// waitingReason is the reason of a relay that started and has not finished its first pull: a source that failed its
+// first read (it has reported, and was not read) or a source that has not reported yet.
+func waitingReason(status *relaycore.Status) string {
+	data := &status.FlagSources.Data
+	if len(data.Waiting) == 0 && len(data.Incomplete) > 0 {
+		return ReasonFlagSourceUnread
+	}
+
+	return ReasonWaitingForFlagSets
 }
 
 // pulled reports whether the first pull is complete and the engine has decided everything that it produced (applied, or

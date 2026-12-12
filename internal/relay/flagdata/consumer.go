@@ -149,26 +149,26 @@ type Consumer struct {
 	waiting        []flagsource.Scope
 	// neverRead are the expected places that no pass has listed without a failure yet: the first pull is complete when
 	// none is left. A place that was read once never comes back: a later failure keeps the flag sets it served.
-	neverRead      []flagsource.Scope
+	neverRead []flagsource.Scope
 	// cached are the connections whose flag sets the cache directory brought back.
-	cached map[string]struct{}
-	moves          []claimMove
-	downScopes     []flagsource.Scope
-	cfg            Config
-	stats          Status
-	revision       uint64
-	gen            uint64
-	claimMoves     uint64
-	treeBytes      int
-	lastMore       int // the count of the files that the last summary record said were not named
-	readyOnce      sync.Once
-	mu             sync.Mutex
-	running        atomic.Bool
-	firstPullOpen  bool
-	unsaved        bool
-	timedOut       bool
-	timeoutLogged  bool
-	pulled         bool
+	cached        map[string]struct{}
+	moves         []claimMove
+	downScopes    []flagsource.Scope
+	cfg           Config
+	stats         Status
+	revision      uint64
+	gen           uint64
+	claimMoves    uint64
+	treeBytes     int
+	lastMore      int // the count of the files that the last summary record said were not named
+	readyOnce     sync.Once
+	mu            sync.Mutex
+	running       atomic.Bool
+	firstPullOpen bool
+	unsaved       bool
+	timedOut      bool
+	timeoutLogged bool
+	pulled        bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -331,13 +331,14 @@ func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.Canc
 }
 
 // onEvent handles one event of the run. An event that comes at or after the deadline may be the one that completes the
-// first pull (a request that the deadline cut ends the first look): it is handled first, and the start fails only if the
-// first pull is still open after it.
+// first pull (a request that the deadline cut ends the first look): it is handled first, and the start fails only if
+// the first pull is still open after it.
 func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
 	c.process(ctx, event)
 
 	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
-	if ctx.Err() == nil && !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
+	pending := !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero()
+	if ctx.Err() == nil && pending && !time.Now().Before(c.cfg.StartDeadline) {
 		c.expire(ctx)
 	}
 }
@@ -370,7 +371,10 @@ func (c *Consumer) expire(ctx context.Context) {
 	c.noteTimeout(ctx)
 
 	if c.cfg.OnStartFailed != nil {
-		c.cfg.OnStartFailed(ctx, &StartError{Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: c.incomplete})
+		c.cfg.OnStartFailed(
+			ctx,
+			&StartError{Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))), Details: c.incomplete},
+		)
 	}
 }
 
@@ -788,10 +792,15 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 
 	for _, inc := range reported {
 		if c.neverReadPlace(inc.Source) {
-			c.log.LogAttrs(ctx, slog.LevelError,
+			c.log.LogAttrs(
+				ctx,
+				slog.LevelError,
 				"flag data: a flag source cannot be read and has never been read: the relay is not ready until it is read once "+
 					"(check the access of its connection)",
-				slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
+				slog.String("source", inc.Source),
+				slog.String("reason", inc.Reason),
+				slog.String("detail", inc.Detail),
+			)
 
 			continue
 		}
