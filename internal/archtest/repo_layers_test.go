@@ -138,6 +138,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "pkgs/...", Layer: layerPkgs},
 
 		{Path: "internal/segseam", Layer: layerDomain},
+		{Path: "internal/segbridge", Layer: layerDomain},
 		{Path: "modules/core/segment", Layer: layerDomain},
 		{Path: "modules/core/clock", Layer: layerDomain},
 		{Path: "modules/core/dto", Layer: layerDomain},
@@ -160,6 +161,7 @@ func repositoryRules() []archtest.LayerRule {
 		// the public segment writer is core code over its own store port (sdk/v1/segments/store); its adapter is built
 		// on the admin store
 		{Path: "sdk/v1/segments", Layer: layerCore},
+		{Path: "internal/segmentpending", Layer: layerCore},
 		{Path: "sdk/v1/segments/adapters/valkeystore", Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: "sdk/v1/segments/adapters/redisstore", Layer: layerAdapter, Unit: unitRedisAdmin},
 		{Path: "sdk/v1/segments/adapters/dynamodbstore", Layer: layerAdapter, Unit: unitDynamoWriter},

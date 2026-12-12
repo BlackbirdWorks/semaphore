@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -305,7 +306,7 @@ func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 			switch {
 			case len(tt.set) > 0:
-				_, err = writer.Set(ctx, ref.Name, tt.set, segments.WithBeforeWrite(func(context.Context) error {
+				_, err = writer.Set(ctx, ref.Name, tt.set, segmentpending.BeforeWrite(writer, func(context.Context) error {
 					check()
 
 					return nil

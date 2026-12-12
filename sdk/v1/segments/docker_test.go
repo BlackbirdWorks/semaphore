@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -459,7 +460,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 	mark, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
-	rep, err := env.writer.Record(instantCtx(t), segVIP, mark)
+	rep, err := segmentpending.Record(instantCtx(t), env.writer, segVIP, mark)
 	require.NoError(t, err)
 	assert.NotEmpty(t, rep.Announced)
 	assert.Equal(t, int64(2), rep.MetaWritten)
@@ -468,7 +469,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEqual(t, before, after, "the record announced the change")
 
-	again, err := env.writer.Record(instantCtx(t), segVIP, mark)
+	again, err := segmentpending.Record(instantCtx(t), env.writer, segVIP, mark)
 	require.NoError(t, err)
 	assert.Zero(t, again.MetaWritten)
 
@@ -479,7 +480,7 @@ func TestDocker_recordSendsTheSignalOfSet(t *testing.T) {
 	next, err := markUnderLock(t, env.backend, env.writer, segVIP)
 	require.NoError(t, err)
 
-	kept, err := env.writer.Record(instantCtx(t), segVIP, next, segments.WithKeyWritten())
+	kept, err := segmentpending.Record(instantCtx(t), env.writer, segVIP, next, segmentpending.WithKeyWritten())
 	require.NoError(t, err)
 	assert.Empty(t, kept.Announced)
 

@@ -62,11 +62,8 @@ var (
 	// every call returns this error until an operator removes the key by hand. It does not match [ErrMetaNotWritten]:
 	// a retry loop must not repeat it.
 	ErrMetaKeyType = errors.New("segments: the key of the segment metadata holds a value that is not a hash")
-	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
+	// ErrNotMarked is returned when the mark could not be set: nothing was written.
 	ErrNotMarked = errors.New("segments: the pending mark was not set: nothing was written")
-	// ErrNoPendingMark is returned by [Writer.Record] and [Writer.Unmark] for the zero [PendingMark]: the mark must be
-	// the one that [Writer.MarkPending] returned.
-	ErrNoPendingMark = errors.New("segments: no pending mark: pass the mark that MarkPending returned")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
@@ -122,10 +119,6 @@ type Report struct {
 	MetaSeen int64
 	Swapped  bool
 	DryRun   bool
-	// Adopted tells that a record ([Writer.Record]) found the pending mark of another writer in place of its own, and
-	// ended it: the members that the record covers may then include that writer's change, so a caller that stamps a
-	// source fingerprint on the record must not.
-	Adopted bool
 }
 
 // config is what the options of [New] set.
@@ -177,16 +170,6 @@ type callConfig struct {
 	beforeWrite func(ctx context.Context) error
 	allowEmpty  bool
 	dryRun      bool
-}
-
-// WithBeforeWrite sets a step that [Writer.Set] and [Writer.SetFrom] run once, under the lock, after the whole input
-// was read and accepted and before the first write of the call. A dry run runs none, and neither does a call whose
-// input equals the members: it writes none. The step is how a caller keeps a record of its own (the fingerprint of the
-// source that the members came from) from outliving a change that is about to be made, without touching it when the
-// input cannot be read: an error of the step ends the call with nothing written. [Writer.Add], [Writer.Remove] and
-// their From forms ignore it.
-func WithBeforeWrite(step func(ctx context.Context) error) CallOption {
-	return func(c *callConfig) { c.beforeWrite = step }
 }
 
 // WithAllowEmpty lets an empty list empty the segment.

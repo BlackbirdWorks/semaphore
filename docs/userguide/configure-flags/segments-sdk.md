@@ -134,8 +134,6 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 | `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
-| `MarkPending(ctx, name, token)` | Sets a mark of your own under the token of a lock that you hold, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
-| `Record(ctx, name, mark, opts...)` | Counts the metadata up with the true member count and clears your mark (only that id). Sends the one signal that `Set` sends: it writes the version key of a snapshot segment that declares one (a lookup segment gets no automatic key write: use `Bump`), and the metadata version is the signal of every segment. Pass `segments.WithKeyWritten()` when your change wrote the version key itself (the CLI swap does), so that it is not written twice. When the store holds a mark that is not yours, it always announces. The zero mark is refused (`ErrNoPendingMark`); a second call with the same mark writes nothing; a read that fails is an error and writes nothing |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
@@ -251,9 +249,6 @@ metadata is in the slot of the default key of a set.
 - `Add` with a list in memory is judged once, before its first write, like `Set` (see the size rule of
   [DynamoDB](#dynamodb)): a list that would not fit is refused whole. Only the streaming `AddFrom` can end in part.
   `Remove` and `RemoveFrom` cannot make a segment larger and are not judged.
-- `segments.WithBeforeWrite(step)` is for `Set` and `SetFrom` only (`Add`, `Remove` and their `From` forms ignore it).
-  It runs a step of yours once, under the lock, after the list was read and before the first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
-  about to happen.
 - After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing, takes over the
   pending mark that the failed call left, records the change and announces it, even when it finds no member to write.
   `Bump` records a change without the list (on a `lookup` segment without a version key it writes the metadata only).
@@ -268,8 +263,8 @@ metadata is in the slot of the default key of a set.
 - `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.MetaSeen`
   (zero when the segment has no record). A call that wrote nothing has no `MetaWritten` of its own; a caller that stores
   something about the state it looked at conditions its write on this version.
-- `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
-  return `ErrWriterRunning`; call again when that writer has ended.
+- `Bump` takes the lock of the segment like every write. If another writer holds it, it writes nothing and
+  returns `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
@@ -282,22 +277,8 @@ metadata is in the slot of the default key of a set.
   successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
   the next call of any writer sends it, even when that call finds nothing to change.
 - A call that writes members owns its mark: it replaces a mark that it finds with one of its own, and only its own
-  announcement (or a later call that announces for it) clears it. To change members with your own code:
-
-  ```go
-  // token holds the lock of the segment: take it with the store's Lock first
-  mark, err := writer.MarkPending(ctx, "vip", token) // the mark is set before your write, if the lock is live
-  if err != nil {
-      return err // nothing was written
-  }
-
-  // ... your own write to the members ...
-
-  _, err = writer.Record(ctx, "vip", mark) // counts the metadata, announces and clears that mark
-  if err != nil {
-      return err // the mark stays: call Bump, or the same code again
-  }
-  ```
+  announcement (or a later call that announces for it) clears it. The relay's own CLI (the swap import) sets and ends such a mark for a change that it makes outside the writer; that
+  protocol is not part of the SDK.
 
 - Reports, errors and logs hold counts only, never an id.
 

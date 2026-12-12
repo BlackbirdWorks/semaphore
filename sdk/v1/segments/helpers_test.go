@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -91,7 +92,7 @@ func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments
 // lock is taken here and given back after the mark), not through a lock of the writer's own.
 func markUnderLock(
 	t *testing.T, backend store.Store, writer *segments.Writer, name string,
-) (segments.PendingMark, error) {
+) (segmentpending.Mark, error) {
 	t.Helper()
 
 	const owner = "mark-owner"
@@ -102,7 +103,7 @@ func markUnderLock(
 
 	defer func() { require.NoError(t, backend.Unlock(instantCtx(t), refOf(name), owner)) }()
 
-	mark, err := writer.MarkPending(instantCtx(t), name, owner)
+	mark, err := segmentpending.MarkPending(instantCtx(t), writer, name, owner)
 	if err != nil {
 		return mark, fmt.Errorf("mark: %w", err)
 	}

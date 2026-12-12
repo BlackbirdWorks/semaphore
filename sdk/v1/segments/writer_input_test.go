@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -251,12 +252,12 @@ func TestWriter_Record(t *testing.T) {
 				mem.Mark(metaKeyOf(tt.segment), tt.foreign)
 			}
 
-			var opts []segments.RecordOption
+			var opts []segmentpending.RecordOption
 			if tt.keyWritten {
-				opts = append(opts, segments.WithKeyWritten())
+				opts = append(opts, segmentpending.WithKeyWritten())
 			}
 
-			rep, err := writer.Record(instantCtx(t), tt.segment, mark, opts...)
+			rep, err := segmentpending.Record(instantCtx(t), writer, tt.segment, mark, opts...)
 			require.NoError(t, err)
 
 			assert.Equal(t, int64(1), rep.MetaWritten)
@@ -282,7 +283,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Fail("META", 1)
 
 		before := len(mem.Calls())
-		_, err = writer.Record(instantCtx(t), segVIP, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Zero(t, countCalls(mem, before, announceVIP))
@@ -290,7 +291,7 @@ func TestWriter_Record(t *testing.T) {
 
 		mem.Heal("META")
 
-		rep, err := writer.Record(instantCtx(t), segVIP, mark)
+		rep, err := segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), rep.MetaWritten)
 		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
@@ -306,8 +307,8 @@ func TestWriter_Record(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a", "b")
 		mem.Mark(vipMeta, "p1")
 
-		_, err := newWriter(t, mem).Record(instantCtx(t), segVIP, segments.PendingMark{})
-		require.ErrorIs(t, err, segments.ErrNoPendingMark)
+		_, err := segmentpending.Record(instantCtx(t), newWriter(t, mem), segVIP, segmentpending.Mark{})
+		require.ErrorIs(t, err, segmentpending.ErrNoPendingMark)
 		assert.Equal(t, map[string]string{"pending": "p1"}, mem.Hash(vipMeta), "nothing is written")
 	})
 
@@ -321,11 +322,11 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(instantCtx(t), segVIP, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
 
 		before := len(mem.Calls())
-		rep, err := writer.Record(instantCtx(t), segVIP, mark)
+		rep, err := segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
 		assert.Zero(t, rep.MetaWritten)
 		assert.Empty(t, rep.Announced)
@@ -341,7 +342,7 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(instantCtx(t), segNope, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segNope, mark)
 		require.ErrorIs(t, err, segments.ErrUnknownSegment)
 	})
 }
@@ -392,14 +393,15 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 			mem.Seed(ref, "a", "b")
 
 			runs, seen := 0, []string(nil)
-			step := segments.WithBeforeWrite(func(context.Context) error {
+			writer := newWriter(t, mem)
+			step := segmentpending.BeforeWrite(writer, func(context.Context) error {
 				runs++
 				seen = mem.Members(ref)
 
 				return tt.stepErr
 			})
 
-			_, err := newWriter(t, mem).SetFrom(instantCtx(t), segPlain, tt.src, append(tt.options, step)...)
+			_, err := writer.SetFrom(instantCtx(t), segPlain, tt.src, append(tt.options, step)...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {

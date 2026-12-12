@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -416,7 +417,7 @@ type callResult struct {
 	err error
 }
 
-type markedCall func(context.Context, *segments.Writer, segments.PendingMark) callResult
+type markedCall func(context.Context, *segments.Writer, segmentpending.Mark) callResult
 
 func call(rep *segments.Report, err error) callResult { return callResult{rep: rep, err: err} }
 
@@ -429,11 +430,11 @@ func TestWriter_BumpRecord_lockHeld(t *testing.T) {
 		call markedCall
 		name string
 	}{
-		{name: "bump", call: func(ctx context.Context, w *segments.Writer, _ segments.PendingMark) callResult {
+		{name: "bump", call: func(ctx context.Context, w *segments.Writer, _ segmentpending.Mark) callResult {
 			return call(w.Bump(ctx, segVIP))
 		}},
-		{name: "record", call: func(ctx context.Context, w *segments.Writer, mark segments.PendingMark) callResult {
-			return call(w.Record(ctx, segVIP, mark))
+		{name: "record", call: func(ctx context.Context, w *segments.Writer, mark segmentpending.Mark) callResult {
+			return call(segmentpending.Record(ctx, w, segVIP, mark))
 		}},
 	}
 
@@ -561,7 +562,7 @@ func TestWriter_MarkPending_noGap(t *testing.T) {
 		changeAndFail() // the mark is set in one step: C comes after it and replaces it
 	}
 
-	require.NoError(t, writer.Unmark(instantCtx(t), segVIP, mark)) // the swap of A failed provably
+	require.NoError(t, segmentpending.Unmark(instantCtx(t), writer, segVIP, mark)) // the swap of A failed provably
 	assert.Contains(t, mem.Hash(vipMeta), pendingKey, "the change of C stays marked")
 
 	rep, err := newWriter(t, mem, segments.WithSwapShare(0)).Set(instantCtx(t), segVIP, []string{"c", "d", "e"})
@@ -586,7 +587,7 @@ func TestWriter_Record_laterMarkStays(t *testing.T) {
 		mem.Mark(vipMeta, "later")
 	})
 
-	rep, err := writer.Record(instantCtx(t), segVIP, mark, segments.WithKeyWritten())
+	rep, err := segmentpending.Record(instantCtx(t), writer, segVIP, mark, segmentpending.WithKeyWritten())
 	require.NoError(t, err)
 	assert.Empty(t, rep.Announced, "the mark that the record read was its own")
 	assert.Equal(t, "later", mem.Hash(vipMeta)[pendingKey])
@@ -624,7 +625,7 @@ func TestWriter_Unmark(t *testing.T) {
 				mem.Mark(vipMeta, tt.takeOver)
 			}
 
-			require.NoError(t, writer.Unmark(instantCtx(t), segVIP, mark))
+			require.NoError(t, segmentpending.Unmark(instantCtx(t), writer, segVIP, mark))
 
 			_, has := mem.Hash(vipMeta)["pending"]
 			assert.Equal(t, tt.wantPending, has)
@@ -640,7 +641,7 @@ func TestWriter_Unmark(t *testing.T) {
 		require.NoError(t, err)
 
 		mem.FailFrom("CLEARPENDING", 1)
-		require.ErrorIs(t, writer.Unmark(instantCtx(t), segVIP, mark), segments.ErrMetaNotWritten)
+		require.ErrorIs(t, segmentpending.Unmark(instantCtx(t), writer, segVIP, mark), segments.ErrMetaNotWritten)
 	})
 
 	t.Run("zero mark and unknown segment", func(t *testing.T) {
@@ -651,8 +652,8 @@ func TestWriter_Unmark(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		require.ErrorIs(t, writer.Unmark(instantCtx(t), segVIP, segments.PendingMark{}), segments.ErrNoPendingMark)
-		require.ErrorIs(t, writer.Unmark(instantCtx(t), segNope, mark), segments.ErrUnknownSegment)
+		require.ErrorIs(t, segmentpending.Unmark(instantCtx(t), writer, segVIP, segmentpending.Mark{}), segmentpending.ErrNoPendingMark)
+		require.ErrorIs(t, segmentpending.Unmark(instantCtx(t), writer, segNope, mark), segments.ErrUnknownSegment)
 	})
 }
 

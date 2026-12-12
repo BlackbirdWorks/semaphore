@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -383,14 +384,15 @@ func TestDiff_Apply_waitingCallStopsWithItsContext(t *testing.T) {
 	entered := make(chan struct{})
 	release := make(chan struct{})
 
-	step := segments.WithBeforeWrite(func(context.Context) error {
+	writer := newWriter(t, mem)
+	step := segmentpending.BeforeWrite(writer, func(context.Context) error {
 		close(entered)
 		<-release
 
 		return nil
 	})
 
-	diff, err := newWriter(t, mem).Diff(instantCtx(t), segPlain, []string{"a"}, step)
+	diff, err := writer.Diff(instantCtx(t), segPlain, []string{"a"}, step)
 	require.NoError(t, err)
 
 	first := make(chan error, 1)
