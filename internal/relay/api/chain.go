@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"path"
+	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -103,7 +103,10 @@ func (s *Server) tracingOptions() []tracing.Option {
 // later (the flag set, the error) are added to it through the logging middleware.
 func (s *Server) requestLogger() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		return logging.Handler(next, logging.WithLogger(s.logger))
+		return logging.Handler(next,
+			logging.WithLogger(s.logger),
+			logging.WithStats(s.services.Metrics.RequestLoggerStats()),
+		)
 	}
 }
 
@@ -111,7 +114,7 @@ func (s *Server) accessLog() middleware.Func {
 	return accesslog.Handler(
 		accesslog.WithLogger(s.logger),
 		accesslog.WithRecordFunc(requestlog.AccessLog()),
-		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug)),
+		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug, IsQuietPath)),
 	)
 }
 
@@ -122,6 +125,9 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || opentelemetry.Enabled(&s.settings.Telemetry)
 }
 
+// origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of
+// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
+// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
 type origURLKey struct{}
 
 func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
@@ -180,38 +186,54 @@ func copyRequestState(dst, src *http.Request) {
 	}
 }
 
-// IsHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
-// listener does before the router. It builds nothing for a path that is clean already, which is every path a client
-// SDK calls: the answer is the one of [path.Clean]("/"+requestPath) in every case.
-func IsHealthPath(requestPath string) bool {
-	rel := cleanedPath(requestPath)
-
-	for _, health := range healthPaths() {
-		if len(health) == len(rel)+1 && health[1:] == rel {
-			return true
-		}
+// cleanedPath is the path that the router sees for the escaped path of a request ([url.URL.EscapedPath]): it is
+// cleaned like the listener does before the router ([cleanpath.Clean]), then every escape of a segment is decoded
+// ("/%68ealth" is the route "/health"). An encoded dot ("%2e") is a dot segment and an encoded slash ("%2f") is data in
+// its segment, so it is not decoded to a separator that the cleaning would have used. A path that is clean already,
+// which is every path a client SDK calls, builds nothing.
+func cleanedPath(escapedPath string) string {
+	cleaned := cleanpath.Clean(escapedPath, cleanpath.KeepSlash)
+	if !strings.Contains(cleaned, "%") {
+		return cleaned
 	}
 
-	return false
-}
-
-// IsAdminPath reports whether the path of a request is under /admin/, once cleaned like the listener does before the
-// router (see [IsHealthPath]).
-func IsAdminPath(requestPath string) bool {
-	return strings.HasPrefix(cleanedPath(requestPath), "admin/")
-}
-
-// cleanedPath returns [path.Clean]("/"+requestPath) without its leading slash. A path that has no empty segment, no
-// segment that starts with a dot and no trailing slash is its own clean form, and it is returned as it is (the
-// answer for a slash is the empty string); any other path is cleaned.
-func cleanedPath(requestPath string) string {
-	rel := strings.TrimLeft(requestPath, "/")
-	if rel == "" || (!strings.HasPrefix(rel, ".") && !strings.HasSuffix(rel, "/") &&
-		!strings.Contains(rel, "//") && !strings.Contains(rel, "/.")) {
-		return rel
+	decoded, err := url.PathUnescape(cleaned)
+	if err != nil {
+		return cleaned
 	}
 
-	return strings.TrimPrefix(path.Clean("/"+requestPath), "/")
+	return decoded
+}
+
+// IsHealthPath reports whether the escaped path of a request is one of the health and probe endpoints, as the router
+// sees it ([cleanedPath]); a trailing slash is kept, so "/health/" is not the health endpoint (the router answers 404).
+// The router, the tracing filter and the access log skip ([IsQuietPath]) all decide with it.
+func IsHealthPath(escapedPath string) bool {
+	return slices.Contains(healthPaths(), cleanedPath(escapedPath))
+}
+
+// IsQuietPath reports whether the access log skips a request for that escaped path: the health and probe endpoints
+// ([IsHealthPath]) and the monitoring endpoints /info and /metrics of the ops listener.
+func IsQuietPath(escapedPath string) bool {
+	cleaned := cleanedPath(escapedPath)
+
+	return slices.Contains(healthPaths(), cleaned) || cleaned == "/info" || cleaned == "/metrics"
+}
+
+// IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does
+// before the router (see [IsHealthPath]). The first segment is decoded ("/%61dmin/v1" is the admin route for the
+// router); an encoded slash stays data in its segment, so "/admin%2fv1" is not an admin path.
+func IsAdminPath(escapedPath string) bool {
+	rest := strings.TrimPrefix(cleanpath.Clean(escapedPath, cleanpath.KeepSlash), "/")
+
+	first, _, found := strings.Cut(rest, "/")
+	if !found {
+		return false
+	}
+
+	decoded, err := url.PathUnescape(first)
+
+	return err == nil && decoded == "admin"
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
@@ -222,7 +244,7 @@ func (s *Server) adminTracing() middleware.Func {
 		traced := s.tracing()(next)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if IsAdminPath(r.URL.Path) {
+			if IsAdminPath(r.URL.EscapedPath()) {
 				traced.ServeHTTP(w, r)
 
 				return
@@ -239,7 +261,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.
 		chain = append(chain, s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
-			return !IsHealthPath(r.URL.Path)
+			return !IsHealthPath(r.URL.EscapedPath())
 		})))
 	}
 

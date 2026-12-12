@@ -486,8 +486,12 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 			require.NoError(t, err, "JSON unmarshaling should succeed")
 
 			// Re-marshal both to compare JSON representation (handles float64 vs int conversion)
-			deserializedJSON, _ := jsonv2.Marshal(deserialized, jsonkit.Wire())
-			originalJSON, _ := jsonv2.Marshal(tt.result, jsonkit.Wire())
+			deserializedJSON, err := jsonv2.Marshal(deserialized, jsonkit.Wire())
+			require.NoError(t, err)
+
+			originalJSON, err := jsonv2.Marshal(tt.result, jsonkit.Wire())
+			require.NoError(t, err)
+
 			assert.JSONEq(t, string(originalJSON), string(deserializedJSON), "Deserialized JSON should match original")
 		})
 	}

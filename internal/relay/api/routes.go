@@ -243,12 +243,13 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		ofrep.WithTracing(providers),
 	)
 	cEvalDataCollector := controller.NewCollectEvalData(
-		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced)
+		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
+		WithLogEnabled(s.logger.Enabled)
 	cFlagChangeAPI := controller.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
 	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
 	cWsFlagChange := controller.NewWsFlagChange(
 		s.services.WebsocketService, s.flagSets(), controller.WithPingInterval(s.settings.WebsocketPingInterval))
-	cSSEFlagChange := controller.NewSSEFlagChange(s.services.SSEService, s.flagSets())
+	cSSEFlagChange := controller.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
 
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))

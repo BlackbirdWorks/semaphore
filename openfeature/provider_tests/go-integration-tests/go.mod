@@ -13,10 +13,10 @@ require (
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/blang/semver v3.5.1+incompatible // indirect
 	github.com/bluele/gcache v0.0.2 // indirect
-	github.com/diegoholiveira/jsonlogic/v3 v3.11.3 // indirect
+	github.com/diegoholiveira/jsonlogic/v3 v3.12.1 // indirect
 	github.com/nikunjy/rules v1.5.0 // indirect
 	github.com/thomaspoignant/go-feature-flag/modules/core v0.8.2 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/exp v0.0.0-20261206190424-7640f1e0f9bf // indirect
+	golang.org/x/exp v0.0.0-20261211212107-2c960c75c82f // indirect
 )

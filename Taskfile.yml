@@ -7,7 +7,7 @@ vars:
   GO_TAG_SETS: none docker,bench pgo
   LINT_TOOLS_DIR: ./tools/lint/
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
-  APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261121134650-e1094eeca1b5
+  APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f
   TEST_PKG_SCRIPT: .github/ci-scripts/test-pkgs.sh
   PGO_SCRIPT: .github/ci-scripts/pgo.sh
   PGO_PROFILE: cmd/relayproxy/default.pgo

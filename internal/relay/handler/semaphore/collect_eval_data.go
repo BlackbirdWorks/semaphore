@@ -30,6 +30,8 @@ type CollectEvalData struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
+	// logEnabled tells whether a level is logged without building the request logger; nil means it is.
+	logEnabled LevelCheck
 	// maxEvents is the largest number of events in one request.
 	maxEvents int
 }
@@ -52,6 +54,14 @@ func NewCollectEvalData(
 		maxEvents:      maxEvents,
 		tracing:        TracingOf(opts),
 	}
+}
+
+// WithLogEnabled sets the check that tells whether a log level is on, so that the handler builds the request logger
+// only for a record that is written. It returns the handler.
+func (h *CollectEvalData) WithLogEnabled(check LevelCheck) *CollectEvalData {
+	h.logEnabled = check
+
+	return h
 }
 
 // CollectEvalDataInput is the request of the data collector endpoint.
@@ -104,8 +114,6 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		return nil, fmt.Errorf("getting the flag set of the evaluation data: %w", httpErr)
 	}
 
-	logger := requestlog.From(ctx)
-
 	var counterTracking, counterEvaluation int
 	// notIngested counts the events that did not reach the exporters of a flag set that tells (the v2 core): the
 	// ones that failed conversion and the ones its queue refused.
@@ -147,8 +155,8 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		millis += done.millis
 	}
 
-	if invalid > 0 || millis > 0 {
-		logger.LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
+	if (invalid > 0 || millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
+		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
 			slog.Int("events", len(events)),
 			slog.Int("invalid", invalid),
 			slog.Int("creationDateInMilliseconds", millis))

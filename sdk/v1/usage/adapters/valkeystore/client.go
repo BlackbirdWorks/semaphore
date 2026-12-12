@@ -51,6 +51,30 @@ type Store struct {
 	inner *kvstore.Store
 }
 
+// New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
+// with a brace is [ErrInvalidKeyPrefix]; both are reported here, not at the first call. The options are
+// [WithKeyPrefix] and [WithReadTimeout].
+func New(client valkey.Client, opts ...Option) (*Store, error) {
+	if client == nil {
+		return nil, ErrNilClient
+	}
+
+	var cfg config
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+
+	keys, err := layout.New(cfg.prefix)
+	if err != nil {
+		return nil, fmt.Errorf("usage valkey adapter: %w", err)
+	}
+
+	return &Store{inner: kvstore.New(commands{client: client}, keys, "valkey", cfg.timeout)}, nil
+}
+
 // Counts implements [store.Store].
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -103,28 +127,4 @@ func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = p
 // context ends). Zero or less sets no bound.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
-}
-
-// New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
-// with a brace is [ErrInvalidKeyPrefix]; both are reported here, not at the first call. The options are
-// [WithKeyPrefix] and [WithReadTimeout].
-func New(client valkey.Client, opts ...Option) (*Store, error) {
-	if client == nil {
-		return nil, ErrNilClient
-	}
-
-	var cfg config
-
-	for _, opt := range opts {
-		if opt != nil {
-			opt(&cfg)
-		}
-	}
-
-	keys, err := layout.New(cfg.prefix)
-	if err != nil {
-		return nil, fmt.Errorf("usage valkey adapter: %w", err)
-	}
-
-	return &Store{inner: kvstore.New(commands{client: client}, keys, "valkey", cfg.timeout)}, nil
 }

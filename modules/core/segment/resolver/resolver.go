@@ -148,28 +148,6 @@ type Resolver struct {
 	closed        bool
 }
 
-var (
-	_ segment.Provider       = (*Resolver)(nil)
-	_ segment.Initializer    = (*Resolver)(nil)
-	_ segment.Shutdowner     = (*Resolver)(nil)
-	_ segment.Existencer     = (*Resolver)(nil)
-	_ segment.HealthReporter = (*Resolver)(nil)
-
-	_ segment.AtomicExistencer = (*Resolver)(nil)
-)
-
-// Capabilities implements [segment.Provider]: the resolver starts, stops and reports on the store behind it, and
-// answers the existence check of its segments.
-func (r *Resolver) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: r, Shutdowner: r, Existencer: r, Health: r, Atomic: r}
-}
-
-// AtomicExistence implements [segment.AtomicExistencer] by asking the store behind the resolver. It reports false
-// for a store that is not an AtomicExistencer, so nothing above the resolver assumes a store: the lookups of such a
-// store are answered by its own non-atomic behaviour, and the resolver's check of a segment that is not loaded (see
-// [segment.Existencer]) stays a separate read.
-func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.store()) }
-
 // New returns a Resolver in front of inner.
 func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	if inner == nil {
@@ -222,6 +200,28 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	return res, nil
 }
+
+var (
+	_ segment.Provider       = (*Resolver)(nil)
+	_ segment.Initializer    = (*Resolver)(nil)
+	_ segment.Shutdowner     = (*Resolver)(nil)
+	_ segment.Existencer     = (*Resolver)(nil)
+	_ segment.HealthReporter = (*Resolver)(nil)
+
+	_ segment.AtomicExistencer = (*Resolver)(nil)
+)
+
+// Capabilities implements [segment.Provider]: the resolver starts, stops and reports on the store behind it, and
+// answers the existence check of its segments.
+func (r *Resolver) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Initializer: r, Shutdowner: r, Existencer: r, Health: r, Atomic: r}
+}
+
+// AtomicExistence implements [segment.AtomicExistencer] by asking the store behind the resolver. It reports false
+// for a store that is not an AtomicExistencer, so nothing above the resolver assumes a store: the lookups of such a
+// store are answered by its own non-atomic behaviour, and the resolver's check of a segment that is not loaded (see
+// [segment.Existencer]) stays a separate read.
+func (r *Resolver) AtomicExistence() bool { return segment.HasAtomicExistence(r.store()) }
 
 // PrepareReconfigure checks a new set of segments and returns the function that applies it. The function swaps, for
 // every segment, one object for another: a segment whose options (the Identity among them) did not change keeps its

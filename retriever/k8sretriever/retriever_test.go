@@ -57,24 +57,24 @@ func apiServer(tb testing.TB) *httptest.Server {
 		writer.Header().Set("Content-Type", "application/json")
 
 		if req.URL.Path == "/api/v1/namespaces/"+namespace+"/configmaps/"+configMapOne {
-			_ = jsonv2.MarshalWrite(writer, map[string]any{
+			assert.NoError(tb, jsonv2.MarshalWrite(writer, map[string]any{
 				"apiVersion": "v1", "kind": "ConfigMap",
 				"metadata": map[string]string{"name": configMapOne, "namespace": namespace},
 				"data":     map[string]string{valid: expectedContent},
-			}, jsonkit.Wire())
+			}, jsonkit.Wire()))
 
 			return
 		}
 
 		writer.WriteHeader(http.StatusNotFound)
-		_ = jsonv2.MarshalWrite(writer, map[string]any{
+		assert.NoError(tb, jsonv2.MarshalWrite(writer, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Status",
 			"status":     "Failure",
 			"reason":     "NotFound",
 			"code":       http.StatusNotFound,
 			"message":    `configmaps "` + req.URL.Path[len(req.URL.Path)-len("NotExisting"):] + `" not found`,
-		}, jsonkit.Wire())
+		}, jsonkit.Wire()))
 	}))
 	tb.Cleanup(server.Close)
 

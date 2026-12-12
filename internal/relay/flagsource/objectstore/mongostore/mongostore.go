@@ -129,12 +129,6 @@ type Store struct {
 	insecure   bool
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
-
-// InsecureTLS tells that the URI of the connection turns the verification of the server certificate off (tlsInsecure).
-// The core says it once at the start and shows it in /info; the URI itself is never shown.
-func (s *Store) InsecureTLS() bool { return s.insecure }
-
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
 // command is sent before the first Get. The reads take their own context.
 func New(cfg *Config) (*Store, error) {
@@ -167,6 +161,12 @@ func New(cfg *Config) (*Store, error) {
 		insecure: mongoclient.InsecureTLS(opts),
 	}, nil
 }
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// InsecureTLS tells that the URI of the connection turns the verification of the server certificate off (tlsInsecure).
+// The core says it once at the start and shows it in /info; the URI itself is never shown.
+func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // NewClient checks the setting and returns the driver client of the connection, for a writer that is not the flag
 // store (the usage exporter): the same URI, TLS setting and options as [New], and no command until the client is first

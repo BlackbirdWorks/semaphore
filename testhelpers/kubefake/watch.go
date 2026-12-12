@@ -307,9 +307,13 @@ func errorLine(code int, message string) []byte {
 	}))
 }
 
-// encode is the JSON of a document that holds strings and numbers only: it always encodes.
+// encode is the JSON of a document that holds strings and numbers only: it always encodes. A failure would show in
+// the stream as a document with the error text, never as an empty one.
 func encode(doc any) []byte {
-	out, _ := jsonv2.Marshal(doc, jsonkit.Wire())
+	out, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	if err != nil {
+		return []byte(`{"error":` + strconv.Quote(err.Error()) + `}`)
+	}
 
 	return out
 }

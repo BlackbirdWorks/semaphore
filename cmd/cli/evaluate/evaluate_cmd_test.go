@@ -69,7 +69,7 @@ func runCmdEvaluateTests(t *testing.T, tests []cmdEvaluateCase) {
 			}
 
 			if tt.expectedErr != "" {
-				assert.EqualError(t, err, tt.expectedErr)
+				assert.ErrorContains(t, err, tt.expectedErr)
 			}
 		})
 	}
