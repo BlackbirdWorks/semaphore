@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -240,7 +241,7 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			wantAskGaps: []int{5, 10, 20, 40, 60, 60, 60, 60, 60, 60, 60},
 		},
 		{
-			name:   "ok, then it dies with no traffic: found within a minute, and the wait starts again at 5 seconds",
+			name:   "ok, then it dies with no traffic: found at the next check, and the wait starts again at 5 seconds",
 			script: []string{ok, ok, failing, failing, failing, ok}, ticks: 200,
 			wantChecks: 6, wantErrors: 3,
 			wantGaps:    []int{60, 60, 5, 10, 20},
@@ -298,6 +299,7 @@ func TestRunVersions_ChecksTheAccelerator(t *testing.T) {
 			}
 
 			if tt.wantAskGaps != nil {
+				require.GreaterOrEqual(t, len(binder.asks), len(tt.wantAskGaps)+1, "questions")
 				assert.Equal(
 					t,
 					tt.wantAskGaps,

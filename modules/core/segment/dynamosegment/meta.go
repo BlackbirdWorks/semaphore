@@ -260,9 +260,10 @@ func (p *Provider) probeAccelerator(ctx context.Context) {
 
 // NeedsAcceleratorCheck implements [segment.AcceleratorChecker]: true while the state is not ok, and while it is ok
 // but no lookup went through the cache since the last time this said false or a check was sent. A lookup that went
-// through the cache is as good as a check, so the relay sends none then.
+// through the cache is as good as a check, so the relay sends none then. A provider without segments or one that is
+// closed sends none: there is nothing to read through the cache, and its state could not change.
 func (p *Provider) NeedsAcceleratorCheck() bool {
-	return p.accelStats != nil && p.accelStats.needsCheck()
+	return p.accelStats != nil && len(p.segs) > 0 && !p.closed.Load() && p.accelStats.needsCheck()
 }
 
 // CheckAccelerator implements [segment.AcceleratorChecker]: one request to the DAX client, and the state after it. A

@@ -286,7 +286,8 @@ the start of that connection (a connection that no segment uses is not dialled a
   the `failures` by class (calls that failed), and `bypassedLookups`, the lookups that read the table because of a window.
   - `idle`: no request was sent yet.
   - `connecting`: the DAX client is still being built, which is no failure. If it is not built after one minute the state
-    becomes `failing`, class `timeout`.
+    becomes `failing`, class `timeout`. With the checks below (at 0, 5, 15, 35 and 75 seconds) that is at the check
+    after the first minute, about 75 seconds after the first one.
   - `ok`: the last request worked.
   - `failing`: the last request to DAX failed: a timeout, a connection error, throttling, a server error or a refused
     credential. A bad item is not one of these: the cluster answered. It is a problem of the segment (see below).
@@ -295,7 +296,12 @@ the start of that connection (a connection that no segment uses is not dialled a
     - While the state is not `ok` (`idle`, `connecting`, `failing`) the first check is at once, then after 5 seconds,
       then 10, 20, 40, and then once a minute, until it is `ok` again; the wait starts again at 5 seconds after that.
     - While the state is `ok` the relay checks once a minute, and sends nothing in a minute in which a lookup went
-      through DAX. A DAX that stops answering while nobody asks is therefore `failing` in `/info` within about a minute.
+      through DAX. A DAX that stops answering while nobody asks is therefore `failing` in `/info` within one to two
+      minutes: a minute in which a lookup went through DAX sends no check, and the check after it comes one minute later.
+    - A DAX that recovers while nobody asks shows `failing` for up to one minute more (the longest wait between checks).
+      Lookups do not wait for the shown state: each one tries DAX, and the state is shown in `/info` only, it does not
+      route.
+    - The metadata pass does not check DAX. Lookups and the check above keep the state fresh.
     - The check runs at the end of the pass, after the snapshot refresh and the version reads, and it has a time bound of its own: a
       cluster that does not answer delays none of them. It has a trace span of its
       own (`segments accelerator check`) with the error status when it finds the cluster failing. A connection

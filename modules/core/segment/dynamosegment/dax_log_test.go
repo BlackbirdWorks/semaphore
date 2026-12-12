@@ -433,6 +433,43 @@ func TestProvider_NeedsAcceleratorCheck(t *testing.T) {
 	}
 }
 
+// A provider with a DAX client but no segments, or one that is closed, has nothing to check: no check, no span.
+func TestProvider_NeedsAcceleratorCheck_NothingToRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		setup func(t *testing.T) *dynamosegment.Provider
+	}{
+		{name: "no segments", setup: func(t *testing.T) *dynamosegment.Provider {
+			t.Helper()
+
+			plain := newFake()
+			prov, _ := newProvider(t, plain, &dynamosegment.Options{
+				Accelerated: newFakeDAX(plain, &windowClock{}, daxTTL),
+			})
+
+			return prov
+		}},
+		{name: "closed", setup: func(t *testing.T) *dynamosegment.Provider {
+			t.Helper()
+
+			rig := newDAXRig(t)
+			require.NoError(t, rig.prov.Shutdown(t.Context()))
+
+			return rig.prov
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.False(t, tt.setup(t).NeedsAcceleratorCheck())
+		})
+	}
+}
+
 // The real provider offers the accelerator to the relay when a DAX client is configured, and only then.
 func TestProvider_Capabilities_Accelerator(t *testing.T) {
 	t.Parallel()
