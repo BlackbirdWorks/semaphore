@@ -16,34 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
-// skipURL is what we use as a default.
-// Some endpoints are excluded from the logs to avoid flooding the logs and
-// because they are not bringing a lot of value.
-func skipURL(target *url.URL) bool {
-	skipperURL := []string{"/health", "/info", "/metrics"}
-
-	// the URL is skipped when its text is a prefix of one of the paths: a text longer than the longest of them is not,
-	// and it is not built (a client chooses the length of its path and query, and a copy of it costs the same).
-	longest := 0
-	for _, ignoredPath := range skipperURL {
-		longest = max(longest, len(ignoredPath))
-	}
-
-	if len(target.Path) > longest || len(target.RawQuery) > longest || len(target.Opaque) > longest ||
-		len(target.Host) > longest {
-		return false
-	}
-
-	text := target.String()
-	for _, ignoredPath := range skipperURL {
-		if strings.HasPrefix(ignoredPath, text) {
-			return true
-		}
-	}
-
-	return false
-}
-
 // From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
 // access log puts the one of its record), else the request logger of the logging middleware, which it builds the
 // first time it is asked for and keeps for the whole request, else [slog.Default]. Code of the relay that runs in the
@@ -58,10 +30,11 @@ func From(ctx context.Context) *slog.Logger {
 	return logging.FromContext(ctx)
 }
 
-// Skip is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
-// and everything is logged.
-func Skip(debug bool) func(*http.Request) bool {
-	return func(r *http.Request) bool { return !debug && skipURL(r.URL) }
+// Skip is the skipper of the access log: a request for which quiet says that its escaped path
+// ([url.URL.EscapedPath]) is a monitoring endpoint is not logged, unless the debug level is on and everything is
+// logged. The caller decides what a monitoring endpoint is, so that the access log, the router and the tracing agree.
+func Skip(debug bool, quiet func(escapedPath string) bool) func(*http.Request) bool {
+	return func(r *http.Request) bool { return !debug && quiet(r.URL.EscapedPath()) }
 }
 
 // RecordError keeps err as the error of the request: the access log reports it.

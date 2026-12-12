@@ -114,7 +114,7 @@ func (s *Server) accessLog() middleware.Func {
 	return accesslog.Handler(
 		accesslog.WithLogger(s.logger),
 		accesslog.WithRecordFunc(requestlog.AccessLog()),
-		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug)),
+		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug, IsQuietPath)),
 	)
 }
 
@@ -186,26 +186,38 @@ func copyRequestState(dst, src *http.Request) {
 	}
 }
 
-// IsHealthPath reports whether the escaped path of a request ([url.URL.EscapedPath]) is one of the health and probe
-// endpoints, once cleaned like the listener does before the router: the answer is the one of [cleanpath.Clean]. A
-// path that is clean already, which is every path a client SDK calls, builds nothing. An encoded dot ("%2e") is a dot
-// segment and an encoded slash ("%2f") is data in its segment, as for the router; a trailing slash is kept, so
-// "/health/" is not the health endpoint, as the router sees it.
-func IsHealthPath(escapedPath string) bool {
+// cleanedPath is the path that the router sees for the escaped path of a request ([url.URL.EscapedPath]): it is
+// cleaned like the listener does before the router ([cleanpath.Clean]), then every escape of a segment is decoded
+// ("/%68ealth" is the route "/health"). An encoded dot ("%2e") is a dot segment and an encoded slash ("%2f") is data in
+// its segment, so it is not decoded to a separator that the cleaning would have used. A path that is clean already,
+// which is every path a client SDK calls, builds nothing.
+func cleanedPath(escapedPath string) string {
 	cleaned := cleanpath.Clean(escapedPath, cleanpath.KeepSlash)
-	if slices.Contains(healthPaths(), cleaned) {
-		return true
-	}
-
-	// the router decodes the escapes of a segment ("/%68ealth" is the route "/health"): a name that is written with
-	// escapes is the endpoint too. An escaped slash cannot make one, it would leave a second slash in the text.
 	if !strings.Contains(cleaned, "%") {
-		return false
+		return cleaned
 	}
 
 	decoded, err := url.PathUnescape(cleaned)
+	if err != nil {
+		return cleaned
+	}
 
-	return err == nil && slices.Contains(healthPaths(), decoded)
+	return decoded
+}
+
+// IsHealthPath reports whether the escaped path of a request is one of the health and probe endpoints, as the router
+// sees it ([cleanedPath]); a trailing slash is kept, so "/health/" is not the health endpoint (the router answers 404).
+// The router, the tracing filter and the access log skip ([IsQuietPath]) all decide with it.
+func IsHealthPath(escapedPath string) bool {
+	return slices.Contains(healthPaths(), cleanedPath(escapedPath))
+}
+
+// IsQuietPath reports whether the access log skips a request for that escaped path: the health and probe endpoints
+// ([IsHealthPath]) and the monitoring endpoints /info and /metrics of the ops listener.
+func IsQuietPath(escapedPath string) bool {
+	cleaned := cleanedPath(escapedPath)
+
+	return slices.Contains(healthPaths(), cleaned) || cleaned == "/info" || cleaned == "/metrics"
 }
 
 // IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does

@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -103,8 +107,9 @@ func TestIsAdminPath(t *testing.T) {
 	}
 }
 
-// TestServer_HealthPathRouting: the router serves the health endpoint for the targets that IsHealthPath says are the
-// health endpoint (so the untraced decision and the route are one), and does not for the others.
+// TestServer_HealthPathRouting: for each target the router, the tracing filter, the access log skip and IsHealthPath
+// make one decision: the router serves the health endpoint, no span is made and no access log line is written, or
+// none of them is true (a 404 that is traced and logged).
 func TestServer_HealthPathRouting(t *testing.T) {
 	t.Parallel()
 
@@ -119,6 +124,7 @@ func TestServer_HealthPathRouting(t *testing.T) {
 		{name: "encoded dot upper case", target: "/%2E/health", wantHealth: true},
 		{name: "target encoded parent", target: "/x/%2e%2e/health", wantHealth: true},
 		{name: "encoded slash", target: "/health%2fx", wantHealth: false},
+		{name: "encoded slash as data", target: "/x%2f../health", wantHealth: false},
 		{name: "trailing slash", target: healthSlash, wantHealth: false},
 		{name: "encoded letter", target: "/%68ealth", wantHealth: true},
 	}
@@ -130,17 +136,62 @@ func TestServer_HealthPathRouting(t *testing.T) {
 			unescaped, err := url.Parse("http://localhost" + tt.target)
 			require.NoError(t, err)
 
-			logger, _ := slogutil.NewObserver(slog.LevelDebug)
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
-			srv := newTestServer(t, conf, &service.Services{}, logger)
+			srv := newTestServer(t, conf, &service.Services{}, logger,
+				api.WithTracing(provider, propagation.TraceContext{}))
 
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost"+tt.target, nil)
 			srv.Handler().ServeHTTP(rec, req)
 
-			assert.Equal(t, tt.wantHealth, rec.Code != http.StatusNotFound, "status %d", rec.Code)
+			wantLines, wantSpans := 1, 1
+			if tt.wantHealth {
+				wantLines, wantSpans = 0, 0
+			}
+
+			accessLines := logs.FilterMessage("Success").Len() + logs.FilterMessage("Client error").Len() +
+				logs.FilterMessage("Redirection").Len()
+
+			assert.Equal(t, tt.wantHealth, rec.Code != http.StatusNotFound, "router: status %d", rec.Code)
 			assert.Equal(t, tt.wantHealth, api.IsHealthPath(unescaped.EscapedPath()))
+			assert.Equal(t, tt.wantHealth, api.IsQuietPath(unescaped.EscapedPath()))
+			assert.Equal(t, wantLines, accessLines, "access log lines")
+			assert.Len(t, serverSpans(recorder), wantSpans, "server spans")
+		})
+	}
+}
+
+func TestIsQuietPath(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "health", path: "/health", want: true},
+		{name: "probe", path: readyzPath, want: true},
+		{name: "info", path: info, want: true},
+		{name: "metrics", path: metricsPath, want: true},
+		{name: "metrics encoded letter", path: "/%6detrics", want: true},
+		{name: "info encoded parent", path: "/x/%2e%2e/info", want: true},
+		{name: "trailing slash", path: "/metrics/", want: false},
+		{name: "root", path: "/", want: false},
+		{name: "evaluation", path: "/v1/allflags", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, api.IsQuietPath(tt.path))
 		})
 	}
 }

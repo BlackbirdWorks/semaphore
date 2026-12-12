@@ -48,7 +48,7 @@ func requestLogger(logger *slog.Logger, debug bool) func(http.Handler) http.Hand
 		access := accesslog.Handler(
 			accesslog.WithLogger(logger),
 			accesslog.WithRecordFunc(requestlog.AccessLog()),
-			accesslog.WithRequestSkip(requestlog.Skip(debug)),
+			accesslog.WithRequestSkip(requestlog.Skip(debug, func(p string) bool { return p == healthPath })),
 		)
 
 		return logging.Handler(access(next), logging.WithLogger(logger))
@@ -515,12 +515,9 @@ func TestSkip(t *testing.T) {
 		want  bool
 	}{
 		{name: "health is skipped", path: healthPath, want: true},
-		{name: "metrics is skipped", path: "/metrics", want: true},
-		{name: "info is skipped", path: "/info", want: true},
 		{name: "an evaluation is logged", path: "/v1/allflags"},
 		{name: "debug logs everything", path: healthPath, debug: true},
-		{name: "a 64 KiB path is logged", path: "/" + strings.Repeat("p", 64<<10)},
-		{name: "a 64 KiB query is logged", path: healthPath, query: strings.Repeat("q", 64<<10)},
+		{name: "the query is not part of the decision", path: healthPath, query: strings.Repeat("q", 64<<10), want: true},
 	}
 
 	for _, tt := range tests {
@@ -530,7 +527,7 @@ func TestSkip(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			req.URL.Path, req.URL.RawQuery = tt.path, tt.query
 
-			assert.Equal(t, tt.want, requestlog.Skip(tt.debug)(req))
+			assert.Equal(t, tt.want, requestlog.Skip(tt.debug, func(p string) bool { return p == healthPath })(req))
 		})
 	}
 }
