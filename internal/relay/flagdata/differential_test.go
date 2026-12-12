@@ -36,8 +36,8 @@ const (
 	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
 	listedFlags = 100
 	diffSetKey  = "flagsets/diff.yaml"
-	// minCases is the floor of the corpus: the files that this test reads.
-	minCases = 280
+	// caseHeader starts the section of a case in a golden file.
+	caseHeader = "\n== "
 	// zoneHelperEnv marks the process that reports what it builds in the zone it runs in.
 	zoneHelperEnv = "SEMAPHORE_FLAGDATA_ZONE_HELPER"
 	rowPrefix     = "ROW "
@@ -294,6 +294,28 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 	}
 }
 
+// minCorpus is a floor for the size of the corpus that does not come from the golden files: a loader that skips cases,
+// with the golden files rewritten to match, would shrink both, and this number would still hold. Raise it when cases
+// are added; lower it only when cases are removed on purpose.
+const minCorpus = 280
+
+// assertCorpusSize checks that the corpus is no smaller than the floor, also while the golden files are being
+// rewritten, and that every golden file has one section for each case of the corpus. The second check is not made
+// while the golden files are being rewritten: they are about to say what the corpus is.
+func assertCorpusSize(t *testing.T, cases []corpusCase) {
+	t.Helper()
+
+	assert.GreaterOrEqual(t, len(cases), minCorpus, "cases of the corpus")
+
+	if os.Getenv(fixture.UpdateEnv) != "" {
+		return
+	}
+
+	for _, golden := range []string{goldenCold, goldenReload} {
+		assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
+	}
+}
+
 // Every flag set file of the corpus, loaded cold and loaded as a reload of an earlier version, gives the answer that
 // the golden files hold. The golden files were written by the load path as it was before the change that parses a
 // changed file once, so a change of that path that moves an accepted file, a refused one, an error text, a problem or
@@ -303,7 +325,7 @@ func TestLoadPath_Differential(t *testing.T) {
 
 	cases := corpusCases(t)
 
-	require.GreaterOrEqual(t, len(cases), minCases)
+	assertCorpusSize(t, cases)
 
 	for _, mode := range []struct {
 		golden string
@@ -355,6 +377,37 @@ func TestLoadPath_Differential(t *testing.T) {
 			if t.Failed() {
 				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
 			}
+		})
+	}
+}
+
+// A case answers differently cold and as a reload of an earlier version (the generation is 2, and a refused file keeps
+// what the first load built), except the cases whose files never reach a builder as flags: a refused name, a refused
+// size and the segments files. The count of those cases is computed from the corpus, so the corpus can grow: what is
+// pinned is which cases they are, by name, and that every other case has a closer earlier version to be a reload of.
+func TestLoadPath_ReloadDiffersFromCold(t *testing.T) {
+	t.Parallel()
+
+	same := map[string]bool{
+		"set-bad-extension": true, "set-limit-over": true, "set-no-extension": true,
+	}
+
+	for _, ext := range []string{extYAML, extJSON, extTOML} {
+		for _, kind := range []string{"segments-bad", "segments-dynamic", "segments-static"} {
+			same[kind+"."+ext] = true
+		}
+	}
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		t.Run(cases[i].name, func(t *testing.T) {
+			t.Parallel()
+
+			cold := outcomeOf(t, &cases[i], loadCold).text
+			reload := outcomeOf(t, &cases[i], loadReload).text
+
+			assert.Equal(t, same[cases[i].name], cold == reload, "the answer is the same cold and as a reload")
 		})
 	}
 }

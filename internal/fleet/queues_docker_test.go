@@ -347,7 +347,10 @@ func (d *kinesisDrain) finish(t *testing.T) []string {
 	close(d.stop)
 	<-d.done
 
-	require.Empty(t, d.errs, "read of the stream failed")
+	// A failed read is a failed test, with no retry: the emulator was seen to end a GetRecords answer short ("unexpected
+	// EOF reading trailer", status 200) under load, once in CI. The cause is upstream, BlackbirdWorks/gopherstack issue
+	// 2567; a retry here would also hide a short answer of the exporter's own reads, so none is added.
+	require.Empty(t, d.errs, "read of the stream failed (a short answer of the emulator is gopherstack issue 2567)")
 
 	seen := make(map[string]struct{}, len(d.bodies))
 	out := make([]string, 0, len(d.bodies))
