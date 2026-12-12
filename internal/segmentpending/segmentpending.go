@@ -36,7 +36,7 @@ func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (M
 	use(w, func(a access) { mark, err = a.MarkPending(ctx, name, token) })
 
 	if err != nil {
-		return mark, fmt.Errorf("mark pending: %w", err)
+		return mark, fmt.Errorf("%w", err)
 	}
 
 	return mark, nil
@@ -82,7 +82,7 @@ func RecordAdopted(
 	use(w, func(a access) { rep, adopted, err = a.Record(ctx, name, mark, keyWritten) })
 
 	if err != nil {
-		return rep, adopted, fmt.Errorf("record: %w", err)
+		return rep, adopted, fmt.Errorf("%w", err)
 	}
 
 	return rep, adopted, nil
@@ -96,7 +96,7 @@ func Unmark(ctx context.Context, w *segments.Writer, name string, mark Mark) err
 	use(w, func(a access) { err = a.Unmark(ctx, name, mark) })
 
 	if err != nil {
-		return fmt.Errorf("unmark: %w", err)
+		return fmt.Errorf("%w", err)
 	}
 
 	return nil
