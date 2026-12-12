@@ -101,6 +101,9 @@ const (
 	// ReasonLoading is a server that answered that it is still loading its dataset: a later read finds it ready. It is
 	// not a timeout, whatever the deadline of the request.
 	ReasonLoading = "loading"
+	// ReasonChanging is a key whose value changed on every read the store made of it, until the store gave up: a hot
+	// key, not a failing server. A later read, when the writer has paused, finds it steady.
+	ReasonChanging = "changing"
 	// ReasonDenied is a failure that a retry does not fix without a change of configuration: 403 and other
 	// client errors.
 	ReasonDenied = "denied"
@@ -110,7 +113,7 @@ const (
 type FetchError struct {
 	// Err is the cause. It may name the bucket or the key; the reader never logs or reports it, only Reason.
 	Err error
-	// Reason is the closed code the reader reports: [ReasonError] or [ReasonDenied].
+	// Reason is the closed code the reader reports: one of the Reason constants of this package.
 	Reason string
 	// Retryable tells whether trying again can succeed without a change of configuration.
 	Retryable bool

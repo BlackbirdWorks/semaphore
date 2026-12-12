@@ -4,15 +4,20 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -477,4 +482,131 @@ func metaProviderOn(
 	return newProvider(tb, srv, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout, Now: now,
 	})
+}
+
+// TestProvider_TransactionRecheckSpanIsABackgroundRoot: the try of the transaction that a request claims runs as the
+// root span of a background pass: a trace of its own, no parent, the attributes that tell it from a request, and the
+// span of the request is left with no child of the try.
+func TestProvider_TransactionRecheckSpanIsABackgroundRoot(t *testing.T) {
+	t.Parallel()
+
+	srv := loaded(t)
+	srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+	clk := &stepClock{}
+	clk.at(0)
+
+	sink := tracetest.NewSpanRecorder()
+	tracer := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, tracer.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	opts := atomicOptions(nil)
+	opts.Now = clk.Now
+	opts.Tracing = tracing.New(tracer, nil, nil)
+
+	prov := newProvider(t, srv, opts)
+	ctx, _ := loggedContext(t)
+
+	require.NoError(t, prov.Init(ctx))
+
+	reqCtx, request := tracer.Tracer("test").Start(ctx, "request")
+
+	clk.at(60 * sec) // the first try is due
+
+	require.NoError(t, prov.Contains(reqCtx, []segment.Lookup{lk(segBeta, idAlice)}))
+	request.End()
+
+	// Shutdown waits for the try, which ends its span before it is counted as done
+	stop, cancel := context.WithTimeout(ctx, awaitBound)
+	defer cancel()
+
+	require.NoError(t, prov.Shutdown(stop))
+	require.Equal(t, uint64(1), prov.Status().TransactionTries)
+
+	var spans []trace.ReadOnlySpan
+
+	for _, span := range sink.Ended() {
+		if span.Name() == "segments transaction recheck" {
+			spans = append(spans, span)
+		}
+	}
+
+	require.Len(t, spans, 1, "one span for the one try")
+
+	got := spans[0]
+
+	assert.False(t, got.Parent().IsValid(), "a root span: no parent")
+	assert.NotEqual(t, request.SpanContext().TraceID(), got.SpanContext().TraceID(), "a trace of its own")
+	assert.ElementsMatch(t, []attribute.KeyValue{
+		attribute.String(tracing.AttrWork, tracing.WorkBackground),
+		attribute.String(tracing.AttrComponent, tracing.ComponentSegments),
+	}, got.Attributes())
+}
+
+// TestProvider_TransactionRecheckNotStartedAfterShutdown: a call that was admitted before Shutdown began and reaches
+// the claim of the try after it started starts no try: no MULTI reaches the store and the try is not counted.
+func TestProvider_TransactionRecheckNotStartedAfterShutdown(t *testing.T) {
+	t.Parallel()
+
+	srv := loaded(t)
+	srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+	clk := &stepClock{}
+	clk.at(0)
+
+	// the clock holds the first read after it is armed: the call is inside the claim of the try, past its admission
+	var (
+		armed   atomic.Bool
+		once    sync.Once
+		entered = make(chan struct{})
+		gate    = make(chan struct{})
+	)
+
+	opts := atomicOptions(nil)
+	opts.Now = func() time.Time {
+		if armed.Load() {
+			once.Do(func() {
+				close(entered)
+				<-gate
+			})
+		}
+
+		return clk.Now()
+	}
+
+	prov := newProvider(t, srv, opts)
+	ctx, _ := loggedContext(t)
+
+	require.NoError(t, prov.Init(ctx))
+
+	multis := srv.count("multi")
+
+	clk.at(60 * sec) // the first try is due
+	armed.Store(true)
+
+	call := make(chan error, 1)
+
+	go func() { call <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	<-entered
+
+	stop, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	down := make(chan error, 1)
+
+	go func() { down <- prov.Shutdown(stop) }()
+
+	// Shutdown marks the provider closed before it waits: the held call was admitted earlier
+	require.Eventually(t, func() bool { return prov.Status().Closed }, awaitBound, time.Millisecond,
+		"the provider is closed")
+
+	close(gate)
+
+	require.NoError(t, <-call, "the held call is answered")
+	require.NoError(t, <-down, "the held call ended, so Shutdown had nothing to wait for")
+
+	assert.Zero(t, prov.Status().TransactionTries, "no try was started")
+	assert.Equal(t, multis, srv.count("multi"), "no MULTI of a try reached the store")
 }

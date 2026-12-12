@@ -872,6 +872,10 @@ func describe(err error) string {
 			return "the server is still loading its dataset"
 		}
 
+		if fetch.Reason == objectstore.ReasonChanging {
+			return "the key kept changing while it was read"
+		}
+
 		return fetch.Reason
 	}
 

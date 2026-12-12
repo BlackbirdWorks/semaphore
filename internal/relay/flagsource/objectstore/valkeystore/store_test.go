@@ -134,7 +134,8 @@ func TestValkeyStore_LazyClient(t *testing.T) {
 }
 
 // A read asks the length of each key, then reads the value with GETRANGE up to the size limit that the length left
-// room for, and EXISTS tells an empty value from a key that is gone; nothing else is sent.
+// room for, and EXISTS with a second GETRANGE tells an empty value from a key that is gone or was just written; nothing
+// else is sent.
 func TestValkeyStore_Wire(t *testing.T) {
 	t.Parallel()
 
@@ -157,7 +158,9 @@ func TestValkeyStore_Wire(t *testing.T) {
 	want := [][]string{
 		{cmdStrlen, keyFlagsA}, {cmdGetRange, keyFlagsA, "0", "1048576"},
 		{cmdStrlen, keyFlagsB}, {cmdGetRange, keyFlagsB, "0", "1048576"}, {"exists", keyFlagsB},
+		{cmdGetRange, keyFlagsB, "0", "1048576"},
 		{cmdStrlen, keyMissing}, {cmdGetRange, keyMissing, "0", "1048576"}, {"exists", keyMissing},
+		{cmdGetRange, keyMissing, "0", "1048576"},
 	}
 
 	assert.Equal(t, want, lower(dataCommands(stub)))
@@ -200,6 +203,26 @@ func TestValkeyStore_Failures(t *testing.T) {
 		{
 			name: "a server that is loading", fail: replyLoading, wantCause: valkeystore.ErrLoading,
 			wantReason: objectstore.ReasonLoading, wantRetry: true,
+		},
+		{
+			name: "BUSY", fail: "-BUSY Valkey is busy running a script.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
+		},
+		{
+			name: "TRYAGAIN", fail: "-TRYAGAIN Multiple keys request during rehashing of slot\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
+		},
+		{
+			name: "CLUSTERDOWN", fail: "-CLUSTERDOWN The cluster is down\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
+		},
+		{
+			name: "MASTERDOWN", fail: "-MASTERDOWN Link with MASTER is down.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
+		},
+		{
+			name: "READONLY", fail: "-READONLY You can't write against a read only replica.\r\n",
+			wantCause: valkeystore.ErrServer, wantReason: objectstore.ReasonError, wantRetry: true,
 		},
 	}
 

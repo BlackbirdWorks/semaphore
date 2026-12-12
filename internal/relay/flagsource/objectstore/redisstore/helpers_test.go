@@ -44,6 +44,8 @@ const (
 const (
 	replyNoPerm  = "-NOPERM this user has no permissions to run the 'get' command\r\n"
 	replyLoading = "-LOADING Redis is loading the dataset in memory\r\n"
+	// replyReadOnly is the conformance transient fault: a server error that is not a loading server, retryable.
+	replyReadOnly = "-READONLY You can't write against a read only replica.\r\n"
 )
 
 // clientOn is a go-redis client of the address with no retry of its own, so that every test sees one command for one
@@ -111,7 +113,7 @@ func (b backend) Fail(key string, fault storetest.Fault) error {
 	case storetest.FaultDenied:
 		b.stub.FailKey(key, replyNoPerm)
 	case storetest.FaultTransient:
-		b.stub.FailKey(key, replyLoading)
+		b.stub.FailKey(key, replyReadOnly)
 	case storetest.FaultNone:
 		b.stub.FailKey(key, "")
 	case storetest.FaultThrottled:

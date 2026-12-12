@@ -22,7 +22,11 @@ var (
 	ErrAuth = errors.New("redis: the server refused the credentials or the command")
 	// ErrUnavailable is the cause of a server that could not be reached or ended the connection.
 	ErrUnavailable = errors.New("redis: the server cannot be reached")
-	// ErrServer is the cause of any other error of the server (LOADING, READONLY, CLUSTERDOWN, a busy script).
+	// ErrLoading is the cause of a server that answered LOADING: it is still loading its dataset into memory (after a
+	// restart or the resync of a replica), and a later read finds it ready.
+	ErrLoading = errors.New("redis: the server is still loading its dataset")
+	// ErrServer is the cause of any other error of the server (READONLY, CLUSTERDOWN, TRYAGAIN, MASTERDOWN, a busy
+	// script).
 	ErrServer = errors.New("redis: the server answered with an error")
 	// ErrChanged is the cause of a value that grew while the store read it: the read is tried again.
 	ErrChanged = errors.New("redis: a value changed while it was read")
@@ -33,6 +37,22 @@ var (
 func refused(text string) bool {
 	return strings.HasPrefix(text, "NOAUTH") || strings.HasPrefix(text, "WRONGPASS") ||
 		strings.HasPrefix(text, "NOPERM")
+}
+
+// isLoading reports whether the error of the server is the answer of a server that is still loading its dataset.
+func isLoading(text string) bool {
+	return strings.HasPrefix(text, "LOADING")
+}
+
+// exhausted is the failure of a batch that was read for the last time: a value that still changed is the reason
+// [objectstore.ReasonChanging], so that the log tells a hot key from a failing server. It keeps [ErrChanged] as its
+// cause; every other error is returned as it is.
+func exhausted(err error) error {
+	if !errors.Is(err, ErrChanged) {
+		return err
+	}
+
+	return &objectstore.FetchError{Err: ErrChanged, Reason: objectstore.ReasonChanging, Retryable: true}
 }
 
 // isWrongType reports whether the server answered that the key holds no string.
@@ -63,13 +83,11 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	reply, replied := errors.AsType[redis.Error](err)
+	if replied {
+		return replyClass(reply.Error())
+	}
 
-	switch {
-	case replied && refused(reply.Error()):
-		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
-	case replied:
-		return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
-	case errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate):
+	if errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate) {
 		return &objectstore.FetchError{Err: dialkit.ErrCertificate, Reason: objectstore.ReasonDenied}
 	}
 
@@ -79,6 +97,19 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// replyClass is the result for an error that is an answer of the server: a refusal, a server that is still loading, or
+// any other error of the server.
+func replyClass(text string) error {
+	switch {
+	case refused(text):
+		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
+	case isLoading(text):
+		return &objectstore.FetchError{Err: ErrLoading, Reason: objectstore.ReasonLoading, Retryable: true}
+	}
+
+	return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
 }
 
 // classifyClose is the cause of a client that did not close: the text of the error is dropped.

@@ -557,7 +557,7 @@ segments:
 
 | Key | Where | Type | Default | Meaning |
 |---|---|---|---|---|
-| `lookupTimeout` | connection | duration | `100ms` | Bounds one lookup |
+| `lookupTimeout` | connection | duration | `100ms` | Bounds one lookup of one evaluation, on `redis` and `valkey` as on DynamoDB. A store that never answers ends the lookup at this bound: the lookup is unknown and the `onError` of the rule applies |
 | `keyPrefix` | connection | string | `semaphore:segment:` | Prefix of default keys. No `{` or `}` |
 | `waitForStores` | `segments` | bool | `true` | `/readyz` waits for the first connection to each store |
 

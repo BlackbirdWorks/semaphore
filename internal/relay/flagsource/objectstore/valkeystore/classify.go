@@ -38,6 +38,17 @@ func refused(text string) bool {
 		strings.HasPrefix(text, "NOPERM")
 }
 
+// exhausted is the failure of a batch that was read for the last time: a value that still changed is the reason
+// [objectstore.ReasonChanging], so that the log tells a hot key from a failing server. It keeps [ErrChanged] as its
+// cause; every other error is returned as it is.
+func exhausted(err error) error {
+	if !errors.Is(err, ErrChanged) {
+		return err
+	}
+
+	return &objectstore.FetchError{Err: ErrChanged, Reason: objectstore.ReasonChanging, Retryable: true}
+}
+
 // isWrongType reports whether the server answered that the key holds no string.
 func isWrongType(err error) bool {
 	reply, ok := replyOf(err)
