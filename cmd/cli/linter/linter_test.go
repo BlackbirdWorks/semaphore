@@ -56,7 +56,8 @@ func TestLinter_Lint(t *testing.T) {
 				InputFormat: protocol.FormatYAML,
 			},
 			wantErrs: []string{
-				"testdata/invalid.yaml: could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n  line 7: " +
+				"testdata/invalid.yaml: could not parse file (yaml): decoding the flags: flag \"test-flag\": " +
+					"yaml: unmarshal errors:\n  line 7: " +
 					"cannot unmarshal !!str \u0060toto\u0060 into map[string]float64",
 			},
 		},
