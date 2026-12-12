@@ -31,6 +31,9 @@ type slowSource struct {
 	wait bool // wait for each renewal that a tick causes
 	// twice sends two ticks for a record: the second is taken only after the keeper has dealt with the first
 	twice bool
+	// loses tells that the second renewal of a record finds the lock lost: the second tick is then followed until the
+	// keeper ended, because the report of that renewal comes before the keeper has noted the loss
+	loses bool
 }
 
 // keeperLine drives the keeper of a writer: a tick is sent to it, and the call waits until the renewal that the tick
@@ -68,6 +71,17 @@ func (l *keeperLine) followRenewals(mem *segmentstest.Memory, extra func()) {
 	})
 }
 
+// tickToEnd sends one tick that the keeper answers by ending (it finds the lock lost), and waits until it ended: the
+// report of the renewal that follows comes from the store, before the keeper has noted the loss.
+func (l *keeperLine) tickToEnd() {
+	select {
+	case l.ticks <- time.Time{}:
+	case <-l.gone:
+	}
+
+	<-l.gone
+}
+
 // tick sends one tick; with wait it also waits for the renewal that follows.
 func (l *keeperLine) tick(wait bool) {
 	if l == nil {
@@ -96,7 +110,10 @@ func (s *slowSource) Next() (segmentadmin.Record, error) {
 	s.ctl.StepElapsed(s.step)
 	s.line.tick(s.wait)
 
-	if s.twice {
+	switch {
+	case s.twice && s.loses:
+		s.line.tickToEnd()
+	case s.twice:
 		s.line.tick(s.wait) // the second send is taken only when the keeper ended the first renewal
 	}
 
@@ -368,7 +385,7 @@ func TestWriter_lockLostAtTheEnd(t *testing.T) {
 
 		line := newKeeperLine()
 		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
-		src := &slowSource{ctl: ctl, line: line, wait: true, twice: true, ids: []string{"a"}, step: 25 * time.Second}
+		src := &slowSource{ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: []string{"a"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, func() {
 			mem.Expire(refOf(segVIP))
