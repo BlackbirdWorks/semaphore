@@ -232,6 +232,14 @@ func TestStore_Get_DeltaStatement(t *testing.T) {
 	assert.Equal(t, "one", args[1][1], "the flag set is a bind parameter")
 	assert.Contains(t, args[1][2], since.Format("2006-01-02 15:04:05"), "the mark less the overlap, in UTC")
 	assert.NotContains(t, strings.Join(statements, " "), "one", "no value in the text of a statement")
+
+	// the size guard is taken of the rows the pass reads, never of the whole table: the count of the statement
+	// (the part before the join) does not look at the size of any config
+	counting, changed, joined := strings.Cut(statements[1], ") s LEFT JOIN (")
+	require.True(t, joined)
+	assert.NotContains(t, counting, "octet_length", "the count does not measure every row")
+	assert.Contains(t, changed, "octet_length")
+	assert.Contains(t, changed, `"updated_at" >= $3`, "the size is taken in the delta of changed rows")
 }
 
 func TestStore_Get_DeleteAndInsertInOneInterval(t *testing.T) {

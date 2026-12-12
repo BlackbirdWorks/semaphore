@@ -74,6 +74,10 @@
 //     again (the attempt counts even when it failed and the held answer stood: no successful probe is required);
 //   - a transaction shorter than the overlap costs nothing.
 //
+// The Modified time of the answer is the largest update time of the rows served now, so it can go down after a hard
+// delete of the newest row. That is safe only while the store has no [objectstore.Lister] and sets no Marker: nothing
+// compares one Modified with an earlier one.
+//
 // A hot standby is read in full at every pass (one line says why): the stamps come from the primary and the replica
 // lags behind it, so they cannot mark a sync. Every snapshot carries pg_is_in_recovery(), so a connection that
 // reaches a

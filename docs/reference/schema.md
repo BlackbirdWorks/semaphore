@@ -82,7 +82,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.flagFiles[].key` | string | yes |  | restart |  |  |
 | `connections.<name>.flagFiles[].prefix` | string |  |  | restart |  |  |
 | `connections.<name>.keyPrefix` | string |  |  | restart |  | Only for `redis`, `valkey`. |
-| `connections.<name>.lookupTimeout` | duration |  |  | restart |  | Only for `dynamodb`, `redis`, `valkey`. |
+| `connections.<name>.lookupTimeout` | duration |  |  | restart |  | Only for `dynamodb`, `mongodb`, `redis`, `valkey`. |
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
