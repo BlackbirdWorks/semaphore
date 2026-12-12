@@ -881,8 +881,9 @@ func Test_AccessLog(t *testing.T) {
 			wantStatus: http.StatusOK, wantRecords: map[string]slog.Level{fixtures.LogMessageSuccess: slog.LevelDebug},
 		},
 		{
-			name: "double slash", monitoring: okMonitoring{}, target: "//health", wantRequest: "GET //health",
-			wantStatus: http.StatusOK, wantRecords: map[string]slog.Level{fixtures.LogMessageSuccess: slog.LevelDebug},
+			name: "double slash", monitoring: okMonitoring{}, target: doubledSlashHealth,
+			wantRequest: "GET " + doubledSlashHealth,
+			wantStatus:  http.StatusOK, wantRecords: map[string]slog.Level{fixtures.LogMessageSuccess: slog.LevelDebug},
 		},
 		{
 			name: "dot segments", monitoring: okMonitoring{}, target: "/a/../health?x=1",

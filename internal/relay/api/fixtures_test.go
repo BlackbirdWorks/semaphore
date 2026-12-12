@@ -407,7 +407,7 @@ func fixtureOpenRoutingAndMethodCases() []fixtureCase {
 			body:    flagBody,
 			headers: jsonHeaders(),
 		},
-		{fixture: "trailing_slash_health.txt", method: http.MethodGet, path: "/health/"},
+		{fixture: "trailing_slash_health.txt", method: http.MethodGet, path: healthSlash},
 		{
 			fixture: "double_slash_allflags.txt",
 			method:  http.MethodPost,

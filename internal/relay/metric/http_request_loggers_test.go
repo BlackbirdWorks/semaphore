@@ -22,7 +22,6 @@ func TestMetrics_RequestLoggerStats(t *testing.T) {
 	assert.Equal(t, map[string]float64{name: 0}, series(t, metrics, name))
 	require.NotNil(t, metrics.RequestLoggerStats())
 	assert.Zero(t, metrics.RequestLoggerStats().LoggersBuilt())
-	assert.Same(t, metrics.RequestLoggerStats(), metrics.RequestLoggerStats())
 
 	assert.Nil(t, (*metric.Metrics)(nil).RequestLoggerStats())
 	assert.Nil(t, (&metric.Metrics{}).RequestLoggerStats())

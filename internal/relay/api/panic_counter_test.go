@@ -16,7 +16,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const registerFailedMessage = "recovered panics counter"
+const (
+	registerFailedMessage = "recovered panics counter"
+	internalServerError   = "Internal Server Error"
+)
 
 // TestServer_PanicBody: the 500 of a recovered handler panic has the standard body; with debug on the body carries the
 // panic as the error field, which is the library behaviour that the troubleshooting page states.
@@ -138,7 +141,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			name:           "panic before writing returns 500 and is counted and capped",
 			panicVal:       huge,
 			wantStatus:     http.StatusInternalServerError,
-			wantBodySubstr: "Internal Server Error",
+			wantBodySubstr: internalServerError,
 			wantPanics:     1,
 			wantLogRunes:   1024,
 		},
@@ -146,7 +149,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			name:           "panic value of multi-byte characters is cut on a character boundary",
 			panicVal:       multibyte,
 			wantStatus:     http.StatusInternalServerError,
-			wantBodySubstr: "Internal Server Error",
+			wantBodySubstr: internalServerError,
 			wantPanics:     1,
 			wantLogRunes:   1024,
 		},
@@ -154,7 +157,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			name:           "panic value within the bound is logged whole",
 			panicVal:       "short value",
 			wantStatus:     http.StatusInternalServerError,
-			wantBodySubstr: "Internal Server Error",
+			wantBodySubstr: internalServerError,
 			wantPanics:     1,
 			wantLogRunes:   len("short value"),
 		},

@@ -20,13 +20,18 @@ import (
 
 // decodedBefore is the decision of the code that cleaned the DECODED path with [path.Clean] before the router
 // (the private copy of the cleaning rule that the relay had): the reference of the rows that say what changed.
+const (
+	doubledSlashHealth = "//health"
+	healthSlash        = "/health/"
+)
+
 func decodedBefore(t *testing.T, escaped string) bool {
 	t.Helper()
 
 	decoded, err := url.PathUnescape(escaped)
 	require.NoError(t, err)
 
-	return slices.Contains([]string{"/health", "/livez", "/readyz", "/startupz"}, path.Clean("/"+decoded))
+	return slices.Contains([]string{healthPath, "/livez", "/readyz", startupzPath}, path.Clean("/"+decoded))
 }
 
 func TestIsHealthPath(t *testing.T) {
@@ -41,8 +46,8 @@ func TestIsHealthPath(t *testing.T) {
 		{name: "health", path: "/health", want: true},
 		{name: "livez", path: "/livez", want: true},
 		{name: "readyz", path: strings.TrimPrefix(readyzPath, "/"), want: true},
-		{name: "startupz", path: "/startupz", want: true},
-		{name: "doubled slash", path: "//health", want: true},
+		{name: "startup probe", path: startupzPath, want: true},
+		{name: "doubled slash", path: doubledSlashHealth, want: true},
 		{name: "dot segment", path: "/./readyz", want: true},
 		{name: "parent segment", path: "/x/../livez", want: true},
 		{name: "encoded dot", path: "/%2e/health", want: true},
@@ -53,7 +58,7 @@ func TestIsHealthPath(t *testing.T) {
 		{name: "encoded slash in the name", path: "/health%2fx", want: false},
 		{name: "encoded slash and dots are one segment", path: "/x%2f%2e%2e/health", want: false, wantChanged: true},
 		{name: "encoded slash before the name", path: "/%2fhealth", want: false, wantChanged: true},
-		{name: "trailing slash", path: "/health/", want: false, wantChanged: true},
+		{name: "trailing slash", path: healthSlash, want: false, wantChanged: true},
 		{name: "other name", path: "/healthz", want: false},
 		{name: "below the name", path: "/health/x", want: false},
 		{name: "encoded letter", path: "/%68ealth", want: true},
@@ -81,9 +86,9 @@ func TestIsAdminPath(t *testing.T) {
 		want bool
 	}{
 		{name: "admin", path: "/admin/v1/flags", want: true},
-		{name: "doubled slash", path: "//admin//v1", want: true},
-		{name: "encoded dot", path: "/%2e/admin/v1", want: true},
-		{name: "encoded parent", path: "/x/%2E%2E/admin/v1", want: true},
+		{name: "admin doubled slash", path: "//admin//v1", want: true},
+		{name: "admin encoded dot", path: "/%2e/admin/v1", want: true},
+		{name: "admin encoded parent", path: "/x/%2E%2E/admin/v1", want: true},
 		{name: "admin alone", path: "/admin", want: false},
 		{name: "encoded slash is data", path: "/admin%2fv1", want: false},
 		{name: "other", path: "/v1/admin", want: false},
@@ -109,12 +114,12 @@ func TestServer_HealthPathRouting(t *testing.T) {
 		wantHealth bool
 	}{
 		{name: "plain", target: "/health", wantHealth: true},
-		{name: "doubled slash", target: "//health", wantHealth: true},
-		{name: "encoded dot", target: "/%2e/health", wantHealth: true},
+		{name: "doubled slash", target: doubledSlashHealth, wantHealth: true},
+		{name: "target encoded dot", target: "/%2e/health", wantHealth: true},
 		{name: "encoded dot upper case", target: "/%2E/health", wantHealth: true},
-		{name: "encoded parent", target: "/x/%2e%2e/health", wantHealth: true},
+		{name: "target encoded parent", target: "/x/%2e%2e/health", wantHealth: true},
 		{name: "encoded slash", target: "/health%2fx", wantHealth: false},
-		{name: "trailing slash", target: "/health/", wantHealth: false},
+		{name: "trailing slash", target: healthSlash, wantHealth: false},
 		{name: "encoded letter", target: "/%68ealth", wantHealth: true},
 	}
 
@@ -131,9 +136,10 @@ func TestServer_HealthPathRouting(t *testing.T) {
 			srv := newTestServer(t, conf, &service.Services{}, logger)
 
 			rec := httptest.NewRecorder()
-			srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost"+tt.target, nil))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://localhost"+tt.target, nil)
+			srv.Handler().ServeHTTP(rec, req)
 
-			assert.Equal(t, tt.wantHealth, rec.Code != http.StatusNotFound, "%d %s", rec.Code, rec.Header().Get("Location"))
+			assert.Equal(t, tt.wantHealth, rec.Code != http.StatusNotFound, "status %d", rec.Code)
 			assert.Equal(t, tt.wantHealth, api.IsHealthPath(unescaped.EscapedPath()))
 		})
 	}

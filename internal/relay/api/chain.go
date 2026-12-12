@@ -103,7 +103,10 @@ func (s *Server) tracingOptions() []tracing.Option {
 // later (the flag set, the error) are added to it through the logging middleware.
 func (s *Server) requestLogger() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		return logging.Handler(next, logging.WithLogger(s.logger), logging.WithStats(s.services.Metrics.RequestLoggerStats()))
+		return logging.Handler(next,
+			logging.WithLogger(s.logger),
+			logging.WithStats(s.services.Metrics.RequestLoggerStats()),
+		)
 	}
 }
 

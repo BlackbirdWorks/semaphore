@@ -34,7 +34,7 @@ func (s *Server) recovery(listener string) middleware.Func {
 		}),
 	)
 
-	return middleware.Func(handler)
+	return handler
 }
 
 // panicError is the error of a recovered panic: the text of the value, bounded.
