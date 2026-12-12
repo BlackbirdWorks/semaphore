@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 )
 
@@ -82,9 +83,9 @@ func (b Builder) dynamoExporter(
 	if rollUpOn(exp) {
 		// the roll-up has no bound on a whole fold (it is a few hundred calls, so nothing cuts a big fold short); each
 		// call to AWS has the request timeout of the connection as its own deadline
-		written.Roller, err = dynamodbstore.NewRoller(
-			client, dynamodbstore.WithTable(table), dynamodbstore.WithNow(b.Now),
-			dynamodbstore.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
+		written.Roller, err = dynamodbrollup.New(
+			client, dynamodbrollup.WithTable(table), dynamodbrollup.WithNow(b.Now),
+			dynamodbrollup.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
 		)
 		if err != nil {
 			return builtExporter{}, fmt.Errorf("usage roll-up: %w", err)

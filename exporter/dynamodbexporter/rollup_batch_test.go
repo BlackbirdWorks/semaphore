@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
@@ -166,7 +167,7 @@ func TestRollUp_DayBucket(t *testing.T) {
 
 	assert.Equal(t, want, read())
 
-	report, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	report, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: day, Until: day.Add(24 * time.Hour), FlagSets: []string{globalSet}, Kinds: []store.Granularity{store.Day},
 	})
 	require.NoError(t, wrapped(err))

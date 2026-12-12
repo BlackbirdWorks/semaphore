@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -42,14 +43,14 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	tbl, reader, seed := readPair(t, time.Hour)
 	rollSeed(t, seed)
 
-	roller, err := dynamodbstore.NewRoller(
+	roller, err := dynamodbrollup.New(
 		tbl.client,
-		dynamodbstore.WithTable(tbl.name),
-		dynamodbstore.WithNow(readNow),
+		dynamodbrollup.WithTable(tbl.name),
+		dynamodbrollup.WithNow(readNow),
 	)
 	require.NoError(t, err)
 
-	report, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	report, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -72,7 +73,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader))
 
 	// a second pass over the unchanged bucket writes nothing
-	again, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	again, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -150,16 +151,16 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	assert.Equal(t, int64(5), named[0].Buckets[0].Count, "a flag with no shard item: its packed items")
 
 	// the confirm pass, and the projection of the marker: every attribute the code reads comes back
-	later, err := dynamodbstore.NewRoller(
+	later, err := dynamodbrollup.New(
 		tbl.client,
-		dynamodbstore.WithTable(tbl.name),
-		dynamodbstore.WithNow(func() time.Time {
+		dynamodbrollup.WithTable(tbl.name),
+		dynamodbrollup.WithNow(func() time.Time {
 			return dynamoschema.ConfirmPassAt(rollHour().Add(time.Hour)).Add(time.Minute)
 		}),
 	)
 	require.NoError(t, err)
 
-	_, err = later.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	_, err = later.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour}, Force: true,
 	})
@@ -171,7 +172,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 			read = later.PeekMarkers
 		}
 
-		markers, errRead := read(t.Context(), []dynamodbstore.BucketRef{
+		markers, errRead := read(t.Context(), []dynamodbrollup.BucketRef{
 			{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
 		})
 		require.NoError(t, errRead)
@@ -245,10 +246,10 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			tbl, _, _ := readPair(t, time.Hour)
 			putClaim(t, tbl, row.until)
 
-			roller, err := dynamodbstore.NewRoller(
+			roller, err := dynamodbrollup.New(
 				tbl.client,
-				dynamodbstore.WithTable(tbl.name),
-				dynamodbstore.WithNow(readNow),
+				dynamodbrollup.WithTable(tbl.name),
+				dynamodbrollup.WithNow(readNow),
 			)
 			require.NoError(t, err)
 

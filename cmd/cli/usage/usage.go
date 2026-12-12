@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -76,7 +76,7 @@ type Deps struct {
 	// ReadFile reads the bootstrap file and file secrets.
 	ReadFile func(string) ([]byte, error)
 	// Connect builds the DynamoDB client of a connection; nil means the connection factory of the relay.
-	Connect func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbstore.RollUpClient, error)
+	Connect func(context.Context, *bootstrap.Connection, bootstrap.LoadOptions) (dynamodbrollup.Client, error)
 	// Now is the clock; nil means the clock of the process.
 	Now func() time.Time
 }
@@ -153,7 +153,7 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 		return fmt.Errorf("%w: %w: %q", helper.ErrUsage, ErrNotDynamoDB, cmd.Connection)
 	}
 
-	var client dynamodbstore.RollUpClient
+	var client dynamodbrollup.Client
 
 	if deps.Connect != nil {
 		client, err = deps.Connect(ctx, &conn, secrets)
@@ -168,11 +168,11 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	// each call to DynamoDB has the request timeout of the connection; the fold as a whole has none
 	clientOpts := append(
 		nowOption(deps),
-		dynamodbstore.WithTable(dynamoTable(cmd.Table)),
-		dynamodbstore.WithRequestTimeout(requestTimeout(conn.Cloud.DynamoDB().Timeouts)),
+		dynamodbrollup.WithTable(dynamoTable(cmd.Table)),
+		dynamodbrollup.WithRequestTimeout(requestTimeout(conn.Cloud.DynamoDB().Timeouts)),
 	)
 
-	roller, err := dynamodbstore.NewRoller(client, clientOpts...)
+	roller, err := dynamodbrollup.New(client, clientOpts...)
 	if err != nil {
 		return fmt.Errorf("roll-up: %w", err)
 	}
@@ -196,13 +196,13 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	return nil
 }
 
-func (cmd *RollupCmd) options() (*dynamodbstore.RollUpOptions, error) {
+func (cmd *RollupCmd) options() (*dynamodbrollup.RollUpOptions, error) {
 	from, err := parseTime(cmd.From)
 	if err != nil {
 		return nil, fmt.Errorf("%w: --from: %w", helper.ErrUsage, err)
 	}
 
-	opts := &dynamodbstore.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
+	opts := &dynamodbrollup.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
 
 	if cmd.Until != "" {
 		opts.Until, err = parseTime(cmd.Until)
@@ -230,16 +230,16 @@ func dynamoTable(name string) string {
 	return name
 }
 
-func nowOption(deps *Deps) []dynamodbstore.Option {
+func nowOption(deps *Deps) []dynamodbrollup.Option {
 	if deps.Now == nil {
 		return nil
 	}
 
-	return []dynamodbstore.Option{dynamodbstore.WithNow(deps.Now)}
+	return []dynamodbrollup.Option{dynamodbrollup.WithNow(deps.Now)}
 }
 
 // printReport writes the typed report as "name: count" lines.
-func printReport(out io.Writer, report *dynamodbstore.RollUpReport) error {
+func printReport(out io.Writer, report *dynamodbrollup.RollUpReport) error {
 	var text strings.Builder
 
 	for _, line := range []struct {

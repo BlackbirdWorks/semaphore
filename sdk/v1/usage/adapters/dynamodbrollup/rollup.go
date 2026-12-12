@@ -61,7 +61,12 @@ var (
 // Client is what the roll-up needs of the DynamoDB client: Query and BatchGetItem for the reads, BatchWriteItem (the
 // shard aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
 type Client interface {
-	dynamoitems.Client
+	Query(
+		ctx context.Context, params *dynamodb.QueryInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.QueryOutput, error)
+	BatchGetItem(
+		ctx context.Context, params *dynamodb.BatchGetItemInput, optFns ...func(*dynamodb.Options),
+	) (*dynamodb.BatchGetItemOutput, error)
 	UpdateItem(
 		ctx context.Context, params *dynamodb.UpdateItemInput, optFns ...func(*dynamodb.Options),
 	) (*dynamodb.UpdateItemOutput, error)

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
@@ -89,9 +90,10 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 	hour := usageEpoch().Truncate(time.Hour)
 	late := hour.Add(time.Hour).Add(2 * time.Hour) // after the first pass of the hour
 
-	atLate := dynamodbstore.WithNow(func() time.Time { return late })
+	lateClock := func() time.Time { return late }
+	atLate := dynamodbstore.WithNow(lateClock)
 
-	roller, err := dynamodbstore.NewRoller(tbl.client, dynamodbstore.WithTable(tbl.name), atLate)
+	roller, err := dynamodbrollup.New(tbl.client, dynamodbrollup.WithTable(tbl.name), dynamodbrollup.WithNow(lateClock))
 	require.NoError(t, err)
 
 	reader, err := dynamodbstore.New(tbl.client, dynamodbstore.WithTable(tbl.name), atLate)
@@ -111,7 +113,7 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 		return counts > 0
 	}, waitBound, 50*time.Millisecond)
 
-	report, err := roller.RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	report, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: hour, Until: hour.Add(time.Hour), FlagSets: []string{setName}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)

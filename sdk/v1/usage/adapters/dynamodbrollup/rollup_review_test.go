@@ -89,7 +89,7 @@ func TestRoller_RollUp_CancelledContext(t *testing.T) {
 
 // WithRequestTimeout gives every call of the roller a deadline of its own; without it the calls take the context of the
 // caller as it is.
-func TestNewRoller_RequestTimeout(t *testing.T) {
+func TestNew_RequestTimeout(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

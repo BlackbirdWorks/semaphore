@@ -105,13 +105,13 @@ const pkgPgx = "github.com/jackc/pgx/v5"
 // adapter and the mongoschema package that it shares with the exporter.
 const pkgMongo = "go.mongodb.org/mongo-driver/v2"
 
-// pkgAWS is the module of the AWS SDK for Go v2, the only public usage package that may import it is the dynamodbstore
-// adapter (dynamoschema stays free of it).
+// pkgAWS is the module of the AWS SDK for Go v2, the only public usage packages that may import it are the dynamodbstore
+// and dynamodbrollup adapters and the internal dynamoitems package that they share (dynamoschema stays free of it).
 const pkgAWS = "github.com/aws/aws-sdk-go-v2"
 
 // driverAllowed reports that the file may import the client library: go-redis in the redisstore adapter only, pgx in
 // the postgresstore adapter and sqlstate only, the MongoDB driver in the mongostore adapter and mongoschema only, the
-// AWS SDK in the dynamodbstore adapter only, and valkey-go anywhere else.
+// AWS SDK in the dynamodbstore and dynamodbrollup adapters and dynamoitems only, and valkey-go anywhere else.
 func driverAllowed(path, importPath string) bool {
 	slashed := filepath.ToSlash(path)
 	inRedis := strings.Contains(slashed, "/adapters/redisstore/")
@@ -126,7 +126,9 @@ func driverAllowed(path, importPath string) bool {
 	case underModule(importPath, pkgMongo):
 		return inMongo
 	case underModule(importPath, pkgAWS):
-		return strings.Contains(slashed, "/adapters/dynamodbstore/")
+		return strings.Contains(slashed, "/adapters/dynamodbstore/") ||
+			strings.Contains(slashed, "/adapters/dynamodbrollup/") ||
+			strings.Contains(slashed, "/internal/dynamoitems/")
 	case importPath == pkgValkeyGo:
 		return !inRedis && !inPgx && !inMongo
 	}

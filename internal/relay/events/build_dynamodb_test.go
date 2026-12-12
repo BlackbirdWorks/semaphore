@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -232,7 +233,7 @@ func TestBuilder_DynamoDBExporter_RollUpCallsAreBounded(t *testing.T) {
 	defer cancel()
 
 	started := time.Now()
-	_, err = roller.PeekMarkers(ctx, []dynamodbstore.BucketRef{{
+	_, err = roller.PeekMarkers(ctx, []dynamodbrollup.BucketRef{{
 		FlagSet: "s", Kind: store.Hour, Start: time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC),
 	}})
 	require.Error(t, err)

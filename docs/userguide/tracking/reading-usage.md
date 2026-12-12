@@ -136,6 +136,8 @@ if err != nil {
 reader := usage.New(store)
 ```
 
+The roll-up that folds closed DynamoDB buckets into aggregates is a writer, and has its own package, `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup` (`dynamodbrollup.New(client, dynamodbrollup.WithTable(...))`); `dynamodbstore` only reads.
+
 Other calls: `FlagsHourly`, `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed`; pass `usage.FlagSet{Name: ...}` for every flag.
 
 ## Limits

@@ -141,14 +141,31 @@ func (*rollWorld) window() *dynamodbrollup.RollUpOptions {
 
 func (w *rollWorld) advanceTo(at time.Time) { w.table.Advance(at.Sub(w.table.Now())) }
 
-func TestNewRoller(t *testing.T) {
+func TestNew(t *testing.T) {
 	t.Parallel()
 
-	_, err := dynamodbrollup.New(nil, dynamodbrollup.WithTable(rollTable))
-	require.ErrorIs(t, err, dynamodbrollup.ErrNilClient)
+	tests := []struct {
+		client  dynamodbrollup.Client
+		wantErr error
+		name    string
+		opts    []dynamodbrollup.Option
+	}{
+		{name: "nil client", opts: []dynamodbrollup.Option{dynamodbrollup.WithTable(rollTable)}, wantErr: dynamodbrollup.ErrNilClient},
+		{name: "empty table name is the default", client: newRollWorld().client},
+		{
+			name: "invalid table name", client: newRollWorld().client,
+			opts: []dynamodbrollup.Option{dynamodbrollup.WithTable("a/b")}, wantErr: dynamodbrollup.ErrInvalidTable,
+		},
+	}
 
-	_, err = dynamodbrollup.New(newRollWorld().client)
-	require.NoError(t, err, "an empty table name is the default")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := dynamodbrollup.New(tt.client, tt.opts...)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
 }
 
 func TestRoller_RollUp_Options(t *testing.T) {
