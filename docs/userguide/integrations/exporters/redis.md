@@ -76,7 +76,8 @@ func newReader(client redis.UniversalClient) (*usage.Client, error) {
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `kind` | string | required | `redis` |
-| `connection` | string | required | A `redis` connection |
+| `connection` | string | required | A `redis` connection; the exporter writes through it |
+| `readConnection` | string | `connection` | A second `redis` connection that the usage routes of the ops port read through, for example a read-only replica; the same type is required, and a change shows in `pendingRestart` like one of `connection` |
 | `eventType` | string | required | `usage` |
 | `keyPrefix` | string | `semaphore:usage` | Starts every key; no braces |
 | `hourlyBuckets` | boolean | `true` | `false` turns the hourly counts off |

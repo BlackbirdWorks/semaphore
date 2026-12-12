@@ -43,6 +43,7 @@ const (
 	keyPath = "path"
 
 	keyConnection        = "connection"
+	keyReadConnection    = "readConnection"
 	keyBucket            = "bucket"
 	keyContainer         = "container"
 	keyAccountName       = "accountName"

@@ -28,13 +28,15 @@ const (
 const (
 	msgRefused = "flag file: the server refuses the commands that read the sorted set of the prefix (multi, exec, " +
 		"zcard, zrangebyscore, time); every pass reads the whole file until the user may run them"
-	msgMissing = "flag file: the prefix has no sorted set <prefix>:updated, so every pass reads the whole file; " +
-		"a writer that keeps the set makes the passes read only what changed"
+	msgMissing = "flag file: the prefix has no sorted set <prefix>:updated, so every pass reads the whole file and " +
+		"finds its keys by a SCAN of the whole database; a writer that keeps the set makes the passes read only what " +
+		"changed and read the flags it lists, with one SCAN of the database an hour"
 	msgWrongType = "flag file: the key <prefix>:updated holds a value that is no sorted set (an old flag called " +
 		":updated?), so every pass reads the whole file; that key is no flag and is left out"
 	msgWorks    = "flag file: the sorted set works, passes read only what changed"
-	msgNoMember = "flag file: keys under the prefix have no member in the sorted set, so they have no update time; " +
-		"every pass reads the whole file until the writer adds them"
+	msgNoMember = "flag file: keys under the prefix have no member in the sorted set, so they have no update time " +
+		"(or members have a score of 0 or less); the keys are served; add them to the sorted set (ZADD) so that " +
+		"the deltas see them; every pass reads the whole file until the writer does"
 	msgMembers = "flag file: every key has a member in the sorted set again"
 	msgDiffer  = "flag file: the sorted set and the keys differ (members with no key, or keys with no member); " +
 		"the keys are served"
@@ -105,23 +107,27 @@ func (r *Reader) logState(ctx context.Context, file string, trans deltaset.Trans
 	}
 }
 
-// reportMembers warns once when keys have no member in the sorted set, and says when they all have one again. A file
-// with no usable set says nothing: its state is already told by the line about the set (every key lacks a member then).
+// reportMembers warns when keys have no member in the sorted set (or a member has no update time), once for each
+// change of their number, and says when they all have one again. A file with no usable set says nothing: its state is
+// already told by the line about the set. The count is logged, never a key.
 func (r *Reader) reportMembers(ctx context.Context, file string, set *deltaset.Set, usable bool) {
-	without := usable && set.Stats().ItemsWithoutUpdate > 0
+	count := 0
+	if usable {
+		count = set.Stats().ItemsWithoutUpdate
+	}
 
 	r.mu.Lock()
 	was := r.noMember[file]
-	r.noMember[file] = without
+	r.noMember[file] = count
 	r.mu.Unlock()
 
 	logger := logctx.From(ctx)
 	where := []slog.Attr{slog.String("store", r.name), slog.String("file", file)}
 
 	switch {
-	case without && !was:
-		logger.LogAttrs(ctx, slog.LevelWarn, msgNoMember, where...)
-	case !without && was && usable:
+	case count > 0 && count != was:
+		logger.LogAttrs(ctx, slog.LevelWarn, msgNoMember, append(where, slog.Int("keys", count))...)
+	case count == 0 && was > 0 && usable:
 		logger.LogAttrs(ctx, slog.LevelInfo, msgMembers, where...)
 	}
 }

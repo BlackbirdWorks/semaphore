@@ -34,12 +34,34 @@
 //   - rewrite, ZADD done: the score moved, the value is the old one, served. A SET that lands within the overlap (2
 //     minutes of the server clock) is read again by every delta; one that lands later is seen at the next full read,
 //     at most the backstop (10 minutes) after the last one.
-//   - delete, ZREM done: a key with no member. The count differs, the pass reads in full, and the key is still there,
-//     so it is served (the delete did not happen); every pass is a full read, with a WARN, until the DEL lands.
+//   - delete, ZREM done: a key with no member. The count differs and the pass reads in full: the key is no member and
+//     not one the drift scan found, so the flag is gone at once (a drift scan that finds the key before the DEL lands
+//     serves it again, with a WARN, until the DEL lands).
 //
 // The other order is worse and is not supported: SET then ZADD leaves a new key that no delta sees (the count counts
 // members only) and a rewrite that no delta sees, both until the backstop; DEL then ZREM leaves a deleted flag served
 // until the ZREM lands or the backstop reads the keys.
+//
+// # What a full read reads, and the drift scan
+//
+// A full read of a prefix with a usable set takes the keys of the members of the set (one atomic read of the set, then
+// the values in batches): its cost is the number of flags, whatever else the database holds (the member keys of
+// segments of the keys layout may be millions). The set is an index, not the truth: a key under the prefix that the set
+// does not list (one added by hand, or by a writer that keeps only some members) is still served, as it was when every
+// full read was a SCAN. To find such keys a drift scan (SCAN MATCH on the prefix, on every primary of a cluster) runs
+// at the first full read after the start and then at most once each hour (driftScanEvery, by the elapsed clock). The
+// keys it finds are remembered and read by every full read until the next scan, so an unlisted flag does not flicker;
+// one that is deleted is gone at the next read, like a listed one. The WARN "keys have no member" is logged once for
+// each change of their number.
+//
+//   - a key that a writer lists (ZADD) is seen by the next poll;
+//   - a key under the prefix that nobody lists is seen at the first full read after the hour of the last drift scan: up
+//     to one hour plus the interval between full reads (10 minutes) after it was written;
+//   - a member whose key is gone is not served; the count of members then differs from the flags, which is logged once
+//     and keeps the next passes full reads until the writer repairs the set.
+//
+// A prefix without a usable set has no index: its keys are found by a SCAN at every pass. That is said once for each
+// file in the log, and the stats of the file show it (the cause of the full reads).
 //
 // # What the set cannot show, and for how long
 //
