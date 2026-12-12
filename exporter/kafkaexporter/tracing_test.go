@@ -84,14 +84,12 @@ func TestExporter_Export_Tracing(t *testing.T) {
 			cfg.Producer.Interceptors = append(cfg.Producer.Interceptors, rec)
 
 			exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
-				Topic: mockTopic, Addresses: []string{broker(t, tt.produceErr).Addr()}, Config: cfg, Tracing: providers,
-			}}
+				Topic: mockTopic, Addresses: []string{broker(t, tt.produceErr).Addr()}, Config: cfg,
+			}, Tracing: providers}
 			t.Cleanup(func() { _ = exp.Close() })
 
-			err := exp.Export(flushCtx, []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: "feature", UserKey: "u1", Key: "flag"},
-				&exporter.FeatureEvent{Kind: "feature", UserKey: "u2", Key: "flag"},
-			})
+			err := exp.Export(flushCtx, []exporter.ExportableEvent{event("u1"), event("u2")})
+
 			flush.End()
 
 			if tt.wantExportFailed {
@@ -100,13 +98,7 @@ func TestExporter_Export_Tracing(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			var produced []sdktrace.ReadOnlySpan
-
-			for _, span := range spans.Ended() {
-				if span.SpanKind() == trace.SpanKindProducer {
-					produced = append(produced, span)
-				}
-			}
+			produced := producerSpans(spans)
 
 			if !tt.wantSpan {
 				assert.Empty(t, produced, "tracing is off: no producer span")
@@ -130,17 +122,36 @@ func TestExporter_Export_Tracing(t *testing.T) {
 				attribute.Int("messaging.batch.message_count", 2),
 			}, span.Attributes())
 
-			var wantHeaders [][]sarama.RecordHeader
+			wantHeaders := [][]sarama.RecordHeader{nil, nil}
 
 			if tt.wantHeader {
 				traceparent := fmt.Sprintf("00-%s-%s-01", span.SpanContext().TraceID(), span.SpanContext().SpanID())
 				header := []sarama.RecordHeader{{Key: []byte("traceparent"), Value: []byte(traceparent)}}
 				wantHeaders = [][]sarama.RecordHeader{header, header}
-			} else {
-				wantHeaders = [][]sarama.RecordHeader{nil, nil}
 			}
 
 			assert.Equal(t, wantHeaders, rec.sent())
 		})
 	}
+}
+
+// event is a feature event of the user.
+func event(user string) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind: "feature", ContextKind: "user", UserKey: user, CreationDate: 1, Key: "flag", Variation: "on", Value: true,
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}
+}
+
+// producerSpans are the ended spans of kind producer.
+func producerSpans(spans *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+	var produced []sdktrace.ReadOnlySpan
+
+	for _, span := range spans.Ended() {
+		if span.SpanKind() == trace.SpanKindProducer {
+			produced = append(produced, span)
+		}
+	}
+
+	return produced
 }

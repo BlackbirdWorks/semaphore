@@ -42,7 +42,7 @@ func TestBuilder_KafkaExporter_Tracing(t *testing.T) {
 			require.Len(t, built, 1)
 
 			exp := inner[*kafkaexporter.Exporter](t, &built[0])
-			assert.Equal(t, tt.wantEnabled, exp.Settings.Tracing.Enabled())
+			assert.Equal(t, tt.wantEnabled, exp.Tracing.Enabled())
 		})
 	}
 }

@@ -359,7 +359,9 @@ func TestS3Store_Get_Failures(t *testing.T) {
 	}{
 		{
 			name: "a transport error is retryable", connection: s3Conn,
-			steps:          []httpStep{{err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}},
+			steps: []httpStep{
+				{err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF}, {err: io.ErrUnexpectedEOF},
+			},
 			wantFetchError: true, wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
@@ -395,7 +397,7 @@ func TestS3Store_Get_Failures(t *testing.T) {
 			require.Error(t, err)
 
 			if tt.wantIs != nil {
-				assert.ErrorIs(t, err, tt.wantIs)
+				require.ErrorIs(t, err, tt.wantIs)
 			}
 
 			if !tt.wantFetchError {

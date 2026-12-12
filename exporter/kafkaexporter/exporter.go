@@ -42,10 +42,6 @@ type Settings struct {
 
 	Topic     string   `json:"topic"`
 	Addresses []string `json:"addresses"`
-	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
-	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
-	// can continue the trace. The zero value (tracing off) adds no span and no header.
-	Tracing tracing.Providers `json:"-"`
 }
 
 // Exporter sends events to a Kafka topic using a synchronous producer.
@@ -54,6 +50,10 @@ type Exporter struct {
 	// abandoned is closed when the send that an expired context left running ends; nil when none was left. The
 	// producer takes one send at a time: the next one waits for it.
 	abandoned chan struct{}
+	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
+	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
+	// can continue the trace. The zero value (tracing off) adds no span and no header.
+	Tracing tracing.Providers
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -103,6 +103,37 @@ func (e *Exporter) Export(
 	return err
 }
 
+// Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be
+// called more than once. It must not run at the same time as Export: the relay calls it after the final flush.
+func (e *Exporter) Close() error {
+	producer := e.sender
+	e.sender = nil
+
+	if producer == nil {
+		return nil
+	}
+
+	err := producer.Close()
+
+	// the send that was left running ends once the producer is closed: wait for it, so that no goroutine outlives the
+	// exporter
+	if e.abandoned != nil {
+		<-e.abandoned
+		e.abandoned = nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("close kafka producer: %w", err)
+	}
+
+	return nil
+}
+
+// IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
+func (*Exporter) IsBulk() bool {
+	return false
+}
+
 // sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
 type sendSpan struct {
 	span tracing.Span
@@ -112,7 +143,7 @@ type sendSpan struct {
 // headers of the messages. A producer of a version before 0.11 has no record headers: the span is started, the headers
 // are not set (sarama refuses a message with headers then).
 func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMessage) (context.Context, sendSpan) {
-	providers := e.Settings.Tracing
+	providers := e.Tracing
 	if !providers.Enabled() {
 		return ctx, sendSpan{}
 	}
@@ -149,37 +180,6 @@ func (s sendSpan) finish(ctx context.Context, err error) {
 	}
 
 	s.span.End()
-}
-
-// Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be
-// called more than once. It must not run at the same time as Export: the relay calls it after the final flush.
-func (e *Exporter) Close() error {
-	producer := e.sender
-	e.sender = nil
-
-	if producer == nil {
-		return nil
-	}
-
-	err := producer.Close()
-
-	// the send that was left running ends once the producer is closed: wait for it, so that no goroutine outlives the
-	// exporter
-	if e.abandoned != nil {
-		<-e.abandoned
-		e.abandoned = nil
-	}
-
-	if err != nil {
-		return fmt.Errorf("close kafka producer: %w", err)
-	}
-
-	return nil
-}
-
-// IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
-func (*Exporter) IsBulk() bool {
-	return false
 }
 
 // send hands the messages to the producer and waits for the answer, or for the end of the context.
