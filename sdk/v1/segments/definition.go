@@ -35,9 +35,9 @@ const (
 
 var (
 	// ErrBadDefinition is returned for a definition that cannot be written to.
-	ErrBadDefinition = errors.New("invalid segment definition")
+	ErrBadDefinition = errors.New("segments: invalid segment definition")
 	// ErrUnknownSegment is returned for a name that no definition has.
-	ErrUnknownSegment = errors.New("unknown segment")
+	ErrUnknownSegment = errors.New("segments: unknown segment")
 )
 
 // Definition says how a segment is stored. It is the part of a segment definition of the relay that a writer needs.
@@ -142,7 +142,7 @@ func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definit
 }
 
 // ErrBadReply is returned when a store answers with something that is not what was asked.
-var ErrBadReply = errors.New("the store gave an unexpected reply")
+var ErrBadReply = store.ErrBadReply
 
 // Record is one input line, see [segmentadmin.Record].
 type Record = segmentadmin.Record

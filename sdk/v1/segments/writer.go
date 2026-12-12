@@ -22,9 +22,9 @@ import (
 var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
-	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
+	ErrWriterRunning = errors.New("segments: another writer of this segment is running (a dead writer's lock expires by its ttl)")
 	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
-	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
+	ErrLockLost = errors.New("segments: the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
 	// would empty the segment.
 	ErrEmptyInput = segmentadmin.ErrEmptyInput
@@ -41,29 +41,29 @@ var (
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
-	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
+	ErrNotAnnounced = errors.New("segments: the members were changed, but the version key was not written: call Bump")
 	// ErrMetaNotWritten is returned when the members were changed (or may be) and the metadata, which is the signal,
 	// was not written: the same call again applies what is missing and records it; [Writer.Bump] records a change that
 	// was applied. A failed read of the metadata is [ErrMetaUnreadable], not this.
 	ErrMetaNotWritten = errors.New(
-		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
+		"segments: the metadata was not written: repeat the call, or call Bump to record a change that was applied")
 	// ErrMetaUnreadable is returned when a read of the metadata record failed, so that the call could not tell what
 	// the record says (the pending mark, the version). The call writes nothing after a failed read, neither the
 	// metadata nor the version key; the members were changed only when the error also matches [ErrPartial], or when
 	// the call is [Writer.Record] (the change was made by the caller). A failure of the store is usually transient:
 	// repeat the call. A wrapped [ErrBadMeta] is not cured by repeating (the record is damaged): call [Writer.Bump],
 	// which rewrites the record in one step and sends one signal.
-	ErrMetaUnreadable = errors.New("the metadata could not be read: nothing was written after the failed read")
+	ErrMetaUnreadable = errors.New("segments: the metadata could not be read: nothing was written after the failed read")
 	// ErrMetaKeyType is returned when the key of the metadata of a segment holds a value that is not a hash. The writer
 	// cannot repair it without destroying that value, so it writes nothing (not the metadata, not the version key) and
 	// every call returns this error until an operator removes the key by hand. It does not match [ErrMetaNotWritten]:
 	// a retry loop must not repeat it.
-	ErrMetaKeyType = errors.New("the key of the segment metadata holds a value that is not a hash")
+	ErrMetaKeyType = errors.New("segments: the key of the segment metadata holds a value that is not a hash")
 	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
-	ErrNotMarked = errors.New("the pending mark was not set: nothing was written")
+	ErrNotMarked = errors.New("segments: the pending mark was not set: nothing was written")
 	// ErrNoPendingMark is returned by [Writer.Record] and [Writer.Unmark] for the zero [PendingMark]: the mark must be
 	// the one that [Writer.MarkPending] returned.
-	ErrNoPendingMark = errors.New("no pending mark: pass the mark that MarkPending returned")
+	ErrNoPendingMark = errors.New("segments: no pending mark: pass the mark that MarkPending returned")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.

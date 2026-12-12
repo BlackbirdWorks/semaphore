@@ -14,11 +14,11 @@ var (
 	// writer (or a hand edit) changed the members between [Writer.Diff] and [Diff.Apply], so that applying the diff
 	// would not do what it showed. Nothing was written. Compute the diff again and look at it again.
 	ErrStale = errors.New(
-		"the segment changed since the diff was computed: nothing was written, compute the diff again",
+		"segments: the segment changed since the diff was computed: nothing was written, compute the diff again",
 	)
 	// ErrApplied is returned by [Diff.Apply] for a diff that was applied already. A diff is applied once: compute a
 	// new one to look at what is left to do.
-	ErrApplied = errors.New("the diff was applied already: compute a new one")
+	ErrApplied = errors.New("segments: the diff was applied already: compute a new one")
 )
 
 // Diff is what [Writer.Set] would do for a list, computed without writing anything: see [Writer.Diff]. Look at it

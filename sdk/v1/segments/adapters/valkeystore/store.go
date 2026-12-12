@@ -23,11 +23,6 @@ import (
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil valkey client")
-	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
-	// layout.
-	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
-	// ErrReply is returned for an answer that is not the one of the command.
-	ErrReply = errors.New("segments: unexpected reply")
 )
 
 // pairWidth is the items of a name and a value.
@@ -219,7 +214,7 @@ func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error)
 	}
 
 	if len(out) != want {
-		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), want)
+		return nil, fmt.Errorf("%w: %d answers for %d ids", store.ErrBadReply, len(out), want)
 	}
 
 	return out, nil
@@ -264,7 +259,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	next, stop := iter.Pull(rep.IDs)

@@ -354,7 +354,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	ids := make([]string, 0)

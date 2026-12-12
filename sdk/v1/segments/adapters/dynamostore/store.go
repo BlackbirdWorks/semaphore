@@ -28,11 +28,10 @@ import (
 )
 
 var (
-	// ErrBadOptions is returned by [New] for a nil client, a missing table name or an option out of its bounds.
+	// ErrNilClient is returned by [New] for a nil client.
+	ErrNilClient = errors.New("segments: nil dynamodb client")
+	// ErrBadOptions is returned by [New] for a missing table name or an option out of its bounds.
 	ErrBadOptions = errors.New("segments: invalid dynamodb store options")
-	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
-	// layout.
-	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
 	// ErrEmptyReplacement is returned for a replacement without a member that did not allow it.
 	ErrEmptyReplacement = errors.New("segments: the replacement has no member")
 	// ErrLockHeld is returned by a replacement when the token does not hold a live lock of the segment (another writer
@@ -108,10 +107,10 @@ func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option 
 }
 
 // New returns a store over the client and the table of the relay. The client is the caller's: the store builds no
-// client, reads no AWS configuration or environment and never closes it. A nil client is refused with [ErrBadOptions].
+// client, reads no AWS configuration or environment and never closes it. A nil client is refused with [ErrNilClient].
 func New(client API, table string, opts ...Option) (*Store, error) {
 	if client == nil {
-		return nil, fmt.Errorf("%w: the client is nil", ErrBadOptions)
+		return nil, ErrNilClient
 	}
 
 	if table == "" {

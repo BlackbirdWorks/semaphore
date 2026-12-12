@@ -336,7 +336,7 @@ func TestRun_swapMark(t *testing.T) {
 
 	const (
 		deadID     = "dead-writer-mark"
-		markFailed = "run: segment: the pending mark was not set: nothing was written: set pending: memory store: " +
+		markFailed = "run: segment: segments: the pending mark was not set: nothing was written: set pending: memory store: " +
 			"SETPENDING: injected failure\nnext: run the same command again"
 	)
 

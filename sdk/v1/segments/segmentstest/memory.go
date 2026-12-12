@@ -23,8 +23,6 @@ var (
 	ErrEmpty = errors.New("empty replacement")
 	// ErrNoLock is returned by a replacement whose token does not hold the lock.
 	ErrNoLock = errors.New("the lock does not hold the token")
-	// ErrUnsupported is returned by a replacement of the keys layout.
-	ErrUnsupported = errors.New("the keys layout cannot be replaced whole")
 )
 
 // defaultPage is the size of a page of a scan.
@@ -472,7 +470,7 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	holder, held := m.holder(ref)

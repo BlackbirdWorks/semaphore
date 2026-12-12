@@ -124,7 +124,7 @@ func TestNewDynamoBackend_refusals(t *testing.T) {
 	t.Parallel()
 
 	_, err := segment.NewDynamoBackend(nil, "seg_table")
-	require.ErrorIs(t, err, dynamostore.ErrBadOptions)
+	require.ErrorIs(t, err, dynamostore.ErrNilClient)
 
 	_, err = segment.NewDynamoBackend(&fpAPI{}, "")
 	require.ErrorIs(t, err, dynamostore.ErrBadOptions)

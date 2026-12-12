@@ -430,7 +430,7 @@ func TestRun_hints(t *testing.T) {
 			args:     cmdArgs(cmdAdd, segSnap, "a"),
 			wantCode: helper.ExitTransport,
 			wantLines: []string{
-				"run: segment: the members were changed, but the version key was not written: " +
+				"run: segment: segments: the members were changed, but the version key was not written: " +
 					"call Bump: memory store: ANNOUNCE: injected failure",
 				"state: the members were changed, but the version key was not written: relays " +
 					"have not been told",
@@ -442,7 +442,7 @@ func TestRun_hints(t *testing.T) {
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
 			wantLines: []string{
-				"run: segment: the metadata was not written: repeat the call, or call Bump to " +
+				"run: segment: segments: the metadata was not written: repeat the call, or call Bump to " +
 					"record a change that was applied: memory store: WRITEMETA: injected failure",
 				"state: the metadata record of the segment is not up to date, and the members may " +
 					"be changed",

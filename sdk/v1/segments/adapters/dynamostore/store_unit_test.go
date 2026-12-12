@@ -130,7 +130,7 @@ func TestNew(t *testing.T) {
 		wantErr error
 	}{
 		{name: "a client and a table", client: fake, table: "t"},
-		{name: "no client", table: "t", wantErr: dynamostore.ErrBadOptions},
+		{name: "no client", table: "t", wantErr: dynamostore.ErrNilClient},
 		{name: "no table", client: fake, wantErr: dynamostore.ErrBadOptions},
 	}
 
@@ -846,7 +846,7 @@ func TestStore_Replace(t *testing.T) {
 			name:    "the keys layout",
 			ref:     refOf(segKeys),
 			rep:     replacement(ownerA, "a"),
-			wantErr: dynamostore.ErrUnsupported,
+			wantErr: store.ErrUnsupported,
 		},
 		{
 			name: "a bad id", ref: refOf(segSet), rep: replacement(ownerA, ""), wantErr: dynamoproto.ErrEmptyID,

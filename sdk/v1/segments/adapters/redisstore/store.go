@@ -35,11 +35,6 @@ var (
 	ErrNilClient = errors.New("segments: nil redis client")
 	// ErrRetries is returned by [New] for a client that resends a failed command: set MaxRetries to -1.
 	ErrRetries = errors.New("segments: the redis client retries commands: set MaxRetries to -1")
-	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
-	// layout.
-	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
-	// ErrReply is returned for an answer that is not the one of the command.
-	ErrReply = errors.New("segments: unexpected reply")
 )
 
 // pairWidth is the items of a name and a value.
@@ -257,7 +252,7 @@ func answers(sets []*redis.BoolSliceCmd, exists []*redis.IntCmd, want int) ([]bo
 	}
 
 	if len(out) != want {
-		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), want)
+		return nil, fmt.Errorf("%w: %d answers for %d ids", store.ErrBadReply, len(out), want)
 	}
 
 	return out, nil
@@ -302,7 +297,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	next, stop := iter.Pull(rep.IDs)
