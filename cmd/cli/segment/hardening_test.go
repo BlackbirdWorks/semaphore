@@ -276,7 +276,9 @@ func TestRun_bumpOfALookupSegmentWithoutAVersionKey(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, found)
 
-			meta.UpdatedAt = tt.wantMeta.UpdatedAt
+			assert.NotEmpty(t, meta.Epoch, "the record has an identity")
+
+			meta.UpdatedAt, meta.Epoch = tt.wantMeta.UpdatedAt, tt.wantMeta.Epoch
 			assert.Equal(t, tt.wantMeta, meta)
 		})
 	}

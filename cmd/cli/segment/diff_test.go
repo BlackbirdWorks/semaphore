@@ -162,10 +162,11 @@ func TestRun_importSwap_unchanged(t *testing.T) {
 		t,
 		[]string{
 			"SETPENDING " + snapMeta, "LOCK snap", "META " + snapMeta, "WRITEMETA " + snapMeta,
-			"UNLOCK snap",
+			"META " + snapMeta, "UNLOCK snap",
 		},
 		mem.Calls(),
-		"the swap does not go through the writer for the members; it marks, records the metadata and writes no version key",
+		"the swap does not go through the writer for the members; it marks, records the metadata (and reads its "+
+			"epoch back), and writes no version key",
 	)
 
 	signals := 0

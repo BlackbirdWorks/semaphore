@@ -593,6 +593,33 @@ func TestWriter_Record_laterMarkStays(t *testing.T) {
 	assert.Equal(t, "later", mem.Hash(vipMeta)[pendingKey])
 }
 
+// TestWriter_Record_metaReadFailsOnARepeat: a record that is sent again with the mark that a first record already
+// ended, while only the read of the metadata fails, is an error that writes nothing: it does not take the failed read
+// for "the mark is gone" and raise the version a second time.
+func TestWriter_Record_metaReadFailsOnARepeat(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segVIP), "a", "b")
+
+	writer := newWriter(t, mem)
+	mark, err := markUnderLock(t, mem, writer, segVIP)
+	require.NoError(t, err)
+
+	_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark, segmentpending.WithKeyWritten())
+	require.NoError(t, err)
+
+	version := mem.Hash(vipMeta)["version"]
+	writes := countCalls(mem, 0, metaVIP)
+
+	mem.Fail("META", 1)
+
+	_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark, segmentpending.WithKeyWritten())
+	require.ErrorIs(t, err, segments.ErrMetaUnreadable)
+	assert.Equal(t, version, mem.Hash(vipMeta)["version"], "the version is not raised again")
+	assert.Equal(t, writes, countCalls(mem, 0, metaVIP), "the metadata is not written again")
+}
+
 // TestWriter_Unmark: only the id of the mark is cleared, and a mark that replaced another one stays.
 func TestWriter_Unmark(t *testing.T) {
 	t.Parallel()

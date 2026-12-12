@@ -33,6 +33,10 @@ var (
 	// replica, or the secondary region of a global datastore). Nothing was written; a repeat fails the same way. Point
 	// the writer at the endpoint of the primary. The error also matches [ErrStore].
 	ErrReadOnly = segmentadmin.ErrReadOnly
+	// ErrNoPermission is returned, wrapped, by a call whose store refused a command because the ACL of the writer user
+	// does not allow it (NOPERM). The text of the error is the server's and names the command. A repeat fails the same
+	// way: add the command to the user (see the writer ACL in the user guide). The error also matches [ErrStore].
+	ErrNoPermission = segmentadmin.ErrNoPermission
 	// ErrStore is returned, wrapped, by a call whose store command failed. The error names the command, never a key or
 	// an id.
 	ErrStore = segmentadmin.ErrStore
@@ -96,6 +100,8 @@ const (
 	retryDelay    = 100 * time.Millisecond
 	tokenBytes    = 16
 	versionBytes  = 8
+	// epochBytes is the size of the random identity that a new metadata record gets (see [Report.MetaEpoch]).
+	epochBytes = 16
 )
 
 // Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
@@ -103,7 +109,13 @@ const (
 // what was done until then.
 type Report struct {
 	// Announced is the value that the call wrote to the version key (empty when it wrote none).
-	Announced  string
+	Announced string
+	// MetaEpoch is the identity of the metadata record that MetaWritten (or, for a call that wrote none, MetaSeen)
+	// names: a random id that the first write of the record sets and no later write changes, so a record that was lost
+	// and created again has another one. A caller that records something about the state it looked at (the CLI
+	// keeps a stamp of the source it imported) keeps the epoch with the version. Empty when the call saw no record, or
+	// could not read the epoch after its write.
+	MetaEpoch  string
 	Rejected   Rejections
 	Read       int64
 	Accepted   int64
@@ -436,9 +448,9 @@ func newToken(size int) (string, error) {
 }
 
 // answered tells that the error is an answer, not a lost reply, so that sending the step again changes nothing: a
-// refusal by the lock, or by a read-only endpoint (which does not become writable in a moment).
+// refusal by the lock, by a read-only endpoint (which does not become writable in a moment), or by the ACL of the user.
 func answered(err error) bool {
-	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly)
+	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNoPermission)
 }
 
 // retry runs a step whose reply may be lost up to three times, with a pause between the tries.

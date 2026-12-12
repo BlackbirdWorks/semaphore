@@ -179,12 +179,29 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 		write.Members, write.HasMembers = members.n, members.ok
 	}
 
+	epoch, err := newToken(epochBytes) // the one place that makes an epoch; the store keeps the first one it is given
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	write.Epoch = epoch
+
 	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
 	}
 
 	r.rep.MetaWritten = version
+	r.rep.MetaEpoch = "" // the one that was seen is of the record before this write
+
+	// The guard is the equality of the version under the lock. What stays open: a record that is deleted and made again
+	// with the same version number between the two calls, which needs the lock lost in that moment too.
+	// The lock is held: no other writer's write falls between the two. A record that cannot be read leaves the epoch
+	// empty, and the caller records nothing for it.
+	written, found, err := r.writer.store.Meta(ctx, r.seg.metaKey)
+	if err == nil && found && written.Version == version {
+		r.rep.MetaEpoch = written.Epoch
+	}
 
 	return nil
 }
@@ -200,8 +217,8 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 // Bump takes the lock of the segment like every other write: when another writer holds it, Bump writes nothing and
 // returns [ErrWriterRunning], so it never clears or races the mark of a writer that may still run.
 //
-// Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost], [ErrStore], [ErrNotAnnounced],
-// [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
+// Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrNoPermission], [ErrWriterRunning], [ErrLockLost], [ErrStore],
+// [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	rep, _, err := w.announceOnly(ctx, name, func(r *run) { r.kind.force = true })
 

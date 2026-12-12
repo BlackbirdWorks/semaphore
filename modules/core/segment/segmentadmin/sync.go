@@ -309,17 +309,21 @@ func logRound(ctx context.Context, round *Round, took time.Duration) {
 	logctx.From(ctx).LogAttrs(ctx, level, "segment sync round", attrs...)
 }
 
-// FingerprintStamp is the value that is stored for the fingerprint of a source: the fingerprint with the version that
-// the metadata of the segment has once the members are the source's. A fingerprint is valid only for that version: any
-// later change by any writer moves the version, so a stamp that was written late, or that another writer's change
-// left behind, never matches.
-func FingerprintStamp(version int64, fingerprint string) string {
-	return strconv.FormatInt(version, 10) + "|" + fingerprint
+// FingerprintStamp is the value that is stored for the fingerprint of a source: epoch|version|fingerprint, with the
+// epoch and the version that the metadata of the segment has once the members are the source's. A fingerprint is valid
+// only for that record and that version: any later change by any writer moves the version, so a stamp that was written
+// late, or that another writer's change left behind, never matches; and a record that was lost and created again has
+// another epoch, so it never matches a stamp of the old record even when it has counted up to the same version. A
+// stamp with an empty epoch (the record has none, as one written before the epoch existed) is never valid.
+func FingerprintStamp(epoch string, version int64, fingerprint string) string {
+	return epoch + "|" + strconv.FormatInt(version, 10) + "|" + fingerprint
 }
 
 // currentStamp is the stamp that a stored fingerprint of the source must equal for the round to skip its work. It is
-// not trusted (trusted is false) while the metadata holds a pending mark: a writer began a change that it has not
-// announced, or died in it, and the members may be half changed whatever the version says.
+// not trusted (trusted is false) while the metadata holds a pending mark (a writer began a change that it has not
+// announced, or died in it, and the members may be half changed whatever the version says), and while the record has no
+// epoch (a record written before the epoch existed: the first round after the upgrade imports once, and the write of
+// that import sets the epoch).
 func currentStamp(
 	ctx context.Context, store RoundStore, target *Target, fingerprint string,
 ) (string, bool, error) {
@@ -332,7 +336,7 @@ func currentStamp(
 		return "", false, fmt.Errorf("read the metadata: %w", err)
 	}
 
-	version := "0"
+	version, epoch := "0", ""
 	pending := false
 
 	if found {
@@ -342,11 +346,13 @@ func currentStamp(
 			switch field.Name {
 			case "version":
 				version = field.Value
+			case "epoch":
+				epoch = field.Value
 			case "pending":
 				pending = field.Value != ""
 			}
 		}
 	}
 
-	return version + "|" + fingerprint, !pending && version != "", nil
+	return epoch + "|" + version + "|" + fingerprint, !pending && version != "" && epoch != "", nil
 }

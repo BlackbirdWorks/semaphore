@@ -44,19 +44,22 @@ const (
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
 	ln           net.Listener
-	gate         chan struct{}
+	ttl          map[string]string
 	strs         map[string]string
 	hashes       map[string]map[string]string
 	scripts      map[string]string
 	commands     map[string]int
-	ttl          map[string]string
 	conns        map[net.Conn]struct{}
 	writeCounts  map[string]int
 	sets         map[string]map[string]bool
+	gate         chan struct{}
+	denyPrefix   string
+	denyCommand  string
 	peers        []*Stub
-	wg           sync.WaitGroup
 	accepting    sync.WaitGroup
+	wg           sync.WaitGroup
 	refuseAt     int
+	denied       int
 	dropAt       int
 	refuseNth    int
 	unlinks      int
@@ -173,6 +176,23 @@ func (s *Stub) RefuseEval(nth int) {
 	defer s.mu.Unlock()
 
 	s.refuseAt = nth
+}
+
+// DenyScript makes the server answer a script that starts with prefix ("-- meta") as a server does to a user whose ACL
+// lacks a command that the script calls: NOPERM, naming command. Nothing is run. Denied counts the refusals.
+func (s *Stub) DenyScript(prefix, command string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.denyPrefix, s.denyCommand = prefix, command
+}
+
+// Denied is how many scripts [Stub.DenyScript] refused.
+func (s *Stub) Denied() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.denied
 }
 
 // DropReplyOfEval makes the server apply the nth EVAL and then close the connection without answering.
@@ -710,6 +730,12 @@ func (s *Stub) eval(args []string) string {
 		return "-ERR refused\r\n"
 	}
 
+	if s.denyPrefix != "" && strings.HasPrefix(args[1], s.denyPrefix) {
+		s.denied++
+
+		return "-NOPERM this user has no permissions to run the '" + s.denyCommand + "' command\r\n"
+	}
+
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -824,8 +850,18 @@ func (s *Stub) scriptLoad(args []string) string {
 // versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
 const versionOnlyArg = 7
 
+// setIfAbsent is the set of a field that is missing and not empty.
+func setIfAbsent(hash map[string]string, field, value string) {
+	if _, has := hash[field]; !has && value != "" {
+		hash[field] = value
+	}
+}
+
+// epochArg is the place of the epoch among the arguments of the metadata script.
+const epochArg = 8
+
 // setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
-// missing (HSETNX), so that the record always decodes.
+// missing (HGET, then HSET), so that the record always decodes.
 func setLayoutAndMode(hash map[string]string, layout, mode string, onlyIfMissing bool) {
 	for field, value := range map[string]string{"layout": layout, "mode": mode} {
 		if _, has := hash[field]; !onlyIfMissing || !has {
@@ -857,6 +893,10 @@ func (s *Stub) evalMeta(keys, argv []string) string {
 	version := int(nextVersion(hash["version"])) // a damaged version counts as zero, as in the script
 	hash["version"] = strconv.Itoa(version)
 	hash["updatedAt"] = argv[1]
+
+	if len(argv) > epochArg {
+		setIfAbsent(hash, "epoch", argv[epochArg])
+	}
 
 	versionOnly := len(argv) > versionOnlyArg && argv[versionOnlyArg] == "1" // the writer cannot prove its lock
 

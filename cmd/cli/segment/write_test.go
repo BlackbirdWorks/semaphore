@@ -464,7 +464,9 @@ func assertState(t *testing.T, tt *writeCase, back *segment.Backend, ref *store.
 	if tt.wantMetaKnown {
 		assert.False(t, meta.UpdatedAt.IsZero())
 
-		meta.UpdatedAt = tt.wantMeta.UpdatedAt
+		assert.NotEmpty(t, meta.Epoch, "every record the writer made has an identity")
+
+		meta.UpdatedAt, meta.Epoch = tt.wantMeta.UpdatedAt, tt.wantMeta.Epoch
 
 		assert.Equal(t, tt.wantMeta, meta)
 	}

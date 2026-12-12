@@ -126,7 +126,7 @@ func (r *run) observe(ctx context.Context) error {
 		return r.seg.unreadable("look at the version", err)
 	}
 
-	r.rep.MetaSeen = meta.Version
+	r.rep.MetaSeen, r.rep.MetaEpoch = meta.Version, meta.Epoch
 
 	return nil
 }

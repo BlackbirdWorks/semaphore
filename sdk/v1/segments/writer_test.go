@@ -416,7 +416,7 @@ func TestWriter_Set(t *testing.T) {
 			require.NotNil(t, rep)
 
 			version := rep.Announced
-			rep.Announced = ""
+			rep.Announced, rep.MetaEpoch = "", "" // both are random
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantAnnounced, version != "")
@@ -431,6 +431,8 @@ func TestWriter_Set(t *testing.T) {
 				hash := mem.Hash(metaKey)
 				_, pending := hash["pending"]
 				delete(hash, "pending")
+
+				delete(hash, "epoch") // random: TestWriter_epoch asserts it
 
 				assert.Equal(t, tt.wantMeta, hash)
 				assert.Equal(t, tt.wantPending, pending)
@@ -472,7 +474,8 @@ func TestWriter_Set_twice(t *testing.T) {
 	second, err := writer.Set(instantCtx(t), segVIP, []string{"b", "a"})
 	require.NoError(t, err)
 
-	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaSeen: 1}, *second)
+	want := segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaSeen: 1, MetaEpoch: second.MetaEpoch}
+	assert.Equal(t, want, *second)
 	assert.Empty(t, writesSince(mem, calls))
 	assert.Equal(t, version, mem.Version(vipVersion))
 	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])

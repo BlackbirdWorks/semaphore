@@ -175,7 +175,7 @@ func TestDocker_dynamoSync(t *testing.T) {
 	require.NoError(t, world.run(t, "", args...).err)
 
 	stamp := world.attr(t, ddbSnap, dynamoproto.SKFingerprint, dynamoproto.AttrFingerprint)
-	assert.True(t, strings.HasPrefix(stamp, "1|"), stamp)
+	assert.Contains(t, stamp, "|1|")
 
 	before := gets(world.s3)
 

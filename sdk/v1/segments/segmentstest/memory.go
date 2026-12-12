@@ -34,6 +34,7 @@ type Memory struct {
 	members  map[string]map[string]struct{}
 	locks    map[string]string
 	lockExp  map[string]time.Time
+	lockTTLs map[string]time.Duration
 	values   map[string]string
 	metas    map[string]store.Meta
 	lost     map[string]int
@@ -56,8 +57,8 @@ var _ store.Store = (*Memory)(nil)
 func NewMemory() *Memory {
 	return &Memory{
 		members: map[string]map[string]struct{}{}, locks: map[string]string{}, lockExp: map[string]time.Time{},
-		values: map[string]string{},
-		metas:  map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
+		lockTTLs: map[string]time.Duration{}, values: map[string]string{},
+		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
 		seen: map[string]int{}, after: map[string]func(){},
 	}
 }
@@ -188,6 +189,15 @@ func (m *Memory) Held(ref *store.Ref) bool {
 	return held
 }
 
+// LockTTL is the life that the last successful [Memory.Lock] of the segment asked for, zero when none was taken. It
+// stays after the lock is released, so a test reads it once the call that took the lock has ended. It makes no call.
+func (m *Memory) LockTTL(ref *store.Ref) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.lockTTLs[ref.Key]
+}
+
 // Version reads a version key without a call.
 func (m *Memory) Version(key string) string {
 	m.mu.Lock()
@@ -208,6 +218,10 @@ func (m *Memory) Hash(key string) map[string]string {
 		out["version"] = strconv.FormatInt(meta.Version, 10)
 		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
 		out["layout"], out["mode"] = string(meta.Layout), string(meta.Mode)
+
+		if meta.Epoch != "" {
+			out["epoch"] = meta.Epoch
+		}
 	}
 
 	if meta.HasMembers {
@@ -228,6 +242,16 @@ func (m *Memory) PlantMeta(key string, meta *store.MetaWrite) int64 {
 	defer m.mu.Unlock()
 
 	return m.writeMetaLocked(key, meta)
+}
+
+// Wipe deletes the members of a segment and its metadata record without a call and without a lock, as a flush, a
+// failover without the data, or a person does: the next writer creates the record again, counting from one.
+func (m *Memory) Wipe(ref *store.Ref, metaKey string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.members, ref.Key)
+	delete(m.metas, metaKey)
 }
 
 // PlantValue sets a version key without a call and without a lock.
@@ -274,6 +298,7 @@ func (m *Memory) Lock(ctx context.Context, ref *store.Ref, token string, ttl tim
 	}
 
 	m.locks[ref.Key] = token
+	m.lockTTLs[ref.Key] = ttl
 	delete(m.lockExp, ref.Key)
 	m.push(ref, ttl)
 
@@ -766,6 +791,10 @@ func (m *Memory) push(ref *store.Ref, ttl time.Duration) {
 func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	rec := m.metas[key]
 	rec.Version++
+
+	if rec.Epoch == "" {
+		rec.Epoch = meta.Epoch // set only when the record has none, in the same step
+	}
 
 	if meta.VersionOnly { // the writer lost the lock: the new holder's record wins, only the version moves
 		rec.UpdatedAt = meta.UpdatedAt.UTC()

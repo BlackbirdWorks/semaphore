@@ -47,7 +47,8 @@ func (p *plainRounds) Fields(ctx context.Context, key string) ([]segmentadmin.Fi
 	}
 
 	return []segmentadmin.Field{
-		{Name: "version", Value: strconv.FormatInt(meta.Version, 10)}, {Name: "pending", Value: meta.Pending},
+		{Name: "version", Value: strconv.FormatInt(meta.Version, 10)}, {Name: "epoch", Value: meta.Epoch},
+		{Name: "pending", Value: meta.Pending},
 	}, true, nil
 }
 

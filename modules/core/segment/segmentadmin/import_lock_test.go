@@ -64,7 +64,10 @@ func TestImport_lockLife(t *testing.T) {
 				assert.Equal(t, tt.wantLock, got, "lock ttl at look %d", i)
 			}
 
-			assert.Equal(t, tt.wantTemp, temps[len(temps)-1], "the temporary key keeps its own ttl")
+			// the key does not exist before the first batch (no expiry is recorded); every batch after it sets the
+			// expiry again, so the key is never without one while the import runs
+			wantTemps := []time.Duration{0, tt.wantTemp, tt.wantTemp, tt.wantTemp, tt.wantTemp}
+			assert.Equal(t, wantTemps, temps, "the temporary key has its own ttl from the first batch to the end")
 		})
 	}
 }
