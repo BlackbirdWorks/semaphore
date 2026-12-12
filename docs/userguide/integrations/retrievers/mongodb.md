@@ -45,12 +45,55 @@ A document without a string `flag` is left out. `_id` is no part of the flag.
 | `tls.caBundleFile` | string | none | A PEM file; replaces the system roots and turns TLS on |
 | `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
+| `lookupTimeout` | duration | `100ms` | How long a segment call waits for the first connection to MongoDB. It bounds no read |
+| `client` | block | none | MongoDB client settings, see [Client settings](#client-settings) |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
 ## Certificate check
 
 `tlsInsecure=true` (or `sslInsecure=true`) with TLS on turns the certificate check off: one warning at start, and `/info`
 shows `insecureTls: true` in `mongodbWatches`. Prefer `tls.caBundleFile`.
+
+## Client settings
+
+The optional `client` block tunes the MongoDB client. Leave it out, or omit a key, and the relay keeps what the `uri` sets for that key (for example `maxPoolSize=5`), or the driver default. The relay
+sets a few options whatever the `uri` says: no retries of reads or writes, the read preference primary, and a server
+selection timeout equal to `timeouts.request`. A key that is
+not in the table, a value out of its range or a wrong type stops the start, and the error names the key, never a value.
+The block is applied after the `uri`: a value here replaces the same parameter of the `uri`. The `uri` must be valid
+first: the relay refuses a bad `uri` (for example `minPoolSize=10&maxPoolSize=5`) before it reads `client`.
+
+```yaml
+version: 2
+connections:
+  flags-mongo:
+    type: mongodb
+    database: flags
+    uri: {fromEnv: MONGODB_URI}
+    client:
+      maxPoolSize: 16
+      minPoolSize: 2
+      connectTimeout: 5s
+      compressors: [zstd]
+flags:
+  sources:
+    - {connection: flags-mongo, key: checkout.json}
+```
+
+| Key | Range | Meaning |
+|---|---|---|
+| `maxPoolSize` | 1 to 256 (driver default 100) | Maximum connections in one pool |
+| `minPoolSize` | 0 to 256, at most `maxPoolSize` (unless that is 0 in the `uri`: unlimited) | Minimum connections in one pool |
+| `maxConnecting` | 1 to 64 (driver default 2) | Connections opened at once |
+| `maxConnIdleTime` | `0s` to `24h` (`0s` keeps an idle connection until the pool closes) | Idle lifetime before a connection is closed |
+| `connectTimeout` | 1s to 1m (driver default 30s) | Dial and handshake timeout |
+| `heartbeatInterval` | 1s to 1h (driver default 10s) | Pause between server checks |
+| `compressors` | `snappy`, `zlib`, `zstd` | Wire compressors to negotiate; each name once (a duplicate stops the start, also one between this list and `compressors` of the `uri`: with such a `uri`, any key in `client` stops the start) |
+
+Every duration is a string such as `0s` or `5s`; a bare number is refused. Counts are integers.
+
+The hosts, the credentials, TLS and the read preference are not keys: they belong to `uri` and `tls`. The relay reads
+from the primary only: a `uri` with another `readPreference` (such as `secondary`) stops the start.
 
 ## Credentials and permissions
 

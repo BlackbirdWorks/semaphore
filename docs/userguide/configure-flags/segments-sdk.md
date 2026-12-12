@@ -1,8 +1,15 @@
 # Write segments from Go
 
-The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey or Redis. You give
+The Go package `sdk/v1/segments` writes the members of a [dynamic segment](segments-dynamic.md) to Valkey, Redis or
+DynamoDB. You give
 it the name of a segment and the members it must have. It reads what the store holds, compares, and sends only the
 difference. It also reads: membership of ids, a cursor over the members, and the segment metadata.
+
+| Store | Adapter package (under `sdk/v1/segments/adapters/`) | Client you give it |
+|---|---|---|
+| Valkey | `valkeystore` | `valkey-go` |
+| Redis | `redisstore` | go-redis v9 |
+| DynamoDB | `dynamodbstore` | AWS SDK v2 DynamoDB client, and the table name |
 
 Use it when your own service owns the member list. For files and S3 use the [CLI](../tooling/segment.md).
 
@@ -65,7 +72,7 @@ store, err := redisstore.New(redis.NewClient(&redis.Options{Addr: "127.0.0.1:637
 
 Turn the retries of the go-redis client off (`MaxRetries: -1`), as above. The writer counts what each command changed,
 and a client that sends a command again after a lost reply would count it as zero, so a change that was made would go
-unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`ErrRetries`); it cannot
+unannounced. `redisstore.New` refuses a `*redis.Client` or `*redis.ClusterClient` that retries (`redisstore.ErrRetries`); it cannot
 see the options of another kind of client, so there the setting is yours. The writer retries the steps it knows are safe,
 and reports a change that may have been applied as `ErrPartial`. `semaphore-cli` does this for its Redis connections.
 
@@ -174,6 +181,125 @@ if errors.Is(err, segments.ErrStale) {
 - The diff holds your list in memory (for a segment of 500,000 members that is small). `Diff` does not check the size
   limit of the store (the DynamoDB `set` layout); `Apply` refuses a list that does not fit, before it writes.
 - The package documentation has runnable examples: `go doc github.com/blackbirdworks/semaphore/sdk/v1/segments`.
+
+## Streams, bad lines and ids
+
+`SetFrom`, `AddFrom` and `RemoveFrom` take an `iter.Seq2[string, error]`, so a list that does not fit in memory can be
+read as it is written. Yield `segments.Reject(reason)` in place of an id for a line that holds none: the call counts it
+in `Report.Rejected` and goes on. Any other error that the input yields ends the call and is returned.
+
+```go
+func ids(path string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		f, err := os.Open(path)
+		if err != nil {
+			yield("", err)
+			return
+		}
+		defer f.Close()
+
+		sc := bufio.NewScanner(f)
+		for sc.Scan() {
+			id := strings.TrimSpace(sc.Text())
+			if id == "" {
+				if !yield("", segments.Reject(segments.ReasonEmpty)) {
+					return
+				}
+				continue
+			}
+			if !yield(id, nil) {
+				return
+			}
+		}
+		if err := sc.Err(); err != nil {
+			yield("", err)
+		}
+	}
+}
+
+report, err := writer.SetFrom(ctx, "vip", ids("vip-ids.txt"))
+if err != nil {
+	log.Fatal(err)
+}
+
+log.Printf("read %d, added %d, empty lines %d", report.Read, report.Added, report.Rejected.Empty)
+```
+
+- `segments.Rejections` counts the rejected lines: `Empty`, `TooLong`, `Invalid` (an id that is not valid UTF-8 under a
+  normalising segment, or has a control character) and `Column`. The reasons you can pass to `Reject` are
+  `segments.ReasonEmpty`, `ReasonTooLong`, `ReasonInvalid` and `ReasonColumn`.
+- An error that matches `io.EOF` is not an end of input: the call fails. End the input by returning from the iterator.
+
+`segments.WithNormalize` says how ids are written and looked up. It must match the `normalize` setting of the relay's
+segment resolver:
+
+| Value | What it does |
+|---|---|
+| `segments.NormalizeNone` | The id is kept as it is. This is the default |
+| `segments.NormalizeTrimLower` | The white space around the id is cut and the id is lowered. `" Ada "` is written as `ada` |
+
+## What a call returns
+
+Every call returns a `*segments.Report` of counts, never of ids. A call that is refused before it touches the store (an
+unknown segment, a bad option, `ErrApplied`) returns a nil `Report`: test the error first. Every other call returns the
+report with its error, holding what was done until then (after `ErrPartial`, the counts that were confirmed).
+
+| Field | Meaning |
+|---|---|
+| `Read`, `Accepted`, `Added`, `Removed`, `Unchanged`, `Duplicates` | Counts of the input and of the change |
+| `Rejected` | The lines that were not an id, by reason (see above) |
+| `Swapped`, `DryRun` | The set was replaced whole; nothing was written |
+| `Announced` | The value written to the version key. Empty when the call wrote none |
+| `MetaWritten` | The metadata version that the call wrote. Zero when it wrote none |
+| `MetaSeen` | The metadata version that `Set`, `SetFrom` and `Apply` read under their lock. Zero when the segment has no record. `Add`, `Remove`, `Diff` and a dry run leave it zero |
+| `MetaEpoch` | The `epoch` of the metadata record that `MetaWritten` (or `MetaSeen`) names. Empty when there is no record |
+
+## Errors
+
+Check them with `errors.Is`.
+
+| Error | Meaning | What to do |
+|---|---|---|
+| `ErrStale` | `Apply`: the members changed since the diff. Nothing was written. A change of the metadata alone is not stale | Compute the diff again |
+| `ErrApplied` | `Apply`: this diff was applied already | Compute a new diff |
+| `ErrPartial` | The change was applied in part. After `Apply` the diff is stale | Call again with the same list; after `Apply`, compute a new diff |
+| `ErrNoPermission` | The ACL of the store user refused a command (`NOPERM`). It also matches `ErrStore`. Not retried | Fix the ACL (the writer ACL line is on the [segment tool page](../tooling/segment.md#writer-user-acl)), then call again |
+| `ErrReadOnly` | The endpoint is a replica. Nothing was written. Not retried | Point the writer at the primary |
+| `ErrWriterRunning` | Another writer holds the lock | Call again when it ended |
+| `ErrEmptyInput` | The list has no valid id | Pass `segments.WithAllowEmpty()` if you mean it |
+
+The other errors (`ErrLockLost`, `ErrNotAnnounced`, `ErrMetaNotWritten` and so on) are described under [Safety](#safety).
+
+## Test the code that calls the writer
+
+The package `sdk/v1/segments/segmentstest` has an in-memory store, so a test needs no server:
+
+```go
+mem := segmentstest.NewMemory()
+
+writer, err := segments.New(mem, []segments.Definition{{Name: "vip", Mode: segments.ModeSnapshot}})
+if err != nil {
+	t.Fatal(err)
+}
+
+// pauses between tries of a step end at once
+ctx := segmentstest.WithInstantWaits(context.Background())
+
+_, err = writer.Set(ctx, "vip", []string{"ada", "linus"})
+if err != nil {
+	t.Fatal(err)
+}
+
+ref := &store.Ref{Name: "vip", Key: "semaphore:segment:{vip}", Layout: store.LayoutSet} // package .../segments/store
+t.Log(mem.Members(ref)) // [ada linus]
+t.Log(mem.LockTTL(ref)) // 1m0s: the life the last lock asked for
+```
+
+- `Memory.Seed(ref, ids...)` puts members in without a call.
+- `Memory.Wipe(ref, metaKey)` deletes the members and the metadata record, as a flush of the store does: the next write
+  creates the record again, with a new `epoch`.
+- `Memory.LockTTL(ref)` is the life that the last lock of the segment asked for (`segments.WithLockTTL`).
+- `segmentstest.WithInstantWaits(ctx)` is the context for a call whose waits between tries end at once.
 
 ## Metadata
 
