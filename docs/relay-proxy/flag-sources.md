@@ -223,7 +223,7 @@ The relay keeps serving the last good state, and never serves half of a change.
 | No source could be listed at all | The whole look fails. The previous state stays and the relay tries again at the next interval. The error is logged once per distinct message and shown in `/info`. Objects already read are kept, so the next look does not read them again. |
 | One flag set file does not parse, is over 1 MiB, names an unknown connection, has an invalid name, names a key the store refuses (a `..` element, an empty element, a key over 1024 bytes, access denied to that object), lists more than 1000 flag files, or lists a flag file that is missing or invalid | That flag set keeps its last good version, or is not served if it never had one. It still holds its name and API keys when the relay read the file. The other flag sets go on. The file is listed in `config.flagSources.invalid` of `/info` (`file`, `reason`, `keptPrevious`). The reason holds the line and the kind of the problem, never text of the object. |
 | Two files claim the same flag set name, the same API key, or the same flag key of the public flag sets | Order decides, the same on every replica: the file of the earlier source, then the file with the smaller object key, has it. The other file is invalid and `/info` names the file that has it. See [Two files claim the same name or key](#two-files-claim-the-same-name-or-key). |
-| A flag set file cannot be read, and the relay never read it (a start, a new file) | Its claims are unknown, so its source is left as it is for that look. The source has reported once (a failure counts), so the relay is ready at a start by the first-pull rule, with the source as a problem until the file is read. See [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
+| A flag set file cannot be read now, and the relay never served it (a start, a new file) | The file is left out of that look: it serves nothing, and its flag set is unknown to clients until a later look reads it. Its source is **not** incomplete: the other flag sets of the source are served as their own files load. The file is a problem of its own: it is listed in `config.flagSources.invalid` with `keptPrevious: false` and a reason such as `the store could not be read now (...)`. It claims nothing while it is unread: see [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
 | A flag set file is removed, renamed, or stops claiming a name, an API key or a public flag key | Whoever else claims it has it at once, and the same file that comes back has it again if it comes first. Nothing is reserved. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
 | A flag set file is removed | The flag set and its keys are gone at the next look. (An HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository and a Kubernetes ConfigMap are the exception: a file they stop serving keeps its flags, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).) |
@@ -306,6 +306,9 @@ flag sets, as in GO Feature Flag, and a tie is broken the same way on every repl
   smaller key that starts to claim a key of the same bucket takes it at once, and a file that is gone or renamed
   gives its claims to whoever claims them. Every replica that reads the same buckets gives the same answer.
 - **A source that cannot be listed** keeps what it held, so a later source takes nothing from it meanwhile.
+- **A file that was never read holds nothing.** When two files of one source claim one API key and the earlier file was
+  never read (it cannot be read now), the later file serves the key. The key moves to the earlier file at the pass that
+  reads it.
 - **The order of `flagSets.sources` is a precedence.** A team's source can never take or block a claim of a source
   listed before it, and a source listed earlier can take the claims of the ones after it. List the sources in the
   order of trust, or give the teams distinct names and keys. A file found under two sources that overlap belongs to the
@@ -337,14 +340,12 @@ other flag sets.
 - A retry may fix a failure (timeout, 5xx, connection error, the request rate limit, a file that changes while it is
   read). It affects the one flag set alone, when the relay read that file before: it keeps its last good version and
   its claims, and every other flag set of the bucket updates in the same look.
-- The two exceptions:
-  - **A file that was never read in this process** (a start, a new file) and that fails like this has unknown claims.
-    Its source is left exactly as it is for that look: the same as a bucket that is down, and the source is a problem
-    in `/info` until the file is read. The other sources are served, and the source has reported once (a failure
-    counts), so it does not keep the relay from being ready.
-    - Why the whole source waits and the file is not just skipped: the unknown file may claim a name or key that a
-      source listed after it holds, and the earlier source wins such a claim. Serving the later file meanwhile would
-      give the claim away, and take it back at the next look.
+- A flag set file that the relay never read and cannot read now serves nothing and claims nothing until a pass reads
+  it: its source is not left as it is, and the other flag sets of the source are served. After the start, a read that
+  hangs is left out of the pass at its bound (the poll interval, at least 5 s and at most 30 s) like any other object;
+  the read goes on and its answer is applied at the next pass. At the start the first pass waits for the read until
+  `startTimeout`, and the file then shows as a problem with the reason `timeout`.
+- The exception:
   - **The limits of a source** (`flagSets.maxObjects` objects and 1 GiB for each source, a listing that fails) stop the
     updates of that source alone. The last good version stays for all its flag sets, and no other source is touched.
 - A flag set file over its own limits (size, 1000 entries, 50 `prefix` entries) is a problem of that flag set alone.

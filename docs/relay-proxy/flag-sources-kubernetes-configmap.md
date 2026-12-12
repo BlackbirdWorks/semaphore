@@ -288,7 +288,7 @@ flagSets:
 | `watch` | `true` | A watch on the ConfigMap, so that a change is read at once. `false` polls only |
 | `tls.caBundleFile` | none | With `endpoint`: a PEM file with the certificate authority of the server |
 | `tls.minVersion` | `1.2` | `1.2` or `1.3` |
-| `timeouts.request` | `30s` | The longest one read may take, at most `10m` |
+| `timeouts.request` | `30s` | The longest one read may take, at most `10m`. A poll waits for one read only as long as the poll interval, at least 5 s and at most 30 s; a read that takes longer goes on, shows as `timeout` meanwhile, and its answer is applied at the next pass |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
 ## If it does not work

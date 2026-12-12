@@ -11,7 +11,7 @@ The Go module no longer keeps a process-wide client. State (the cache, exporters
 | `semaphore.BoolVariation`, `IntVariation`, `Float64Variation`, `StringVariation`, `JSONVariation`, `JSONArrayVariation` and their `...Details` forms | The methods with the same name on the client |
 | `semaphore.AllFlagsState`, `semaphore.GetFlagsFromCache`, `semaphore.GetFlagsFromCacheWithContext` | `client.AllFlagsState`, `client.FlagsFromCache`, `client.FlagsFromCacheWithContext` |
 | `semaphore.Track` | `client.Track` |
-| `semaphore.SetOffline`, `semaphore.SetOfflineWithContext` | `client.SetOfflineWithContext(ctx, offline)`, which (like the package function) stops background polling when going offline. Going back online does not restart polling (a known limitation of the package function too: the background updater is closed for good; create a new client instead). `client.SetOffline(offline)` only switches the offline setting and leaves polling running |
+| `semaphore.SetOffline`, `semaphore.SetOfflineWithContext` | `client.SetOffline(offline)`. An offline client reads no retriever: the background polling skips its ticks while the client is offline and goes on at the next tick once it is back online. A poll that is already running when the client goes offline finishes. A client created offline (`Config.Offline` true in `New`) has no retrievers: `SetOffline` does nothing for it. `SetOfflineWithContext` no longer exists |
 | `semaphore.IsOffline` | `client.IsOffline` |
 | `semaphore.GetCacheRefreshDate`, `semaphore.ForceRefresh` | `client.CacheRefreshDate`, `client.ForceRefresh` (`ForceRefresh` returns `false` while offline) |
 

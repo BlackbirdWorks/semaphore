@@ -33,6 +33,14 @@ disabled = false
 variation = "disabled"
 ```
 
+A TOML flag with two keys for one field that differ only in case (`variation` and `Variation` in one rule, say) is
+refused, because the decoder would pick one of them silently. The relay, `semaphore-cli lint` and the validate endpoint
+give the same text (the endpoint is `POST /admin/v1/flags/validate` on the ops listener, behind the admin key):
+
+```text
+flag "f": the keys "variation" and "Variation" name the same field and differ only in case
+```
+
 ## Fields of a flag
 
 | Key | Type | Default | Meaning |
@@ -87,6 +95,9 @@ A flag whose variations mix types is refused.
 
 `spanAttributes` adds request headers (`requestHeaders`) or flag metadata (`flagMetadata`) to the trace spans of this
 flag. Details are in [tracing](../relay-proxy/tracing.md).
+
+A key under `spanAttributes` that the relay does not know is ignored and the file still loads. It is reported as an unknown
+field with the path `<flag>.spanAttributes.<key>` (`unknownFieldPaths` of the file in `/info`), in YAML, JSON and TOML.
 
 ## Dates
 
