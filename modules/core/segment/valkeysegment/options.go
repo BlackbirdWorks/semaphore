@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // The defaults and limits are the ones of package redisproto.
@@ -95,6 +96,10 @@ type Options struct {
 	Atomic *bool
 	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
 	Logger *slog.Logger
+	// Tracing (optional) is the tracer provider of the relay. The provider starts the work that it does for itself, off
+	// the evaluation that causes it (the try of the transaction), as the root span of a background pass, never as a
+	// child of the span of a request. The zero value records nothing.
+	Tracing tracing.Providers
 	// Now (optional) is the clock of the schedule on which a refused feature (the read of the metadata, the
 	// transaction) is tried again, see Status. It is an elapsed-time reading, which a step of the system clock does not
 	// move. Nil means [clock.Mono].

@@ -62,6 +62,7 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 
 // valkeyHandle is a valkey-go client shared by every generation.
 type valkeyHandle struct {
+	tracing tracing.Providers
 	client  valkey.Client
 	atomic  *bool
 	prefix  string
@@ -387,7 +388,7 @@ func dial(
 
 		return &valkeyHandle{
 			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
-			atomic: conn.Atomic,
+			atomic: conn.Atomic, tracing: providers,
 		}, nil
 	}
 }
@@ -475,7 +476,7 @@ func (h *valkeyHandle) Bind(
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
-		Atomic: h.atomic,
+		Atomic: h.atomic, Tracing: h.tracing,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

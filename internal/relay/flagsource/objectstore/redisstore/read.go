@@ -46,7 +46,7 @@ func (s *Store) values(
 		}
 
 		if err != nil {
-			return err
+			return exhausted(err)
 		}
 
 		total += taken
@@ -135,12 +135,13 @@ type pending struct {
 type answer struct {
 	key   string
 	value []byte
+	end   int64 // the last byte that was asked for
 	ok    bool
 }
 
 // fetch is the GETRANGE of each key that holds a string, in one pipeline; the values that exist go to visit in the
 // order of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty:
-// one more pipeline (EXISTS) tells which.
+// one more pipeline (EXISTS, then GETRANGE again) tells which.
 func (s *Store) fetch(
 	ctx context.Context, keys []string, sizes []int64, spare int64, visit func(key string, value []byte) error,
 ) (int64, error) {
@@ -211,7 +212,7 @@ func collect(ctx context.Context, asked []pending) ([]answer, error) {
 		case err == nil && int64(len(value)) > item.size:
 			return nil, errChanged() // nothing was handed to visit: the batch is read again
 		case err == nil:
-			answers = append(answers, answer{key: item.key, value: value, ok: true})
+			answers = append(answers, answer{key: item.key, value: value, end: item.size, ok: true})
 		case errors.Is(err, redis.Nil), isWrongType(err):
 			answers = append(answers, answer{key: item.key}) // gone, or no string
 		default:
@@ -223,19 +224,31 @@ func collect(ctx context.Context, asked []pending) ([]answer, error) {
 }
 
 // checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one
-// pipeline of EXISTS for all of them, and none when no answer is empty.
+// pipeline for all of them, and none when no answer is empty. The pipeline asks EXISTS first and then the GETRANGE
+// again, because a key that was gone at the first GETRANGE can be written before the EXISTS runs: its EXISTS is then 1,
+// and without the second read the value would be served as empty. A second read that is not empty is a value that was
+// written while the batch was read: [ErrChanged], the batch is read again (a key that is gone again, or that holds no
+// string, is gone).
+//
+// One case stays: a key that is absent at the first GETRANGE, then gets a non-empty SET before the EXISTS, and a DEL
+// before the second GETRANGE, is returned as an empty value that never existed. It needs two writes inside one round
+// trip, and the caller treats empty bytes as the transient problem "the object is empty": it keeps the flags it
+// serves and the next poll corrects it (TestSource_Poll_AProblemStaysInItsFlagSet, row "a flag file is empty"). It is
+// accepted because the only atomic forms are MULTI and EVAL_RO, which a +@read ACL user usually lacks.
 func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 	pipe := s.client.Pipeline()
 
 	var (
 		index  []int
 		checks []*redis.IntCmd
+		reads  []*redis.StringCmd
 	)
 
 	for i, one := range answers {
 		if one.ok && len(one.value) == 0 {
 			index = append(index, i)
 			checks = append(checks, pipe.Exists(ctx, one.key))
+			reads = append(reads, pipe.GetRange(ctx, one.key, 0, one.end))
 		}
 	}
 
@@ -245,9 +258,9 @@ func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 
 	_, execErr := pipe.Exec(ctx)
 
-	cmds := make([]redis.Cmder, len(checks))
-	for i, check := range checks {
-		cmds[i] = check
+	cmds := make([]redis.Cmder, 0, len(checks)+len(reads))
+	for i := range checks {
+		cmds = append(cmds, checks[i], reads[i])
 	}
 
 	if execErr != nil && pipelineLevel(execErr, cmds) {
@@ -260,10 +273,32 @@ func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
 			return classify(ctx, err)
 		}
 
-		answers[index[i]].ok = count > 0
+		present, err := stillEmpty(ctx, count, reads[i])
+		if err != nil {
+			return err
+		}
+
+		answers[index[i]].ok = present
 	}
 
 	return nil
+}
+
+// stillEmpty tells whether a key with an empty answer is there, from its EXISTS and its second read: a second read that
+// is not empty is [ErrChanged]; a key that is gone again, or that holds no string, is gone.
+func stillEmpty(ctx context.Context, exists int64, again *redis.StringCmd) (bool, error) {
+	value, err := again.Bytes()
+
+	switch {
+	case err == nil && len(value) > 0:
+		return false, errChanged()
+	case err == nil, errors.Is(err, redis.Nil):
+		return exists > 0, nil
+	case isWrongType(err):
+		return false, nil
+	}
+
+	return false, classify(ctx, err)
 }
 
 // errChanged is the failure of a value that grew between the question of its length and its read.

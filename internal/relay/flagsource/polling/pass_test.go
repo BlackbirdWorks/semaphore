@@ -764,6 +764,12 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 			wantAWithBytes: true,
 		},
 		{
+			name:       "a flag file is empty: a value the store never held, or an empty one",
+			change:     func(a, _ *memStore) { a.put(fileA, "") },
+			wantAEvent: true, wantKind: flagsource.KindUnreadable, wantReason: flagsource.ReasonEmpty,
+			wantAWithBytes: true,
+		},
+		{
 			name:       "a flag file is invalid",
 			change:     func(a, _ *memStore) { a.put(fileA, "not a flag file: [") },
 			wantAEvent: true, wantKind: flagsource.KindSet,
