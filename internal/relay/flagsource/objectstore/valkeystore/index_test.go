@@ -65,14 +65,10 @@ func TestStore_FullReadFromTheIndex(t *testing.T) {
 	tests := []struct {
 		name         string
 		indexed      bool
-		wantScansAny bool
 		wantFallback int
 	}{
-		{name: "with the sorted set: the flags it lists, no scan", indexed: true},
-		{
-			name:    "without the sorted set: a scan of the keyspace, said once for two reads",
-			indexed: false, wantScansAny: true, wantFallback: 1,
-		},
+		{name: "with the sorted set: the flags it lists, one drift scan at the start", indexed: true},
+		{name: "without the sorted set: a scan of the keyspace, said once for two reads", wantFallback: 1},
 	}
 
 	for _, tt := range tests {
@@ -89,16 +85,16 @@ func TestStore_FullReadFromTheIndex(t *testing.T) {
 
 			scans, lengths := commandsNamed(stub, "SCAN"), commandsNamed(stub, "STRLEN")
 
-			if tt.wantScansAny {
-				assert.GreaterOrEqual(t, scans, foreignKeys/scanCount, "the scan walks the whole database")
-			} else {
-				assert.Zero(t, scans, "a full read of an indexed prefix sends no SCAN")
-			}
+			assert.GreaterOrEqual(t, scans, foreignKeys/scanCount, "the scan walks the whole database")
 
 			assert.Equal(t, indexedFlags, lengths, "one STRLEN for each flag, none for a foreign key")
 
 			_, err = read(ctx, store, goffKey, first.ETag)
 			require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+			if tt.indexed {
+				assert.Equal(t, scans, commandsNamed(stub, "SCAN"), "a pass after the first sends no SCAN")
+			}
 
 			assert.Equal(t, tt.wantFallback, out.Count(logScanning), "the fallback is said once for the file")
 		})

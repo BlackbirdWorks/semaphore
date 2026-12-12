@@ -577,8 +577,10 @@ func TestReader_LastingDifference(t *testing.T) {
 	}{
 		{name: "the keys and the members agree", arrange: func(*fakeSource) {}},
 		{
-			name:    "a key with no member is no flag: the set is the index",
-			arrange: func(f *fakeSource) { f.values["p:ghost"] = ghostVal },
+			name:        "a key with no member",
+			arrange:     func(f *fakeSource) { f.values["p:ghost"] = ghostVal },
+			wantOffset:  -1,
+			wantRereads: 1,
 		},
 		{
 			name:        "a member whose key is gone",
@@ -683,10 +685,11 @@ func TestReader_AttemptsThatFail(t *testing.T) {
 		{
 			name: "the set changed during the second attempt",
 			arrange: func(f *fakeSource, _ context.CancelFunc) {
-				scans := 0
+				// the first attempt lists the keys and reads them (calls 1 and 2), the second one reads them (call 3)
+				calls := 0
 				f.onScan = func(held *fakeSource) {
-					scans++
-					if scans == 2 {
+					calls++
+					if calls == 3 {
 						held.scores[keyA] = 3000
 					}
 				}
@@ -756,31 +759,50 @@ func TestReader_RereadIsLogged(t *testing.T) {
 	assert.NotContains(t, logged.String(), "secretname")
 }
 
-// TestReader_FullReadUsesTheIndex: a prefix with a sorted set is read from its members, never by a scan of the
-// keyspace, whatever else it holds; a prefix with no set is found by a scan.
+// TestReader_FullReadUsesTheIndex: a prefix with a sorted set reads the members at every full read and lists the keys
+// of the prefix by a drift scan at the first read and then once for each hour, whatever else the database holds; a
+// prefix with no set is found by a scan at every read.
 func TestReader_FullReadUsesTheIndex(t *testing.T) {
 	t.Parallel()
 
-	const flags, foreign = 200, 5000
+	const flags, unlisted = 200, 50
 
 	tests := []struct {
-		arrange   func(f *fakeSource)
-		name      string
-		wantScans int
-		wantAsked int
+		arrange func(f *fakeSource)
+		name    string
+		// steps are the times (elapsed, in minutes) of the full reads after the first one.
+		steps         []int
+		wantScans     int
+		wantLastAsked int
 	}{
-		{name: "with the set", arrange: func(*fakeSource) {}, wantScans: 0, wantAsked: flags},
 		{
-			name:      "without the set",
-			arrange:   func(f *fakeSource) { f.scores = nil },
-			wantScans: 1,
-			wantAsked: flags + foreign,
+			name: "with the set: the second read", arrange: func(*fakeSource) {},
+			steps: []int{10}, wantScans: 1, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: a full read every 10 minutes for 59 minutes", arrange: func(*fakeSource) {},
+			steps: []int{10, 20, 30, 40, 50, 59}, wantScans: 1, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: the hour is over", arrange: func(*fakeSource) {},
+			steps: []int{10, 20, 30, 40, 50, 60}, wantScans: 2, wantLastAsked: flags + unlisted,
+		},
+		{
+			name: "with the set: three hours", arrange: func(*fakeSource) {},
+			steps: threeHours(), wantScans: 4, wantLastAsked: flags + unlisted,
+		},
+		{
+			name:    "without the set: a scan at every read",
+			arrange: func(f *fakeSource) { f.scores = nil },
+			steps:   []int{10, 20}, wantScans: 3, wantLastAsked: flags + unlisted,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			var elapsed atomic.Int64
 
 			src := &fakeSource{values: map[string]string{}, scores: map[string]int64{}, storeNow: 1_000_000}
 
@@ -789,22 +811,43 @@ func TestReader_FullReadUsesTheIndex(t *testing.T) {
 				src.values[key], src.scores[key] = `{"v":1}`, 1000
 			}
 
-			for i := range foreign {
-				src.values["p:member"+strconv.Itoa(i)] = `{"v":2}`
+			for i := range unlisted {
+				src.values["p:unlisted"+strconv.Itoa(i)] = `{"v":2}`
 			}
 
 			tt.arrange(src)
 
-			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			reader, err := keysync.NewReader("test", src, deltaset.Config{
+				Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+			})
 			require.NoError(t, err)
 
 			_, err = get(t, reader, "", 1<<24)
 			require.NoError(t, err)
 
+			for _, minutes := range tt.steps {
+				elapsed.Store(int64(time.Duration(minutes) * time.Minute))
+
+				src.asked = nil
+
+				_, err = get(t, reader, "", 1<<24)
+				require.NoError(t, err)
+			}
+
 			assert.Equal(t, tt.wantScans, src.scans)
-			assert.Len(t, src.asked, tt.wantAsked)
+			assert.Len(t, src.asked, tt.wantLastAsked)
 		})
 	}
+}
+
+// threeHours is a full read every 10 minutes for 3 hours, in minutes.
+func threeHours() []int {
+	steps := make([]int, 0, 18)
+	for minutes := 10; minutes <= 180; minutes += 10 {
+		steps = append(steps, minutes)
+	}
+
+	return steps
 }
 
 // TestReader_MembersWithoutAnUpdateTime: a member with a score of 0 or less has no update time; the file is then
@@ -827,7 +870,7 @@ func TestReader_MembersWithoutAnUpdateTime(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	assert.Equal(t, 1, strings.Count(logged.String(), "have no update time"), "once, not at every pass")
+	assert.Equal(t, 1, strings.Count(logged.String(), "have no member"), "once, not at every pass")
 
 	src.scores[keyA] = 1000
 

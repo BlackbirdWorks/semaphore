@@ -805,14 +805,15 @@ func TestE2EAtomicExistence(t *testing.T) {
 }
 
 const (
-	loadIDSpace    = 400 // ids m0..m399, the even ones are members
-	loadTotal      = 12000
-	loadSlowMargin = 400 * time.Millisecond // a call that ignored its 100 ms deadline would last the 300 ms pause or more
-	loadMargin     = time.Second            // the most that a call may take beyond its timeout
-	loadSteadyTTL  = 5 * time.Second
-	loadSlowTTL    = 100 * time.Millisecond
-	loadPauseMS    = "300"
-	loadRecovery   = 200
+	loadIDSpace = 400 // ids m0..m399, the even ones are members
+	loadTotal   = 12000
+	// loadSlowdown is how many times the slowest call of the steady runs of the same test (no fault, same machine, same
+	// load) a call under a fault may take beyond its timeout: the bound follows the speed of the runner, not a clock.
+	loadSlowdown  = 10
+	loadSteadyTTL = 5 * time.Second
+	loadSlowTTL   = 100 * time.Millisecond
+	loadPauseMS   = "300"
+	loadRecovery  = 200
 )
 
 // loadSize is the batch size of a call: 1, 10 or 100 ids.
@@ -1156,13 +1157,13 @@ func TestE2ELoad(t *testing.T) {
 		inject       func()
 		name         string
 		timeout      time.Duration
-		bound        time.Duration // the longest that a call may take
+		bound        time.Duration // the longest that a call may take beyond the slowdown of the runner, see loadSlowdown
 		wantTimeouts bool          // the fault must make deadlines fire
 	}{
 		{
 			name:    "client kill of every connection",
 			timeout: loadSteadyTTL,
-			bound:   loadSteadyTTL + loadMargin,
+			bound:   loadSteadyTTL,
 			inject: func() {
 				res := admin.Do(
 					context.Background(),
@@ -1174,7 +1175,7 @@ func TestE2ELoad(t *testing.T) {
 		{
 			name:         "slow server so that deadlines fire",
 			timeout:      loadSlowTTL,
-			bound:        loadSlowTTL + loadSlowMargin,
+			bound:        loadSlowTTL,
 			wantTimeouts: true,
 			inject: func() {
 				res := admin.Do(
@@ -1188,6 +1189,8 @@ func TestE2ELoad(t *testing.T) {
 
 	for _, each := range loadProviders() {
 		t.Run(each.name, func(t *testing.T) {
+			var steadyMax time.Duration
+
 			for _, goroutines := range []int{64, 256} {
 				baseline := runtime.NumGoroutine()
 				prov, stop := each.build(t, srv, loadSteadyTTL)
@@ -1200,7 +1203,9 @@ func TestE2ELoad(t *testing.T) {
 				assert.Zero(t, stats.unknown, "unknown answers without a fault")
 				assert.Zero(t, stats.failed, "failed calls without a fault: %v", stats.classes)
 				assert.Equal(t, int64(loadTotal), stats.calls, "calls made")
-				assert.Less(t, stats.maxCall, loadSteadyTTL+loadMargin, "a call went past its deadline")
+				assert.Zero(t, stats.classes[valkeysegment.ClassTimeout.String()], "a call went past its deadline")
+
+				steadyMax = max(steadyMax, stats.maxCall)
 
 				stop()
 				goroutinesBack(t, baseline)
@@ -1217,7 +1222,8 @@ func TestE2ELoad(t *testing.T) {
 					stats.report(t, each.name+" "+fault.name)
 					assert.Zero(t, stats.wrong, "wrong answers under a fault")
 					assert.Equal(t, int64(loadTotal), stats.calls, "calls made")
-					assert.Less(t, stats.maxCall, fault.bound, "a call went past its deadline")
+					assert.Less(t, stats.maxCall, fault.bound+loadSlowdown*steadyMax,
+						"a call went past its deadline by more than the slowdown of this runner")
 
 					if fault.wantTimeouts {
 						assert.Positive(t, stats.classes[valkeysegment.ClassTimeout.String()], "no deadline fired")

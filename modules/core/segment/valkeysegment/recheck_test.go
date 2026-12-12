@@ -1,6 +1,7 @@
 package valkeysegment_test
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ const (
 	lineBackMulti    = "may run MULTI and EXEC again"
 	allow            = "allow"
 	sec              = time.Second
+	awaitBound       = 10 * time.Second
 )
 
 // stepClock is a clock that a test moves by hand.
@@ -127,6 +129,18 @@ func TestProvider_MetadataRecoversFromANoPerm(t *testing.T) {
 	assert.True(t, found)
 }
 
+// awaitTries waits until the background tries of the transaction number n: the try of a call runs beside it, and a
+// counter that only grows is the signal that one ended (no sleep, no guess).
+func awaitTries(t *testing.T, prov *valkeysegment.Provider, n uint64) {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return prov.Status().TransactionTries >= n }, awaitBound, time.Millisecond,
+		"the try number %d", n)
+}
+
+// TestProvider_TransactionRecoversFromANoPerm: the tries run in the background on the schedule 1, 2, 4 minutes; the
+// call that claims a try answers at once (MULTI is refused, so no call sends one itself), and the call after a try that
+// found MULTI allowed runs in a transaction.
 func TestProvider_TransactionRecoversFromANoPerm(t *testing.T) {
 	t.Parallel()
 
@@ -148,13 +162,20 @@ func TestProvider_TransactionRecoversFromANoPerm(t *testing.T) {
 	base := srv.count("multi")
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
 
-	steps := []retryStep{
-		{at: 59 * sec, wantCommands: 0},
-		{at: 60 * sec, wantCommands: 1},
-		{at: 179 * sec, wantCommands: 1},
-		{at: 180 * sec, wantCommands: 2},
-		{at: 419 * sec, reply: allow, wantCommands: 2},
-		{at: 420 * sec, wantCommands: 4, wantRecovered: 1},
+	steps := []struct {
+		reply string
+		at    time.Duration
+		// wantTries are the tries that ended after the call, wantMultis the MULTIs of all of them (a refused try is
+		// one MULTI and the calls send none while the transaction is off)
+		wantTries, wantMultis uint64
+		wantRecovered         int
+	}{
+		{at: 59 * sec},
+		{at: 60 * sec, wantTries: 1, wantMultis: 1},
+		{at: 179 * sec, wantTries: 1, wantMultis: 1},
+		{at: 180 * sec, wantTries: 2, wantMultis: 2},
+		{at: 419 * sec, reply: allow, wantTries: 2, wantMultis: 2},
+		{at: 420 * sec, wantTries: 3, wantMultis: 3, wantRecovered: 1},
 	}
 
 	for _, step := range steps {
@@ -164,11 +185,136 @@ func TestProvider_TransactionRecoversFromANoPerm(t *testing.T) {
 		require.NoError(t, prov.Contains(ctx, lookups), "at %s", step.at)
 		assert.Equal(t, []segment.State{segment.Member}, states(lookups), "the answer at %s", step.at)
 
-		assert.Equal(t, step.wantCommands, srv.count("multi")-base, "MULTIs at %s", step.at)
+		awaitTries(t, prov, step.wantTries)
+
+		assert.Equal(t, step.wantTries, prov.Status().TransactionTries, "tries at %s", step.at)
+		assert.Equal(t, step.wantMultis, uint64(srv.count("multi")-base), "MULTIs at %s", step.at)
 		assert.Equal(t, step.wantRecovered == 1, prov.Status().Transaction, "state at %s", step.at)
 		assert.Equal(t, step.wantRecovered, strings.Count(logs.String(), lineBackMulti), "INFO at %s", step.at)
 		assert.Equal(t, 1, strings.Count(logs.String(), lineWarnMulti), "one WARN, never more, at %s", step.at)
 	}
+
+	// the call after the recovery runs in a transaction again: one MULTI of its own
+	require.NoError(t, prov.Contains(ctx, lookups))
+	assert.Equal(t, uint64(4), uint64(srv.count("multi")-base))
+}
+
+// TestProvider_TransactionRecheckIsOffTheEvaluationPath: with the transaction denied and the recheck due, 8 evaluations
+// at once make one round trip each (the counter of the provider), the recheck is one try from the background, and the
+// try is no round trip of an evaluation.
+func TestProvider_TransactionRecheckIsOffTheEvaluationPath(t *testing.T) {
+	t.Parallel()
+
+	const callers = 8
+
+	srv := loaded(t)
+	srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+	clk := &stepClock{}
+	clk.at(0)
+
+	counters := &valkeysegment.Counters{}
+	opts := atomicOptions(counters)
+	opts.Now = clk.Now
+
+	prov := newProvider(t, srv, opts)
+	ctx, _ := loggedContext(t)
+
+	require.NoError(t, prov.Init(ctx))
+
+	before := counters.Snapshot().RoundTrips
+
+	clk.at(60 * sec) // the first try is due
+
+	var wg sync.WaitGroup
+
+	errs := make([]error, callers)
+
+	for i := range callers {
+		wg.Go(func() {
+			errs[i] = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+		})
+	}
+
+	wg.Wait()
+
+	assert.Equal(t, make([]error, callers), errs)
+
+	awaitTries(t, prov, 1)
+
+	assert.Equal(t, uint64(1), prov.Status().TransactionTries, "one try, whatever the number of callers")
+	assert.Equal(t, uint64(callers), counters.Snapshot().RoundTrips-before, "one round trip for each evaluation")
+	assert.Equal(t, 1, srv.count("multi")-1, "the one MULTI is the try (Init sent the other)")
+}
+
+// TestProvider_RecheckIgnoresACallerThatLeft: a call whose context has ended at the instant a recheck is due makes no
+// try and moves nothing: the next call finds the schedule where it was and tries (the transaction after the first
+// minute, the metadata after its first minute).
+func TestProvider_RecheckIgnoresACallerThatLeft(t *testing.T) {
+	t.Parallel()
+
+	t.Run("transaction", func(t *testing.T) {
+		t.Parallel()
+
+		srv := loaded(t)
+		srv.refuseWith(cmdMULTI, replyNoPermMulti)
+
+		clk := &stepClock{}
+		clk.at(0)
+
+		opts := atomicOptions(nil)
+		opts.Now = clk.Now
+
+		prov := newProvider(t, srv, opts)
+		ctx, _ := loggedContext(t)
+
+		require.NoError(t, prov.Init(ctx))
+
+		lookups := []segment.Lookup{lk(segBeta, idAlice)}
+		gone, leave := context.WithCancel(ctx)
+		leave()
+
+		clk.at(60 * sec)
+		require.Error(t, prov.Contains(gone, lookups))
+		assert.Zero(t, prov.Status().TransactionTries, "no try for a call that left")
+
+		srv.refuse("")
+
+		clk.at(61 * sec)
+		require.NoError(t, prov.Contains(ctx, lookups))
+		awaitTries(t, prov, 1)
+		assert.True(t, prov.Status().Transaction, "the schedule was not pushed out: the next call tried at 61 s")
+	})
+
+	t.Run("metadata", func(t *testing.T) {
+		t.Parallel()
+
+		srv := newStubServer(t)
+		srv.refuseWith(nameHMGet, replyNoPermHMGet)
+		writeMeta(srv, snapAlpha, 3)
+
+		clk := &stepClock{}
+		clk.at(0)
+
+		prov := metaProviderOn(t, srv, clk.Now, snapAlpha)
+		ctx, _ := loggedContext(t)
+
+		require.NoError(t, prov.Init(ctx))
+		require.True(t, prov.Status().MetadataDenied)
+
+		gone, leave := context.WithCancel(ctx)
+		leave()
+
+		clk.at(60 * sec)
+
+		_ = prov.RefreshMeta(gone)
+
+		srv.refuse("")
+
+		clk.at(61 * sec)
+		require.NoError(t, prov.RefreshMeta(ctx))
+		assert.False(t, prov.Status().MetadataDenied, "the schedule was not pushed out: the next call tried at 61 s")
+	})
 }
 
 func metaProviderOn(

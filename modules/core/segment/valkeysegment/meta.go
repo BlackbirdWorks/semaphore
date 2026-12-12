@@ -328,7 +328,12 @@ func (p *Provider) retryMeta(ctx context.Context) {
 		err = answer.Error()
 	}
 
-	if err != nil && !isWrongType(err) {
+	switch {
+	case err != nil && ctx.Err() != nil:
+		p.metaCheck.release() // the caller left: no answer of the store, the schedule stays as it was
+
+		return
+	case err != nil && !isWrongType(err):
 		p.metaCheck.failed(p.now())
 
 		return

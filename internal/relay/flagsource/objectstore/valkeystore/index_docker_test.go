@@ -5,7 +5,9 @@ package valkeystore_test
 import (
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -76,18 +78,19 @@ func seedFlags(tb testing.TB, admin *admin, prefix string, indexed bool) {
 	}
 }
 
-// With 200 flags and 100,000 other keys in the database, a full read through the index does not walk the keys, and the
-// same database without the index is read by a SCAN of all of them and serves the same flags.
+// With 200 flags and 100,000 other keys in the database, the first full read walks the keys once (the drift scan) and a
+// full read 10 minutes later through the index does not; the same database without the index is read by a SCAN of all
+// of them at every full read. Both serve the same flags.
 func TestDocker_ValkeyStore_FullReadWithForeignKeys(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		indexed   bool
-		wantScans bool
+		name         string
+		indexed      bool
+		wantScanRuns int
 	}{
-		{name: "with the sorted set", indexed: true, wantScans: false},
-		{name: "without the sorted set", indexed: false, wantScans: true},
+		{name: "with the sorted set", indexed: true, wantScanRuns: 1},
+		{name: "without the sorted set", indexed: false, wantScanRuns: 2},
 	}
 
 	for _, tt := range tests {
@@ -101,22 +104,75 @@ func TestDocker_ValkeyStore_FullReadWithForeignKeys(t *testing.T) {
 			seedFlags(t, admin, prefixGOFF, tt.indexed)
 			require.NoError(t, admin.Do(t.Context(), admin.B().ConfigResetstat().Build()).Error())
 
-			store := realStore(t, server, goffFile(prefixGOFF))
+			var elapsed atomic.Int64
+
+			store := realStore(t, server, func(cfg *valkeystore.Config) {
+				goffFile(prefixGOFF)(cfg)
+				cfg.Timing.Elapsed = func() time.Duration { return time.Duration(elapsed.Load()) }
+			})
 
 			first, err := read(t.Context(), store, goffKey, "")
 			require.NoError(t, err)
 			assert.Equal(t, dockerFlags, strings.Count(string(first.Bytes), `"defaultRule"`))
 
-			scans := commandCalls(t, admin, "scan")
+			scanned := commandCalls(t, admin, "scan")
+			assert.GreaterOrEqual(t, scanned, dockerForeign/scanCount, "the first read walks the whole database")
 
-			if tt.wantScans {
-				assert.GreaterOrEqual(t, scans, dockerForeign/scanCount, "the SCAN walks the whole database")
-			} else {
-				assert.Zero(t, scans, "no SCAN: the flags come from the index")
-				assert.Equal(t, dockerFlags, commandCalls(t, admin, "strlen"), "one STRLEN for each flag and no more")
-			}
+			elapsed.Store(int64(11 * time.Minute)) // past the backstop: the next read is a full read
+
+			second, err := read(t.Context(), store, goffKey, "")
+			require.NoError(t, err)
+			assert.Equal(t, dockerFlags, strings.Count(string(second.Bytes), `"defaultRule"`))
+
+			scans := commandCalls(t, admin, "scan")
+			assert.Equal(t, tt.wantScanRuns*scanned, scans, "SCAN calls: one pass for each scan of the two full reads")
 		})
 	}
+}
+
+// The set lists 3 of the 5 keys under the prefix: all 5 are served at the start (as when every full read was a SCAN).
+// A sixth key that nobody lists is served after the next drift scan and not before.
+func TestDocker_ValkeyStore_PartialSetServesEveryKey(t *testing.T) {
+	t.Parallel()
+
+	const listed = 3
+
+	server := segmenttest.StartServer(t, segmenttest.ValkeyImage)
+	admin := adminOn(t, server)
+
+	for i := range 5 {
+		name := "f" + pad(i)
+
+		if i < listed {
+			require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, name, flagOne))
+		} else {
+			set(t, admin, prefixGOFF+name, flagOne)
+		}
+	}
+
+	var elapsed atomic.Int64
+
+	store := realStore(t, server, func(cfg *valkeystore.Config) {
+		goffFile(prefixGOFF)(cfg)
+		cfg.Timing.Elapsed = func() time.Duration { return time.Duration(elapsed.Load()) }
+	})
+
+	first, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, 5, strings.Count(string(first.Bytes), `"defaultRule"`), "5 of 5 served, 3 listed")
+
+	set(t, admin, prefixGOFF+"f0005", flagOne)
+	elapsed.Store(int64(11 * time.Minute))
+
+	second, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, 5, strings.Count(string(second.Bytes), `"defaultRule"`), "no sixth key before the next scan")
+
+	elapsed.Store(int64(61 * time.Minute))
+
+	third, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, 6, strings.Count(string(third.Bytes), `"defaultRule"`), "a sixth key after the drift scan")
 }
 
 // A read-only replica (a secondary region of a Global Datastore) serves a full read through the index, a read that

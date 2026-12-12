@@ -67,6 +67,7 @@ type Provider struct {
 	// again.
 	metaCheck recheck
 	txCheck   recheck
+	txTries   atomic.Uint64
 	timeout   time.Duration
 	maxID     int
 	closeOnce sync.Once
@@ -637,6 +638,9 @@ type Status struct {
 	// MetadataDenied is true while the store denies the read of the metadata of the segments that follow it (no
 	// HMGET): the same schedule of tries turns it back to false when the permission is granted.
 	MetadataDenied bool
+	// TransactionTries is the number of tries to turn the transaction back on that have ended. A try is one
+	// MULTI/EXEC round trip made in the background; it is not counted in the round trips of an evaluation.
+	TransactionTries uint64
 }
 
 // Status returns a snapshot of the health of the provider.
@@ -647,7 +651,8 @@ func (p *Provider) Status() Status {
 		Closed:      p.closed.Load(),
 		Transaction: p.tx.Load(),
 
-		MetadataDenied: p.metaOff.Load(),
+		MetadataDenied:   p.metaOff.Load(),
+		TransactionTries: p.txTries.Load(),
 	}
 }
 
@@ -1012,13 +1017,36 @@ func (p *Provider) disableTx(ctx context.Context) {
 			"wait up to 15 minutes, and goes back to the transaction when it is allowed")
 }
 
-// retryTx tries the transaction again when it is off for a refusal and the time of the next try has come: one lookup
-// command in MULTI/EXEC. It is back on when the command runs; any other reply (a refusal, a timeout, LOADING) leaves
-// it off until the next try.
-func (p *Provider) retryTx(ctx context.Context) {
+// startRetryTx hands the try of the transaction to the background when it is off for a refusal and the time of the next
+// try has come: the one caller that claims the try starts it and goes on with its own lookup at once, so that no
+// evaluation waits for the try, pays its round trip or its timeout (one evaluation is one round trip). The try runs
+// under the timeout of the provider, on a context that the caller cannot cancel (it ends with Shutdown), and is counted
+// in [Status].TransactionTries, never in the round trips of an evaluation.
+func (p *Provider) startRetryTx(ctx context.Context) {
 	if p.txExplicit || p.tx.Load() || !p.txCheck.claim(p.now()) {
 		return
 	}
+
+	if !p.admit() {
+		p.txCheck.release()
+
+		return
+	}
+
+	own := context.WithoutCancel(ctx) // the logger and the values of the caller, not its end
+
+	panicguard.Go(own, "valkey segment transaction recheck", func() {
+		defer p.inflight.Done()
+
+		p.retryTx(own)
+	})
+}
+
+// retryTx is the try of the transaction: one lookup command in MULTI/EXEC. It is back on when the command runs; any
+// other reply (a refusal, a timeout of the provider, LOADING) leaves it off until the next try. A try that ended
+// because Shutdown began is no failed try: the schedule is left as it was.
+func (p *Provider) retryTx(ctx context.Context) {
+	defer p.txTries.Add(1)
 
 	// a call that reached the transaction had a segment, so there is a probe; the first lookup probe is the command, a
 	// read of the first probe otherwise
@@ -1034,7 +1062,12 @@ func (p *Provider) retryTx(ctx context.Context) {
 	out := make([]reply, 1)
 	p.transaction(callCtx, cmd, []int{0}, out)
 
-	if out[0].err != nil {
+	switch {
+	case out[0].err != nil && p.stopCtx.Err() != nil:
+		p.txCheck.release()
+
+		return
+	case out[0].err != nil:
 		p.txCheck.failed(p.now())
 
 		return
@@ -1160,7 +1193,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	p.retryTx(ctx)
+	p.startRetryTx(ctx)
 
 	wasTx := p.tx.Load()
 	replies, trips := p.do(callCtx, cmds, p.loneOf(steps))

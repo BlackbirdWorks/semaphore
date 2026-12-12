@@ -4,7 +4,9 @@ package valkeystore_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -41,6 +43,37 @@ func benchFullRead(b *testing.B, indexed bool) {
 	}
 }
 
+// BenchmarkFullRead_Indexed is the first read of a store: the members and the one drift scan that it runs at the start.
 func BenchmarkFullRead_Indexed(b *testing.B) { benchFullRead(b, true) }
+
+// BenchmarkFullRead_IndexedSteady is a full read of a store that has scanned already (a backstop of 1 ms here, so
+// each read is a full one, all inside the hour of the first scan): the members only, no SCAN.
+func BenchmarkFullRead_IndexedSteady(b *testing.B) {
+	server := segmenttest.StartServer(b, segmenttest.ValkeyImage)
+	admin := adminOn(b, server)
+
+	seedForeign(b, admin, benchForeign)
+	seedFlags(b, admin, prefixGOFF, true)
+
+	var elapsed atomic.Int64
+
+	store := realStore(b, server, func(cfg *valkeystore.Config) {
+		cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
+		cfg.Timing.BackstopEvery = time.Millisecond
+		cfg.Timing.Elapsed = func() time.Duration { return time.Duration(elapsed.Load()) }
+	})
+
+	_, err := read(context.Background(), store, goffKey, "")
+	require.NoError(b, err)
+
+	b.ResetTimer()
+
+	for b.Loop() {
+		elapsed.Add(int64(time.Millisecond)) // the backstop is 1 ms here: every read is a full read, inside the hour
+
+		_, err = read(context.Background(), store, goffKey, "")
+		require.NoError(b, err)
+	}
+}
 
 func BenchmarkFullRead_Scan(b *testing.B) { benchFullRead(b, false) }

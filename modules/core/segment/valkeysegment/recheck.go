@@ -63,3 +63,11 @@ func (r *recheck) done() {
 
 	r.delay, r.busy = 0, false
 }
+
+// release ends a try that did not run to an answer (the relay is stopping): the schedule stays as it was.
+func (r *recheck) release() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.busy = false
+}
