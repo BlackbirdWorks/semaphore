@@ -51,6 +51,7 @@ error. Useful parts of its `config` section:
 | `staleness` | Time of the last confirmation by the source, and its age in seconds |
 | `lastApplied`, `lastRejected` | The last applied and the last rejected change |
 | `pendingRestart` | Settings changed in the file that wait for a restart |
+| `events` | The queue, each exporter and notifier. An exporter shows `readOnly` (`true` while its destination refuses writes) and `lastError`. `events.usage` is there only while an exporter takes `usage`: `flags` (flags with a counter), `pending`, `windows` (windows that ended), `queued` and `deferred` (the two counts of `semaphore_usage_records_total`) |
 
 ## Metrics
 
@@ -67,7 +68,11 @@ and build information.
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
 | `semaphore_http_panics_recovered_total` | Request panics that the relay recovered, by `listener` (`api`, `ops`). Both series start at 0. Alert on any increase |
-| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`retry_exhausted`, `not_public`, `drain`, `panic` and the others) |
+| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`, `not_public`, `panic`) |
+| `semaphore_exporter_read_only` | By `exporter` and `kind`: `1` while the destination of the exporter is read-only (a replica), `0` otherwise and for the kinds that cannot tell. Only the `valkey` and `redis` usage exporters tell |
+| `semaphore_usage_records_total` | Usage records by `result`: `queued` (an exporter took the record) and `deferred` (the queue refused it, its count goes into the next window). Present while an exporter takes `usage` |
+| `semaphore_usage_flags_pending` | Flags that hold a usage count that the next window will report. Present while an exporter takes `usage` |
+| `semaphore_all_flag_not_modified_total` | Bulk evaluation requests answered `304` from the tag the client sent, with no flag evaluated. Each one also adds to `semaphore_all_flag_evaluations_total` and to the usage counts, as the `200` it replaces would |
 
 Series carry connection and exporter names, never a flag, flag set or key, unless you turn on `perFlagLabels` (flag
 key on the bulk evaluation counter) or `perSegmentLabels` (segment names, capped by `maxSegmentLabels`). Set
