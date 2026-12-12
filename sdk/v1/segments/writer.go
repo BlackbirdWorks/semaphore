@@ -249,6 +249,8 @@ type Writer struct {
 }
 
 // New returns a writer of the segments, over a store adapter.
+//
+// Errors: [ErrBadDefinition], [ErrKeyOverlap], [ErrBadOptions].
 func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,

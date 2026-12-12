@@ -108,12 +108,17 @@ func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
 // Set makes the members of the segment exactly the given list: it reads what the store holds, compares, and sends
 // only what differs, under the lock of the segment. The same list again writes nothing and announces nothing. The
 // Report is nil only for a call that was refused before it touched the store (see [Report]).
+//
+// Errors (errors.Is): [ErrUnknownSegment], [ErrEmptyInput], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost], [ErrStore],
+// [ErrPartial], [ErrNotAnnounced], [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType], [ErrBadReply].
 func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.setHeld(ctx, name, segmentadmin.NewSliceSource(members), opts, nil)
 }
 
 // SetFrom is [Writer.Set] for an input that streams the members. An input that yields an error ends the call with it,
 // except [Reject], which counts a line that holds no id.
+//
+// Errors: as [Writer.Set], and the error of the input.
 func (w *Writer) SetFrom(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {
@@ -150,11 +155,15 @@ func (w *Writer) setHeld(
 // Add adds members to the segment and leaves the others as they are. The list is in memory, so the store judges the
 // final list once, before the first write, as it does for [Writer.Set]: a list that would not fit (a store with a
 // limit on the size of a segment) is refused whole, and nothing is written. The Report is as for [Writer.Set].
+//
+// Errors: as [Writer.Set].
 func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.change(ctx, name, segmentadmin.NewSliceSource(members), false, opts, members)
 }
 
 // AddFrom is [Writer.Add] for an input that streams the members (see [Writer.SetFrom]).
+//
+// Errors: as [Writer.SetFrom].
 func (w *Writer) AddFrom(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {
@@ -165,11 +174,15 @@ func (w *Writer) AddFrom(
 }
 
 // Remove takes members out of the segment and leaves the others as they are. The Report is as for [Writer.Set].
+//
+// Errors: as [Writer.Set].
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
 	return w.change(ctx, name, segmentadmin.NewSliceSource(members), true, opts, nil)
 }
 
 // RemoveFrom is [Writer.Remove] for an input that streams the members (see [Writer.SetFrom]).
+//
+// Errors: as [Writer.SetFrom].
 func (w *Writer) RemoveFrom(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
 ) (*Report, error) {
@@ -1235,6 +1248,9 @@ func (r *run) applyAll(ctx context.Context, src source, remove bool) error {
 // A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
 // Bump takes the lock of the segment like every other write: when another writer holds it, Bump writes nothing and
 // returns [ErrWriterRunning], so it never clears or races the mark of a writer that may still run.
+//
+// Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost], [ErrStore], [ErrNotAnnounced],
+// [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
 func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
 	return w.announceOnly(ctx, name, func(r *run) { r.force = true })
 }

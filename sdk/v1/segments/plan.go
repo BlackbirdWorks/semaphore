@@ -49,6 +49,8 @@ type Diff struct {
 //
 // The ids that the diff shows are what the store holds now. A limit of the store on the size of a segment is
 // not checked here: [Diff.Apply] refuses a list that does not fit, before it writes.
+//
+// Errors: [ErrUnknownSegment], [ErrEmptyInput], [ErrStore], [ErrMetaUnreadable], [ErrMetaKeyType], [ErrBadReply].
 func (w *Writer) Diff(ctx context.Context, name string, members []string, opts ...CallOption) (*Diff, error) {
 	calls := append(slices.Clone(opts), func(c *callConfig) { c.dryRun = true })
 
@@ -119,6 +121,8 @@ func (d *Diff) Removes() iter.Seq[string] { return slices.Values(d.removes) }
 // ended while it waited). It returns [ErrReadOnly] on a read-only endpoint, [ErrLockLost] when the lock
 // was taken, [ErrWriterRunning] while another writer holds it, and [ErrApplied] when the diff was applied before.
 // Two calls on one diff run one after the other; a call that waits returns the error of its context when that ends.
+//
+// Errors: [ErrApplied], [ErrStale], and those of [Writer.Set].
 //
 // Apply does not trust a version that it saved: it reads the store once more under the lock, which costs one more scan
 // of the segment. Why: the one check works for a segment that has no metadata (hand-managed keys) as for one that has,

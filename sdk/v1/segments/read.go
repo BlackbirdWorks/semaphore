@@ -98,6 +98,8 @@ func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
 // SMEMBERS or KEYS), a page at a time, so memory stays bounded whatever the size. The error, if any, ends the
 // iteration as its last item. A member may come twice when the segment changes during the scan. Stop the iteration
 // with break; the scan stops with it.
+//
+// Errors: [ErrUnknownSegment], [ErrStore].
 func (w *Writer) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		seg, err := w.segment(name)
@@ -123,6 +125,8 @@ func (w *Writer) Members(ctx context.Context, name string) iter.Seq2[string, err
 }
 
 // Stat reads the number of members, the version key and the metadata of a segment.
+//
+// Errors: [ErrUnknownSegment], [ErrStore], [ErrMetaUnreadable], [ErrBadMeta].
 func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 	seg, err := w.segment(name)
 	if err != nil {
