@@ -131,6 +131,18 @@ func ExampleNew() {
 	// Output: [old]
 }
 
+// Total is the count of one flag since an instant.
+func ExampleClient_Total() {
+	store := usagetest.NewStore()
+	store.Add(usage.Flag{FlagSet: setDefault, Key: "busy"}, at(nowDay, 9, 0), 3)
+
+	reader := usage.New(store, usage.WithClock(now))
+	total, _ := reader.Total(context.Background(), at(nowDay, 0, 0), usage.Flag{FlagSet: setDefault, Key: "busy"})
+
+	_, _ = fmt.Println(total.Flag.Key, total.Count)
+	// Output: busy 3
+}
+
 // A [usage.FlagSet] selector reads every flag of a flag set that has usage.
 func ExampleFlagSet() {
 	store := usagetest.NewStore()

@@ -32,6 +32,7 @@ func (c *Client) NeverUsed(ctx "context".Context, known ...Flag) ([]Flag, error)
 func (c *Client) SeriesBetween(
 	ctx "context".Context, from, until "time".Time, gran Granularity, sel ...Selector,
 ) (SeriesWindow, error)
+func (c *Client) Total(ctx "context".Context, from "time".Time, flag Flag) (FlagTotal, error)
 func (c *Client) UnusedSince(ctx "context".Context, flagSet FlagSet, since "time".Time, page Page) (FlagPage, error)
 func New(backend Store, opts ...Option) *Client
 func ParseGranularity(text string) (Granularity, error)

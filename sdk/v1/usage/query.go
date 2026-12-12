@@ -255,6 +255,18 @@ func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector)
 	return win.Totals, err
 }
 
+// Total is the count of one flag from the instant until now: [Client.FlagsFrom] for a single flag, without the slice.
+// A flag with no usage data is a zero count, not an error; the period is rounded outward like that of FlagsFrom
+// ([FlagTotal.From] says to what).
+func (c *Client) Total(ctx context.Context, from time.Time, flag Flag) (FlagTotal, error) {
+	totals, err := c.FlagsFrom(ctx, from, flag)
+	if err != nil {
+		return FlagTotal{}, err
+	}
+
+	return totals[0], nil
+}
+
 // SeriesBetween implements [Reader].
 func (c *Client) SeriesBetween(
 	ctx context.Context, from, until time.Time, gran Granularity, sel ...Selector,
