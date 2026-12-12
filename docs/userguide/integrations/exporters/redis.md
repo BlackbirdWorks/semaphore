@@ -104,6 +104,7 @@ func newReader(client redis.UniversalClient) (*usage.Client, error) {
   - When some flag sets fail transiently, committed sets are remembered so resends do not double-count them.
   - After 65,536 written records are remembered across retries, flag sets that fail three flushes in a row over at least a minute are dropped and counted in `Dropped`.
 - Permanent per-command refusals (`NOPERM`, `WRONGTYPE`, `ERR`) drop only the refused command or flag set and increment `Dropped`.
+  A refused command that carries no count (the expiry, the last-use key, the marker) loses nothing: the relay logs "the usage exporter runs without a command that the store refuses for good: no count is lost" with the command name, and `Dropped` stays as it was.
 - A flush attempt the server does not answer ends at the attempt timeout (`30s` by default); the manager's retry budget and flush interval do not extend an individual attempt timeout.
 - The connection must not set `maxRetries` (leave it out, or set `-1`): the exporter never lets the client send a transaction again, because a repeat after a read timeout would count twice. A lost answer is settled by the delivery marker. A connection with `maxRetries` of `0` or more is refused when the relay builds the exporter, with the key `connection.maxRetries` in the message.
 - A connection of type `valkey` needs `kind: valkey`, and a connection of type `redis` needs `kind: redis`.
