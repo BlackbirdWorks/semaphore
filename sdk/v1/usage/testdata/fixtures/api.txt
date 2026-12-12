@@ -88,25 +88,6 @@ type Option func(*config)
 type Period struct {
 	From, To "time".Time
 }
-type Reader interface {
-	FlagsFrom(ctx "context".Context, from "time".Time, sel ...Selector) ([]FlagTotal, error)
-
-	FlagsHourly(ctx "context".Context, sel ...Selector) ([]FlagSeries, error)
-
-	FlagsDaily(ctx "context".Context, sel ...Selector) ([]FlagSeries, error)
-
-	FlagsBetween(ctx "context".Context, from, to "time".Time, sel ...Selector) (Window, error)
-
-	SeriesBetween(ctx "context".Context, from, to "time".Time, gran Granularity, sel ...Selector) (SeriesWindow, error)
-
-	LastUsed(ctx "context".Context, sel ...Selector) ([]FlagLastUsed, error)
-
-	UnusedSince(ctx "context".Context, flagSet FlagSet, since "time".Time, page Page) (FlagPage, error)
-
-	Horizon(ctx "context".Context) ("time".Time, error)
-
-	NeverUsed(ctx "context".Context, known ...Flag) ([]Flag, error)
-}
 type Selector interface {
 	// contains filtered or unexported methods
 }

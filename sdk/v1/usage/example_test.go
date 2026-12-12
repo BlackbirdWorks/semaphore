@@ -103,8 +103,13 @@ func ExampleClient_UnusedSince() {
 	// [{default brand-new}]
 }
 
-// quietFlags is a function of a control plane: it depends on [usage.Reader], not on a Valkey client.
-func quietFlags(ctx context.Context, reader usage.Reader, flagSet string, since time.Time) ([]string, error) {
+// flagReader is the one method that quietFlags needs, defined where it is used; *usage.Client implements it.
+type flagReader interface {
+	UnusedSince(ctx context.Context, flagSet usage.FlagSet, since time.Time, page usage.Page) (usage.FlagPage, error)
+}
+
+// quietFlags is a function of a control plane: it depends on a small interface of its own, not on a Valkey client.
+func quietFlags(ctx context.Context, reader flagReader, flagSet string, since time.Time) ([]string, error) {
 	page, err := reader.UnusedSince(ctx, usage.FlagSet{Name: flagSet}, since, usage.Page{})
 	if err != nil {
 		return nil, fmt.Errorf("quiet flags: %w", err)
@@ -118,7 +123,7 @@ func quietFlags(ctx context.Context, reader usage.Reader, flagSet string, since 
 	return keys, nil
 }
 
-// A test of a control plane uses the in-memory store of package usagetest instead of a fake of [usage.Reader].
+// A test of a control plane uses the in-memory store of package usagetest instead of a fake of the interface.
 func ExampleNew() {
 	store := usagetest.NewStore()
 	store.Add(usage.Flag{FlagSet: setDefault, Key: "old"}, at(nowDay-5, 10, 0), 1)

@@ -50,7 +50,7 @@ func WithDailyRetention(d time.Duration) Option {
 }
 
 // WithLastUsedRetention tells the client how long the writer keeps the last use of a flag; zero or less says it never
-// prunes. Without it [Reader.Horizon] is the zero time ("unknown": the client was not told that the writer forgets).
+// prunes. Without it [Client.Horizon] is the zero time ("unknown": the client was not told that the writer forgets).
 func WithLastUsedRetention(d time.Duration) Option {
 	return func(c *config) { c.lastUsed = retention{d: d, known: true} }
 }
@@ -58,7 +58,7 @@ func WithLastUsedRetention(d time.Duration) Option {
 // WithClock sets the clock; the default is [time.Now]. The client tests a bucket against the told retention with it.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
-// Client implements [Reader] over a [Store]. It holds only the store, the clock and the settings: it is safe for
+// Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the settings: it is safe for
 // concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
 // zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
 type Client struct {
@@ -67,8 +67,6 @@ type Client struct {
 	hourly, daily retention
 	lastUsed      retention
 }
-
-var _ Reader = (*Client)(nil)
 
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
 // example valkeystore.New). A nil store is not a panic: every call of the client returns [ErrNilStore] (not wrapped in
