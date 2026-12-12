@@ -535,7 +535,7 @@ func (c copyBody) send(req *http.Request) (*http.Response, error) {
 func (*Server) writeJSON(w http.ResponseWriter, value any) {
 	body, err := json.Marshal(value, jsonkit.Wire())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, "the fake could not encode its answer", http.StatusInternalServerError)
 
 		return
 	}
