@@ -171,13 +171,24 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it |
+| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The import lock has its own life of one minute, renewed by every batch, so a killed import blocks the segment for a minute at most |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
 | `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
 | `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |
 | `--interval` | duration | `1m` | `sync`: time between checks |
 | `--once` | bool | `false` | `sync`: check once and exit |
 | `--scan-limit` | int | `100000` | `stat`: most keys counted for a `keys` layout |
+
+### Read-only endpoints and the cost of a full read
+
+- A write against a read-only endpoint (a replica, or the secondary region of a global datastore) fails with one line
+  ("the store is read-only (a replica): point the segment at the writable endpoint") and exit code 4. Nothing is
+  written. Point the segment at the primary's endpoint. In the SDK the error matches `segments.ErrReadOnly` and
+  `segments.ErrStore`.
+- A change of the whole list (`import --diff`, `Set`) reads the whole segment: a `set` layout with `SSCAN` pages of
+  10,000 members, a `keys` layout with `SCAN` over every key of the database (on a cluster, the primaries at the same
+  time). For a `keys` layout the cost grows with the number of keys in the database, not only with the segment, because
+  the layout has no index of its members. Keep a `keys` segment in a database of its own when it is large.
 
 ## Limits
 

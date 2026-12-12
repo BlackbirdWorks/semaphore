@@ -200,7 +200,7 @@ metadata is in the slot of the default key of a set.
     keys on Valkey and Redis, 25 items on DynamoDB). A lock lost after that renewal lets through that one request and
     no more.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
-  - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
+  - `semaphore-cli segment import` and `sync` take the same lock as the writer (one minute, renewed by every batch and while the input is read) and keep their staging key for `--temp-ttl` (default one hour).
   - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
