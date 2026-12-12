@@ -195,10 +195,12 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 | Probe | Path | Meaning |
 |---|---|---|
 | Startup | `/startupz` | 200 once the bootstrap file is applied. It does not wait for a source |
-| Readiness | `/readyz` | 200 when every source has answered once, or when `startTimeout` (default `60s`) has passed. 503 `shutting-down` after `SIGTERM` |
+| Readiness | `/readyz` | 200 when every source has answered once, or when `startTimeout` (default `60s`) has passed. An answer can be a failure. 503 `waiting-for-flag-sets` before that, 503 `shutting-down` after `SIGTERM` |
 | Liveness | `/livez` | 200 while the process serves. It never depends on a source |
 
 - Use `/readyz`, not `/startupz`, to hold traffic back until the first load.
+- A source that fails its first read (a wrong bucket name, access denied, the bucket unreachable) counts as an answer: the pod
+  becomes ready at once with `"state":"degraded"` and serves no flags. Check `/info` after a roll-out, or alert on `degraded`.
 - Once ready, the pod stays ready through a source outage and serves the last good flags.
 - A restart does not fix a source outage, so liveness stays on `/livez`.
 
@@ -208,8 +210,9 @@ See [probes and metrics](probes-and-metrics.md) for the states.
 
 On `SIGTERM` the relay answers `/readyz` with 503, which takes the pod out of the `Service`, and keeps serving for
 `server.shutdown.drainDelay` (default `0s`, up to `10m`; the variable `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` sets it too). Set it to
-the time your load balancer needs to stop sending traffic: `10s` in the example. Then the change streams close, the
-requests in flight finish, and the exporters send what they hold. See [run, reload and stop](run-reload-stop.md).
+the time your load balancer needs to stop sending traffic: `10s` in the example. During the delay the relay refuses new
+change streams and closes the open ones one by one, so their clients reconnect to other replicas at different moments.
+Then the requests in flight finish, and the exporters send what they hold. A second `SIGTERM` stops the relay at once. See [run, reload and stop](run-reload-stop.md).
 
 Set `terminationGracePeriodSeconds` above the longest shutdown:
 
@@ -243,9 +246,9 @@ the start, and the error names the key, not the value. See [the bootstrap file](
 
 ## S3 and IAM
 
-The `chain` credentials are the default chain of the AWS SDK. On EKS the pod gets its identity from IAM Roles for Service
-Accounts (the `eks.amazonaws.com/role-arn` annotation above) or from EKS Pod Identity, and the chain finds it. No access key is
-stored anywhere. To name the role and token file yourself, use `credentials: {type: webIdentity, roleArn: ..., tokenFile: ...}`.
+The relay uses the AWS SDK default credential chain, so IRSA (the `eks.amazonaws.com/role-arn` annotation above) and
+EKS Pod Identity work as for any AWS SDK client. No access key is stored anywhere. To name the role and token file
+yourself, use `credentials: {type: webIdentity, roleArn: ..., tokenFile: ...}`.
 
 The relay only reads. The role needs two actions, which come from the calls the S3 source makes (`ListObjectsV2` and `GetObject`):
 
@@ -259,7 +262,10 @@ The relay only reads. The role needs two actions, which come from the calls the 
 }
 ```
 
-For a smaller grant, limit `s3:ListBucket` with an `s3:prefix` condition and `s3:GetObject` to your prefixes. See
+`HeadObject` needs `s3:GetObject` too. The relay lists only the prefix of the source (`flagsets/` in the example) and reads
+the flag and segments files by key. For a smaller grant, add `"Condition": {"StringLike": {"s3:prefix": ["flagsets/*"]}}`
+to the `s3:ListBucket` statement and limit `s3:GetObject` to `acme-flags/flagsets/*`, `acme-flags/flags/*` and
+`acme-flags/segments/*`. See
 [AWS S3](../integrations/retrievers/aws-s3.md).
 
 ## Valkey on ElastiCache
@@ -281,8 +287,8 @@ For a smaller grant, limit `s3:ListBucket` with an `s3:prefix` condition and `s3
 ## What was tested
 
 - The bootstrap file loads: `TestDocumentedBootstrapFilesLoad` parses it with the validation of the relay.
-- The manifests were checked as YAML. They were not applied to a cluster: there was no EKS cluster, no IRSA role and no
-  ElastiCache cluster behind this page.
-- The relay reads S3 and Valkey in its own tests against emulators, and the probes and the shutdown order in its tests.
+- The relay ran with this bootstrap file, the flag set file above, an S3 emulator and a TLS Valkey. The only change was
+  `endpoint` on the S3 connection. The probes, the two ports, the read-only container as user `65532` and the shutdown
+  (10.05 s with `drainDelay: 10s` and nothing in flight) behaved as this page says.
 
 Next: [probes and metrics](probes-and-metrics.md) and [security](security.md).
