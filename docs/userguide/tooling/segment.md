@@ -172,7 +172,8 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The import lock has its own life of one minute, renewed by every batch, so a killed import blocks the segment for a minute at most |
+| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The writer lock has its own life, see `--lock-ttl` |
+| `--lock-ttl` | duration | `1m` | `import`, `sync`, `add`, `remove`: life of the writer lock. The command renews it while it reads and writes, so a killed command blocks the segment for this long at most. One second or more: a smaller value is refused with `segments.ErrBadOptions` and nothing is written. The SDK option is `segments.WithLockTTL` |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
 | `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
 | `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |

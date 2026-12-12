@@ -26,6 +26,7 @@ type ImportCmd struct {
 	BatchSize        int           `default:"1000"         help:"${helpSegBatch}"   name:"batch-size"`
 	MaxLineBytes     int           `default:"65536"        help:"${helpSegMaxLine}" name:"max-line-bytes"`
 	TempTTL          time.Duration `default:"1h"           help:"${helpSegTTL}"     name:"temp-ttl"`
+	LockTTL          time.Duration `default:"1m"           help:"${helpSegLockTTL}" name:"lock-ttl"`
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
 	DryRun           bool          `help:"${helpSegDry}"   name:"dry-run"`
 	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
@@ -44,6 +45,8 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 			return wrapErr(err)
 		}
 		defer sess.close()
+
+		sess.lockTTL = cmd.LockTTL
 
 		stream, err := cmd.openObjects(ctx, sess, deps, opts)
 		if err != nil {
@@ -66,6 +69,8 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 	}
 	defer sess.close()
 
+	sess.lockTTL = cmd.LockTTL
+
 	return cmd.load(ctx, sess, src, "")
 }
 
@@ -82,8 +87,8 @@ func (cmd *ImportCmd) load(ctx context.Context, sess *session, src segmentadmin.
 // swapIn imports src. The fingerprint of a source that has one is recorded with the swap.
 func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmin.Source, fingerprint string) error {
 	rep, err := sess.swap(ctx, src, &segmentadmin.ImportOptions{
-		BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, AllowEmpty: cmd.AllowEmpty, DryRun: cmd.DryRun,
-		Fingerprint: fingerprint,
+		BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
+		DryRun: cmd.DryRun, Fingerprint: fingerprint,
 	})
 	if rep != nil {
 		reportErr := sess.report(ctx, cmd.Segment, rep)

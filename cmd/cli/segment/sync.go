@@ -26,6 +26,7 @@ type SyncCmd struct {
 	BatchSize        int           `default:"1000"         help:"${helpSegBatch}"    name:"batch-size"`
 	MaxLineBytes     int           `default:"65536"        help:"${helpSegMaxLine}"  name:"max-line-bytes"`
 	TempTTL          time.Duration `default:"1h"           help:"${helpSegTTL}"      name:"temp-ttl"`
+	LockTTL          time.Duration `default:"1m"           help:"${helpSegLockTTL}"  name:"lock-ttl"`
 	Interval         time.Duration `default:"1m"           help:"${helpSegInterval}" name:"interval"`
 	AllowEmpty       bool          `help:"${helpSegEmpty}" name:"allow-empty"`
 	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
@@ -46,7 +47,9 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		Reader: segmentadmin.ReaderOptions{
 			Format: segmentadmin.Format(cmd.Format), Column: cmd.Column, MaxLineBytes: cmd.MaxLineBytes,
 		},
-		Import: segmentadmin.ImportOptions{BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, AllowEmpty: cmd.AllowEmpty},
+		Import: segmentadmin.ImportOptions{
+			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
+		},
 	}
 
 	err := opts.Validate()
@@ -59,6 +62,13 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		return wrapErr(err)
 	}
 	defer sess.close()
+
+	sess.lockTTL = cmd.LockTTL
+
+	_, err = sess.writer(0) // a lock ttl that is too small fails here, not in every round
+	if err != nil {
+		return wrapErr(err)
+	}
 
 	source, err := objectSource(ctx, sess, cmd.From, cmd.SourceConnection, cmd.MaxObjects, deps)
 	if err != nil {
@@ -89,7 +99,8 @@ func (cmd *SyncCmd) apply(
 
 	return func(ctx context.Context, src segmentadmin.Source, fingerprint string) (*segmentadmin.Report, error) {
 		return sess.swap(ctx, src, &segmentadmin.ImportOptions{
-			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, AllowEmpty: cmd.AllowEmpty, Fingerprint: fingerprint,
+			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
+			Fingerprint: fingerprint,
 		})
 	}
 }

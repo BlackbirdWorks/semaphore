@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 
@@ -56,6 +57,7 @@ func HelpVars() kong.Vars {
 		"helpSegBatch":   "Ids of one SADD",
 		"helpSegMaxLine": "Longest line; a longer one is rejected",
 		"helpSegTTL":     "Life of the temporary key, refreshed by each batch",
+		"helpSegLockTTL": "Life of the writer lock, renewed while the command works; a command that dies holds the segment this long (one second or more)",
 		"helpSegEmpty":   "Accept an input with no id: the segment is emptied",
 		"helpSegDry": "Read and validate the input, write nothing; with --diff or a keys layout segment, print the " +
 			"planned counts",
@@ -97,9 +99,11 @@ type session struct {
 	res    *resolved
 	target *segmentadmin.Target
 	com    *Common
-	log    *slog.Logger
-	out    io.Writer
-	warn   io.Writer
+	// lockTTL is the life of the writer lock; zero means the default of the writer.
+	lockTTL time.Duration
+	log     *slog.Logger
+	out     io.Writer
+	warn    io.Writer
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {
@@ -462,6 +466,10 @@ func (s *session) writer(batch int) (*segments.Writer, error) {
 	}
 	if batch != 0 { // zero is the default; a negative size is refused by the writer
 		opts = append(opts, segments.WithBatchSize(batch))
+	}
+
+	if s.lockTTL != 0 {
+		opts = append(opts, segments.WithLockTTL(s.lockTTL)) // a ttl that is too small is refused by the writer
 	}
 
 	writer, err := segments.NewFromDocument(s.seg, s.res.doc, s.res.connName, opts...)
