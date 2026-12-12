@@ -56,6 +56,20 @@ type Definition struct {
 	Layout Layout
 }
 
+// withDefaults is the definition with the defaults of the writer applied: the one place that says what an empty mode
+// and an empty layout mean (a snapshot set).
+func (def Definition) withDefaults() Definition {
+	if def.Mode == "" {
+		def.Mode = ModeSnapshot
+	}
+
+	if def.Layout == "" {
+		def.Layout = LayoutSet
+	}
+
+	return def
+}
+
 func (def *Definition) check() error {
 	if !validName(def.Name) {
 		return fmt.Errorf("%w: %q is not 1 to %d characters of a-z, 0-9, _ and -", ErrBadDefinition, def.Name,
@@ -63,13 +77,13 @@ func (def *Definition) check() error {
 	}
 
 	switch def.Mode {
-	case "", ModeSnapshot, ModeLookup:
+	case ModeSnapshot, ModeLookup:
 	default:
 		return fmt.Errorf("%w: %s: mode must be snapshot or lookup", ErrBadDefinition, def.Name)
 	}
 
 	switch def.Layout {
-	case "", LayoutSet:
+	case LayoutSet:
 	case LayoutKeys:
 		if def.Mode != ModeLookup {
 			return fmt.Errorf("%w: %s: the keys layout is for the lookup mode", ErrBadDefinition, def.Name)

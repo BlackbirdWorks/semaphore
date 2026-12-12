@@ -74,21 +74,22 @@ var (
 const (
 	// DefaultBatchSize is the members of one command.
 	DefaultBatchSize = 1000
-	// MaxBatchSize is the most members of one command.
-	MaxBatchSize = 100_000
 	// DefaultPipeline is how many commands go out in one round trip.
 	DefaultPipeline = 16
-	// MaxPipeline is the most commands of one round trip.
-	MaxPipeline = 1024
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
 	DefaultSwapShare = 0.5
 	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
 	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
 	// died holds the segment.
 	DefaultLockTTL = segmentadmin.DefaultLockTTL
+)
 
+const (
+	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
+	maxBatchSize = 100_000
+	// maxPipeline is the most commands of one round trip (the bound of [WithPipeline]).
+	maxPipeline = 1024
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
-
 	finishTimeout = 10 * time.Second
 	tries         = 3
 	retryDelay    = 100 * time.Millisecond
@@ -147,10 +148,10 @@ func WithNormalize(norm Normalization) Option { return func(c *config) { c.norma
 // bound.
 func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit } }
 
-// WithBatchSize sets the members of one command (default [DefaultBatchSize]).
+// WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
 func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
 
-// WithPipeline sets how many commands go out in one round trip (default [DefaultPipeline]).
+// WithPipeline sets how many commands go out in one round trip, 1 to 1024 (default [DefaultPipeline]).
 func WithPipeline(commands int) Option { return func(c *config) { c.pipeline = commands } }
 
 // WithLockTTL sets the life of the lock of a writer, renewed by every batch and during long reads (default
@@ -257,7 +258,7 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	}
 
 	for i := range defs {
-		def := defs[i]
+		def := defs[i].withDefaults()
 
 		err = def.check()
 		if err != nil {
@@ -288,10 +289,10 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 
 func (cfg *config) check() error {
 	switch {
-	case cfg.batch < 1 || cfg.batch > MaxBatchSize:
-		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, MaxBatchSize)
-	case cfg.pipeline < 1 || cfg.pipeline > MaxPipeline:
-		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, MaxPipeline)
+	case cfg.batch < 1 || cfg.batch > maxBatchSize:
+		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, maxBatchSize)
+	case cfg.pipeline < 1 || cfg.pipeline > maxPipeline:
+		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, maxPipeline)
 	case cfg.swapShare < 0 || cfg.swapShare > 1:
 		return fmt.Errorf("%w: swap share must be 0 to 1", ErrBadOptions)
 	case cfg.lockTTL < time.Second:
@@ -324,15 +325,7 @@ func NewFromDocument(
 }
 
 func (w *Writer) segmentOf(def *Definition) (*segment, error) {
-	layout := def.Layout
-	if layout == "" {
-		layout = LayoutSet
-	}
-
-	mode := def.Mode
-	if mode == "" {
-		mode = ModeSnapshot
-	}
+	layout, mode := def.Layout, def.Mode // withDefaults has filled both
 
 	key := def.Key
 	if key == "" {
