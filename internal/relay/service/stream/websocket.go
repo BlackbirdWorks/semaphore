@@ -744,7 +744,10 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 	set := w.index[client.flagset]
 
-	// a client that is not in the index (it left before) is not touched: the place must hold this very client
+	// a client that is not in the index (it left before) is not touched: the place must hold this very client.
+	// Deliberate defensive check, unreachable through the public API: every caller holds mutex and removes only a
+	// client that w.clients[conn] still holds (re-registration drops the replaced client once, in addLocked, and
+	// it is no longer in w.clients), and such a client is always at its slot. A wrong swap would corrupt the index.
 	slot := client.slot
 	if slot >= len(set) || set[slot] != client {
 		return

@@ -127,6 +127,10 @@ What the benchmarks of the relay do:
   `304` row.
 - `BenchmarkCollector`, `BenchmarkReload`, `BenchmarkRefusal` and `BenchmarkRefusalParallel` measure the event
   collector, a swap of a generation and the refusal of a bad key.
+- `BenchmarkReloadFormats` (`internal/relay/corehttp/reload_format_bench_test.go`) measures the reload of one flag file
+  in each format (YAML, JSON, TOML) at 100, 1,000 and 10,000 flags, for a file that does not change, one that changes
+  in 1% of its flags and one that changes in every flag. It reports allocations per operation; the time of a row is
+  noise below 5% on a busy machine. No result of it is listed in this page.
 - The engine, the rule engine, the stream fan-out and the load of flags have their own benchmarks in their packages.
 
 Rules for a benchmark: build the inputs before the timer, call `b.ReportAllocs()`, keep the result, and never call

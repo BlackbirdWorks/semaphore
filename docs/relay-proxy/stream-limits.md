@@ -97,6 +97,10 @@ at, and never of an older one. A late event of an older state is not sent.
   did not keep up (`write_timeout`, `write_error`, `queue_full`). A steady rate means clients that read too slowly.
 - `semaphore_streams_websocket_pending_messages` is the number of messages queued for clients, and
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
+- `semaphore_streams_websocket_flagsets` is the number of flag sets that have a connected WebSocket client.
+- `semaphore_streams_websocket_broadcast_visited_total` counts the WebSocket clients that flag change broadcasts looked
+  at. A broadcast looks at the clients of its own flag set only, so the rate follows the clients of the flag sets that
+  change, not all the clients of the relay.
 - `semaphore_streams_websocket_writes_deferred_total` counts the clients that waited for a writer because their flag set
   already held its 16. A rising rate means a flag set with clients that do not read.
 - `semaphore_streams_stale_events_total{transport}` counts the events that a stream did not write to a client because
