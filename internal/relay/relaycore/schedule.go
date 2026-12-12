@@ -19,8 +19,9 @@ import (
 // of the flags that have any (see [flagruntime.Engine.ScheduleTick]): it costs nothing for the others.
 const scheduleTick = time.Second
 
-// scheduleOperation is the name of the root span of a tick that found a change.
-const scheduleOperation = "schedule tick"
+// scheduleOperation is the operation of the root span of a tick that found a change: the span is named
+// "schedule tick", the component first.
+const scheduleOperation = "tick"
 
 // runSchedule is the loop of the schedule ticks, owned by the run context: each tick hands the time of the clock to
 // the engine, which queues one change for each flag set where a scheduled step took effect since the previous tick.

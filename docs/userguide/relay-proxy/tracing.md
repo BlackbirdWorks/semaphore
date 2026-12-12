@@ -51,7 +51,7 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 | `segments` | `segments accelerator check`, `segments store check`, `segments snapshot refresh`, `segments version check`, `segments hold refresh`, `segments transaction recheck` |
 | `eventqueue` | `eventqueue receive` |
 | `configsync` | `configsync check` |
-| `schedule` | `schedule schedule tick` (the component name comes first; one span for each tick that made a scheduled step take effect, with the attribute `semaphore.schedule.flagsets`, the number of flag sets it changed) |
+| `schedule` | `schedule tick` (one span for each tick that made a scheduled step take effect, with the attribute `semaphore.schedule.flagsets`, the number of flag sets it changed) |
 
 ### Calls to other services
 
