@@ -99,7 +99,7 @@ func benchLongest(b *testing.B, client valkey.Client) int64 {
 // the server and, with -benchmem, the bytes allocated by the client.
 func BenchmarkSet_largeSegment(b *testing.B) {
 	for _, layout := range []struct{ name, segment, command string }{
-		{name: "set", segment: segPlain, command: "sscan"},
+		{name: layoutSet, segment: segPlain, command: "sscan"},
 		{name: "keys", segment: segCats, command: "scan"},
 	} {
 		b.Run(layout.name, func(b *testing.B) {
@@ -122,7 +122,7 @@ func BenchmarkSet_largeSegment(b *testing.B) {
 			}
 
 			lists := [2][]string{
-				append(append([]string(nil), base...), "fresh-1", "fresh-2"),
+				append(append([]string(nil), base...), freshOne, freshTwo),
 				append(append([]string(nil), base...), "fresh-3", "fresh-4"),
 			}
 

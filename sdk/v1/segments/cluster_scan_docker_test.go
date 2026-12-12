@@ -50,7 +50,7 @@ func TestDocker_clusterKeysLayoutScan(t *testing.T) {
 	}
 
 	// two members leave, two come
-	want := append([]string{"fresh-1", "fresh-2"}, ids[2:]...)
+	want := append([]string{freshOne, freshTwo}, ids[2:]...)
 
 	rep, err := writer.Set(t.Context(), segCats, want)
 	require.NoError(t, err)
@@ -69,7 +69,7 @@ func TestDocker_clusterKeysLayoutScan(t *testing.T) {
 		assert.Zero(t, n, "removed %s", id)
 	}
 
-	for _, id := range []string{"fresh-1", "fresh-2", ids[2], ids[clusterMembers-1]} {
+	for _, id := range []string{freshOne, freshTwo, ids[2], ids[clusterMembers-1]} {
 		n, existsErr := client.Do(t.Context(), client.B().Exists().Key(catsKey+id).Build()).AsInt64()
 		require.NoError(t, existsErr)
 		assert.EqualValues(t, 1, n, "present %s", id)

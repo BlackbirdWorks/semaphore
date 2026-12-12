@@ -251,3 +251,40 @@ func TestExporter_Export_RealServerRefusals(t *testing.T) {
 		}
 	}
 }
+
+// TestExporter_Export_RealServerRestart: every connection is cut and new ones are refused while a flush runs, then the
+// path is restored. The flush during the outage fails and stores nothing; the next flush on the same exporter delivers
+// every count exactly once.
+func TestExporter_Export_RealServerRestart(t *testing.T) {
+	t.Parallel()
+
+	for name, image := range servers() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newFaultRig(t, image)
+			exp := rig.exporter("", "")
+
+			t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+			used := now().Add(-time.Minute)
+
+			require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("warm", "w", 1, used)}))
+
+			batch := []exporter.ExportableEvent{usage("s", "f", 5, used), usage("s", "g", 2, used)}
+
+			rig.proxy.SetRefuse(true)
+			rig.proxy.Cut()
+
+			require.Error(t, exp.Export(t.Context(), batch), "the flush during the outage fails")
+			assert.Empty(t, rig.hash(t, "s"), "nothing was stored")
+
+			rig.proxy.SetRefuse(false)
+
+			require.NoError(t, exp.Export(t.Context(), batch), "the next flush on the same exporter works")
+			assert.Equal(t, map[string]int64{"f": 5, "g": 2}, rig.hash(t, "s"), "every count once")
+			assert.Zero(t, exp.Dropped())
+			assert.Zero(t, exp.Remembered())
+		})
+	}
+}

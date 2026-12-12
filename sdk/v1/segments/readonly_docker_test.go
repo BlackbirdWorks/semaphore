@@ -38,7 +38,7 @@ func TestDocker_readOnlyEndpoint(t *testing.T) {
 	before := size()
 
 	calls := map[string]func(ctx context.Context, name string) error{
-		"set": func(ctx context.Context, name string) error {
+		layoutSet: func(ctx context.Context, name string) error {
 			_, callErr := writer.Set(ctx, name, []string{"a", "b"})
 			if callErr != nil {
 				return fmt.Errorf("set: %w", callErr)

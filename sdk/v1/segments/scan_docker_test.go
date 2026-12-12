@@ -19,6 +19,8 @@ import (
 const (
 	scanMembers = 100_000
 	seedChunk   = 5_000
+	freshOne    = "fresh-1"
+	freshTwo    = "fresh-2"
 )
 
 // scanCalls reads how many times the server ran a command, from its own statistics.
@@ -77,7 +79,7 @@ func TestDocker_largeSegmentRoundTrips(t *testing.T) {
 			seedMembers(t, client, tt.segment, ids)
 
 			// two members leave, two come
-			want := append([]string{"fresh-1", "fresh-2"}, ids[2:]...)
+			want := append([]string{freshOne, freshTwo}, ids[2:]...)
 
 			require.NoError(t, client.Do(t.Context(), client.B().ConfigResetstat().Build()).Error())
 

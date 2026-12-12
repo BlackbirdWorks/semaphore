@@ -199,7 +199,7 @@ func TestWriter_Stat(t *testing.T) {
 					Version:    1,
 					Members:    2,
 					HasMembers: true,
-					Layout:     "set",
+					Layout:     layoutSet,
 					Mode:       "snapshot",
 					UpdatedAt:  time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC),
 				},
