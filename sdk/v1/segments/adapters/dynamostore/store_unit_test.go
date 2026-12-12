@@ -318,7 +318,9 @@ func TestStore_Apply_lockLost(t *testing.T) {
 					env.fake.put(
 						attrsOf(dynamoproto.MetaPK(name), dynamoproto.SKMeta, dynamoproto.AttrLockOwner, ownerB),
 					)
-					env.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] = numberOf(clock.Now().UnixMilli() + 60_000)
+					env.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockExp] = numberOf(
+						clock.Now().UnixMilli() + 60_000,
+					)
 				}
 
 				return nil
@@ -545,7 +547,12 @@ func TestStore_errors(t *testing.T) {
 			name: "a failed pending mark passes through",
 			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
 			call: func(env *unit) error {
-				_, err := env.store.SetPending(context.Background(), leaseOf(segSet, ownerA), segments.MetaKey("", segSet), "id")
+				_, err := env.store.SetPending(
+					context.Background(),
+					leaseOf(segSet, ownerA),
+					segments.MetaKey("", segSet),
+					"id",
+				)
 
 				return err
 			},
@@ -555,7 +562,12 @@ func TestStore_errors(t *testing.T) {
 			name: "a failed clear of the mark passes through",
 			fail: func(op string, _ int) error { return failAt(op, "UpdateItem", 0, 0, throttled) },
 			call: func(env *unit) error {
-				return env.store.ClearPending(context.Background(), leaseOf(segSet, ownerA), segments.MetaKey("", segSet), "id")
+				return env.store.ClearPending(
+					context.Background(),
+					leaseOf(segSet, ownerA),
+					segments.MetaKey("", segSet),
+					"id",
+				)
 			},
 			wantCode: "ThrottlingException",
 		},

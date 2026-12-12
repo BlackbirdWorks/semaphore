@@ -4,6 +4,7 @@ package segments_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,31 +40,43 @@ func TestDocker_readOnlyEndpoint(t *testing.T) {
 	calls := map[string]func(ctx context.Context, name string) error{
 		"set": func(ctx context.Context, name string) error {
 			_, callErr := writer.Set(ctx, name, []string{"a", "b"})
+			if callErr != nil {
+				return fmt.Errorf("set: %w", callErr)
+			}
 
-			return callErr
+			return nil
 		},
 		"add": func(ctx context.Context, name string) error {
 			_, callErr := writer.Add(ctx, name, []string{"a"})
+			if callErr != nil {
+				return fmt.Errorf("add: %w", callErr)
+			}
 
-			return callErr
+			return nil
 		},
 		"remove": func(ctx context.Context, name string) error {
 			_, callErr := writer.Remove(ctx, name, []string{"a"})
+			if callErr != nil {
+				return fmt.Errorf("remove: %w", callErr)
+			}
 
-			return callErr
+			return nil
 		},
 		"bump": func(ctx context.Context, name string) error {
 			_, callErr := writer.Bump(ctx, name)
+			if callErr != nil {
+				return fmt.Errorf("bump: %w", callErr)
+			}
 
-			return callErr
+			return nil
 		},
 	}
 
 	for _, name := range []string{segVIP, segPlain, segCats} {
 		for verb, call := range calls {
-			err := call(t.Context(), name)
-			require.ErrorIs(t, err, segments.ErrReadOnly, "%s %s", verb, name)
-			assert.ErrorIs(t, err, segments.ErrStore, "%s %s", verb, name)
+			callErr := call(t.Context(), name)
+			require.ErrorIs(t, callErr, segments.ErrReadOnly, "%s %s", verb, name)
+			require.ErrorIs(t, callErr, segments.ErrStore, "%s %s", verb, name)
 		}
 	}
 

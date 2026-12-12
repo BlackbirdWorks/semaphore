@@ -11,5 +11,13 @@ import (
 func TestMain(m *testing.M) {
 	code := m.Run()
 
-	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "a client of valkey-go", leakwait.Contains("valkey-go", "/segmentstore/valkeydial.")))
+	os.Exit(
+		leakwait.Finish(
+			os.Stderr,
+			leakwait.Bound,
+			code,
+			"a client of valkey-go",
+			leakwait.Contains("valkey-go", "/segmentstore/valkeydial."),
+		),
+	)
 }

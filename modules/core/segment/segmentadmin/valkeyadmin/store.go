@@ -64,7 +64,10 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error { return segmentadmin.StoreErr(op, err) }
+// storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
+func storeErr(command string, err error) error {
+	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))
+}
 
 // Close implements [segmentadmin.Store].
 func (s *Store) Close() { s.client.Close() }
@@ -350,11 +353,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	)
 
 	for _, node := range nodes {
-		workers.Add(1)
-
-		go func() {
-			defer workers.Done()
-
+		workers.Go(func() {
 			gate <- struct{}{}
 
 			defer func() { <-gate }()
@@ -367,7 +366,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 					return fmt.Errorf("scan stopped: %w", scanCtx.Err())
 				}
 			})
-		}()
+		})
 	}
 
 	go func() {

@@ -3,7 +3,6 @@
 package segments_test
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,21 +74,7 @@ func TestDocker_largeSegmentRoundTrips(t *testing.T) {
 				ids[i] = "member-" + strconv.Itoa(i)
 			}
 
-			for from := 0; from < len(ids); from += seedChunk {
-				cmds := make(valkey.Commands, 0, seedChunk)
-
-				for _, id := range ids[from : from+seedChunk] {
-					if tt.segment == segCats {
-						cmds = append(cmds, client.B().Set().Key(catsKey+id).Value("1").Build())
-					} else {
-						cmds = append(cmds, client.B().Sadd().Key(plainKey).Member(id).Build())
-					}
-				}
-
-				for _, reply := range client.DoMulti(t.Context(), cmds...) {
-					require.NoError(t, reply.Error())
-				}
-			}
+			seedMembers(t, client, tt.segment, ids)
 
 			// two members leave, two come
 			want := append([]string{"fresh-1", "fresh-2"}, ids[2:]...)
@@ -108,7 +93,28 @@ func TestDocker_largeSegmentRoundTrips(t *testing.T) {
 			bound := int64(2 * scanMembers / segmentadmin.WriterScanCount)
 
 			assert.Positive(t, calls, "the store was read")
-			assert.LessOrEqual(t, calls, bound, fmt.Sprintf("%s round trips for %d members", tt.command, scanMembers))
+			assert.LessOrEqual(t, calls, bound, "%s round trips for %d members", tt.command, scanMembers)
 		})
+	}
+}
+
+// seedMembers writes the ids as the members of the segment: a set, or one key per id.
+func seedMembers(t *testing.T, client valkey.Client, segment string, ids []string) {
+	t.Helper()
+
+	for from := 0; from < len(ids); from += seedChunk {
+		cmds := make(valkey.Commands, 0, seedChunk)
+
+		for _, id := range ids[from : from+seedChunk] {
+			if segment == segCats {
+				cmds = append(cmds, client.B().Set().Key(catsKey+id).Value("1").Build())
+			} else {
+				cmds = append(cmds, client.B().Sadd().Key(plainKey).Member(id).Build())
+			}
+		}
+
+		for _, reply := range client.DoMulti(t.Context(), cmds...) {
+			require.NoError(t, reply.Error())
+		}
 	}
 }

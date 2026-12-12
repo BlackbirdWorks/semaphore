@@ -30,8 +30,8 @@ func TestImport_lockLife(t *testing.T) {
 			opts: segmentadmin.ImportOptions{TempTTL: 6 * time.Hour}, wantLock: time.Minute, wantTemp: 6 * time.Hour,
 		},
 		{
-			name: "own lock ttl",
-			opts: segmentadmin.ImportOptions{LockTTL: 20 * time.Second, TempTTL: 2 * time.Hour},
+			name:     "own lock ttl",
+			opts:     segmentadmin.ImportOptions{LockTTL: 20 * time.Second, TempTTL: 2 * time.Hour},
 			wantLock: 20 * time.Second, wantTemp: 2 * time.Hour,
 		},
 	}
@@ -54,7 +54,7 @@ func TestImport_lockLife(t *testing.T) {
 
 			tt.opts.Token, tt.opts.BatchSize = runToken, 1
 
-			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, tt.opts)
+			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &tt.opts)
 			require.NoError(t, err)
 
 			// lines 1 to 4 and the end: the lock is taken before line 1, every later look is after a batch
@@ -85,7 +85,7 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken})
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning, "refused while the lock lives")
 
 	store.Delete(lockKey) // the minute has passed: the server removed the key
@@ -93,7 +93,7 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 	reader, err = segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"a"}, store.Members(liveKey))
 }
@@ -101,7 +101,11 @@ func TestImport_deadRunLockEnds(t *testing.T) {
 // TestImport_renewsWhileReading: an input that is slow between two records does not lose the lock: a third of its life
 // after the last batch the run renews it.
 func TestImport_renewsWhileReading(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
 		store := admintest.New()
 
 		src := &genSource{n: 4, onLine: func(line int) {
@@ -114,7 +118,7 @@ func TestImport_renewsWhileReading(t *testing.T) {
 		require.NoError(t, err)
 
 		_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader,
-			segmentadmin.ImportOptions{Token: runToken, BatchSize: 2})
+			&segmentadmin.ImportOptions{Token: runToken, BatchSize: 2})
 		require.NoError(t, err)
 
 		renews := 0
@@ -132,7 +136,11 @@ func TestImport_renewsWhileReading(t *testing.T) {
 // TestImport_renewFindsLockGone: the lock ended while the input was slow: the run stops with ErrLockLost, and stages
 // nothing more.
 func TestImport_renewFindsLockGone(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+		t.Helper()
+
 		store := admintest.New()
 
 		src := &genSource{n: 4, onLine: func(line int) {
@@ -146,7 +154,7 @@ func TestImport_renewFindsLockGone(t *testing.T) {
 		require.NoError(t, err)
 
 		_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader,
-			segmentadmin.ImportOptions{Token: runToken, BatchSize: 2})
+			&segmentadmin.ImportOptions{Token: runToken, BatchSize: 2})
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		assert.Empty(t, store.Members(liveKey))
 	})
@@ -166,7 +174,13 @@ func TestImport_readOnly(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	rep, err := segmentadmin.Import(
+		t.Context(),
+		store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{Token: runToken},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 	assert.False(t, rep.CleanupFailed, "no temporary key was made")

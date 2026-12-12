@@ -486,7 +486,7 @@ func TestImport(t *testing.T) {
 			store, target, reader := tt.prepare(ctx, t, cancel)
 			calls := len(store.Calls())
 
-			rep, err := segmentadmin.Import(ctx, store, target, reader, tt.opts)
+			rep, err := segmentadmin.Import(ctx, store, target, reader, &tt.opts)
 
 			for _, want := range tt.wantErrs {
 				require.ErrorIs(t, err, want)
@@ -577,7 +577,7 @@ func TestImport_badOptions(t *testing.T) {
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
 
-			_, err = segmentadmin.Import(t.Context(), admintest.New(), vipTarget(), reader, tt.opts)
+			_, err = segmentadmin.Import(t.Context(), admintest.New(), vipTarget(), reader, &tt.opts)
 			require.ErrorIs(t, err, segmentadmin.ErrBadOptions)
 		})
 	}
@@ -590,7 +590,7 @@ func TestImport_noSlotTag(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = segmentadmin.Import(
-		t.Context(), admintest.New(), &segmentadmin.Target{Key: "{}x"}, reader, segmentadmin.ImportOptions{})
+		t.Context(), admintest.New(), &segmentadmin.Target{Key: "{}x"}, reader, &segmentadmin.ImportOptions{})
 	require.ErrorIs(t, err, segmentadmin.ErrNoSlotTag)
 }
 
@@ -607,7 +607,7 @@ func TestImport_oldSetExpires(t *testing.T) {
 	store.Fail(opUnlink, 1) // the removal of the old set fails: it stays, with the ttl that bounds its life
 
 	opts := segmentadmin.ImportOptions{TempTTL: 90 * time.Second, Token: runToken}
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, opts)
+	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &opts)
 	require.ErrorIs(t, err, segmentadmin.ErrSwapped)
 
 	assert.Equal(t, 90*time.Second, store.TTLOf(oldKey))
@@ -653,7 +653,7 @@ func TestImport_concurrent(t *testing.T) {
 			store,
 			vipTarget(),
 			reader,
-			segmentadmin.ImportOptions{Token: "first"},
+			&segmentadmin.ImportOptions{Token: "first"},
 		)
 		done <- outcome{err: err}
 	}()
@@ -672,7 +672,7 @@ func TestImport_concurrent(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("loser-1\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: "second"})
+	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: "second"})
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	releaseFirst()
@@ -706,7 +706,7 @@ func TestImport_blockedInput(t *testing.T) {
 			store,
 			vipTarget(),
 			reader,
-			segmentadmin.ImportOptions{Token: runToken},
+			&segmentadmin.ImportOptions{Token: runToken},
 		)
 		result <- importErr
 	}()
@@ -800,7 +800,7 @@ func TestImport_lostReply(t *testing.T) {
 			require.NoError(t, err)
 
 			opts := segmentadmin.ImportOptions{Token: runToken, Wait: instant}
-			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, opts)
+			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &opts)
 			require.NoError(t, err)
 
 			card, err := store.SCard(t.Context(), liveKey)
@@ -874,7 +874,7 @@ func TestImport_afterLock(t *testing.T) {
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
 
-			rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), reader, tt.opts)
+			rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), reader, &tt.opts)
 			if tt.wantErr == nil {
 				require.NoError(t, err)
 			} else {

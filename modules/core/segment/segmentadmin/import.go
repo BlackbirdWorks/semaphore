@@ -176,19 +176,19 @@ func (opts *ImportOptions) fill() error {
 
 // importRun is the state of one import.
 type importRun struct {
-	store  Store
-	target *Target
-	rep    *Report
-	keys   RunKeys
-	token  string
-	batch  []string
-	opts   ImportOptions
-	locked bool
-	staged bool
-	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
-	stageSent bool
 	// renewedAt is when the lock was last taken, renewed or extended by a batch.
 	renewedAt clock.Mark
+	store     Store
+	target    *Target
+	rep       *Report
+	keys      RunKeys
+	token     string
+	batch     []string
+	opts      ImportOptions
+	locked    bool
+	staged    bool
+	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
+	stageSent bool
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:
@@ -202,8 +202,13 @@ type importRun struct {
 //     key exists and holds exactly the number of members that the run wrote. Otherwise nothing changes.
 //
 // The order is: fill, swap, bump the version key, remove the old set without blocking.
-func Import(ctx context.Context, store Store, target *Target, src Source, opts ImportOptions) (*Report, error) {
-	err := opts.fill()
+func Import(ctx context.Context, store Store, target *Target, src Source, opts *ImportOptions) (*Report, error) {
+	own := ImportOptions{}
+	if opts != nil {
+		own = *opts // the run fills its own copy: the caller's options stay as they were
+	}
+
+	err := own.fill()
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +218,7 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts I
 	}
 
 	run := &importRun{
-		store: store, target: target, opts: opts, rep: &Report{DryRun: opts.DryRun}, token: opts.Token,
+		store: store, target: target, opts: own, rep: &Report{DryRun: own.DryRun}, token: own.Token,
 	}
 
 	if run.token == "" {
@@ -228,7 +233,7 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts I
 		return nil, err
 	}
 
-	if !opts.DryRun {
+	if !own.DryRun {
 		err = run.claim(ctx)
 		if err != nil {
 			return run.rep, err
@@ -263,7 +268,8 @@ func randomHex(n int) (string, error) {
 func (run *importRun) claim(ctx context.Context) error {
 	held, err := run.lock(ctx)
 	if errors.Is(err, ErrReadOnly) {
-		return fmt.Errorf("take the lock: %w", err) // the server refused the script: no lock was taken, nothing to release
+		// the server refused the script: no lock was taken, nothing to release
+		return fmt.Errorf("take the lock: %w", err)
 	}
 
 	if err != nil {
@@ -284,6 +290,12 @@ func (run *importRun) claim(ctx context.Context) error {
 	run.locked = true
 	run.renewedAt = clock.Start()
 
+	return run.record(ctx)
+}
+
+// record names the temporary key of this run in the last key, removing the one that a dead run left, then runs the
+// hook of the caller. It runs with the lock held.
+func (run *importRun) record(ctx context.Context) error {
 	prev, found, err := run.store.Value(ctx, run.keys.Last)
 	if err != nil {
 		return run.fail(ctx, fmt.Errorf("read the last temporary key: %w", err))

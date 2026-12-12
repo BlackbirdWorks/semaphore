@@ -82,7 +82,12 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, [2]any{int64(tt.ids), true}, [2]any{total, held})
-			assert.Equal(t, tt.wantUpdates, countOf(env, "UpdateItem"), "the lock, then one renewal right before each request")
+			assert.Equal(
+				t,
+				tt.wantUpdates,
+				countOf(env, "UpdateItem"),
+				"the lock, then one renewal right before each request",
+			)
 			assert.Equal(t, tt.wantBatchWrites, countOf(env, "BatchWriteItem"))
 		})
 	}
@@ -314,24 +319,43 @@ func TestStore_sizeMessages(t *testing.T) {
 		viaApply bool
 	}{
 		{
-			name: "update phrase", op: "TransactWriteItems", viaApply: true,
-			fail: api("ValidationException", "Item size to update has exceeded the maximum allowed size"), wantBig: true,
+			name:     "update phrase",
+			op:       "TransactWriteItems",
+			viaApply: true,
+			fail: api(
+				"ValidationException",
+				"Item size to update has exceeded the maximum allowed size",
+			),
+			wantBig: true,
 		},
 		{
 			name: "put phrase", op: "TransactWriteItems", viaApply: true,
 			fail: api("ValidationException", "Item size has exceeded the maximum allowed size"), wantBig: true,
 		},
-		{name: "other validation", op: "TransactWriteItems", viaApply: true, fail: api("ValidationException", "bad expression")},
+		{
+			name:     "other validation",
+			op:       "TransactWriteItems",
+			viaApply: true,
+			fail:     api("ValidationException", "bad expression"),
+		},
 		{
 			name: "phrase on another type", op: "TransactWriteItems", viaApply: true,
 			fail: api("InternalServerError", "Item size has exceeded the maximum allowed size"),
 		},
-		{name: "transaction item validation", op: "TransactWriteItems", wantBig: true, fail: &types.TransactionCanceledException{
-			CancellationReasons: []types.CancellationReason{
-				{Code: aws.String("None")},
-				{Code: aws.String("ValidationError"), Message: aws.String("Item size has exceeded the maximum allowed size")},
+		{
+			name:    "transaction item validation",
+			op:      "TransactWriteItems",
+			wantBig: true,
+			fail: &types.TransactionCanceledException{
+				CancellationReasons: []types.CancellationReason{
+					{Code: aws.String("None")},
+					{
+						Code:    aws.String("ValidationError"),
+						Message: aws.String("Item size has exceeded the maximum allowed size"),
+					},
+				},
 			},
-		}},
+		},
 	}
 
 	for _, tt := range tests {
@@ -385,7 +409,8 @@ func TestWriter_replaceLockTakenOver(t *testing.T) {
 		return nil
 	}
 
-	_, err := env.writer(t, segments.WithSwapShare(segments.DefaultSwapShare)).Set(t.Context(), segSet, []string{"a", "b"})
+	_, err := env.writer(t, segments.WithSwapShare(segments.DefaultSwapShare)).
+		Set(t.Context(), segSet, []string{"a", "b"})
 
 	require.ErrorIs(t, err, segments.ErrLockLost)
 	assert.Empty(t, env.members(t, segSet), "nothing was swapped")

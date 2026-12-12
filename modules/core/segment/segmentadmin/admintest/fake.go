@@ -63,9 +63,17 @@ func New() *Fake {
 	}
 }
 
-// readOnlyReads are the commands that a read-only endpoint answers.
-var readOnlyReads = map[string]bool{
-	"GET": true, "HGETALL": true, "PTTL": true, "SCAN": true, "SCARD": true, "SSCAN": true, "PING": true,
+// cmdSScan is the command that pages the members of a set.
+const cmdSScan = "SSCAN"
+
+// answersReadOnly tells whether a read-only endpoint answers the command.
+func answersReadOnly(command string) bool {
+	switch command {
+	case "GET", "HGETALL", "PTTL", "SCAN", "SCARD", cmdSScan, "PING":
+		return true
+	default:
+		return false
+	}
 }
 
 // ReadOnly makes the store a replica from now on: every command that writes (a lock, a stage, a swap, a metadata
@@ -590,7 +598,7 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 func (f *Fake) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
 	f.mu.Lock()
 
-	err := f.enter(ctx, "SSCAN", key)
+	err := f.enter(ctx, cmdSScan, key)
 	if err != nil {
 		f.mu.Unlock()
 
@@ -894,7 +902,10 @@ func (f *Fake) pages(items []string) [][]string {
 }
 
 // errReadOnlyReply is the text of the reply of a replica to a write.
-var errReadOnlyReply = errors.New("READONLY You can't write against a read only replica.")
+var errReadOnlyReply = errors.New(readOnlyReply)
+
+// readOnlyReply is the text of that reply, as the server words it.
+const readOnlyReply = "READONLY You can't write against a read only replica"
 
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
 func (f *Fake) enter(ctx context.Context, command, key string) error {
@@ -907,8 +918,8 @@ func (f *Fake) enter(ctx context.Context, command, key string) error {
 
 	f.seen[command]++
 
-	if f.readOnly && !readOnlyReads[command] {
-		return segmentadmin.StoreErr(command, errReadOnlyReply)
+	if f.readOnly && !answersReadOnly(command) {
+		return fmt.Errorf("fake store: %w", segmentadmin.StoreErr(command, errReadOnlyReply))
 	}
 
 	if from := f.failFrom[command]; from > 0 && f.seen[command] >= from {

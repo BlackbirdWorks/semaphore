@@ -364,7 +364,7 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
-	case "SSCAN", "SMISMEMBER", "EXISTS", "HGETALL":
+	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL":
 		return s.runRead(name, args)
 	}
 
@@ -456,7 +456,7 @@ func (s *Stub) exists(key string) bool {
 // runRead runs the commands that read a set, keys or a hash.
 func (s *Stub) runRead(name string, args []string) string {
 	switch name {
-	case "SSCAN":
+	case cmdSScan:
 		return s.sscan(args[1], args[2])
 	case "SMISMEMBER":
 		return s.smismember(args[1], args[2:])

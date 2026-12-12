@@ -214,7 +214,7 @@ func TestRun_dynamoCommands(t *testing.T) {
 		},
 		{
 			name: "import with --diff on the keys layout", segment: ddbKeys, stdin: "b\nc\n",
-			steps:       [][]string{{cmdAdd, "a", "b"}, {cmdImport, "--diff", flagFrom, "-"}},
+			steps:       [][]string{{cmdAdd, "a", "b"}, {cmdImport, flagDiff, flagFrom, "-"}},
 			wantMembers: []string{"b", "c"}, wantOut: []string{wantAdded1, wantRemoved1}, wantVersion: "2",
 		},
 		{

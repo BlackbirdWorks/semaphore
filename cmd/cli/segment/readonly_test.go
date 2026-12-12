@@ -24,7 +24,7 @@ func TestRun_readOnlyStore(t *testing.T) {
 		args []string
 	}{
 		{name: "swap import", args: []string{cmdImport, flagFrom, "-"}},
-		{name: "diff import", args: []string{cmdImport, flagFrom, "-", "--diff"}},
+		{name: "diff import", args: []string{cmdImport, flagFrom, "-", flagDiff}},
 	}
 
 	for _, tt := range tests {
@@ -41,7 +41,7 @@ func TestRun_readOnlyStore(t *testing.T) {
 
 			require.ErrorIs(t, got.err, segmentadmin.ErrReadOnly)
 			assert.Equal(t, helper.ExitTransport, helper.ExitCodeOf(got.err))
-			assert.ErrorContains(t, got.err, wantReadOnlyLine)
+			require.ErrorContains(t, got.err, wantReadOnlyLine)
 			assert.NotContains(t, got.err.Error(), "READONLY", "no server text, one line")
 			assert.NotContains(t, got.all(), "temporary key")
 			assert.Equal(t, []string{"x"}, store.Members(liveKey))

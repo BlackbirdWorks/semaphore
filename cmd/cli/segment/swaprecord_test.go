@@ -478,7 +478,7 @@ func TestRun_syncFingerprintStale(t *testing.T) {
 		extra []string
 	}{
 		{name: "swap"},
-		{name: "diff", extra: []string{"--diff"}},
+		{name: "diff", extra: []string{flagDiff}},
 	}
 
 	for _, tt := range tests {

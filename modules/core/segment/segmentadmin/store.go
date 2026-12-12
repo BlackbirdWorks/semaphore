@@ -258,9 +258,9 @@ type Locker interface {
 	// Unlock removes the lock and the last key if, and only if, the lock still holds the token, and the committed key
 	// if it holds the token.
 	Unlock(ctx context.Context, lock, last, committed, token string) error
-	// StageAdd adds members to the temporary key, and refreshes its expiry (ttl) and the one of the lock (lockTTL), if, and only if,
-	// the lock holds the token. Only the first batch (first is true) may create the temporary key; a later batch that
-	// finds it missing writes nothing. A batch can be sent again: the members are a set.
+	// StageAdd adds members to the temporary key, and refreshes its expiry (ttl) and the one of the lock (lockTTL), if,
+	// and only if, the lock holds the token. Only the first batch (first is true) may create the temporary key; a
+	// later batch that finds it missing writes nothing. A batch can be sent again: the members are a set.
 	StageAdd(
 		ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 	) (added int64, result StageResult, err error)
@@ -344,15 +344,15 @@ const codeReadOnly = "READONLY"
 // StoreErr marks an error of a store command: the command and the cause, never a key or an id. A reply of WRONGTYPE
 // also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage exporters use too) also
 // matches [ErrReadOnly]. Every adapter of the writer uses it, so that the classes are the same for all of them.
-func StoreErr(op string, err error) error {
+func StoreErr(command string, err error) error {
 	switch {
 	case strings.Contains(err.Error(), "WRONGTYPE"):
-		return fmt.Errorf("%w: %s: %w: %w", ErrStore, op, ErrWrongType, err)
+		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrWrongType, err)
 	case replycode.Of(err.Error()) == codeReadOnly:
-		return fmt.Errorf("%w: %s: %w: %w", ErrStore, op, ErrReadOnly, err)
+		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrReadOnly, err)
 	}
 
-	return fmt.Errorf("%w: %s: %w", ErrStore, op, err)
+	return fmt.Errorf("%w: %s: %w", ErrStore, command, err)
 }
 
 // StageOf reads what the stage script returns.

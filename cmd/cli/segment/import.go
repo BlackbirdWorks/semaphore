@@ -147,7 +147,7 @@ func (s *session) swap(
 		}
 	}
 
-	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, swapOpts)
+	rep, err := segmentadmin.Import(ctx, s.store, s.target, src, &swapOpts)
 
 	if markErr != nil {
 		// the members are not touched: nothing was written

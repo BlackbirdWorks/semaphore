@@ -11,5 +11,7 @@ import (
 func TestMain(m *testing.M) {
 	code := m.Run()
 
-	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the engine", leakwait.Contains("/exporter/kvusage.")))
+	os.Exit(
+		leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the engine", leakwait.Contains("/exporter/kvusage.")),
+	)
 }

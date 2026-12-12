@@ -59,7 +59,10 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error { return segmentadmin.StoreErr(op, err) }
+// storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
+func storeErr(command string, err error) error {
+	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))
+}
 
 // Close implements [segmentadmin.Store].
 func (s *Store) Close() { _ = s.client.Close() }
@@ -356,7 +359,8 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit fun
 	var cursor uint64
 
 	for {
-		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).Result()
+		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).
+			Result()
 		if err != nil {
 			return storeErr("SCAN", err)
 		}

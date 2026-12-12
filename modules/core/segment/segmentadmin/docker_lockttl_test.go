@@ -63,10 +63,10 @@ func TestDocker_importLockLife(t *testing.T) {
 
 	look := func(int) {
 		lock, err := rig.raw.PTTL(t.Context(), lockKey)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		tmp, err := rig.raw.PTTL(t.Context(), tmpKey)
-		assert.NoError(t, err)
+		require.NoError(t, err)
 
 		locks, temps = append(locks, lock), append(temps, tmp)
 	}
@@ -75,7 +75,7 @@ func TestDocker_importLockLife(t *testing.T) {
 	require.NoError(t, err)
 
 	rep, err := segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader,
-		segmentadmin.ImportOptions{Token: runToken, BatchSize: 10, TempTTL: time.Hour})
+		&segmentadmin.ImportOptions{Token: runToken, BatchSize: 10, TempTTL: time.Hour})
 	require.NoError(t, err)
 	assert.EqualValues(t, 300, rep.Added)
 	assert.False(t, rep.LockLeft)
@@ -104,7 +104,13 @@ func TestDocker_importDeadRun(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		rig.store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{Token: runToken},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	require.Eventually(t, func() bool {
@@ -116,7 +122,13 @@ func TestDocker_importDeadRun(t *testing.T) {
 	reader, err = segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		rig.store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{Token: runToken},
+	)
 	require.NoError(t, err)
 }
 
@@ -133,7 +145,13 @@ func TestDocker_importsAtOnce(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		rig.store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{Token: runToken},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	left, err := rig.raw.PTTL(t.Context(), lockKey)
@@ -157,7 +175,13 @@ func TestDocker_importReadOnly(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	rep, err := segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken})
+	rep, err := segmentadmin.Import(
+		t.Context(),
+		rig.store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{Token: runToken},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
 	assert.False(t, rep.CleanupFailed)
