@@ -25,8 +25,10 @@ func use(w *segments.Writer, fn func(a access)) {
 }
 
 // MarkPending sets a pending mark of its own on a segment whose members are about to be changed outside the writer,
-// under the lock that token holds. It returns the errors that [segments.Writer.Set] returns for a mark that cannot be
-// set: [segments.ErrNotMarked], and [segments.ErrLockLost] for a lock that is not the token's.
+// under the lock that token holds. It returns [segments.ErrUnknownSegment] for a name that is not defined,
+// [segments.ErrBadOptions] for an empty token, and for a mark that cannot be set an error that wraps
+// [segments.ErrNotMarked] (it also wraps [segments.ErrLockLost] when the lock is not the token's). Nothing is written
+// then.
 func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (Mark, error) {
 	var (
 		mark Mark

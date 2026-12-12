@@ -114,10 +114,12 @@ type Report struct {
 	Writes     int64
 	// MetaWritten is the version of the metadata that the call wrote: zero when it wrote none.
 	MetaWritten int64
-	// MetaSeen is the version of the metadata that [Writer.Set] and [Writer.SetFrom] read under the lock before they
-	// read the store: zero when the segment has no record. A call that wrote nothing has no MetaWritten of its own;
-	// a caller that records something about the state it looked at (a fingerprint of its input) conditions the write on
-	// this version, so that a change by another writer since the look refuses the record.
+	// MetaSeen is the version of the metadata that [Writer.Set], [Writer.SetFrom] and [Diff.Apply] read under the
+	// lock before they read the store ([Writer.Add], [Writer.Remove], their From forms, [Writer.Diff] and a dry run
+	// do not read it and leave it zero): zero when the segment has no record. A call that wrote nothing has no
+	// MetaWritten of its own; a caller that records something about the state it looked at (a fingerprint of its
+	// input) conditions the write on this version, so that a change by another writer since the look refuses the
+	// record.
 	MetaSeen int64
 	Swapped  bool
 	DryRun   bool

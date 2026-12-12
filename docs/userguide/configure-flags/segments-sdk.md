@@ -163,7 +163,8 @@ if errors.Is(err, segments.ErrStale) {
 ```
 
 - `Apply` takes the lock and reads the segment again. When the changes it would make are not the ones you saw, it returns
-  `ErrStale` and writes nothing.
+  `ErrStale` and writes nothing. Stale means that the members changed: a change of the metadata alone (another writer
+  announced, with no change of the members) is not stale, and `Apply` goes on.
 - A diff is applied once: a second `Apply` returns `ErrApplied`.
 - `Apply` leaves the same state as `Set` would: a `lookup` segment changes in place, a `snapshot` segment is written and
   announced once.

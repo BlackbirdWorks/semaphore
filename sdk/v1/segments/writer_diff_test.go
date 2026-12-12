@@ -157,29 +157,86 @@ func TestWriter_Diff_matchesSet(t *testing.T) {
 	}
 }
 
-// TestDiff_Apply_refusesStale: a segment that changed after the diff was computed is refused, nothing is written, and
-// the lock is given back.
+// dropMembers removes members from a segment as another writer would, under its own lock and without any metadata.
+func dropMembers(t *testing.T, mem *segmentstest.Memory, ref *store.Ref, ids ...string) {
+	t.Helper()
+
+	const owner = "other-writer"
+
+	held, err := mem.Lock(instantCtx(t), ref, owner, time.Minute)
+	require.NoError(t, err)
+	require.True(t, held)
+
+	_, held, err = mem.Apply(instantCtx(t), ref, &store.Change{
+		Token: owner, Batches: [][]string{ids}, TTL: time.Minute, Remove: true,
+	})
+	require.NoError(t, err)
+	require.True(t, held)
+	require.NoError(t, mem.Unlock(instantCtx(t), ref, owner))
+}
+
+// TestDiff_Apply_refusesStale: a segment whose members changed after the diff was computed is refused, nothing is
+// written, and the lock is given back. A change of the metadata alone is not a change of the members: Apply goes on.
+// The store holds "a" and "gone", and the input is "a" and "b": the diff adds "b" and removes "gone".
 func TestDiff_Apply_refusesStale(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		name    string
 		segment string
-		change  func(mem *segmentstest.Memory, ref *store.Ref)
+		add     []string // members that another writer adds
+		drop    []string // members that another writer removes
+		bump    bool     // another writer announces, with no change of the members
 		input   []string
-	}{
+		want    error // nil: the diff is still good
+	}
+
+	segmentsUnderTest := []struct{ name, segment string }{
+		{"set layout, lookup", segPlain},
+		{"set layout, snapshot", segVIP},
+		{"keys layout, lookup", segCats},
+	}
+
+	tests := []row{
 		{
 			name: "a member was added by another writer", segment: segPlain, input: []string{"a", "b"},
-			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "x") },
+			add: []string{"x"}, want: segments.ErrStale,
 		},
 		{
 			name: "an id of the input arrived in the store", segment: segVIP, input: []string{"a", "b", "n"},
-			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "n") },
+			add: []string{"n"}, want: segments.ErrStale,
 		},
 		{
 			name: "keys layout, one more key", segment: segCats, input: []string{"a", "b"},
-			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "y") },
+			add: []string{"y"}, want: segments.ErrStale,
 		},
+	}
+
+	for _, seg := range segmentsUnderTest {
+		input := []string{"a", "b"}
+
+		tests = append(tests,
+			row{
+				name: seg.name + ": a member that the diff would remove was removed", segment: seg.segment,
+				input: input, drop: []string{"gone"}, want: segments.ErrStale,
+			},
+			row{
+				name: seg.name + ": a member that the diff keeps was removed", segment: seg.segment,
+				input: input, drop: []string{"a"}, want: segments.ErrStale,
+			},
+			row{
+				name: seg.name + ": the segment was emptied", segment: seg.segment,
+				input: input, drop: []string{"a", "gone"}, want: segments.ErrStale,
+			},
+			row{
+				name: seg.name + ": one removed and one added, the same count", segment: seg.segment,
+				input: input, drop: []string{"gone"}, add: []string{"x"}, want: segments.ErrStale,
+			},
+			row{
+				name: seg.name + ": a bump of the metadata alone is not stale", segment: seg.segment,
+				input: input, bump: true,
+			},
+		)
 	}
 
 	for _, tt := range tests {
@@ -195,18 +252,36 @@ func TestDiff_Apply_refusesStale(t *testing.T) {
 			diff, err := writer.Diff(instantCtx(t), tt.segment, tt.input)
 			require.NoError(t, err)
 
-			tt.change(mem, ref)
+			mem.Seed(ref, tt.add...)
 
-			before := mem.Members(ref)
+			if len(tt.drop) > 0 {
+				dropMembers(t, mem, ref, tt.drop...)
+			}
+
+			if tt.bump {
+				_, err = writer.Bump(instantCtx(t), tt.segment)
+				require.NoError(t, err)
+			}
+
+			before := dumpOf(mem, tt.segment)
+			callsBefore := len(mem.Calls())
 
 			rep, err := diff.Apply(instantCtx(t))
-			require.ErrorIs(t, err, segments.ErrStale)
-			assert.NotNil(t, rep)
-			assert.Equal(t, before, mem.Members(ref))
-			assert.False(t, mem.Held(ref))
-			assert.Equal(t, map[string]string{}, mem.Hash(metaKeyOf(tt.segment)))
 
-			for _, call := range mem.Calls() {
+			if tt.want == nil {
+				require.NoError(t, err)
+				assert.Equal(t, slices.Sorted(slices.Values(tt.input)), mem.Members(ref))
+				assert.False(t, mem.Held(ref))
+
+				return
+			}
+
+			require.ErrorIs(t, err, tt.want)
+			assert.NotNil(t, rep)
+			assert.Equal(t, before, dumpOf(mem, tt.segment), "the store is unchanged")
+			assert.False(t, mem.Held(ref))
+
+			for _, call := range mem.Calls()[callsBefore:] {
 				assert.NotContains(t, []string{applyCats, applyPlain, applyVIP, replaceVIP}, call)
 			}
 
