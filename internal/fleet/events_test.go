@@ -1199,13 +1199,21 @@ func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int, alsoFl
 		snapshot := rel.Status().Events
 
 		for _, name := range append([]string{steadyHook, steadyFile}, alsoFlushed...) {
-			if exp, ok := findStatus(&snapshot, name); !ok || exp.Queued >= batchSize {
+			exp, ok := findStatus(&snapshot, name)
+			if !ok || exp.Queued >= batchSize {
+				return false
+			}
+
+			// a batch that was taken from the queue and is on its way is neither queued nor exported yet: the
+			// settle ends only when every event handed is one or the other, so that no flush of the passes lands
+			// after a snapshot that is taken next (and after the endpoint changes its mode)
+			if exp.Exported+exp.Queued != exp.Handed {
 				return false
 			}
 		}
 
 		return true
-	}, settleBound, settleTick, "the steady exporters flush every full batch")
+	}, settleBound, settleTick, "the exporters flush every full batch and no batch is on its way")
 }
 
 // unknownIn returns the events that are in got and not in want: the events of the flaky endpoint were all sent.
