@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -47,12 +48,12 @@ func (s *Store) LastUsed(ctx context.Context, flagSet string, keys []string) ([]
 
 // fillLast reads the last uses into seen.
 func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet string, keys []string) error {
-	now := s.instant()
+	now := s.items.Instant()
 
 	var mu sync.Mutex
 
 	keep := func(held item) {
-		got, ok := readLast(held, flagSet, now)
+		got, ok := dynamoitems.ReadLast(held, flagSet, now)
 		if !ok {
 			return
 		}
@@ -60,16 +61,20 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 		mu.Lock()
 		defer mu.Unlock()
 
-		seen[got.flag] = time.Unix(got.at, 0).UTC()
+		seen[got.Flag] = time.Unix(got.At, 0).UTC()
 	}
 
 	if len(keys) == 0 {
-		return guarded(func() error {
-			return s.queryAll(ctx, s.partitionQuery(dynamoschema.LastPK(flagSet), now), func(held item) bool {
-				keep(held)
+		return dynamoitems.Guarded(func() error {
+			return s.items.QueryAll(
+				ctx,
+				s.items.PartitionQuery(dynamoschema.LastPK(flagSet), now),
+				func(held item) bool {
+					keep(held)
 
-				return true
-			})
+					return true
+				},
+			)
 		})
 	}
 
@@ -78,8 +83,8 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 	wanted := make([]item, len(named))
 
 	for i, key := range named {
-		wanted[i] = keyOf(partition, key)
+		wanted[i] = dynamoitems.KeyOf(partition, key)
 	}
 
-	return runAll(ctx, s.batchGet(wanted, keep))
+	return dynamoitems.RunAll(ctx, s.items.BatchGet(wanted, keep))
 }

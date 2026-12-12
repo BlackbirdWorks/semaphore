@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -68,24 +69,6 @@ func (t *tally) add(flag string, pos int, count int64) {
 	held[pos] += count
 }
 
-// partitionOf is the partition key of the counters of the writers in one shard of the bucket that starts at start, and
-// legacyOf the one of the counters that all writers shared (earlier versions: still read, never written).
-func partitionOf(res store.Granularity, flagSet string, start time.Time, shard string) string {
-	if res == store.Day {
-		return dynamoschema.DayPK(flagSet, start, shard)
-	}
-
-	return dynamoschema.HourPK(flagSet, start, shard)
-}
-
-func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
-	if res == store.Day {
-		return dynamoschema.LegacyDayPK(flagSet, start)
-	}
-
-	return dynamoschema.LegacyHourPK(flagSet, start)
-}
-
 // fillCounts reads the counts of the buckets into found. A bucket that the roll-up may have folded (see
 // [dynamoschema.FirstPassAt]) is read from the aggregate items of its shards: one item for a named flag, and for a
 // whole set one Query of the aggregate partition. A shard whose aggregate is missing or not complete (not every part
@@ -96,35 +79,35 @@ func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
 func (s *Store) fillCounts(
 	ctx context.Context, found *tally, flagSet string, res store.Granularity, starts []time.Time, keys []string,
 ) error {
-	now := s.instant()
+	now := s.items.Instant()
 
 	var young, old []int
 
 	for pos, start := range starts {
-		if folded(res, start, now) {
+		if dynamoitems.Folded(res, start, now) {
 			old = append(old, pos)
 		} else {
 			young = append(young, pos)
 		}
 	}
 
-	aggs := newAggregates()
+	aggs := dynamoitems.NewAggregates()
 	tasks := s.packedTasks(found, flagSet, res, starts, young, keys, now)
 	tasks = append(tasks, s.aggregateTasks(aggs, flagSet, res, starts, old, keys, now)...)
 
-	err := runAll(ctx, tasks)
+	err := dynamoitems.RunAll(ctx, tasks)
 	if err != nil {
 		return err
 	}
 
 	if len(keys) > 0 {
-		err = runAll(ctx, s.batchGet(aggs.followUps(), aggs.collect(now)))
+		err = dynamoitems.RunAll(ctx, s.items.BatchGet(followUps(aggs), aggs.Collect(now)))
 		if err != nil {
 			return err
 		}
 	}
 
-	again := aggs.commit(found, old, keys)
+	again := commit(aggs, found, old, keys)
 
 	var rest []func(context.Context) error
 
@@ -136,7 +119,7 @@ func (s *Store) fillCounts(
 		rest = append(rest, s.shardsTasks(found, flagSet, res, starts[pos], pos, again.shards[pos], now)...)
 	}
 
-	return runAll(ctx, rest)
+	return dynamoitems.RunAll(ctx, rest)
 }
 
 // packedTasks are the reads of the packed items (and of the shared items of earlier versions) of the buckets at the
@@ -168,31 +151,34 @@ func (s *Store) packedTasks(
 
 	for _, pos := range positions {
 		start := starts[pos]
-		legacy[legacyOf(res, flagSet, start)] = pos
+		legacy[dynamoitems.LegacyOf(res, flagSet, start)] = pos
 
 		for _, key := range named {
-			wanted = append(wanted, keyOf(legacyOf(res, flagSet, start), key))
+			wanted = append(wanted, dynamoitems.KeyOf(dynamoitems.LegacyOf(res, flagSet, start), key))
 		}
 
 		for _, shard := range shards {
-			tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), byShard[shard], pos, now))
+			tasks = append(
+				tasks,
+				s.shardRead(found, dynamoitems.PartitionOf(res, flagSet, start, shard), byShard[shard], pos, now),
+			)
 		}
 	}
 
 	each := func(held item) {
-		partition, _ := text(held, dynamoschema.AttrPK)
+		partition, _ := dynamoitems.Text(held, dynamoschema.AttrPK)
 
 		pos, ok := legacy[partition]
 		if !ok {
 			return
 		}
 
-		if got, valid := readBucket(held, partition, now); valid {
-			found.add(got.flag, pos, got.n)
+		if got, valid := dynamoitems.ReadBucket(held, partition, now); valid {
+			found.add(got.Flag, pos, got.N)
 		}
 	}
 
-	return append(tasks, s.batchGet(wanted, each)...)
+	return append(tasks, s.items.BatchGet(wanted, each)...)
 }
 
 // shardsTasks reads every flag of the given shards of one bucket from the packed items: one query for each shard
@@ -200,19 +186,19 @@ func (s *Store) packedTasks(
 func (s *Store) shardsTasks(
 	found *tally, flagSet string, res store.Granularity, start time.Time, pos int, shards []string, now int64,
 ) []func(context.Context) error {
-	legacy := legacyOf(res, flagSet, start)
+	legacy := dynamoitems.LegacyOf(res, flagSet, start)
 	wanted := make(map[string]bool, len(shards))
 	tasks := make([]func(context.Context) error, 0, len(shards)+1)
 
 	for _, shard := range shards {
 		wanted[shard] = true
-		tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), nil, pos, now))
+		tasks = append(tasks, s.shardRead(found, dynamoitems.PartitionOf(res, flagSet, start, shard), nil, pos, now))
 	}
 
 	return append(tasks, func(ctx context.Context) error {
-		return s.queryAll(ctx, s.partitionQuery(legacy, now), func(held item) bool {
-			if got, ok := readBucket(held, legacy, now); ok && wanted[dynamoschema.Shard(got.flag)] {
-				found.add(got.flag, pos, got.n)
+		return s.items.QueryAll(ctx, s.items.PartitionQuery(legacy, now), func(held item) bool {
+			if got, ok := dynamoitems.ReadBucket(held, legacy, now); ok && wanted[dynamoschema.Shard(got.Flag)] {
+				found.add(got.Flag, pos, got.N)
 			}
 
 			return true
@@ -221,22 +207,22 @@ func (s *Store) shardsTasks(
 }
 
 // wholeBucket reads every flag of one bucket: one query for each of the 256 shard partitions (each pages through all
-// the items of the writers in it) and one of the shared partition of earlier versions. They are tasks of [runAll], so
+// the items of the writers in it) and one of the shared partition of earlier versions. They are tasks of [dynamoitems.RunAll], so
 // at most [maxParallel] run at once and a cancelled context stops the rest.
 func (s *Store) wholeBucket(
 	found *tally, flagSet string, res store.Granularity, start time.Time, pos int, now int64,
 ) []func(context.Context) error {
-	legacy := legacyOf(res, flagSet, start)
+	legacy := dynamoitems.LegacyOf(res, flagSet, start)
 	tasks := make([]func(context.Context) error, 0, dynamoschema.Shards+1)
 
 	for _, shard := range dynamoschema.ShardNames() {
-		tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), nil, pos, now))
+		tasks = append(tasks, s.shardRead(found, dynamoitems.PartitionOf(res, flagSet, start, shard), nil, pos, now))
 	}
 
 	return append(tasks, func(ctx context.Context) error {
-		return s.queryAll(ctx, s.partitionQuery(legacy, now), func(held item) bool {
-			if got, ok := readBucket(held, legacy, now); ok {
-				found.add(got.flag, pos, got.n)
+		return s.items.QueryAll(ctx, s.items.PartitionQuery(legacy, now), func(held item) bool {
+			if got, ok := dynamoitems.ReadBucket(held, legacy, now); ok {
+				found.add(got.Flag, pos, got.N)
 			}
 
 			return true
@@ -253,7 +239,7 @@ func (s *Store) shardRead(
 ) func(context.Context) error {
 	var wanted map[string]bool
 
-	query := s.partitionQuery(partition, now)
+	query := s.items.PartitionQuery(partition, now)
 
 	if len(flags) > 0 {
 		wanted = make(map[string]bool, len(flags))
@@ -261,12 +247,12 @@ func (s *Store) shardRead(
 			wanted[flag] = true
 		}
 
-		projectFlags(query, flags)
+		dynamoitems.ProjectFlags(query, flags)
 	}
 
 	return func(ctx context.Context) error {
-		return s.queryAll(ctx, query, func(held item) bool {
-			for flag, count := range readPacked(held, partition, now) {
+		return s.items.QueryAll(ctx, query, func(held item) bool {
+			for flag, count := range dynamoitems.ReadPacked(held, partition, now) {
 				if wanted == nil || wanted[flag] {
 					found.add(flag, pos, count)
 				}
@@ -283,10 +269,6 @@ func namedKeys(keys []string, holdable func(string) bool) []string {
 	slices.Sort(named)
 
 	return slices.Compact(named)
-}
-
-func keyOf(partition, sort string) item {
-	return item{dynamoschema.AttrPK: strAttr(partition), dynamoschema.AttrSK: strAttr(sort)}
 }
 
 // assemble makes the zero-filled series of the keys (or of every key found when keys is empty, sorted).

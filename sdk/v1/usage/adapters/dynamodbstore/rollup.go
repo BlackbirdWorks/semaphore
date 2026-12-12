@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -147,7 +148,7 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 		return RollUpReport{}, wrap("roll-up", invalid)
 	}
 
-	now := r.store.instant()
+	now := r.store.items.Instant()
 	until := opts.Until
 
 	if until.IsZero() {
@@ -264,21 +265,21 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 			return nil, wrap("marker", store.ErrInvalidPeriod)
 		}
 
-		partition := aggregateOf(ref.Kind, ref.FlagSet, ref.Start.UTC())
+		partition := dynamoitems.AggregateOf(ref.Kind, ref.FlagSet, ref.Start.UTC())
 		if _, seen := byPartition[partition]; !seen {
-			keys = append(keys, keyOf(partition, dynamoschema.MarkerSK))
+			keys = append(keys, dynamoitems.KeyOf(partition, dynamoschema.MarkerSK))
 		}
 
 		byPartition[partition] = append(byPartition[partition], i)
 	}
 
-	now := r.store.instant()
+	now := r.store.items.Instant()
 
 	reads := &markerReads{out: out, byPartition: byPartition, now: now}
 
 	var tasks []func(context.Context) error
 
-	for chunk := range chunksOf(keys) {
+	for chunk := range dynamoitems.ChunksOf(keys) {
 		tasks = append(tasks, func(ctx context.Context) error {
 			reads.chunk(ctx, r.store, chunk, consistent)
 
@@ -286,7 +287,7 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 		})
 	}
 
-	err := runAll(ctx, tasks)
+	err := dynamoitems.RunAll(ctx, tasks)
 	if err != nil {
 		return nil, wrap("marker", err)
 	}
@@ -312,9 +313,9 @@ type markerReads struct {
 }
 
 func (m *markerReads) take(held item) {
-	partition, _ := text(held, dynamoschema.AttrPK)
+	partition, _ := dynamoitems.Text(held, dynamoschema.AttrPK)
 
-	if live(held, m.now) {
+	if dynamoitems.Live(held, m.now) {
 		for _, pos := range m.byPartition[partition] {
 			m.out[pos] = markerOf(held)
 		}
@@ -324,17 +325,17 @@ func (m *markerReads) take(held item) {
 // chunk reads one chunk of keys. A chunk that fails is read again key by key, so that one key that stays unprocessed
 // (or is refused) fails only its own buckets: the others keep their answers and the caller goes on with them.
 func (m *markerReads) chunk(ctx context.Context, from *Store, keys []item, consistent bool) {
-	if from.getChunk(ctx, keys, consistent, m.take) == nil {
+	if from.items.GetChunk(ctx, keys, consistent, m.take) == nil {
 		return
 	}
 
 	for _, key := range keys {
-		err := from.getChunk(ctx, []item{key}, consistent, m.take)
+		err := from.items.GetChunk(ctx, []item{key}, consistent, m.take)
 		if err == nil {
 			continue
 		}
 
-		partition, _ := text(key, dynamoschema.AttrPK)
+		partition, _ := dynamoitems.Text(key, dynamoschema.AttrPK)
 
 		m.mu.Lock()
 
@@ -350,8 +351,8 @@ func (m *markerReads) chunk(ctx context.Context, from *Store, keys []item, consi
 
 // markerOf reads the marker attributes of an item.
 func markerOf(held item) Marker {
-	at, _ := number(held, dynamoschema.AttrAt)
-	pass, _ := number(held, dynamoschema.AttrPass)
+	at, _ := dynamoitems.Number(held, dynamoschema.AttrAt)
+	pass, _ := dynamoitems.Number(held, dynamoschema.AttrPass)
 
 	return Marker{
 		Found: true, Pass: pass, At: time.Unix(at, 0).UTC(),
@@ -387,7 +388,7 @@ func (r *Roller) kind(
 
 	for start := first; start.Before(last); start = start.Add(res.Step()) {
 		if ctx.Err() != nil {
-			return skipped, reduced(ctx.Err())
+			return skipped, dynamoitems.Reduced(ctx.Err())
 		}
 
 		err := r.bucket(ctx, run, folding{set: set, res: res, start: start, now: now, force: opts.Force})
@@ -426,7 +427,7 @@ func (f folding) retainUntil() int64 {
 	return max(endSec, f.now+int64(retainFloor/time.Second))
 }
 
-func (f folding) aggregate() string { return aggregateOf(f.res, f.set, f.start) }
+func (f folding) aggregate() string { return dynamoitems.AggregateOf(f.res, f.set, f.start) }
 
 // bucket folds one bucket with the highest pass that is due: the marker is written only when every shard is.
 func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error {
@@ -472,7 +473,7 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 		})
 	}
 
-	err = runAll(ctx, tasks)
+	err = dynamoitems.RunAll(ctx, tasks)
 	if err != nil {
 		return err
 	}
@@ -487,21 +488,25 @@ func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error 
 
 // readStored reads what each shard of the bucket has stored: one Query of the aggregate partition. Every pass compares
 // its sums with it, so a pass is self-correcting whatever region or pass wrote the aggregates.
-func (r *Roller) readStored(ctx context.Context, run *counters, fold folding) (map[string]shardParts, error) {
-	aggs := newAggregates()
+func (r *Roller) readStored(
+	ctx context.Context,
+	run *counters,
+	fold folding,
+) (map[string]dynamoitems.ShardParts, error) {
+	aggs := dynamoitems.NewAggregates()
 	partition := fold.aggregate()
 
-	aggs.track(0, partition)
+	aggs.Track(0, partition)
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	each := aggs.collect(fold.now)
-	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
+	each := aggs.Collect(fold.now)
+	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(held item) bool {
 		each(held)
 
 		return true
 	})
 
-	return aggs.byPos[0], err
+	return aggs.ByPos[0], err
 }
 
 // legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
@@ -513,17 +518,17 @@ type legacyShard struct {
 // readLegacy reads the shared partition of earlier versions once and sorts it into the shards.
 func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (map[string]*legacyShard, error) {
 	out := map[string]*legacyShard{}
-	partition := legacyOf(fold.res, fold.set, fold.start)
+	partition := dynamoitems.LegacyOf(fold.res, fold.set, fold.start)
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(held item) bool {
-		got, ok := readBucket(held, partition, fold.now)
+	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(held item) bool {
+		got, ok := dynamoitems.ReadBucket(held, partition, fold.now)
 		if !ok {
 			return true
 		}
 
-		shard := dynamoschema.Shard(got.flag)
+		shard := dynamoschema.Shard(got.Flag)
 
 		into := out[shard]
 		if into == nil {
@@ -531,9 +536,9 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 			out[shard] = into
 		}
 
-		into.counts[got.flag] += got.n
+		into.counts[got.Flag] += got.N
 
-		expires, _ := number(held, dynamoschema.AttrExp)
+		expires, _ := dynamoitems.Number(held, dynamoschema.AttrExp)
 		into.expire = max(into.expire, expires)
 
 		return true
@@ -556,21 +561,21 @@ type shardPlan struct {
 // merged with what is stored: a flag takes the greater of the two (a sum never legitimately goes down: packed items
 // expire, and a replica may lag), and a flag that is stored and no longer computable stays. Nothing is deleted.
 func (r *Roller) shard(
-	ctx context.Context, run *counters, fold folding, shard string, held shardParts, legacy *legacyShard,
+	ctx context.Context, run *counters, fold folding, shard string, held dynamoitems.ShardParts, legacy *legacyShard,
 ) (shardPlan, error) {
-	partition := partitionOf(fold.res, fold.set, fold.start, shard)
+	partition := dynamoitems.PartitionOf(fold.res, fold.set, fold.start, shard)
 	sums := map[string]int64{}
 	expire := fold.retainUntil()
 
 	run.add(func(rep *RollUpReport) { rep.Reads++ })
 
-	err := r.store.queryAll(ctx, r.store.partitionQuery(partition, fold.now), func(item item) bool {
-		for flag, count := range readPacked(item, partition, fold.now) {
+	err := r.store.items.QueryAll(ctx, r.store.items.PartitionQuery(partition, fold.now), func(item item) bool {
+		for flag, count := range dynamoitems.ReadPacked(item, partition, fold.now) {
 			sums[flag] += count
 		}
 
 		if _, ok := item[dynamoschema.AttrCounts]; ok {
-			expires, _ := number(item, dynamoschema.AttrExp)
+			expires, _ := dynamoitems.Number(item, dynamoschema.AttrExp)
 			expire = max(expire, expires)
 		}
 
@@ -591,22 +596,22 @@ func (r *Roller) shard(
 	totals := map[string]int64{}
 
 	for _, part := range held {
-		for flag, count := range part.counts {
+		for flag, count := range part.Counts {
 			totals[flag] = max(totals[flag], count)
 		}
 
-		expire = max(expire, part.exp)
+		expire = max(expire, part.Exp)
 	}
 
 	for flag, sum := range sums {
 		totals[flag] = max(totals[flag], sum)
 	}
 
-	whole, complete := held.complete()
+	whole, complete := held.Complete()
 
 	return shardPlan{
 		shard: shard, totals: totals, expire: expire, stored: len(held) > 0,
-		write: !complete || !maps.Equal(whole, totals) || held.expiresBefore(expire),
+		write: !complete || !maps.Equal(whole, totals) || held.ExpiresBefore(expire),
 	}, nil
 }
 
@@ -663,26 +668,26 @@ func (r *Roller) writePlans(
 func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 	parts := dynamoschema.SplitTotals(plan.totals)
 	out := make([]item, len(parts))
-	wrote := r.store.instant()
+	wrote := r.store.items.Instant()
 	gen := rand.Text()
 
 	for i, part := range parts {
 		totals := make(map[string]types.AttributeValue, len(part))
 		for flag, count := range part {
-			totals[flag] = numAttr(count)
+			totals[flag] = dynamoitems.NumAttr(count)
 		}
 
 		out[i] = item{
-			dynamoschema.AttrPK: strAttr(
+			dynamoschema.AttrPK: dynamoitems.StrAttr(
 				fold.aggregate(),
 			),
-			dynamoschema.AttrSK:     strAttr(dynamoschema.AggShardSK(plan.shard, i)),
+			dynamoschema.AttrSK:     dynamoitems.StrAttr(dynamoschema.AggShardSK(plan.shard, i)),
 			dynamoschema.AttrCounts: &types.AttributeValueMemberM{Value: totals},
-			dynamoschema.AttrPass:   numAttr(int64(pass)),
-			dynamoschema.AttrAt:     numAttr(wrote),
-			dynamoschema.AttrGen:    strAttr(gen),
-			dynamoschema.AttrParts:  numAttr(int64(len(parts))),
-			dynamoschema.AttrExp:    numAttr(plan.expire),
+			dynamoschema.AttrPass:   dynamoitems.NumAttr(int64(pass)),
+			dynamoschema.AttrAt:     dynamoitems.NumAttr(wrote),
+			dynamoschema.AttrGen:    dynamoitems.StrAttr(gen),
+			dynamoschema.AttrParts:  dynamoitems.NumAttr(int64(len(parts))),
+			dynamoschema.AttrExp:    dynamoitems.NumAttr(plan.expire),
 		}
 	}
 
@@ -695,8 +700,8 @@ func (r *Roller) shardItems(fold folding, pass int, plan shardPlan) []item {
 // marker: that only costs a further fold.
 func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, pass int, expire int64) error {
 	_, err := r.client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String(r.store.table),
-		Key:       keyOf(fold.aggregate(), dynamoschema.MarkerSK),
+		TableName: aws.String(r.store.items.Table),
+		Key:       dynamoitems.KeyOf(fold.aggregate(), dynamoschema.MarkerSK),
 		UpdateExpression: aws.String(
 			"SET #at = :at, #pass = :pass, #final = :final, #confirmed = :confirmed, #exp = :exp"),
 		ConditionExpression: aws.String("attribute_not_exists(#pass) OR #pass <= :pass"),
@@ -705,10 +710,10 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 			"#confirmed": dynamoschema.AttrConfirmed, "#exp": dynamoschema.AttrExp,
 		},
 		ExpressionAttributeValues: map[string]types.AttributeValue{
-			":at": numAttr(r.store.instant()), ":pass": numAttr(int64(pass)),
+			":at": dynamoitems.NumAttr(r.store.items.Instant()), ":pass": dynamoitems.NumAttr(int64(pass)),
 			":final":     &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassFinal},
 			":confirmed": &types.AttributeValueMemberBOOL{Value: pass >= dynamoschema.PassConfirm},
-			":exp":       numAttr(max(expire, fold.retainUntil())),
+			":exp":       dynamoitems.NumAttr(max(expire, fold.retainUntil())),
 		},
 	})
 
@@ -721,7 +726,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 	}
 
 	if err != nil {
-		return reduced(err)
+		return dynamoitems.Reduced(err)
 	}
 
 	run.add(func(rep *RollUpReport) {
@@ -737,7 +742,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 }
 
 // put writes the items in chunks of [putChunk]; the ones that the service leaves unprocessed are sent again, at most
-// [maxBatchRounds] times in all.
+// [dynamoitems.MaxBatchRounds] times in all.
 func (r *Roller) put(ctx context.Context, run *counters, items []item) error {
 	for start := 0; start < len(items); start += putChunk {
 		err := r.putChunk(ctx, run, items[start:min(start+putChunk, len(items))])
@@ -755,29 +760,29 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		pending[i] = types.WriteRequest{PutRequest: &types.PutRequest{Item: held}}
 	}
 
-	for round := range maxBatchRounds {
+	for round := range dynamoitems.MaxBatchRounds {
 		if round > 0 {
-			err := pause(ctx, time.Duration(round)*batchPause)
+			err := dynamoitems.Pause(ctx, time.Duration(round)*dynamoitems.BatchPause)
 			if err != nil {
 				return err
 			}
 		}
 
 		out, err := r.client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
-			RequestItems: map[string][]types.WriteRequest{r.store.table: pending},
+			RequestItems: map[string][]types.WriteRequest{r.store.items.Table: pending},
 		})
 
 		run.add(func(rep *RollUpReport) { rep.Writes++ })
 
 		if err != nil {
-			return reduced(err)
+			return dynamoitems.Reduced(err)
 		}
 
 		if out == nil {
 			return fmt.Errorf("%w", store.ErrUnexpectedReply)
 		}
 
-		left := out.UnprocessedItems[r.store.table]
+		left := out.UnprocessedItems[r.store.items.Table]
 		written := len(pending) - len(left)
 
 		run.add(func(rep *RollUpReport) { rep.ItemsWritten += written })
@@ -788,5 +793,5 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		}
 	}
 
-	return fmt.Errorf("%w", errUnprocessed)
+	return fmt.Errorf("%w", dynamoitems.ErrUnprocessed)
 }

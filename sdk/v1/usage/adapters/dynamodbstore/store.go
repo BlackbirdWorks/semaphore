@@ -86,6 +86,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -105,6 +106,8 @@ var (
 	// a-z, 0-9, _, - and dot.
 	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
+
+type item = dynamoitems.Item
 
 // Client is what the adapter needs of the DynamoDB client: two calls. [*dynamodb.Client] is one; a test passes a fake.
 type Client interface {
@@ -160,9 +163,7 @@ func WithRequestTimeout(timeout time.Duration) Option {
 
 // Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.
 type Store struct {
-	client  Client
-	now     func() time.Time
-	table   string
+	items   dynamoitems.Reader
 	timeout time.Duration
 }
 
@@ -192,7 +193,9 @@ func New(client Client, opts ...Option) (*Store, error) {
 		return nil, ErrInvalidTable
 	}
 
-	return &Store{client: client, now: cfg.now, timeout: cfg.timeout, table: cfg.table}, nil
+	reader := dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}
+
+	return &Store{items: reader, timeout: cfg.timeout}, nil
 }
 
 func validTable(name string) bool {
@@ -219,12 +222,6 @@ func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc)
 	return context.WithTimeout(ctx, s.timeout)
 }
 
-// instant is the clock reading in whole Unix seconds: an item is live while its "exp" is after it.
-func (s *Store) instant() int64 { return s.now().UTC().Unix() }
-
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage dynamodbstore adapter: %s: %w", op, err)
 }
-
-// reduced is the class of the error of the client.
-func reduced(err error) error { return fmt.Errorf("%w", dynamoschema.Reduce(err)) }
