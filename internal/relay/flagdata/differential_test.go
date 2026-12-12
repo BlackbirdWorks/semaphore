@@ -304,9 +304,12 @@ func TestLoadPath_Differential(t *testing.T) {
 	cases := corpusCases(t)
 
 	// the size of the corpus is the number of sections of the golden file, counted: a case that is dropped from the
-	// corpus and from the golden file together would be a change of the corpus that this line names
-	for _, golden := range []string{goldenCold, goldenReload} {
-		assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
+	// corpus and from the golden file together would be a change of the corpus that this line names. Not while the
+	// golden files are being rewritten: they are about to say what the corpus is.
+	if os.Getenv(fixture.UpdateEnv) == "" {
+		for _, golden := range []string{goldenCold, goldenReload} {
+			assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
+		}
 	}
 
 	for _, mode := range []struct {
