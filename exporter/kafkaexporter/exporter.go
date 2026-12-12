@@ -132,8 +132,8 @@ type sendSpan struct {
 }
 
 // startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context (never
-// baggage) into the headers of the messages. A producer of a version before 0.11 has no record headers: the span is started, the headers
-// are not set (sarama refuses a message with headers then).
+// baggage) into the headers of the messages. A producer of a version before 0.11 has no record headers: the span is
+// started, the headers are not set (sarama refuses a message with headers then).
 func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMessage) (context.Context, sendSpan) {
 	providers := e.Tracing
 	if !providers.Enabled() {
