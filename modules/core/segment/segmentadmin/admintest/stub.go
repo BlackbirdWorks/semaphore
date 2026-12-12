@@ -35,6 +35,7 @@ const (
 	opSET    = "SET"
 	opGET    = "GET"
 	opUnlink = "UNLINK"
+	opSCAN   = "SCAN"
 
 	scriptLoadArgs = 3
 )
@@ -43,18 +44,20 @@ const (
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
 	ln           net.Listener
-	writeCounts  map[string]int
-	sets         map[string]map[string]bool
+	gate         chan struct{}
 	strs         map[string]string
 	hashes       map[string]map[string]string
 	scripts      map[string]string
 	commands     map[string]int
 	ttl          map[string]string
 	conns        map[net.Conn]struct{}
-	accepting    sync.WaitGroup
+	writeCounts  map[string]int
+	sets         map[string]map[string]bool
+	peers        []*Stub
 	wg           sync.WaitGroup
-	dropAt       int
+	accepting    sync.WaitGroup
 	refuseAt     int
+	dropAt       int
 	refuseNth    int
 	unlinks      int
 	evals        int
@@ -62,6 +65,7 @@ type Stub struct {
 	dropped      bool
 	noUnlink     bool
 	refuseUnlink bool
+	scanFails    bool
 }
 
 // StartStub starts a stub server on a loopback port, closed when the test ends. With noUnlink it answers UNLINK as an
@@ -289,6 +293,8 @@ func (s *Stub) serve(conn net.Conn) {
 			queued = append(queued, s.run(name, args))
 			reply = "+QUEUED\r\n"
 		default:
+			s.waitAtGate(name)
+
 			reply = s.run(name, args)
 		}
 
@@ -331,7 +337,15 @@ func (s *Stub) run(name string, args []string) string {
 	case "CLIENT", "SELECT":
 		return respOK
 	case "CLUSTER":
-		return "-ERR This instance has cluster support disabled\r\n"
+		return s.cluster(args)
+	case "ROLE":
+		if len(s.peers) > 0 {
+			return "*1\r\n" + bulk("master")
+		}
+	case opSCAN:
+		if s.scanFails {
+			return "-ERR the scan of this node failed\r\n"
+		}
 	case "PING":
 		return "+PONG\r\n"
 	}
@@ -364,7 +378,7 @@ func (s *Stub) runData(name string, args []string) string {
 		return s.pttl(args[1])
 	case "SCAN":
 		return s.scan(args)
-	case "SSCAN", "SMISMEMBER", "EXISTS", "HGETALL":
+	case cmdSScan, "SMISMEMBER", "EXISTS", "HGETALL":
 		return s.runRead(name, args)
 	}
 
@@ -456,7 +470,7 @@ func (s *Stub) exists(key string) bool {
 // runRead runs the commands that read a set, keys or a hash.
 func (s *Stub) runRead(name string, args []string) string {
 	switch name {
-	case "SSCAN":
+	case cmdSScan:
 		return s.sscan(args[1], args[2])
 	case "SMISMEMBER":
 		return s.smismember(args[1], args[2:])
@@ -974,9 +988,9 @@ func (s *Stub) evalStage(keys, argv []string) string {
 		return integer(-2)
 	}
 
-	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[3:]...), false)
+	reply := s.sadd(append([]string{"SADD", keys[1]}, argv[4:]...), false)
 	s.ttl[keys[1]] = argv[1]
-	s.extend(keys[0], argv[1])
+	s.extend(keys[0], argv[3])
 
 	return reply
 }

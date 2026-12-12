@@ -178,7 +178,7 @@ func runRound(
 	if opts.Apply != nil {
 		rep, err = opts.Apply(ctx, stream, fingerprint)
 	} else {
-		rep, err = Import(ctx, store, target, stream, importOpts)
+		rep, err = Import(ctx, store, target, stream, &importOpts)
 	}
 
 	switch {

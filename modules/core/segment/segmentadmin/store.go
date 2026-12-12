@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 var (
@@ -51,13 +53,24 @@ var (
 	// ErrWrongType is wrapped by the error of a store command that the server refused because the key holds a value of
 	// another type (WRONGTYPE). The command is not repaired by a repeat: the key must be fixed by hand.
 	ErrWrongType = errors.New("the key holds a value of another type")
+	// ErrReadOnly is wrapped by the error of a store command that the server refused because the endpoint is read-only
+	// (READONLY: a replica, or the secondary region of a global datastore). Nothing was written. A repeat fails the
+	// same way: point the writer at the endpoint of the primary.
+	ErrReadOnly = errors.New("the store is read-only")
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )
 
 const (
-	// ScanCount is the COUNT hint of a SCAN call.
+	// ScanCount is the page size that the fake store and the pre-size of the key counter assume.
 	ScanCount = 1000
+	// WriterScanCount is the COUNT hint of the SSCAN and SCAN calls with which the writer reads a whole segment: ten
+	// times [ScanCount], so a segment of a million members takes about a hundred round trips and not a thousand. It is
+	// the writer's own number: the relay's snapshot read keeps its own.
+	WriterScanCount = 10_000
+	// MaxScanConcurrency is the most nodes of a cluster that one scan of member keys reads at once, the bound that
+	// the relay's lookups use for the fan-out of a cluster call.
+	MaxScanConcurrency = 16
 	// TTLMissing is the reply of PTTL for a missing key.
 	TTLMissing = -2
 	// TTLNone is the reply of PTTL for a key without expiry.
@@ -245,11 +258,12 @@ type Locker interface {
 	// Unlock removes the lock and the last key if, and only if, the lock still holds the token, and the committed key
 	// if it holds the token.
 	Unlock(ctx context.Context, lock, last, committed, token string) error
-	// StageAdd adds members to the temporary key, and refreshes its expiry and the one of the lock, if, and only if,
-	// the lock holds the token. Only the first batch (first is true) may create the temporary key; a later batch that
-	// finds it missing writes nothing. A batch can be sent again: the members are a set.
-	StageAdd(ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool) (
-		added int64, result StageResult, err error)
+	// StageAdd adds members to the temporary key, and refreshes its expiry (ttl) and the one of the lock (lockTTL), if,
+	// and only if, the lock holds the token. Only the first batch (first is true) may create the temporary key; a
+	// later batch that finds it missing writes nothing. A batch can be sent again: the members are a set.
+	StageAdd(
+		ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
+	) (added int64, result StageResult, err error)
 	// ApplySet adds the batches to the live set (or removes them), each in one step on the server, if, and only if, the
 	// lock holds the token; held is false when it does not, and nothing was written by the batch that found out. The
 	// batches go out in one pipeline, so a lock that is lost in the middle ends every later batch the same way.
@@ -322,6 +336,23 @@ func ScriptVerb(remove bool) string {
 	}
 
 	return "add"
+}
+
+// codeReadOnly is the code word of the reply of a server that refuses a write because it is a replica.
+const codeReadOnly = "READONLY"
+
+// StoreErr marks an error of a store command: the command and the cause, never a key or an id. A reply of WRONGTYPE
+// also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage exporters use too) also
+// matches [ErrReadOnly]. Every adapter of the writer uses it, so that the classes are the same for all of them.
+func StoreErr(command string, err error) error {
+	switch {
+	case strings.Contains(err.Error(), "WRONGTYPE"):
+		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrWrongType, err)
+	case replycode.Of(err.Error()) == codeReadOnly:
+		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrReadOnly, err)
+	}
+
+	return fmt.Errorf("%w: %s: %w", ErrStore, command, err)
 }
 
 // StageOf reads what the stage script returns.

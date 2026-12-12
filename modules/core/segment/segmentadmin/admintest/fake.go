@@ -42,6 +42,7 @@ type Fake struct {
 	mu       sync.Mutex
 	noUnlink bool
 	twice    bool
+	readOnly bool
 }
 
 var _ segmentadmin.Store = (*Fake)(nil)
@@ -60,6 +61,28 @@ func New() *Fake {
 		seen:     map[string]int{},
 		after:    map[string]func(){},
 	}
+}
+
+// cmdSScan is the command that pages the members of a set.
+const cmdSScan = "SSCAN"
+
+// answersReadOnly tells whether a read-only endpoint answers the command.
+func answersReadOnly(command string) bool {
+	switch command {
+	case "GET", "HGETALL", "PTTL", opSCAN, "SCARD", cmdSScan, "PING":
+		return true
+	default:
+		return false
+	}
+}
+
+// ReadOnly makes the store a replica from now on: every command that writes (a lock, a stage, a swap, a metadata
+// write) fails with the error of a READONLY reply, and nothing is written; the reads answer.
+func (f *Fake) ReadOnly() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.readOnly = true
 }
 
 // Fail makes the nth next call of an operation ("SADD", "SWAP", "UNLINK", "SET" ...) fail with [ErrInjected]; n is
@@ -351,7 +374,7 @@ func (f *Fake) Unlock(ctx context.Context, lock, last, committed, token string) 
 // StageAdd implements [segmentadmin.Store]: the batch is written only while the lock holds the token, and only the
 // first batch may create the temporary key.
 func (f *Fake) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
+	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -384,7 +407,7 @@ func (f *Fake) StageAdd(
 		}
 	}
 
-	f.ttls[tmp], f.ttls[lock] = ttl, max(f.ttls[lock], ttl)
+	f.ttls[tmp], f.ttls[lock] = ttl, max(f.ttls[lock], lockTTL)
 
 	return added, segmentadmin.Staged, f.lose("SADD")
 }
@@ -575,7 +598,7 @@ func (f *Fake) CountKeys(ctx context.Context, prefix string, limit int) (int, bo
 func (f *Fake) EachMember(ctx context.Context, key string, visit func(members []string) error) error {
 	f.mu.Lock()
 
-	err := f.enter(ctx, "SSCAN", key)
+	err := f.enter(ctx, cmdSScan, key)
 	if err != nil {
 		f.mu.Unlock()
 
@@ -878,6 +901,12 @@ func (f *Fake) pages(items []string) [][]string {
 	return out
 }
 
+// errReadOnlyReply is the text of the reply of a replica to a write.
+var errReadOnlyReply = errors.New(readOnlyReply)
+
+// readOnlyReply is the text of that reply, as the server words it.
+const readOnlyReply = "READONLY You can't write against a read only replica"
+
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
 func (f *Fake) enter(ctx context.Context, command, key string) error {
 	f.calls = append(f.calls, command+" "+key)
@@ -888,6 +917,10 @@ func (f *Fake) enter(ctx context.Context, command, key string) error {
 	}
 
 	f.seen[command]++
+
+	if f.readOnly && !answersReadOnly(command) {
+		return fmt.Errorf("fake store: %w", segmentadmin.StoreErr(command, errReadOnlyReply))
+	}
 
 	if from := f.failFrom[command]; from > 0 && f.seen[command] >= from {
 		return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, command, ErrInjected)

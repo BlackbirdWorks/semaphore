@@ -30,7 +30,7 @@ func TestImportLarge(t *testing.T) {
 
 	begin := time.Now()
 	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: benchIDs}),
-		segmentadmin.ImportOptions{})
+		&segmentadmin.ImportOptions{})
 	require.NoError(t, err)
 	t.Logf("first import of %d ids: %s", benchIDs, time.Since(begin).Round(time.Millisecond))
 
@@ -69,7 +69,7 @@ func TestImportLarge(t *testing.T) {
 
 	begin = time.Now()
 	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: benchIDs}),
-		segmentadmin.ImportOptions{})
+		&segmentadmin.ImportOptions{})
 	took := time.Since(begin)
 
 	close(stop)

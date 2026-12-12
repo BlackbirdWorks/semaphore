@@ -59,12 +59,9 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error {
-	if strings.Contains(err.Error(), "WRONGTYPE") {
-		return fmt.Errorf("%w: %s: %w: %w", segmentadmin.ErrStore, op, segmentadmin.ErrWrongType, err)
-	}
-
-	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
+// storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
+func storeErr(command string, err error) error {
+	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))
 }
 
 // Close implements [segmentadmin.Store].
@@ -161,9 +158,10 @@ func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string)
 
 // StageAdd implements [segmentadmin.Store].
 func (s *Store) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
+	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first)}, toAny(members)...)
+	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first), lockTTL.Milliseconds()},
+		toAny(members)...)
 
 	added, err := s.stage.Run(ctx, s.client, []string{lock, tmp}, args...).Int64()
 	if err != nil {
@@ -361,7 +359,8 @@ func scanRedis(ctx context.Context, node *redis.Client, prefix string, visit fun
 	var cursor uint64
 
 	for {
-		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.ScanCount).Result()
+		keys, next, err := node.Scan(ctx, cursor, segmentadmin.ScanPattern(prefix), segmentadmin.WriterScanCount).
+			Result()
 		if err != nil {
 			return storeErr("SCAN", err)
 		}
@@ -384,7 +383,7 @@ func (s *Store) EachMember(ctx context.Context, key string, visit func(members [
 	var cursor uint64
 
 	for {
-		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.ScanCount).Result()
+		members, next, err := s.client.SScan(ctx, key, cursor, "", segmentadmin.WriterScanCount).Result()
 		if err != nil {
 			return storeErr("SSCAN", err)
 		}

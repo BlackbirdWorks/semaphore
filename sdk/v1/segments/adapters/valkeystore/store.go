@@ -225,9 +225,9 @@ func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error)
 	return out, nil
 }
 
-// storeErr marks an error of a command, as the admin store does: the command and the cause, never a key or an id.
-func storeErr(op string, err error) error {
-	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
+// storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
+func storeErr(command string, err error) error {
+	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))
 }
 
 // Apply implements [store.Store].
@@ -272,8 +272,13 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 
 	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: redisproto.LayoutSet}
 
-	report, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, segmentadmin.ImportOptions{
-		Token: rep.Token, BatchSize: rep.BatchSize, TempTTL: rep.TTL, AllowEmpty: rep.AllowEmpty, Held: true,
+	report, err := segmentadmin.Import(ctx, s.admin, target, &pulled{next: next}, &segmentadmin.ImportOptions{
+		Token:      rep.Token,
+		BatchSize:  rep.BatchSize,
+		TempTTL:    rep.TTL,
+		LockTTL:    rep.TTL,
+		AllowEmpty: rep.AllowEmpty,
+		Held:       true,
 	})
 
 	var writes int64

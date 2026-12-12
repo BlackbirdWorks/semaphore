@@ -20,6 +20,7 @@ import (
 // tries the segment.
 type probeSource struct {
 	ctl     *clocktest.Control
+	line    *keeperLine
 	onRead  func()
 	ids     []string
 	step    time.Duration
@@ -32,6 +33,7 @@ func (p *probeSource) Next() (segmentadmin.Record, error) {
 	}
 
 	p.ctl.StepElapsed(p.step)
+	p.line.tick(p.line != nil)
 	p.started++
 	p.onRead()
 
@@ -71,12 +73,15 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			mem.WithLockExpiry()
 			mem.Seed(refOf(segVIP), "a", "b", "c", "d")
 
-			first := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
+			line := newKeeperLine()
+			line.followRenewals(mem, nil)
+
+			first := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
 			second := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 
 			var refused, tries int
 
-			src := &probeSource{ctl: ctl, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second}
+			src := &probeSource{ctl: ctl, line: line, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second}
 			src.onRead = func() {
 				tries++
 

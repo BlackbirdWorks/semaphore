@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -14,8 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
-// scriptArgs is how many arguments the stage script takes before the members.
-const scriptArgs = 3
+const (
+	// scriptArgs is how many arguments the apply script takes before the members.
+	scriptArgs = 3
+	// stageArgs is how many arguments the stage script takes before the members.
+	stageArgs = 4
+)
 
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
@@ -59,12 +64,9 @@ const pairLen = 2
 // errBadReply is a reply that is not the shape of the script.
 var errBadReply = errors.New("unexpected reply")
 
-func storeErr(op string, err error) error {
-	if strings.Contains(err.Error(), "WRONGTYPE") {
-		return fmt.Errorf("%w: %s: %w: %w", segmentadmin.ErrStore, op, segmentadmin.ErrWrongType, err)
-	}
-
-	return fmt.Errorf("%w: %s: %w", segmentadmin.ErrStore, op, err)
+// storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
+func storeErr(command string, err error) error {
+	return fmt.Errorf("%w", segmentadmin.StoreErr(command, err))
 }
 
 // Close implements [segmentadmin.Store].
@@ -154,10 +156,11 @@ func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string)
 
 // StageAdd implements [segmentadmin.Store].
 func (s *Store) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
+	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := make([]string, 0, len(members)+scriptArgs)
-	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.ScriptFlag(first))
+	args := make([]string, 0, len(members)+stageArgs)
+	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.ScriptFlag(first),
+		strconv.FormatInt(lockTTL.Milliseconds(), 10))
 	args = append(args, members...)
 
 	added, err := s.stage.Exec(ctx, s.client, []string{lock, tmp}, args).AsInt64()
@@ -327,21 +330,82 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 // errCounted stops the scan of CountKeys when its counter is full.
 var errCounted = errors.New("counted")
 
-// EachKey implements [segmentadmin.Store].
+// EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time (at most
+// [segmentadmin.MaxScanConcurrency] of them); visit is called by this goroutine only, one page after the other.
+//
+// The first error ends the call: an error of one node, or of visit, cancels the scan of the others, and that first
+// error is returned once, after every worker has ended. A page that was already on its way when the cancel happened is
+// dropped: visit is not called after the call has seen the cancel (best effort: a call that began before it ends).
 func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
 	nodes, err := s.masters(ctx)
 	if err != nil {
 		return err
 	}
 
+	if len(nodes) == 1 {
+		return scanNode(ctx, nodes[0], prefix, visit)
+	}
+
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var (
+		pages   = make(chan []string)
+		workers sync.WaitGroup
+		once    sync.Once
+		first   error
+		gate    = make(chan struct{}, segmentadmin.MaxScanConcurrency)
+	)
+
+	// fail keeps the first error, whoever meets it, and stops the others: what they report after it is its echo
+	fail := func(err error) {
+		once.Do(func() {
+			first = err
+
+			cancel()
+		})
+	}
+
 	for _, node := range nodes {
-		err = scanNode(ctx, node, prefix, visit)
+		workers.Go(func() {
+			gate <- struct{}{}
+
+			defer func() { <-gate }()
+
+			scanErr := scanNode(scanCtx, node, prefix, func(keys []string) error {
+				select {
+				case pages <- keys:
+					return nil
+				case <-scanCtx.Done():
+					return fmt.Errorf("scan stopped: %w", scanCtx.Err())
+				}
+			})
+			if scanErr != nil {
+				fail(scanErr)
+			}
+		})
+	}
+
+	go func() {
+		workers.Wait()
+		close(pages)
+	}()
+
+	for page := range pages {
+		if scanCtx.Err() != nil {
+			// a page that the call will not visit: a stop by the caller must not read as a complete scan
+			fail(fmt.Errorf("scan stopped: %w", context.Cause(scanCtx)))
+
+			continue // drain: the workers end at the cancel
+		}
+
+		err = visit(page)
 		if err != nil {
-			return err
+			fail(err)
 		}
 	}
 
-	return nil
+	return first
 }
 
 // scanNode reads the keys of one node.
@@ -355,7 +419,7 @@ func scanNode(ctx context.Context, node valkey.Client, prefix string, visit func
 				Scan().
 				Cursor(cursor).
 				Match(segmentadmin.ScanPattern(prefix)).
-				Count(segmentadmin.ScanCount).
+				Count(segmentadmin.WriterScanCount).
 				Build(),
 		).AsScanEntry()
 		if err != nil {
@@ -382,7 +446,7 @@ func (s *Store) EachMember(ctx context.Context, key string, visit func(members [
 
 	for {
 		entry, err := s.client.Do(
-			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.ScanCount).Build(),
+			ctx, s.client.B().Sscan().Key(key).Cursor(cursor).Count(segmentadmin.WriterScanCount).Build(),
 		).AsScanEntry()
 		if err != nil {
 			return storeErr("SSCAN", err)

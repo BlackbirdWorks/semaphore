@@ -206,7 +206,7 @@ func TestObjectSourceImport(t *testing.T) {
 				defer stream.Close()
 
 				tt.opts.Fingerprint = stream.Fingerprint()
-				rep, err = segmentadmin.Import(t.Context(), store, vipTarget(), stream, tt.opts)
+				rep, err = segmentadmin.Import(t.Context(), store, vipTarget(), stream, &tt.opts)
 			}
 
 			if tt.wantErr != nil {

@@ -15,7 +15,8 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 
 	// Close of a client returns before the goroutines of the client ended, so wait for them (bounded).
-	if left := leakwait.Wait(leakwait.Bound, leakwait.Contains("valkey-go")); len(left) > 0 {
+	ours := leakwait.Contains("valkey-go", "valkeyadmin.(*Store)", "valkeyadmin.scanNode", "segmentadmin.StartKeeper")
+	if left := leakwait.Wait(leakwait.Bound, ours); len(left) > 0 {
 		_, _ = fmt.Fprintln(os.Stderr, "goroutine leak: a client of valkey-go is still running after", leakwait.Bound)
 
 		for _, stack := range left {

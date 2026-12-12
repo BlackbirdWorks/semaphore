@@ -165,7 +165,9 @@ metadata is in the slot of the default key of a set.
 - One writer of a segment at a time. A second one fails with `ErrWriterRunning`. The lock is the one the CLI import
   uses, it lives one minute (`segments.WithLockTTL`, one second or more), and it is advisory: code that does not use
   the SDK is not stopped by it.
-  - A call takes the lock once, at its start, and renews it while it reads and writes. The renewal is strict: it
+  - A call takes the lock once, at its start, and renews it every third of its life for as long as it runs, even
+    when one step (a slow input, a long scan) blocks for longer than the life. A writer that is killed frees the
+    segment after the life, one minute by default. The renewal is strict: it
     succeeds only while the lock still holds this writer's token and has not ended by the store's own reckoning. A lock
     that has ended is not taken again, not even when nobody came in between (the writer cannot tell, and what it read
     while it was away may be stale). A renewal never shortens a lock: asked for a life shorter than what is left, it
@@ -183,11 +185,14 @@ metadata is in the slot of the default key of a set.
       the pending mark and the record of a `keys` segment (its metadata key `{<name>}` lies in another slot than the
       lock), of a segment with a custom `key`, and the version key (`version.key`) of every segment. A lock lost
       between the renewal and the write lets that one write through: the window is one request.
+  - A store that is read-only (a replica) refuses every write: the call returns `ErrReadOnly` at once, with nothing
+    written, and does not try again. On a global datastore (ElastiCache Global Datastore) the writer must point at the
+    endpoint of the primary region.
   - A lock that is lost is a known loss: the call returns `ErrLockLost` (inside `ErrPartial` when members were
     already written) and writes nothing more, not even a signal. The mark that it set stays; the new holder, or a
     `Bump`, tells the relays.
-  - A write or a renewal that gets no answer (the network, a timeout, a cancelled context) leaves the call unable to
-    prove that it still holds the lock. The call sends no more members, makes one attempt to raise the metadata version
+  - A renewal that gets no answer is tried again at the next third of the life. A write that gets none (the network,
+    a timeout, a cancelled context) leaves the call unable to prove that it still holds the lock. The call sends no more members, makes one attempt to raise the metadata version
     (so relays read again; that attempt is checked against the lock like every write and only lands if the lock is
     still this writer's), leaves its pending mark for the next writer or `Bump`, releases the lock by its token, and
     returns the original error (inside `ErrPartial` when something was written).
@@ -200,7 +205,7 @@ metadata is in the slot of the default key of a set.
     keys on Valkey and Redis, 25 items on DynamoDB). A lock lost after that renewal lets through that one request and
     no more.
   - A writer that crashed holds every other writer of that segment off for up to that minute (they get `ErrWriterRunning`).
-  - `semaphore-cli segment import` and `sync` keep their own lock and staging key for `--temp-ttl` (default one hour), renewed by every batch.
+  - `semaphore-cli segment import` and `sync` take the same lock as the writer (one minute, renewed by every batch and while the input is read) and keep their staging key for `--temp-ttl` (default one hour).
   - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.

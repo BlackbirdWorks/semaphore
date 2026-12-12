@@ -56,7 +56,7 @@ column of a CSV line (`--format csv --column n`; a quoted field cannot hold a li
 - The `keys` layout has no swap: its import writes only the difference between the store and the input, as `--diff` does.
 
 The import builds the new set under a temporary key and swaps it in with one server-side step. A second import of the
-segment fails at once (exit code 3) while one runs; the lock of a dead run expires by `--temp-ttl`. Until a relay sees
+segment fails at once (exit code 3) while one runs; the lock of a dead run expires after one minute (the lock is renewed by every batch). Until a relay sees
 the new version key (one `version.interval` at most), it can serve a mix of old and new members.
 
 To replace a segment without a swap, see [a new key](#a-new-key-instead-of-a-swap).

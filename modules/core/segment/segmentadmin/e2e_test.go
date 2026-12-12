@@ -168,7 +168,7 @@ func e2eFingerprint(t *testing.T, back *backend) {
 		{fingerprint: "", ids: []string{"a", "b"}},
 	} {
 		_, err := segmentadmin.Import(ctx, back.store, target, segmentadmin.NewSliceSource(step.ids),
-			segmentadmin.ImportOptions{Fingerprint: step.fingerprint, AllowEmpty: step.allowEmpty})
+			&segmentadmin.ImportOptions{Fingerprint: step.fingerprint, AllowEmpty: step.allowEmpty})
 		require.NoError(t, err)
 
 		recorded(step.fingerprint)
@@ -190,7 +190,16 @@ func e2eFingerprint(t *testing.T, back *backend) {
 	require.NoError(t, err)
 	require.True(t, held)
 
-	added, staged, err := back.store.StageAdd(ctx, keys.Lock, keys.Tmp, token, []string{"x"}, time.Minute, true)
+	added, staged, err := back.store.StageAdd(
+		ctx,
+		keys.Lock,
+		keys.Tmp,
+		token,
+		[]string{"x"},
+		time.Minute,
+		time.Minute,
+		true,
+	)
 	require.NoError(t, err)
 	require.Equal(t, segmentadmin.Staged, staged)
 
@@ -221,7 +230,7 @@ func e2eEncoding(t *testing.T, back *backend) {
 	target := e2eTarget(segEnc, redissegment.LayoutSet)
 
 	rep, err := segmentadmin.Import(ctx, back.store, target,
-		newReader(t, stringsReader("\ufeff  Alice@Example.COM \nBOB\nÜnï\nbob\n\n")), segmentadmin.ImportOptions{})
+		newReader(t, stringsReader("\ufeff  Alice@Example.COM \nBOB\nÜnï\nbob\n\n")), &segmentadmin.ImportOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), rep.Read)
 	assert.Equal(t, int64(3), rep.Added)
@@ -284,7 +293,7 @@ func e2eAtomic(t *testing.T, back *backend) {
 	target := e2eTarget(segSwap, redissegment.LayoutSet)
 
 	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: e2eIDs}),
-		segmentadmin.ImportOptions{})
+		&segmentadmin.ImportOptions{})
 	require.NoError(t, err)
 
 	probe := []string{"old-0", "old-1", "old-99999", "old-199999", "new-0", "new-1", "new-99999", "new-199999"}
@@ -333,7 +342,7 @@ func e2eAtomic(t *testing.T, back *backend) {
 	wg.Go(func() { pingUntil(ctx, back.store, stop, &pings, &slowest, &failed) })
 
 	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: e2eIDs}),
-		segmentadmin.ImportOptions{})
+		&segmentadmin.ImportOptions{})
 
 	close(stop)
 	wg.Wait()
@@ -363,7 +372,7 @@ func e2eInterrupted(t *testing.T, back *backend) {
 	target := e2eTarget(segCut, redissegment.LayoutSet)
 
 	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: 1000}),
-		segmentadmin.ImportOptions{})
+		&segmentadmin.ImportOptions{})
 	require.NoError(t, err)
 
 	cutCtx, cancel := context.WithCancel(ctx)
@@ -375,7 +384,7 @@ func e2eInterrupted(t *testing.T, back *backend) {
 		}
 	}}
 
-	rep, err := segmentadmin.Import(cutCtx, back.store, target, newReader(t, src), segmentadmin.ImportOptions{})
+	rep, err := segmentadmin.Import(cutCtx, back.store, target, newReader(t, src), &segmentadmin.ImportOptions{})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.False(t, rep.Swapped)
 
@@ -436,19 +445,20 @@ const (
 // importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
 func importRows(
 	t *testing.T, admin segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
-	opts segmentadmin.ImportOptions,
+	opts *segmentadmin.ImportOptions,
 ) error {
 	t.Helper()
 
-	opts.Token = rowsToken()
-	opts.BatchSize = 1
+	own := *opts
+	own.Token = rowsToken()
+	own.BatchSize = 1
 
 	_, err := segmentadmin.Import(
 		t.Context(),
 		admin,
 		target,
 		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
-		opts,
+		&own,
 	)
 	if err != nil {
 		return fmt.Errorf("import: %w", err)
@@ -487,7 +497,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		assert.False(t, exists, "the live set was never moved away")
 	}
 
-	run := func(onLine func(line int), size int, opts segmentadmin.ImportOptions) error {
+	run := func(onLine func(line int), size int, opts *segmentadmin.ImportOptions) error {
 		return importRows(t, back.store, target, onLine, size, opts)
 	}
 
@@ -498,7 +508,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 			if line == 3 {
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
-		}, 5, segmentadmin.ImportOptions{})
+		}, 5, &segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone, "a batch after the first never recreates the key")
 		liveIntact(t)
 	})
@@ -510,7 +520,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 			if line == 6 {
 				_, _ = back.unseed(ctx, rowsTmp(), []string{"row-0"})
 			}
-		}, 5, segmentadmin.ImportOptions{})
+		}, 5, &segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrIncomplete)
 		liveIntact(t)
 	})
@@ -522,7 +532,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 			if line == 6 {
 				_, _, _ = back.store.Unlink(ctx, rowsTmp())
 			}
-		}, 5, segmentadmin.ImportOptions{})
+		}, 5, &segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone)
 		liveIntact(t)
 	})
@@ -537,7 +547,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 			if line == 3 {
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
-		}, 5, segmentadmin.ImportOptions{})
+		}, 5, &segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		liveIntact(t)
 
@@ -557,7 +567,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 			if line == 6 {
 				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
 			}
-		}, 5, segmentadmin.ImportOptions{})
+		}, 5, &segmentadmin.ImportOptions{})
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		liveIntact(t)
 	})
@@ -579,13 +589,13 @@ func e2eProtocol(t *testing.T, back *backend) {
 					close(started)
 					<-release
 				}
-			}, 3, segmentadmin.ImportOptions{})
+			}, 3, &segmentadmin.ImportOptions{})
 		}()
 
 		<-started
 
 		_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, stringsReader("loser\n")),
-			segmentadmin.ImportOptions{Token: "second"})
+			&segmentadmin.ImportOptions{Token: "second"})
 		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 		releaseWinner()
 		require.NoError(t, <-winner)
@@ -605,7 +615,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 		require.NoError(t, err)
 		require.NoError(t, back.store.SetValue(ctx, rowsLast, dead))
 
-		require.NoError(t, run(nil, 2, segmentadmin.ImportOptions{}))
+		require.NoError(t, run(nil, 2, &segmentadmin.ImportOptions{}))
 
 		exists, _, err := back.store.KeyTTL(ctx, dead)
 		require.NoError(t, err)
@@ -673,13 +683,13 @@ func writerPaths(ctx context.Context, back *backend) error {
 	steps := []func() error{
 		func() error {
 			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "w", n: 3000}),
-				segmentadmin.ImportOptions{})
+				&segmentadmin.ImportOptions{})
 
 			return wrapStep("import", err)
 		},
 		func() error {
 			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "v", n: 10}),
-				segmentadmin.ImportOptions{})
+				&segmentadmin.ImportOptions{})
 
 			return wrapStep("import", err)
 		},

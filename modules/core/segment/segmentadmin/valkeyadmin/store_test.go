@@ -78,7 +78,7 @@ func TestStore_pageErrors(t *testing.T) {
 	_, err := store.Seed(t.Context(), "k:{s}", []string{"a"}, 0)
 	require.NoError(t, err)
 
-	_, err = store.SetKeys(t.Context(), []string{"p:a"})
+	_, err = store.SetKeys(t.Context(), []string{keyA})
 	require.NoError(t, err)
 
 	stop := errStopScan

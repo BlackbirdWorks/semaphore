@@ -119,9 +119,14 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 			prepare: func(t *testing.T, env *unit) {
 				t.Helper()
 
-				_, err := env.store.WriteMeta(t.Context(), env.leased(t, segSet, ownerA), segments.MetaKey("", segSet), &store.MetaWrite{
-					UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: "snapshot",
-				})
+				_, err := env.store.WriteMeta(
+					t.Context(),
+					env.leased(t, segSet, ownerA),
+					segments.MetaKey("", segSet),
+					&store.MetaWrite{
+						UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: "snapshot",
+					},
+				)
 				require.NoError(t, err)
 			},
 			wantItems: 1,
@@ -131,7 +136,12 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 			prepare: func(t *testing.T, env *unit) {
 				t.Helper()
 
-				_, err := env.store.SetPending(t.Context(), env.leased(t, segSet, ownerA), segments.MetaKey("", segSet), "change-1")
+				_, err := env.store.SetPending(
+					t.Context(),
+					env.leased(t, segSet, ownerA),
+					segments.MetaKey("", segSet),
+					"change-1",
+				)
 				require.NoError(t, err)
 			},
 			wantItems: 1,

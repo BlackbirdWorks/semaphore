@@ -51,8 +51,8 @@ func (l *lockReader) SetPending(ctx context.Context, lease *store.Lease, key, id
 
 // TestDocker_swapKeepsTheImportLockLife: on a real Valkey the swap import of a segment with a custom key sets its
 // pending mark (a strict renewal of the lock, then the write, as the mark lies in another slot) with the life of the
-// import lock (--temp-ttl, one hour by default), and the lock keeps that life: a renewal never shortens it to the
-// writer's minute.
+// import lock (one minute, whatever --temp-ttl says: that flag is for the temporary key), and the lock keeps that
+// life: a renewal never leaves it at the hour of the temporary key.
 func TestDocker_swapKeepsTheImportLockLife(t *testing.T) {
 	t.Parallel()
 
@@ -94,6 +94,13 @@ func TestDocker_swapKeepsTheImportLockLife(t *testing.T) {
 	require.NoError(t, err, errOut.String())
 	assert.Contains(t, out.String(), wantSwapped)
 
-	assert.Greater(t, time.Duration(left)*time.Millisecond, 50*time.Minute,
-		"the lock keeps the life of the import after the mark")
+	life := time.Duration(left) * time.Millisecond
+
+	assert.Greater(t, life, 30*time.Second, "the lock keeps the life of the import after the mark")
+	assert.LessOrEqual(
+		t,
+		life,
+		segmentadmin.DefaultLockTTL,
+		"and it is the minute of the lock, not the hour of the key",
+	)
 }

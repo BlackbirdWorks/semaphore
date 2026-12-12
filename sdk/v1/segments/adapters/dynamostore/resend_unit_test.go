@@ -129,8 +129,12 @@ func TestStore_Apply_lockLostBetweenResends(t *testing.T) {
 	assert.Equal(t, [2]any{int64(25), false}, [2]any{total, held})
 
 	ops := env.fake.operations()[before:]
-	assert.Equal(t, []string{opRead, opRenew, opWrite, opRenew, opWrite, opRenew, opRenew}, ops,
-		"the renewal before the resend (a refused one is asked again, without extension) is the last operation: no write follows it")
+	assert.Equal(
+		t,
+		[]string{opRead, opRenew, opWrite, opRenew, opWrite, opRenew, opRenew},
+		ops,
+		"the renewal before the resend (a refused one is asked again, without extension) is the last operation: no write follows it",
+	)
 	assert.Len(t, env.members(t, segKeys), 25, "the chunk whose resend was refused wrote nothing")
 
 	owner, _ := env.lock(segKeys)
