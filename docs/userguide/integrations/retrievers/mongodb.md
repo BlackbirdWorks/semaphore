@@ -55,9 +55,10 @@ shows `insecureTls: true` in `mongodbWatches`. Prefer `tls.caBundleFile`.
 
 ## Client settings
 
-The optional `client` block tunes the MongoDB client. Leave it out and the relay keeps the driver defaults. A key that is
+The optional `client` block tunes the MongoDB client. Leave it out and the relay keeps what the `uri` sets (for example `maxPoolSize=5`), and the driver defaults for the rest. A key that is
 not in the table, a value out of its range or a wrong type stops the start, and the error names the key, never a value.
-The block is applied after the `uri`: a value here replaces the same parameter of the `uri`.
+The block is applied after the `uri`: a value here replaces the same parameter of the `uri`. The `uri` must be valid
+first: the relay refuses a bad `uri` (for example `minPoolSize=10&maxPoolSize=5`) before it reads `client`.
 
 ```yaml
 connections:
@@ -75,7 +76,7 @@ connections:
 | Key | Range | Meaning |
 |---|---|---|
 | `maxPoolSize` | 1 to 256 (driver default 100) | Maximum connections in one pool |
-| `minPoolSize` | 0 to 256, at most `maxPoolSize` | Minimum connections in one pool |
+| `minPoolSize` | 0 to 256, at most `maxPoolSize` (unless that is 0 in the `uri`: unlimited) | Minimum connections in one pool |
 | `maxConnecting` | 1 to 64 (driver default 2) | Connections opened at once |
 | `maxConnIdleTime` | 0 to 24h | Idle lifetime before a connection is closed |
 | `connectTimeout` | 1s to 1m (driver default 30s) | Dial and handshake timeout |

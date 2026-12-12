@@ -64,9 +64,11 @@ connections:
 
 | Key | Range | Meaning |
 |---|---|---|
-| `maxIdleConns`, `maxIdleConnsPerHost`, `maxConnsPerHost` | 0 to 1024 | Idle and open connections (0 is no limit) |
-| `idleConnTimeout` | 0 to 24h | How long an idle connection is kept |
-| `tlsHandshakeTimeout`, `responseHeaderTimeout`, `expectContinueTimeout` | 0 to 1m | Waits of one request |
+| `maxIdleConns` | 0 to 1024 (default 4) | Idle connections kept in all (0 is no limit) |
+| `maxIdleConnsPerHost` | 0 to 1024 (default 4) | Idle connections kept for one host (0 is the Go default of 2, not no limit) |
+| `maxConnsPerHost` | 0 to 1024 (default no limit) | Open connections to one host (0 is no limit) |
+| `idleConnTimeout` | 0 to 24h (default 90s) | How long an idle connection is kept |
+| `tlsHandshakeTimeout`, `responseHeaderTimeout`, `expectContinueTimeout` | 0 to 1m | Waits of one request (defaults 10s, 20s, none; 0 is no limit) |
 | `disableKeepAlives`, `forceAttemptHTTP2` | true or false | One connection for each request; HTTP/2 |
 | `readBufferSize`, `writeBufferSize` | 0 to 1 MiB | Buffers of a connection (0 is the Go default) |
 
