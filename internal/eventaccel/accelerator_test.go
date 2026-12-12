@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,11 +18,19 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/leakwait"
 )
 
+// TestMain pins the clock. It then fails the run when a goroutine of the package is still running after the tests: an
+// accelerator ends the loops it starts before Run returns (the product frames are named eventaccel.(...), the test
+// frames eventaccel_test.(...)).
 func TestMain(m *testing.M) {
 	clocktest.Freeze()
-	m.Run()
+
+	code := m.Run()
+
+	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the eventaccel package",
+		leakwait.Contains("/internal/eventaccel.")))
 }
 
 const (

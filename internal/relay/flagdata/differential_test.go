@@ -36,8 +36,8 @@ const (
 	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
 	listedFlags = 100
 	diffSetKey  = "flagsets/diff.yaml"
-	// minCases is the floor of the corpus: the files that this test reads.
-	minCases = 280
+	// caseHeader starts the section of a case in a golden file.
+	caseHeader = "\n== "
 	// zoneHelperEnv marks the process that reports what it builds in the zone it runs in.
 	zoneHelperEnv = "SEMAPHORE_FLAGDATA_ZONE_HELPER"
 	rowPrefix     = "ROW "
@@ -303,7 +303,11 @@ func TestLoadPath_Differential(t *testing.T) {
 
 	cases := corpusCases(t)
 
-	require.GreaterOrEqual(t, len(cases), minCases)
+	// the size of the corpus is the number of sections of the golden file, counted: a case that is dropped from the
+	// corpus and from the golden file together would be a change of the corpus that this line names
+	for _, golden := range []string{goldenCold, goldenReload} {
+		assert.Len(t, cases, strings.Count("\n"+fixture.ReadString(t, goldenFS, golden), caseHeader), golden)
+	}
 
 	for _, mode := range []struct {
 		golden string
@@ -355,6 +359,37 @@ func TestLoadPath_Differential(t *testing.T) {
 			if t.Failed() {
 				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
 			}
+		})
+	}
+}
+
+// A case answers differently cold and as a reload of an earlier version (the generation is 2, and a refused file keeps
+// what the first load built), except the cases whose files never reach a builder as flags: a refused name, a refused
+// size and the segments files. The count of those cases is computed from the corpus, so the corpus can grow: what is
+// pinned is which cases they are, by name, and that every other case has a closer earlier version to be a reload of.
+func TestLoadPath_ReloadDiffersFromCold(t *testing.T) {
+	t.Parallel()
+
+	same := map[string]bool{
+		"set-bad-extension": true, "set-limit-over": true, "set-no-extension": true,
+	}
+
+	for _, ext := range []string{extYAML, extJSON, extTOML} {
+		for _, kind := range []string{"segments-bad", "segments-dynamic", "segments-static"} {
+			same[kind+"."+ext] = true
+		}
+	}
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		t.Run(cases[i].name, func(t *testing.T) {
+			t.Parallel()
+
+			cold := outcomeOf(t, &cases[i], loadCold).text
+			reload := outcomeOf(t, &cases[i], loadReload).text
+
+			assert.Equal(t, same[cases[i].name], cold == reload, "the answer is the same cold and as a reload")
 		})
 	}
 }
