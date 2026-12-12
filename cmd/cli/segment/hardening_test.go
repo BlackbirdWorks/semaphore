@@ -2,6 +2,7 @@ package segment_test
 
 import (
 	"context"
+	"embed"
 	"io"
 	"regexp"
 	"strings"
@@ -19,7 +20,11 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
 
 const (
 	idsXY       = "x\ny\n"
@@ -418,49 +423,30 @@ func TestRun_hints(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantLines []string
-		name      string
-		inject    map[string]int
-		args      []string
-		seed      []string
-		wantCode  int
+		name     string
+		wantFile string
+		inject   map[string]int
+		args     []string
+		seed     []string
+		wantCode int
 	}{
 		{
 			name: "a version key that was not written", inject: map[string]int{"ANNOUNCE": 1},
 			args:     cmdArgs(cmdAdd, segSnap, "a"),
 			wantCode: helper.ExitTransport,
-			wantLines: []string{
-				"run: segment: the members were changed, but the version key was not written: " +
-					"call Bump: memory store: ANNOUNCE: injected failure",
-				"state: the members were changed, but the version key was not written: relays " +
-					"have not been told",
-				"next: semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment snap",
-			},
+			wantFile: "hint_version_key_not_written.txt",
 		},
 		{
 			name: "a metadata record that was not written", inject: map[string]int{opWriteMeta: 1},
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
-			wantLines: []string{
-				"run: segment: the metadata was not written: repeat the call, or call Bump to " +
-					"record a change that was applied: memory store: WRITEMETA: injected failure",
-				"state: the metadata record of the segment is not up to date, and the members may " +
-					"be changed",
-				"next: run the same command again; if the members were changed, run: " +
-					"semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment flags",
-			},
+			wantFile: "hint_meta_not_written.txt",
 		},
 		{
 			name: "a change that was applied in part", inject: map[string]int{opApply: 1},
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
-			wantLines: []string{
-				"run: segment: partially or possibly applied: 0 added and 0 removed were " +
-					"confirmed: write a batch: memory store: APPLY: injected failure",
-				"state: the change was applied in part, or may have been: the segment may hold " +
-					"some of the ids",
-				"next: run the same command again, it finishes the work",
-			},
+			wantFile: "hint_applied_in_part.txt",
 		},
 	}
 
@@ -481,7 +467,7 @@ func TestRun_hints(t *testing.T) {
 
 			require.Error(t, got.err)
 			assert.Equal(t, tt.wantCode, helper.ExitCodeOf(got.err))
-			assert.Equal(t, strings.Join(tt.wantLines, "\n"), got.err.Error())
+			fixture.Assert(t, fixturesFS, tt.wantFile, got.err.Error())
 		})
 	}
 }

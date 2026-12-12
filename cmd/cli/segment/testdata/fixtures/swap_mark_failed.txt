@@ -1,0 +1,2 @@
+run: segment: segments: the pending mark was not set: nothing was written: set pending: memory store: SETPENDING: injected failure
+next: run the same command again

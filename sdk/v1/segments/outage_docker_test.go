@@ -41,20 +41,20 @@ func TestDocker_writerSurvivesAnOutage(t *testing.T) {
 			backend, err := valkeystore.New(client)
 			require.NoError(t, err)
 
-			writer, err := segments.New(backend, definitions(), segments.WithWait(instant))
+			writer, err := segments.New(backend, definitions())
 			require.NoError(t, err)
 
-			_, err = writer.Set(t.Context(), segment, []string{"a", "b"})
+			_, err = writer.Set(instantCtx(t), segment, []string{"a", "b"})
 			require.NoError(t, err)
 
 			proxy.SetRefuse(true)
 
-			_, err = writer.Set(t.Context(), segment, []string{"a", "c"})
+			_, err = writer.Set(instantCtx(t), segment, []string{"a", "c"})
 			require.Error(t, err, "the call during the outage fails")
 
 			proxy.SetRefuse(false)
 
-			rep, err := writer.Set(t.Context(), segment, []string{"a", "c"})
+			rep, err := writer.Set(instantCtx(t), segment, []string{"a", "c"})
 			require.NoError(t, err, "the next call works on the same client")
 			assert.EqualValues(t, 1, rep.Added)
 			assert.EqualValues(t, 1, rep.Removed)
@@ -62,7 +62,7 @@ func TestDocker_writerSurvivesAnOutage(t *testing.T) {
 
 			var got []string
 
-			for id, memberErr := range writer.Members(t.Context(), segment) {
+			for id, memberErr := range writer.Members(instantCtx(t), segment) {
 				require.NoError(t, memberErr)
 
 				got = append(got, id)

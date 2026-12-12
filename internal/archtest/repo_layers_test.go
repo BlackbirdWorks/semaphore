@@ -137,6 +137,8 @@ func repositoryRules() []archtest.LayerRule {
 
 		{Path: "pkgs/...", Layer: layerPkgs},
 
+		{Path: "internal/segseam", Layer: layerDomain},
+		{Path: "internal/segbridge", Layer: layerDomain},
 		{Path: "modules/core/segment", Layer: layerDomain},
 		{Path: "modules/core/clock", Layer: layerDomain},
 		{Path: "modules/core/dto", Layer: layerDomain},
@@ -159,15 +161,17 @@ func repositoryRules() []archtest.LayerRule {
 		// the public segment writer is core code over its own store port (sdk/v1/segments/store); its adapter is built
 		// on the admin store
 		{Path: "sdk/v1/segments", Layer: layerCore},
+		{Path: "internal/segmentpending", Layer: layerCore},
 		{Path: "sdk/v1/segments/adapters/valkeystore", Layer: layerAdapter, Unit: unitValkeyAdmin},
 		{Path: "sdk/v1/segments/adapters/redisstore", Layer: layerAdapter, Unit: unitRedisAdmin},
-		{Path: "sdk/v1/segments/adapters/dynamostore", Layer: layerAdapter, Unit: unitDynamoWriter},
+		{Path: "sdk/v1/segments/adapters/dynamodbstore", Layer: layerAdapter, Unit: unitDynamoWriter},
 
 		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
 		// ops API use it
 		{Path: "sdk/...", Layer: layerSupport},
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
+		{Path: "internal/usagekit/...", Layer: layerSupport},
 		{Path: "exporter/usagefold", Layer: layerSupport},
 		{Path: "exporter/kvusage", Layer: layerSupport},
 		{Path: "internal/relay/requestlog", Layer: layerSupport},

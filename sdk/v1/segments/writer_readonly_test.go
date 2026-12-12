@@ -34,13 +34,15 @@ func TestWriter_readOnlyIsNotRetried(t *testing.T) {
 	backend := &readOnlyStore{Store: segmentstest.NewMemory()}
 	waits := 0
 
-	writer := newWriter(t, backend, segments.WithWait(func(context.Context, time.Duration) error {
+	writer := newWriter(t, backend)
+
+	ctx := segmentstest.WithWait(t.Context(), func(context.Context, time.Duration) error {
 		waits++
 
 		return nil
-	}))
+	})
 
-	_, err := writer.Add(t.Context(), segVIP, []string{"a"})
+	_, err := writer.Add(ctx, segVIP, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrReadOnly)
 	assert.Equal(t, [2]int{1, 0}, [2]int{backend.locks, waits})
 }

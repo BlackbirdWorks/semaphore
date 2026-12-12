@@ -1,13 +1,20 @@
 package segments_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"iter"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -65,10 +72,15 @@ func refOf(name string) *store.Ref {
 	return &store.Ref{Name: name, Key: vipKey, Layout: store.LayoutSet}
 }
 
-func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments.Writer {
+// instantCtx is the context of a call whose pauses between tries end at once.
+func instantCtx(t *testing.T) context.Context {
 	t.Helper()
 
-	opts = append([]segments.Option{segments.WithWait(instant)}, opts...)
+	return segmentstest.WithInstantWaits(t.Context())
+}
+
+func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments.Writer {
+	t.Helper()
 
 	writer, err := segments.New(mem, definitions(), opts...)
 	require.NoError(t, err)
@@ -80,21 +92,53 @@ func newWriter(t *testing.T, mem store.Store, opts ...segments.Option) *segments
 // lock is taken here and given back after the mark), not through a lock of the writer's own.
 func markUnderLock(
 	t *testing.T, backend store.Store, writer *segments.Writer, name string,
-) (segments.PendingMark, error) {
+) (segmentpending.Mark, error) {
 	t.Helper()
 
 	const owner = "mark-owner"
 
-	held, err := backend.Lock(t.Context(), refOf(name), owner, time.Minute)
+	held, err := backend.Lock(instantCtx(t), refOf(name), owner, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	defer func() { require.NoError(t, backend.Unlock(t.Context(), refOf(name), owner)) }()
+	defer func() { require.NoError(t, backend.Unlock(instantCtx(t), refOf(name), owner)) }()
 
-	mark, err := writer.MarkPending(t.Context(), name, owner)
+	mark, err := segmentpending.MarkPending(instantCtx(t), writer, name, owner)
 	if err != nil {
 		return mark, fmt.Errorf("mark: %w", err)
 	}
 
 	return mark, nil
+}
+
+// pulling is an input that is read one record at a time, and ends with [io.EOF].
+type pulling interface {
+	Next() (segmentadmin.Record, error)
+}
+
+// stream gives a pulling input as the stream that the streaming calls take.
+func stream(src pulling) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for {
+			rec, err := src.Next()
+			if errors.Is(err, io.EOF) {
+				return
+			}
+
+			if !yield(rec.ID, err) {
+				return
+			}
+		}
+	}
+}
+
+// list gives ids as the stream that the streaming calls take.
+func list(ids []string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for _, id := range ids {
+			if !yield(id, nil) {
+				return
+			}
+		}
+	}
 }

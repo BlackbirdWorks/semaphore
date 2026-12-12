@@ -7,11 +7,13 @@ import (
 	"io"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
 )
 
 // mongoCloseTimeout bounds the disconnect of the client of a reader.
@@ -20,8 +22,69 @@ const mongoCloseTimeout = 10 * time.Second
 // errMongoNoClient is the error of a dial that gave neither a client nor an error.
 var errMongoNoClient = errors.New("events: the mongodb dial gave no client")
 
+// MongoReaderClient is what the usage reader of a mongodb exporter needs of a client: a ping, the find of the
+// collections of its database and the disconnect.
+type MongoReaderClient interface {
+	Ping(ctx context.Context) error
+	Find(
+		ctx context.Context, collection string, filter bson.D, opts *options.FindOptionsBuilder,
+	) (*mongo.Cursor, error)
+	Disconnect(ctx context.Context) error
+}
+
+// mongoDriver is the [MongoReaderClient] of the driver's client, on the database of the entry.
+type mongoDriver struct {
+	client *mongo.Client
+	find   mongostore.FindFunc
+}
+
+func (d mongoDriver) Ping(ctx context.Context) error {
+	err := d.client.Ping(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
+}
+
+func (d mongoDriver) Find(
+	ctx context.Context, collection string, filter bson.D, opts *options.FindOptionsBuilder,
+) (*mongo.Cursor, error) {
+	cursor, err := d.find(ctx, collection, filter, opts)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return cursor, nil
+}
+
+func (d mongoDriver) Disconnect(ctx context.Context) error {
+	err := d.client.Disconnect(ctx)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
+}
+
+// driverReader makes the client of a reader with the driver, on the database of the entry.
+func driverReader(newClient func() (*mongo.Client, error), database string) func() (MongoReaderClient, error) {
+	return func() (MongoReaderClient, error) {
+		client, err := newClient()
+		if err != nil {
+			return nil, err
+		}
+
+		if client == nil {
+			return nil, errMongoNoClient
+		}
+
+		return mongoDriver{client: client, find: mongostore.DatabaseFind(client.Database(database))}, nil
+	}
+}
+
 // mongoReaderClient is the client of a reader, with the close that [DialWithin] needs.
-type mongoReaderClient struct{ client *mongo.Client }
+type mongoReaderClient struct{ client MongoReaderClient }
 
 // Close disconnects the client. It is the close of [DialWithin], for a dial that finished after its caller left.
 func (c mongoReaderClient) Close() { disconnect(context.Background(), c.client) }
@@ -31,7 +94,7 @@ func (c mongoReaderClient) Close() { disconnect(context.Background(), c.client) 
 // the middle of a handshake with a server that never answers ends only when the connect timeout of the client does (60
 // seconds were seen with connectTimeoutMS=60000). So the wait is bounded here, and the driver ends the monitor by
 // itself later; the connections of the pool are closed at the bound either way. Its failure changes nothing.
-func disconnect(ctx context.Context, client *mongo.Client) {
+func disconnect(ctx context.Context, client MongoReaderClient) {
 	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mongoCloseTimeout)
 	defer cancel()
 
@@ -60,7 +123,7 @@ func disconnect(ctx context.Context, client *mongo.Client) {
 // connection). The commands carry no client span, as the client of the
 // exporter and of the flag source of the connection carry none.
 func openMongoStore(
-	newClient func() (*mongo.Client, error), database, prefix string, now func() time.Time, readTimeout time.Duration,
+	newClient func() (MongoReaderClient, error), prefix string, now func() time.Time, readTimeout time.Duration,
 ) openUsageStore {
 	dial := func() (mongoReaderClient, error) {
 		client, err := newClient()
@@ -92,15 +155,15 @@ func openMongoStore(
 			}
 		}()
 
-		err := reader.client.Ping(ctx, nil)
+		err := reader.client.Ping(ctx)
 		if err != nil {
 			// the error of a ping can quote the address: only its class is kept
 			return nil, nil, fmt.Errorf("ping: %w", mongoschema.Reduce(err))
 		}
 
 		usageStore, err := mongostore.New(
-			mongostore.DatabaseFind(reader.client.Database(database)),
-			prefix,
+			reader.client.Find,
+			mongostore.WithKeyPrefix(prefix),
 			mongostore.WithNow(now),
 			mongostore.WithReadTimeout(readTimeout),
 		)

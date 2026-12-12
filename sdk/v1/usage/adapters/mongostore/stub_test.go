@@ -165,7 +165,7 @@ func hourStart(h int) time.Time { return time.Date(2099, 6, 15, h, 0, 0, 0, time
 func newStore(t *testing.T, fake *stub) *mongostore.Store {
 	t.Helper()
 
-	reader, err := mongostore.New(fake.Find, "", mongostore.WithNow(newClock(at()).Now))
+	reader, err := mongostore.New(fake.Find, mongostore.WithNow(newClock(at()).Now))
 	require.NoError(t, err)
 
 	return reader

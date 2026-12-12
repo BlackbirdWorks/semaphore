@@ -32,15 +32,14 @@ func (c *Client) NeverUsed(ctx "context".Context, known ...Flag) ([]Flag, error)
 func (c *Client) SeriesBetween(
 	ctx "context".Context, from, until "time".Time, gran Granularity, sel ...Selector,
 ) (SeriesWindow, error)
+func (c *Client) Total(ctx "context".Context, from "time".Time, flag Flag) (FlagTotal, error)
 func (c *Client) UnusedSince(ctx "context".Context, flagSet FlagSet, since "time".Time, page Page) (FlagPage, error)
-func New(store Store, opts ...Option) *Client
-func NewValkey(client "github.com/valkey-io/valkey-go".Client, opts ...ValkeyOption) *Client
+func New(backend Store, opts ...Option) *Client
 func ParseGranularity(text string) (Granularity, error)
 func ReplyCode(err error) (string, bool)
 func WithClock(now func() "time".Time) Option
 func WithDailyRetention(d "time".Duration) Option
 func WithHourlyRetention(d "time".Duration) Option
-func WithKeyPrefix(prefix string) PrefixOption
 func WithLastUsedRetention(d "time".Duration) Option
 type (
 	Store	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Store
@@ -89,26 +88,6 @@ type Option func(*config)
 type Period struct {
 	From, To "time".Time
 }
-type PrefixOption string
-type Reader interface {
-	FlagsFrom(ctx "context".Context, from "time".Time, sel ...Selector) ([]FlagTotal, error)
-
-	FlagsHourly(ctx "context".Context, sel ...Selector) ([]FlagSeries, error)
-
-	FlagsDaily(ctx "context".Context, sel ...Selector) ([]FlagSeries, error)
-
-	FlagsBetween(ctx "context".Context, from, to "time".Time, sel ...Selector) (Window, error)
-
-	SeriesBetween(ctx "context".Context, from, to "time".Time, gran Granularity, sel ...Selector) (SeriesWindow, error)
-
-	LastUsed(ctx "context".Context, sel ...Selector) ([]FlagLastUsed, error)
-
-	UnusedSince(ctx "context".Context, flagSet FlagSet, since "time".Time, page Page) (FlagPage, error)
-
-	Horizon(ctx "context".Context) ("time".Time, error)
-
-	NeverUsed(ctx "context".Context, known ...Flag) ([]Flag, error)
-}
 type Selector interface {
 	// contains filtered or unexported methods
 }
@@ -120,9 +99,6 @@ type SeriesWindow struct {
 	Granularity	Granularity
 
 	Partial	bool
-}
-type ValkeyOption interface {
-	// contains filtered or unexported methods
 }
 type Window struct {
 	Period	Period
@@ -155,10 +131,6 @@ var (
 var (
 	ErrNilStore	= "errors".New("usage: nil store")
 
-	ErrNilClient	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore".ErrNilClient
-
-	ErrBadPrefix	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/layout".ErrBadPrefix
-
 	ErrUnavailable	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnavailable
 
 	ErrReplied	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrReplied
@@ -168,21 +140,15 @@ var (
 	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
 )
 
-## sdk/v1/usage/adapters/dynamodbstore
-const DefaultTable = "github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema".DefaultTable
+## sdk/v1/usage/adapters/dynamodbrollup
+const DefaultTable = "github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema".DefaultTable
 func (r *Roller) Markers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
 func (r *Roller) PeekMarkers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
 func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
-func (s *Store) Counts(
-	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
-) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
-func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
-func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client Client, table string, opts ...Option) (*Store, error)
-func NewRoller(client RollUpClient, table string, opts ...Option) (*Roller, error)
+func New(client Client, opts ...Option) (*Roller, error)
 func WithNow(now func() "time".Time) Option
-func WithReadTimeout(timeout "time".Duration) Option
 func WithRequestTimeout(timeout "time".Duration) Option
+func WithTable(table string) Option
 type BucketRef struct {
 	Start	"time".Time
 	FlagSet	string
@@ -195,6 +161,12 @@ type Client interface {
 	BatchGetItem(
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
+	UpdateItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemOutput, error)
+	BatchWriteItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemOutput, error)
 }
 type Marker struct {
 	At		"time".Time
@@ -206,15 +178,6 @@ type Marker struct {
 	Unread	bool
 }
 type Option func(*config)
-type RollUpClient interface {
-	Client
-	UpdateItem(
-		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
-	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".UpdateItemOutput, error)
-	BatchWriteItem(
-		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
-	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemOutput, error)
-}
 type RollUpOptions struct {
 	From, Until	"time".Time
 
@@ -236,6 +199,36 @@ type RollUpReport struct {
 type Roller struct {
 	// contains filtered or unexported fields
 }
+var (
+	ErrNoFlagSets	= "errors".New("usage: roll-up needs the flag sets to fold")
+
+	ErrInvalidFlagSet	= "errors".New("usage: roll-up: a flag set name cannot be stored")
+
+	ErrNilClient	= "errors".New("usage: nil dynamodb client for the roll-up")
+
+	ErrInvalidTable	= "errors".New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
+)
+
+## sdk/v1/usage/adapters/dynamodbstore
+const DefaultTable = "github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema".DefaultTable
+func (s *Store) Counts(
+	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
+) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
+func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
+func New(client Client, opts ...Option) (*Store, error)
+func WithNow(now func() "time".Time) Option
+func WithReadTimeout(timeout "time".Duration) Option
+func WithTable(table string) Option
+type Client interface {
+	Query(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryOutput, error)
+	BatchGetItem(
+		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
+	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchGetItemOutput, error)
+}
+type Option func(*config)
 type Store struct {
 	// contains filtered or unexported fields
 }
@@ -244,23 +237,17 @@ var (
 
 	ErrInvalidTable	= "errors".New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
-var (
-	ErrNoFlagSets	= "errors".New("usage: roll-up needs the flag sets to fold")
-
-	ErrInvalidFlagSet	= "errors".New("usage: roll-up: a flag set name cannot be stored")
-
-	ErrNilRollUpClient	= "errors".New("usage: nil dynamodb client for the roll-up")
-)
 
 ## sdk/v1/usage/adapters/mongostore
-const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema".DefaultPrefix
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema".DefaultPrefix
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
 func DatabaseFind(database *"go.mongodb.org/mongo-driver/v2/mongo".Database) FindFunc
-func New(find FindFunc, prefix string, opts ...Option) (*Store, error)
+func New(find FindFunc, opts ...Option) (*Store, error)
+func WithKeyPrefix(prefix string) Option
 func WithNow(now func() "time".Time) Option
 func WithReadTimeout(timeout "time".Duration) Option
 type FindFunc func(
@@ -283,9 +270,10 @@ func (s *Store) Counts(
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(query QueryFunc, prefix string, opts ...Option) (*Store, error)
+func New(query QueryFunc, opts ...Option) (*Store, error)
 func WithNow(now func() "time".Time) Option
 func WithReadTimeout(timeout "time".Duration) Option
+func WithTablePrefix(prefix string) Option
 type Option func(*config)
 type QueryFunc func(ctx "context".Context, sql string, args ...any) ("github.com/jackc/pgx/v5".Rows, error)
 type Store struct {
@@ -298,26 +286,34 @@ var (
 )
 
 ## sdk/v1/usage/adapters/redisstore
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/internal/usagekit/layout".DefaultPrefix
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client "github.com/redis/go-redis/v9".UniversalClient, prefix string, opts ...Option) (*Store, error)
+func New(client "github.com/redis/go-redis/v9".UniversalClient, opts ...Option) (*Store, error)
+func WithKeyPrefix(prefix string) Option
 func WithReadTimeout(timeout "time".Duration) Option
 type Option func(*config)
 type Store struct {
 	// contains filtered or unexported fields
 }
-var ErrNilClient = "errors".New("usage: nil redis client")
+var (
+	ErrNilClient	= "errors".New("usage: nil redis client")
+
+	ErrInvalidKeyPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrInvalidKeyPrefix
+)
 
 ## sdk/v1/usage/adapters/valkeystore
+const DefaultKeyPrefix = "github.com/blackbirdworks/semaphore/internal/usagekit/layout".DefaultPrefix
 func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
-func New(client "github.com/valkey-io/valkey-go".Client, prefix string, opts ...Option) (*Store, error)
+func New(client "github.com/valkey-io/valkey-go".Client, opts ...Option) (*Store, error)
+func WithKeyPrefix(prefix string) Option
 func WithReadTimeout(timeout "time".Duration) Option
 type Option func(*config)
 type Store struct {
@@ -326,6 +322,8 @@ type Store struct {
 var (
 	ErrNilClient	= "errors".New("usage: nil valkey client")
 
+	ErrInvalidKeyPrefix	= "github.com/blackbirdworks/semaphore/internal/usagekit/layout".ErrInvalidKeyPrefix
+
 	ErrUnexpectedReply	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnexpectedReply
 
 	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
@@ -333,141 +331,11 @@ var (
 	ErrBadResolution	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrInvalidGranularity
 )
 
-## sdk/v1/usage/dynamoschema
-const (
-	AttrPK		= "pk"
-	AttrSK		= "sk"
-	AttrN		= "n"
-	AttrCounts	= "c"
-	AttrVersion	= "v"
-	AttrAt		= "at"
-	AttrExp		= "exp"
-	AttrPass	= "pass"
-
-	AttrGen	= "gen"
-
-	AttrParts	= "parts"
-	AttrFinal	= "final"
-
-	AttrConfirmed	= "confirmed"
-	AttrUntil	= "until"
-	AttrGPK		= "gpk"
-	AttrGSK		= "gsk"
-)
-const (
-	Lateness	= "time".Hour
-
-	MaxDirtyAge	= 24 * "time".Hour
-
-	RetryInterval	= "time".Minute
-
-	SealAttempts	= 5
-
-	SealDelay	= SealAttempts * RetryInterval
-
-	ReplicationMargin	= 15 * "time".Minute
-)
-const (
-	PassFirst	= 1
-	PassSecond	= 2
-	PassFinal	= 3
-	PassConfirm	= 4
-)
-const (
-	SecondPassAge	= 6 * "time".Hour
-
-	ConfirmDelay	= "time".Hour
-)
-const ClaimLife = 10 * "time".Minute
-const ClaimSK = "!c"
-const DefaultTable = "semaphore_usage"
-const EntryOverhead = 3
-const FirstPassAge = Lateness + SealDelay + ReplicationMargin
-const LastIndex = "last-index"
-const MarkerSK = "!"
-const MaxFlagBytes = 1003
-const MaxItemBytes = 307200
-const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
-const RollUpSlack = 24 * "time".Hour
-const Shards = 256
-func AggDayPK(flagSet string, start "time".Time) string
-func AggHourPK(flagSet string, start "time".Time) string
-func AggShardSK(shard string, part int) string
-func ConfirmPassAt(end "time".Time) "time".Time
-func CounterSK(writer string, part int) string
-func DayPK(flagSet string, start "time".Time, shard string) string
-func EntrySize(flag string, count int64) int
-func ErrorCode(err error) (string, bool)
-func FinalPassAt(end "time".Time) "time".Time
-func FirstPassAt(end "time".Time) "time".Time
-func HoldableFlag(flag string) bool
-func HoldableSet(flagSet string) bool
-func HourPK(flagSet string, start "time".Time, shard string) string
-func LastGSK(at int64, flag string) (string, bool)
-func LastPK(flagSet string) string
-func LegacyDayPK(flagSet string, start "time".Time) string
-func LegacyHourPK(flagSet string, start "time".Time) string
-func ParseAggShardSK(sortKey string) (string, int, bool)
-func PassDue(end, now "time".Time) int
-func Reduce(err error) error
-func SecondPassAt(end "time".Time) "time".Time
-func Shard(flag string) string
-func ShardNames() []string
-func SplitTotals(totals map[string]int64) []map[string]int64
-
-## sdk/v1/usage/layout
-const DefaultPrefix = "semaphore:usage"
-const Version = "v1"
-func (l Layout) DayBucket(flagSet string, at "time".Time) BucketKey
-func (l Layout) HourBucket(flagSet string, at "time".Time) BucketKey
-func (l Layout) LastKey(flagSet string) string
-func (l Layout) MarkerKey(flagSet, instance string) string
-func (l Layout) Prefix() string
-func New(prefix string) (Layout, error)
-type BucketKey struct {
-	Start, End	"time".Time
-
-	Key	string
-}
-type Layout struct {
-	// contains filtered or unexported fields
-}
-var ErrBadPrefix = "errors".New("usage: key prefix must not hold a brace")
-
-## sdk/v1/usage/mongoschema
-const (
-	FieldAt		= "at"
-	FieldExp	= "exp"
-)
-const (
-	PathSet		= "_id.s"
-	PathRes		= "_id.r"
-	PathStart	= "_id.b"
-	PathFlag	= "_id.f"
-)
-const (
-	ResHour	= "h"
-	ResDay	= "d"
-)
-const DefaultPrefix = "semaphore_usage"
-func BucketKey(flagSet, res string, start int64, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
-func CollectionsOf(prefix string) (Collections, bool)
-func Holdable(name string) bool
-func LastKey(flagSet, flag string) "go.mongodb.org/mongo-driver/v2/bson".D
-func Reduce(err error) error
-type Collections struct {
-	Buckets, Last string
-}
-
 ## sdk/v1/usage/replycode
 const (
 	Fallback = "ERR"
 )
 func Of(text string) string
-
-## sdk/v1/usage/sqlstate
-func IsUndefinedTable(err error) bool
-func Reduce(err error) error
 
 ## sdk/v1/usage/store
 const (

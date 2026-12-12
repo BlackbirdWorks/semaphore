@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -17,7 +17,11 @@ import (
 func (w *world) named(t *testing.T, region, flag string) int64 {
 	t.Helper()
 
-	reader, err := dynamodbstore.New(w.table.Region(region), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(region),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	got, err := reader.Counts(

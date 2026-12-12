@@ -53,7 +53,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reader, err := mongostore.New(tt.find, tt.prefix)
+			reader, err := mongostore.New(tt.find, mongostore.WithKeyPrefix(tt.prefix))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, reader)
@@ -68,7 +68,7 @@ func TestNew(t *testing.T) {
 
 	assert.Nil(t, mongostore.DatabaseFind(nil))
 
-	_, err := mongostore.New(mongostore.DatabaseFind(nil), "")
+	_, err := mongostore.New(mongostore.DatabaseFind(nil))
 	require.ErrorIs(t, err, mongostore.ErrNilClient)
 	assert.Equal(t, "semaphore_usage", mongostore.DefaultKeyPrefix)
 }
@@ -77,7 +77,7 @@ func TestWithNow(t *testing.T) {
 	t.Parallel()
 
 	fake := newStub()
-	reader, err := mongostore.New(fake.Find, "", mongostore.WithNow(nil))
+	reader, err := mongostore.New(fake.Find, mongostore.WithNow(nil))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
@@ -422,7 +422,7 @@ func TestStore_Scan_ForeignRunIsBounded(t *testing.T) {
 		return mongo.NewCursorFromDocuments(docs, nil, nil)
 	}
 
-	reader, err := mongostore.New(find, "", mongostore.WithNow(newClock(at()).Now))
+	reader, err := mongostore.New(find, mongostore.WithNow(newClock(at()).Now))
 	require.NoError(t, err)
 
 	got, err := reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 1})
@@ -658,7 +658,7 @@ func TestStore_ExpiryComesFromTheClock(t *testing.T) {
 	fake := newStub()
 	clock := newClock(at())
 
-	reader, err := mongostore.New(fake.Find, "", mongostore.WithNow(clock.Now))
+	reader, err := mongostore.New(fake.Find, mongostore.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
@@ -743,7 +743,6 @@ func TestStore_NoCursor(t *testing.T) {
 		func(context.Context, string, bson.D, *options.FindOptionsBuilder) (*mongo.Cursor, error) {
 			return none, nil
 		},
-		"",
 	)
 	require.NoError(t, err)
 
@@ -785,7 +784,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 				return nil, fmt.Errorf("held: %w", ctx.Err())
 			}
 
-			reader, err := mongostore.New(held, "", mongostore.WithReadTimeout(10*time.Millisecond))
+			reader, err := mongostore.New(held, mongostore.WithReadTimeout(10*time.Millisecond))
 			require.NoError(t, err)
 
 			done := make(chan error, 1)
@@ -875,4 +874,50 @@ func TestStore_WholeDoubles(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, scanned.Keys)
 	})
+}
+
+func TestWithKeyPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		prefix      string
+		wantBuckets string
+		wantLast    string
+	}{
+		{
+			name: "the default prefix", prefix: "",
+			wantBuckets: mongostore.DefaultKeyPrefix + "_buckets", wantLast: mongostore.DefaultKeyPrefix + "_last",
+		},
+		{
+			name: "the default prefix, named", prefix: mongostore.DefaultKeyPrefix,
+			wantBuckets: "semaphore_usage_buckets", wantLast: "semaphore_usage_last",
+		},
+		{name: "another prefix", prefix: "acme_mongo", wantBuckets: "acme_mongo_buckets", wantLast: "acme_mongo_last"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+
+			reader, err := mongostore.New(fake.Find, mongostore.WithKeyPrefix(tt.prefix))
+			require.NoError(t, err)
+
+			_, err = reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+			require.NoError(t, err)
+
+			_, err = reader.LastUsed(t.Context(), flagSetName, []string{flagA})
+			require.NoError(t, err)
+
+			_, err = reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 1})
+			require.NoError(t, err)
+
+			require.Len(t, fake.calls, 3)
+			assert.Equal(t, tt.wantBuckets, fake.calls[0].collection, "counts read the buckets collection")
+			assert.Equal(t, tt.wantLast, fake.calls[1].collection, "last used reads the last collection")
+			assert.Equal(t, tt.wantLast, fake.calls[2].collection, "a scan reads the last collection")
+		})
+	}
 }

@@ -3,12 +3,16 @@ package segments_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"iter"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -31,8 +35,7 @@ func (b *breaking) Next() (segmentadmin.Record, error) {
 }
 
 var (
-	_       segments.Source = (*breaking)(nil)
-	errStep                 = errors.New("step failed")
+	errStep = errors.New("step failed")
 )
 
 // writeCalls are the calls of the store that change members, metadata or the version key (the lock is not one).
@@ -127,11 +130,11 @@ func TestWriter_midInputFailure(t *testing.T) {
 
 			switch tt.call {
 			case set:
-				_, err = writer.SetFrom(t.Context(), tt.segment, src)
+				_, err = writer.SetFrom(instantCtx(t), tt.segment, stream(src))
 			case add:
-				_, err = writer.AddFrom(t.Context(), tt.segment, src)
+				_, err = writer.AddFrom(instantCtx(t), tt.segment, stream(src))
 			default:
-				_, err = writer.RemoveFrom(t.Context(), tt.segment, src)
+				_, err = writer.RemoveFrom(instantCtx(t), tt.segment, stream(src))
 			}
 
 			require.ErrorIs(t, err, errSource)
@@ -184,7 +187,7 @@ func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
 
 	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithPipeline(1))
 
-	rep, err := writer.AddFrom(t.Context(), segVIP, &breaking{ids: []string{"x", "y"}})
+	rep, err := writer.AddFrom(instantCtx(t), segVIP, stream(&breaking{ids: []string{"x", "y"}}))
 
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, err, errSource)
@@ -251,16 +254,16 @@ func TestWriter_Record(t *testing.T) {
 				mem.Mark(metaKeyOf(tt.segment), tt.foreign)
 			}
 
-			var opts []segments.RecordOption
+			var opts []segmentpending.RecordOption
 			if tt.keyWritten {
-				opts = append(opts, segments.WithKeyWritten())
+				opts = append(opts, segmentpending.WithKeyWritten())
 			}
 
-			rep, err := writer.Record(t.Context(), tt.segment, mark, opts...)
+			rep, err := segmentpending.Record(instantCtx(t), writer, tt.segment, mark, opts...)
 			require.NoError(t, err)
 
-			assert.Equal(t, int64(1), rep.MetaVersion)
-			assert.Equal(t, tt.wantKey, rep.Version != "")
+			assert.Equal(t, int64(1), rep.MetaWritten)
+			assert.Equal(t, tt.wantKey, rep.Announced != "")
 			assert.Equal(t, tt.wantKey, mem.Version(versionKeyOf(tt.segment)) != "")
 
 			hash := mem.Hash(metaKeyOf(tt.segment))
@@ -282,7 +285,7 @@ func TestWriter_Record(t *testing.T) {
 		mem.Fail("META", 1)
 
 		before := len(mem.Calls())
-		_, err = writer.Record(t.Context(), segVIP, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.ErrorIs(t, err, segments.ErrMetaUnreadable)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Zero(t, countCalls(mem, before, announceVIP))
@@ -290,9 +293,9 @@ func TestWriter_Record(t *testing.T) {
 
 		mem.Heal("META")
 
-		rep, err := writer.Record(t.Context(), segVIP, mark)
+		rep, err := segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
-		assert.Equal(t, int64(1), rep.MetaVersion)
+		assert.Equal(t, int64(1), rep.MetaWritten)
 		assert.Equal(t, 1, countCalls(mem, before, announceVIP), "one signal")
 		assert.Equal(t, 1, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.NotContains(t, mem.Hash(vipMeta), "pending")
@@ -306,8 +309,8 @@ func TestWriter_Record(t *testing.T) {
 		mem.Seed(refOf(segVIP), "a", "b")
 		mem.Mark(vipMeta, "p1")
 
-		_, err := newWriter(t, mem).Record(t.Context(), segVIP, segments.PendingMark{})
-		require.ErrorIs(t, err, segments.ErrNoPendingMark)
+		_, err := segmentpending.Record(instantCtx(t), newWriter(t, mem), segVIP, segmentpending.Mark{})
+		require.ErrorIs(t, err, segmentpending.ErrNoPendingMark)
 		assert.Equal(t, map[string]string{"pending": "p1"}, mem.Hash(vipMeta), "nothing is written")
 	})
 
@@ -321,14 +324,14 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(t.Context(), segVIP, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
 
 		before := len(mem.Calls())
-		rep, err := writer.Record(t.Context(), segVIP, mark)
+		rep, err := segmentpending.Record(instantCtx(t), writer, segVIP, mark)
 		require.NoError(t, err)
-		assert.Zero(t, rep.MetaVersion)
-		assert.Empty(t, rep.Version)
+		assert.Zero(t, rep.MetaWritten)
+		assert.Empty(t, rep.Announced)
 		assert.Zero(t, countCalls(mem, before, "WRITEMETA "+vipMeta))
 		assert.Equal(t, "1", mem.Hash(vipMeta)["version"], "the metadata version counted up once")
 	})
@@ -341,7 +344,7 @@ func TestWriter_Record(t *testing.T) {
 		mark, err := markUnderLock(t, mem, writer, segVIP)
 		require.NoError(t, err)
 
-		_, err = writer.Record(t.Context(), segNope, mark)
+		_, err = segmentpending.Record(instantCtx(t), writer, segNope, mark)
 		require.ErrorIs(t, err, segments.ErrUnknownSegment)
 	})
 }
@@ -353,7 +356,7 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		src         segments.Source
+		src         iter.Seq2[string, error]
 		stepErr     error
 		wantErr     error
 		name        string
@@ -362,23 +365,23 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 		wantRuns    int
 	}{
 		{
-			name: "once before the writes", src: segments.NewSource([]string{"a", "x"}), wantRuns: 1,
+			name: "once before the writes", src: list([]string{"a", "x"}), wantRuns: 1,
 			wantMembers: []string{"a", "x"},
 		},
 		{
-			name: "not for a dry run", src: segments.NewSource([]string{"a", "x"}),
+			name: "not for a dry run", src: list([]string{"a", "x"}),
 			options: []segments.CallOption{segments.WithDryRun()}, wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "not for an input equal to the members", src: segments.NewSource([]string{"b", "a"}),
+			name: "not for an input equal to the members", src: list([]string{"b", "a"}),
 			wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "not for an input that breaks", src: &breaking{ids: []string{"a"}}, wantErr: errSource,
+			name: "not for an input that breaks", src: stream(&breaking{ids: []string{"a"}}), wantErr: errSource,
 			wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "a failing step writes nothing", src: segments.NewSource([]string{"a", "x"}), stepErr: errStep,
+			name: "a failing step writes nothing", src: list([]string{"a", "x"}), stepErr: errStep,
 			wantErr: errStep, wantRuns: 1, wantMembers: []string{"a", "b"},
 		},
 	}
@@ -392,14 +395,15 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 			mem.Seed(ref, "a", "b")
 
 			runs, seen := 0, []string(nil)
-			step := segments.WithBeforeWrite(func(context.Context) error {
+			writer := newWriter(t, mem)
+			step := segmentpending.BeforeWrite(writer, func(context.Context) error {
 				runs++
 				seen = mem.Members(ref)
 
 				return tt.stepErr
 			})
 
-			_, err := newWriter(t, mem).SetFrom(t.Context(), segPlain, tt.src, append(tt.options, step)...)
+			_, err := writer.SetFrom(instantCtx(t), segPlain, tt.src, append(tt.options, step)...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -444,9 +448,9 @@ func TestWriter_AddRemove_inheritedMark(t *testing.T) {
 			id := "a"
 			if tt.remove {
 				id = "zz"
-				_, err = newWriter(t, mem).Remove(t.Context(), segVIP, []string{id})
+				_, err = newWriter(t, mem).Remove(instantCtx(t), segVIP, []string{id})
 			} else {
-				_, err = newWriter(t, mem).Add(t.Context(), segVIP, []string{id})
+				_, err = newWriter(t, mem).Add(instantCtx(t), segVIP, []string{id})
 			}
 
 			require.NoError(t, err)
@@ -488,18 +492,99 @@ func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = newWriter(t, mem).Remove(t.Context(), segVIP, tt.ids)
+				rep, err = newWriter(t, mem).Remove(instantCtx(t), segVIP, tt.ids)
 			} else {
-				rep, err = newWriter(t, mem).Add(t.Context(), segVIP, tt.ids)
+				rep, err = newWriter(t, mem).Add(instantCtx(t), segVIP, tt.ids)
 			}
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantInvalid, rep.Rejected.Invalid)
-			assert.NotEmpty(t, rep.Version, "the earlier change is announced")
+			assert.NotEmpty(t, rep.Announced, "the earlier change is announced")
 			assert.NotEmpty(t, mem.Version(vipVersion))
 			assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
 			assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
 			assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+		})
+	}
+}
+
+// TestWriter_AddFrom_rejectedLines: a line that the input marks with Reject is counted by its reason and the call goes
+// on; any other error ends the call.
+func TestWriter_AddFrom_rejectedLines(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		input        []error
+		ids          []string
+		wantRejected segments.Rejections
+		wantRead     int64
+		wantAdded    int64
+	}{
+		{
+			name: "each reason has its own count", ids: []string{"a", "", "", "", "b"},
+			input: []error{
+				nil, segments.Reject(segments.ReasonEmpty), segments.Reject(segments.ReasonTooLong),
+				segments.Reject(segments.ReasonColumn), nil,
+			},
+			wantRejected: segments.Rejections{Empty: 1, TooLong: 1, Column: 1}, wantRead: 5, wantAdded: 2,
+		},
+		{
+			name: "an invalid line", ids: []string{"a", ""},
+			input:        []error{nil, segments.Reject(segments.ReasonInvalid)},
+			wantRejected: segments.Rejections{Invalid: 1}, wantRead: 2, wantAdded: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			lines := func(yield func(string, error) bool) {
+				for i, id := range tt.ids {
+					if !yield(id, tt.input[i]) {
+						return
+					}
+				}
+			}
+
+			rep, err := newWriter(t, segmentstest.NewMemory()).AddFrom(instantCtx(t), segPlain, lines)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRejected, rep.Rejected)
+			assert.Equal(t, [2]int64{tt.wantRead, tt.wantAdded}, [2]int64{rep.Read, rep.Added})
+		})
+	}
+}
+
+// TestWriter_SetFrom_yieldedEOF: an error that matches [io.EOF] is an error of the input, never its end: the members
+// that the input did not reach stay.
+func TestWriter_SetFrom_yieldedEOF(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		yield error
+		name  string
+	}{
+		{name: "a bare EOF", yield: io.EOF},
+		{name: "a wrapped EOF", yield: fmt.Errorf("fetch next page: %w", io.EOF)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segPlain), "a", "b")
+
+			input := func(yield func(string, error) bool) {
+				if yield("a", nil) {
+					yield("", tt.yield)
+				}
+			}
+
+			_, err := newWriter(t, mem).SetFrom(instantCtx(t), segPlain, input)
+			require.Error(t, err)
+			assert.Equal(t, []string{"a", "b"}, mem.Members(refOf(segPlain)), "nothing is removed")
 		})
 	}
 }

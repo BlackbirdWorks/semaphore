@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -76,7 +76,7 @@ func newStore(t *testing.T) (*redisstore.Store, seeder) {
 
 	client := newFake(t).client
 
-	reader, err := redisstore.New(client, "")
+	reader, err := redisstore.New(client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")
@@ -102,11 +102,11 @@ func TestNew_Refuses(t *testing.T) {
 
 	client := newFake(t).client
 
-	_, err := redisstore.New(nil, "")
+	_, err := redisstore.New(nil)
 	require.ErrorIs(t, err, redisstore.ErrNilClient)
 
-	_, err = redisstore.New(client, "a{b")
-	require.ErrorIs(t, err, layout.ErrBadPrefix)
+	_, err = redisstore.New(client, redisstore.WithKeyPrefix("a{b"))
+	require.ErrorIs(t, err, layout.ErrInvalidKeyPrefix)
 }
 
 func TestStore_Prefix(t *testing.T) {
@@ -120,9 +120,23 @@ func TestStore_Prefix(t *testing.T) {
 
 	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
 
+	defaults, err := layout.New(redisstore.DefaultKeyPrefix)
+	require.NoError(t, err)
+
+	seeder{tb: t, client: client, keys: defaults}.Add(usage.Flag{FlagSet: "s", Key: "d"}, moment, 6)
+
+	for _, prefix := range []string{"", redisstore.DefaultKeyPrefix} {
+		reader, newErr := redisstore.New(client, redisstore.WithKeyPrefix(prefix))
+		require.NoError(t, newErr)
+
+		got, countErr := reader.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"d"})
+		require.NoError(t, countErr)
+		assert.Equal(t, int64(6), got[0].Buckets[0].Count, "the default prefix, given as %q", prefix)
+	}
+
 	prefixes := map[string]int64{"other:prefix": 4, "": 0}
 	for prefix, want := range prefixes {
-		reader, newErr := redisstore.New(client, prefix)
+		reader, newErr := redisstore.New(client, redisstore.WithKeyPrefix(prefix))
 		require.NoError(t, newErr)
 
 		got, countErr := reader.Counts(t.Context(), "s", usage.Hour, moment, moment.Add(time.Hour), []string{"f"})
@@ -238,7 +252,7 @@ func TestStore_ServerErrors(t *testing.T) {
 				t.Parallel()
 
 				server := newFake(t)
-				reader, err := redisstore.New(server.client, secretKey)
+				reader, err := redisstore.New(server.client, redisstore.WithKeyPrefix(secretKey))
 				require.NoError(t, err)
 
 				server.store.InjectReply(reply.text, 0)
@@ -270,7 +284,7 @@ func TestStore_ConnectionErrors(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := redisstore.New(client, "")
+			reader, err := redisstore.New(client)
 			require.NoError(t, err)
 
 			fake.Close()
@@ -306,7 +320,7 @@ func TestStore_Faults(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			reader, err := redisstore.New(server.client, "")
+			reader, err := redisstore.New(server.client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultError, 0)
@@ -320,7 +334,7 @@ func TestStore_ReplyWithoutCode(t *testing.T) {
 	t.Parallel()
 
 	server := newFake(t)
-	reader, err := redisstore.New(server.client, "")
+	reader, err := redisstore.New(server.client)
 	require.NoError(t, err)
 
 	server.store.InjectReply("", 0)
@@ -348,7 +362,7 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
-			reader, err := redisstore.New(client, "")
+			reader, err := redisstore.New(client)
 			require.NoError(t, err)
 
 			server.store.Inject(valkeyfake.FaultHang, 0)

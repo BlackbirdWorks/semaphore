@@ -50,7 +50,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "bump with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Bump(context.Background(), segVIP)
+				_, err := w.Bump(instantCtx(t), segVIP)
 
 				return fmt.Errorf("%w", err)
 			},
@@ -59,7 +59,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "add with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Add(context.Background(), segVIP, []string{"a"})
+				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
 
 				return fmt.Errorf("%w", err)
 			},
@@ -68,7 +68,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "set with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Set(context.Background(), segVIP, []string{"a"})
+				_, err := w.Set(instantCtx(t), segVIP, []string{"a"})
 
 				return fmt.Errorf("%w", err)
 			},
@@ -77,7 +77,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "bump on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaNotWritten, wantInMsg: vipMeta,
 			call: func(w *segments.Writer) error {
-				_, err := w.Bump(context.Background(), segVIP)
+				_, err := w.Bump(instantCtx(t), segVIP)
 
 				return fmt.Errorf("%w", err)
 			},
@@ -86,7 +86,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "add on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaUnreadable, wantInMsg: "remove the key by hand",
 			call: func(w *segments.Writer) error {
-				_, err := w.Add(context.Background(), segVIP, []string{"a"})
+				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
 
 				return fmt.Errorf("%w", err)
 			},
@@ -95,7 +95,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "stat on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaNotWritten, wantInMsg: vipMeta,
 			call: func(w *segments.Writer) error {
-				_, err := w.Stat(context.Background(), segVIP)
+				_, err := w.Stat(instantCtx(t), segVIP)
 
 				return fmt.Errorf("%w", err)
 			},
@@ -103,7 +103,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 		{
 			name: "stat with a read that fails", readErr: errServer, wantNot: segments.ErrMetaKeyType,
 			call: func(w *segments.Writer) error {
-				_, err := w.Stat(context.Background(), segVIP)
+				_, err := w.Stat(instantCtx(t), segVIP)
 
 				return fmt.Errorf("%w", err)
 			},
@@ -115,8 +115,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			writer, err := segments.New(&brokenMeta{Store: mem, err: tt.readErr}, definitions(),
-				segments.WithWait(instant))
+			writer, err := segments.New(&brokenMeta{Store: mem, err: tt.readErr}, definitions())
 			require.NoError(t, err)
 
 			err = tt.call(writer)
@@ -171,9 +170,9 @@ func TestWriter_Set_observedVersion(t *testing.T) {
 				})
 			}
 
-			rep, err := newWriter(t, mem).Set(t.Context(), segVIP, tt.seed, tt.opts...)
+			rep, err := newWriter(t, mem).Set(instantCtx(t), segVIP, tt.seed, tt.opts...)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantObserved, rep.ObservedVersion)
+			assert.Equal(t, tt.wantObserved, rep.MetaSeen)
 		})
 	}
 }

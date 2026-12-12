@@ -37,7 +37,7 @@ func (s *session) bumpAllowed(ctx context.Context) error {
 		return nil // a snapshot segment without a version key: relays follow the version of the metadata
 	}
 
-	meta, found, err := segments.ReadMeta(ctx, s.seg, segments.MetaKey(s.res.prefix, s.target.Name))
+	meta, found, err := readMeta(ctx, s.seg, metaKey(s.res.prefix, s.target.Name))
 
 	switch {
 	case errors.Is(err, segments.ErrBadMeta):
@@ -75,13 +75,13 @@ func (cmd *BumpCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 
 	text := "segment: " + cmd.Segment + "\n"
-	if rep.Version != "" {
-		text += "version: " + rep.Version + "\n"
+	if rep.Announced != "" {
+		text += "version: " + rep.Announced + "\n"
 	}
 
-	text += fmt.Sprintf("meta version: %d\n", rep.MetaVersion)
+	text += fmt.Sprintf("meta version: %d\n", rep.MetaWritten)
 
-	if rep.Version == "" && sess.res.def.Mode != flagspec.SegmentModeLookup {
+	if rep.Announced == "" && sess.res.def.Mode != flagspec.SegmentModeLookup {
 		text += "note: the SDK metadata version was raised; relays that follow it pull again within their refresh interval\n"
 	}
 

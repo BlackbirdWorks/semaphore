@@ -8,19 +8,18 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 // Mode is how the relay reads a segment, and so what a change must do.
-type Mode string
+type Mode = store.Mode
 
 const (
 	// ModeSnapshot is a segment that the relay pulls whole into memory. A change is announced.
-	ModeSnapshot Mode = flagspec.SegmentModeSnapshot
+	ModeSnapshot = store.ModeSnapshot
 	// ModeLookup is a segment that the relay asks the store for. A change is not announced: the cache of the relay
 	// expires.
-	ModeLookup Mode = flagspec.SegmentModeLookup
+	ModeLookup = store.ModeLookup
 )
 
 // Layout is how the members of a segment are stored.
@@ -35,9 +34,9 @@ const (
 
 var (
 	// ErrBadDefinition is returned for a definition that cannot be written to.
-	ErrBadDefinition = errors.New("invalid segment definition")
+	ErrBadDefinition = errors.New("segments: invalid segment definition")
 	// ErrUnknownSegment is returned for a name that no definition has.
-	ErrUnknownSegment = errors.New("unknown segment")
+	ErrUnknownSegment = errors.New("segments: unknown segment")
 )
 
 // Definition says how a segment is stored. It is the part of a segment definition of the relay that a writer needs.
@@ -57,6 +56,18 @@ type Definition struct {
 	Layout Layout
 }
 
+// setDefaults applies the defaults of the writer to the definition: the one place that says what an empty mode
+// and an empty layout mean (a snapshot set).
+func (def *Definition) setDefaults() {
+	if def.Mode == "" {
+		def.Mode = ModeSnapshot
+	}
+
+	if def.Layout == "" {
+		def.Layout = LayoutSet
+	}
+}
+
 func (def *Definition) check() error {
 	if !validName(def.Name) {
 		return fmt.Errorf("%w: %q is not 1 to %d characters of a-z, 0-9, _ and -", ErrBadDefinition, def.Name,
@@ -64,13 +75,13 @@ func (def *Definition) check() error {
 	}
 
 	switch def.Mode {
-	case "", ModeSnapshot, ModeLookup:
+	case ModeSnapshot, ModeLookup:
 	default:
 		return fmt.Errorf("%w: %s: mode must be snapshot or lookup", ErrBadDefinition, def.Name)
 	}
 
 	switch def.Layout {
-	case "", LayoutSet:
+	case LayoutSet:
 	case LayoutKeys:
 		if def.Mode != ModeLookup {
 			return fmt.Errorf("%w: %s: the keys layout is for the lookup mode", ErrBadDefinition, def.Name)
@@ -142,7 +153,4 @@ func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definit
 }
 
 // ErrBadReply is returned when a store answers with something that is not what was asked.
-var ErrBadReply = errors.New("the store gave an unexpected reply")
-
-// Record is one input line, see [segmentadmin.Record].
-type Record = segmentadmin.Record
+var ErrBadReply = store.ErrBadReply

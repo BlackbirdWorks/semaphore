@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const segBare = "bare"
@@ -336,8 +337,7 @@ func TestRun_swapMark(t *testing.T) {
 
 	const (
 		deadID     = "dead-writer-mark"
-		markFailed = "run: segment: the pending mark was not set: nothing was written: set pending: memory store: " +
-			"SETPENDING: injected failure\nnext: run the same command again"
+		markFailed = "swap_mark_failed.txt"
 	)
 
 	tests := []struct {
@@ -346,7 +346,7 @@ func TestRun_swapMark(t *testing.T) {
 		name        string
 		segment     string
 		stdin       string
-		wantText    string
+		wantFile    string
 		wantMeta    string
 		wantMembers []string
 		wantCode    int
@@ -356,7 +356,7 @@ func TestRun_swapMark(t *testing.T) {
 			name:    "the mark cannot be set: nothing is written",
 			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
 			stdin:   "a\nb\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
-			wantText:    markFailed,
+			wantFile:    markFailed,
 			wantMembers: []string{memberOld},
 		},
 		{
@@ -386,14 +386,14 @@ func TestRun_swapMark(t *testing.T) {
 			name: "lookup without a version key, the mark cannot be set", segment: segBare,
 			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
 			stdin:   "a\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
-			wantText:    markFailed,
+			wantFile:    markFailed,
 			wantMembers: []string{memberOld},
 		},
 		{
 			name: "snapshot without a version key, the mark cannot be set", segment: segNover,
 			prepare: func(_ *admintest.Fake, mem *segmentstest.Memory) { mem.FailFrom("SETPENDING", 1) },
 			stdin:   "a\n", wantErr: segments.ErrNotMarked, wantCode: helper.ExitTransport,
-			wantText:    markFailed,
+			wantFile:    markFailed,
 			wantMembers: []string{memberOld},
 		},
 		{
@@ -444,8 +444,8 @@ func TestRun_swapMark(t *testing.T) {
 				require.NoError(t, got.err)
 			}
 
-			if tt.wantText != "" {
-				assert.Equal(t, tt.wantText, got.err.Error())
+			if tt.wantFile != "" {
+				fixture.Assert(t, fixturesFS, tt.wantFile, got.err.Error())
 			}
 
 			assert.Equal(t, tt.wantMembers, admin.Members(liveKey))

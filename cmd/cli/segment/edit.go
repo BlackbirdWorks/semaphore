@@ -62,9 +62,9 @@ func edit(
 
 	if remove {
 		verb = verbRemove
-		rep, err = writer.RemoveFrom(ctx, com.Segment, src)
+		rep, err = writer.RemoveFrom(ctx, com.Segment, idStream(src))
 	} else {
-		rep, err = writer.AddFrom(ctx, com.Segment, src)
+		rep, err = writer.AddFrom(ctx, com.Segment, idStream(src))
 	}
 
 	if rep != nil {

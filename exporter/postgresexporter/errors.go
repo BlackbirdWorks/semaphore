@@ -3,7 +3,7 @@ package postgresexporter
 import (
 	"fmt"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/sqlstate"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/sqlstate"
 )
 
 // errorClass reduces the error of a call to a class that holds no address, user, table name or statement: a missing

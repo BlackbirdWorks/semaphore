@@ -1,10 +1,8 @@
 package usage
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -35,7 +33,7 @@ const (
 	Day = store.Day
 )
 
-// Paging of [Reader.UnusedSince], see [store.Page].
+// Paging of [Client.UnusedSince], see [store.Page].
 const (
 	// DefaultPageLimit is the page size for a zero [Page.Limit].
 	DefaultPageLimit = store.DefaultPageLimit
@@ -92,40 +90,3 @@ type FlagSet struct {
 
 func (Flag) selector()    {}
 func (FlagSet) selector() {}
-
-// Reader reads flag usage. [Client] implements it. Outside the tests of this module, do not write a fake of it by
-// hand: use usage.New(usagetest.NewStore()) and seed it, so a method added to Reader later does not break the test.
-//
-// A call with no selector returns an empty result and makes no store call. Results follow the order of the selectors,
-// one entry per selected flag (a [Flag] gives exactly one entry, zero count when there is no data; a [FlagSet] gives
-// one entry per flag with usage data, sorted by key); duplicates give duplicates.
-type Reader interface {
-	// FlagsFrom is the count of each selected flag from the instant until now. Buckets are hourly when the instant is
-	// inside the hourly retention, daily buckets answer the part the hourly ones cannot; the first bucket is counted
-	// whole, so the period is rounded outward ([FlagTotal.From] says to what). See [Reader.FlagsBetween].
-	FlagsFrom(ctx context.Context, from time.Time, sel ...Selector) ([]FlagTotal, error)
-	// FlagsHourly is every hourly bucket in the hourly retention, zero-filled, for each selected flag.
-	FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries, error)
-	// FlagsDaily is every daily bucket in the daily retention, zero-filled, for each selected flag.
-	FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries, error)
-	// FlagsBetween is [Reader.FlagsFrom] for [from, to): the window also says the effective period, which buckets
-	// answered and whether some may have expired. The relay's ops API answers from it.
-	FlagsBetween(ctx context.Context, from, to time.Time, sel ...Selector) (Window, error)
-	// SeriesBetween is the zero-filled buckets of [from, to) at the granularity for each selected flag.
-	SeriesBetween(ctx context.Context, from, to time.Time, gran Granularity, sel ...Selector) (SeriesWindow, error)
-	// LastUsed is the last use of each selected flag.
-	LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error)
-	// UnusedSince lists the flags of the set last used before the instant, oldest first (then by key), one page at a
-	// time: pass [FlagPage.Next] as [Page.Cursor] for the next page; a page is stable under writes between calls.
-	// Last uses have whole-second precision. Only flags used at least once and not yet pruned by the writer can be
-	// listed: see [Reader.NeverUsed].
-	UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error)
-	// Horizon is the oldest instant that the last-use data can still tell about: a flag that is absent from
-	// [Reader.NeverUsed] answers, or from [Reader.UnusedSince] pages, was not used since the horizon at most, and
-	// anything older is unknown. The zero time means "unknown": the writer never prunes, or the client was not told
-	// that it does (see [WithLastUsedRetention]).
-	Horizon(ctx context.Context) (time.Time, error)
-	// NeverUsed returns those of the known flags that the store has no last use for (never evaluated, or pruned: not
-	// used since [Reader.Horizon] at most), in the order given.
-	NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error)
-}

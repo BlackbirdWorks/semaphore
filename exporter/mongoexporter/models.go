@@ -8,7 +8,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/mongoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 )
 
 // The fields, paths and names of the documents are those of the read side (package mongoschema): one definition.

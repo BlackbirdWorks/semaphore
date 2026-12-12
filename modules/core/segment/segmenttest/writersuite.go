@@ -62,7 +62,7 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 
 			first, err := writer.Stat(ctx, ref.Name)
 			require.NoError(t, err)
-			require.NotNil(t, first.Meta)
+			require.True(t, first.HasMeta)
 
 			// a record of another time: a call that rewrote it would show
 			planted := clock.Now().Add(-time.Hour).UTC()
@@ -73,7 +73,7 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 
 			before, err := writer.Stat(ctx, ref.Name)
 			require.NoError(t, err)
-			require.NotNil(t, before.Meta)
+			require.True(t, before.HasMeta)
 			require.True(t, before.Meta.UpdatedAt.Equal(planted), "the record is the planted one")
 
 			call := writer.Add
@@ -89,7 +89,7 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 
 			after, err := writer.Stat(ctx, ref.Name)
 			require.NoError(t, err)
-			require.NotNil(t, after.Meta)
+			require.True(t, after.HasMeta)
 			assert.Empty(t, after.Meta.Pending, "no mark is left")
 			assert.Equal(t, before.Meta.Version, after.Meta.Version, "the version of the metadata is not raised")
 			assert.Equal(t, before.Meta.Members, after.Meta.Members, "the member count is not written")
@@ -200,7 +200,7 @@ func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)
-	require.NoError(t, raw.HSet(ctx, segments.MetaKey("", ref.Name), "version", "xx"))
+	require.NoError(t, raw.HSet(ctx, redisproto.MetaKey("", ref.Name), "version", "xx"))
 
 	_, err = writer.Stat(ctx, ref.Name)
 	require.ErrorIs(t, err, segments.ErrBadMeta)
@@ -217,7 +217,7 @@ func runBadVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 
 	stat, err := writer.Stat(ctx, ref.Name)
 	require.NoError(t, err)
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(t, int64(1), stat.Meta.Version, "the version that was not a number counts as zero")
 	assert.Equal(t, int64(1), stat.Meta.Members)
 	assert.NotEqual(t, signalled, stat.Version, "one signal")
@@ -249,14 +249,14 @@ func runLongVersion(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)
-	require.NoError(t, raw.HSet(ctx, segments.MetaKey("", ref.Name), "version", long))
+	require.NoError(t, raw.HSet(ctx, redisproto.MetaKey("", ref.Name), "version", long))
 
 	_, err = writer.Bump(ctx, ref.Name)
 	require.NoError(t, err)
 
 	stat, err := writer.Stat(ctx, ref.Name)
 	require.NoError(t, err)
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(t, int64(1), stat.Meta.Version, "the long version counts as zero")
 }
 
@@ -280,7 +280,7 @@ func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Re
 	_, err = backend.WriteMeta(
 		ctx,
 		&store.Lease{Ref: ref, Token: token, TTL: life},
-		segments.MetaKey("", ref.Name),
+		redisproto.MetaKey("", ref.Name),
 		write,
 	)
 	require.NoError(t, err)
@@ -303,7 +303,7 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 
 	stat, err := writer.Stat(ctx, ref.Name)
 	require.NoError(t, err, "the relay's decoder reads the record")
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(t, int64(1), stat.Meta.Version)
 
 	const wantVersion = 2 // the version-only write counted one, this write counts the second
@@ -313,7 +313,7 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 
 	stat, err = writer.Stat(ctx, ref.Name)
 	require.NoError(t, err)
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(t, [2]any{int64(wantVersion), int64(wantVersion)}, [2]any{stat.Meta.Version, stat.Meta.Members})
 }
 
@@ -350,7 +350,7 @@ func runSwapNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw
 	wrapped := &replaceDown{Store: backend}
 	writer, ref := damagedWriter(t, wrapped)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	before := []string{"a", "b"}
 
@@ -401,7 +401,7 @@ func runNoLayout(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	backend, raw := newStore(t)
 	writer, ref := damagedWriter(t, backend)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	require.NoError(t, raw.HSet(ctx, metaKey, "version", strconv.Itoa(storedVersion)))
 	require.NoError(t, raw.HSet(ctx, metaKey, "updatedAt", "2026-12-09T10:00:00Z"))
@@ -417,7 +417,7 @@ func runNoLayout(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 
 	stat, err := writer.Stat(ctx, ref.Name)
 	require.NoError(t, err)
-	require.NotNil(t, stat.Meta)
+	require.True(t, stat.HasMeta)
 	assert.Equal(t, int64(storedVersion+1), stat.Meta.Version, "the bump counted on from the stored version")
 
 	_, err = writer.Set(ctx, ref.Name, []string{"a"})
@@ -430,7 +430,7 @@ func runWrongType(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) 
 	backend, raw := newStore(t)
 	writer, ref := damagedWriter(t, backend)
 	ctx := t.Context()
-	metaKey := segments.MetaKey("", ref.Name)
+	metaKey := redisproto.MetaKey("", ref.Name)
 
 	_, err := writer.Add(ctx, ref.Name, []string{"a"})
 	require.NoError(t, err)

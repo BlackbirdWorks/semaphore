@@ -15,10 +15,10 @@ var errStopped = errors.New("stopped")
 
 // Stats is what [Writer.Stat] tells of a segment.
 type Stats struct {
-	// Meta is the metadata, nil when no change was made through a writer.
-	Meta *Meta
-	// Version is the value of the version key, empty when there is none.
+	// Version is the value of the version key; HasVersion is false when there is none.
 	Version string
+	// Meta is the metadata; HasMeta is false when no change was made through a writer.
+	Meta Meta
 	// Count is the number of members; AtLeast says that it is a lower bound (a keys layout segment is counted by SCAN
 	// up to a limit).
 	Count int64
@@ -26,6 +26,8 @@ type Stats struct {
 	AtLeast bool
 	// HasVersion tells that the version key exists.
 	HasVersion bool
+	// HasMeta tells that the metadata exists.
+	HasMeta bool
 }
 
 // statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
@@ -35,6 +37,8 @@ const statLimit = 100_000
 // The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not
 // look up (not valid UTF-8 under a normalising segment, too long) is not a member. Rules that only refuse a write
 // (a control character) do not apply: a member that exists is found. The answers are in the order of the ids.
+//
+// Errors: [ErrUnknownSegment], [ErrStore], [ErrBadReply].
 func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bool, error) {
 	seg, err := w.segment(name)
 	if err != nil {
@@ -80,7 +84,7 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 // refuse an id on a write (a control character, say), so a member that exists is found. The keys that the writer keeps
 // next to the members of a keys layout segment are never members.
 func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
-	key, ok := resolver.NormalizeID(w.cfg.normalize, id)
+	key, ok := resolver.NormalizeID(w.cfg.normalize.resolver(), id)
 
 	switch {
 	case !ok, w.cfg.maxID > 0 && len(key) > w.cfg.maxID:
@@ -96,6 +100,8 @@ func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
 // SMEMBERS or KEYS), a page at a time, so memory stays bounded whatever the size. The error, if any, ends the
 // iteration as its last item. A member may come twice when the segment changes during the scan. Stop the iteration
 // with break; the scan stops with it.
+//
+// Errors: [ErrUnknownSegment], [ErrStore].
 func (w *Writer) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		seg, err := w.segment(name)
@@ -121,6 +127,8 @@ func (w *Writer) Members(ctx context.Context, name string) iter.Seq2[string, err
 }
 
 // Stat reads the number of members, the version key and the metadata of a segment.
+//
+// Errors: [ErrUnknownSegment], [ErrStore], [ErrMetaUnreadable], [ErrBadMeta].
 func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 	seg, err := w.segment(name)
 	if err != nil {
@@ -150,9 +158,7 @@ func (w *Writer) Stat(ctx context.Context, name string) (*Stats, error) {
 		return nil, fmt.Errorf("stat: %w", err) // the store names the read once
 	}
 
-	if found {
-		out.Meta = &meta
-	}
+	out.Meta, out.HasMeta = meta, found
 
 	return out, nil
 }

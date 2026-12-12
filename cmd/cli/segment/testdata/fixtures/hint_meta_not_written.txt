@@ -1,0 +1,3 @@
+run: segment: segments: the metadata was not written: repeat the call, or call Bump to record a change that was applied: memory store: WRITEMETA: injected failure
+state: the metadata record of the segment is not up to date, and the members may be changed
+next: run the same command again; if the members were changed, run: semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment flags

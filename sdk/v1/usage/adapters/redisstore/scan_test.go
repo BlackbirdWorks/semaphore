@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -38,7 +38,7 @@ func TestStore_ScanPageCost(t *testing.T) {
 
 			server := newFake(t)
 
-			scanner, err := redisstore.New(server.client, "")
+			scanner, err := redisstore.New(server.client)
 			require.NoError(t, err)
 
 			keys, err := layout.New("")
@@ -94,7 +94,7 @@ func newScanRig(t *testing.T, members map[string]int64, hook func(rig *scanRig, 
 
 	server := newFake(t)
 
-	scanner, err := redisstore.New(server.client, "")
+	scanner, err := redisstore.New(server.client)
 	require.NoError(t, err)
 
 	keys, err := layout.New("")

@@ -1,7 +1,6 @@
 package segments_test
 
 import (
-	"context"
 	"strconv"
 	"testing"
 
@@ -9,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -75,7 +73,7 @@ func TestWriter_Set_batching(t *testing.T) {
 			writer := newWriter(t, mem, segments.WithSwapShare(0), segments.WithBatchSize(batchOf),
 				segments.WithPipeline(pipelineOf))
 
-			rep, err := writer.Set(t.Context(), segPlain, tt.input)
+			rep, err := writer.Set(instantCtx(t), segPlain, tt.input)
 			require.NoError(t, err)
 
 			assert.Equal(t, [3]int64{tt.wantAdded, tt.wantRemove, tt.wantWrites},
@@ -121,11 +119,11 @@ func TestWriter_Set_versions(t *testing.T) {
 	}
 
 	for _, step := range steps {
-		rep, err := writer.Set(t.Context(), segVIP, step.input, step.call...)
+		rep, err := writer.Set(instantCtx(t), segVIP, step.input, step.call...)
 		require.NoError(t, err, step.name)
 
-		assert.Equal(t, step.wantMeta, rep.MetaVersion, step.name)
-		assert.Equal(t, step.wantKey, rep.Version != "", step.name)
+		assert.Equal(t, step.wantMeta, rep.MetaWritten, step.name)
+		assert.Equal(t, step.wantKey, rep.Announced != "", step.name)
 		assert.Equal(t, step.wantVersion, mem.Hash(vipMeta)[versionID], step.name)
 	}
 }
@@ -142,22 +140,22 @@ func TestWriter_Set_twoWriters(t *testing.T) {
 	var refused error
 
 	mem.AfterCall("APPLY", func() {
-		_, refused = second.Set(context.Background(), segVIP, []string{"x"})
+		_, refused = second.Set(instantCtx(t), segVIP, []string{"x"})
 	})
 
-	rep, err := first.Set(t.Context(), segVIP, []string{"a", "b"})
+	rep, err := first.Set(instantCtx(t), segVIP, []string{"a", "b"})
 	require.NoError(t, err)
 	require.ErrorIs(t, refused, segments.ErrWriterRunning)
-	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.Equal(t, int64(1), rep.MetaWritten)
 	assert.Equal(t, []string{"a", "b"}, mem.Members(refOf(segVIP)))
 	assert.False(t, mem.Held(refOf(segVIP)))
 
 	mem.AfterCall("APPLY", nil)
 
-	next, err := second.Set(t.Context(), segVIP, []string{"x"})
+	next, err := second.Set(instantCtx(t), segVIP, []string{"x"})
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(2), next.MetaVersion)
+	assert.Equal(t, int64(2), next.MetaWritten)
 	assert.Equal(t, []string{"x"}, mem.Members(refOf(segVIP)))
 }
 
@@ -180,12 +178,12 @@ func TestWriter_Set_lostSignal(t *testing.T) {
 
 	writer := newWriter(t, mem)
 
-	rep, err := writer.Set(t.Context(), segVIP, []string{"a", "x", "y", "z"})
+	rep, err := writer.Set(instantCtx(t), segVIP, []string{"a", "x", "y", "z"})
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, err, store.ErrMaybeChanged)
 	require.ErrorIs(t, err, segments.ErrNotAnnounced)
 	require.ErrorIs(t, err, segments.ErrMetaNotWritten)
-	assert.Empty(t, rep.Version)
+	assert.Empty(t, rep.Announced)
 	assert.Equal(t, []string{"a", "x", "y", "z"}, mem.Members(ref)) // the swap did happen
 	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])              // and nothing told the relays
 
@@ -194,14 +192,14 @@ func TestWriter_Set_lostSignal(t *testing.T) {
 
 	// the same list: the store already holds it and the record says 4 members, as it does: only what the writer
 	// remembers sends the signal
-	again, err := writer.Set(t.Context(), segVIP, []string{"a", "x", "y", "z"})
+	again, err := writer.Set(instantCtx(t), segVIP, []string{"a", "x", "y", "z"})
 	require.NoError(t, err)
-	assert.NotEmpty(t, again.Version)
-	assert.Equal(t, int64(2), again.MetaVersion)
+	assert.NotEmpty(t, again.Announced)
+	assert.Equal(t, int64(2), again.MetaWritten)
 
-	third, err := writer.Set(t.Context(), segVIP, []string{"a", "x", "y", "z"})
+	third, err := writer.Set(instantCtx(t), segVIP, []string{"a", "x", "y", "z"})
 	require.NoError(t, err)
-	assert.Equal(t, [2]any{"", int64(0)}, [2]any{third.Version, third.MetaVersion}) // told once
+	assert.Equal(t, [2]any{"", int64(0)}, [2]any{third.Announced, third.MetaWritten}) // told once
 }
 
 // TestWriter_Set_swapSignal pins the signal of a swap whose reply was lost, when the relays can be told at once.
@@ -212,11 +210,11 @@ func TestWriter_Set_swapSignal(t *testing.T) {
 	mem.Seed(refOf(segVIP), "a", "b", "c", "d")
 	mem.LoseReply("REPLACE", 1)
 
-	rep, err := newWriter(t, mem).Set(t.Context(), segVIP, []string{"a", "x", "y", "z"})
+	rep, err := newWriter(t, mem).Set(instantCtx(t), segVIP, []string{"a", "x", "y", "z"})
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, err, store.ErrMaybeChanged)
-	assert.NotEmpty(t, rep.Version)
-	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.NotEmpty(t, rep.Announced)
+	assert.Equal(t, int64(1), rep.MetaWritten)
 
 	// the reply was lost: the call cannot prove what it did, so the signal is the version alone, through the guarded
 	// calls, and the mark stays for the next call to settle
@@ -234,14 +232,14 @@ func TestWriter_lookupMode(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.Seed(refOf(segPlain), "a", "b", "c", "d")
 
-	rep, err := newWriter(t, mem).Set(t.Context(), segPlain, []string{"w", "x", "y", "z"}) // every id changes
+	rep, err := newWriter(t, mem).Set(instantCtx(t), segPlain, []string{"w", "x", "y", "z"}) // every id changes
 	require.NoError(t, err)
 
 	assert.False(t, rep.Swapped)
-	assert.Empty(t, rep.Version)
+	assert.Empty(t, rep.Announced)
 	assert.Empty(t, mem.Version(plainVers))
 	assert.Equal(t, metaOf("4", layoutSet, "lookup"), mem.Hash(plainMeta))
-	assert.Equal(t, int64(1), rep.MetaVersion)
+	assert.Equal(t, int64(1), rep.MetaWritten)
 }
 
 // TestWriter_Add_unknownCount pins that a keys segment too big to count is recorded without a count, not with a wrong
@@ -252,7 +250,7 @@ func TestWriter_Add_unknownCount(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.Seed(refOf(segCats), idsOf(oversized)...)
 
-	_, err := newWriter(t, mem).Add(t.Context(), segCats, []string{"extra"})
+	_, err := newWriter(t, mem).Add(instantCtx(t), segCats, []string{"extra"})
 	require.NoError(t, err)
 
 	hash := mem.Hash(catsMeta)
@@ -270,8 +268,8 @@ func TestWriter_Set_normalisedDuplicates(t *testing.T) {
 		rep, err := newWriter(
 			t,
 			mem,
-			segments.WithNormalize(resolver.NormalizeTrimLower),
-		).Set(t.Context(), segVIP, input)
+			segments.WithNormalize(segments.NormalizeTrimLower),
+		).Set(instantCtx(t), segVIP, input)
 		require.NoError(t, err)
 
 		assert.Equal(t, [3]int64{2, 1, 1}, [3]int64{rep.Accepted, rep.Duplicates, rep.Added})

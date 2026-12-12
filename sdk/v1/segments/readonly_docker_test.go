@@ -27,10 +27,10 @@ func TestDocker_readOnlyEndpoint(t *testing.T) {
 	writer, err := segments.New(backend, definitions())
 	require.NoError(t, err)
 
-	require.NoError(t, client.Do(t.Context(), client.B().Replicaof().Host("127.0.0.1").Port(1).Build()).Error())
+	require.NoError(t, client.Do(instantCtx(t), client.B().Replicaof().Host("127.0.0.1").Port(1).Build()).Error())
 
 	size := func() int64 {
-		n, sizeErr := client.Do(t.Context(), client.B().Dbsize().Build()).AsInt64()
+		n, sizeErr := client.Do(instantCtx(t), client.B().Dbsize().Build()).AsInt64()
 		require.NoError(t, sizeErr)
 
 		return n
@@ -74,7 +74,7 @@ func TestDocker_readOnlyEndpoint(t *testing.T) {
 
 	for _, name := range []string{segVIP, segPlain, segCats} {
 		for verb, call := range calls {
-			callErr := call(t.Context(), name)
+			callErr := call(instantCtx(t), name)
 			require.ErrorIs(t, callErr, segments.ErrReadOnly, "%s %s", verb, name)
 			require.ErrorIs(t, callErr, segments.ErrStore, "%s %s", verb, name)
 		}

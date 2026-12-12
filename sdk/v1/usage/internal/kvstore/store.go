@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

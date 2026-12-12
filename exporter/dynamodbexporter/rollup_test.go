@@ -14,8 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
@@ -35,19 +36,23 @@ func firstPass() time.Duration {
 	return dynamoschema.FirstPassAt(hourOfStart().Add(time.Hour)).Sub(start()) + time.Minute
 }
 
-func (w *world) roller(t *testing.T, client dynamodbstore.RollUpClient) *dynamodbstore.Roller {
+func (w *world) roller(t *testing.T, client dynamodbrollup.Client) *dynamodbrollup.Roller {
 	t.Helper()
 
-	roller, err := dynamodbstore.NewRoller(client, globalTable, dynamodbstore.WithNow(w.table.Now))
+	roller, err := dynamodbrollup.New(
+		client,
+		dynamodbrollup.WithTable(globalTable),
+		dynamodbrollup.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	return roller
 }
 
-func (w *world) rollUp(t *testing.T, client dynamodbstore.RollUpClient) (dynamodbstore.RollUpReport, error) {
+func (w *world) rollUp(t *testing.T, client dynamodbrollup.Client) (dynamodbrollup.RollUpReport, error) {
 	t.Helper()
 
-	report, err := w.roller(t, client).RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	report, err := w.roller(t, client).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: hourOfStart(), Until: hourOfStart().Add(time.Hour), FlagSets: []string{globalSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -58,7 +63,11 @@ func (w *world) rollUp(t *testing.T, client dynamodbstore.RollUpClient) (dynamod
 func (w *world) whole(t *testing.T, region string) map[string]int64 {
 	t.Helper()
 
-	reader, err := dynamodbstore.New(w.table.Region(region), globalTable, dynamodbstore.WithNow(w.table.Now))
+	reader, err := dynamodbstore.New(
+		w.table.Region(region),
+		dynamodbstore.WithTable(globalTable),
+		dynamodbstore.WithNow(w.table.Now),
+	)
 	require.NoError(t, err)
 
 	series, err := reader.Counts(t.Context(), globalSet, store.Hour, hourOfStart(), hourOfStart().Add(time.Hour), nil)
@@ -163,11 +172,11 @@ func TestRollUp_TwiceIsTheSame(t *testing.T) {
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
 
-	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
+	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report, "the marker covers the pass")
 	assert.Len(t, w.table.Items(eastRegion), items)
 	assert.Equal(t, stats.Writes, w.table.Stats(eastRegion).Writes, "no write at all")
 
-	forced, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbstore.RollUpOptions{
+	forced, err := w.roller(t, w.table.Region(eastRegion)).RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
 		From: hourOfStart(), Until: hourOfStart().Add(time.Hour), FlagSets: []string{globalSet},
 		Kinds: []store.Granularity{store.Hour}, Force: true,
 	})
@@ -356,7 +365,7 @@ func TestRollUp_YoungBucketIsReadPacked(t *testing.T) {
 
 	report, err := w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbstore.RollUpReport{BucketsWaiting: 1}, report, "the first pass is not due, no call")
+	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsWaiting: 1}, report, "the first pass is not due, no call")
 
 	partition := dynamoschema.AggHourPK(globalSet, hourOfStart())
 	put := func(sortKey string, attrs map[string]types.AttributeValue) {
@@ -453,7 +462,7 @@ func TestRollUp_FinalPass(t *testing.T) {
 
 	report, err = w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report)
+	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report)
 
 	w.table.Advance(dynamoschema.ConfirmDelay)
 
@@ -464,7 +473,7 @@ func TestRollUp_FinalPass(t *testing.T) {
 
 	report, err = w.rollUp(t, w.table.Region(eastRegion))
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbstore.RollUpReport{BucketsDone: 1, Reads: 1}, report, "only confirmed stops the passes")
+	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsDone: 1, Reads: 1}, report, "only confirmed stops the passes")
 
 	w.pastMargin()
 	assert.Equal(t, want, w.whole(t, eastRegion))
@@ -519,7 +528,11 @@ func TestRollUp_Cost(t *testing.T) {
 	}
 
 	oneFlag := func() {
-		reader, err := dynamodbstore.New(w.table.Region(eastRegion), globalTable, dynamodbstore.WithNow(w.table.Now))
+		reader, err := dynamodbstore.New(
+			w.table.Region(eastRegion),
+			dynamodbstore.WithTable(globalTable),
+			dynamodbstore.WithNow(w.table.Now),
+		)
 		require.NoError(t, err)
 
 		got, err := reader.Counts(
@@ -532,7 +545,7 @@ func TestRollUp_Cost(t *testing.T) {
 
 	beforeOne, beforeWhole := delta(oneFlag), delta(wholeSet)
 
-	var report dynamodbstore.RollUpReport
+	var report dynamodbrollup.RollUpReport
 
 	fold := delta(func() {
 		var err error

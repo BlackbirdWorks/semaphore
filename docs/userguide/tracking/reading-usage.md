@@ -84,6 +84,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/valkey-io/valkey-go"
 )
 
@@ -94,8 +95,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer client.Close()
-	// Add usage.WithKeyPrefix("...") when the exporter entry sets keyPrefix.
-	reader := usage.NewValkey(client)
+	// Add valkeystore.WithKeyPrefix("...") when the exporter entry sets keyPrefix.
+	backend, err := valkeystore.New(client)
+	if err != nil {
+		log.Fatal(err)
+	}
+	reader := usage.New(backend)
 	// Uses of one flag since the start of the day (UTC).
 	day := time.Now().UTC().Truncate(24 * time.Hour)
 	totals, err := reader.FlagsFrom(ctx, day, usage.Flag{FlagSet: "shop", Key: "new-checkout"})
@@ -117,19 +122,21 @@ For a `redis`, `postgresql`, `mongodb` or `dynamodb` exporter, make the store wi
 `postgresstore`, `mongostore`, `dynamodbstore` under `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/`) and
 pass it to `usage.New`; the calls are the same, and the adapters never close what you give them. Redis (6.2 or later):
 see its [page](../integrations/exporters/redis.md#reading-it-back). The adapters only read (the PostgreSQL one only runs `SELECT`), and
-`""` is only the default (`semaphore_usage`; `semaphore:usage` for Redis and Valkey), so pass the `tableName` or `keyPrefix` of the entry. PostgreSQL: `pool` is a `*pgxpool.Pool`.
+the name of the exporter's entry is an option (`postgresstore.WithTablePrefix`, `mongostore.WithKeyPrefix`, `dynamodbstore.WithTable`, `redisstore.WithKeyPrefix`, `valkeystore.WithKeyPrefix`) and its default is `semaphore_usage` (`semaphore:usage` for Redis and Valkey). PostgreSQL: `pool` is a `*pgxpool.Pool`.
 MongoDB: `db` is a `*mongo.Database` of the v2 driver. DynamoDB: `client` is a `*dynamodb.Client` of the AWS SDK for Go
 v2 (see [the permissions](../integrations/exporters/dynamodb.md#credentials-and-permissions)):
 
 ```go
-store, err := postgresstore.New(pool.Query, "")
-// store, err := mongostore.New(mongostore.DatabaseFind(db), "")
-// store, err := dynamodbstore.New(client, "")
+store, err := postgresstore.New(pool.Query)
+// store, err := mongostore.New(mongostore.DatabaseFind(db))
+// store, err := dynamodbstore.New(client)
 if err != nil {
 	log.Fatal(err)
 }
 reader := usage.New(store)
 ```
+
+The roll-up that folds closed DynamoDB buckets into aggregates is a writer, and has its own package, `github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup` (`dynamodbrollup.New(client, dynamodbrollup.WithTable(...))`); `dynamodbstore` only reads.
 
 Other calls: `FlagsHourly`, `FlagsDaily` (a series per flag), `LastUsed`, `NeverUsed`; pass `usage.FlagSet{Name: ...}` for every flag.
 

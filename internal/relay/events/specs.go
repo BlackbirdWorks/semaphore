@@ -38,6 +38,12 @@ type Builder struct {
 	Factory *connection.Factory
 	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
 	Now func() time.Time
+	// PostgresReader makes the pool that the usage reader of a postgresql exporter reads through; nil makes a pool on
+	// the connection of the entry. A test hands the reader a fake driver with it.
+	PostgresReader func() (PostgresReaderPool, error)
+	// MongoReader makes the client that the usage reader of a mongodb exporter reads through; nil makes a client on
+	// the connection of the entry. A test hands the reader a fake driver with it.
+	MongoReader func() (MongoReaderClient, error)
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
 }

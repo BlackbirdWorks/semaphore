@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -118,7 +119,7 @@ func (s *session) swap(
 
 	var (
 		writer  *segments.Writer
-		mark    segments.PendingMark
+		mark    segmentpending.Mark
 		marked  bool
 		markErr error
 	)
@@ -134,7 +135,7 @@ func (s *session) swap(
 		swapOpts.AfterLock = func(ctx context.Context, token string) error {
 			var setErr error
 
-			mark, setErr = writer.MarkPending(ctx, s.target.Name, token)
+			mark, setErr = segmentpending.MarkPending(ctx, writer, s.target.Name, token)
 			if setErr != nil {
 				markErr = setErr
 
@@ -174,20 +175,26 @@ func (s *session) swap(
 		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
 	}
 
-	recorded, err := writer.Record(ctx, s.target.Name, mark, segments.WithKeyWritten())
+	recorded, adopted, err := segmentpending.RecordAdopted(
+		ctx,
+		writer,
+		s.target.Name,
+		mark,
+		segmentpending.WithKeyWritten(),
+	)
 	if err != nil {
 		return rep, s.recordFailure(ctx, err)
 	}
 
 	// version zero: the mark was ended by another writer, who has recorded since, so the set is not this run's alone
-	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaVersion, exclusive(recorded),
+	return rep, s.recordFingerprint(ctx, opts.Fingerprint, recorded.MetaWritten, exclusive(recorded, adopted),
 		"it replaces the members once more and signals the relays once more")
 }
 
 // exclusive tells whether the record of a swap is this run's alone. It is not when another writer's record ended the
 // mark (version zero) or this record ended an unannounced change of another writer (adopted): the set may then hold
 // more than the source.
-func exclusive(rep *segments.Report) bool { return rep.MetaVersion != 0 && !rep.Adopted }
+func exclusive(rep *segments.Report, adopted bool) bool { return rep.MetaWritten != 0 && !adopted }
 
 // recordFailure is the error of a record that failed after a swap that is done. A failure that recordHint names is
 // returned as it is: the generic hint would add "run the same command again", which swaps once more.
@@ -222,8 +229,8 @@ func (s *session) recordHint(err error) error {
 // unmark takes the mark of an import that changed nothing away. The error of the import stays the main error; a
 // cleanup that failed is added to it with the state and the next step, and is the error itself when the import had
 // none.
-func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segments.PendingMark, main error) error {
-	err := writer.Unmark(ctx, s.target.Name, mark)
+func (s *session) unmark(ctx context.Context, writer *segments.Writer, mark segmentpending.Mark, main error) error {
+	err := segmentpending.Unmark(ctx, writer, s.target.Name, mark)
 	if err == nil {
 		return main
 	}
@@ -342,7 +349,7 @@ func (s *session) diff(
 	var calls []segments.CallOption
 
 	// under the lock, once the whole input is read: an input that cannot be read leaves the fingerprint as it was
-	calls = append(calls, segments.WithBeforeWrite(func(ctx context.Context) error {
+	calls = append(calls, segmentpending.BeforeWrite(writer, func(ctx context.Context) error {
 		unlinkErr := s.forgetFingerprint(ctx)
 		if unlinkErr != nil {
 			return fmt.Errorf("forget the fingerprint: %w", unlinkErr)
@@ -359,7 +366,7 @@ func (s *session) diff(
 		calls = append(calls, segments.WithDryRun())
 	}
 
-	rep, err := writer.SetFrom(ctx, opts.Segment, src, calls...)
+	rep, err := writer.SetFrom(ctx, opts.Segment, idStream(src), calls...)
 	if err != nil {
 		return rep, fmt.Errorf("set the members: %w", err)
 	}
@@ -369,9 +376,9 @@ func (s *session) diff(
 	}
 
 	// a call that wrote nothing has no version of its own: the one it read under its lock is the state it looked at
-	version := rep.MetaVersion
+	version := rep.MetaWritten
 	if version == 0 {
-		version = rep.ObservedVersion
+		version = rep.MetaSeen
 	}
 
 	return rep, s.recordFingerprint(ctx, fingerprint, version, true, "it writes nothing and records the fingerprint")

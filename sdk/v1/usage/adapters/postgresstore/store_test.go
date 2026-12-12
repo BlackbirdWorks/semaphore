@@ -79,7 +79,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := postgresstore.New(tt.query, tt.prefix)
+			got, err := postgresstore.New(tt.query, postgresstore.WithTablePrefix(tt.prefix))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -97,7 +97,7 @@ func TestNew_NilClock(t *testing.T) {
 	t.Parallel()
 
 	fake := newStub()
-	reader, err := postgresstore.New(fake.Query, "", postgresstore.WithNow(nil))
+	reader, err := postgresstore.New(fake.Query, postgresstore.WithNow(nil))
 	require.NoError(t, err)
 
 	_, err = reader.LastUsed(t.Context(), flagSetName, nil)
@@ -692,7 +692,7 @@ func TestStore_ReadTimeout(t *testing.T) {
 				return nil, fmt.Errorf("held: %w", ctx.Err())
 			}
 
-			reader, err := postgresstore.New(held, "", postgresstore.WithReadTimeout(10*time.Millisecond))
+			reader, err := postgresstore.New(held, postgresstore.WithReadTimeout(10*time.Millisecond))
 			require.NoError(t, err)
 
 			done := make(chan error, 1)
@@ -708,6 +708,51 @@ func TestStore_ReadTimeout(t *testing.T) {
 			case <-ctx.Done():
 				require.FailNow(t, "the read outlived its timeout")
 			}
+		})
+	}
+}
+
+func TestWithTablePrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		prefix      string
+		wantBuckets string
+		wantLast    string
+	}{
+		{
+			name: "the default prefix", prefix: "",
+			wantBuckets: `"` + postgresstore.DefaultTablePrefix + `_buckets"`,
+			wantLast:    `"` + postgresstore.DefaultTablePrefix + `_last"`,
+		},
+		{name: "the default prefix, named", prefix: postgresstore.DefaultTablePrefix,
+			wantBuckets: `"semaphore_usage_buckets"`, wantLast: `"semaphore_usage_last"`},
+		{name: "another prefix", prefix: "acme_pg", wantBuckets: `"acme_pg_buckets"`, wantLast: `"acme_pg_last"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newStub()
+
+			reader, err := postgresstore.New(fake.Query, postgresstore.WithTablePrefix(tt.prefix))
+			require.NoError(t, err)
+
+			_, err = reader.Counts(t.Context(), flagSetName, store.Hour, hourStart(1), hourStart(2), []string{flagA})
+			require.NoError(t, err)
+
+			_, err = reader.LastUsed(t.Context(), flagSetName, nil)
+			require.NoError(t, err)
+
+			_, err = reader.Scan(t.Context(), flagSetName, at(), store.Page{Limit: 1})
+			require.NoError(t, err)
+
+			require.Len(t, fake.calls, 3)
+			assert.Contains(t, fake.calls[0].sql, " FROM "+tt.wantBuckets+" ", "counts read the buckets table")
+			assert.Contains(t, fake.calls[1].sql, " FROM "+tt.wantLast+" ", "last used reads the last table")
+			assert.Contains(t, fake.calls[2].sql, " FROM "+tt.wantLast+" ", "a scan reads the last table")
 		})
 	}
 }

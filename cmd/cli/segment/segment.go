@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -223,6 +224,32 @@ type inputSource struct {
 	segmentadmin.Source
 }
 
+// idStream gives the records of a source as the stream that the writer takes: a line with no id is a
+// [segments.Reject].
+func idStream(src segmentadmin.Source) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for {
+			rec, err := src.Next()
+			if errors.Is(err, io.EOF) {
+				return
+			}
+
+			switch {
+			case err != nil:
+				yield("", err)
+
+				return
+			case rec.Reason != "":
+				err = segments.Reject(segments.Reason(rec.Reason))
+			}
+
+			if !yield(rec.ID, err) {
+				return
+			}
+		}
+	}
+}
+
 // input opens the ids of --from, or the ids of the arguments. A read of standard input ends with the context.
 func input(
 	ctx context.Context, from string, ids []string, deps *Deps, opts segmentadmin.ReaderOptions,
@@ -386,10 +413,10 @@ func (s *session) reportWrite(ctx context.Context, name, verb string, rep *segme
 		_, _ = lines.WriteString("dry run: nothing written\n")
 	}
 
-	_, _ = lines.WriteString(rejectedLines(&rep.Rejected))
+	_, _ = lines.WriteString(rejectedLines((*segmentadmin.Rejections)(&rep.Rejected)))
 
-	if rep.Version != "" {
-		fmt.Fprintf(&lines, "version: %s\n", rep.Version)
+	if rep.Announced != "" {
+		fmt.Fprintf(&lines, "version: %s\n", rep.Announced)
 	}
 
 	return s.write(ctx, verb, lines.String(), rep.Read, rep.Accepted, rep.Added)
@@ -430,7 +457,7 @@ func (s *session) write(ctx context.Context, verb, text string, read, accepted, 
 // writer is the writer of the segments of the connection, with the settings of the relay for the segment.
 func (s *session) writer(batch int) (*segments.Writer, error) {
 	opts := []segments.Option{
-		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(s.target.Normalize),
+		segments.WithKeyPrefix(s.res.prefix), segments.WithNormalize(segments.Normalization(s.target.Normalize)),
 		segments.WithMaxIDBytes(s.target.MaxIDBytes),
 	}
 	if batch != 0 { // zero is the default; a negative size is refused by the writer

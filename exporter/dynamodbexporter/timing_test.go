@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
 // The seal delay of the roll-up is made of the retry interval of the exporter: when the interval changes, the delay

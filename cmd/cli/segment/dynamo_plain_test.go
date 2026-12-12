@@ -17,12 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 // fpAPI is a table that holds the fingerprint items only: the part of the client that the plain connection uses.
 type fpAPI struct {
-	dynamostore.API
+	dynamodbstore.API
 
 	items map[string]string
 	fail  error
@@ -124,10 +124,10 @@ func TestNewDynamoBackend_refusals(t *testing.T) {
 	t.Parallel()
 
 	_, err := segment.NewDynamoBackend(nil, "seg_table")
-	require.ErrorIs(t, err, dynamostore.ErrBadOptions)
+	require.ErrorIs(t, err, dynamodbstore.ErrNilClient)
 
 	_, err = segment.NewDynamoBackend(&fpAPI{}, "")
-	require.ErrorIs(t, err, dynamostore.ErrBadOptions)
+	require.ErrorIs(t, err, dynamodbstore.ErrBadOptions)
 }
 
 // The real connector builds the client of the connection and fails at the first call when the table cannot be reached:

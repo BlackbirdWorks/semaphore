@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -168,7 +169,7 @@ func refFor(name string) *store.Ref {
 func (w *ddbWorld) metaVersion(t *testing.T, name string) string {
 	t.Helper()
 
-	return w.mem.Hash(segments.MetaKey("", name))["version"]
+	return w.mem.Hash(redisproto.MetaKey("", name))["version"]
 }
 
 // Every command works for a segment of a dynamodb connection: add, remove, import (with or without --diff), stat and
@@ -349,7 +350,7 @@ func TestRun_dynamoSyncPendingWithoutVersion(t *testing.T) {
 	world := newWorld()
 	world.s3.put("ids/list.txt", "a\nb\n")
 	world.plain.stamps[ddbSnap] = "0|" + fingerprintOf(t, probe)
-	world.mem.Mark(segments.MetaKey("", ddbSnap), "begun-not-announced")
+	world.mem.Mark(redisproto.MetaKey("", ddbSnap), "begun-not-announced")
 
 	got := world.run(t, nil, "", args...)
 	require.NoError(t, got.err)
@@ -389,7 +390,7 @@ func TestRun_dynamoSyncFingerprint(t *testing.T) {
 			between: func(t *testing.T, world *ddbWorld) {
 				t.Helper()
 
-				world.mem.Mark(segments.MetaKey("", ddbSnap), "dead-writer")
+				world.mem.Mark(redisproto.MetaKey("", ddbSnap), "dead-writer")
 			},
 		},
 	}

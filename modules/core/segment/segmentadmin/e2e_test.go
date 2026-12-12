@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"slices"
 	"strconv"
@@ -22,8 +23,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -799,7 +802,7 @@ var errBadRepair = errors.New("the damaged version was not repaired")
 // markUnderLock sets a pending mark under the token of a lock that the caller holds, as the import of the CLI does.
 func markUnderLock(
 	ctx context.Context, backend segments.Store, writer *segments.Writer, name string,
-) (segments.PendingMark, error) {
+) (segmentpending.Mark, error) {
 	const owner = "e2e-mark-owner"
 
 	ref := &store.Ref{Name: name, Layout: store.LayoutSet}
@@ -816,12 +819,12 @@ func markUnderLock(
 
 	held, err := backend.Lock(ctx, ref, owner, time.Minute)
 	if err != nil || !held {
-		return segments.PendingMark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
+		return segmentpending.Mark{}, fmt.Errorf("take the lock: held=%t: %w", held, err)
 	}
 
 	defer func() { _ = backend.Unlock(ctx, ref, owner) }()
 
-	mark, err := writer.MarkPending(ctx, name, owner)
+	mark, err := segmentpending.MarkPending(ctx, writer, name, owner)
 	if err != nil {
 		return mark, fmt.Errorf("mark: %w", err)
 	}
@@ -836,13 +839,19 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 		return []func() error{func() error { return wrapStep("writer", err) }}
 	}
 
-	list := func(prefix string, n int) segments.Source {
+	list := func(prefix string, n int) iter.Seq2[string, error] {
 		ids := make([]string, n)
 		for i := range ids {
 			ids[i] = prefix + strconv.Itoa(i)
 		}
 
-		return segments.NewSource(ids)
+		return func(yield func(string, error) bool) {
+			for _, id := range ids {
+				if !yield(id, nil) {
+					return
+				}
+			}
+		}
 	}
 
 	call := func(do func() (*segments.Report, error)) func() error {
@@ -879,10 +888,10 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 					return nil, fmt.Errorf("mark: %w", markErr)
 				}
 
-				return writer.Record(ctx, name, mark)
+				return segmentpending.Record(ctx, writer, name, mark)
 			}),
 			func() error {
-				_, _, readErr := segments.ReadMeta(ctx, backend, segments.MetaKey("", name))
+				_, _, readErr := backend.Meta(ctx, redisproto.MetaKey("", name))
 
 				return wrapStep("read the metadata", readErr)
 			},

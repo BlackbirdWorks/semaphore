@@ -27,7 +27,7 @@ func TestStore_ErrorNames(t *testing.T) {
 				t.Helper()
 
 				server := newFake(t)
-				reader, err := redisstore.New(server.client, "")
+				reader, err := redisstore.New(server.client)
 				require.NoError(t, err)
 
 				server.store.Close()
@@ -43,7 +43,7 @@ func TestStore_ErrorNames(t *testing.T) {
 				t.Helper()
 
 				server := newFake(t)
-				reader, err := redisstore.New(server.client, "")
+				reader, err := redisstore.New(server.client)
 				require.NoError(t, err)
 
 				server.store.InjectReply("NOPERM no access", 0)
@@ -58,7 +58,7 @@ func TestStore_ErrorNames(t *testing.T) {
 			fail: func(t *testing.T) error {
 				t.Helper()
 
-				reader, err := redisstore.New(answerWith(t, "*1\r\n*0\r\n"), "")
+				reader, err := redisstore.New(answerWith(t, "*1\r\n*0\r\n"))
 				require.NoError(t, err)
 
 				_, err = reader.LastUsed(t.Context(), "s", []string{"f"})

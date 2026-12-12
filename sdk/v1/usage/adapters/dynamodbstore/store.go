@@ -24,32 +24,32 @@
 // The pages of one scan never repeat or skip an entry that did not change; the cursor is a position, not a rank.
 //
 // Layout: the counters of a bucket are in 256 partitions, "u3#<h|d>#<bucket>#<flag set>#<shard>", the shard being a
-// stable hash of the flag key (see [dynamoschema.Shard]). An item is the totals of one WRITER (a relay instance) for
-// the flags of that shard, in a map (attribute "c"); a writer with very many flags in one shard has further items,
-// which the reader treats like any other. The count of a flag in a bucket is the sum over the items of its shard
-// partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A last use is
-// one shared item for each flag.
+// stable hash of the flag key (the FNV-1a hash of the key, modulo 256). An item is the totals of one WRITER (a relay
+// instance) for the flags of that shard, in a map (attribute "c"); a writer with very many flags in one shard has
+// further items, which the reader treats like any other. The count of a flag in a bucket is the sum over the items of
+// its shard partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A
+// last use is one shared item for each flag.
 //
-// Roll-up: [Roller.RollUp] folds closed buckets into one item for each shard of the bucket ("u4#<h|d>#<bucket>#<flag
-// set>", sort key the two hexadecimal digits of the shard): the attribute "c" maps each flag of the shard to its
-// total in the bucket, "pass", "at" and "gen" (a token of the write) say which write made it, "exp" when it expires.
-// A shard whose map would pass the size budget of the packed items ([dynamoschema.MaxItemBytes]) is cut into parts
+// Roll-up: the roller of package dynamodbrollup folds closed buckets into one item for each shard of the bucket
+// ("u4#<h|d>#<bucket>#<flag set>", sort key the two hexadecimal digits of the shard): the attribute "c" maps each flag
+// of the shard to its total in the bucket, "pass", "at" and "gen" (a token of the write) say which write made it,
+// "exp" when it expires. A shard whose map would pass the size budget of the packed items (300 KB) is cut into parts
 // ("<shard>#<n>"), each with "parts", the number of parts of that write. One item is a whole answer for its shard as
-// of its fold, so a global table, which replicates items one by one in any order, can never show a reader a part of
-// an answer: a reader uses a shard item only when it is there and, for a split shard, when every part of one write
-// is (the same "gen"). A flag that the item does not list is zero. A shard whose item is missing or incomplete is
-// read from its packed items (named: for the flags asked for; whole set: every flag of that shard), so a partly
-// replicated fold costs a few more reads and never gives a wrong number. No read looks at the marker ("!", the
-// bookkeeping of the relays that fold: the pass, final, confirmed, the time of its write). A bucket is read from its
-// aggregates only when it is past the first pass ([dynamoschema.FirstPassAt]); a younger one is read from the packed
-// items, so a read never depends on the roll-up having run. The fold is a pure function of the packed items and of
-// what is stored: each flag takes the greater of the sum of the packed items (plus the shared item of earlier
-// versions) and the stored number (a sum never goes down: packed items expire and a replica may lag), a flag that is
-// stored and no longer computable stays, nothing is deleted and a shard whose map did not change is not written
-// again. Two cases remain, and nothing more: between passes a shard item lacks the counts that were written after
-// its fold (they are back at the next pass); and when a shard gets its first item, a reader that was on the packed
-// path can see a number drop by the late records written between the fold's read and that moment, and a flag that
-// only late records counted reads zero, until the next pass.
+// of its fold, so a global table, which replicates items one by one in any order, can never show a reader a part of an
+// answer: a reader uses a shard item only when it is there and, for a split shard, when every part of one write is
+// (the same "gen"). A flag that the item does not list is zero. A shard whose item is missing or incomplete is read
+// from its packed items (named: for the flags asked for; whole set: every flag of that shard), so a partly replicated
+// fold costs a few more reads and never gives a wrong number. No read looks at the marker ("!", the bookkeeping of the
+// relays that fold: the pass, final, confirmed, the time of its write). A bucket is read from its aggregates only when
+// it is past the first pass (the bucket is sealed by every writer and has reached every region); a younger one is read
+// from the packed items, so a read never depends on the roll-up having run. The fold is a pure function of the packed
+// items and of what is stored: each flag takes the greater of the sum of the packed items (plus the shared item of
+// earlier versions) and the stored number (a sum never goes down: packed items expire and a replica may lag), a flag
+// that is stored and no longer computable stays, nothing is deleted and a shard whose map did not change is not
+// written again. Two cases remain, and nothing more: between passes a shard item lacks the counts that were written
+// after its fold (they are back at the next pass); and when a shard gets its first item, a reader that was on the
+// packed path can see a number drop by the late records written between the fold's read and that moment, and a flag
+// that only late records counted reads zero, until the next pass.
 //
 // Cost: counts are, for each bucket, one Query of the shard partition of a flag for all its named flags of that shard
 // (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that
@@ -72,6 +72,9 @@
 // An error never holds the address of the service, a table, a key or a flag name: an answer of the service is reduced
 // to its error code ([store.ErrReplied]; AccessDeniedException is the usual one), a call that failed to reach it to
 // [store.ErrUnavailable]; the end of the context passes through.
+//
+// Use: two lines, `store, err := dynamodbstore.New(client, dynamodbstore.WithTable("semaphore_usage"))` and
+// `reader := usage.New(store)`; the table is optional.
 package dynamodbstore
 
 import (
@@ -82,18 +85,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
 const DefaultTable = dynamoschema.DefaultTable
-
-// The bounds of a table name of DynamoDB.
-const (
-	minTableName = 3
-	maxTableName = 255
-)
 
 var (
 	// ErrNilClient is returned by [New] when the client is nil.
@@ -102,6 +100,8 @@ var (
 	// a-z, 0-9, _, - and dot.
 	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
+
+type item = dynamoitems.Item
 
 // Client is what the adapter needs of the DynamoDB client: two calls. [*dynamodb.Client] is one; a test passes a fake.
 type Client interface {
@@ -116,16 +116,20 @@ type Client interface {
 var _ Client = (*dynamodb.Client)(nil)
 
 type config struct {
-	now            func() time.Time
-	timeout        time.Duration
-	requestTimeout time.Duration
+	now     func() time.Time
+	table   string
+	timeout time.Duration
 }
 
 // Option changes how [New] builds the store.
 type Option func(*config)
 
-// WithNow sets the clock that tells which items have expired; the default is [time.Now]. A nil function keeps the
-// default.
+// WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
+// [ErrInvalidTable] from [New].
+func WithTable(table string) Option { return func(c *config) { c.table = table } }
+
+// WithNow sets the clock that tells which items have expired. It exists for tests and for replaying a past moment;
+// the default is the real clock ([time.Now]). A nil function keeps the default.
 func WithNow(now func() time.Time) Option {
 	return func(c *config) {
 		if now != nil {
@@ -142,60 +146,41 @@ func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
 
-// WithRequestTimeout is for [NewRoller]: each call of the roller to DynamoDB (one Query, one BatchGetItem, one
-// BatchWriteItem or one UpdateItem, with the retries of the client) gets this deadline of its own, while the fold as a
-// whole stays unbounded (a big fold is a few hundred calls). Without it a call whose response stalls after the headers
-// holds the caller until its context ends. Zero or less sets no bound; [New] ignores it.
-func WithRequestTimeout(timeout time.Duration) Option {
-	return func(c *config) { c.requestTimeout = max(timeout, 0) }
-}
-
 // Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.
 type Store struct {
-	client  Client
-	now     func() time.Time
-	table   string
+	items   dynamoitems.Reader
 	timeout time.Duration
 }
 
 var _ store.Store = (*Store)(nil)
 
-// New returns the adapter on the client for the table of the exporter (empty takes [DefaultTable]). A nil client is
-// [ErrNilClient]; a name that is no table name is [ErrInvalidTable].
-func New(client Client, table string, opts ...Option) (*Store, error) {
+// New returns the adapter on the caller's DynamoDB client, which it never closes. A nil client is [ErrNilClient]; a
+// table name that DynamoDB does not accept is [ErrInvalidTable]; both are reported here, not at the first call. The
+// options are [WithTable], [WithNow] and [WithReadTimeout].
+func New(client Client, opts ...Option) (*Store, error) {
 	if client == nil {
 		return nil, ErrNilClient
 	}
 
-	if table == "" {
-		table = DefaultTable
-	}
+	cfg := config{now: time.Now, table: DefaultTable}
 
-	if !validTable(table) {
-		return nil, ErrInvalidTable
-	}
-
-	cfg := config{now: time.Now}
 	for _, opt := range opts {
-		opt(&cfg)
-	}
-
-	return &Store{client: client, now: cfg.now, timeout: cfg.timeout, table: table}, nil
-}
-
-func validTable(name string) bool {
-	if len(name) < minTableName || len(name) > maxTableName {
-		return false
-	}
-
-	for _, char := range name {
-		letter := char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9'
-		if !letter && char != '_' && char != '-' && char != '.' {
-			return false
+		if opt != nil {
+			opt(&cfg)
 		}
 	}
 
-	return true
+	if cfg.table == "" {
+		cfg.table = DefaultTable
+	}
+
+	if !dynamoitems.ValidTable(cfg.table) {
+		return nil, ErrInvalidTable
+	}
+
+	reader := dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}
+
+	return &Store{items: reader, timeout: cfg.timeout}, nil
 }
 
 // bound limits the context of one call to the read timeout of the store, if it has one.
@@ -207,12 +192,15 @@ func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc)
 	return context.WithTimeout(ctx, s.timeout)
 }
 
-// instant is the clock reading in whole Unix seconds: an item is live while its "exp" is after it.
-func (s *Store) instant() int64 { return s.now().UTC().Unix() }
-
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage dynamodbstore adapter: %s: %w", op, err)
 }
 
-// reduced is the class of the error of the client.
-func reduced(err error) error { return fmt.Errorf("%w", dynamoschema.Reduce(err)) }
+// wrapped is the error of a call to the shared helpers, or nil: it keeps its class ([errors.Is] still sees it).
+func wrapped(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
+}

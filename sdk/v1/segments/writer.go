@@ -11,20 +11,21 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
-	ErrWriterRunning = errors.New("another writer of this segment is running (a dead writer's lock expires by its ttl)")
+	ErrWriterRunning = errors.New(
+		"segments: another writer of this segment is running (a dead writer's lock expires by its ttl)",
+	)
 	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
-	ErrLockLost = errors.New("the lock of the segment is held by another writer: the rest was not written")
+	ErrLockLost = errors.New("segments: the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
 	// would empty the segment.
 	ErrEmptyInput = segmentadmin.ErrEmptyInput
@@ -37,33 +38,33 @@ var (
 	ErrStore = segmentadmin.ErrStore
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
 	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
-	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work.
+	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work,
+	// except [Diff.Apply]: its plan is stale after a partial write, so compute a new [Diff] and apply that.
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
-	ErrNotAnnounced = errors.New("the members were changed, but the version key was not written: call Bump")
+	ErrNotAnnounced = errors.New("segments: the members were changed, but the version key was not written: call Bump")
 	// ErrMetaNotWritten is returned when the members were changed (or may be) and the metadata, which is the signal,
 	// was not written: the same call again applies what is missing and records it; [Writer.Bump] records a change that
 	// was applied. A failed read of the metadata is [ErrMetaUnreadable], not this.
 	ErrMetaNotWritten = errors.New(
-		"the metadata was not written: repeat the call, or call Bump to record a change that was applied")
+		"segments: the metadata was not written: repeat the call, or call Bump to record a change that was applied")
 	// ErrMetaUnreadable is returned when a read of the metadata record failed, so that the call could not tell what
 	// the record says (the pending mark, the version). The call writes nothing after a failed read, neither the
 	// metadata nor the version key; the members were changed only when the error also matches [ErrPartial], or when
 	// the call is [Writer.Record] (the change was made by the caller). A failure of the store is usually transient:
 	// repeat the call. A wrapped [ErrBadMeta] is not cured by repeating (the record is damaged): call [Writer.Bump],
 	// which rewrites the record in one step and sends one signal.
-	ErrMetaUnreadable = errors.New("the metadata could not be read: nothing was written after the failed read")
+	ErrMetaUnreadable = errors.New(
+		"segments: the metadata could not be read: nothing was written after the failed read",
+	)
 	// ErrMetaKeyType is returned when the key of the metadata of a segment holds a value that is not a hash. The writer
 	// cannot repair it without destroying that value, so it writes nothing (not the metadata, not the version key) and
 	// every call returns this error until an operator removes the key by hand. It does not match [ErrMetaNotWritten]:
 	// a retry loop must not repeat it.
-	ErrMetaKeyType = errors.New("the key of the segment metadata holds a value that is not a hash")
-	// ErrNotMarked is returned by [Writer.MarkPending] when the mark could not be set: nothing was written.
-	ErrNotMarked = errors.New("the pending mark was not set: nothing was written")
-	// ErrNoPendingMark is returned by [Writer.Record] and [Writer.Unmark] for the zero [PendingMark]: the mark must be
-	// the one that [Writer.MarkPending] returned.
-	ErrNoPendingMark = errors.New("no pending mark: pass the mark that MarkPending returned")
+	ErrMetaKeyType = errors.New("segments: the key of the segment metadata holds a value that is not a hash")
+	// ErrNotMarked is returned when the mark could not be set: nothing was written.
+	ErrNotMarked = errors.New("segments: the pending mark was not set: nothing was written")
 	// ErrKeyOverlap is returned by [New] for two segments whose keys can meet.
 	ErrKeyOverlap = segmentadmin.ErrKeyOverlap
 	// ErrBadOptions is returned for an option out of its bounds.
@@ -74,21 +75,22 @@ var (
 const (
 	// DefaultBatchSize is the members of one command.
 	DefaultBatchSize = 1000
-	// MaxBatchSize is the most members of one command.
-	MaxBatchSize = 100_000
 	// DefaultPipeline is how many commands go out in one round trip.
 	DefaultPipeline = 16
-	// MaxPipeline is the most commands of one round trip.
-	MaxPipeline = 1024
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
 	DefaultSwapShare = 0.5
 	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
 	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
 	// died holds the segment.
 	DefaultLockTTL = segmentadmin.DefaultLockTTL
+)
 
+const (
+	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
+	maxBatchSize = 100_000
+	// maxPipeline is the most commands of one round trip (the bound of [WithPipeline]).
+	maxPipeline = 1024
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
-
 	finishTimeout = 10 * time.Second
 	tries         = 3
 	retryDelay    = 100 * time.Millisecond
@@ -96,37 +98,37 @@ const (
 	versionBytes  = 8
 )
 
-// Report is what a change did. It holds counts only, never a member.
+// Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
+// (an unknown segment, a bad option) returns a nil Report; every other call returns its Report with its error, with
+// what was done until then.
 type Report struct {
-	Version     string
-	Rejected    segmentadmin.Rejections
-	Read        int64
-	Accepted    int64
-	Added       int64
-	Removed     int64
-	Unchanged   int64
-	Duplicates  int64
-	Writes      int64
-	MetaVersion int64
-	// ObservedVersion is the version of the metadata that [Writer.Set] and [Writer.SetFrom] read under the lock before
-	// they read the store: zero when the segment has no record. A call that wrote nothing has no MetaVersion of its own;
-	// a caller that records something about the state it looked at (a fingerprint of its input) conditions the write on
-	// this version, so that a change by another writer since the look refuses the record.
-	ObservedVersion int64
-	Swapped         bool
-	DryRun          bool
-	// Adopted tells that a record ([Writer.Record]) found the pending mark of another writer in place of its own, and
-	// ended it: the members that the record covers may then include that writer's change, so a caller that stamps a
-	// source fingerprint on the record must not.
-	Adopted bool
+	// Announced is the value that the call wrote to the version key (empty when it wrote none).
+	Announced  string
+	Rejected   Rejections
+	Read       int64
+	Accepted   int64
+	Added      int64
+	Removed    int64
+	Unchanged  int64
+	Duplicates int64
+	Writes     int64
+	// MetaWritten is the version of the metadata that the call wrote: zero when it wrote none.
+	MetaWritten int64
+	// MetaSeen is the version of the metadata that [Writer.Set], [Writer.SetFrom] and [Diff.Apply] read under the
+	// lock before they read the store ([Writer.Add], [Writer.Remove], their From forms, [Writer.Diff] and a dry run
+	// do not read it and leave it zero): zero when the segment has no record. A call that wrote nothing has no
+	// MetaWritten of its own; a caller that records something about the state it looked at (a fingerprint of its
+	// input) conditions the write on this version, so that a change by another writer since the look refuses the
+	// record.
+	MetaSeen int64
+	Swapped  bool
+	DryRun   bool
 }
 
 // config is what the options of [New] set.
 type config struct {
-	wait      func(ctx context.Context, delay time.Duration) error
-	ticker    segmentadmin.Ticker
 	prefix    string
-	normalize resolver.Normalization
+	normalize Normalization
 	maxID     int
 	batch     int
 	pipeline  int
@@ -143,16 +145,16 @@ func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = p
 
 // WithNormalize sets how ids are normalised before they are written and looked up: the same as the resolver of the
 // relay, because the relay looks an id up as it normalises it. The default is none.
-func WithNormalize(norm resolver.Normalization) Option { return func(c *config) { c.normalize = norm } }
+func WithNormalize(norm Normalization) Option { return func(c *config) { c.normalize = norm } }
 
 // WithMaxIDBytes sets the longest id: a longer one is rejected, as the relay would not look it up. Zero means no
 // bound.
 func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit } }
 
-// WithBatchSize sets the members of one command (default [DefaultBatchSize]).
+// WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
 func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
 
-// WithPipeline sets how many commands go out in one round trip (default [DefaultPipeline]).
+// WithPipeline sets how many commands go out in one round trip, 1 to 1024 (default [DefaultPipeline]).
 func WithPipeline(commands int) Option { return func(c *config) { c.pipeline = commands } }
 
 // WithLockTTL sets the life of the lock of a writer, renewed by every batch and during long reads (default
@@ -165,18 +167,6 @@ func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL 
 // the list.
 func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare = share } }
 
-// WithWait sets the pause between the tries of a step whose reply may have been lost (default a timer). A test passes
-// one that returns at once.
-func WithWait(wait func(ctx context.Context, delay time.Duration) error) Option {
-	return func(c *config) { c.wait = wait }
-}
-
-// WithTicker sets the ticks of the renewal of the lock (default a timer: every third of the life of the lock). A test
-// passes one that it drives.
-func WithTicker(ticker func(interval time.Duration) (<-chan time.Time, func())) Option {
-	return func(c *config) { c.ticker = ticker }
-}
-
 // CallOption changes one call of a [Writer].
 type CallOption func(*callConfig)
 
@@ -184,16 +174,6 @@ type callConfig struct {
 	beforeWrite func(ctx context.Context) error
 	allowEmpty  bool
 	dryRun      bool
-}
-
-// WithBeforeWrite sets a step that [Writer.Set] and [Writer.SetFrom] run once, under the lock, after the whole input
-// was read and accepted and before the first write of the call. A dry run runs none, and neither does a call whose
-// input equals the members: it writes none. The step is how a caller keeps a record of its own (the fingerprint of the
-// source that the members came from) from outliving a change that is about to be made, without touching it when the
-// input cannot be read: an error of the step ends the call with nothing written. [Writer.Add], [Writer.Remove] and
-// their From forms ignore it.
-func WithBeforeWrite(step func(ctx context.Context) error) CallOption {
-	return func(c *callConfig) { c.beforeWrite = step }
 }
 
 // WithAllowEmpty lets an empty list empty the segment.
@@ -256,10 +236,11 @@ type Writer struct {
 }
 
 // New returns a writer of the segments, over a store adapter.
+//
+// Errors: [ErrBadDefinition], [ErrKeyOverlap], [ErrBadOptions].
 func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
 		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,
-		wait: ctxwait.Sleep,
 	}
 
 	for _, opt := range opts {
@@ -281,6 +262,8 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 
 	for i := range defs {
 		def := defs[i]
+
+		def.setDefaults()
 
 		err = def.check()
 		if err != nil {
@@ -311,10 +294,10 @@ func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 
 func (cfg *config) check() error {
 	switch {
-	case cfg.batch < 1 || cfg.batch > MaxBatchSize:
-		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, MaxBatchSize)
-	case cfg.pipeline < 1 || cfg.pipeline > MaxPipeline:
-		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, MaxPipeline)
+	case cfg.batch < 1 || cfg.batch > maxBatchSize:
+		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, maxBatchSize)
+	case cfg.pipeline < 1 || cfg.pipeline > maxPipeline:
+		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, maxPipeline)
 	case cfg.swapShare < 0 || cfg.swapShare > 1:
 		return fmt.Errorf("%w: swap share must be 0 to 1", ErrBadOptions)
 	case cfg.lockTTL < time.Second:
@@ -324,7 +307,7 @@ func (cfg *config) check() error {
 	}
 
 	switch cfg.normalize {
-	case "", resolver.NormalizeNone, resolver.NormalizeTrimLower:
+	case "", NormalizeNone, NormalizeTrimLower:
 	default:
 		return fmt.Errorf("%w: normalize must be none or trimLower", ErrBadOptions)
 	}
@@ -347,15 +330,7 @@ func NewFromDocument(
 }
 
 func (w *Writer) segmentOf(def *Definition) (*segment, error) {
-	layout := def.Layout
-	if layout == "" {
-		layout = LayoutSet
-	}
-
-	mode := def.Mode
-	if mode == "" {
-		mode = ModeSnapshot
-	}
+	layout, mode := def.Layout, def.Mode // withDefaults has filled both
 
 	key := def.Key
 	if key == "" {
@@ -467,7 +442,7 @@ func answered(err error) bool {
 }
 
 // retry runs a step whose reply may be lost up to three times, with a pause between the tries.
-func (w *Writer) retry(ctx context.Context, step func() error) error {
+func retry(ctx context.Context, step func() error) error {
 	var err error
 
 	for try := range tries {
@@ -476,7 +451,7 @@ func (w *Writer) retry(ctx context.Context, step func() error) error {
 			return err
 		}
 
-		if w.cfg.wait(ctx, retryDelay<<try) != nil {
+		if segseam.Wait(ctx, retryDelay<<try) != nil {
 			return err
 		}
 	}

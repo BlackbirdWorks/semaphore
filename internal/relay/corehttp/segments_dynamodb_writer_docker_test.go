@@ -12,8 +12,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -32,7 +33,7 @@ func ddbWriterFlags() map[string]string {
 type ddbWriterRig struct {
 	rig    *v2
 	tbl    *ddbTable
-	backed *dynamostore.Store
+	backed *dynamodbstore.Store
 	writer *segments.Writer
 }
 
@@ -45,7 +46,7 @@ func newDDBWriterRig(t *testing.T) *ddbWriterRig {
 		tbl.putFlag(t, flag, seg)
 	}
 
-	backend, err := dynamostore.New(tbl.client, tbl.name)
+	backend, err := dynamodbstore.New(tbl.client, tbl.name)
 	require.NoError(t, err)
 
 	writer, err := segments.New(backend, []segments.Definition{
@@ -103,7 +104,7 @@ func (d *ddbWriterRig) await(t *testing.T, flag, key string, want bool, msg stri
 func (d *ddbWriterRig) version(t *testing.T, name string) int64 {
 	t.Helper()
 
-	meta, found, err := d.backed.Meta(t.Context(), segments.MetaKey("", name))
+	meta, found, err := d.backed.Meta(t.Context(), redisproto.MetaKey("", name))
 	require.NoError(t, err)
 	require.True(t, found, name)
 

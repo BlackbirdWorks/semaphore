@@ -14,10 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -45,7 +45,7 @@ func realStore(option func() valkeygo.ClientOption) func(t *testing.T) (usage.St
 
 		prefix := prefixOf(t)
 
-		store, err := valkeystore.New(client, prefix)
+		store, err := valkeystore.New(client, valkeystore.WithKeyPrefix(prefix))
 		require.NoError(t, err)
 
 		keys, err := layout.New(prefix)
@@ -124,7 +124,10 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	reader := usage.NewValkey(client, usage.WithKeyPrefix(prefixOf(t)), usage.WithClock(now))
+	backend, err := valkeystore.New(client, valkeystore.WithKeyPrefix(prefixOf(t)))
+	require.NoError(t, err)
+
+	reader := usage.New(backend, usage.WithClock(now))
 
 	totals, err := reader.FlagsFrom(t.Context(), day(nowDay-1, 0),
 		usage.FlagSet{Name: realSet}, usage.Flag{FlagSet: "other", Key: "beta"})

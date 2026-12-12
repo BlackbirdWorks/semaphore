@@ -23,8 +23,6 @@ var (
 	ErrEmpty = errors.New("empty replacement")
 	// ErrNoLock is returned by a replacement whose token does not hold the lock.
 	ErrNoLock = errors.New("the lock does not hold the token")
-	// ErrUnsupported is returned by a replacement of the keys layout.
-	ErrUnsupported = errors.New("the keys layout cannot be replaced whole")
 )
 
 // defaultPage is the size of a page of a scan.
@@ -209,7 +207,7 @@ func (m *Memory) Hash(key string) map[string]string {
 	if meta.Version > 0 {
 		out["version"] = strconv.FormatInt(meta.Version, 10)
 		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
-		out["layout"], out["mode"] = string(meta.Layout), meta.Mode
+		out["layout"], out["mode"] = string(meta.Layout), string(meta.Mode)
 	}
 
 	if meta.HasMembers {
@@ -472,7 +470,7 @@ func (m *Memory) Replace(ctx context.Context, ref *store.Ref, rep *store.Replace
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	holder, held := m.holder(ref)

@@ -23,11 +23,6 @@ import (
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil valkey client")
-	// ErrUnsupported is returned for a call that the layout of the segment cannot do: a whole replacement of the keys
-	// layout.
-	ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
-	// ErrReply is returned for an answer that is not the one of the command.
-	ErrReply = errors.New("segments: unexpected reply")
 )
 
 // pairWidth is the items of a name and a value.
@@ -219,7 +214,7 @@ func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error)
 	}
 
 	if len(out) != want {
-		return nil, fmt.Errorf("%w: %d answers for %d ids", ErrReply, len(out), want)
+		return nil, fmt.Errorf("%w: %d answers for %d ids", store.ErrBadReply, len(out), want)
 	}
 
 	return out, nil
@@ -264,7 +259,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	}
 
 	if ref.Layout == store.LayoutKeys {
-		return 0, ErrUnsupported
+		return 0, store.ErrUnsupported
 	}
 
 	next, stop := iter.Pull(rep.IDs)
@@ -379,7 +374,7 @@ func (s *Store) WriteMeta(ctx context.Context, lease *store.Lease, key string, m
 	}
 
 	write := &segmentadmin.MetaWrite{
-		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: meta.Mode,
+		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: string(meta.Mode),
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
 		VersionOnly: meta.VersionOnly,
 	}
@@ -461,11 +456,11 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	decoded, err := redisproto.DecodeMeta(pairs)
 	if err != nil {
-		return store.Meta{}, true, fmt.Errorf("read the metadata: %w", err)
+		return store.Meta{}, true, fmt.Errorf("read the metadata: %w: %w", store.ErrBadMeta, err)
 	}
 
 	return store.Meta{
-		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: decoded.Mode,
+		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: store.Mode(decoded.Mode),
 		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers,
 		Pending: pending,
 	}, true, nil

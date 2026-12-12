@@ -1,0 +1,209 @@
+package segments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// partial is the end of a call that stopped after a batch was sent: the relays are told and the metadata is written
+// with the counts of the store, on a context of its own.
+func (r *run) partial(ctx context.Context, err error) error {
+	if !r.out.sent {
+		return err
+	}
+
+	if errors.Is(err, store.ErrRefused) && r.rep.Added+r.rep.Removed == 0 && !r.pend.inherited {
+		r.dropPending(ctx) // the store refused the call before it wrote anything: nothing to announce
+
+		return err
+	}
+
+	// the first batch met a lock that is not the call's: it wrote nothing, so the call is not partial
+	if errors.Is(err, ErrLockLost) && r.lockLost() && !r.hold.unproven && r.rep.Added+r.rep.Removed == 0 &&
+		!r.pend.inherited {
+		return err
+	}
+
+	r.out.unsure = true // a reply may have been lost: the confirmed counts are not the members in the store
+
+	signalErr := r.signal(ctx) // nothing after a known loss of the lock
+
+	return fmt.Errorf("%w: %d added and %d removed were confirmed: %w",
+		ErrPartial, r.rep.Added, r.rep.Removed, errors.Join(err, signalErr))
+}
+
+// complete announces a change that was applied and records it.
+func (r *run) complete(ctx context.Context) error {
+	if r.call.dryRun {
+		return nil
+	}
+
+	if r.rep.Added+r.rep.Removed == 0 && !r.pend.inherited {
+		r.dropPending(ctx) // nothing changed: the relay has nothing to learn
+
+		return nil
+	}
+
+	return r.signal(ctx)
+}
+
+// signal tells the relays (the version key of a snapshot segment) and records the change in the metadata, on a context
+// of its own. The metadata write clears the pending mark (when it is still the one of this call) only when the version
+// key was written: otherwise the mark stays in the store for the next call, of any writer, to find.
+func (r *run) signal(ctx context.Context) error {
+	if r.lockLost() {
+		return nil // a known loss: the call changes nothing more, the new holder signals
+	}
+
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
+	if r.kind.record {
+		done, err := r.settleRecord(fctx)
+		if err != nil || done {
+			return err
+		}
+	} else {
+		err := r.seePending(fctx)
+		if err != nil {
+			return err
+		}
+	}
+
+	announceErr := r.announce(fctx)
+	if r.refused(announceErr) {
+		return fmt.Errorf("%w: %w", ErrLockLost, announceErr) // nothing more: not the record, not the mark
+	}
+
+	ends := r.pend.pending
+	if announceErr != nil || r.hold.unproven { // a call that cannot prove its lock does not end a mark as its owner
+		ends = ""
+	}
+
+	metaErr := r.writeMeta(fctx, ends)
+	if r.refused(metaErr) {
+		return fmt.Errorf("%w: %w", ErrLockLost, errors.Join(announceErr, metaErr))
+	}
+
+	return errors.Join(announceErr, metaErr)
+}
+
+// announce writes a new value to the version key of a snapshot segment. The value is the time, a dot and 16 random
+// hex characters, so that two writes never leave the same value: a relay that compares it always sees a change.
+func (r *run) announce(ctx context.Context) error {
+	if r.kind.keyDone || r.seg.versionKey == "" || r.seg.mode != ModeSnapshot && !r.kind.force {
+		return nil
+	}
+
+	suffix, err := newToken(versionBytes)
+	if err != nil {
+		return err
+	}
+
+	version := stamp() + "." + suffix
+
+	send := func() error { return r.writer.store.Announce(ctx, r.lease(), r.seg.versionKey, version) }
+	if r.hold.unproven {
+		err = send() // one attempt: a call that cannot prove its lock does not keep sending
+	} else {
+		err = retry(ctx, send)
+	}
+
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
+	}
+
+	r.rep.Announced = version
+
+	return nil
+}
+
+// known is the number of members that the call established: after a diff it is what the store held, less what was
+// removed, plus what was added; a call that did not read the store knows none.
+func (r *run) known() count {
+	if !r.out.diffed {
+		return count{}
+	}
+
+	return count{n: r.rep.Unchanged + r.stale - r.rep.Removed + r.rep.Added, ok: true}
+}
+
+// memberCount is the number of members after the call for the metadata: a keys layout segment is known from the diff
+// of a call that went through, or else counted up to a limit and left unknown above it (and after a call whose replies
+// were lost). A set is counted by the store in the step that writes the metadata when it can (see [Writer.writeMeta]).
+func (r *run) memberCount(ctx context.Context) (count, error) {
+	if r.seg.ref.Layout == LayoutKeys && r.out.diffed {
+		if r.out.unsure {
+			return count{}, nil // the confirmed changes may be less than the real ones: no count is better than a wrong one
+		}
+
+		return r.known(), nil
+	}
+
+	n, more, err := r.writer.store.Count(ctx, &r.seg.ref, statLimit)
+	if err != nil {
+		return count{}, fmt.Errorf("count the members: %w", err)
+	}
+
+	return count{n: n, ok: !more}, nil
+}
+
+// countAtWrite tells whether the store can count the members of the segment in the step that writes the metadata: a set
+// whose key is in the slot of the metadata key. Then the count is true at the moment of the write, whichever writer
+// wrote last. Other segments are counted by a command before the write.
+func (r *run) countAtWrite() bool {
+	return r.seg.ref.Layout == LayoutSet && segmentadmin.Slot(r.seg.ref.Key) == segmentadmin.Slot(r.seg.metaKey)
+}
+
+func (r *run) writeMeta(ctx context.Context, clearPending string) error {
+	write := &store.MetaWrite{
+		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: r.seg.mode, ClearPending: clearPending,
+		VersionOnly: r.hold.unproven,
+	}
+
+	switch {
+	case r.hold.unproven: // a call that cannot prove its lock leaves the layout, mode and count of the holder alone
+	case r.countAtWrite():
+		write.CountSet = &r.seg.ref
+	default:
+		members, err := r.memberCount(ctx)
+		if err != nil {
+			return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+		}
+
+		write.Members, write.HasMembers = members.n, members.ok
+	}
+
+	version, err := r.writer.store.WriteMeta(ctx, r.lease(), r.seg.metaKey, write)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrMetaNotWritten, err)
+	}
+
+	r.rep.MetaWritten = version
+
+	return nil
+}
+
+// Bump announces the segment again without a change of members: it writes a new value to the version key, when the
+// definition has one, and counts the metadata up. It is an explicit action: a lookup segment that declares a version
+// key gets the key too (a relay that watches it drops its cached answers), although a change through [Writer.Add],
+// [Writer.Remove] or [Writer.Set] never writes that key of a lookup segment. Use it after a call returned
+// [ErrNotAnnounced], or [ErrMetaNotWritten] for a change that was applied when the list is no longer at hand; a call
+// that could not write its metadata is best repeated with the same list, which also takes over its pending mark.
+//
+// A pending mark is a change that was begun and not yet announced, and the writer that set it may still be running.
+// Bump takes the lock of the segment like every other write: when another writer holds it, Bump writes nothing and
+// returns [ErrWriterRunning], so it never clears or races the mark of a writer that may still run.
+//
+// Errors: [ErrUnknownSegment], [ErrReadOnly], [ErrWriterRunning], [ErrLockLost], [ErrStore], [ErrNotAnnounced],
+// [ErrMetaNotWritten], [ErrMetaUnreadable], [ErrMetaKeyType].
+func (w *Writer) Bump(ctx context.Context, name string) (*Report, error) {
+	rep, _, err := w.announceOnly(ctx, name, func(r *run) { r.kind.force = true })
+
+	return rep, err
+}

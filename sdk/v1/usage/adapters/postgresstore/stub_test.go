@@ -203,7 +203,7 @@ func at() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 func newStore(t *testing.T, fake *stub, clock *testClock) *postgresstore.Store {
 	t.Helper()
 
-	store, err := postgresstore.New(fake.Query, "", postgresstore.WithNow(clock.Now))
+	store, err := postgresstore.New(fake.Query, postgresstore.WithNow(clock.Now))
 	require.NoError(t, err)
 
 	return store

@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -61,12 +59,12 @@ func setCases1() []setCase {
 			name: "an empty store takes the list in place", segment: segVIP, input: []string{"b", "a"}, opts: inPlace(),
 			wantMembers: []string{"a", "b"}, wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("2", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaVersion: 1},
+			want:     segments.Report{Read: 2, Accepted: 2, Added: 2, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "the same list writes nothing", segment: segVIP, seed: []string{"a", "b"}, input: []string{"b", "a"},
 			opts: inPlace(), wantMembers: []string{"a", "b"}, seedMeta: true,
-			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, ObservedVersion: 1},
+			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaSeen: 1},
 		},
 		{
 			name:        "the same list with no record of it is announced and recorded once",
@@ -81,7 +79,7 @@ func setCases1() []setCase {
 			},
 			wantAnnounced: true,
 			wantMeta:      metaOf("2", layoutSet, "snapshot"),
-			want:          segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 1},
+			want:          segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaWritten: 1},
 		},
 		{
 			name: "a record of another count is corrected and announced", segment: segVIP, seed: []string{"a", "b"},
@@ -101,19 +99,19 @@ func setCases1() []setCase {
 				versionID: "2", "members": "2", "layout": layoutSet, "mode": modeSnapshot,
 				"updatedAt": clock.Now().UTC().Format(time.RFC3339Nano),
 			},
-			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaVersion: 2, ObservedVersion: 1},
+			want: segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaWritten: 2, MetaSeen: 1},
 		},
 		{
 			name: "adds only", segment: segVIP, seed: []string{"a"}, input: []string{"a", "b", "c"}, opts: inPlace(),
 			wantMembers: []string{"a", "b", "c"}, wantWrites: []string{applyVIP, announceVIP, metaVIP},
 			wantAnnounced: true, wantMeta: metaOf("3", layoutSet, "snapshot"),
-			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 3, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "removes only", segment: segVIP, seed: []string{"a", "b", "c"}, input: []string{"a"}, opts: inPlace(),
 			wantMembers: []string{"a"}, wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("1", layoutSet, "snapshot"),
-			want:     segments.Report{Read: 1, Accepted: 1, Removed: 2, Unchanged: 1, Writes: 1, MetaVersion: 1},
+			want:     segments.Report{Read: 1, Accepted: 1, Removed: 2, Unchanged: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name:          "adds and removes",
@@ -132,7 +130,7 @@ func setCases1() []setCase {
 				Removed:     1,
 				Unchanged:   1,
 				Writes:      2,
-				MetaVersion: 1,
+				MetaWritten: 1,
 			},
 		},
 		{
@@ -141,7 +139,7 @@ func setCases1() []setCase {
 			wantWrites: []string{replaceVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("4", layoutSet, "snapshot"),
 			want: segments.Report{
-				Read: 4, Accepted: 4, Added: 3, Removed: 3, Unchanged: 1, Writes: 2, Swapped: true, MetaVersion: 1,
+				Read: 4, Accepted: 4, Added: 3, Removed: 3, Unchanged: 1, Writes: 2, Swapped: true, MetaWritten: 1,
 			},
 		},
 		{
@@ -150,7 +148,7 @@ func setCases1() []setCase {
 			wantWrites: []string{applyVIP, applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("6", layoutSet, "snapshot"),
 			want: segments.Report{
-				Read: 6, Accepted: 6, Added: 1, Removed: 1, Unchanged: 5, Writes: 2, MetaVersion: 1,
+				Read: 6, Accepted: 6, Added: 1, Removed: 1, Unchanged: 5, Writes: 2, MetaWritten: 1,
 			},
 		},
 		{
@@ -158,7 +156,7 @@ func setCases1() []setCase {
 			seed: []string{"a", "b"}, input: []string{"c", "d"}, wantMembers: []string{"c", "d"},
 			wantWrites: []string{applyPlain, applyPlain, "WRITEMETA " + plainMeta},
 			wantMeta:   metaOf("2", layoutSet, "lookup"),
-			want:       segments.Report{Read: 2, Accepted: 2, Added: 2, Removed: 2, Writes: 2, MetaVersion: 1},
+			want:       segments.Report{Read: 2, Accepted: 2, Added: 2, Removed: 2, Writes: 2, MetaWritten: 1},
 		},
 		{
 			name:        "a lookup keys segment is changed in place",
@@ -175,7 +173,7 @@ func setCases1() []setCase {
 				Removed:     1,
 				Unchanged:   1,
 				Writes:      2,
-				MetaVersion: 1,
+				MetaWritten: 1,
 			},
 		},
 		{
@@ -185,7 +183,7 @@ func setCases1() []setCase {
 		{
 			name: "a list of rejected lines is refused too", segment: segVIP, seed: []string{"a"},
 			input: []string{"", newlineID}, wantErr: segments.ErrEmptyInput, wantMembers: []string{"a"},
-			want: segments.Report{Read: 2, Rejected: segmentadmin.Rejections{Empty: 1, Invalid: 1}},
+			want: segments.Report{Read: 2, Rejected: segments.Rejections{Empty: 1, Invalid: 1}},
 		},
 	}
 }
@@ -197,14 +195,14 @@ func setCases2() []setCase {
 			opts: inPlace(), call: []segments.CallOption{segments.WithAllowEmpty()},
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("0", layoutSet, "snapshot"),
-			want:     segments.Report{Removed: 2, Writes: 1, MetaVersion: 1},
+			want:     segments.Report{Removed: 2, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "an allowed empty list can replace the set", segment: segVIP, seed: []string{"a", "b"},
 			call:       []segments.CallOption{segments.WithAllowEmpty()},
 			wantWrites: []string{replaceVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("0", layoutSet, "snapshot"),
-			want:     segments.Report{Removed: 2, Writes: 1, Swapped: true, MetaVersion: 1},
+			want:     segments.Report{Removed: 2, Writes: 1, Swapped: true, MetaWritten: 1},
 		},
 		{
 			name: "duplicates and rejected lines are counted", segment: segVIP, seed: []string{"a"},
@@ -212,8 +210,8 @@ func setCases2() []setCase {
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			wantMeta: metaOf("2", layoutSet, "snapshot"),
 			want: segments.Report{
-				Read: 5, Accepted: 4, Added: 1, Unchanged: 1, Duplicates: 2, Writes: 1, MetaVersion: 1,
-				Rejected: segmentadmin.Rejections{Empty: 1},
+				Read: 5, Accepted: 4, Added: 1, Unchanged: 1, Duplicates: 2, Writes: 1, MetaWritten: 1,
+				Rejected: segments.Rejections{Empty: 1},
 			},
 		},
 		{
@@ -223,14 +221,14 @@ func setCases2() []setCase {
 			input:   []string{spacedA, "B", tooLong, "\xff"},
 			opts: append(
 				inPlace(),
-				segments.WithNormalize(resolver.NormalizeTrimLower),
+				segments.WithNormalize(segments.NormalizeTrimLower),
 				segments.WithMaxIDBytes(4),
 			),
 			wantMembers: []string{"a", "b"},
 			seedMeta:    true,
 			want: segments.Report{
-				Read: 4, Accepted: 2, Unchanged: 2, ObservedVersion: 1,
-				Rejected: segmentadmin.Rejections{TooLong: 1, Invalid: 1},
+				Read: 4, Accepted: 2, Unchanged: 2, MetaSeen: 1,
+				Rejected: segments.Rejections{TooLong: 1, Invalid: 1},
 			},
 		},
 		{
@@ -257,7 +255,7 @@ func setCases2() []setCase {
 				Removed:     1,
 				Unchanged:   4,
 				Writes:      2,
-				MetaVersion: 1,
+				MetaWritten: 1,
 			},
 		},
 		{
@@ -309,7 +307,7 @@ func setCases3() []setCase {
 			wantWrites:    []string{applyVIP, announceVIP, metaVIP},
 			wantAnnounced: true,
 			wantMeta:      metaOf("0", layoutSet, "snapshot"),
-			want:          segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaVersion: 1},
+			want:          segments.Report{Read: 1, Accepted: 1, Removed: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "a failed batch is partial, announced and recorded with the real count", segment: segVIP,
@@ -319,7 +317,7 @@ func setCases3() []setCase {
 			wantWrites: []string{applyVIP, announceVIP, metaVIP}, wantAnnounced: true,
 			// no answer about the write: the call cannot prove what it did, so it records the version only and leaves its mark
 			wantMeta: metaLost(), wantPending: true,
-			want: segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 1, Accepted: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name:    "a failed swap leaves the set and the lock released",
@@ -341,7 +339,7 @@ func setCases3() []setCase {
 			wantErr:     segments.ErrNotAnnounced,
 			wantMembers: []string{"a"}, wantWrites: []string{applyVIP, announceVIP, announceVIP, announceVIP, metaVIP},
 			wantMeta: metaOf("1", layoutSet, "snapshot"), wantPending: true,
-			want: segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaVersion: 1},
+			want: segments.Report{Read: 1, Accepted: 1, Added: 1, Writes: 1, MetaWritten: 1},
 		},
 		{
 			name: "metadata that cannot be written is told", segment: segVIP, input: []string{"a"}, opts: inPlace(),
@@ -389,7 +387,7 @@ func TestWriter_Set(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(instantCtx(t))
 			t.Cleanup(cancel)
 
 			ref := refOf(tt.segment)
@@ -417,8 +415,8 @@ func TestWriter_Set(t *testing.T) {
 
 			require.NotNil(t, rep)
 
-			version := rep.Version
-			rep.Version = ""
+			version := rep.Announced
+			rep.Announced = ""
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantAnnounced, version != "")
@@ -464,17 +462,17 @@ func TestWriter_Set_twice(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	writer := newWriter(t, mem, segments.WithSwapShare(0))
 
-	first, err := writer.Set(t.Context(), segVIP, []string{"a", "b"})
+	first, err := writer.Set(instantCtx(t), segVIP, []string{"a", "b"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), first.Added)
 
 	calls := len(mem.Calls())
 	version := mem.Version(vipVersion)
 
-	second, err := writer.Set(t.Context(), segVIP, []string{"b", "a"})
+	second, err := writer.Set(instantCtx(t), segVIP, []string{"b", "a"})
 	require.NoError(t, err)
 
-	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2, ObservedVersion: 1}, *second)
+	assert.Equal(t, segments.Report{Read: 2, Accepted: 2, Unchanged: 2, MetaSeen: 1}, *second)
 	assert.Empty(t, writesSince(mem, calls))
 	assert.Equal(t, version, mem.Version(vipVersion))
 	assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
@@ -485,7 +483,7 @@ func TestWriter_Set_unknown(t *testing.T) {
 
 	writer := newWriter(t, segmentstest.NewMemory())
 
-	_, err := writer.Set(t.Context(), segNope, []string{"a"})
+	_, err := writer.Set(instantCtx(t), segNope, []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 }
 
@@ -494,7 +492,7 @@ func TestWriter_Set_source(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(t.Context(), segVIP, failing{})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(instantCtx(t), segVIP, stream(failing{}))
 	require.ErrorIs(t, err, errSource)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
 	assert.False(t, mem.Held(refOf(segVIP)))

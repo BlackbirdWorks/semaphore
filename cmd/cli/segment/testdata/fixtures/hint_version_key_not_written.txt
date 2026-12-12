@@ -1,0 +1,3 @@
+run: segment: segments: the members were changed, but the version key was not written: call Bump: memory store: ANNOUNCE: injected failure
+state: the members were changed, but the version key was not written: relays have not been told
+next: semaphore-cli segment bump --config relay.yaml --segments segments.yaml --segment snap

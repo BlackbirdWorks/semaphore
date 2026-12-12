@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -38,20 +37,20 @@ func TestWriter_Contains(t *testing.T) {
 		{
 			name: "ids are normalised as the relay does", segment: segVIP, seed: []string{"a"},
 			ids: []string{spacedA, tooLong, "\xff", "", newlineID}, opts: []segments.Option{
-				segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4),
+				segments.WithNormalize(segments.NormalizeTrimLower), segments.WithMaxIDBytes(4),
 			},
 			want: []bool{true, false, false, false, false}, wantLookup: []string{containsVIP},
 		},
 		{name: "no id asks nothing", segment: segVIP, want: []bool{}},
 		{
 			name: "only ids that cannot be members asks nothing", segment: segVIP, ids: []string{"\xff", tooLong},
-			opts: []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
+			opts: []segments.Option{segments.WithNormalize(segments.NormalizeTrimLower), segments.WithMaxIDBytes(4)},
 			want: []bool{false, false},
 		},
 		{
 			name: "an id that the relay looks up is found even when a write would reject it", segment: segVIP,
 			seed: []string{newlineID, ""}, ids: []string{newlineID, "", " A\nB "}, want: []bool{true, true, true},
-			opts:       []segments.Option{segments.WithNormalize(resolver.NormalizeTrimLower)},
+			opts:       []segments.Option{segments.WithNormalize(segments.NormalizeTrimLower)},
 			wantLookup: []string{containsVIP},
 		},
 		{
@@ -77,7 +76,7 @@ func TestWriter_Contains(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			got, err := newWriter(t, mem, tt.opts...).Contains(t.Context(), tt.segment, tt.ids...)
+			got, err := newWriter(t, mem, tt.opts...).Contains(instantCtx(t), tt.segment, tt.ids...)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 			} else {
@@ -132,7 +131,7 @@ func TestWriter_Members(t *testing.T) {
 				visited int
 			)
 
-			for id, err := range newWriter(t, mem).Members(t.Context(), tt.segment) {
+			for id, err := range newWriter(t, mem).Members(instantCtx(t), tt.segment) {
 				if err != nil {
 					gotErr = err
 
@@ -195,7 +194,8 @@ func TestWriter_Stat(t *testing.T) {
 				Count:      2,
 				Version:    "v1",
 				HasVersion: true,
-				Meta: &segments.Meta{
+				HasMeta:    true,
+				Meta: segments.Meta{
 					Version:    1,
 					Members:    2,
 					HasMembers: true,
@@ -231,7 +231,7 @@ func TestWriter_Stat(t *testing.T) {
 				tt.prepare(mem)
 			}
 
-			got, err := newWriter(t, mem).Stat(t.Context(), tt.segment)
+			got, err := newWriter(t, mem).Stat(instantCtx(t), tt.segment)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 
@@ -240,56 +240,6 @@ func TestWriter_Stat(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, *got)
-		})
-	}
-}
-
-func TestReadMeta(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		prepare   func(mem *segmentstest.Memory)
-		wantErr   error
-		name      string
-		wantFound bool
-	}{
-		{name: "none yet"},
-		{
-			name: "written", wantFound: true,
-			prepare: func(mem *segmentstest.Memory) {
-				mem.PlantMeta(vipMeta, &store.MetaWrite{
-					UpdatedAt: time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), Layout: layoutSet, Mode: modeSnapshot,
-					Members: 7, HasMembers: true,
-				})
-			},
-		},
-		{
-			name: "a store that fails", wantErr: segmentstest.ErrInjected,
-			prepare: func(mem *segmentstest.Memory) { mem.Fail("META", 1) },
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mem := segmentstest.NewMemory()
-			if tt.prepare != nil {
-				tt.prepare(mem)
-			}
-
-			meta, found, err := segments.ReadMeta(t.Context(), mem, segments.MetaKey("", segVIP))
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, tt.wantFound, found)
-
-			if tt.wantFound && tt.wantErr == nil {
-				assert.Equal(t, int64(7), meta.Members)
-			}
 		})
 	}
 }

@@ -1,7 +1,9 @@
 package segments_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"sync"
@@ -29,6 +31,9 @@ type slowSource struct {
 	wait bool // wait for each renewal that a tick causes
 	// twice sends two ticks for a record: the second is taken only after the keeper has dealt with the first
 	twice bool
+	// loses tells that the second renewal of a record finds the lock lost: the second tick is then followed until the
+	// keeper ended, because the report of that renewal comes before the keeper has noted the loss
+	loses bool
 }
 
 // keeperLine drives the keeper of a writer: a tick is sent to it, and the call waits until the renewal that the tick
@@ -44,9 +49,12 @@ func newKeeperLine() *keeperLine {
 	return &keeperLine{ticks: make(chan time.Time), renewed: make(chan struct{}, 16), gone: make(chan struct{})}
 }
 
-// option is the ticker of the writer: its stop function tells that the keeper ended.
-func (l *keeperLine) option() segments.Option {
-	return segments.WithTicker(func(time.Duration) (<-chan time.Time, func()) {
+// ctx is the context of the calls of the writer: the ticks of the keeper come from the line, and its stop function
+// tells that the keeper ended.
+func (l *keeperLine) ctx(t *testing.T) context.Context {
+	t.Helper()
+
+	return segmentstest.WithTicker(instantCtx(t), func(time.Duration) (<-chan time.Time, func()) {
 		return l.ticks, func() { l.once.Do(func() { close(l.gone) }) }
 	})
 }
@@ -61,6 +69,17 @@ func (l *keeperLine) followRenewals(mem *segmentstest.Memory, extra func()) {
 
 		l.renewed <- struct{}{}
 	})
+}
+
+// tickToEnd sends one tick that the keeper answers by ending (it finds the lock lost), and waits until it ended: the
+// report of the renewal that follows comes from the store, before the keeper has noted the loss.
+func (l *keeperLine) tickToEnd() {
+	select {
+	case l.ticks <- time.Time{}:
+	case <-l.gone:
+	}
+
+	<-l.gone
 }
 
 // tick sends one tick; with wait it also waits for the renewal that follows.
@@ -91,7 +110,10 @@ func (s *slowSource) Next() (segmentadmin.Record, error) {
 	s.ctl.StepElapsed(s.step)
 	s.line.tick(s.wait)
 
-	if s.twice {
+	switch {
+	case s.twice && s.loses:
+		s.line.tickToEnd()
+	case s.twice:
 		s.line.tick(s.wait) // the second send is taken only when the keeper ended the first renewal
 	}
 
@@ -114,13 +136,13 @@ func TestWriter_lockRenewedDuringLongReads(t *testing.T) {
 		line := newKeeperLine()
 		line.followRenewals(mem, nil)
 
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 
 		src := &slowSource{
 			ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second,
 		}
 
-		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.NoError(t, err)
 
 		assert.Equal(t, int64(4), rep.Added)
@@ -150,7 +172,7 @@ func TestWriter_lockLostDuringLongReads(t *testing.T) {
 
 		mem := segmentstest.NewMemory()
 		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, func() {
@@ -158,7 +180,7 @@ func TestWriter_lockLostDuringLongReads(t *testing.T) {
 			mem.Hold(refOf(segVIP), otherToken)
 		})
 
-		_, err := writer.SetFrom(t.Context(), segVIP, src)
+		_, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Empty(t, mem.Members(refOf(segVIP)))
 	})
@@ -178,16 +200,16 @@ func otherWriterTakesAndLeaves(t *testing.T, mem *segmentstest.Memory, nobody bo
 			return
 		}
 
-		held, err := mem.Lock(t.Context(), ref, otherToken, time.Minute)
+		held, err := mem.Lock(instantCtx(t), ref, otherToken, time.Minute)
 		require.NoError(t, err)
 		require.True(t, held)
 
-		_, applied, err := mem.Apply(t.Context(), ref, &store.Change{
+		_, applied, err := mem.Apply(instantCtx(t), ref, &store.Change{
 			Token: otherToken, Batches: [][]string{{"x"}}, TTL: time.Minute,
 		})
 		require.NoError(t, err)
 		require.True(t, applied)
-		require.NoError(t, mem.Unlock(t.Context(), ref, otherToken))
+		require.NoError(t, mem.Unlock(instantCtx(t), ref, otherToken))
 	}
 }
 
@@ -203,12 +225,12 @@ func strictRenewRow(t *testing.T, nobody bool, wantMembers []string) {
 
 		mem := segmentstest.NewMemory()
 		line := newKeeperLine()
-		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), line.option())
+		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
 		src := &slowSource{ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second}
 
 		line.followRenewals(mem, otherWriterTakesAndLeaves(t, mem, nobody))
 
-		rep, err := writer.SetFrom(t.Context(), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Equal(t, wantMembers, mem.Members(refOf(segVIP)))
 		assert.Zero(t, rep.Added)
@@ -254,7 +276,7 @@ func TestWriter_swapNeverTakesAnEndedLock(t *testing.T) {
 
 			mem.AfterCall("SETPENDING", otherWriterTakesAndLeaves(t, mem, tt.nobody))
 
-			rep, err := writer.Set(t.Context(), segVIP, []string{"a", "c"})
+			rep, err := writer.Set(instantCtx(t), segVIP, []string{"a", "c"})
 			require.ErrorIs(t, err, segments.ErrLockLost)
 
 			members := mem.Members(refOf(segVIP))
@@ -292,13 +314,13 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 		line := newKeeperLine()
 		writer := newWriter(
 			t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0), segments.WithBatchSize(1),
-			segments.WithPipeline(1), line.option(),
+			segments.WithPipeline(1),
 		)
 		src := &slowSource{ctl: ctl, line: line, twice: true, ids: []string{"a", "b", "c"}, step: 25 * time.Second}
 
 		mem.Fail("RENEW", 1) // the first renewal
 
-		_, err := writer.AddFrom(t.Context(), segVIP, src)
+		_, err := writer.AddFrom(line.ctx(t), segVIP, stream(src))
 		require.NoError(t, err)
 		require.NotErrorIs(t, err, segments.ErrLockLost)
 
@@ -342,10 +364,120 @@ func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
 
 			mem.AfterCall(tt.after, func() { mem.Hold(refOf(segVIP), otherToken) })
 
-			_, err := writer.Add(t.Context(), segVIP, []string{"a", "b"})
+			_, err := writer.Add(instantCtx(t), segVIP, []string{"a", "b"})
 			require.ErrorIs(t, err, segments.ErrLockLost)
 			assert.Equal(t, tt.wantPartial, errors.Is(err, segments.ErrPartial))
 			assert.Equal(t, tt.wantMembers, mem.Members(refOf(segVIP)))
+		})
+	}
+}
+
+// TestWriter_lockLostAtTheEnd: the lock is found lost at the very end of a call that has nothing to write. The call
+// returns ErrLockLost, never success: what it read may be stale.
+func TestWriter_lockLostAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr     error
+		name        string
+		wantWrites  []string
+		ids         []string
+		wantChanged int64
+	}{
+		{
+			name: "the input equals the members", ids: []string{"a"}, wantErr: segments.ErrLockLost,
+			wantWrites: []string{}, wantChanged: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
+				t.Helper()
+
+				mem := segmentstest.NewMemory()
+				mem.Seed(refOf(segVIP), "a")
+
+				line := newKeeperLine()
+				writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
+				src := &slowSource{
+					ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: tt.ids, step: 25 * time.Second,
+				}
+
+				line.followRenewals(mem, func() {
+					mem.Expire(refOf(segVIP))
+					mem.Hold(refOf(segVIP), otherToken)
+				})
+
+				rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, tt.wantChanged, rep.Added+rep.Removed)
+				assert.Equal(t, tt.wantWrites, nonNilStrings(writeCalls(mem)), "nothing was written")
+			})
+		})
+	}
+}
+
+func nonNilStrings(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+
+	return in
+}
+
+// firstLockUncertain answers the first try of the lock with a failure that may hide a taken lock, and the next with
+// a read-only refusal.
+type firstLockUncertain struct {
+	store.Store
+
+	locks int
+}
+
+func (f *firstLockUncertain) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {
+	f.locks++
+
+	if f.locks == 1 {
+		return false, segmentstest.ErrInjected
+	}
+
+	return false, fmt.Errorf("lock: %w", segments.ErrReadOnly)
+}
+
+// TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup: the first try of the lock got no answer, so the lock may be
+// taken: the call releases it by its token even though the second try was refused as read-only.
+func TestWriter_uncertainLockThenReadOnlyKeepsTheCleanup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr     error
+		name        string
+		ids         []string
+		wantCalls   []string
+		wantMembers []string
+		wantLocks   int
+	}{
+		{
+			name: "a set", ids: []string{"a"}, wantErr: segments.ErrReadOnly, wantLocks: 2,
+			wantCalls: []string{"UNLOCK vip"}, wantMembers: []string{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			backend := &firstLockUncertain{Store: mem}
+			writer := newWriter(t, backend)
+
+			_, err := writer.Set(instantCtx(t), segVIP, tt.ids)
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.wantLocks, backend.locks)
+			assert.Equal(t, tt.wantCalls, mem.Calls(), "released by token, nothing else touched")
+			assert.Equal(t, tt.wantMembers, nonNilStrings(mem.Members(refOf(segVIP))))
 		})
 	}
 }

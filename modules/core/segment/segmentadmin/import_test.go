@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
 const (
@@ -479,10 +480,10 @@ func TestImport(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(t.Context())
+			ctx, cancel := context.WithCancel(segmentstest.WithInstantWaits(t.Context()))
 			defer cancel()
 
-			tt.opts.Token, tt.opts.Wait = runToken, instant
+			tt.opts.Token = runToken
 			store, target, reader := tt.prepare(ctx, t, cancel)
 			calls := len(store.Calls())
 
@@ -527,8 +528,6 @@ func TestImport(t *testing.T) {
 		})
 	}
 }
-
-func instant(context.Context, time.Duration) error { return nil }
 
 func nonNil(in []string) []string {
 	if len(in) == 0 {
@@ -799,8 +798,8 @@ func TestImport_lostReply(t *testing.T) {
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\nb\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
 
-			opts := segmentadmin.ImportOptions{Token: runToken, Wait: instant}
-			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &opts)
+			opts := segmentadmin.ImportOptions{Token: runToken}
+			_, err = segmentadmin.Import(segmentstest.WithInstantWaits(t.Context()), store, vipTarget(), reader, &opts)
 			require.NoError(t, err)
 
 			card, err := store.SCard(t.Context(), liveKey)
@@ -861,7 +860,7 @@ func TestImport_afterLock(t *testing.T) {
 				held []bool
 			)
 
-			tt.opts.Token, tt.opts.Wait = runToken, instant
+			tt.opts.Token = runToken
 			tt.opts.AfterLock = func(ctx context.Context, _ string) error {
 				runs++
 
@@ -874,7 +873,9 @@ func TestImport_afterLock(t *testing.T) {
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
 
-			rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), reader, &tt.opts)
+			ctx := segmentstest.WithInstantWaits(t.Context())
+
+			rep, err := segmentadmin.Import(ctx, store, vipTarget(), reader, &tt.opts)
 			if tt.wantErr == nil {
 				require.NoError(t, err)
 			} else {

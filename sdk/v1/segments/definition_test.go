@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
@@ -130,15 +131,15 @@ func TestNewFromDocument(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	writer, err := segments.NewFromDocument(mem, doc, "main", segments.WithWait(instant))
+	writer, err := segments.NewFromDocument(mem, doc, "main")
 	require.NoError(t, err)
 
-	rep, err := writer.Set(t.Context(), segVIP, []string{"a"})
+	rep, err := writer.Set(instantCtx(t), segVIP, []string{"a"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), rep.Added)
 	assert.NotEmpty(t, mem.Version("my:version"))
 
-	_, err = writer.Set(t.Context(), "static-one", []string{"a"})
+	_, err = writer.Set(instantCtx(t), "static-one", []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 
 	_, err = segments.NewFromDocument(
@@ -199,16 +200,16 @@ func TestDefinitionsOf_connections(t *testing.T) {
 		})
 	}
 
-	writer, err := segments.NewFromDocument(segmentstest.NewMemory(), doc, "east", segments.WithWait(instant))
+	writer, err := segments.NewFromDocument(segmentstest.NewMemory(), doc, "east")
 	require.NoError(t, err)
 
-	_, err = writer.Set(t.Context(), "west-one", []string{"a"})
+	_, err = writer.Set(instantCtx(t), "west-one", []string{"a"})
 	require.ErrorIs(t, err, segments.ErrUnknownSegment)
 }
 
 func TestMetaKey(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "semaphore:segment:{vip}:meta", segments.MetaKey("", segVIP))
-	assert.Equal(t, "p:{vip}:meta", segments.MetaKey("p:", segVIP))
+	assert.Equal(t, "semaphore:segment:{vip}:meta", redisproto.MetaKey("", segVIP))
+	assert.Equal(t, "p:{vip}:meta", redisproto.MetaKey("p:", segVIP))
 }

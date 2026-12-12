@@ -63,7 +63,7 @@ import (
 )
 
 func newReader(client redis.UniversalClient) (*usage.Client, error) {
-	store, err := redisstore.New(client, "") // pass the keyPrefix of the entry; "" is only the default
+	store, err := redisstore.New(client, redisstore.WithKeyPrefix("semaphore")) // the keyPrefix of the entry; without the option, the default
 	if err != nil {
 		return nil, err
 	}

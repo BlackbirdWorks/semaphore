@@ -27,7 +27,7 @@ const (
 func scanCalls(t *testing.T, client valkey.Client, command string) int64 {
 	t.Helper()
 
-	info, err := client.Do(t.Context(), client.B().Info().Section("commandstats").Build()).ToString()
+	info, err := client.Do(instantCtx(t), client.B().Info().Section("commandstats").Build()).ToString()
 	require.NoError(t, err)
 
 	prefix := "cmdstat_" + command + ":calls="
@@ -81,9 +81,9 @@ func TestDocker_largeSegmentRoundTrips(t *testing.T) {
 			// two members leave, two come
 			want := append([]string{freshOne, freshTwo}, ids[2:]...)
 
-			require.NoError(t, client.Do(t.Context(), client.B().ConfigResetstat().Build()).Error())
+			require.NoError(t, client.Do(instantCtx(t), client.B().ConfigResetstat().Build()).Error())
 
-			rep, err := writer.Set(t.Context(), tt.segment, want)
+			rep, err := writer.Set(instantCtx(t), tt.segment, want)
 			require.NoError(t, err)
 
 			assert.EqualValues(t, 2, rep.Added)
@@ -115,7 +115,7 @@ func seedMembers(t *testing.T, client valkey.Client, segment string, ids []strin
 			}
 		}
 
-		for _, reply := range client.DoMulti(t.Context(), cmds...) {
+		for _, reply := range client.DoMulti(instantCtx(t), cmds...) {
 			require.NoError(t, reply.Error())
 		}
 	}

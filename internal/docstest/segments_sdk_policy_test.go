@@ -14,7 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 var jsonBlock = regexp.MustCompile("(?s)```json\n(.*?)```")
@@ -43,7 +43,7 @@ func TestSegmentsSDKPage_DynamoDBPolicyMatchesTheAdapter(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal(blocks[0][1], &doc, jsonkit.Lenient()))
 	require.Len(t, doc.Statement, 1)
 
-	assert.ElementsMatch(t, dynamostore.RequiredActions(), doc.Statement[0].Action)
+	assert.ElementsMatch(t, dynamodbstore.RequiredActions(), doc.Statement[0].Action)
 	require.Len(t, doc.Statement[0].Resource, 2)
 	assert.Contains(t, doc.Statement[0].Resource[1], "/index/members_idx")
 }

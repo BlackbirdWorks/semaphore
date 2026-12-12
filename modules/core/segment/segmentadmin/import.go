@@ -11,10 +11,10 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -68,17 +68,11 @@ type Target struct {
 
 // ImportOptions set how an import runs.
 type ImportOptions struct {
-	// Wait pauses between the tries of a step that may have lost its reply. Nil means a timer. A test injects one that
-	// returns at once.
-	Wait func(ctx context.Context, delay time.Duration) error
 	// AfterLock runs once, when the run holds the lock and before it reads the input or writes a member. A
 	// caller that records a change of its own (a pending mark) sets it here, so that no other writer, which the same
 	// lock keeps out, can end the record before the swap has happened. An error ends the run with nothing changed and
 	// is returned as it is. A dry run takes no lock and runs none. Nil runs nothing.
 	AfterLock func(ctx context.Context, token string) error
-	// Ticker makes the ticks of the renewal of the lock. Nil means a timer ([poller.NewTicker]); a test injects one that
-	// it drives.
-	Ticker Ticker
 	// Token identifies the run in the lock and in the name of its temporary key. Empty means a random token.
 	Token string
 	// Fingerprint identifies the input (see [ObjectSource.Fingerprint]). The swap records it in the key
@@ -169,10 +163,6 @@ func (opts *ImportOptions) fill() error {
 
 	if opts.LockTTL < minTempTTL {
 		return fmt.Errorf("%w: the ttl of the lock must be %s or more", ErrBadOptions, minTempTTL)
-	}
-
-	if opts.Wait == nil {
-		opts.Wait = ctxwait.Sleep
 	}
 
 	return nil
@@ -352,7 +342,7 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 			break // a read-only endpoint does not become writable in a moment: sending it again changes nothing
 		}
 
-		if run.opts.Wait(ctx, retryPause(try)) != nil {
+		if segseam.Wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}
@@ -468,7 +458,6 @@ func (run *importRun) read(ctx context.Context, src Source) error {
 
 	keeper, kctx := StartKeeper(ctx, &KeeperConfig{
 		LockTTL: run.opts.LockTTL,
-		Ticker:  run.opts.Ticker,
 		Renew: func(rctx context.Context) (bool, error) {
 			return run.store.Renew(rctx, run.keys.Lock, run.token, run.opts.LockTTL)
 		},
@@ -537,7 +526,7 @@ func (run *importRun) stage(ctx context.Context) (int64, StageResult, error) {
 
 		run.rep.DuplicatesUnknown = true
 
-		if run.opts.Wait(ctx, retryPause(try)) != nil {
+		if segseam.Wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}
@@ -625,7 +614,7 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		err = sendErr
 
 		if try < tries-1 {
-			_ = run.opts.Wait(context.WithoutCancel(ctx), retryPause(try))
+			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))
 		}
 	}
 
@@ -656,7 +645,7 @@ func (run *importRun) removeOld(ctx context.Context) error {
 
 // bump changes the version key, after the swap, so that a relay that sees the new version finds the new set.
 func (run *importRun) bump(ctx context.Context) error {
-	return BumpWithRetry(ctx, run.store, run.target, run.rep, run.opts.Wait)
+	return BumpWithRetry(ctx, run.store, run.target, run.rep)
 }
 
 // Bump writes a new version to the version key of the target, when it has one, and records it in rep. The value is
@@ -691,15 +680,11 @@ func retryPause(try int) time.Duration {
 	return poller.Backoff{Base: retryDelay}.Delay(try + 1)
 }
 
-// BumpWithRetry is [Bump] with three tries and a pause between them (wait nil means a timer). When it gives up, the
+// BumpWithRetry is [Bump] with three tries and a pause between them. When it gives up, the
 // error is [ErrNotBumped]: the change is in the store and the relays have not been told.
 func BumpWithRetry(
-	ctx context.Context, store Store, target *Target, rep *Report, wait func(context.Context, time.Duration) error,
+	ctx context.Context, store Store, target *Target, rep *Report,
 ) error {
-	if wait == nil {
-		wait = ctxwait.Sleep
-	}
-
 	var err error
 
 	for try := range tries {
@@ -708,7 +693,7 @@ func BumpWithRetry(
 			return nil
 		}
 
-		if try < tries-1 && wait(ctx, retryPause(try)) != nil {
+		if try < tries-1 && segseam.Wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}

@@ -76,7 +76,7 @@ Use the same definitions as in your segments file. `segments.NewFromDocument(sto
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
 connection. The name may be empty when the document uses one connection only; with several, the error names them.
 If the relay's connection has a `keyPrefix`, pass
-`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize` and `segments.WithMaxIDBytes`
+`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes`
 with the same values, because the relay looks an id up as it normalizes it.
 
 ## What a change does
@@ -130,16 +130,50 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 
 | Call | What it does |
 |---|---|
-| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
+| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`) |
+| `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
-| `MarkPending(ctx, name, token)` | Sets a mark of your own under the token of a lock that you hold, before you change members with code that does not go through the writer, and returns it. The mark is what lets a repeat or a `Bump` repair a change that was not recorded |
-| `Record(ctx, name, mark, opts...)` | Counts the metadata up with the true member count and clears your mark (only that id). Sends the one signal that `Set` sends: it writes the version key of a snapshot segment that declares one (a lookup segment gets no automatic key write: use `Bump`), and the metadata version is the signal of every segment. Pass `segments.WithKeyWritten()` when your change wrote the version key itself (the CLI swap does), so that it is not written twice. When the store holds a mark that is not yours, it always announces. The zero mark is refused (`ErrNoPendingMark`); a second call with the same mark writes nothing; a read that fails is an error and writes nothing |
 | `Contains(ctx, name, ids...)` | For each id, whether it is a member. One round trip, both layouts |
 | `Members(ctx, name)` | A Go iterator over the member ids. It uses a cursor, never `SMEMBERS` or `KEYS` |
 | `Stat(ctx, name)` | Member count, version key value and the metadata |
 
-`segments.ReadMeta(ctx, store, segments.MetaKey(prefix, name))` reads the metadata alone.
+## Look first: Diff and Apply
+
+Use `Diff` when you want to see a full `Set` before it happens. `Diff` writes nothing. `Apply` does it.
+
+```go
+diff, err := writer.Diff(ctx, "vip", []string{"ada", "linus"})
+if err != nil {
+	log.Fatal(err)
+}
+
+log.Printf("add %d, remove %d, keep %d", diff.Added(), diff.Removed(), diff.Unchanged())
+
+for id := range diff.Removes() { // sorted; Adds() is the same
+	log.Printf("would remove %s", id)
+}
+
+// Empty() is true when no member changes. Apply still runs the same repair as Set
+// (it announces a change that an earlier writer left unannounced), so call it anyway.
+report, err := diff.Apply(ctx) // same report as Set
+if errors.Is(err, segments.ErrStale) {
+	// another writer changed the segment after the diff: nothing was written, compute the diff again
+}
+```
+
+- `Apply` takes the lock and reads the segment again. When the changes it would make are not the ones you saw, it returns
+  `ErrStale` and writes nothing. Stale means that the members changed: a change of the metadata alone (another writer
+  announced, with no change of the members) is not stale, and `Apply` goes on.
+- A diff is applied once: a second `Apply` returns `ErrApplied`.
+- `Apply` leaves the same state as `Set` would: a `lookup` segment changes in place, a `snapshot` segment is written and
+  announced once.
+- On a read-only endpoint `Diff` works and `Apply` returns `ErrReadOnly`: point the writer at the writable endpoint.
+- Why the second read: `Apply` does not trust a saved version, so it also works for a segment that has no metadata
+  (members edited by hand). It costs one more scan of the segment.
+- The diff holds your list in memory (for a segment of 500,000 members that is small). `Diff` does not check the size
+  limit of the store (the DynamoDB `set` layout); `Apply` refuses a list that does not fit, before it writes.
+- The package documentation has runnable examples: `go doc github.com/blackbirdworks/semaphore/sdk/v1/segments`.
 
 ## Metadata
 
@@ -209,16 +243,13 @@ metadata is in the slot of the default key of a set.
   - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
-- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
+- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a stream that yields an error)
   changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
   `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
   returns `ErrPartial` with what was applied.
 - `Add` with a list in memory is judged once, before its first write, like `Set` (see the size rule of
   [DynamoDB](#dynamodb)): a list that would not fit is refused whole. Only the streaming `AddFrom` can end in part.
   `Remove` and `RemoveFrom` cannot make a segment larger and are not judged.
-- `segments.WithBeforeWrite(step)` is for `Set` and `SetFrom` only (`Add`, `Remove` and their `From` forms ignore it).
-  It runs a step of yours once, under the lock, after the list was read and before the first write (not for a dry run). The CLI uses it to forget the fingerprint of an S3 source only when a write is
-  about to happen.
 - After `ErrMetaNotWritten`, call the same `Set`, `Add` or `Remove` again: it applies what is missing, takes over the
   pending mark that the failed call left, records the change and announces it, even when it finds no member to write.
   `Bump` records a change without the list (on a `lookup` segment without a version key it writes the metadata only).
@@ -230,11 +261,11 @@ metadata is in the slot of the default key of a set.
   holds a value that is not a hash (a string, for example) is `ErrMetaKeyType`: the writer never overwrites it, writes
   nothing, and every call returns the error until you remove the key by hand. It does not match `ErrMetaNotWritten`,
   so a loop that repeats on `ErrMetaNotWritten` does not repeat it.
-- `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.ObservedVersion`
-  (zero when the segment has no record). A call that wrote nothing has no `MetaVersion` of its own; a caller that stores
+- `Set` and `SetFrom` put the version of the metadata that they read under their lock in `Report.MetaSeen`
+  (zero when the segment has no record). A call that wrote nothing has no `MetaWritten` of its own; a caller that stores
   something about the state it looked at conditions its write on this version.
-- `Bump` and `Record` take the lock of the segment like every write. If another writer holds it, they write nothing and
-  return `ErrWriterRunning`; call again when that writer has ended.
+- `Bump` takes the lock of the segment like every write. If another writer holds it, it writes nothing and
+  returns `ErrWriterRunning`; call again when that writer has ended.
 - A call that stops half way (lost connection, cancelled context, a swap whose reply was lost) returns `ErrPartial`.
   It then tries to tell the relays (version key of a snapshot segment) and to write the metadata. Those two steps can
   fail too: the error then also matches `ErrNotAnnounced` (the relays were not told) or `ErrMetaNotWritten`. Check
@@ -247,22 +278,8 @@ metadata is in the slot of the default key of a set.
   successful announcement removes the mark. If the signal could not be written, or the process died after its writes,
   the next call of any writer sends it, even when that call finds nothing to change.
 - A call that writes members owns its mark: it replaces a mark that it finds with one of its own, and only its own
-  announcement (or a later call that announces for it) clears it. To change members with your own code:
-
-  ```go
-  // token holds the lock of the segment: take it with the store's Lock first
-  mark, err := writer.MarkPending(ctx, "vip", token) // the mark is set before your write, if the lock is live
-  if err != nil {
-      return err // nothing was written
-  }
-
-  // ... your own write to the members ...
-
-  _, err = writer.Record(ctx, "vip", mark) // counts the metadata, announces and clears that mark
-  if err != nil {
-      return err // the mark stays: call Bump, or the same code again
-  }
-  ```
+  announcement (or a later call that announces for it) clears it. The relay's own CLI (the swap import) sets and ends such a mark for a change that it makes outside the writer; that
+  protocol is not part of the SDK.
 
 - Reports, errors and logs hold counts only, never an id.
 
@@ -282,7 +299,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
-	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
 func main() {
@@ -293,7 +310,7 @@ func main() {
 		log.Fatal(err)
 	}
 
-	store, err := dynamostore.New(dynamodb.NewFromConfig(cfg), "<table>")
+	store, err := dynamodbstore.New(dynamodb.NewFromConfig(cfg), "<table>")
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -364,7 +381,7 @@ answers, so there is no step on the relay side.
   item in one transaction (readers see the old list or the new one). Every other change of members is made in place,
   in steps of up to 16,000 ids: removes first, then adds. Each step is atomic for its item, the call is not.
 
-The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamostore.RequiredActions()` lists
+The writer needs these actions on the table, and `dynamodb:Query` on the index too (`dynamodbstore.RequiredActions()` lists
 them):
 
 ```json

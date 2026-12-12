@@ -14,21 +14,31 @@ import (
 
 // ErrBadOptions is returned for a call that cannot be sent: a mutating call with no token, or with no segment;
 // the adapter of the port answers it before it sends anything.
-var ErrBadOptions = errors.New("invalid call")
+var ErrBadOptions = errors.New("segments: invalid call")
 
 // ErrMaybeChanged is wrapped by an error of [Writer.Replace] that does not say whether the swap happened (the reply
 // was lost, or a step after the swap failed): the writer then tells the relays, as for a partial change.
-var ErrMaybeChanged = errors.New("the store may have changed")
+var ErrMaybeChanged = errors.New("segments: the store may have changed")
 
 // ErrRefused is wrapped by an error of [Writer.Apply] or [Writer.Replace] that refused the change before it wrote
 // anything (a set that would not fit the store): the writer then clears its pending mark and raises no signal.
-var ErrRefused = errors.New("the store refused the change before writing")
+var ErrRefused = errors.New("segments: the store refused the change before writing")
 
 // ErrLockNotHeld is wrapped by an error of [Writer.Replace] that did not swap because the token does not hold a live
 // lock (another token holds it, or it ended: a swap never takes a lock), and by the error of [Locker.Renew] when the
 // token does not hold a live lock (it expired, or was taken over): nothing was written, and the writer reports its
 // lock as lost.
-var ErrLockNotHeld = errors.New("the lock is held by another token")
+var ErrLockNotHeld = errors.New("segments: the lock is held by another token")
+
+// Mode is how the relay reads a segment, and so what a change must do: see [segments.Mode].
+type Mode string
+
+const (
+	// ModeSnapshot is a segment that the relay pulls whole into memory.
+	ModeSnapshot Mode = "snapshot"
+	// ModeLookup is a segment that the relay asks the store for.
+	ModeLookup Mode = "lookup"
+)
 
 // Layout is how the members of a segment are stored.
 type Layout string
@@ -86,8 +96,8 @@ type MetaWrite struct {
 	UpdatedAt time.Time
 	// Layout is how the members are stored.
 	Layout Layout
-	// Mode is "snapshot" or "lookup".
-	Mode string
+	// Mode is [ModeSnapshot] or [ModeLookup].
+	Mode Mode
 	// CountSet is the set that the store counts in the same step as the record, for the count (Members and HasMembers
 	// are then not used): the count is true at the moment of the write, whoever wrote last. The set must lie in the slot
 	// of the metadata key. Nil counts nothing.
@@ -112,8 +122,8 @@ type Meta struct {
 	UpdatedAt time.Time
 	// Layout is how the members are stored.
 	Layout Layout
-	// Mode is "snapshot" or "lookup".
-	Mode string
+	// Mode is [ModeSnapshot] or [ModeLookup].
+	Mode Mode
 	// Pending is the id of a change that was begun and not yet announced (see [Writer.SetPending]); empty when none.
 	Pending string
 	// Version grows by one for each recorded change.
@@ -214,3 +224,15 @@ type Store interface {
 	Reader
 	Writer
 }
+
+// ErrUnsupported is returned by a store for a call that the layout of the segment cannot do: a whole replacement of
+// the keys layout. Every adapter returns this one value.
+var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
+
+// ErrBadReply is returned when a store answers with something that is not what was asked, for example the wrong number
+// of answers. Every adapter returns this one value, and [segments.ErrBadReply] is the same value.
+var ErrBadReply = errors.New("segments: the store gave an unexpected reply")
+
+// ErrBadMeta is returned by a store for a metadata record that cannot be read: a missing or malformed field. The error
+// also matches the cause of the adapter. [segments.ErrBadMeta] is the same value.
+var ErrBadMeta = errors.New("segments: the segment metadata is malformed")

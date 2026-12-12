@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -54,7 +54,7 @@ func TestNew(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := dynamodbstore.New(tt.client, tt.table)
+			got, err := dynamodbstore.New(tt.client, dynamodbstore.WithTable(tt.table))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -259,10 +259,10 @@ func TestStore_Counts(t *testing.T) {
 				expired(
 					bucketItem(hour1, "gone", "1"),
 				),
-				withAttr(bucketItem(hour1, rollLate, "2"), "exp", numAttr("4085294401")),
+				withAttr(bucketItem(hour1, "late", "2"), "exp", numAttr("4085294401")),
 				withAttr(bucketItem(hour1, "forever", "3"), "exp", nil),
 			},
-			want: map[string][]int64{rollLate: {2, 0}, "forever": {3, 0}},
+			want: map[string][]int64{"late": {2, 0}, "forever": {3, 0}},
 		},
 	}
 
@@ -888,7 +888,6 @@ func TestStore_WithReadTimeout(t *testing.T) {
 
 		reader, err := dynamodbstore.New(
 			&fakeTable{},
-			"",
 			dynamodbstore.WithReadTimeout(-time.Second),
 			dynamodbstore.WithNow(nil),
 		)
@@ -909,7 +908,7 @@ func TestStore_Contract(t *testing.T) {
 		t.Helper()
 
 		fake := &fakeTable{page: 3}
-		reader, err := dynamodbstore.New(fake, tableName, dynamodbstore.WithNow(now))
+		reader, err := dynamodbstore.New(fake, dynamodbstore.WithTable(tableName), dynamodbstore.WithNow(now))
 		require.NoError(t, err)
 
 		return reader, fake

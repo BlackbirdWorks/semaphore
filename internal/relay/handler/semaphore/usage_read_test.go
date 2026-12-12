@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -96,7 +97,10 @@ func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Client) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	return dial, usage.NewValkey(client, usage.WithClock(usageNow))
+	backend, err := valkeystore.New(client)
+	require.NoError(t, err)
+
+	return dial, usage.New(backend, usage.WithClock(usageNow))
 }
 
 // failure wraps the error of a call, nil stays nil.
@@ -167,7 +171,10 @@ func TestUsageRead_Answers(t *testing.T) {
 		require.NoError(t, err)
 		t.Cleanup(client.Close)
 
-		own := usage.NewValkey(client, usage.WithClock(usageNow))
+		backend, err := valkeystore.New(client)
+		require.NoError(t, err)
+
+		own := usage.New(backend, usage.WithClock(usageNow))
 
 		want, err := own.FlagsBetween(t.Context(), usageAt(9, 0), usageAt(11, 0),
 			usage.Flag{FlagSet: usageSet, Key: "f"}, usage.Flag{FlagSet: usageSet, Key: "g"})
