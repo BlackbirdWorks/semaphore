@@ -79,6 +79,18 @@ func (b Builder) dynamoExporter(
 		Tracing:           b.tracing(),
 	}
 
+	if rollUpOn(exp) {
+		// the roll-up has no bound on a whole fold (it is a few hundred calls, so nothing cuts a big fold short); each
+		// call to AWS has the request timeout of the connection as its own deadline
+		written.Roller, err = dynamodbstore.NewRoller(
+			client, table, dynamodbstore.WithNow(b.Now),
+			dynamodbstore.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
+		)
+		if err != nil {
+			return builtExporter{}, fmt.Errorf("usage roll-up: %w", err)
+		}
+	}
+
 	return builtExporter{
 		Exporter: written,
 		closer:   written,
@@ -87,6 +99,17 @@ func (b Builder) dynamoExporter(
 			b.Now, b.tracing(),
 		),
 	}, nil
+}
+
+// rollUpByDefault is whether a dynamodb usage exporter rolls up closed buckets when the entry does not say (rollUp).
+const rollUpByDefault = true
+
+func rollUpOn(exp *bootstrap.Exporter) bool {
+	if exp.RollUp == nil {
+		return rollUpByDefault
+	}
+
+	return *exp.RollUp
 }
 
 // openDynamoStore opens the reader store of a dynamodb exporter on the client of the connection. The client belongs to

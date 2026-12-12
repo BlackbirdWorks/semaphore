@@ -17,14 +17,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/dynamoschema"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
 const (
+	ddbEnvAK      = "E2E_DDB_AK"
+	ddbEnvSK      = "E2E_DDB_SK"
 	ddbConn       = "ddb"
 	ddbFlagFile   = "ddbflags"
 	ddbStartBound = 2 * time.Minute
@@ -77,6 +81,7 @@ func newDDBTable(t *testing.T) *ddbTable {
 		BillingMode: types.BillingModePayPerRequest,
 		AttributeDefinitions: []types.AttributeDefinition{
 			str(dynamoproto.AttrPK), str(dynamoproto.AttrSK), str(dynamoproto.AttrSeg), str(dynamoproto.AttrMID),
+			str(dynamoschema.AttrGPK), str(dynamoschema.AttrGSK),
 			{AttributeName: aws.String("upd"), AttributeType: types.ScalarAttributeTypeN},
 		},
 		KeySchema: keys(dynamoproto.AttrPK, dynamoproto.AttrSK),
@@ -92,6 +97,19 @@ func newDDBTable(t *testing.T) *ddbTable {
 				KeySchema:  keys(dynamoproto.AttrSeg, dynamoproto.AttrMID),
 				Projection: &types.Projection{ProjectionType: types.ProjectionTypeKeysOnly},
 			},
+			{
+				IndexName:  aws.String(dynamoschema.LastIndex),
+				KeySchema:  keys(dynamoschema.AttrGPK, dynamoschema.AttrGSK),
+				Projection: &types.Projection{ProjectionType: types.ProjectionTypeAll},
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = client.UpdateTimeToLive(ctx, &dynamodb.UpdateTimeToLiveInput{
+		TableName: aws.String(name),
+		TimeToLiveSpecification: &types.TimeToLiveSpecification{
+			AttributeName: aws.String(dynamoschema.AttrExp), Enabled: aws.Bool(true),
 		},
 	})
 	require.NoError(t, err)
@@ -134,6 +152,22 @@ func (d *ddbTable) putFlag(t *testing.T, flag, segmentName string) {
 	item["flag"] = ddbS(flag)
 	item["def"] = &types.AttributeValueMemberM{Value: def}
 	item["upd"] = &types.AttributeValueMemberN{Value: "1796000000000"}
+
+	d.put(t, item)
+}
+
+// putTombstone writes the tombstone of a deleted flag as a writer does: del, a new upd and the time to live under both
+// attributes, the usual one and the one that a table shared with the usage counters uses.
+func (d *ddbTable) putTombstone(t *testing.T, flag string) {
+	t.Helper()
+
+	expiry := &types.AttributeValueMemberN{Value: "4102444800"}
+	item := ddbKey("v1#"+ddbFlagFile, "flag#"+flag)
+	item[dynamokey.AttrFlag] = ddbS(flag)
+	item[dynamokey.AttrDel] = &types.AttributeValueMemberBOOL{Value: true}
+	item[dynamokey.AttrUpd] = &types.AttributeValueMemberN{Value: "1796000000001"}
+	item[dynamokey.AttrTTL] = expiry
+	item[dynamoschema.AttrExp] = expiry
 
 	d.put(t, item)
 }
@@ -193,7 +227,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 
 	tbl := newDDBTable(t)
 
-	for flag, seg := range map[string]string{"f-keys": ddbKeysSeg, "f-set": ddbSetSeg, "f-snap": ddbSnapSeg} {
+	for flag, seg := range map[string]string{"f-keys": ddbKeysSeg, ddbFlagSet: ddbSetSeg, "f-snap": ddbSnapSeg} {
 		tbl.putFlag(t, flag, seg)
 	}
 
@@ -205,7 +239,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 		tbl.raise(t, seg, 1_796_000_000_000+i)
 	}
 
-	env := map[string]string{"E2E_DDB_AK": gopherstack.AccessKey, "E2E_DDB_SK": gopherstack.SecretKey}
+	env := map[string]string{ddbEnvAK: gopherstack.AccessKey, ddbEnvSK: gopherstack.SecretKey}
 
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
@@ -241,7 +275,7 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 		}, sdkMetaWait, poll, msg)
 	}
 
-	for _, flag := range []string{"f-keys", "f-set", "f-snap"} {
+	for _, flag := range []string{"f-keys", ddbFlagSet, "f-snap"} {
 		await(flag, ddbMemberA, true, flag+": a member")
 		await(flag, ddbMemberB, false, flag+": a non-member (cached for the lookups)")
 	}
@@ -254,8 +288,8 @@ func TestE2E_DynamoDBOneTableFlagsAndSegments(t *testing.T) {
 	tbl.raise(t, ddbSetSeg, 1_796_000_001_001)
 
 	await("f-snap", ddbMemberB, true, "the snapshot segment is pulled again after the raised version")
-	await("f-set", ddbMemberB, true, "the lookup cache of the set segment is dropped: the new member")
-	await("f-set", ddbMemberA, false, "the lookup cache of the set segment is dropped: the removed member")
+	await(ddbFlagSet, ddbMemberB, true, "the lookup cache of the set segment is dropped: the new member")
+	await(ddbFlagSet, ddbMemberA, false, "the lookup cache of the set segment is dropped: the removed member")
 
 	// the keys lookup segment changed in place and announced: its cached negative answer is dropped
 	tbl.addMember(t, ddbKeysSeg, ddbMemberB)

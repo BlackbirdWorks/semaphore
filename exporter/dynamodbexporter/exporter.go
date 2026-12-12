@@ -51,7 +51,7 @@ const (
 	maxInFlight = 16
 	// DefaultRetryInterval is how often the background pass looks for counts that are not written yet (a failed write, a
 	// seal that is due) when the relay has no new records to flush: the manager calls Export only with events.
-	DefaultRetryInterval = time.Minute
+	DefaultRetryInterval = dynamoschema.RetryInterval
 	// retryOperation is the operation of the root span of one background pass.
 	retryOperation = "retry"
 	// closeOperation is the operation of the root span of the last flush of [Exporter.Close].
@@ -71,9 +71,19 @@ type Exporter struct {
 	// Ticks, when set, drives the background retry in place of a timer of [Exporter.RetryInterval]: each value is one
 	// pass. It is the seam of a test; leave it nil.
 	Ticks <-chan time.Time
+	// RollUpTicks does the same for the background loop of the roll-up (a loop of its own, with the interval
+	// [RollUpInterval]). It is the seam of a test; leave it nil.
+	RollUpTicks <-chan time.Time
+	// Roller folds the closed buckets this exporter counted in, from the background loop (see the package
+	// documentation); nil turns the roll-up off.
+	Roller Roller
+	// Jitter gives the random part of the roll-up loop (its first wait, and the spread of the interval between rounds),
+	// a time up to its argument ([RollUpInterval]); nil takes a random one. It is the seam of a test.
+	Jitter func(limit time.Duration) time.Duration
 	// stop ends the background retry, and idle is closed when it is over; both are nil while none runs.
 	stop context.CancelFunc
 	idle chan struct{}
+
 	// logger is the logger that the last export carried, for [Exporter.Close], which has no context.
 	logger *slog.Logger
 	// gate serializes the write phase of the flushes (a one-slot channel, so that a wait can end with its context); it
@@ -81,6 +91,8 @@ type Exporter struct {
 	gate chan struct{}
 	// Table is the name of the table; empty means [DefaultTable].
 	Table string
+	// rollClasses are the classes of failure of the roll-up that were logged and have not stopped since.
+	rollClasses map[string]struct{}
 	// ledger holds the running totals of this writer; ledgerMu guards it (a short lock: no call to the store is made
 	// under it).
 	ledger ledger
@@ -212,10 +224,15 @@ func (e *Exporter) Close() error {
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, closeOperation)
 	defer span.End()
 
+	e.ledgerMu.Lock()
+	agedBefore := e.ledger.stats.Aged
+	e.ledgerMu.Unlock()
+
 	e.flush(ctx, cmp.Or(e.Table, DefaultTable), e.clockNow(), true)
 
 	e.ledgerMu.Lock()
-	left := e.ledger.unwritten()
+	// totals that the final flush aged out (their bucket passed the age cap since the last flush) are lost too
+	left := e.ledger.unwritten() + e.ledger.stats.Aged - agedBefore
 	e.ledger.stats.Lost += left
 	e.ledgerMu.Unlock()
 
@@ -271,6 +288,8 @@ func (e *Exporter) startRetry(ctx context.Context) {
 	idle := make(chan struct{})
 	e.stop, e.idle = stop, idle
 
+	e.startRollUp(loopCtx)
+
 	go func() {
 		defer close(idle)
 
@@ -285,7 +304,8 @@ func (e *Exporter) startRetry(ctx context.Context) {
 	}()
 }
 
-// stopRetry ends the background retry and waits for its pass to end.
+// stopRetry ends the background retry and waits for its pass to end. It cancels the roll-up loop too (it shares the
+// context) and does not wait for it: a fold in flight ends with its context, and holds nothing that Close needs.
 func (e *Exporter) stopRetry() {
 	e.mu.Lock()
 	stop, idle := e.stop, e.idle
@@ -301,10 +321,17 @@ func (e *Exporter) stopRetry() {
 }
 
 // retry is one background pass: it writes what the ledger holds dirty or due. It makes a root span of its own, never
-// under the span of an export, and only when there is something to write.
+// under the span of an export, and only when there is work. The roll-up has a loop of its own (see
+// [Exporter.rollRound]), so that a long fold never delays the writes and the seals of this relay.
 func (e *Exporter) retry(ctx context.Context) error {
+	e.retryWrites(ctx)
+
+	return nil
+}
+
+func (e *Exporter) retryWrites(ctx context.Context) {
 	if !e.acquire(ctx) {
-		return nil
+		return
 	}
 
 	defer e.release()
@@ -316,15 +343,13 @@ func (e *Exporter) retry(ctx context.Context) error {
 	e.ledgerMu.Unlock()
 
 	if !due {
-		return nil
+		return
 	}
 
 	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, retryOperation)
 	defer span.End()
 
 	e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
-
-	return nil
 }
 
 // flush writes the plan of the ledger and settles the answers. The caller holds the write phase (see

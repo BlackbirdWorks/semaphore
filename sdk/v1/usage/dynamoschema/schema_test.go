@@ -1,6 +1,8 @@
 package dynamoschema_test
 
 import (
+	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -192,4 +194,99 @@ func TestCounterSK(t *testing.T) {
 	assert.Equal(t, writer, dynamoschema.CounterSK(writer, 0))
 	assert.Equal(t, writer+"#1", dynamoschema.CounterSK(writer, 1))
 	assert.Equal(t, writer+"#12", dynamoschema.CounterSK(writer, 12))
+}
+
+func TestPassDue(t *testing.T) {
+	t.Parallel()
+
+	end := hourOf().Add(time.Hour)
+
+	tests := []struct {
+		at   time.Time
+		name string
+		want int
+	}{
+		{dynamoschema.FirstPassAt(end).Add(-time.Second), "before the first pass", 0},
+		{dynamoschema.FirstPassAt(end), "the first pass", dynamoschema.PassFirst},
+		{dynamoschema.SecondPassAt(end).Add(-time.Second), "between the first and the second", dynamoschema.PassFirst},
+		{dynamoschema.SecondPassAt(end), "the second pass", dynamoschema.PassSecond},
+		{dynamoschema.FinalPassAt(end), "the final pass", dynamoschema.PassFinal},
+		{dynamoschema.ConfirmPassAt(end).Add(-time.Second), "before the confirm pass", dynamoschema.PassFinal},
+		{dynamoschema.ConfirmPassAt(end), "the confirm pass", dynamoschema.PassConfirm},
+		{dynamoschema.ConfirmPassAt(end).Add(1000 * time.Hour), "long after", dynamoschema.PassConfirm},
+	}
+
+	for _, row := range tests {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, row.want, dynamoschema.PassDue(end, row.at))
+		})
+	}
+
+	assert.Equal(t, 6*time.Hour, dynamoschema.SecondPassAt(end).Sub(end))
+	assert.Equal(t, dynamoschema.FirstPassAge, dynamoschema.FirstPassAt(end).Sub(end))
+	assert.Equal(t, dynamoschema.ConfirmDelay, dynamoschema.ConfirmPassAt(end).Sub(dynamoschema.FinalPassAt(end)))
+}
+
+func TestAggregateKeys(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "u4#h#2026-12-09T14#web", dynamoschema.AggHourPK("web", hourOf()))
+	assert.Equal(t, "u4#d#2026-12-09#web", dynamoschema.AggDayPK("web", hourOf()))
+	assert.Equal(t, "u4#h#2026-12-09T14#a%23b", dynamoschema.AggHourPK("a#b", hourOf()))
+
+	rows := []struct {
+		name      string
+		sortKey   string
+		wantShard string
+		wantPart  int
+		wantOK    bool
+	}{
+		{name: "first part", sortKey: dynamoschema.AggShardSK("0a", 0), wantShard: "0a", wantPart: 0, wantOK: true},
+		{name: "third part", sortKey: dynamoschema.AggShardSK("ff", 2), wantShard: "ff", wantPart: 2, wantOK: true},
+		{name: "the marker is no shard", sortKey: dynamoschema.MarkerSK},
+		{name: "the claim is no shard", sortKey: dynamoschema.ClaimSK},
+		{name: "upper case", sortKey: "0A"},
+		{name: "part zero spelled out", sortKey: "0a#0"},
+		{name: "part with a sign", sortKey: "0a#+1"},
+		{name: "no part number", sortKey: "0a#"},
+		{name: "long shard", sortKey: "0a0"},
+	}
+
+	for _, row := range rows {
+		shard, part, ok := dynamoschema.ParseAggShardSK(row.sortKey)
+		assert.Equal(t, row.wantOK, ok, row.name)
+		assert.Equal(t, row.wantShard, shard, row.name)
+		assert.Equal(t, row.wantPart, part, row.name)
+	}
+
+	assert.Less(t, dynamoschema.ClaimSK, dynamoschema.AggShardSK("00", 0), "bookkeeping sorts first")
+}
+
+func TestSplitTotals(t *testing.T) {
+	t.Parallel()
+
+	small := map[string]int64{"b": 2, "a": 1}
+	assert.Equal(t, []map[string]int64{small}, dynamoschema.SplitTotals(small))
+	assert.Equal(t, []map[string]int64{{}}, dynamoschema.SplitTotals(nil))
+
+	big := map[string]int64{}
+	long := strings.Repeat("x", 900)
+
+	for i := range 400 {
+		big[fmt.Sprintf("%s%04d", long, i)] = int64(i)
+	}
+
+	parts := dynamoschema.SplitTotals(big)
+	assert.Len(t, parts, 2)
+
+	merged := map[string]int64{}
+
+	for _, part := range parts {
+		maps.Copy(merged, part)
+	}
+
+	assert.Equal(t, big, merged)
+	assert.Equal(t, parts, dynamoschema.SplitTotals(big), "deterministic")
 }

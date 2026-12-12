@@ -232,6 +232,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.retry.maxBackoff` | duration |  | `5s` | restart |  |  |
 | `exporters.<name>.retry.maxElapsed` | duration |  | `30s` | restart |  |  |
 | `exporters.<name>.retry.onExhausted` | string |  | `keep` | restart | one of `keep`, `drop` | What becomes of a batch that fails every attempt: keep hands it back to be sent again at the next flush (nothing is lost until the store of the exporter overflows), drop drops it and counts it. An empty value is the default. |
+| `exporters.<name>.rollUp` | boolean |  |  | restart |  | Only for `dynamodb`. |
 | `exporters.<name>.secret` | secret |  |  | restart |  | Only for `webhook`. |
 | `exporters.<name>.secretArn` | string |  |  | restart |  | Only for `redshift`. |
 | `exporters.<name>.streamArn` | string |  |  | restart |  | Only for `kinesis`. |

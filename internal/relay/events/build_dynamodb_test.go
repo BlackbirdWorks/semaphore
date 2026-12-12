@@ -1,6 +1,7 @@
 package events_test
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -202,6 +203,43 @@ type refusingTransport struct{ err error }
 
 func (r refusingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, r.err }
 
+// stallingTransport never answers: the call ends only when its context does.
+type stallingTransport struct{}
+
+func (stallingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	<-req.Context().Done()
+
+	return nil, fmt.Errorf("stalled request: %w", req.Context().Err())
+}
+
+// Each call of the roll-up has the request timeout of the connection as its deadline: a stalled service ends the call
+// (and so the round), though the loop context has none.
+func TestBuilder_DynamoDBExporter_RollUpCallsAreBounded(t *testing.T) {
+	t.Parallel()
+
+	cfg, opts := parseDoc(t, dynamoConnections+
+		"exporters:\n  e: {kind: dynamodb, connection: ddb, eventType: usage}\n", dynamoEnv())
+	fac := connectionFactory(t, cfg, opts, connection.WithRoundTripper(stallingTransport{}))
+
+	built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+
+	roller := inner[*dynamodbexporter.Exporter](t, &built[0]).Roller
+	require.NotNil(t, roller)
+
+	// the bound that the test itself has: a roller with no deadline of its own waits for this one
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	started := time.Now()
+	_, err = roller.PeekMarkers(ctx, []dynamodbstore.BucketRef{{
+		FlagSet: "s", Kind: store.Hour, Start: time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC),
+	}})
+	require.Error(t, err)
+	require.NoError(t, ctx.Err(), "the call ended by its own deadline, not by the context of the test")
+	assert.Less(t, time.Since(started), 15*time.Second)
+}
+
 // The identity follows the entry: another table is another exporter, and so is another connection (here another
 // region). The build count of the connection (a rotated credential or a changed endpoint makes the factory build it
 // again) is part of it, as for the other AWS kinds.
@@ -316,4 +354,40 @@ func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, dynamodbexporter.CheckTable(""))
 	})
+}
+
+// The roll-up of closed usage buckets is on unless the entry says rollUp: false: the built exporter has a roller
+// (and so runs the duty) or has none.
+func TestBuilder_DynamoDBExporter_RollUp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		body       string
+		wantRoller bool
+	}{
+		{name: "no rollUp setting: on", body: "{kind: dynamodb, connection: ddb, eventType: usage}", wantRoller: true},
+		{
+			name:       "rollUp true",
+			body:       "{kind: dynamodb, connection: ddb, eventType: usage, rollUp: true}",
+			wantRoller: true,
+		},
+		{name: "rollUp false: off", body: "{kind: dynamodb, connection: ddb, eventType: usage, rollUp: false}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parseDoc(t, dynamoConnections+"exporters:\n  e: "+tt.body+"\n", dynamoEnv())
+
+			built, err := events.Builder{Factory: connectionFactory(t, cfg, opts), Secrets: opts}.
+				Exporters(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			got := inner[*dynamodbexporter.Exporter](t, &built[0])
+			assert.Equal(t, tt.wantRoller, got.Roller != nil)
+		})
+	}
 }

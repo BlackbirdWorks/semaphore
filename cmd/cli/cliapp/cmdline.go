@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
+	"github.com/blackbirdworks/semaphore/cmd/cli/usage"
 	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
@@ -52,6 +53,7 @@ func (versionFlag) BeforeReset(ctx *kong.Context, vars kong.Vars) error {
 }
 
 type cli struct {
+	Usage    usage.Cmd       `cmd:""                              help:"${helpUsage}"`
 	Evaluate evaluate.Cmd    `cmd:""                              help:"${helpEvaluate}"`
 	Lint     linter.Cmd      `cmd:""                              help:"${helpLint}"`
 	Generate generate.Cmd    `cmd:""                              help:"${helpGenerate}"`
@@ -74,6 +76,7 @@ func helpVars(build Build) kong.Vars {
 	maps.Copy(vars, generate.HelpVars())
 	maps.Copy(vars, linter.HelpVars())
 	maps.Copy(vars, segment.HelpVars())
+	maps.Copy(vars, usage.HelpVars())
 
 	return vars
 }

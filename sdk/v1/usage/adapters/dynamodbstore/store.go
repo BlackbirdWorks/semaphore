@@ -30,6 +30,27 @@
 // partition, plus the shared item of earlier versions ("u1#...", written by ADD, read until it expires). A last use is
 // one shared item for each flag.
 //
+// Roll-up: [Roller.RollUp] folds closed buckets into one item for each shard of the bucket ("u4#<h|d>#<bucket>#<flag
+// set>", sort key the two hexadecimal digits of the shard): the attribute "c" maps each flag of the shard to its
+// total in the bucket, "pass", "at" and "gen" (a token of the write) say which write made it, "exp" when it expires.
+// A shard whose map would pass the size budget of the packed items ([dynamoschema.MaxItemBytes]) is cut into parts
+// ("<shard>#<n>"), each with "parts", the number of parts of that write. One item is a whole answer for its shard as
+// of its fold, so a global table, which replicates items one by one in any order, can never show a reader a part of
+// an answer: a reader uses a shard item only when it is there and, for a split shard, when every part of one write
+// is (the same "gen"). A flag that the item does not list is zero. A shard whose item is missing or incomplete is
+// read from its packed items (named: for the flags asked for; whole set: every flag of that shard), so a partly
+// replicated fold costs a few more reads and never gives a wrong number. No read looks at the marker ("!", the
+// bookkeeping of the relays that fold: the pass, final, confirmed, the time of its write). A bucket is read from its
+// aggregates only when it is past the first pass ([dynamoschema.FirstPassAt]); a younger one is read from the packed
+// items, so a read never depends on the roll-up having run. The fold is a pure function of the packed items and of
+// what is stored: each flag takes the greater of the sum of the packed items (plus the shared item of earlier
+// versions) and the stored number (a sum never goes down: packed items expire and a replica may lag), a flag that is
+// stored and no longer computable stays, nothing is deleted and a shard whose map did not change is not written
+// again. Two cases remain, and nothing more: between passes a shard item lacks the counts that were written after
+// its fold (they are back at the next pass); and when a shard gets its first item, a reader that was on the packed
+// path can see a number drop by the late records written between the fold's read and that moment, and a flag that
+// only late records counted reads zero, until the next pass.
+//
 // Cost: counts are, for each bucket, one Query of the shard partition of a flag for all its named flags of that shard
 // (the Query projects only the entries of those flags where there are at most 16 of them: that cuts the bytes that
 // come back, not the read units, which bill the size of the items read), and one BatchGetItem for the shared items of
@@ -95,8 +116,9 @@ type Client interface {
 var _ Client = (*dynamodb.Client)(nil)
 
 type config struct {
-	now     func() time.Time
-	timeout time.Duration
+	now            func() time.Time
+	timeout        time.Duration
+	requestTimeout time.Duration
 }
 
 // Option changes how [New] builds the store.
@@ -118,6 +140,14 @@ func WithNow(now func() time.Time) Option {
 // bound.
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
+}
+
+// WithRequestTimeout is for [NewRoller]: each call of the roller to DynamoDB (one Query, one BatchGetItem, one
+// BatchWriteItem or one UpdateItem, with the retries of the client) gets this deadline of its own, while the fold as a
+// whole stays unbounded (a big fold is a few hundred calls). Without it a call whose response stalls after the headers
+// holds the caller until its context ends. Zero or less sets no bound; [New] ignores it.
+func WithRequestTimeout(timeout time.Duration) Option {
+	return func(c *config) { c.requestTimeout = max(timeout, 0) }
 }
 
 // Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.

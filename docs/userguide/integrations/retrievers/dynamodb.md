@@ -43,7 +43,8 @@ aws dynamodb put-item --region eu-west-1 --table-name semaphore_flags --item '{
 
 `flag` is the name and `def` the definition. `upd` is the update time in Unix milliseconds (UTC); the writer sets it on
 every write and it only grows. A delete is a tombstone: the same keys with `del` = true, a new `upd`, no `def`, and
-`ttl` (seconds) some days ahead. Turn on TTL for the attribute `ttl` on the table, or tombstones stay for ever. `del`
+`ttl` and `exp` (seconds, the same number in both) some days ahead. Turn on TTL for one of them on the table (`ttl` for a
+table of flags, `exp` for a table shared with usage counters), or tombstones stay for ever. `del`
 must be the boolean `true`: any other value leaves the item live. An item with a binary attribute (`B`, `BS`) cannot
 be read: the flag keeps the definition the relay holds, and a warning is logged.
 
@@ -98,3 +99,26 @@ a quiet poll is one `Query` and no read of the table.
 - The old layout (one item for each flag, key `flag`, read with `Scan`) is not read any more.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).
+
+## One table for flags, segments and usage
+
+One table can hold the flag source, the [dynamic segments](../../configure-flags/segments-dynamic.md) and the
+[usage counters](../exporters/dynamodb.md) of a relay. The key prefixes keep them apart:
+
+| Data | Partition key starts with | Index it needs |
+|---|---|---|
+| Flags | `v1#` | `changed` (`pk`, `upd`) |
+| Segments | `s1#` | `members_idx` (`seg`, `mid`) for the writer |
+| Usage counts | `u1#`, `u3#`, `u4#` | `last-index` (`gpk`, `gsk`) |
+
+- Make all three indexes and the attributes they name (`upd` is a number, the others strings). Name the same table in the
+  connection and in the `tableName` of the usage exporter.
+- Reads and writes of the three share the capacity of the table (or its on-demand limits): size it for the sum.
+- Turn on the time to live on `exp`: the usage items and the flag tombstones expire with it.
+  - A table has one time to live attribute. Write tombstones with both `ttl` and `exp` set to the same time: a table
+    with the time to live on `ttl` keeps working, and a shared one uses `exp`. A tombstone written with `ttl` only is
+    not removed by DynamoDB in a table with the time to live on `exp`: delete old ones yourself.
+- To split the rights, give each role the actions it needs on the keys it uses, with the condition key
+  `dynamodb:LeadingKeys` (for example `v1#*` for the flag reader). The relay's own roles need all three prefixes.
+- Verified: the relay served a flag whose rule uses a lookup segment, counted its use, folded the closed hour and read
+  the counts from the aggregate, all on one table of an emulator. The IAM condition was not tried against AWS.

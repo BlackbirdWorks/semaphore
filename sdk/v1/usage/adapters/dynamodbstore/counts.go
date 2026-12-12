@@ -86,25 +86,75 @@ func legacyOf(res store.Granularity, flagSet string, start time.Time) string {
 	return dynamoschema.LegacyHourPK(flagSet, start)
 }
 
-// fillCounts reads the counts of the buckets into found. The count of a flag in a bucket is the sum of the totals of
-// the writers (the maps of the items of the partition of its shard) and of the shared item of earlier versions, if
-// there is one.
+// fillCounts reads the counts of the buckets into found. A bucket that the roll-up may have folded (see
+// [dynamoschema.FirstPassAt]) is read from the aggregate items of its shards: one item for a named flag, and for a
+// whole set one Query of the aggregate partition. A shard whose aggregate is missing or not complete (not every part
+// of one write has reached this region) is read from the packed items instead, for the flags asked for; so is every
+// shard of a younger bucket. The count of a flag read from the packed items is the sum of the totals of the writers
+// (the maps of the items of the partition of its shard) and of the shared item of earlier versions, if there is one.
+// No answer depends on a marker: each unit that a read trusts is one item.
 func (s *Store) fillCounts(
 	ctx context.Context, found *tally, flagSet string, res store.Granularity, starts []time.Time, keys []string,
 ) error {
 	now := s.instant()
 
+	var young, old []int
+
+	for pos, start := range starts {
+		if folded(res, start, now) {
+			old = append(old, pos)
+		} else {
+			young = append(young, pos)
+		}
+	}
+
+	aggs := newAggregates()
+	tasks := s.packedTasks(found, flagSet, res, starts, young, keys, now)
+	tasks = append(tasks, s.aggregateTasks(aggs, flagSet, res, starts, old, keys, now)...)
+
+	err := runAll(ctx, tasks)
+	if err != nil {
+		return err
+	}
+
+	if len(keys) > 0 {
+		err = runAll(ctx, s.batchGet(aggs.followUps(), aggs.collect(now)))
+		if err != nil {
+			return err
+		}
+	}
+
+	again := aggs.commit(found, old, keys)
+
+	var rest []func(context.Context) error
+
+	for _, pos := range slices.Sorted(maps.Keys(again.flags)) {
+		rest = append(rest, s.packedTasks(found, flagSet, res, starts, []int{pos}, again.flags[pos], now)...)
+	}
+
+	for _, pos := range slices.Sorted(maps.Keys(again.shards)) {
+		rest = append(rest, s.shardsTasks(found, flagSet, res, starts[pos], pos, again.shards[pos], now)...)
+	}
+
+	return runAll(ctx, rest)
+}
+
+// packedTasks are the reads of the packed items (and of the shared items of earlier versions) of the buckets at the
+// positions.
+func (s *Store) packedTasks(
+	found *tally, flagSet string, res store.Granularity, starts []time.Time, positions []int, keys []string, now int64,
+) []func(context.Context) error {
 	var tasks []func(context.Context) error
 
 	if len(keys) == 0 {
-		for pos, start := range starts {
-			tasks = append(tasks, s.wholeBucket(found, flagSet, res, start, pos, now)...)
+		for _, pos := range positions {
+			tasks = append(tasks, s.wholeBucket(found, flagSet, res, starts[pos], pos, now)...)
 		}
 
-		return runAll(ctx, tasks)
+		return tasks
 	}
 
-	legacy := make(map[string]int, len(starts))
+	legacy := make(map[string]int, len(positions))
 	named := namedKeys(keys, dynamoschema.HoldableFlag)
 	byShard := map[string][]string{}
 
@@ -114,9 +164,10 @@ func (s *Store) fillCounts(
 	}
 
 	shards := slices.Sorted(maps.Keys(byShard))
-	wanted := make([]item, 0, len(named)*len(starts))
+	wanted := make([]item, 0, len(named)*len(positions))
 
-	for pos, start := range starts {
+	for _, pos := range positions {
+		start := starts[pos]
 		legacy[legacyOf(res, flagSet, start)] = pos
 
 		for _, key := range named {
@@ -141,7 +192,32 @@ func (s *Store) fillCounts(
 		}
 	}
 
-	return runAll(ctx, append(tasks, s.batchGet(wanted, each)...))
+	return append(tasks, s.batchGet(wanted, each)...)
+}
+
+// shardsTasks reads every flag of the given shards of one bucket from the packed items: one query for each shard
+// partition and one of the shared partition of earlier versions (of which only the flags of those shards count).
+func (s *Store) shardsTasks(
+	found *tally, flagSet string, res store.Granularity, start time.Time, pos int, shards []string, now int64,
+) []func(context.Context) error {
+	legacy := legacyOf(res, flagSet, start)
+	wanted := make(map[string]bool, len(shards))
+	tasks := make([]func(context.Context) error, 0, len(shards)+1)
+
+	for _, shard := range shards {
+		wanted[shard] = true
+		tasks = append(tasks, s.shardRead(found, partitionOf(res, flagSet, start, shard), nil, pos, now))
+	}
+
+	return append(tasks, func(ctx context.Context) error {
+		return s.queryAll(ctx, s.partitionQuery(legacy, now), func(held item) bool {
+			if got, ok := readBucket(held, legacy, now); ok && wanted[dynamoschema.Shard(got.flag)] {
+				found.add(got.flag, pos, got.n)
+			}
+
+			return true
+		})
+	})
 }
 
 // wholeBucket reads every flag of one bucket: one query for each of the 256 shard partitions (each pages through all

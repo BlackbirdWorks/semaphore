@@ -119,7 +119,7 @@ func TestExporter_Export_FailureClasses(t *testing.T) {
 		},
 		{
 			name: "AccessDeniedException is a fault of the configuration: the flush fails",
-			code: "AccessDeniedException", wantCode: "AccessDeniedException",
+			code: accessDenied, wantCode: accessDenied,
 			wantFail: true, wantFailing: 2, wantOthers: 2,
 		},
 		{

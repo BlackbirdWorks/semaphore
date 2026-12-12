@@ -18,5 +18,5 @@ func TestMain(m *testing.M) {
 	code := m.Run()
 
 	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "the background retry of an exporter",
-		leakwait.Contains("dynamodbexporter.(*Exporter).startRetry")))
+		leakwait.Contains("dynamodbexporter.(*Exporter).startRetry", "dynamodbexporter.(*Exporter).startRollUp")))
 }

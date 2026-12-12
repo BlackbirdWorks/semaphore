@@ -47,6 +47,27 @@
 // dirty and makes the seals that are due, and only when there is something to write. Each pass has a root span of its
 // own, and a panic in it is caught and logged by the poller that runs it.
 //
+// The roll-up of closed buckets has a loop of its own (when [Exporter.Roller] is set; the relay sets it unless the
+// entry says rollUp: false), so that a long fold never delays the writes and the seals of the relay. Every
+// [RollUpInterval] (spread by [Exporter.Jitter]) a round reads, for each flag set this exporter counted in since it
+// started, the markers of the hourly and daily buckets that are due (a window of [dynamoschema.RollUpHorizon], in
+// batches of 100 keys, eventually consistent reads) for the buckets whose due pass it has not seen covered (it keeps,
+// for each bucket in the window, the highest pass it has seen in a marker or made itself, so that it asks about a
+// bucket again only when a higher pass is due; [Stats.RollUpMarkerReads] counts the keys), and folds each bucket whose
+// marker does not cover the pass that is due now ([dynamoschema.PassDue]: passes 1 to 4, see the constants of
+// [dynamoschema]). It goes by the clock and never by what this relay counted, so a fleet that was replaced between the
+// count and the first pass still folds. A fold takes the claim item of the bucket with a conditional write for
+// [dynamoschema.ClaimLife] (a live claim of another relay: [Stats.RollUpSkippedClaim]), then folds that one bucket
+// ([Stats.RollUpPasses]). The claim only saves work: two regions may both take it and both fold, which the fold allows,
+// because it is a pure function of the packed items and writes absolute values. A failed bucket ([Stats.RollUpFailed])
+// does not stop the newer ones and is tried again in the next round; the loop logs one line for each class of failure
+// (the error code) when it first shows (and one when the rounds work again), not one for each bucket or round. A flag
+// set that no relay of this process counted in is not folded by it: another relay that counts in it does, or the
+// command line (semaphore-cli usage rollup). [Exporter.Close] cancels the loop and a fold that is out, and does not
+// wait for it: every call of the fold ends with its context. The fold has no bound of its own; each call to AWS keeps
+// the request timeout of the client. The roll-up needs dynamodb:Query, BatchGetItem, BatchWriteItem and UpdateItem on
+// the table; without them a round fails and reads stay right on the packed items.
+//
 // WHY ONE ITEM FOR EACH WRITER: on a DynamoDB global table each replica takes writes and a conflict keeps the later
 // write of the WHOLE item. Two relays that add to one shared item through two replicas then lose counts. Here an item
 // has one writer, and the writer sets the map to its running totals ("SET c = :c, v = :v"), never adds: the later

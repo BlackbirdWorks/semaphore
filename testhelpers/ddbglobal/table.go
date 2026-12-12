@@ -35,10 +35,11 @@ type change struct {
 
 // Table is the global table: the replicas, the replication queue and the clock.
 type Table struct {
-	now      time.Time
+	itemLag  func(partition, sort string) (time.Duration, bool)
 	replicas map[string]map[itemKey]stored
 	stats    map[string]*Stats
 	skew     map[string]time.Duration
+	now      time.Time
 	queue    []change
 	lag      time.Duration
 	seq      uint64
@@ -67,6 +68,16 @@ func (t *Table) SetLag(lag time.Duration) {
 	defer t.mu.Unlock()
 
 	t.lag = lag
+}
+
+// SetItemLag sets the replication time of single items: for an item that lag names (the second result is true) the
+// write reaches the other replicas after that time instead of the lag of the table. On AWS the items of a global table
+// replicate on their own, with no order across items: a test uses it to deliver one item before another.
+func (t *Table) SetItemLag(lag func(partition, sort string) (time.Duration, bool)) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.itemLag = lag
 }
 
 // SetPageBytes sets the size that one page of a query evaluates.
@@ -187,13 +198,20 @@ func (t *Table) write(region string, key itemKey, attrs Item) {
 	made := stored{attrs: attrs, at: t.now.Add(t.skew[region]), seq: t.seq}
 	t.replicas[region][key] = made
 
+	lag := t.lag
+	if t.itemLag != nil {
+		if own, ok := t.itemLag(key.pk, key.sk); ok {
+			lag = own
+		}
+	}
+
 	for other := range t.replicas {
 		if other == region {
 			continue
 		}
 
 		t.queue = append(t.queue, change{
-			due:    t.now.Add(t.lag),
+			due:    t.now.Add(lag),
 			to:     other,
 			key:    key,
 			stored: stored{attrs: maps.Clone(attrs), at: made.at, seq: made.seq},

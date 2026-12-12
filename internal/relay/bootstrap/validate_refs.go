@@ -88,7 +88,10 @@ func exporterKindCloud(kind string) (exporterSpec, bool) {
 	case ExporterMongoDB:
 		return exporterSpec{connType: TypeMongoDB, allowed: append(usageExporterKeys(), keyDatabase)}, true
 	case ExporterDynamoDB:
-		return tableUsageSpec(TypeDynamoDB), true
+		spec := tableUsageSpec(TypeDynamoDB)
+		spec.allowed = append(spec.allowed, "rollUp")
+
+		return spec, true
 	}
 
 	return exporterSpec{}, false

@@ -3,6 +3,7 @@ package dynamoschema
 import (
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +22,19 @@ const (
 	AttrVersion = "v"
 	AttrAt      = "at"
 	AttrExp     = "exp"
-	AttrGPK     = "gpk"
-	AttrGSK     = "gsk"
+	AttrPass    = "pass"
+	// AttrGen is the token of one write of a shard aggregate: every part of one write has the same, and no two writes
+	// do (the time has a resolution of a second, two folds can share it).
+	AttrGen = "gen"
+	// AttrParts is the attribute of a shard aggregate that holds the number of parts of the shard in the write that
+	// made it.
+	AttrParts = "parts"
+	AttrFinal = "final"
+	// AttrConfirmed is the attribute of the marker that says the confirm pass ran: nothing folds the bucket after it.
+	AttrConfirmed = "confirmed"
+	AttrUntil     = "until"
+	AttrGPK       = "gpk"
+	AttrGSK       = "gsk"
 )
 
 // LastIndex is the name of the global secondary index on gpk and gsk.
@@ -58,6 +70,7 @@ const (
 	// many flags in a map. The unreleased version "u2" (one item for each flag and writer) is gone and not read.
 	version     = "u3"
 	lastVersion = "u1"
+	aggVersion  = "u4"
 	sep         = "#"
 	lastTag     = "last"
 	hourTag     = "h"
@@ -163,4 +176,198 @@ func HoldableFlag(flag string) bool {
 func HoldableSet(flagSet string) bool {
 	return len(flagSet) <= maxSortKey && utf8.ValidString(flagSet) &&
 		len(escape(flagSet))+longestPrefix <= maxPartitionKey
+}
+
+// The times that fix when the roll-up may fold a bucket. The exporter and the roll-up read them from here, so that
+// they cannot drift: the exporter keeps the running totals of a bucket for [Lateness] after its end, drops what it
+// could not write after [MaxDirtyAge] and writes nothing for a bucket that ended longer ago than that, and the roll-up
+// waits for them (and for [SealDelay] and [ReplicationMargin]) before its first and its final pass.
+const (
+	// Lateness is how long after its end a bucket keeps the running totals of a writer.
+	Lateness = time.Hour
+	// MaxDirtyAge is how long after the end of its bucket a writer may still write a total: older than that, a record
+	// is dropped and counted, and a total that is not written yet is dropped.
+	MaxDirtyAge = 24 * time.Hour
+	// RetryInterval is how often the background loop of a relay looks for totals that are not written yet and for
+	// seals that are due: the exporter's default interval.
+	RetryInterval = time.Minute
+	// SealAttempts is the number of passes of that loop that a relay is given to seal a closed bucket: the first one
+	// finds the seal due, and each failed write is tried again by the next.
+	SealAttempts = 5
+	// SealDelay is the time a relay needs, after a bucket closes, to write its last totals: [SealAttempts] passes of
+	// the background loop.
+	SealDelay = SealAttempts * RetryInterval
+	// ReplicationMargin is the time that a write of one region of a global table is given to reach the others.
+	ReplicationMargin = 15 * time.Minute
+)
+
+// The passes of the roll-up over one bucket. A relay runs the highest pass that is due and that the marker does not
+// cover (see [PassDue]); the marker's pass number says which passes ran.
+//
+//	pass 1  [PassFirst]    at [FirstPassAt]: bucket end + lateness + seal delay + replication margin
+//	pass 2  [PassSecond]   at [SecondPassAt]: bucket end + 6 h
+//	pass 3  [PassFinal]    at [FinalPassAt]: bucket end + the age cap + seal delay + replication margin; sets final
+//	pass 4  [PassConfirm]  at [ConfirmPassAt]: [FinalPassAt] + 1 h; runs although the marker says final; sets confirmed
+const (
+	PassFirst   = 1
+	PassSecond  = 2
+	PassFinal   = 3
+	PassConfirm = 4
+)
+
+const (
+	// SecondPassAge is how long after the end of its bucket the second pass is due.
+	SecondPassAge = 6 * time.Hour
+	// ConfirmDelay is how long after the final pass the confirm pass is due: the time a replication backlog of the
+	// final pass has to clear. A replication outage longer than that leaves the final aggregates as the regions wrote
+	// them; the command line (`usage rollup --force`) folds the window again.
+	ConfirmDelay = time.Hour
+)
+
+// FirstPassAge is how long after its end a bucket is due for its first pass.
+const FirstPassAge = Lateness + SealDelay + ReplicationMargin
+
+// FirstPassAt is the time from which the roll-up folds a bucket that ends at end for the first time: every writer has
+// sealed it, and what they wrote has reached every region.
+func FirstPassAt(end time.Time) time.Time { return end.Add(FirstPassAge) }
+
+// SecondPassAt is the time of the second pass of a bucket that ends at end.
+func SecondPassAt(end time.Time) time.Time { return end.Add(SecondPassAge) }
+
+// FinalPassAt is the time from which the roll-up folds a bucket for the last time but one: no writer writes it any
+// more, and the pass marks the aggregates final.
+func FinalPassAt(end time.Time) time.Time {
+	return end.Add(MaxDirtyAge + SealDelay + ReplicationMargin)
+}
+
+// ConfirmPassAt is the time of the confirm pass: it folds the bucket again on the converged table, and marks it
+// confirmed.
+func ConfirmPassAt(end time.Time) time.Time { return FinalPassAt(end).Add(ConfirmDelay) }
+
+// PassDue is the highest pass of a bucket that ends at end that is due at now; zero when none is.
+func PassDue(end, now time.Time) int {
+	switch {
+	case !now.Before(ConfirmPassAt(end)):
+		return PassConfirm
+	case !now.Before(FinalPassAt(end)):
+		return PassFinal
+	case !now.Before(SecondPassAt(end)):
+		return PassSecond
+	case !now.Before(FirstPassAt(end)):
+		return PassFirst
+	default:
+		return 0
+	}
+}
+
+// RollUpSlack is the time that a round of the roll-up looks back beyond the last pass of a bucket, so that a relay
+// that was down (or a pass that kept failing) is made up for.
+const RollUpSlack = 24 * time.Hour
+
+// RollUpHorizon is how long after its end a bucket stays in the rounds of the roll-up.
+const RollUpHorizon = MaxDirtyAge + SealDelay + ReplicationMargin + ConfirmDelay + RollUpSlack
+
+// MarkerSK is the sort key of the marker of a folded bucket, the first item of its aggregate partition. A shard
+// aggregate has the sort key [AggShardSK] (two hexadecimal digits, then optionally a part), which never starts with
+// "!".
+const MarkerSK = "!"
+
+// ClaimSK is the sort key of the claim item of a bucket, in its aggregate partition: after the marker and before every
+// flag item (it starts with the byte of the marker, which no flag item does). A relay that is about to fold the bucket
+// puts the time until which it does in [AttrUntil]; the claim only saves the other relays the work, the fold does
+// not depend on it.
+const ClaimSK = "!c"
+
+// ClaimLife is how long a claim of a bucket lasts: a relay that finds a live claim leaves the bucket alone for that
+// long.
+const ClaimLife = 10 * time.Minute
+
+// AggHourPK is the partition key of the aggregates of the hour that starts at start in a flag set: one item for each
+// shard ([AggShardSK], more than one when its totals do not fit one item), and the bookkeeping items of the roll-up
+// ([MarkerSK], [ClaimSK]).
+func AggHourPK(flagSet string, start time.Time) string {
+	return aggVersion + sep + hourTag + sep + start.UTC().Format(hourForm) + sep + escape(flagSet)
+}
+
+// AggDayPK is the partition key of the aggregates of the day that starts at start; see [AggHourPK].
+func AggDayPK(flagSet string, start time.Time) string {
+	return aggVersion + sep + dayTag + sep + start.UTC().Format(dayForm) + sep + escape(flagSet)
+}
+
+// AggShardSK is the sort key of part of the aggregate of a shard: the shard for the first part, the shard, a separator
+// and the number of the part for the others. One item is a complete answer for its shard when the shard has one part;
+// with more, the answer is complete when every part up to the first part's [AttrParts] is there with the same
+// [AttrGen].
+func AggShardSK(shard string, part int) string {
+	if part <= 0 {
+		return shard
+	}
+
+	return shard + sep + strconv.Itoa(part)
+}
+
+// ParseAggShardSK is the shard and the part of a sort key made by [AggShardSK]; false for any other key (the marker,
+// the claim).
+func ParseAggShardSK(sortKey string) (string, int, bool) {
+	shard, rest, split := strings.Cut(sortKey, sep)
+	if len(shard) != shardWidth || strings.Trim(shard, "0123456789abcdef") != "" {
+		return "", 0, false
+	}
+
+	if !split {
+		return shard, 0, true
+	}
+
+	part, err := strconv.Atoi(rest)
+	if err != nil || part <= 0 || strconv.Itoa(part) != rest {
+		return "", 0, false
+	}
+
+	return shard, part, true
+}
+
+// MaxItemBytes is the size budget of one item with a map of flag totals: DynamoDB refuses an item over 400 KB, and what
+// would pass this budget goes to a further item. The room up to the limit is for the growth of the totals and for the
+// estimate of the sizes.
+const MaxItemBytes = 300 * 1024
+
+// EntryOverhead is the overhead of one entry of a map of totals in the estimate of its size.
+const EntryOverhead = 3
+
+// aggBase is the estimate of the size of an aggregate item with no flag: its keys and the fixed attributes.
+const aggBase = maxPartitionKey + 256
+
+// EntrySize is the size of one flag in a map of totals: its key, the digits of its total and the overhead of an entry.
+func EntrySize(flag string, count int64) int {
+	return len(flag) + len(strconv.FormatInt(count, 10)) + EntryOverhead
+}
+
+// SplitTotals cuts the totals of a shard into the maps of its parts: the flags in order, each map within
+// [MaxItemBytes]. It is a function of the totals only, so that a write is deterministic. There is always at least one
+// map (an empty one for no flags). A single entry cannot be cut: a flag whose key alone is over [MaxItemBytes] makes a
+// part that is too big, so the caller passes only keys that pass [HoldableFlag] (the roller does).
+func SplitTotals(totals map[string]int64) []map[string]int64 {
+	flags := make([]string, 0, len(totals))
+	for flag := range totals {
+		flags = append(flags, flag)
+	}
+
+	slices.Sort(flags)
+
+	parts := []map[string]int64{{}}
+	size := aggBase
+
+	for _, flag := range flags {
+		entry := EntrySize(flag, totals[flag])
+
+		if size+entry > MaxItemBytes && len(parts[len(parts)-1]) > 0 {
+			parts = append(parts, map[string]int64{})
+			size = aggBase
+		}
+
+		parts[len(parts)-1][flag] = totals[flag]
+		size += entry
+	}
+
+	return parts
 }

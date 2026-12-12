@@ -210,13 +210,13 @@ func (f *fakeTable) BatchGetItem(
 	seen := map[string]bool{}
 
 	if len(request.Keys) > 100 {
-		return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: "too many keys"}
+		return nil, &smithy.GenericAPIError{Code: codeValidation, Message: "too many keys"}
 	}
 
 	for _, key := range request.Keys {
 		id := str(key, "pk") + "\x00" + str(key, "sk")
 		if seen[id] {
-			return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: "duplicate key"}
+			return nil, &smithy.GenericAPIError{Code: codeValidation, Message: "duplicate key"}
 		}
 
 		seen[id] = true
@@ -626,4 +626,15 @@ func (f *fakeTable) queryRows(params *dynamodb.QueryInput) []item {
 	}
 
 	return rows
+}
+
+// countsNow is the clock of the rows that read counts from packed items: the 15th of June 2099, half past one, when
+// the buckets of the first hours of the day are younger than the first pass of the roll-up (aggregates have rows of
+// their own).
+func countsNow() time.Time { return time.Date(2099, 6, 15, 1, 30, 0, 0, time.UTC) }
+
+func newCountsStore(t *testing.T, fake *fakeTable) *dynamodbstore.Store {
+	t.Helper()
+
+	return newStore(t, fake, dynamodbstore.WithNow(countsNow))
 }

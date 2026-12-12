@@ -115,16 +115,22 @@ func projectFlags(input *dynamodb.QueryInput, flags []string) {
 // that comes back. The keys that the service leaves unprocessed are sent again, at most [maxBatchRounds] times in all;
 // a remainder after that fails the read.
 func (s *Store) batchGet(keys []item, each func(item)) []func(context.Context) error {
+	return s.batchGetRead(keys, true, each)
+}
+
+// batchGetRead is [Store.batchGet] with the choice of a strongly consistent read (one read unit for each key) or an
+// eventually consistent one (half).
+func (s *Store) batchGetRead(keys []item, consistent bool, each func(item)) []func(context.Context) error {
 	var tasks []func(context.Context) error
 
 	for chunk := range chunksOf(keys) {
-		tasks = append(tasks, func(ctx context.Context) error { return s.getChunk(ctx, chunk, each) })
+		tasks = append(tasks, func(ctx context.Context) error { return s.getChunk(ctx, chunk, consistent, each) })
 	}
 
 	return tasks
 }
 
-func (s *Store) getChunk(ctx context.Context, keys []item, each func(item)) error {
+func (s *Store) getChunk(ctx context.Context, keys []item, consistent bool, each func(item)) error {
 	pending := keys
 
 	for round := range maxBatchRounds {
@@ -138,7 +144,7 @@ func (s *Store) getChunk(ctx context.Context, keys []item, each func(item)) erro
 		out, err := s.client.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{
 			RequestItems: map[string]types.KeysAndAttributes{s.table: {
 				Keys:                     pending,
-				ConsistentRead:           aws.Bool(true),
+				ConsistentRead:           aws.Bool(consistent),
 				ProjectionExpression:     aws.String(nameProject),
 				ExpressionAttributeNames: names(),
 			}},

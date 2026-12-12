@@ -12,7 +12,7 @@ import (
 // The names of the expression placeholders, and the expressions that the reads send.
 const (
 	nameCondExp  = "#exp"
-	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk"
+	nameProject  = "#pk, #sk, #n, #c, #at, #exp, #gpk, #gsk, #pass, #final, #confirmed, #parts, #gen"
 	nameCounts   = "#c"
 	filterLive   = "attribute_not_exists(#exp) OR #exp > :now"
 	valNow       = ":now"
@@ -25,14 +25,19 @@ const (
 // names are the placeholders of the attribute names that the expressions use.
 func names() map[string]string {
 	return map[string]string{
-		"#pk":       dynamoschema.AttrPK,
-		"#sk":       dynamoschema.AttrSK,
-		"#n":        dynamoschema.AttrN,
-		nameCounts:  dynamoschema.AttrCounts,
-		"#at":       dynamoschema.AttrAt,
-		nameCondExp: dynamoschema.AttrExp,
-		"#gpk":      dynamoschema.AttrGPK,
-		"#gsk":      dynamoschema.AttrGSK,
+		"#pk":        dynamoschema.AttrPK,
+		"#sk":        dynamoschema.AttrSK,
+		"#n":         dynamoschema.AttrN,
+		nameCounts:   dynamoschema.AttrCounts,
+		"#at":        dynamoschema.AttrAt,
+		nameCondExp:  dynamoschema.AttrExp,
+		"#gpk":       dynamoschema.AttrGPK,
+		"#gsk":       dynamoschema.AttrGSK,
+		"#pass":      dynamoschema.AttrPass,
+		"#final":     dynamoschema.AttrFinal,
+		"#confirmed": dynamoschema.AttrConfirmed,
+		"#parts":     dynamoschema.AttrParts,
+		"#gen":       dynamoschema.AttrGen,
 	}
 }
 
