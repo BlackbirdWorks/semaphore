@@ -376,7 +376,7 @@ func (s *Store) WriteMeta(ctx context.Context, lease *store.Lease, key string, m
 	write := &segmentadmin.MetaWrite{
 		UpdatedAt: meta.UpdatedAt.UTC().Format(time.RFC3339Nano), Layout: string(meta.Layout), Mode: string(meta.Mode),
 		Members: meta.Members, HasMembers: meta.HasMembers, ClearPending: meta.ClearPending,
-		VersionOnly: meta.VersionOnly,
+		VersionOnly: meta.VersionOnly, Epoch: meta.Epoch,
 	}
 	if meta.CountSet != nil {
 		write.CountKey = meta.CountSet.Key
@@ -461,7 +461,7 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 
 	return store.Meta{
 		UpdatedAt: decoded.UpdatedAt, Layout: store.Layout(decoded.Layout), Mode: store.Mode(decoded.Mode),
-		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers,
+		Version: decoded.Version, Members: decoded.Members, HasMembers: decoded.HasMembers, Epoch: decoded.Epoch,
 		Pending: pending,
 	}, true, nil
 }

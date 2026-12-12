@@ -57,6 +57,10 @@ var (
 	// (READONLY: a replica, or the secondary region of a global datastore). Nothing was written. A repeat fails the
 	// same way: point the writer at the endpoint of the primary.
 	ErrReadOnly = errors.New("the store is read-only")
+	// ErrNoPermission is wrapped by the error of a store command that the server refused because the user may not run
+	// it (NOPERM: the ACL of the writer user lacks a command or a key pattern). The text of the server names the
+	// command. Nothing is repaired by a repeat: change the ACL of the user.
+	ErrNoPermission = errors.New("the user of the store may not run the command")
 	// ErrStore is the root of the errors of a store command. The command is named, never its arguments.
 	ErrStore = errors.New("segment store")
 )
@@ -141,6 +145,10 @@ type MetaWrite struct {
 	// ClearPending is the pending id that the write ends: the field is removed in the same step when it still holds
 	// this id (a newer one stays). Empty removes nothing.
 	ClearPending string
+	// Epoch is the identity that the record gets when it has none (an HGET and then an HSET in the same step): a
+	// record that has one
+	// keeps it, so two writers that create the record at once end with one. Empty sets nothing.
+	Epoch string
 	// CountKey is a set whose members the server counts in the same step as the write, for the count: Members and
 	// HasMembers are then not used. The set must lie in the slot of the metadata key. Empty counts nothing.
 	CountKey string
@@ -341,15 +349,26 @@ func ScriptVerb(remove bool) string {
 // codeReadOnly is the code word of the reply of a server that refuses a write because it is a replica.
 const codeReadOnly = "READONLY"
 
+// codeNoPerm is the code word of the reply of a server whose ACL refuses the command or the key to the user. A command
+// that a script calls is refused with a reply of ERR instead (ACL failure in script: User x has no permissions to run
+// the 'cmd' command), so that text counts too.
+const (
+	codeNoPerm = "NOPERM"
+	noPermText = "has no permissions to run"
+)
+
 // StoreErr marks an error of a store command: the command and the cause, never a key or an id. A reply of WRONGTYPE
 // also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage exporters use too) also
-// matches [ErrReadOnly]. Every adapter of the writer uses it, so that the classes are the same for all of them.
+// matches [ErrReadOnly], and one of NOPERM matches [ErrNoPermission]. Every adapter of the writer uses it, so that
+// the classes are the same for all of them.
 func StoreErr(command string, err error) error {
 	switch {
 	case strings.Contains(err.Error(), "WRONGTYPE"):
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrWrongType, err)
 	case replycode.Of(err.Error()) == codeReadOnly:
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrReadOnly, err)
+	case replycode.Of(err.Error()) == codeNoPerm || strings.Contains(err.Error(), noPermText):
+		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrNoPermission, err)
 	}
 
 	return fmt.Errorf("%w: %s: %w", ErrStore, command, err)

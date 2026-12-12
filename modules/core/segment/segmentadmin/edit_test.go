@@ -636,6 +636,8 @@ func TestSyncRound_stamp(t *testing.T) {
 	const (
 		metaKey  = "semaphore:segment:{vip}:meta"
 		layoutOf = "set"
+		epochA   = "epoch-a"
+		epochB   = "epoch-b"
 	)
 
 	tests := []struct {
@@ -651,10 +653,60 @@ func TestSyncRound_stamp(t *testing.T) {
 				version, err := store.WriteMeta(
 					t.Context(),
 					admintest.Unguarded(), metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochA},
+				)
+				require.NoError(t, err)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, version, source))
+			},
+			wantOutcome: segmentadmin.OutcomeUnchanged,
+		},
+		{
+			name: "the stamp of the same version of another record (the record was lost and created again)",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				version, err := store.WriteMeta(
+					t.Context(),
+					admintest.Unguarded(), metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochB},
+				)
+				require.NoError(t, err)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, version, source))
+			},
+			wantOutcome: segmentadmin.OutcomeChanged,
+		},
+		{
+			name: "a record with no epoch never matches a stamp",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				version, err := store.WriteMeta(
+					t.Context(),
+					admintest.Unguarded(), metaKey,
 					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
 				)
 				require.NoError(t, err)
-				store.Put(sourceKey, segmentadmin.FingerprintStamp(version, source))
+				store.Put(sourceKey, segmentadmin.FingerprintStamp("", version, source))
+			},
+			wantOutcome: segmentadmin.OutcomeChanged,
+		},
+		{
+			name: "a second write keeps the epoch of the record",
+			prepare: func(t *testing.T, store *admintest.Fake, source string) {
+				t.Helper()
+
+				_, err := store.WriteMeta(
+					t.Context(), admintest.Unguarded(), metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochA},
+				)
+				require.NoError(t, err)
+
+				version, err := store.WriteMeta(
+					t.Context(), admintest.Unguarded(), metaKey,
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochB},
+				)
+				require.NoError(t, err)
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, version, source))
 			},
 			wantOutcome: segmentadmin.OutcomeUnchanged,
 		},
@@ -663,18 +715,18 @@ func TestSyncRound_stamp(t *testing.T) {
 			prepare: func(t *testing.T, store *admintest.Fake, source string) {
 				t.Helper()
 
-				store.Put(sourceKey, segmentadmin.FingerprintStamp(1, source))
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, 1, source))
 
 				_, err := store.WriteMeta(
 					t.Context(),
 					admintest.Unguarded(), metaKey,
-					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochA},
 				)
 				require.NoError(t, err)
 				_, err = store.WriteMeta(
 					t.Context(),
 					admintest.Unguarded(), metaKey,
-					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochA},
 				)
 				require.NoError(t, err)
 			},
@@ -688,10 +740,10 @@ func TestSyncRound_stamp(t *testing.T) {
 				version, err := store.WriteMeta(
 					t.Context(),
 					admintest.Unguarded(), metaKey,
-					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf},
+					&segmentadmin.MetaWrite{UpdatedAt: "x", Layout: layoutOf, Epoch: epochA},
 				)
 				require.NoError(t, err)
-				store.Put(sourceKey, segmentadmin.FingerprintStamp(version, source))
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, version, source))
 
 				_, err = store.SetPending(t.Context(), admintest.Unguarded(), metaKey, "dead")
 				require.NoError(t, err)
@@ -703,7 +755,7 @@ func TestSyncRound_stamp(t *testing.T) {
 			prepare: func(t *testing.T, store *admintest.Fake, source string) {
 				t.Helper()
 
-				store.Put(sourceKey, segmentadmin.FingerprintStamp(0, source))
+				store.Put(sourceKey, segmentadmin.FingerprintStamp(epochA, 0, source))
 
 				_, err := store.SetPending(t.Context(), admintest.Unguarded(), metaKey, "dead")
 				require.NoError(t, err)

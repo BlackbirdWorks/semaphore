@@ -96,6 +96,10 @@ func (s *session) metaLines(ctx context.Context, lines []string) ([]string, erro
 		lines = append(lines, "meta version: "+strconv.FormatInt(meta.Version, 10),
 			"meta updatedAt: "+meta.UpdatedAt.UTC().Format(time.RFC3339))
 
+		if meta.Epoch != "" {
+			lines = append(lines, "meta epoch: "+meta.Epoch)
+		}
+
 		if meta.HasMembers {
 			lines = append(lines, "meta members: "+strconv.FormatInt(meta.Members, 10))
 		}

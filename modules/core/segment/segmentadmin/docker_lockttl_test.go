@@ -88,7 +88,20 @@ func TestDocker_importLockLife(t *testing.T) {
 		assert.LessOrEqual(t, lock, minuteMS, "the lock never lives longer than a minute (look %d)", i)
 	}
 
-	assert.Greater(t, temps[len(temps)-1], minuteMS, "the temporary key keeps its own, longer, ttl")
+	// the batch size is 10: the key is created when the first batch is sent, which happens as line 11 starts
+	const firstBatch = 10
+
+	require.Greater(t, len(temps), firstBatch)
+
+	for i, tmp := range temps[:firstBatch] {
+		assert.EqualValues(t, segmentadmin.TTLMissing, tmp, "no temporary key before the first batch (look %d)", i)
+	}
+
+	for i, tmp := range temps[firstBatch:] {
+		assert.Positive(t, tmp, "the temporary key has an expiry (look %d; PTTL is -1 without one)", i+firstBatch)
+		assert.Greater(t, tmp, minuteMS, "the temporary key keeps its own, longer, ttl (look %d)", i+firstBatch)
+		assert.LessOrEqual(t, tmp, time.Hour.Milliseconds(), "the ttl of the temporary key is the one that was asked")
+	}
 }
 
 // TestDocker_importDeadRun: a run that died with the lock leaves it for its LockTTL; the next import is refused while

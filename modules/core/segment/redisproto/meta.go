@@ -23,6 +23,11 @@ const (
 	// MetaFieldPending is the id of a change that the SDK has begun and not yet announced; it is removed when the
 	// announcement is done. A reader ignores it.
 	MetaFieldPending = "pending"
+	// MetaFieldEpoch is the identity of the record: a random id that the first write of the record sets and no later
+	// write changes. A record that is lost and created again has another one, so a reader that kept something about the
+	// record (the CLI keeps a stamp of the source it imported) can tell the new record from the old. A record written
+	// before the field existed has none; the next write of the SDK adds it. A reader that does not need it ignores it.
+	MetaFieldEpoch = "epoch"
 )
 
 // ErrBadMeta is returned for a metadata hash that cannot be read: a missing or malformed field.
@@ -48,6 +53,8 @@ type Meta struct {
 	Layout string
 	// Mode is "snapshot" or "lookup".
 	Mode string
+	// Epoch is the identity of the record (see [MetaFieldEpoch]); empty for a record that has none.
+	Epoch string
 	// Version grows by one for each change: a reader that sees a larger value than the one it holds knows the members
 	// changed.
 	Version int64
@@ -89,6 +96,10 @@ func DecodeMeta(pairs []string) (Meta, error) {
 			meta.Layout = value
 		case MetaFieldMode:
 			meta.Mode = value
+		case MetaFieldEpoch:
+			meta.Epoch = value
+
+			continue // not one of the required fields
 		default:
 			continue
 		}

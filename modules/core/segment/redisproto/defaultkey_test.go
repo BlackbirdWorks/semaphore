@@ -1,6 +1,7 @@
 package redisproto_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -91,6 +92,14 @@ func TestDecodeMeta(t *testing.T) {
 			name: "complete, in UTC", pairs: good,
 			want: redisproto.Meta{
 				Version: 7, Members: 12, HasMembers: true, Layout: "set", Mode: modeLookup,
+				UpdatedAt: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
+			},
+		},
+		{
+			name:  "with an epoch: the record reads as before and keeps it",
+			pairs: slices.Concat(good, []string{"epoch", "epoch-a"}),
+			want: redisproto.Meta{
+				Version: 7, Members: 12, HasMembers: true, Layout: metaSet, Mode: modeLookup, Epoch: "epoch-a",
 				UpdatedAt: time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC),
 			},
 		},

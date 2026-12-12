@@ -60,6 +60,8 @@
 //
 //   - [ErrReadOnly]: the endpoint is a replica and refused the write; nothing was written and a repeat fails the same
 //     way. Point the writer at the writable endpoint; on a Global Datastore that is the primary region.
+//   - [ErrNoPermission]: the ACL of the store user refused a command; the text names it. A repeat fails the same way:
+//     change the ACL (see the writer ACL in the user guide).
 //   - [ErrLockLost]: another writer took the lock while the call ran; the rest was not written. Call again.
 //   - [ErrStale]: [Diff.Apply] found the segment changed since the diff. Nothing was written: compute the diff again.
 //   - [ErrApplied]: a [Diff] is applied once.

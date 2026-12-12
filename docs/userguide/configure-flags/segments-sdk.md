@@ -188,6 +188,7 @@ metadata is in the slot of the default key of a set.
 | `members` | Number of members after the change. Left out when a `keys` segment of over 100,000 ids was changed by `Add` or `Remove`, because counting it would scan every key |
 | `layout` | `set` or `keys` |
 | `mode` | `snapshot` or `lookup` |
+| `epoch` | A random id that the first write of the record sets (in the same step, so two writers that create it at once end with one) and no later write changes. A record that is lost and written again has another one. A record written before the field existed has none, and its next write sets it. The relay ignores it |
 
 - A call that changes nothing does not touch it, unless the record is missing or says another count than the store
   holds (for example after a writer died): then the call records it and announces it once.
@@ -222,6 +223,10 @@ metadata is in the slot of the default key of a set.
   - A store that is read-only (a replica) refuses every write: the call returns `ErrReadOnly` at once, with nothing
     written, and does not try again. On a global datastore (ElastiCache Global Datastore) the writer must point at the
     endpoint of the primary region.
+  - A command that the ACL of the user refuses (`NOPERM`) returns `ErrNoPermission` (it also matches `ErrStore`), and
+    the text of the error is the server's, which names the command. The call does not try again. Members may already
+    be written when the refusal comes at the metadata: fix the ACL (see the writer ACL in the segment tool page), then
+    call again.
   - A lock that is lost is a known loss: the call returns `ErrLockLost` (inside `ErrPartial` when members were
     already written) and writes nothing more, not even a signal. The mark that it set stays; the new holder, or a
     `Bump`, tells the relays.

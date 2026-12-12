@@ -87,9 +87,13 @@ dry run: nothing written
   failed leaves no fingerprint, so the same command again does the round.
 - `sync --diff` imports a changed S3 source with the difference. The fingerprint of the source is recorded after the
   members are written.
-- The fingerprint is stored with the version that the metadata had when the run finished (the one its own record
-  produced, or, for a difference import that changed nothing, the one it read under its lock). `sync` skips a source only
-  when the stored version is still the current one and the metadata holds no pending mark. Any later change by any writer
+- The fingerprint is stored with the epoch and the version that the metadata had when the run finished (the ones its own
+  record produced, or, for a difference import that changed nothing, the ones it read under its lock), as
+  `epoch|version|fingerprint`. The epoch is the random id of the metadata record (see `stat`): a record that was lost and
+  written again has another one, so a segment that was rebuilt by another writer up to the same version number is not
+  mistaken for the one that was imported. `sync` skips a source only when the stored epoch and version are still the
+  current ones and the metadata holds no pending mark. A segment whose record was written before the epoch existed has
+  none: the first `sync` after an upgrade imports once more, and that write sets the epoch. A writer of an older release that creates a record writes none, so `sync` imports on every round until a writer of this release writes the segment: upgrade every writer before relying on `sync` skipping. Any later change by any writer
   (the SDK, `add`, `remove`, another import, `bump`) moves the version, and a writer that began a change and died leaves
   its pending mark: either way the next `sync` of the source does its work again. The only cost is one unneeded import.
 - A difference import reads the whole input before its first write. An input that reports a read error (a connection
@@ -105,6 +109,7 @@ any:
 ```text
 meta version: 3
 meta updatedAt: 2026-12-10T12:00:00Z
+meta epoch: <epoch>
 meta members: 120
 meta layout: set
 meta mode: snapshot
@@ -172,7 +177,8 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
 | `--max-line-bytes` | int | `65536` | Longest line |
-| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The import lock has its own life of one minute, renewed by every batch, so a killed import blocks the segment for a minute at most |
+| `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The writer lock has its own life, see `--lock-ttl` |
+| `--lock-ttl` | duration | `1m` | `import`, `sync`, `add`, `remove`: life of the writer lock. The command renews it while it reads and writes, so a killed command blocks the segment for this long at most. One second or more: a smaller value is refused with `segments.ErrBadOptions` and nothing is written. The SDK option is `segments.WithLockTTL` |
 | `--allow-empty` | bool | `false` | Accept an input with no id. The segment is then emptied |
 | `--diff` | bool | `false` | `import`, `sync`: write only the difference (always so for a `keys` layout) |
 | `--dry-run` | bool | `false` | `import`: read and check the input, write nothing. With the difference, print the planned counts |

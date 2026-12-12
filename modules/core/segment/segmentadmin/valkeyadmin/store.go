@@ -538,6 +538,7 @@ func (s *Store) WriteMeta(
 		segmentadmin.ScriptFlag(meta.HasMembers),
 		meta.ClearPending,
 		segmentadmin.ScriptFlag(meta.VersionOnly),
+		meta.Epoch,
 	}
 
 	keys := []string{lock, key}

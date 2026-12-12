@@ -94,7 +94,7 @@ func TestWriter_AddRemove(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Announced = ""
+			rep.Announced, rep.MetaEpoch = "", "" // both are random
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, nonNil(tt.wantMembers), nonNil(mem.Members(ref)))
@@ -103,7 +103,10 @@ func TestWriter_AddRemove(t *testing.T) {
 
 			if tt.wantMeta != nil {
 				metaKey := map[string]string{segVIP: vipMeta, segCats: catsMeta}[tt.segment]
-				assert.Equal(t, tt.wantMeta, mem.Hash(metaKey))
+				hash := mem.Hash(metaKey)
+				delete(hash, "epoch") // random: TestWriter_epoch asserts it
+
+				assert.Equal(t, tt.wantMeta, hash)
 			}
 		})
 	}
@@ -218,7 +221,7 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Announced = ""
+			rep.Announced, rep.MetaEpoch = "", "" // both are random
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantMembers, mem.Members(ref))
@@ -406,7 +409,7 @@ func TestWriter_AddFromRemoveFrom(t *testing.T) {
 
 			require.NoError(t, err)
 
-			rep.Announced = ""
+			rep.Announced, rep.MetaEpoch = "", "" // both are random
 
 			assert.Equal(t, tt.want, *rep)
 			assert.Equal(t, tt.wantMembers, mem.Members(ref))
