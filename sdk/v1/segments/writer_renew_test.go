@@ -142,7 +142,7 @@ func TestWriter_lockRenewedDuringLongReads(t *testing.T) {
 			ctl: ctl, line: line, wait: true, ids: []string{"a", "b", "c", "d"}, step: 25 * time.Second,
 		}
 
-		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.NoError(t, err)
 
 		assert.Equal(t, int64(4), rep.Added)
@@ -180,7 +180,7 @@ func TestWriter_lockLostDuringLongReads(t *testing.T) {
 			mem.Hold(refOf(segVIP), otherToken)
 		})
 
-		_, err := writer.SetFrom(line.ctx(t), segVIP, src)
+		_, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Empty(t, mem.Members(refOf(segVIP)))
 	})
@@ -230,7 +230,7 @@ func strictRenewRow(t *testing.T, nobody bool, wantMembers []string) {
 
 		line.followRenewals(mem, otherWriterTakesAndLeaves(t, mem, nobody))
 
-		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Equal(t, wantMembers, mem.Members(refOf(segVIP)))
 		assert.Zero(t, rep.Added)
@@ -320,7 +320,7 @@ func TestWriter_renewFailureWithoutAnAnswer(t *testing.T) {
 
 		mem.Fail("RENEW", 1) // the first renewal
 
-		_, err := writer.AddFrom(line.ctx(t), segVIP, src)
+		_, err := writer.AddFrom(line.ctx(t), segVIP, stream(src))
 		require.NoError(t, err)
 		require.NotErrorIs(t, err, segments.ErrLockLost)
 
@@ -385,14 +385,16 @@ func TestWriter_lockLostAtTheEnd(t *testing.T) {
 
 		line := newKeeperLine()
 		writer := newWriter(t, mem, segments.WithLockTTL(time.Minute), segments.WithSwapShare(0))
-		src := &slowSource{ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: []string{"a"}, step: 25 * time.Second}
+		src := &slowSource{
+			ctl: ctl, line: line, wait: true, twice: true, loses: true, ids: []string{"a"}, step: 25 * time.Second,
+		}
 
 		line.followRenewals(mem, func() {
 			mem.Expire(refOf(segVIP))
 			mem.Hold(refOf(segVIP), otherToken)
 		})
 
-		rep, err := writer.SetFrom(line.ctx(t), segVIP, src)
+		rep, err := writer.SetFrom(line.ctx(t), segVIP, stream(src))
 		require.ErrorIs(t, err, segments.ErrLockLost)
 		assert.Zero(t, rep.Added+rep.Removed)
 		assert.Empty(t, writeCalls(mem), "nothing was written")

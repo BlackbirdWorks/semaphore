@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -143,6 +142,3 @@ func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definit
 
 // ErrBadReply is returned when a store answers with something that is not what was asked.
 var ErrBadReply = store.ErrBadReply
-
-// Record is one input line, see [segmentadmin.Record].
-type Record = segmentadmin.Record

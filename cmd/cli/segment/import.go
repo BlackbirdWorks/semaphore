@@ -359,7 +359,7 @@ func (s *session) diff(
 		calls = append(calls, segments.WithDryRun())
 	}
 
-	rep, err := writer.SetFrom(ctx, opts.Segment, src, calls...)
+	rep, err := writer.SetFrom(ctx, opts.Segment, idStream(src), calls...)
 	if err != nil {
 		return rep, fmt.Errorf("set the members: %w", err)
 	}

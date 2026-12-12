@@ -2,12 +2,16 @@ package segments_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"iter"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -104,4 +108,36 @@ func markUnderLock(
 	}
 
 	return mark, nil
+}
+
+// pulling is an input that is read one record at a time, and ends with [io.EOF].
+type pulling interface {
+	Next() (segmentadmin.Record, error)
+}
+
+// stream gives a pulling input as the stream that the streaming calls take.
+func stream(src pulling) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for {
+			rec, err := src.Next()
+			if errors.Is(err, io.EOF) {
+				return
+			}
+
+			if !yield(rec.ID, err) {
+				return
+			}
+		}
+	}
+}
+
+// list gives ids as the stream that the streaming calls take.
+func list(ids []string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for _, id := range ids {
+			if !yield(id, nil) {
+				return
+			}
+		}
+	}
 }

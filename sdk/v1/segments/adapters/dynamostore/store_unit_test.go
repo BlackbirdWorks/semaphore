@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamostore"
@@ -1143,7 +1142,7 @@ func TestWriter_normalizesIDs(t *testing.T) {
 			t.Parallel()
 
 			env := newUnit(t)
-			writer := env.writer(t, segments.WithNormalize(resolver.NormalizeTrimLower))
+			writer := env.writer(t, segments.WithNormalize(segments.NormalizeTrimLower))
 
 			_, err := writer.Add(instantCtx(t), name, []string{"  ABC ", "abc", "Def"})
 			require.NoError(t, err)

@@ -2,7 +2,7 @@ package segmenttest
 
 import (
 	"context"
-	"io"
+	"iter"
 	"testing"
 	"time"
 
@@ -233,24 +233,19 @@ func (r *reference) likeReference(ctx context.Context, tb testing.TB, raw Raw, l
 type lifeSource struct {
 	check func()
 	ids   []string
-	done  bool
 }
 
-func (s *lifeSource) Next() (segmentadmin.Record, error) {
-	if !s.done {
-		s.done = true
-
+// all is the input of the call: the check runs once, when the call asks for the first id.
+func (s *lifeSource) all() iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
 		s.check()
+
+		for _, id := range s.ids {
+			if !yield(id, nil) {
+				return
+			}
+		}
 	}
-
-	if len(s.ids) == 0 {
-		return segmentadmin.Record{}, io.EOF
-	}
-
-	id := s.ids[0]
-	s.ids = s.ids[1:]
-
-	return segmentadmin.Record{ID: id}, nil
 }
 
 func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
@@ -316,9 +311,9 @@ func runLockInCall(t *testing.T, newStore func(t *testing.T) (store.Store, Raw))
 					return nil
 				}))
 			case tt.remove:
-				_, err = writer.RemoveFrom(ctx, ref.Name, &lifeSource{ids: []string{"a"}, check: check})
+				_, err = writer.RemoveFrom(ctx, ref.Name, (&lifeSource{ids: []string{"a"}, check: check}).all())
 			default:
-				_, err = writer.AddFrom(ctx, ref.Name, &lifeSource{ids: []string{"a"}, check: check})
+				_, err = writer.AddFrom(ctx, ref.Name, (&lifeSource{ids: []string{"a"}, check: check}).all())
 			}
 
 			require.NoError(t, err)
@@ -343,7 +338,7 @@ func runLockDefault(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		ruler.likeReference(ctx, t, raw, lockKey, "default life")
 	}}
 
-	_, err := writer.AddFrom(ctx, ref.Name, src)
+	_, err := writer.AddFrom(ctx, ref.Name, src.all())
 	require.NoError(t, err)
 	assert.True(t, checked)
 	assert.Equal(t, time.Minute, segments.DefaultLockTTL)

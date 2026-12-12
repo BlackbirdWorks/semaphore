@@ -76,7 +76,7 @@ Use the same definitions as in your segments file. `segments.NewFromDocument(sto
 of. Segments of other connections are not known to this writer (`ErrUnknownSegment`): make one writer for each
 connection. The name may be empty when the document uses one connection only; with several, the error names them.
 If the relay's connection has a `keyPrefix`, pass
-`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize` and `segments.WithMaxIDBytes`
+`segments.WithKeyPrefix`; if its resolver normalizes ids, pass `segments.WithNormalize(segments.NormalizeTrimLower)` and `segments.WithMaxIDBytes`
 with the same values, because the relay looks an id up as it normalizes it.
 
 ## What a change does
@@ -130,7 +130,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 
 | Call | What it does |
 |---|---|
-| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids |
+| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`) |
 | `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
@@ -244,7 +244,7 @@ metadata is in the slot of the default key of a set.
   - On DynamoDB see [the lock](#dynamodb) below: clocks of the writers must agree within a few seconds.
 - An empty list fails with `ErrEmptyInput`, so a bug cannot wipe a segment. Pass `segments.WithAllowEmpty()` to allow it.
 - `segments.WithDryRun()` reports what would change and writes nothing: no lock, no pending mark, no metadata.
-- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a source that fails)
+- `Set` reads the whole list before its first write: a list that breaks half way (`SetFrom` with a stream that yields an error)
   changes nothing. `AddFrom` and `RemoveFrom` write as they read, one chunk at a time (`segments.WithBatchSize` times
   `segments.WithPipeline` ids): a source that fails before the first chunk is full changes nothing, and a later failure
   returns `ErrPartial` with what was applied.

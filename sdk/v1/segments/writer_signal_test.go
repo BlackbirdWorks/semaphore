@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -269,7 +268,7 @@ func TestWriter_Set_normalisedDuplicates(t *testing.T) {
 		rep, err := newWriter(
 			t,
 			mem,
-			segments.WithNormalize(resolver.NormalizeTrimLower),
+			segments.WithNormalize(segments.NormalizeTrimLower),
 		).Set(instantCtx(t), segVIP, input)
 		require.NoError(t, err)
 

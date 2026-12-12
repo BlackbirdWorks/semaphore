@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"slices"
 	"strconv"
@@ -837,13 +838,19 @@ func sdkPaths(ctx context.Context, backend segments.Store) []func() error {
 		return []func() error{func() error { return wrapStep("writer", err) }}
 	}
 
-	list := func(prefix string, n int) segments.Source {
+	list := func(prefix string, n int) iter.Seq2[string, error] {
 		ids := make([]string, n)
 		for i := range ids {
 			ids[i] = prefix + strconv.Itoa(i)
 		}
 
-		return segments.NewSource(ids)
+		return func(yield func(string, error) bool) {
+			for _, id := range ids {
+				if !yield(id, nil) {
+					return
+				}
+			}
+		}
 	}
 
 	call := func(do func() (*segments.Report, error)) func() error {

@@ -11,8 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -185,7 +183,7 @@ func setCases1() []setCase {
 		{
 			name: "a list of rejected lines is refused too", segment: segVIP, seed: []string{"a"},
 			input: []string{"", newlineID}, wantErr: segments.ErrEmptyInput, wantMembers: []string{"a"},
-			want: segments.Report{Read: 2, Rejected: segmentadmin.Rejections{Empty: 1, Invalid: 1}},
+			want: segments.Report{Read: 2, Rejected: segments.Rejections{Empty: 1, Invalid: 1}},
 		},
 	}
 }
@@ -213,7 +211,7 @@ func setCases2() []setCase {
 			wantMeta: metaOf("2", layoutSet, "snapshot"),
 			want: segments.Report{
 				Read: 5, Accepted: 4, Added: 1, Unchanged: 1, Duplicates: 2, Writes: 1, MetaVersion: 1,
-				Rejected: segmentadmin.Rejections{Empty: 1},
+				Rejected: segments.Rejections{Empty: 1},
 			},
 		},
 		{
@@ -223,14 +221,14 @@ func setCases2() []setCase {
 			input:   []string{spacedA, "B", tooLong, "\xff"},
 			opts: append(
 				inPlace(),
-				segments.WithNormalize(resolver.NormalizeTrimLower),
+				segments.WithNormalize(segments.NormalizeTrimLower),
 				segments.WithMaxIDBytes(4),
 			),
 			wantMembers: []string{"a", "b"},
 			seedMeta:    true,
 			want: segments.Report{
 				Read: 4, Accepted: 2, Unchanged: 2, ObservedVersion: 1,
-				Rejected: segmentadmin.Rejections{TooLong: 1, Invalid: 1},
+				Rejected: segments.Rejections{TooLong: 1, Invalid: 1},
 			},
 		},
 		{
@@ -494,7 +492,7 @@ func TestWriter_Set_source(t *testing.T) {
 
 	mem := segmentstest.NewMemory()
 
-	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(instantCtx(t), segVIP, failing{})
+	_, err := newWriter(t, mem, segments.WithSwapShare(0)).SetFrom(instantCtx(t), segVIP, stream(failing{}))
 	require.ErrorIs(t, err, errSource)
 	assert.Empty(t, mem.Members(refOf(segVIP)))
 	assert.False(t, mem.Held(refOf(segVIP)))

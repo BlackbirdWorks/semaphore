@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -44,7 +43,7 @@ func TestWriter_AddRemove(t *testing.T) {
 			wantMeta:    metaOf("3", layoutSet, "snapshot"),
 			want: segments.Report{
 				Read: 4, Accepted: 3, Added: 2, Unchanged: 1, Writes: 1, MetaVersion: 1,
-				Rejected: segmentadmin.Rejections{Empty: 1},
+				Rejected: segments.Rejections{Empty: 1},
 			},
 		},
 		{
@@ -204,7 +203,7 @@ func TestWriter_AddRemove_normalised(t *testing.T) {
 			ref := refOf(tt.segment)
 			mem.Seed(ref, tt.seed...)
 
-			writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
+			writer := newWriter(t, mem, segments.WithNormalize(segments.NormalizeTrimLower))
 
 			var (
 				rep *segments.Report
@@ -400,9 +399,9 @@ func TestWriter_AddFromRemoveFrom(t *testing.T) {
 			)
 
 			if tt.remove {
-				rep, err = writer.RemoveFrom(instantCtx(t), segPlain, segments.NewSource(tt.input))
+				rep, err = writer.RemoveFrom(instantCtx(t), segPlain, list(tt.input))
 			} else {
-				rep, err = writer.AddFrom(instantCtx(t), segPlain, segments.NewSource(tt.input))
+				rep, err = writer.AddFrom(instantCtx(t), segPlain, list(tt.input))
 			}
 
 			require.NoError(t, err)

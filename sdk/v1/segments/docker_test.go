@@ -210,7 +210,7 @@ func newEnv(t *testing.T) *env {
 	backend, err := valkeystore.New(client)
 	require.NoError(t, err)
 
-	writer, err := segments.New(backend, definitions(), segments.WithNormalize(resolver.NormalizeTrimLower))
+	writer, err := segments.New(backend, definitions(), segments.WithNormalize(segments.NormalizeTrimLower))
 	require.NoError(t, err)
 
 	clk := &manualClock{}

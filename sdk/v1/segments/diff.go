@@ -17,12 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// Source gives the members of a call one at a time, and [io.EOF] at the end. [NewSource] makes one of a slice;
-// [segmentadmin.NewReader] reads lines or CSV from a file or a pipe.
-type Source = segmentadmin.Source
-
-// NewSource returns a [Source] of ids that are already separated.
-func NewSource(ids []string) *segmentadmin.SliceSource { return segmentadmin.NewSliceSource(ids) }
+// source gives the members of a call one at a time, and [io.EOF] at the end.
+type source = segmentadmin.Source
 
 // member states of the map that a diff builds.
 const (
@@ -112,18 +108,24 @@ func (w *Writer) begin(name string, calls []CallOption) (*run, error) {
 // Set makes the members of the segment exactly the given list: it reads what the store holds, compares, and sends
 // only what differs, under the lock of the segment. The same list again writes nothing and announces nothing.
 func (w *Writer) Set(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.SetFrom(ctx, name, NewSource(members), opts...)
+	return w.setHeld(ctx, name, segmentadmin.NewSliceSource(members), opts, nil)
 }
 
-// SetFrom is [Writer.Set] for a source that streams the members.
-func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+// SetFrom is [Writer.Set] for an input that streams the members. An input that yields an error ends the call with it,
+// except [Reject], which counts a line that holds no id.
+func (w *Writer) SetFrom(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	src := newSeqSource(members)
+	defer src.stop()
+
 	return w.setHeld(ctx, name, src, opts, nil)
 }
 
 // setHeld is the one path of a full write: [Writer.Set], [Writer.SetFrom] and [Diff.Apply]. A held diff (not nil) is
 // checked under the lock, once the store has been read again, and a plan that differs is refused before any write.
 func (w *Writer) setHeld(
-	ctx context.Context, name string, src Source, opts []CallOption, held *Diff,
+	ctx context.Context, name string, src source, opts []CallOption, held *Diff,
 ) (*Report, error) {
 	r, err := w.begin(name, opts)
 	if err != nil {
@@ -148,28 +150,38 @@ func (w *Writer) setHeld(
 // final list once, before the first write, as it does for [Writer.Set]: a list that would not fit (a store with a
 // limit on the size of a segment) is refused whole, and nothing is written.
 func (w *Writer) Add(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, NewSource(members), false, opts, members)
+	return w.change(ctx, name, segmentadmin.NewSliceSource(members), false, opts, members)
 }
 
-// AddFrom is [Writer.Add] for a source that streams the members.
-func (w *Writer) AddFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+// AddFrom is [Writer.Add] for an input that streams the members (see [Writer.SetFrom]).
+func (w *Writer) AddFrom(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	src := newSeqSource(members)
+	defer src.stop()
+
 	return w.change(ctx, name, src, false, opts, nil)
 }
 
 // Remove takes members out of the segment and leaves the others as they are.
 func (w *Writer) Remove(ctx context.Context, name string, members []string, opts ...CallOption) (*Report, error) {
-	return w.change(ctx, name, NewSource(members), true, opts, nil)
+	return w.change(ctx, name, segmentadmin.NewSliceSource(members), true, opts, nil)
 }
 
-// RemoveFrom is [Writer.Remove] for a source that streams the members.
-func (w *Writer) RemoveFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+// RemoveFrom is [Writer.Remove] for an input that streams the members (see [Writer.SetFrom]).
+func (w *Writer) RemoveFrom(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	src := newSeqSource(members)
+	defer src.stop()
+
 	return w.change(ctx, name, src, true, opts, nil)
 }
 
 // change applies a list that is added or removed in batches. listed is the list of an in-memory add, which the store
 // can judge before the first write; a streaming call (nil) cannot know its final size.
 func (w *Writer) change(
-	ctx context.Context, name string, src Source, remove bool, opts []CallOption, listed []string,
+	ctx context.Context, name string, src source, remove bool, opts []CallOption, listed []string,
 ) (*Report, error) {
 	r, err := w.begin(name, opts)
 	if err != nil {
@@ -363,7 +375,7 @@ func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segment
 		return "", rec.Reason
 	}
 
-	id, ok := resolver.NormalizeID(w.cfg.normalize, rec.ID)
+	id, ok := resolver.NormalizeID(w.cfg.normalize.resolver(), rec.ID)
 
 	switch {
 	case !ok:
@@ -381,7 +393,7 @@ func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segment
 
 // execute is the whole of a call that changes a segment: [run.compare] reads the store and the input and counts what
 // differs, [run.write] does what the call is for (nothing for a dry run).
-func (r *run) execute(ctx context.Context, src Source) error {
+func (r *run) execute(ctx context.Context, src source) error {
 	stale, fresh, err := r.compare(ctx, src)
 	if err != nil {
 		return err
@@ -392,7 +404,7 @@ func (r *run) execute(ctx context.Context, src Source) error {
 
 // compare reads the store and the input and tells how many members are stale (to remove) and fresh (to add). A
 // held diff is checked here, before anything is written.
-func (r *run) compare(ctx context.Context, src Source) (int64, int64, error) {
+func (r *run) compare(ctx context.Context, src source) (int64, int64, error) {
 	err := r.observe(ctx)
 	if err != nil {
 		return 0, 0, err
@@ -596,7 +608,7 @@ func (r *run) readStore(ctx context.Context) error {
 }
 
 // readInput marks the members that the list names.
-func (r *run) readInput(ctx context.Context, src Source) error {
+func (r *run) readInput(ctx context.Context, src source) error {
 	for {
 		err := ctx.Err()
 		if err != nil {
@@ -621,7 +633,7 @@ func (r *run) readInput(ctx context.Context, src Source) error {
 
 		id, reason := r.writer.accept(r.seg, &rec)
 		if reason != "" {
-			r.rep.Rejected.Add(reason)
+			r.rep.Rejected.add(reason)
 
 			continue
 		}
@@ -1131,7 +1143,7 @@ func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 
 // nextRecord reads one record of a streaming call: it stops for a context that ended and renews the lock first, because
 // the source may be slow and the lock lives a minute. The end of the input is [io.EOF], unwrapped.
-func (r *run) nextRecord(ctx context.Context, src Source) (segmentadmin.Record, error) {
+func (r *run) nextRecord(ctx context.Context, src source) (segmentadmin.Record, error) {
 	err := ctx.Err()
 	if err != nil {
 		return segmentadmin.Record{}, fmt.Errorf("stopped: %w", err)
@@ -1155,7 +1167,7 @@ func (r *run) nextRecord(ctx context.Context, src Source) (segmentadmin.Record, 
 }
 
 // applyAll reads the list and applies it in batches, without reading the store.
-func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
+func (r *run) applyAll(ctx context.Context, src source, remove bool) error {
 	size := r.writer.cfg.batch * r.writer.cfg.pipeline
 
 	flush := func() error {
@@ -1179,7 +1191,7 @@ func (r *run) applyAll(ctx context.Context, src Source, remove bool) error {
 
 		id, reason := r.writer.accept(r.seg, &rec)
 		if reason != "" {
-			r.rep.Rejected.Add(reason)
+			r.rep.Rejected.add(reason)
 
 			continue
 		}

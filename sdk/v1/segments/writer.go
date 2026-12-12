@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -103,7 +102,7 @@ const (
 // Report is what a change did. It holds counts only, never a member.
 type Report struct {
 	Version     string
-	Rejected    segmentadmin.Rejections
+	Rejected    Rejections
 	Read        int64
 	Accepted    int64
 	Added       int64
@@ -128,7 +127,7 @@ type Report struct {
 // config is what the options of [New] set.
 type config struct {
 	prefix    string
-	normalize resolver.Normalization
+	normalize Normalization
 	maxID     int
 	batch     int
 	pipeline  int
@@ -145,7 +144,7 @@ func WithKeyPrefix(prefix string) Option { return func(c *config) { c.prefix = p
 
 // WithNormalize sets how ids are normalised before they are written and looked up: the same as the resolver of the
 // relay, because the relay looks an id up as it normalises it. The default is none.
-func WithNormalize(norm resolver.Normalization) Option { return func(c *config) { c.normalize = norm } }
+func WithNormalize(norm Normalization) Option { return func(c *config) { c.normalize = norm } }
 
 // WithMaxIDBytes sets the longest id: a longer one is rejected, as the relay would not look it up. Zero means no
 // bound.
@@ -313,7 +312,7 @@ func (cfg *config) check() error {
 	}
 
 	switch cfg.normalize {
-	case "", resolver.NormalizeNone, resolver.NormalizeTrimLower:
+	case "", NormalizeNone, NormalizeTrimLower:
 	default:
 		return fmt.Errorf("%w: normalize must be none or trimLower", ErrBadOptions)
 	}

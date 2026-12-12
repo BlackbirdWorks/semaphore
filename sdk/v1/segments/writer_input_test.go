@@ -3,6 +3,7 @@ package segments_test
 import (
 	"context"
 	"errors"
+	"iter"
 	"strings"
 	"testing"
 
@@ -31,8 +32,7 @@ func (b *breaking) Next() (segmentadmin.Record, error) {
 }
 
 var (
-	_       segments.Source = (*breaking)(nil)
-	errStep                 = errors.New("step failed")
+	errStep = errors.New("step failed")
 )
 
 // writeCalls are the calls of the store that change members, metadata or the version key (the lock is not one).
@@ -127,11 +127,11 @@ func TestWriter_midInputFailure(t *testing.T) {
 
 			switch tt.call {
 			case set:
-				_, err = writer.SetFrom(instantCtx(t), tt.segment, src)
+				_, err = writer.SetFrom(instantCtx(t), tt.segment, stream(src))
 			case add:
-				_, err = writer.AddFrom(instantCtx(t), tt.segment, src)
+				_, err = writer.AddFrom(instantCtx(t), tt.segment, stream(src))
 			default:
-				_, err = writer.RemoveFrom(instantCtx(t), tt.segment, src)
+				_, err = writer.RemoveFrom(instantCtx(t), tt.segment, stream(src))
 			}
 
 			require.ErrorIs(t, err, errSource)
@@ -184,7 +184,7 @@ func TestWriter_AddFrom_midInputFailureAfterAChunk(t *testing.T) {
 
 	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithPipeline(1))
 
-	rep, err := writer.AddFrom(instantCtx(t), segVIP, &breaking{ids: []string{"x", "y"}})
+	rep, err := writer.AddFrom(instantCtx(t), segVIP, stream(&breaking{ids: []string{"x", "y"}}))
 
 	require.ErrorIs(t, err, segments.ErrPartial)
 	require.ErrorIs(t, err, errSource)
@@ -353,7 +353,7 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		src         segments.Source
+		src         iter.Seq2[string, error]
 		stepErr     error
 		wantErr     error
 		name        string
@@ -362,23 +362,23 @@ func TestWriter_Set_beforeWrite(t *testing.T) {
 		wantRuns    int
 	}{
 		{
-			name: "once before the writes", src: segments.NewSource([]string{"a", "x"}), wantRuns: 1,
+			name: "once before the writes", src: list([]string{"a", "x"}), wantRuns: 1,
 			wantMembers: []string{"a", "x"},
 		},
 		{
-			name: "not for a dry run", src: segments.NewSource([]string{"a", "x"}),
+			name: "not for a dry run", src: list([]string{"a", "x"}),
 			options: []segments.CallOption{segments.WithDryRun()}, wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "not for an input equal to the members", src: segments.NewSource([]string{"b", "a"}),
+			name: "not for an input equal to the members", src: list([]string{"b", "a"}),
 			wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "not for an input that breaks", src: &breaking{ids: []string{"a"}}, wantErr: errSource,
+			name: "not for an input that breaks", src: stream(&breaking{ids: []string{"a"}}), wantErr: errSource,
 			wantMembers: []string{"a", "b"},
 		},
 		{
-			name: "a failing step writes nothing", src: segments.NewSource([]string{"a", "x"}), stepErr: errStep,
+			name: "a failing step writes nothing", src: list([]string{"a", "x"}), stepErr: errStep,
 			wantErr: errStep, wantRuns: 1, wantMembers: []string{"a", "b"},
 		},
 	}
@@ -500,6 +500,54 @@ func TestWriter_AddRemove_inheritedMarkNoIds(t *testing.T) {
 			assert.NotContains(t, mem.Hash(vipMeta), pendingKey)
 			assert.Equal(t, "1", mem.Hash(vipMeta)[versionID])
 			assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+		})
+	}
+}
+
+// TestWriter_AddFrom_rejectedLines: a line that the input marks with Reject is counted by its reason and the call goes
+// on; any other error ends the call.
+func TestWriter_AddFrom_rejectedLines(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		input        []error
+		ids          []string
+		wantRejected segments.Rejections
+		wantRead     int64
+		wantAdded    int64
+	}{
+		{
+			name: "each reason has its own count", ids: []string{"a", "", "", "", "b"},
+			input: []error{
+				nil, segments.Reject(segments.ReasonEmpty), segments.Reject(segments.ReasonTooLong),
+				segments.Reject(segments.ReasonColumn), nil,
+			},
+			wantRejected: segments.Rejections{Empty: 1, TooLong: 1, Column: 1}, wantRead: 5, wantAdded: 2,
+		},
+		{
+			name: "an invalid line", ids: []string{"a", ""},
+			input:        []error{nil, segments.Reject(segments.ReasonInvalid)},
+			wantRejected: segments.Rejections{Invalid: 1}, wantRead: 2, wantAdded: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			lines := func(yield func(string, error) bool) {
+				for i, id := range tt.ids {
+					if !yield(id, tt.input[i]) {
+						return
+					}
+				}
+			}
+
+			rep, err := newWriter(t, segmentstest.NewMemory()).AddFrom(instantCtx(t), segPlain, lines)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantRejected, rep.Rejected)
+			assert.Equal(t, [2]int64{tt.wantRead, tt.wantAdded}, [2]int64{rep.Read, rep.Added})
 		})
 	}
 }

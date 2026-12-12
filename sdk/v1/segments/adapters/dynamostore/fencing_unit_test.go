@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"slices"
 	"strings"
 	"testing"
@@ -218,7 +219,7 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).AddFrom(instantCtx(t), segSet, segments.NewSource(idsOfLen(0, 40000)))
+				_, err := env.writer(t).AddFrom(instantCtx(t), segSet, list(idsOfLen(0, 40000)))
 
 				return err
 			},
@@ -490,7 +491,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			}
 		}
 
-		_, err := writer.AddFrom(driven, segKeys, src)
+		_, err := writer.AddFrom(driven, segKeys, stream(src))
 		require.NoError(t, err)
 		assert.Equal(t, 4, refused, "refused at every step of the 100 s read")
 
@@ -509,7 +510,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 			took = held
 		}
 
-		_, err = writer.AddFrom(driven, segKeys, stall)
+		_, err = writer.AddFrom(driven, segKeys, stream(stall))
 		require.True(t, took)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 	})
@@ -535,4 +536,31 @@ func (s *tickSource) Next() (segmentadmin.Record, error) {
 	s.ids = s.ids[1:]
 
 	return segmentadmin.Record{ID: id}, nil
+}
+
+// stream gives a tickSource as the stream that the streaming calls take.
+func stream(src *tickSource) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for {
+			rec, err := src.Next()
+			if errors.Is(err, io.EOF) {
+				return
+			}
+
+			if !yield(rec.ID, err) {
+				return
+			}
+		}
+	}
+}
+
+// list gives ids as the stream that the streaming calls take.
+func list(ids []string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		for _, id := range ids {
+			if !yield(id, nil) {
+				return
+			}
+		}
+	}
 }

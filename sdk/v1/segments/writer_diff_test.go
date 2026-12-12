@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -315,7 +314,7 @@ func TestWriter_Diff_normalises(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	mem.Seed(refOf(segPlain), "keep", oldID)
 
-	writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
+	writer := newWriter(t, mem, segments.WithNormalize(segments.NormalizeTrimLower))
 
 	diff, err := writer.Diff(instantCtx(t), segPlain, []string{" KEEP ", " New ", "new"})
 	require.NoError(t, err)

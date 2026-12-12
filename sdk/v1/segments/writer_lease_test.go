@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"testing"
 	"time"
 
@@ -46,7 +47,7 @@ func (p *probeSource) Next() (segmentadmin.Record, error) {
 
 // streaming runs one of the two streaming calls over the source.
 func streaming(
-	ctx context.Context, t *testing.T, writer *segments.Writer, remove bool, src segments.Source,
+	ctx context.Context, t *testing.T, writer *segments.Writer, remove bool, src iter.Seq2[string, error],
 ) error {
 	t.Helper()
 
@@ -94,7 +95,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 				}
 			}
 
-			err := streaming(line.ctx(t), t, first, remove, src)
+			err := streaming(line.ctx(t), t, first, remove, stream(src))
 			require.NoError(t, err)
 
 			assert.Equal(t, 4, tries)
@@ -144,7 +145,7 @@ func TestWriter_streamingStallLosesTheLock(t *testing.T) {
 				}
 			}
 
-			err := streaming(instantCtx(t), t, first, remove, src)
+			err := streaming(instantCtx(t), t, first, remove, stream(src))
 
 			require.True(t, took, "the lock had lived its minute: the second writer took it")
 			require.ErrorIs(t, err, segments.ErrLockLost)

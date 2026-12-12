@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
 var (
@@ -55,7 +57,7 @@ func (w *Writer) Diff(ctx context.Context, name string, members []string, opts .
 		return nil, err
 	}
 
-	err = r.execute(ctx, NewSource(members))
+	err = r.execute(ctx, segmentadmin.NewSliceSource(members))
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +136,7 @@ func (d *Diff) Apply(ctx context.Context) (*Report, error) {
 
 	calls := append(slices.Clone(d.opts), func(c *callConfig) { c.dryRun = false })
 
-	rep, err := d.writer.setHeld(ctx, d.name, NewSource(d.input), calls, d)
+	rep, err := d.writer.setHeld(ctx, d.name, segmentadmin.NewSliceSource(d.input), calls, d)
 	if err == nil {
 		d.applied = true
 	}

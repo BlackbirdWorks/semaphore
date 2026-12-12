@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -383,14 +384,14 @@ func TestWriter_Set_panickingSource(t *testing.T) {
 	writer := newWriter(t, mem)
 
 	require.PanicsWithValue(t, "source failed", func() {
-		_, _ = writer.SetFrom(instantCtx(t), segVIP, panicSource{})
+		_, _ = writer.SetFrom(instantCtx(t), segVIP, stream(panicSource{}))
 	})
 	assert.False(t, mem.Held(ref))
 }
 
 type panicSource struct{}
 
-func (panicSource) Next() (segments.Record, error) { panic("source failed") }
+func (panicSource) Next() (segmentadmin.Record, error) { panic("source failed") }
 
 // TestWriter_Set_keysLostReply pins that after a keys layout update whose reply was lost the metadata keeps no count:
 // the confirmed changes are not the members that the store holds.
