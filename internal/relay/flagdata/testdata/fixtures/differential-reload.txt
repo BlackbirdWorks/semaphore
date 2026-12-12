@@ -647,7 +647,7 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=0
 == toml-duplicate-key
 generation=2 flagSets=1 flags=0 lastError=""
-object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-17c26da1","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"a\": toml: key a is already defined","rejected":null,"flags":0}
+object {"since":"2025-06-15T12:00:00Z","name":"f-b8b7fb4fb9e2-17c26da1","kind":"flags","state":"invalid","checksum":"","reason":"runtime: decode: decoding the flags: flag \"f\": toml: key a is already defined","rejected":null,"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=0
 == toml-empty

@@ -32,7 +32,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = nameYAMLFlag(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
+		err = nameYAMLFailure(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
 	}
 
 	if err != nil {
@@ -130,33 +130,6 @@ func DecodeFlagsError(err error) error {
 	return fmt.Errorf("decoding the flags: %w", err)
 }
 
-// nameYAMLFlag says which flag a failure to decode a YAML file belongs to, as a JSON file does: it decodes the flags
-// one at a time and names the first one that fails. A failure that no single flag shows (a syntax error, a file that is
-// not a mapping) is err as it is.
-func nameYAMLFlag(data []byte, err error) error {
-	if err == nil {
-		return nil
-	}
-
-	var root yaml.Node
-
-	if yaml.Unmarshal(data, &root) != nil || len(root.Content) != 1 || root.Content[0].Kind != yaml.MappingNode {
-		return err
-	}
-
-	pairs := root.Content[0].Content
-
-	for i := 0; i+1 < len(pairs); i += 2 {
-		var flag DTO
-
-		if pairs[i+1].Decode(&flag) != nil {
-			return NamedFlagError(pairs[i].Value, err)
-		}
-	}
-
-	return err
-}
-
 // maxFlagKey is the number of characters of a flag key that an error repeats.
 const maxFlagKey = 64
 
@@ -164,5 +137,26 @@ const maxFlagKey = 64
 // with a quote, a line break or a great length keeps the message on one short line. err stays reachable with
 // [errors.Is] and [errors.As].
 func NamedFlagError(key string, err error) error {
-	return fmt.Errorf("flag %q: %w", stringsx.TruncateRunes(key, maxFlagKey), err)
+	return fmt.Errorf("%s: %w", flagLabel(key), err)
+}
+
+// flagLabel is `flag "key"`, the key cut and quoted as [NamedFlagError] does.
+func flagLabel(key string) string {
+	return fmt.Sprintf("flag %q", stringsx.TruncateRunes(key, maxFlagKey))
+}
+
+// nameYAMLFailure names the flags of the failure err to decode data, see [NameYAMLFlags]. The file is read again into
+// a node tree, with no decode of any flag, and only when it failed.
+func nameYAMLFailure(data []byte, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	var root yaml.Node
+
+	if yaml.Unmarshal(data, &root) != nil {
+		return err
+	}
+
+	return NameYAMLFlags(&root, err)
 }

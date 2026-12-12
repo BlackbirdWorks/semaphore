@@ -23,6 +23,7 @@ const formatJSON = "json"
 
 const (
 	flagOK   = `flag "ok"`
+	flagA    = `flag "a": `
 	flagWord = "flag "
 )
 
@@ -187,6 +188,44 @@ func TestConvertToFlagStruct_NamesTheFlag(t *testing.T) {
 			format:  formatTOML,
 			content: "['a\"b']\nvariations = 1\n",
 			want:    `flag "a\"b": `,
+		},
+		{
+			name:    "toml, a key written twice in a table",
+			format:  formatTOML,
+			content: "[a]\nversion = \"1\"\nversion = \"2\"\n",
+			want:    flagA,
+		},
+		{
+			name:    "toml, a table written twice",
+			format:  formatTOML,
+			content: "[ok]\nversion = \"1\"\n[b]\nversion = \"1\"\n[b]\nversion = \"2\"\n",
+			want:    `flag "b": `,
+			notWant: flagOK,
+		},
+		{
+			name:    "toml, a dotted table",
+			format:  formatTOML,
+			content: "[ok]\nversion = \"1\"\n[a.defaultRule]\nvariation = 1\n",
+			want:    flagA,
+			notWant: flagOK,
+		},
+		{
+			name:    "toml, an array of tables",
+			format:  formatTOML,
+			content: "[[a.targeting]]\nquery = 1\n",
+			want:    flagA,
+		},
+		{
+			name:    "toml, a dotted key written twice",
+			format:  formatTOML,
+			content: "a.version = \"1\"\na.version = \"2\"\n",
+			want:    flagA,
+		},
+		{
+			name:    "toml, a quoted key with a dot",
+			format:  formatTOML,
+			content: "[\"a.b\"]\nversion = 1\n",
+			want:    `flag "a.b": `,
 		},
 		{name: "toml, a syntax error", format: formatTOML, content: "[f", notWant: "flag "},
 	}

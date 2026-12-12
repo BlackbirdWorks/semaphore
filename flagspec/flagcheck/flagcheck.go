@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -363,6 +364,8 @@ func yamlFacts(err error) string {
 // it is dropped, and the type is taken after the last " into " (the value is cut to a few characters, and the type
 // follows it).
 func yamlTypeFact(msg string) string {
+	msg = withoutFlagLabel(msg)
+
 	match := yamlTypeOf.FindStringSubmatch(msg)
 	if match == nil {
 		if line := yamlLine.FindStringSubmatch(msg); line != nil {
@@ -378,6 +381,22 @@ func yamlTypeFact(msg string) string {
 	}
 
 	return fmt.Sprintf("line %s: cannot unmarshal a %s into %s", match[1], match[2], goType)
+}
+
+// withoutFlagLabel is the message of a yaml.TypeError without the label `flag "key": ` that the decoder of the flags
+// puts before a message of one flag: the key is written by the author of the file, and the facts here name no key.
+func withoutFlagLabel(msg string) string {
+	rest, found := strings.CutPrefix(msg, "flag ")
+	if !found {
+		return msg
+	}
+
+	quoted, err := strconv.QuotedPrefix(rest)
+	if err != nil {
+		return msg
+	}
+
+	return strings.TrimPrefix(rest[len(quoted):], ": ")
 }
 
 // categories are the fixed phrases of the validation of the engine. A category is a phrase of this list found in the
