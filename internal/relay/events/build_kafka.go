@@ -179,9 +179,9 @@ func (b Builder) applyKafkaTLS(id *identity, cfg *sarama.Config, spec *bootstrap
 		return nil
 	}
 
-	tlsCfg := &tls.Config{ServerName: spec.ServerName, MinVersion: tls.VersionTLS12}
-	if spec.InsecureSkipVerify != nil {
-		tlsCfg.InsecureSkipVerify = *spec.InsecureSkipVerify
+	// the operator's choice: the field of the same name of the TLS configuration, off unless the file turns it on
+	tlsCfg := &tls.Config{
+		ServerName: spec.ServerName, MinVersion: tls.VersionTLS12, InsecureSkipVerify: spec.SkipsVerify(),
 	}
 
 	if spec.CAFile != "" {
