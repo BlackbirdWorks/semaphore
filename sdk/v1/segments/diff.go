@@ -35,6 +35,7 @@ const (
 type run struct {
 	// keeper renews the lock while the call holds it: nil for a dry run.
 	keeper   *segmentadmin.Keeper
+	held     *Diff // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan under the lock differs
 	seg      *segment
 	rep      *Report
 	members  map[string]uint8
@@ -116,10 +117,20 @@ func (w *Writer) Set(ctx context.Context, name string, members []string, opts ..
 
 // SetFrom is [Writer.Set] for a source that streams the members.
 func (w *Writer) SetFrom(ctx context.Context, name string, src Source, opts ...CallOption) (*Report, error) {
+	return w.set(ctx, name, src, opts, nil)
+}
+
+// set is the one path of a full write: [Writer.Set], [Writer.SetFrom] and [Diff.Apply]. A held diff (not nil) is
+// checked under the lock, once the store has been read again, and a plan that differs is refused before any write.
+func (w *Writer) set(
+	ctx context.Context, name string, src Source, opts []CallOption, held *Diff,
+) (*Report, error) {
 	r, err := w.begin(name, opts)
 	if err != nil {
 		return nil, err
 	}
+
+	r.held = held
 
 	ctx, err = r.start(ctx)
 	if err != nil {
@@ -390,6 +401,11 @@ func (r *run) diff(ctx context.Context, src Source) error {
 	}
 
 	stale, fresh := r.tally()
+
+	err = r.held.verify(r, stale, fresh)
+	if err != nil {
+		return err
+	}
 
 	err = r.checkFit(ctx, stale+fresh)
 	if err != nil {

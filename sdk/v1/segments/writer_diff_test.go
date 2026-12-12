@@ -1,0 +1,337 @@
+package segments_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
+
+// storeDump is everything that a segment leaves in the store.
+type storeDump struct {
+	hash    map[string]string
+	members []string
+	version string
+	held    bool
+}
+
+func dumpOf(mem *segmentstest.Memory, name string) storeDump {
+	version := mem.Version(versionKeyOf(name))
+	if version != "" {
+		version = "written" // the value carries the time and a random suffix
+	}
+
+	return storeDump{
+		members: mem.Members(refOf(name)), hash: mem.Hash(metaKeyOf(name)), version: version, held: mem.Held(refOf(name)),
+	}
+}
+
+// TestWriter_Diff_matchesSet: a diff applied leaves the same state as Set, for every layout and mode, and the diff
+// itself writes nothing.
+func TestWriter_Diff_matchesSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		seed        []string
+		input       []string
+		wantAdds    []string
+		wantRemoves []string
+		wantAdded   int64
+		wantRemoved int64
+		wantSame    int64
+		wantEmpty   bool
+		wantMode    segments.Mode
+		wantLayout  segments.Layout
+	}{
+		{
+			name: "snapshot set, small change", segment: segVIP, seed: []string{"a", "b", "c", "d", "e", "f", "g"},
+			input: []string{"b", "c", "d", "e", "f", "g", "z", "b"}, wantAdds: []string{"z"}, wantRemoves: []string{"a"},
+			wantAdded: 1, wantRemoved: 1, wantSame: 6, wantMode: segments.ModeSnapshot, wantLayout: segments.LayoutSet,
+		},
+		{
+			name: "snapshot set, swap", segment: segVIP, seed: []string{"a", "b"}, input: []string{"x", "y", "b"},
+			wantAdds: []string{"x", "y"}, wantRemoves: []string{"a"}, wantAdded: 2, wantRemoved: 1, wantSame: 1,
+			wantMode: segments.ModeSnapshot, wantLayout: segments.LayoutSet,
+		},
+		{
+			name: "lookup set", segment: segPlain, seed: []string{"a", "b", "c", "d"}, input: []string{"a", "b", "c", "q"},
+			wantAdds: []string{"q"}, wantRemoves: []string{"d"}, wantAdded: 1, wantRemoved: 1, wantSame: 3,
+			wantMode: segments.ModeLookup, wantLayout: segments.LayoutSet,
+		},
+		{
+			name: "lookup keys", segment: segCats, seed: []string{"a", "b", "c"}, input: []string{"c", "d", "e"},
+			wantAdds: []string{"d", "e"}, wantRemoves: []string{"a", "b"}, wantAdded: 2, wantRemoved: 2, wantSame: 1,
+			wantMode: segments.ModeLookup, wantLayout: segments.LayoutKeys,
+		},
+		{
+			name: "nothing to do", segment: segPlain, seed: []string{"a", "b"}, input: []string{"b", "a"},
+			wantAdded: 0, wantRemoved: 0, wantSame: 2, wantEmpty: true, wantMode: segments.ModeLookup,
+			wantLayout: segments.LayoutSet,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			viaSet, viaDiff := segmentstest.NewMemory(), segmentstest.NewMemory()
+			viaSet.Seed(refOf(tt.segment), tt.seed...)
+			viaDiff.Seed(refOf(tt.segment), tt.seed...)
+
+			want, err := newWriter(t, viaSet).Set(t.Context(), tt.segment, tt.input)
+			require.NoError(t, err)
+
+			diff, err := newWriter(t, viaDiff).Diff(t.Context(), tt.segment, tt.input)
+			require.NoError(t, err)
+
+			assert.Empty(t, writeCalls(viaDiff), "a diff writes nothing")
+			assert.NotContains(t, viaDiff.Calls(), "LOCK "+tt.segment, "a diff takes no lock")
+			assert.Equal(t, tt.seed, viaDiff.Members(refOf(tt.segment)))
+			assert.Equal(t, storeDump{members: slices.Sorted(slices.Values(tt.seed)), hash: map[string]string{}}, dumpOf(viaDiff, tt.segment))
+
+			assert.Equal(t, tt.segment, diff.Segment())
+			assert.Equal(t, tt.wantMode, diff.Mode())
+			assert.Equal(t, tt.wantLayout, diff.Layout())
+			assert.Equal(t, [4]any{tt.wantAdded, tt.wantRemoved, tt.wantSame, tt.wantEmpty},
+				[4]any{diff.Added(), diff.Removed(), diff.Unchanged(), diff.Empty()})
+			assert.Equal(t, tt.wantAdds, slices.Collect(diff.Adds()))
+			assert.Equal(t, tt.wantRemoves, slices.Collect(diff.Removes()))
+
+			got, err := diff.Apply(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, want.Version == "", got.Version == "")
+
+			got.Version, want.Version = "", "" // the time and a random suffix
+
+			assert.Equal(t, want, got)
+			assert.Equal(t, dumpOf(viaSet, tt.segment), dumpOf(viaDiff, tt.segment))
+		})
+	}
+}
+
+// TestDiff_Apply_refusesStale: a segment that changed after the diff was computed is refused, nothing is written, and
+// the lock is given back.
+func TestDiff_Apply_refusesStale(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		segment string
+		change  func(mem *segmentstest.Memory, ref *store.Ref)
+		input   []string
+	}{
+		{
+			name: "a member was added by another writer", segment: segPlain, input: []string{"a", "b"},
+			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "x") },
+		},
+		{
+			name: "an id of the input arrived in the store", segment: segVIP, input: []string{"a", "b", "n"},
+			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "n") },
+		},
+		{
+			name: "keys layout, one more key", segment: segCats, input: []string{"a", "b"},
+			change: func(mem *segmentstest.Memory, ref *store.Ref) { mem.Seed(ref, "y") },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(tt.segment)
+			mem.Seed(ref, "a", "gone")
+
+			writer := newWriter(t, mem)
+
+			diff, err := writer.Diff(t.Context(), tt.segment, tt.input)
+			require.NoError(t, err)
+
+			tt.change(mem, ref)
+
+			before := mem.Members(ref)
+
+			rep, err := diff.Apply(t.Context())
+			require.ErrorIs(t, err, segments.ErrStale)
+			assert.NotNil(t, rep)
+			assert.Equal(t, before, mem.Members(ref))
+			assert.False(t, mem.Held(ref))
+			assert.Equal(t, map[string]string{}, mem.Hash(metaKeyOf(tt.segment)))
+
+			for _, call := range mem.Calls() {
+				assert.NotContains(t, []string{applyCats, applyPlain, applyVIP, replaceVIP}, call)
+			}
+
+			// a new diff sees the change and applies
+			again, err := writer.Diff(t.Context(), tt.segment, tt.input)
+			require.NoError(t, err)
+
+			_, err = again.Apply(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, slices.Sorted(slices.Values(tt.input)), mem.Members(ref))
+		})
+	}
+}
+
+// TestDiff_Apply_once: a second Apply of one diff is refused, also for a diff with nothing to change.
+func TestDiff_Apply_once(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		seed  []string
+		input []string
+	}{
+		{name: "with changes", seed: []string{"a"}, input: []string{"a", "b"}},
+		{name: "without changes", seed: []string{"a"}, input: []string{"a"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			mem.Seed(refOf(segPlain), tt.seed...)
+
+			diff, err := newWriter(t, mem).Diff(t.Context(), segPlain, tt.input)
+			require.NoError(t, err)
+
+			_, err = diff.Apply(t.Context())
+			require.NoError(t, err)
+
+			calls := len(mem.Calls())
+
+			rep, err := diff.Apply(t.Context())
+			require.ErrorIs(t, err, segments.ErrApplied)
+			assert.Nil(t, rep)
+			assert.Len(t, mem.Calls(), calls, "the second call does not touch the store")
+		})
+	}
+}
+
+// TestWriter_Diff_errors: what Set refuses, Diff refuses the same way, and an unknown segment is an error.
+func TestWriter_Diff_errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		segment   string
+		input     []string
+		opts      []segments.CallOption
+		wantErr   error
+		wantAdded int64
+	}{
+		{name: "empty input", segment: segPlain, input: nil, wantErr: segments.ErrEmptyInput},
+		{name: "only invalid ids", segment: segPlain, input: []string{newlineID}, wantErr: segments.ErrEmptyInput},
+		{
+			name: "empty input allowed", segment: segPlain, input: nil, opts: []segments.CallOption{segments.WithAllowEmpty()},
+		},
+		{name: "unknown segment", segment: segNope, input: []string{"a"}, wantErr: segments.ErrUnknownSegment},
+		{
+			name: "a dry run option changes nothing", segment: segPlain, input: []string{"a"},
+			opts: []segments.CallOption{segments.WithDryRun()}, wantAdded: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+
+			diff, err := newWriter(t, mem).Diff(t.Context(), tt.segment, tt.input, tt.opts...)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, diff)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAdded, diff.Added())
+
+			_, err = diff.Apply(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAdded, int64(len(mem.Members(refOf(tt.segment)))))
+		})
+	}
+}
+
+// TestWriter_Diff_normalises: the ids of a diff are those the writer stores.
+func TestWriter_Diff_normalises(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segPlain), "keep", "old")
+
+	writer := newWriter(t, mem, segments.WithNormalize(resolver.NormalizeTrimLower))
+
+	diff, err := writer.Diff(t.Context(), segPlain, []string{" KEEP ", " New ", "new"})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"new"}, slices.Collect(diff.Adds()))
+	assert.Equal(t, []string{"old"}, slices.Collect(diff.Removes()))
+}
+
+// replica refuses every write as a read-only endpoint does and answers every read.
+type replica struct {
+	store.Store
+}
+
+func (replica) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {
+	return false, fmt.Errorf("lock: %w", segments.ErrReadOnly)
+}
+
+// TestWriter_Diff_readOnly: a diff works on a read-only endpoint, its Apply is refused with ErrReadOnly and writes
+// nothing.
+func TestWriter_Diff_readOnly(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segPlain), "a")
+
+	diff, err := newWriter(t, replica{Store: mem}).Diff(t.Context(), segPlain, []string{"a", "b"})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), diff.Added())
+
+	_, err = diff.Apply(t.Context())
+	require.ErrorIs(t, err, segments.ErrReadOnly)
+	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
+	assert.Empty(t, writeCalls(mem))
+}
+
+// TestDiff_Apply_lockHeld: another writer holds the lock, so Apply is refused and writes nothing.
+func TestDiff_Apply_lockHeld(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer := newWriter(t, mem)
+
+	diff, err := writer.Diff(t.Context(), segPlain, []string{"a"})
+	require.NoError(t, err)
+
+	mem.Hold(refOf(segPlain), otherToken)
+
+	_, err = diff.Apply(t.Context())
+	require.ErrorIs(t, err, segments.ErrWriterRunning)
+	assert.Empty(t, mem.Members(refOf(segPlain)))
+
+	// a refused Apply does not use the diff up
+	mem.Expire(refOf(segPlain))
+
+	_, err = diff.Apply(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a"}, mem.Members(refOf(segPlain)))
+}
