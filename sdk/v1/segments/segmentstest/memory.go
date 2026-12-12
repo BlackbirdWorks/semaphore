@@ -209,7 +209,7 @@ func (m *Memory) Hash(key string) map[string]string {
 	if meta.Version > 0 {
 		out["version"] = strconv.FormatInt(meta.Version, 10)
 		out["updatedAt"] = meta.UpdatedAt.Format(time.RFC3339Nano)
-		out["layout"], out["mode"] = string(meta.Layout), meta.Mode
+		out["layout"], out["mode"] = string(meta.Layout), string(meta.Mode)
 	}
 
 	if meta.HasMembers {

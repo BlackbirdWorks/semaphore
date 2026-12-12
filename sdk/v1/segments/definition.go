@@ -13,14 +13,14 @@ import (
 )
 
 // Mode is how the relay reads a segment, and so what a change must do.
-type Mode string
+type Mode = store.Mode
 
 const (
 	// ModeSnapshot is a segment that the relay pulls whole into memory. A change is announced.
-	ModeSnapshot Mode = flagspec.SegmentModeSnapshot
+	ModeSnapshot = store.ModeSnapshot
 	// ModeLookup is a segment that the relay asks the store for. A change is not announced: the cache of the relay
 	// expires.
-	ModeLookup Mode = flagspec.SegmentModeLookup
+	ModeLookup = store.ModeLookup
 )
 
 // Layout is how the members of a segment are stored.

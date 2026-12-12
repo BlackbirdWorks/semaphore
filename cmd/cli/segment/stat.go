@@ -100,7 +100,7 @@ func (s *session) metaLines(ctx context.Context, lines []string) ([]string, erro
 			lines = append(lines, "meta members: "+strconv.FormatInt(meta.Members, 10))
 		}
 
-		lines = append(lines, "meta layout: "+string(meta.Layout), "meta mode: "+meta.Mode)
+		lines = append(lines, "meta layout: "+string(meta.Layout), "meta mode: "+string(meta.Mode))
 	}
 
 	if meta.Pending != "" {

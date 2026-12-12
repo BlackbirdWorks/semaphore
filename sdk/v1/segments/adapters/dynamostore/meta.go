@@ -49,7 +49,7 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}
 
 	return store.Meta{
-		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: meta.Mode, Pending: meta.Pending,
+		UpdatedAt: meta.UpdatedAt, Layout: store.Layout(meta.Layout), Mode: store.Mode(meta.Mode), Pending: meta.Pending,
 		Version: meta.Version, Members: meta.Members, HasMembers: meta.HasMembers,
 	}, meta.HasVersion(), nil
 }
@@ -269,7 +269,7 @@ func metaUpdate(meta *store.MetaWrite, members int64, known bool, next int64) *d
 	}
 
 	names["#l"], names["#m"] = dynamoproto.AttrLayout, dynamoproto.AttrMode
-	values[":l"], values[":m"] = str(string(meta.Layout)), str(meta.Mode)
+	values[":l"], values[":m"] = str(string(meta.Layout)), str(string(meta.Mode))
 
 	if meta.VersionOnly {
 		// the layout and mode of the holder stay; a record that has none yet gets the writer's

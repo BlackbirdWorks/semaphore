@@ -30,6 +30,16 @@ var ErrRefused = errors.New("the store refused the change before writing")
 // lock as lost.
 var ErrLockNotHeld = errors.New("the lock is held by another token")
 
+// Mode is how the relay reads a segment, and so what a change must do: see [segments.Mode].
+type Mode string
+
+const (
+	// ModeSnapshot is a segment that the relay pulls whole into memory.
+	ModeSnapshot Mode = "snapshot"
+	// ModeLookup is a segment that the relay asks the store for.
+	ModeLookup Mode = "lookup"
+)
+
 // Layout is how the members of a segment are stored.
 type Layout string
 
@@ -86,8 +96,8 @@ type MetaWrite struct {
 	UpdatedAt time.Time
 	// Layout is how the members are stored.
 	Layout Layout
-	// Mode is "snapshot" or "lookup".
-	Mode string
+	// Mode is [ModeSnapshot] or [ModeLookup].
+	Mode Mode
 	// CountSet is the set that the store counts in the same step as the record, for the count (Members and HasMembers
 	// are then not used): the count is true at the moment of the write, whoever wrote last. The set must lie in the slot
 	// of the metadata key. Nil counts nothing.
@@ -112,8 +122,8 @@ type Meta struct {
 	UpdatedAt time.Time
 	// Layout is how the members are stored.
 	Layout Layout
-	// Mode is "snapshot" or "lookup".
-	Mode string
+	// Mode is [ModeSnapshot] or [ModeLookup].
+	Mode Mode
 	// Pending is the id of a change that was begun and not yet announced (see [Writer.SetPending]); empty when none.
 	Pending string
 	// Version grows by one for each recorded change.

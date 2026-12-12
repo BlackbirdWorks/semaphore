@@ -1103,7 +1103,7 @@ func (r *run) countAtWrite() bool {
 
 func (r *run) writeMeta(ctx context.Context, clearPending string) error {
 	write := &store.MetaWrite{
-		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: string(r.seg.mode), ClearPending: clearPending,
+		UpdatedAt: clock.Now().UTC(), Layout: r.seg.ref.Layout, Mode: r.seg.mode, ClearPending: clearPending,
 		VersionOnly: r.unproven,
 	}
 
