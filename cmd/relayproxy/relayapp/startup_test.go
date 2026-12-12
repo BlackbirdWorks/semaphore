@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -129,4 +130,49 @@ func TestE2E_RelayStartServesTheSourceThatAnswers(t *testing.T) {
 	status, body = get(t, rig.opsURL+readyPath, nil)
 	assert.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `{"ready":true,"state":"serving"}`, body)
+}
+
+// A source that never answers ends the start at the start timeout: the process path returns exit status 1, with the
+// cause in the log (the source, no secret), and nothing is served as ready.
+func TestE2E_RelayStartTimeoutWithAnUnreadSourceExitsWithStatusOne(t *testing.T) {
+	t.Parallel()
+
+	control, other := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
+	remote, _ := httpRemote(t, control)
+
+	otherSrv := httptest.NewServer(other)
+	t.Cleanup(otherSrv.Close)
+
+	other.Put("flagsets/second.yaml", []byte("apiKeys: ["+cloudSecondKey+"]\nflags:\n  - {key: flags/second.yaml}\n"))
+
+	release := other.Hang()
+	t.Cleanup(release)
+
+	remote.connection += "  other:\n    type: http\n    url: " + otherSrv.URL + "\n"
+	remote.sources = "    - {connection: " + connName + ", key: flagsets/" + tenantSet + ".yaml}\n" +
+		"    - {connection: other, key: flagsets/second.yaml}\n"
+	remote.lanes = 2
+
+	rig := startRelay(t, &rigOptions{
+		remote: remote, extra: "evaluation: {environment: test}\nstartTimeout: 2s\n",
+		lookupEnv: func(name string) (string, bool) {
+			if name == httpTokenEnv {
+				return httpToken(), true
+			}
+
+			return "", false
+		},
+	})
+
+	select {
+	case code := <-rig.done:
+		assert.Equal(t, 1, code, "the process exits with status 1 when a source was never read")
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not exit at the start timeout")
+	}
+
+	logs := rig.stderr.String()
+	assert.Contains(t, logs, "the start timeout is over and a flag source was never read")
+	assert.Contains(t, logs, "other/flagsets/second.yaml")
+	assert.NotContains(t, logs, httpToken())
 }

@@ -25,7 +25,8 @@ curl -s http://localhost:1031/readyz
   files is complete (reason `waiting-for-flag-sets`, or `flag-source-unread` when a source failed its first read): every
   source has been read once (a source with no file counts). A source that cannot be read at all (access denied, a
   wrong bucket, unreachable) never counts. A copy in the cache directory is served at once; it makes the connection it
-  came from count as read, so a restart in an outage is ready (degraded). The relay retries with backoff.
+  came from count as read, so a restart in an outage is ready (degraded). Without a cache directory a pod whose source cannot be read is never ready, and
+  with one it is ready on the saved flag sets: the cache directory is the operator's choice to serve saved flags. The relay retries with backoff.
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
   - A source that fails its first look has not been read: it is a problem in `/info`, and it keeps the relay not ready.
