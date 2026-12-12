@@ -74,6 +74,8 @@ Nothing is edited and nothing is reloaded.
 - **Stream clients** are told within about a second after a scheduled step takes effect, or an experimentation window opens
   or closes: the change streams (SSE and websocket) send the same change event as for an edit of the flag file, and the
   client fetches the new value. Nothing is sent when a step sets what the flag already was.
+  - The schedule loop runs its first tick at once when the relay starts, so a step that falls in the first second after a
+    start is news for the streams too (`TestCore_ScheduledStepInTheFirstSecondIsBroadcast`).
   - GO Feature Flag sends no such event: its streams and its notifiers move only when a flag file changes.
   - The notifiers of Semaphore (webhook, Slack and the others) receive the same change, for each flag that a step or a
     window changes, with the flag as it was served before and after.

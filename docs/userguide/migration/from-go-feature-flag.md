@@ -128,7 +128,8 @@ refused with `version 2 required`.
   [public flag sets](../relay-proxy/public-flag-sets.md).
 - Exporters and notifiers belong to the whole relay, not to one flag set. Run one relay for each team if you need more.
 - The relay starts when the store is down and retries. `/readyz` answers `503` until each source has reported once.
-- A TOML date with no offset is read as UTC. Without a sampler setting, tracing uses `parentbased_always_on`.
+- A TOML date with no offset is read as UTC. A TOML flag with two keys for one field that differ only in case
+  (`variation` and `Variation`) is refused. Without a sampler setting, tracing uses `parentbased_always_on`.
 - The pprof routes start only with `server.ops.pprof.enabled`.
 - The `user` request field is gone. Use `evaluationContext` (`key`, `custom`) on the `/v1` routes and `context` on the
   OFREP routes.

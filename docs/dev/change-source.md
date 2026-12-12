@@ -112,8 +112,10 @@ What a source (polling or push) must do for the consumer to be right:
     come up: `relaycore.New` computes it once (a time value) and hands it to the polling source (`Config.StartDeadline`),
     the consumer (`Config.StartDeadline`) and the segment stores (`Options.StartDeadline`). The polling lane puts it on
     the requests of the FIRST pass of each source only (`lane.request`, a context deadline below the pass context, so a
-    stop is still a stop); a request still running at the deadline fails, and that source ends its pass with an
-    incomplete result while the sources that answered are applied. The first dial of a segment store takes it too, a
+    stop is still a stop); the read of an object that is still running at the deadline ends as a failed file with the
+    reason `timeout` (`startTimedOut`, `polling/bound.go`), and a listing that is still running fails, so that source
+    ends its pass with an incomplete result, while the sources that answered are applied. After the start every object
+    has the read bound of the pass: the poll interval, at least 5 s and at most 30 s (`readBound`). The first dial of a segment store takes it too, a
     redial never. The consumer waits on a context of its own run for the deadline and cancels it when the first pull is
     complete. Nothing holds the deadline after the start: no timer, no wrapper in the path of a later poll.
   - **A place that has not reported** is in `Pass.Waiting` and in `Pass.Incomplete`: the status names it (`waitingFor`,
@@ -195,10 +197,12 @@ Nothing is stored on disk and no memory of the process decides a claim.
   never delays readiness.
 - **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub claims its name
   only.
-- **Transient failure of the flag set file itself.** Never read: unknown claims. The source sends no event for it and
-  puts its place in `Pass.Incomplete`; nothing of that source changes, and the source is a problem in the status until a
-  pass reads the file; the first look of the source has ended, so the first pull does not wait for it. Read before: `Unreadable` with a transient reason and no bytes,
-  the consumer keeps its claims and last good version, and the other flag sets are not touched.
+- **Transient failure of the flag set file itself.** The source sends `Unreadable` with a transient reason and no bytes,
+  whether the file was read before or not. Read before: the consumer keeps its claims and last good version. Never read:
+  the consumer has nothing to keep, so the file serves nothing and claims nothing (a later file may take its name or API
+  key until a pass reads it) and shows in the status as a problem of its own; nothing is put in `Pass.Incomplete`, no
+  other flag set of the source waits, and the other flag sets are not touched. The first look of the source has ended,
+  so the first pull does not wait for it.
 - **Definitive failure of the flag set file itself** (not found, refused, too large, empty, not a flag set file): no
   claims, listed as invalid, blocks nothing.
 - **Classification** is in the polling source, from the typed store errors: `ErrNotFound` not-found, `ErrTooLarge`
@@ -250,7 +254,7 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | Package (below `internal/relay/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
-| `dynamostore` | adapter | A DynamoDB table read with `Scan`, answered as one virtual flag file (one flag for each item). |
+| `dynamostore` | adapter | A DynamoDB table of one connection, answered as one virtual flag file for each partition `v1#<file>` (one flag for each item): a full `Query` first, then the index `changed` and `BatchGetItem`. |
 | `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore`, `configmapstore`, `mongostore`, `postgresstore`, `redisstore` | adapters | One store each, on its SDK or the standard library. S3, file, GCS and Azure are flag sources that list (each an `objectstore.Lister`; the paging helpers they share are in `storekit`); `configmapstore` (client-go; one request for the whole ConfigMap) and `httpstore` are flag sources that cannot list, so they have no Lister and their sources name a flag set file with `polling.SourceSpec.Key`. `redisstore` lists with `SCAN` and reads with `GET` through the go-redis client that `segmentstore/redisdial.NewClient` builds from the same connection as the segment store (the app layer hands it over, so the two adapters never import each other), and its marker is a SHA-256 of the value, because Redis keeps no version or time. `httpstore.GitHubConfig` makes the same store read the contents API of GitHub (the address, the raw media type, the `ref` query and the rate limit answers are `httpstore.Config` settings, and an adapter may not import another adapter), so it cannot list either; `httpstore.GitLabConfig` does the same for the repository files API of GitLab (`Config.KeyAsSegment` sends a key as one path segment, `KeySuffix` adds `/raw`, `RateLimitPrefix` names the `RateLimit-*` headers); `httpstore.BitbucketConfig` does the same for the source API of Bitbucket Cloud (the branch is a path segment of `BaseURL`, so no new `Config` field was needed, and the fakes of the three APIs share `testhelpers/apifake`). `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
 | `storekit` | support | What several stores share and that names no SDK: key rules, the bounded body read, the whole-second time rule, the rules of the HTTP and cloud settings. The bootstrap file checks its settings against them. |
 | `ratelimit` | support | A decorator of the port: it limits the requests of a store and forwards every capability. |
