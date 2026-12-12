@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +45,8 @@ type Stub struct {
 	// zsets are the sorted sets, member to score.
 	zsets  map[string]map[string]int64
 	values map[string]string
+	// hashes are the hashes that HMGET reads, field to value.
+	hashes map[string]map[string]string
 	ln     net.Listener
 	conns  map[net.Conn]struct{}
 	// pipelined gets the size of every read that the watcher of a hold made, once the hold has gone on after it.
@@ -214,6 +218,8 @@ func (s *Stub) reply(args []string) (string, bool) {
 		}
 
 		return out.String(), true
+	case "SSCAN", "HMGET":
+		return s.collection(args), true
 	case cmdGet:
 		s.mu.Lock()
 		value, found := s.values[args[1]]
@@ -227,6 +233,68 @@ func (s *Stub) reply(args []string) (string, bool) {
 	}
 
 	return "-ERR unknown command\r\n", true
+}
+
+// collection answers the commands that read a set or a hash.
+func (s *Stub) collection(args []string) string {
+	if strings.EqualFold(args[0], "SSCAN") {
+		return s.sscan(args)
+	}
+
+	return s.hmget(args)
+}
+
+// sscan answers SSCAN key cursor [options] with the whole set in one page and the cursor 0, which ends the scan: a
+// reader that follows the cursor reads every member once. A key that is no set is an empty set, as in a store.
+func (s *Stub) sscan(args []string) string {
+	const argsOfSScan = 3 // SSCAN key cursor
+
+	if len(args) < argsOfSScan {
+		return replyWrongArgs
+	}
+
+	s.mu.Lock()
+	members := slices.Sorted(maps.Keys(s.sets[args[1]]))
+	s.mu.Unlock()
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*2\r\n" + bulk("0") + "*" + strconv.Itoa(len(members)) + "\r\n")
+
+	for _, member := range members {
+		_, _ = out.WriteString(bulk(member))
+	}
+
+	return out.String()
+}
+
+// hmget answers HMGET key field...: one value for each field, nil for a field the hash does not have.
+func (s *Stub) hmget(args []string) string {
+	const argsOfHMGet = 3 // HMGET key field
+
+	if len(args) < argsOfHMGet {
+		return replyWrongArgs
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
+
+	for _, field := range args[beforeMembers:] {
+		value, found := s.hashes[args[1]][field]
+		if !found {
+			_, _ = out.WriteString("$-1\r\n")
+
+			continue
+		}
+
+		_, _ = out.WriteString(bulk(value))
+	}
+
+	return out.String()
 }
 
 func boolInt(b bool) int {

@@ -93,8 +93,8 @@ func metadataOfFlag(t *testing.T, ends *endpoints, flag string) map[string]map[s
 
 // A flag whose rule uses a dynamic segment whose store cannot be reached answers by the failure policy (not a member)
 // with the segment status STORE_ERROR in the metadata, and the legacy routes and the OFREP routes report the same
-// metadata. (The STALE status needs a snapshot that was loaded and then could not be refreshed: the stub store has no
-// command for a snapshot, the row is in the docker tests of the valkey segments.)
+// metadata. (The STALE status, a snapshot that was loaded and then could not be refreshed, is in
+// [TestMetadataParity_SegmentStale].)
 func TestMetadataParity_SegmentStoreError(t *testing.T) {
 	t.Parallel()
 
@@ -118,7 +118,7 @@ func TestMetadataParity_SegmentStoreError(t *testing.T) {
 	}{
 		{
 			name: "own metadata is kept next to the status", flag: parityDynFlag,
-			wantMetadata: map[string]any{flagruntime.MetadataSegmentStatus: statusStoreError, "team": "core"},
+			wantMetadata: map[string]any{flagruntime.MetadataSegmentStatus: statusStoreError, "team": spanCore},
 		},
 		{
 			name: "no own metadata", flag: "dyn-no-meta",

@@ -85,11 +85,24 @@ func (s *Stub) PutSet(key string, members ...string) {
 	}
 }
 
+// PutHash makes the key a hash with the fields, as HSET does: HMGET answers from it.
+func (s *Stub) PutHash(key string, fields map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hashes == nil {
+		s.hashes = map[string]map[string]string{}
+	}
+
+	s.hashes[key] = maps.Clone(fields)
+}
+
 // Delete removes a key, as DEL does.
 func (s *Stub) Delete(key string) {
 	s.mu.Lock()
 	delete(s.values, key)
 	delete(s.sets, key)
+	delete(s.hashes, key)
 	s.mu.Unlock()
 }
 

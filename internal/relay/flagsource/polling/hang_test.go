@@ -24,6 +24,7 @@ import (
 const (
 	// setBoth names two flag files; setOnlyC one, so that two flag sets of one source can be told apart.
 	setBoth  = "apiKeys: [key-ab]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+	setOK    = "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n"
 	setOnlyC = "apiKeys: [key-c]\nflags:\n  - {key: flags/c.yaml}\n"
 	setSeg   = "apiKeys: [key-s]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: segs/s.yaml}\n"
 	fileC    = "flags/c.yaml"
@@ -1010,7 +1011,7 @@ func TestSource_Run_AHungFlagSetFileThatWasNeverServedLeavesTheOthersUpdating(t 
 
 				synctest.Test(t, func(t *testing.T) {
 					store := newHangStore(map[string]string{
-						setsPrefix + "ok.yaml":  "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n",
+						setsPrefix + "ok.yaml":  setOK,
 						fileOK:                  flagFile(1),
 						setsPrefix + "bad.yaml": setOnlyC,
 						fileC:                   flagFile(1),
@@ -1100,7 +1101,7 @@ func TestSource_Run_APassCostsAboutTwoBoundsWhateverHangs(t *testing.T) {
 		const hungFiles = 12
 
 		files := map[string]string{
-			setsPrefix + "ok.yaml": "apiKeys: [key-ok]\nflags:\n  - {key: flags/ok.yaml}\n",
+			setsPrefix + "ok.yaml": setOK,
 			"flags/ok.yaml":        flagFile(1),
 		}
 

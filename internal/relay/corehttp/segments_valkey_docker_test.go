@@ -12,10 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	jsonv2 "encoding/json/v2"
 	"encoding/pem"
-	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -43,15 +40,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
 
 const (
 	valkeyImage = "docker.io/valkey/valkey:9-alpine"
-	eventually  = 8 * time.Second
-	poll        = 25 * time.Millisecond
 
 	valkeySegDoc = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" +
@@ -59,10 +53,6 @@ const (
 	valkeySegDocMoved = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud-moved\n" +
 		"    lru: {hold: false}\n    version: {key: aud-version, interval: 100ms}\n"
-
-	// The clock of this package is frozen: no breaker (its cooldown is read from the clock) and cached answers that
-	// never expire, so only the version key can change an answer.
-	resolverSection = "segments:\n  resolver:\n    callTimeout: 1s\n    default: {noBreaker: true}\n"
 )
 
 // outage is a TCP forwarder between the relay and the store, with a listener that is open from the start: setDown
@@ -218,81 +208,6 @@ func segmentRigTraced(tb testing.TB, kind, address string, tracer *sdktrace.Trac
 	rig.poll(tb)
 
 	return rig
-}
-
-func valkeyRigSets() []flagspec.FlagSet {
-	return []flagspec.FlagSet{{
-		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
-	}}
-}
-
-// tryEval is an evaluation that reports failures as errors, for the loops that wait.
-func tryEval(rig *v2, flag, key string) (evalBody, error) {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, rig.url+pathOFREPOne+flag,
-		strings.NewReader(`{"context":{"targetingKey":"`+key+`"}}`))
-	if err != nil {
-		return evalBody{}, fmt.Errorf("request: %w", err)
-	}
-
-	req.Header.Set(xAPIKey, tenantKey)
-	req.Header.Set(contentType, "application/json")
-
-	resp, err := rig.client.Do(req)
-	if err != nil {
-		return evalBody{}, fmt.Errorf("evaluate: %w", err)
-	}
-
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return evalBody{}, fmt.Errorf("read: %w", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return evalBody{}, fmt.Errorf("status %d: %s: %w", resp.StatusCode, body, errNotOK)
-	}
-
-	var got evalBody
-
-	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
-	if err != nil {
-		return got, fmt.Errorf("unmarshal: %w", err)
-	}
-
-	return got, nil
-}
-
-var errNotOK = errors.New("the status is not 200")
-
-func awaitEval(t *testing.T, rig *v2, key string, want func(evalBody) bool, msg string) evalBody {
-	t.Helper()
-
-	var last atomic.Pointer[evalBody]
-
-	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		got, err := tryEval(rig, "dyn-flag", key)
-		if !assert.NoError(collect, err, msg) {
-			return
-		}
-
-		last.Store(&got)
-		assert.True(
-			collect,
-			want(got),
-			"%s: last answer %+v, resolver %+v",
-			msg,
-			got,
-			rig.core.Status().Segments.Resolver,
-		)
-	}, eventually, poll, msg)
-
-	return *last.Load()
-}
-
-func isMember(b evalBody) bool {
-	return b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == nil
 }
 
 func isStoreError(b evalBody) bool {
@@ -474,10 +389,6 @@ func (s *valkeyStore) del(tb testing.TB, key string) {
 
 func isNotMemberHealthy(b evalBody) bool {
 	return !b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == nil
-}
-
-func isStale(b evalBody) bool {
-	return b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == "STALE"
 }
 
 func snapshotRig(tb testing.TB, address string) *v2 {
@@ -671,8 +582,6 @@ func TestE2E_SegmentKeyChangeServesTheNewList(t *testing.T) {
 
 // The flags of the ACL test: one for each feature of the stores that needs its own commands.
 const (
-	kindValkey    = "valkey"
-	kindRedis     = "redis"
 	cmdExists     = "+exists"
 	cmdGet        = "+get"
 	cmdHmget      = "+hmget"

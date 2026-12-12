@@ -493,11 +493,20 @@ type v1Request struct {
 	DefaultValue      string `json:"defaultValue"`
 }
 
-// settle waits until the goroutines of the process are no more than before the run, and fails with their stacks.
-func settle(t *testing.T, baseline int, transport *http.Transport) {
+// idler is a client of the relay with connections that it keeps: the load transport and the transport of the watchers
+// are two of them, and a connection of either keeps its goroutines.
+type idler interface{ CloseIdleConnections() }
+
+// settle waits until the goroutines of the process are no more than before the run, and fails with their stacks. The
+// idle connections of every client of the run are closed once, before the first look and after the run has stopped:
+// closing them at each look would hide a server that keeps its side of an idle connection after its shutdown, as the
+// goroutines of the server are counted too.
+func settle(t *testing.T, baseline int, clients ...idler) {
 	t.Helper()
 
-	transport.CloseIdleConnections()
+	for _, client := range clients {
+		client.CloseIdleConnections()
+	}
 
 	// Eventually runs the condition in a goroutine of its own, which is counted too
 	ok := assert.Eventually(t, func() bool { return runtime.NumGoroutine() <= baseline+1 }, settleBound, settleTick,
@@ -692,7 +701,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 		"results of changed flags served after the reload (the last pass has every one of them)")
 
 	stop()
-	settle(t, baseline, transport)
+	settle(t, baseline, transport, watching.client)
 }
 
 // wantChanged is the number of results that differ between the generations in one full pass: the last pass of every
