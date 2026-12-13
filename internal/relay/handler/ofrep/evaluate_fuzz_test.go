@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -75,8 +76,8 @@ func FuzzOFREPEvaluate(f *testing.F) {
 }
 
 // FuzzOFREPFastDecodeAgrees holds the fast flat reader of the request body to the standard decoder: a body whose
-// key "context" is spelled with an escape never takes the fast path, and must get the same status and body as the
-// plain one.
+// key "context" is spelled with an escape (\u0063) never takes the fast path, and must get the same status and body
+// as the plain one, apart from the byte offset in the text of a syntax error.
 // Every answer is a defined OFREP status, and an error answer names a code of the OFREP error set.
 func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 	requests, err := filepath.Glob(testdataDir + "/ofrep/*.json")
@@ -96,6 +97,17 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 	f.Add(numberFlag, "{\"context\":{\"targetingKey\":\"\xff\xfe\"}}", false)
 	f.Add(numberFlag, `{"context":{"a":1,}}`, false)
 	f.Add(numberFlag, `{"context":{"a":-0,"b":1E+2,"c":0.5e-3}}`, true)
+	f.Add(numberFlag, `{"context":{"a":1,"a":"x"}}`, false)
+	f.Add(numberFlag, `{"context":{"a":01}}`, false)
+	f.Add(numberFlag, `{"context":{"a":1.}}`, true)
+	f.Add(numberFlag, `{"context":{"a":-}}`, false)
+	f.Add(numberFlag, `{"context":{"":-`, true)
+	f.Add(numberFlag, "{\"context\":{\"a\":\"x\ty\"}}", false)
+	f.Add(numberFlag, `{"context":{"a":"é","é":1}}`, true)
+	f.Add(numberFlag, `{"context":{"a":1}} x`, false)
+	f.Add(numberFlag, `{"context":{"a":123456789012345678}}`, true)
+	f.Add(numberFlag, `{"context":{"a":1},"context":{"a":2}}`, false)
+	f.Add(numberFlag, `{"context":{"a":tru}}`, false)
 	f.Add(numberFlag, strings.Repeat(`{"context":`, 64)+`{}`+strings.Repeat(`}`, 64), false)
 
 	cfg := mock.FileConfig(configFlagsLocation)
@@ -108,6 +120,9 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 	mux.Handle("POST /ofrep/v1/evaluate/flags", helper.Handle(ctrl.BulkEvaluate, false))
 
 	const maxBody = 1 << 16
+
+	// The escape adds five bytes, so the byte offset in the text of a syntax error moves; nothing else may differ.
+	offsets := regexp.MustCompile(`offset \d+`)
 
 	call := func(t *testing.T, flagKey, body string, bulk bool) (int, []byte) {
 		t.Helper()
@@ -161,11 +176,12 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 			return
 		}
 
-		escaped := body[:len(body)-len(tail)-len(`"context"`)] + `"context"` + tail
+		escaped := body[:len(body)-len(tail)-len(`"context"`)] + `"\u0063ontext"` + tail
 		escapedStatus, escapedAnswer := call(t, flagKey, escaped, bulk)
 
 		assert.Equal(t, status, escapedStatus, "status differs between the fast and the standard decoder")
-		assert.JSONEq(t, string(answer), string(escapedAnswer),
+		assert.JSONEq(t, offsets.ReplaceAllString(string(answer), "offset N"),
+			offsets.ReplaceAllString(string(escapedAnswer), "offset N"),
 			"answer differs between the fast and the standard decoder")
 	})
 }

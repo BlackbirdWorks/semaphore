@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -69,7 +70,16 @@ func FuzzUnmarshalFlags(f *testing.F) {
 		assert.Equal(t, err == nil, namedErr == nil, "format yaml and the empty format disagree")
 		assert.Equal(t, flags, named)
 
+		if err == nil && len(flags) > 0 {
+			_, _, tinyErr := flagspec.UnmarshalFlags(data, "", flagspec.WithMaxSteps(1))
+			require.Error(t, tinyErr, "a file with flags is read within a limit of one step")
+		}
+
 		asJSON, _, jsonErr := flagspec.UnmarshalFlags(data, flagspec.FormatJSON)
+		if !jsonkit.Valid(data) {
+			require.Error(t, jsonErr, "format json reads text that is not JSON")
+		}
+
 		if jsonErr == nil {
 			require.NoError(t, err, "valid JSON that format json reads is refused as yaml")
 			assert.Equal(t, flags, asJSON, "JSON text reads differently as json and as yaml")
@@ -90,20 +100,25 @@ func FuzzUnmarshalSegments(f *testing.F) {
 	f.Add([]byte("apiVersion: semaphore.dev/v1\nkind: Segments\nsegments:\n  - name: vip\n    members: [a, b]\n"))
 	f.Add([]byte(`{"kind":"Segments","segments":[{"name":"a","name":"b"}]}`))
 	f.Add([]byte("kind: Segments\nsegments: [{name: A!, onError: nope}]\n"))
+	f.Add([]byte("apiVersion: semaphore/v1\nkind: Segments"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > fuzzMaxInput {
 			t.Skip()
 		}
 
-		doc, _, err := flagspec.UnmarshalSegments(data)
-		if err != nil {
-			assert.Nil(t, doc)
+		// raw bytes rarely carry a valid header, so the body is also read behind one: the reader then reaches the
+		// segments themselves
+		for _, text := range [][]byte{data, append([]byte("apiVersion: semaphore/v1\nkind: Segments\n"), data...)} {
+			doc, _, err := flagspec.UnmarshalSegments(text)
+			if err != nil {
+				assert.Nil(t, doc)
 
-			return
+				continue
+			}
+
+			assert.NotPanics(t, func() { _ = flagspec.ValidateSegments(doc) })
 		}
-
-		assert.NotPanics(t, func() { _ = flagspec.ValidateSegments(doc) })
 	})
 }
 

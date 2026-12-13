@@ -28,6 +28,7 @@ func FuzzParse(f *testing.F) {
 		{"1.0.0-01", "1.0.0-0a"},
 		{"v1.2.3", " 1.2.3"},
 		{"1.2.3+a..b", "1.2.3-a..b"},
+		{"1.0.0-ALPHA", "1.0.0-alpha.Beta-1"},
 	} {
 		f.Add(seed[0], seed[1])
 	}
