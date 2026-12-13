@@ -1,0 +1,94 @@
+name: Fuzz weekly
+
+# The long fuzz run (CONTRIBUTING.md, section "Fuzzing"). Pull requests keep the 10 s smoke run of ci.yml;
+# this workflow runs every fuzz target for FUZZTIME each (5m by default) once a week, Sunday 04:23 UTC, or by hand with
+# a different time:  gh workflow run fuzz-weekly.yml -f fuzztime=15m
+# One matrix leg per package with fuzz targets, discovered at run time as in ci.yml. A crashing input is uploaded
+# as an artifact (30 days). No secrets; the read-only GITHUB_TOKEN only.
+
+on:
+  schedule:
+    - cron: "23 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Time for each fuzz target (a Go duration such as 5m or 30m)"
+        type: string
+        default: "5m"
+
+permissions: {}
+
+# One long run at a time; a run in progress is never cancelled.
+concurrency:
+  group: fuzz-weekly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: fuzz (plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: List packages with fuzz targets
+        id: plan
+        run: |
+          list=$(.github/ci-scripts/fuzz.sh --list)
+          echo "$list"
+          [[ -n "$list" ]] || { echo "::error::no fuzz targets found"; exit 1; }
+          matrix=$(jq -Rsc '{include: (split("\n") | map(select(length > 0) | split(" ") | {module: .[0], dir: .[1]}))}' <<< "$list")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: fuzz (${{ matrix.module }} ${{ matrix.dir }})
+    needs: [plan]
+    runs-on: ubuntu-latest
+    # A package of up to about 6 targets at the default 5m each is 30 minutes of fuzzing; the longest packages need more room.
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+      - name: Fuzz the targets of the package
+        env:
+          FUZZ_MODULE: ${{ matrix.module }}
+          FUZZ_DIR: ${{ matrix.dir }}
+          FUZZ_TIME: ${{ inputs.fuzztime || '5m' }}
+        run: |
+          [[ "$FUZZ_TIME" =~ ^[0-9]+(s|m|h)$ ]] || { echo "::error::fuzztime must look like 30s, 5m or 1h"; exit 1; }
+          task fuzz-dir MODULE="$FUZZ_MODULE" DIR="$FUZZ_DIR" FUZZTIME="$FUZZ_TIME"
+      # go test writes a crashing input to testdata/fuzz/<Target>/ of the package: the files that are not in the repository.
+      - name: Collect the crashing inputs
+        if: failure()
+        run: |
+          mkdir -p crashers
+          git ls-files --others --exclude-standard -z -- '*testdata/fuzz/*' | xargs -0 -r cp --parents -t crashers
+          find crashers -type f
+      - name: Upload the crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashers-${{ strategy.job-index }}
+          path: crashers
+          if-no-files-found: ignore
+          retention-days: 30

@@ -54,6 +54,14 @@ Optional: `pre-commit install` runs `gofumpt` and the import-order linter before
 Every change needs tests. The test style, the design, performance, compatibility and lint rules are in
 [AGENTS.md](AGENTS.md), the single place for them.
 
+## Fuzzing
+
+Pull requests run every fuzz target for 10 seconds (job `fuzz` of `ci.yml`). The workflow `fuzz-weekly.yml` runs them for
+5 minutes each, every Sunday at 04:23 UTC. Start it by hand with another time: `gh workflow run fuzz-weekly.yml -f fuzztime=15m`.
+Locally: `task fuzz-dir MODULE=./ DIR=./internal/cache FUZZTIME=5m`. When a target fails, the run uploads the new files under
+`testdata/fuzz/` as the artifact `fuzz-crashers-<n>` (kept 30 days). Commit that input as a seed in the same place in the
+repository, so that every normal `go test` replays it, and fix the code until it passes.
+
 ## No secret-looking literals
 
 The tree holds no secret-looking literal, fake ones included: no password, API key, token, `scheme://user:<password>@host` URL, `Authorization` value, AWS key id or private key block. Tests keep such a value base64-encoded and decode it with `internal/testsecret` (`testsecret.Decode("...")`), so the same value still reaches the container or the config. Docs and examples use placeholders such as `<your-api-key>` and `user:<password>@host`. The `gitleaks` job in CI scans the whole tree with the rules of `.gitleaks.toml`; run `task secrets-check` before you push.
