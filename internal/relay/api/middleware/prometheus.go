@@ -150,6 +150,34 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 		series:   series,
 	}
 
+	// observe counts a request that ended: the code, the route and the sizes are the ones of the response as it was sent.
+	observe := func(rec *recorder, r *http.Request, reqSize int, start time.Time) {
+		elapsed := time.Since(start).Seconds()
+		status, size := rec.Status(), rec.Size()
+
+		// only a request that was served (below 400) takes a new slot: a flood of refused requests (a wrong key, a
+		// path that no route serves) can not fill the slots and turn the label of a real host into "other".
+		admit := status < http.StatusBadRequest
+
+		key := metricKey{
+			code:   statusValue(status),
+			method: methodValue(r.Method),
+			host:   hosts.value(r.Host, admit),
+			url:    routeValue(r, routes, paths, admit),
+		}
+
+		if entry, ok := series.get(key); ok {
+			entry.duration.Observe(elapsed)
+			entry.count.Inc()
+			entry.reqSize.Observe(float64(reqSize))
+			entry.respSize.Observe(float64(size))
+
+			return
+		}
+
+		vecs.observeAndCache(key, elapsed, float64(reqSize), float64(size))
+	}
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqSize := approximateRequestSize(r)
@@ -157,32 +185,21 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 			rec := &recorder{ResponseWriter: w}
 			start := time.Now()
 
+			// A request whose handler panicked is counted too when its response had started: the recovery below
+			// aborts the connection (http.ErrAbortHandler) after it logged the panic, and the client saw a
+			// response (cut short), so the series shows it with the status that was sent. A panic that sent
+			// nothing is not counted, as before. The deferred call does not recover: the panic goes on.
+			ended := false
+
+			defer func() {
+				if ended || rec.status != 0 {
+					observe(rec, r, reqSize, start)
+				}
+			}()
+
 			next.ServeHTTP(rec, r)
 
-			elapsed := time.Since(start).Seconds()
-			status, size := rec.Status(), rec.Size()
-
-			// only a request that was served (below 400) takes a new slot: a flood of refused requests (a wrong key, a
-			// path that no route serves) can not fill the slots and turn the label of a real host into "other".
-			admit := status < http.StatusBadRequest
-
-			key := metricKey{
-				code:   statusValue(status),
-				method: methodValue(r.Method),
-				host:   hosts.value(r.Host, admit),
-				url:    routeValue(r, routes, paths, admit),
-			}
-
-			if entry, ok := series.get(key); ok {
-				entry.duration.Observe(elapsed)
-				entry.count.Inc()
-				entry.reqSize.Observe(float64(reqSize))
-				entry.respSize.Observe(float64(size))
-
-				return
-			}
-
-			vecs.observeAndCache(key, elapsed, float64(reqSize), float64(size))
+			ended = true
 		})
 	}, nil
 }
@@ -537,8 +554,21 @@ func (r *recorder) WriteString(str string) (int, error) {
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // Flush sends the buffered data to the client.
-func (r *recorder) Flush() {
-	if f, ok := r.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+func (r *recorder) Flush() { _ = r.FlushError() }
+
+// FlushError sends the buffered data to the client and reports what the writer behind says, so
+// [http.ResponseController] sees the real result (including "not supported"). A flush on a response that has not
+// started sends the headers with the implicit 200: the recorder notes it, as it does for a write, so that a request
+// that panics after such a flush (the connection is aborted) is counted with the status that was sent.
+func (r *recorder) FlushError() error {
+	err := http.NewResponseController(r.ResponseWriter).Flush()
+	if err == nil && r.status == 0 {
+		r.status = http.StatusOK
 	}
+
+	if err != nil {
+		return fmt.Errorf("flushing the response: %w", err)
+	}
+
+	return nil
 }
