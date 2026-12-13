@@ -6,12 +6,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
@@ -29,11 +29,10 @@ const (
 func restartSection(t *testing.T, dir, cacheDir string, flagKeys, segmentKeys []string) *sectionRig {
 	t.Helper()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	opts := secretOptions(map[string]string{hookEnv: unservedHook})
 	doc := sectionDoc(dir, cacheDir, flagKeys, segmentKeys)
 
-	return &sectionRig{rig: startFlags(t, doc, opts, &flagStore{}), dir: dir, put: filePut(t, dir)}
+	return &sectionRig{rig: startFlags(t, doc, opts, &flagStore{bubble: true}), dir: dir, put: filePut(t, dir)}
 }
 
 // wantWell polls the source until the status lists no problem of a file (a missing file is asked for again after a few
@@ -57,13 +56,10 @@ func wantWell(t *testing.T, harness *rig) {
 func wantKept(t *testing.T, harness *rig, wantKept bool) {
 	t.Helper()
 
-	var invalid []flagdata.Problem
+	synctest.Wait()
 
-	require.Eventually(t, func() bool {
-		invalid = harness.core.Status().FlagSources.Data.Invalid
-
-		return len(invalid) > 0
-	}, waitBound, time.Millisecond)
+	invalid := harness.core.Status().FlagSources.Data.Invalid
+	require.NotEmpty(t, invalid)
 
 	for i := range invalid {
 		assert.Equal(t, wantKept, invalid[i].KeptPrevious)
@@ -91,101 +87,67 @@ func evalByKey(harness *rig, name string) any {
 func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	cacheDir := filepath.Join(t.TempDir(), "cache")
-	keys := []string{sectA, sectB}
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		cacheDir := filepath.Join(t.TempDir(), "cache")
+		keys := []string{sectA, sectB}
 
-	put := filePut(t, dir)
-	put(sectA, namedFlagDoc("fa", 1))
-	put(sectB, namedFlagDoc("fb", 2))
+		put := filePut(t, dir)
+		put(sectA, namedFlagDoc("fa", 1))
+		put(sectB, namedFlagDoc("fb", 2))
 
-	first := restartSection(t, dir, cacheDir, keys, nil)
-	first.wantValue(t, "fb", 2)
-	stop(t, first.rig)
+		first := restartSection(t, dir, cacheDir, keys, nil)
+		first.wantValue(t, "fb", 2)
+		stop(t, first.rig)
 
-	first.remove(t, sectB)
+		first.remove(t, sectB)
 
-	// two restarts in a row: the second reads what the first wrote
-	for range 2 {
-		run := restartSection(t, dir, cacheDir, keys, nil)
-		run.wantValue(t, "fa", 1)
-		run.wantValue(t, "fb", 2)
-		run.poll(t)
-		wantKept(t, run.rig, true)
-		assert.Equal(t, 2, run.core.Status().FlagSources.Data.Flags)
-		stop(t, run.rig)
-	}
-
-	run := restartSection(t, dir, cacheDir, keys, nil)
-	run.put(sectB, namedFlagDoc("fb", 7))
-	run.wantValue(t, "fb", 7)
-	run.wantValue(t, "fa", 1)
-}
-
-// The same for a flag set file that names two flag files.
-func TestCore_Restart_FlagSetFileKeepsFailingFile(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	cacheDir := filepath.Join(t.TempDir(), "cache")
-	put := filePut(t, dir)
-	put("flags/a.yaml", namedFlagDoc("fa", 1))
-	put("flags/b.yaml", namedFlagDoc("fb", 2))
-	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
-		"  - {key: flags/b.yaml}\n"))
-
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	doc := fileDoc(dir, cacheDir)
-
-	evalOne := evalByKey
-
-	first := startFlags(t, doc, opts, &flagStore{})
-
-	for range sectionPolls {
-		if evalOne(first, "fb") != nil {
-			break
+		// two restarts in a row: the second reads what the first wrote
+		for range 2 {
+			run := restartSection(t, dir, cacheDir, keys, nil)
+			run.wantValue(t, "fa", 1)
+			run.wantValue(t, "fb", 2)
+			run.poll(t)
+			wantKept(t, run.rig, true)
+			assert.Equal(t, 2, run.core.Status().FlagSources.Data.Flags)
+			stop(t, run.rig)
 		}
 
-		first.poll(t)
-	}
-
-	require.EqualValues(t, 2, evalOne(first, "fb"))
-	stop(t, first)
-
-	require.NoError(t, os.Remove(filepath.Join(dir, "flags", "b.yaml")))
-
-	for range 2 {
-		run := startFlags(t, doc, opts, &flagStore{})
-		run.poll(t)
-		wantKept(t, run, true)
-		// the engine applies the generation of the pass on its own goroutine
-		require.Eventually(t, func() bool {
-			return assert.ObjectsAreEqualValues(1, evalOne(run, "fa")) &&
-				assert.ObjectsAreEqualValues(2, evalOne(run, "fb"))
-		}, waitBound, time.Millisecond, "both flags are served: the file that is gone from its last good content")
-		stop(t, run)
-	}
+		run := restartSection(t, dir, cacheDir, keys, nil)
+		run.put(sectB, namedFlagDoc("fb", 7))
+		run.wantValue(t, "fb", 7)
+		run.wantValue(t, "fa", 1)
+	})
 }
 
-// A flag file that the flag set file stopped listing between two runs is not served after the restart, also when the
-// cache still holds what it served: the restored content seeds only the files the definition names.
-func TestCore_Restart_FileRemovedFromDefinitionIsNotServed(t *testing.T) {
-	t.Parallel()
+// served is what the flag set of the API key key-one answers for the flags, as strings; "<nil>" is not served.
+func served(harness *rig, names ...string) map[string]string {
+	got := make(map[string]string, len(names))
+
+	for _, name := range names {
+		got[name] = fmt.Sprint(evalByKey(harness, name))
+	}
+
+	return got
+}
+
+// restartBothFiles runs a core on a flag set file that names two flag files until it serves both and stops it; then it
+// writes the flag set file after (when it is not empty) and removes the second flag file. The restarts of the test read
+// the returned bootstrap file.
+func restartBothFiles(t *testing.T, after string) (string, bootstrap.LoadOptions) {
+	t.Helper()
 
 	dir := t.TempDir()
-	cacheDir := filepath.Join(t.TempDir(), "cache")
 	put := filePut(t, dir)
 	put("flags/a.yaml", namedFlagDoc("fa", 1))
 	put("flags/b.yaml", namedFlagDoc("fb", 2))
 	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
 		"  - {key: flags/b.yaml}\n"))
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	doc := fileDoc(dir, cacheDir)
+	opts := secretOptions(map[string]string{hookEnv: unservedHook})
+	doc := fileDoc(dir, filepath.Join(t.TempDir(), "cache"))
 
-	first := startFlags(t, doc, opts, &flagStore{})
+	first := startFlags(t, doc, opts, &flagStore{bubble: true})
 
 	for range sectionPolls {
 		if evalByKey(first, "fb") != nil {
@@ -195,24 +157,64 @@ func TestCore_Restart_FileRemovedFromDefinitionIsNotServed(t *testing.T) {
 		first.poll(t)
 	}
 
-	require.EqualValues(t, 2, evalByKey(first, "fb"))
+	require.Equal(t, map[string]string{"fa": "1", "fb": "2"}, served(first, "fa", "fb"))
 	stop(t, first)
 
-	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"))
+	if after != "" {
+		put("flagsets/one.yaml", []byte(after))
+	}
+
 	require.NoError(t, os.Remove(filepath.Join(dir, "flags", "b.yaml")))
 
-	// two restarts in a row: the second reads what the first wrote
-	for range 2 {
-		run := startFlags(t, doc, opts, &flagStore{})
-		run.poll(t)
-		// the engine applies the generation of the pass on its own goroutine: an engine with nothing applied also
-		// answers "not found" for fb, so wait first until fa is served, then for fb to be gone
-		require.Eventually(t, func() bool { return assert.ObjectsAreEqualValues(1, evalByKey(run, "fa")) },
-			waitBound, time.Millisecond, "the engine applied a generation: fa is served")
-		require.Eventually(t, func() bool { return evalByKey(run, "fb") == nil }, waitBound, time.Millisecond,
-			"the file left the definition: its flags are not served")
-		assert.EqualValues(t, 1, evalByKey(run, "fa"))
-		stop(t, run)
+	return doc, opts
+}
+
+// A restart while a flag file of a flag set file is gone keeps the flags of its last good content; a flag file that the
+// flag set file stopped listing between two runs is not served after the restart, also when the cache still holds what
+// it served: the restored content seeds only the files the definition names.
+func TestCore_Restart_FlagSetFileFailingFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want map[string]string
+		// after is the flag set file the restarts read; empty keeps the one of the first run
+		after string
+		name  string
+		// wantKept says that the file that is gone is a problem that the status lists, served from its last good content
+		wantKept bool
+	}{
+		{
+			name: "the file is gone and still listed", want: map[string]string{"fa": "1", "fb": "2"}, wantKept: true,
+		},
+		{
+			name:  "the file is gone and not listed",
+			after: "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n",
+			want:  map[string]string{"fa": "1", "fb": "<nil>"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				doc, opts := restartBothFiles(t, tt.after)
+
+				for range 2 {
+					run := startFlags(t, doc, opts, &flagStore{bubble: true})
+					run.poll(t)
+					assert.Equal(t, tt.want, served(run, "fa", "fb"))
+
+					if tt.wantKept {
+						wantKept(t, run, true)
+					} else {
+						assert.Empty(t, run.core.Status().FlagSources.Data.Invalid)
+					}
+
+					stop(t, run)
+				}
+			})
+		})
 	}
 }
 
@@ -231,27 +233,29 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			dir := t.TempDir()
-			cacheDir := filepath.Join(t.TempDir(), "cache")
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				cacheDir := filepath.Join(t.TempDir(), "cache")
 
-			put := filePut(t, dir)
-			put(sectA, fmt.Appendf(nil, queryFlag, 1))
-			put(segmentsFile, []byte(segmentsA))
+				put := filePut(t, dir)
+				put(sectA, fmt.Appendf(nil, queryFlag, 1))
+				put(segmentsFile, []byte(segmentsA))
 
-			first := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
-			first.wantValue(t, "f", 1)
-			stop(t, first.rig)
+				first := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
+				first.wantValue(t, "f", 1)
+				stop(t, first.rig)
 
-			damage(t, first)
+				damage(t, first)
 
-			run := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
-			run.wantValue(t, "f", 1)
-			run.poll(t)
-			wantKept(t, run.rig, true)
+				run := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
+				run.wantValue(t, "f", 1)
+				run.poll(t)
+				wantKept(t, run.rig, true)
 
-			run.put(segmentsFile, []byte(segmentsA))
-			run.poll(t)
-			wantWell(t, run.rig)
+				run.put(segmentsFile, []byte(segmentsA))
+				run.poll(t)
+				wantWell(t, run.rig)
+			})
 		})
 	}
 }
@@ -276,16 +280,18 @@ func TestCore_FlagsSection_SegmentsFileColdStartRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sect := newSection(t, []string{sectA}, []string{segmentsFile}, tt.files)
+			synctest.Test(t, func(t *testing.T) {
+				sect := newSection(t, []string{sectA}, []string{segmentsFile}, tt.files)
 
-			sect.wantValue(t, "f", nil)
-			assert.Equal(t, flagruntime.RouteUnknown, routeOf(sect))
-			wantKept(t, sect.rig, false)
+				sect.wantValue(t, "f", nil)
+				assert.Equal(t, flagruntime.RouteUnknown, routeOf(sect))
+				wantKept(t, sect.rig, false)
 
-			sect.put(segmentsFile, []byte(segmentsA))
-			sect.wantValue(t, "f", 1)
-			assert.Equal(t, flagruntime.RouteFlagSet, routeOf(sect))
-			wantWell(t, sect.rig)
+				sect.put(segmentsFile, []byte(segmentsA))
+				sect.wantValue(t, "f", 1)
+				assert.Equal(t, flagruntime.RouteFlagSet, routeOf(sect))
+				wantWell(t, sect.rig)
+			})
 		})
 	}
 }
@@ -298,36 +304,37 @@ func TestCore_FlagSetFile_SegmentsFileColdStartRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			dir := t.TempDir()
-			put := filePut(t, dir)
-			put("flags/a.yaml", fmt.Appendf(nil, queryFlag, 1))
-			put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
-				"segments:\n  - {key: segments/s.yaml}\n"))
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				put := filePut(t, dir)
+				put("flags/a.yaml", fmt.Appendf(nil, queryFlag, 1))
+				put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
+					"segments:\n  - {key: segments/s.yaml}\n"))
 
-			if segments != "" {
-				put("segments/s.yaml", []byte(segments))
-			}
-
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL})
-			harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{})
-
-			harness.poll(t)
-			_, route := harness.core.Holder().Load().Route("key-one")
-			assert.Equal(t, flagruntime.RouteUnknown, route)
-			wantKept(t, harness, false)
-
-			put("segments/s.yaml", []byte(segmentsA))
-
-			for range sectionPolls {
-				if _, route = harness.core.Holder().Load().Route("key-one"); route == flagruntime.RouteFlagSet {
-					break
+				if segments != "" {
+					put("segments/s.yaml", []byte(segments))
 				}
 
-				harness.poll(t)
-			}
+				opts := secretOptions(map[string]string{hookEnv: unservedHook})
+				harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{bubble: true})
 
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
+				harness.poll(t)
+				_, route := harness.core.Holder().Load().Route("key-one")
+				assert.Equal(t, flagruntime.RouteUnknown, route)
+				wantKept(t, harness, false)
+
+				put("segments/s.yaml", []byte(segmentsA))
+
+				for range sectionPolls {
+					if _, route = harness.core.Holder().Load().Route("key-one"); route == flagruntime.RouteFlagSet {
+						break
+					}
+
+					harness.poll(t)
+				}
+
+				assert.Equal(t, flagruntime.RouteFlagSet, route)
+			})
 		})
 	}
 }

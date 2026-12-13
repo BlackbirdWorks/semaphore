@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -263,13 +264,31 @@ type rig struct {
 	runDone         chan error
 	cancel          context.CancelFunc
 	lanes           int
+	// bubble says that the rig lives in a synctest bubble: it waits for the whole bubble to be idle, on the fake
+	// clock, and never polls.
+	bubble bool
 }
 
 // newDeps are the dependencies of a rig; the caller can adjust them before New.
 func newDeps(t *testing.T, opts bootstrap.LoadOptions) (*relaycore.Deps, *rig) {
 	t.Helper()
 
+	return newDepsIn(t, opts, false)
+}
+
+// newBubbleDeps are the dependencies of a rig that runs inside a synctest bubble: the test calls it from the body
+// of [synctest.Test], with the T of that body.
+func newBubbleDeps(t *testing.T, opts bootstrap.LoadOptions) (*relaycore.Deps, *rig) {
+	t.Helper()
+
+	return newDepsIn(t, opts, true)
+}
+
+func newDepsIn(t *testing.T, opts bootstrap.LoadOptions, bubble bool) (*relaycore.Deps, *rig) {
+	t.Helper()
+
 	harness := &rig{
+		bubble:  bubble,
 		sched:   newTickScheduler(),
 		rounds:  make(chan flagruntime.RoundResult, 256),
 		exports: &recorder{got: make(chan *exporter.FeatureEvent, 256)},
@@ -334,6 +353,12 @@ func boolInt(b bool) int {
 func (r *rig) settle(t *testing.T) {
 	t.Helper()
 
+	if r.bubble {
+		synctest.Wait()
+
+		return
+	}
+
 	if !r.sched.await(max(r.lanes, 1), waitBound) {
 		require.FailNow(t, "the reader did not end its round")
 	}
@@ -342,6 +367,15 @@ func (r *rig) settle(t *testing.T) {
 // poll ticks the reader once and waits for its round to end.
 func (r *rig) poll(t *testing.T) {
 	t.Helper()
+
+	if r.bubble {
+		// every loop waits for its tick once the bubble is idle, and the whole pass is over when it is idle again
+		synctest.Wait()
+		r.sched.tick()
+		synctest.Wait()
+
+		return
+	}
 
 	if !r.sched.await(max(r.lanes, 1), waitBound) {
 		require.FailNow(t, "the change source is not waiting for a tick")
@@ -371,7 +405,14 @@ func (r *rig) awaitGeneration(t *testing.T, gen uint64) {
 func (r *rig) awaitFirstPull(t *testing.T) uint64 {
 	t.Helper()
 
-	require.Eventually(t, func() bool { return r.core.Status().FlagSources.Data.Ready }, waitBound, time.Millisecond)
+	if r.bubble {
+		synctest.Wait()
+		require.True(t, r.core.Status().FlagSources.Data.Ready, "every source reported once")
+	} else {
+		require.Eventually(
+			t, func() bool { return r.core.Status().FlagSources.Data.Ready }, waitBound, time.Millisecond,
+		)
+	}
 
 	gen := r.core.Status().FlagSources.Data.Generation
 	r.awaitGeneration(t, gen)
@@ -386,6 +427,21 @@ const hungBound = 5 * time.Second
 // awaitGenerationWithin waits for the engine to apply the generation, at most for the bound.
 func (r *rig) awaitGenerationWithin(t *testing.T, gen uint64, bound time.Duration) {
 	t.Helper()
+
+	if r.bubble {
+		synctest.Wait()
+
+		for {
+			select {
+			case res := <-r.rounds:
+				if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
+					return
+				}
+			default:
+				require.FailNow(t, "the engine did not apply the generation", "generation %d", gen)
+			}
+		}
+	}
 
 	timeout := time.After(bound)
 
