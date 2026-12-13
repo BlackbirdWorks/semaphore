@@ -153,7 +153,8 @@ type Consumer struct {
 	incomplete     []IncompleteSource
 	waiting        []flagsource.Scope
 	// neverRead are the expected places that no pass has listed without a failure yet: the first pull is complete when
-	// none is left. A place that was read once never comes back: a later failure keeps the flag sets it served.
+	// none is left. A place is read by what is said of its own place (see [sameSource]): another source's failure
+	// never keeps it here. A place that was read once never comes back: a later failure keeps the flag sets it served.
 	neverRead []flagsource.Scope
 	// unread are the never-read places that have reported a failure, with the cause: a failed listing, or a place whose
 	// flag set files none could be read. A place that only waits for its first look is not in it.
@@ -329,8 +330,9 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 }
 
 // settleBuffered handles the events that wait in the channel when the start bound passes, the ones that were there when
-// it began (the select of the run may take the bound before an event that is already ready). It returns false when the
-// channel is closed.
+// it began (the select of the run may take the bound before an event that is already ready). It takes only as many as
+// the channel holds at that instant and never waits for more, so a stream of events cannot hold the bound back: after
+// them the run decides once. It returns false when the channel is closed.
 func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.Event) bool {
 	for range len(events) {
 		event, open := <-events
@@ -368,19 +370,10 @@ func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.Canc
 	return startCtx.Done(), cancel
 }
 
-// onEvent handles one event of the run. An event that comes at or after the deadline may be the one that completes the
-// first pull (a request that the deadline cut ends the first look): it is handled first, and the start fails only if
-// the first pull is still open after it.
-func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
-	c.process(ctx, event)
-
-	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
-	// and only the end of a pass can complete the first pull: the events of a pass that come before it are not the end
-	pending := event.Kind == flagsource.KindPass && !c.pulled && !c.timedOut && !c.cfg.StartDeadline.IsZero()
-	if ctx.Err() == nil && pending && !time.Now().Before(c.cfg.StartDeadline) {
-		c.expire(ctx)
-	}
-}
+// onEvent handles one event of the run. It never ends the start wait: an event that comes at or after the deadline may
+// have events behind it in the channel that complete the first pull, so only the timer branch of [Consumer.Run] (which
+// takes what is buffered first) gives the start up.
+func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
 // expire ends the wait of the first pull when its bound is over. A place that was never read keeps the relay not ready,
 // and the owner is told (the relay stops with the error). The consumer goes on reading: a later pass that reads the
@@ -641,7 +634,7 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		}
 
 		return !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
-			return place.Overlaps(inc.Scope)
+			return sameSource(place, inc.Scope)
 		})
 	})
 
@@ -786,6 +779,24 @@ func (c *Consumer) prune(event *flagsource.Event) {
 	}
 }
 
+// sameSource tells whether a place of a pass (a failure or a first look that has not ended) is the place of the
+// expected source itself. A source is read, or not, by what is said of its own place: the failure of another source
+// whose place overlaps it (a prefix below it, a prefix above it) is that source's failure, and never undoes a read. A
+// prefix is compared with its closing slash, as the sources write it.
+func sameSource(place, scope flagsource.Scope) bool {
+	return place.Connection == scope.Connection && place.Key == scope.Key &&
+		slashed(place.Prefix) == slashed(scope.Prefix)
+}
+
+// slashed is a prefix as a directory: it ends with a slash, and the whole connection stays empty.
+func slashed(prefix string) string {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		return prefix + "/"
+	}
+
+	return prefix
+}
+
 // noteTimeout logs, once, that the start bound is over, with every place that has never been read and its cause (a
 // place that has not answered has none). It is the one line of the bound: the stop of the relay does not repeat it.
 func (c *Consumer) noteTimeout(ctx context.Context) {
@@ -819,7 +830,7 @@ func (c *Consumer) unreadOf(event *flagsource.Event) []IncompleteSource {
 			continue
 		}
 
-		if slices.ContainsFunc(c.neverRead, func(place flagsource.Scope) bool { return place.Overlaps(inc.Scope) }) {
+		if slices.ContainsFunc(c.neverRead, func(place flagsource.Scope) bool { return sameSource(place, inc.Scope) }) {
 			out = append(out, incompleteOf([]flagsource.Incomplete{inc})...)
 		}
 	}

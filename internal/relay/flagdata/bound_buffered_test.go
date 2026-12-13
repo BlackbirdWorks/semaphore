@@ -27,6 +27,8 @@ func TestConsumer_Run_BoundWithEventsWaiting(t *testing.T) {
 		name       string
 		events     []flagsource.Event
 		wantFailed bool
+		// stream sends the events again and again, one per second of fake time, and the check is made just after the bound
+		stream bool
 	}{
 		{name: "the end of the pass that reads the place waits", events: []flagsource.Event{pass()}},
 		{name: "a flag set file and the end of the pass wait", events: []flagsource.Event{one, pass(setOne)}},
@@ -35,11 +37,42 @@ func TestConsumer_Run_BoundWithEventsWaiting(t *testing.T) {
 			events:     []flagsource.Event{endOfPass(nil, []flagsource.Scope{srcPlace()}, nil)},
 			wantFailed: true,
 		},
+		{
+			name: "an incomplete pass waits and a pass that reads the place waits behind it",
+			events: []flagsource.Event{
+				endOfPass(nil, []flagsource.Scope{srcPlace()}, nil), pass(),
+			},
+		},
+		{
+			name: "a pass that waits for the first look and a pass that reads the place wait behind it",
+			events: []flagsource.Event{
+				endOfPass(nil, nil, []flagsource.Scope{srcPlace()}), pass(),
+			},
+		},
+		{
+			name: "two incomplete passes wait",
+			events: []flagsource.Event{
+				endOfPass(nil, []flagsource.Scope{srcPlace()}, nil), endOfPass(nil, nil, []flagsource.Scope{srcPlace()}),
+			},
+			wantFailed: true,
+		},
+		{name: "no source ever reports", wantFailed: true},
+		{
+			name:       "a steady stream of incomplete passes does not postpone the bound",
+			events:     []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{srcPlace()})},
+			wantFailed: true, stream: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			if tt.stream {
+				runStream(t, tt.events)
+
+				return
+			}
 
 			synctest.Test(t, func(t *testing.T) {
 				for range 40 {
@@ -141,5 +174,66 @@ func TestConsumer_Run_StartErrorIsBounded(t *testing.T) {
 		assert.Len(t, startErr.Sources, 11, "ten sources and the count of the others")
 		assert.Equal(t, "and 4 more", startErr.Sources[10])
 		assert.Len(t, startErr.Details, 10)
+	})
+}
+
+// runStream feeds the run an incomplete pass every second, from the start until well after the bound, and checks that
+// the owner was told once just after the bound: a stream of events never holds the bound back.
+func runStream(t *testing.T, events []flagsource.Event) {
+	t.Helper()
+
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			mu     sync.Mutex
+			failed int
+		)
+
+		cons := flagdata.New(&flagdata.Config{
+			Applier:       &recorder{},
+			Now:           newFakeClock().Now,
+			StartDeadline: time.Now().Add(unreadBound),
+			Expected:      []flagsource.Scope{srcPlace()},
+			OnStartFailed: func(context.Context, error) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				failed++
+			},
+		})
+
+		ctx, cancel := context.WithCancel(t.Context())
+		feed := make(chan flagsource.Event)
+		done := make(chan error, 1)
+
+		go func() { done <- cons.Run(ctx, feed) }()
+
+		sent := make(chan struct{})
+
+		go func() {
+			defer close(sent)
+
+			for ctx.Err() == nil {
+				for i := range events {
+					select {
+					case feed <- events[i]:
+					case <-ctx.Done():
+						return
+					}
+				}
+
+				time.Sleep(time.Second)
+			}
+		}()
+
+		time.Sleep(unreadBound + 2*time.Second)
+		synctest.Wait()
+
+		mu.Lock()
+		assert.Equal(t, 1, failed, "the owner is told once, at the bound, with the stream still running")
+		mu.Unlock()
+
+		cancel()
+		require.NoError(t, <-done)
+		<-sent
 	})
 }

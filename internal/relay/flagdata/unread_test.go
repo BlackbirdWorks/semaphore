@@ -25,6 +25,11 @@ const (
 // srcPlace is the place of the flag set files of the tests of this file.
 func srcPlace() flagsource.Scope { return flagsource.Scope{Connection: connSrc, Prefix: dirSets} }
 
+// innerPlace is a place whose prefix lies below srcPlace: the bootstrap accepts both as sources.
+func innerPlace() flagsource.Scope {
+	return flagsource.Scope{Connection: connSrc, Prefix: dirSets + "team/"}
+}
+
 func keyPlace(key string) flagsource.Scope { return flagsource.Scope{Connection: connSrc, Key: key} }
 
 // endOfPass is the end of a pass that could not list the failed places and has not ended the first look of the waiting
@@ -172,10 +177,67 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 			wantCauses: []string{textDenied}, wantErrLines: 1,
 		},
 		{
-			name:       "a failed prefix that holds an exact key keeps that key unread",
-			expected:   []flagsource.Scope{keyPlace(setOne)},
+			name:      "a failed prefix that is no source of its own does not hold a key source unread",
+			expected:  []flagsource.Scope{keyPlace(setOne)},
+			events:    []flagsource.Event{endOfPass(nil, []flagsource.Scope{srcPlace()}, nil)},
+			wantReady: true,
+		},
+		{
+			name:       "nested places: the outer one listed empty and the inner one waits: only the inner one is unread",
+			expected:   []flagsource.Scope{srcPlace(), innerPlace()},
+			events:     []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{innerPlace()})},
+			wantFailed: []string{innerPlace().String()},
+		},
+		{
+			name:       "nested places: the outer one listed and the inner one failed: only the inner one is unread",
+			expected:   []flagsource.Scope{srcPlace(), innerPlace()},
+			events:     []flagsource.Event{endOfPass(nil, []flagsource.Scope{innerPlace()}, nil)},
+			wantUnread: []string{innerPlace().String()}, wantFailed: []string{innerPlace().String()},
+			wantCauses: []string{innerPlace().String() + ": refused: " + textDenied}, wantErrLines: 1,
+		},
+		{
+			name:       "nested places: the inner one listed and the outer one failed: only the outer one is unread",
+			expected:   []flagsource.Scope{srcPlace(), innerPlace()},
 			events:     []flagsource.Event{endOfPass(nil, []flagsource.Scope{srcPlace()}, nil)},
-			wantUnread: []string{srcPlace().String()}, wantFailed: []string{keyPlace(setOne).String()},
+			wantUnread: []string{srcPlace().String()}, wantFailed: []string{srcPlace().String()},
+			wantCauses: []string{srcPlace().String() + ": refused: " + textDenied}, wantErrLines: 1,
+		},
+		{
+			name:     "nested places: the outer one listed first, the inner one next: ready",
+			expected: []flagsource.Scope{srcPlace(), innerPlace()},
+			events:   []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{innerPlace()}), pass()},
+			wantReady: true,
+		},
+		{
+			name:     "nested places: the inner one listed first, the outer one next: ready",
+			expected: []flagsource.Scope{srcPlace(), innerPlace()},
+			events:   []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{srcPlace()}), pass()},
+			wantReady: true,
+		},
+		{
+			name:     "nested places: a later failure of the outer one does not undo its read",
+			expected: []flagsource.Scope{srcPlace(), innerPlace()},
+			events: []flagsource.Event{
+				endOfPass(nil, nil, []flagsource.Scope{innerPlace()}),
+				endOfPass(nil, []flagsource.Scope{srcPlace()}, nil),
+				pass(),
+			},
+			wantReady: true,
+		},
+		{
+			name:       "the same prefix on two connections: the failure of one does not hold the other",
+			expected:   []flagsource.Scope{srcPlace(), {Connection: "other", Prefix: dirSets}},
+			events:     []flagsource.Event{endOfPass(nil, []flagsource.Scope{{Connection: "other", Prefix: dirSets}}, nil)},
+			wantUnread: []string{"other/" + dirSets}, wantFailed: []string{"other/" + dirSets},
+			wantCauses: []string{textDenied}, wantErrLines: 1,
+		},
+		{
+			name:     "a failed place written without the closing slash is the place of its source",
+			expected: []flagsource.Scope{srcPlace()},
+			events: []flagsource.Event{
+				endOfPass(nil, []flagsource.Scope{{Connection: connSrc, Prefix: "flagsets"}}, nil),
+			},
+			wantUnread: []string{"src/flagsets"}, wantFailed: []string{srcPlace().String()},
 			wantCauses: []string{textDenied}, wantErrLines: 1,
 		},
 	}
