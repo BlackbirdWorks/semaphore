@@ -1059,18 +1059,27 @@ func runOutage(t *testing.T, tt *outageRow) {
 	status := rel.Status().Events
 	flakyStatus := statusOf(t, &status, flakyExporter)
 
-	// the flaky exporter keeps what it had and what came during the outage, up to the limit of its queue, and drops
-	// the rest; it tried once, and its pause ends only when the step clock moves
-	wantKept := int64(before.Queued) + int64(outage)
+	// A flush that the full batches of the passes requested can still be on its way when the endpoint changes its
+	// mode: the flush goroutine of the manager flushes whatever is pending when it runs, so it can carry the events
+	// that were queued (fewer than a batch) at the settle, and exports them after `before` was read. Nothing can
+	// tell that flush from an idle queue, so the test does not claim an exact 0 for the whole window. What the code
+	// guarantees is that such a flush starts before the outage and holds only events handed before it: at most
+	// before.Queued events leave during the outage, and none of the events of its passes (their flush fails).
+	straggler := flakyStatus.Exported - before.Exported
+	assert.LessOrEqual(t, straggler, before.Queued, "only events queued before the outage are exported during it")
+
+	// the flaky exporter keeps what it had that was not exported and what came during the outage, up to the limit
+	// of its queue, and drops the rest; it tried once, and its pause ends only when the step clock moves
+	held := int64(before.Queued) - int64(min(straggler, math.MaxInt64)) + int64(outage)
+	wantKept := held
 	wantDropped := uint64(0)
 
 	if tt.queueLimit > 0 {
 		wantKept = tt.queueLimit
-		wantDropped = uint64(max(int64(before.Queued)+int64(outage)-tt.queueLimit, 0))
+		wantDropped = uint64(max(held-tt.queueLimit, 0))
 	}
 
 	assert.EqualValues(t, offered, flakyStatus.Handed, "handed to the flaky exporter")
-	assert.Equal(t, before.Exported, flakyStatus.Exported, "nothing is exported during the outage")
 	assert.EqualValues(t, wantKept, flakyStatus.Queued, "events kept by the flaky exporter")
 	assert.Equal(t, wantDropped, flakyStatus.Dropped.Overflow, "events dropped by overflow during the outage")
 	assert.Equal(t, wantDropped, flakyStatus.Dropped.Total(), "no other drop")
