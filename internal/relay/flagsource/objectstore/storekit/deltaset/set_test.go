@@ -160,6 +160,9 @@ func TestSet_Full(t *testing.T) {
 		wantMark    int64
 		wantTombs   int
 		wantChanged bool
+		// settle repeats the second read after the stale grace: a read older than the held state is the state of the
+		// store only then (see TestSet_Full_Lagging for what it is before)
+		settle bool
 	}{
 		{
 			name: "replaces the held set by the read", mode: deltaset.CountMode,
@@ -180,6 +183,7 @@ func TestSet_Full(t *testing.T) {
 			then:     []deltaset.Item{tomb("a", 500)},
 			second:   []deltaset.Item{item("a", 450, 0, "a2")},
 			wantDefs: map[string]string{"a": "a2"}, wantChanged: true, wantMark: 450,
+			settle: true,
 		},
 		{
 			name: "a re-created item without update time is served", mode: deltaset.TombstoneMode,
@@ -193,12 +197,14 @@ func TestSet_Full(t *testing.T) {
 			first:    []deltaset.Item{item("a", 900, 0, newDef)},
 			second:   []deltaset.Item{item("a", 100, 0, "old")},
 			wantDefs: map[string]string{"a": "old"}, wantChanged: true, wantMark: 100,
+			settle: true,
 		},
 		{
 			name: "the mark is recomputed, not a maximum", mode: deltaset.CountMode,
 			first:    []deltaset.Item{item("a", 900, 0, "x"), item("b", 100, 0, "y")},
 			second:   []deltaset.Item{item("b", 100, 0, "y")},
 			wantDefs: map[string]string{"b": "y"}, wantChanged: true, wantMark: 100,
+			settle: true,
 		},
 		{
 			name: "held tombstones are dropped unless the read returns them", mode: deltaset.TombstoneMode,
@@ -217,7 +223,7 @@ func TestSet_Full(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set, _ := newSet(t, tt.mode)
+			set, clk := newSet(t, tt.mode)
 			set.Full(read(tt.first...))
 
 			if tt.then != nil {
@@ -225,6 +231,13 @@ func TestSet_Full(t *testing.T) {
 			}
 
 			res := set.Full(read(tt.second...))
+
+			if tt.settle {
+				clk.advance(deltaset.DefaultStaleGrace)
+
+				res = set.Full(read(tt.second...))
+			}
+
 			assert.Equal(t, deltaset.Committed, res.Outcome)
 			assert.Equal(t, tt.wantChanged, res.Changed)
 			assert.Equal(t, tt.wantDefs, defs(set))
@@ -338,7 +351,7 @@ func TestSet_Live_Copies(t *testing.T) {
 func TestSet_Modified(t *testing.T) {
 	t.Parallel()
 
-	set, _ := newSet(t, deltaset.CountMode)
+	set, clk := newSet(t, deltaset.CountMode)
 	assert.True(t, set.Modified().IsZero())
 
 	set.Full(counted(1, item("a", 5*minute, 0, "x")))
@@ -346,7 +359,11 @@ func TestSet_Modified(t *testing.T) {
 
 	set.Full(counted(1, item("a", minute, 0, "x")))
 	assert.Equal(t, time.UnixMilli(5*minute).UTC(), set.Modified(), "never goes back")
-	assert.Equal(t, minute, set.Stats().HighWater, "the mark does")
+	assert.Equal(t, 5*minute, set.Stats().HighWater, "a read older than the held state keeps the mark")
+
+	clk.advance(deltaset.DefaultStaleGrace)
+	set.Full(counted(1, item("a", minute, 0, "x")))
+	assert.Equal(t, minute, set.Stats().HighWater, "the state of the store once the grace passed")
 
 	capped := deltaset.Read{Items: []deltaset.Item{item("a", 900*minute, 0, "y")}, Count: 1, HasCount: true,
 		StoreNow: 6 * minute, HasStoreNow: true}

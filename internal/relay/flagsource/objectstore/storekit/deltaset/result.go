@@ -28,6 +28,9 @@ const (
 	// ReasonDeltaUnavailable follows a delta that the store could not answer because what it reads a delta from is
 	// missing or refused (an index): the file is read in full at once, at every pass, until a delta works again.
 	ReasonDeltaUnavailable
+	// ReasonLagging is every pass while the last full read was older than the held state (see [Set.Full]): the store
+	// is read in full until it has caught up or the stale grace has passed.
+	ReasonLagging
 )
 
 // String is the name of the reason.
@@ -49,6 +52,8 @@ func (r Reason) String() string {
 		return "noCount"
 	case ReasonDeltaUnavailable:
 		return "deltaUnavailable"
+	case ReasonLagging:
+		return "lagging"
 	default:
 		return "invalid"
 	}
@@ -156,6 +161,10 @@ type Transitions struct {
 	// marked, or a delta committed while it was.
 	DeltaUnavailableEntered bool
 	DeltaUnavailableCleared bool
+	// LaggingEntered and LaggingLeft: a full read older than the held state arrived while none had, or a full read
+	// that is not older (or the first one after the grace) arrived while it was.
+	LaggingEntered bool
+	LaggingLeft    bool
 	// StoreNowLost: the pass before carried the store time and this one does not, see [Read.StoreNow].
 	StoreNowLost bool
 }
@@ -221,6 +230,14 @@ type Stats struct {
 	// DeltaUnavailable is true from [Set.MarkDeltaUnavailable] until the next delta commits (gauge): the store cannot
 	// answer a delta, and every pass reads the whole file.
 	DeltaUnavailable bool
+	// StaleFullReads counts the full reads that were older than the held state and were not taken as the state of the
+	// store: a store that keeps rising here is a replica that lags, or one behind a failover.
+	StaleFullReads int
+	// StaleAccepted counts the episodes that ended by the grace: the store kept answering with older state, which is
+	// then served (a store restored on purpose).
+	StaleAccepted int
+	// Lagging is true from the first full read older than the held state until one that is not, or the grace (gauge).
+	Lagging bool
 	// Spaced is true while full reads are spaced out because the count offset keeps changing (gauge).
 	Spaced bool
 }

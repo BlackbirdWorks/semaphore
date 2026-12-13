@@ -33,7 +33,9 @@ type Set struct {
 	plannedAt     time.Duration
 	lastFull      time.Duration
 	pendingReason Reason
+	lagSince      time.Duration
 	hasOffset     bool
+	lagging       bool
 	hasTrusted    bool
 	synced        bool
 	forceFull     bool
@@ -71,12 +73,21 @@ func (s *Set) Plan() Plan {
 	return Plan{Full: true, Reason: reason}
 }
 
-// Full replaces the held items by a full read. The read is authoritative for which items exist and what they hold: a
-// held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live item
-// replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark is
-// the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a bad update
-// time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items of the read
-// (zero for a healthy store): later deltas must keep that difference.
+// Full applies a full read. A read that is not older than what the set holds is authoritative for which items exist and
+// what they hold: a held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed
+// it), a live item replaces a held tombstone, and a lower version than the held one is still what the store has now. The
+// sync mark is the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a
+// bad update time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items
+// of the read (zero for a healthy store): later deltas must keep that difference.
+//
+// A read that is older than what the set holds (a lagging replica, a failover to a node that is behind) is not
+// authoritative: it holds an item at an older version than the held one, or lacks a held live item whose update time is
+// past the newest update time of the read, so that the item may be one the store has not received yet. Such a read
+// applies what is newer than the held items and new keys, never reverts an item or removes one that it cannot prove
+// deleted, and never moves the mark back; [Stats].Lagging is set, [Stats].StaleFullReads counts it and the next plan
+// is a full read ([ReasonLagging]) while it lasts. The state the store answers with is taken as it is (a store restored
+// from an older backup on purpose, a deleted item that was the newest) at the first full read after
+// [Config].StaleGrace has passed since the first such read, see [DefaultStaleGrace].
 func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -87,35 +98,122 @@ func (s *Set) Full(r Read) Result {
 	s.keepHeld(got.next, unreadable)
 	s.bad = unreadableKeys(unreadable)
 
+	top, future := s.scan(all)
+	before := s.state()
+	lag := s.judge(got.next, top, s.limit(r))
+	next, tombstones := got.next, got.tombstones
+
+	if lag {
+		keep := s.keepNewer(r.Items, got.next, top, s.limit(r))
+		next, tombstones = keep.next, keep.tombstones
+	}
+
 	differs := 0
 
-	for key, item := range got.next {
+	for key, item := range next {
 		if cur, ok := s.items[key]; !ok || !cur.same(item) {
 			differs++
 		}
 	}
 
-	changed := fullChanged(s.items, got.next)
-	top, future := s.scan(all)
+	changed := fullChanged(s.items, next)
 
-	before := s.state()
 	s.stats.StoreNowSupplied = r.HasStoreNow
-	s.items, s.mark = got.next, top
+	s.items = next
+
+	if lag {
+		s.mark = max(s.mark, top)
+	} else {
+		s.mark = top
+	}
+
 	s.modified = max(s.modified, top)
 	s.synced, s.forceFull = true, false
 	s.stats.FullPasses++
 	s.stats.FullRereads += max(r.Attempts-1, 0)
 	s.stats.ItemsApplied += differs
-	s.stats.TombstonesApplied += got.tombstones
+	s.stats.TombstonesApplied += tombstones
 	s.lastFull = s.plannedMark()
 	s.stats.LastFullElapsed = s.lastFull
 	s.stats.LastFullReason = s.pendingReason
 	s.planned, s.pendingReason = false, ReasonNone
 
-	s.settle(got.next)
-	s.setOffset(r)
+	s.settle(next)
 
-	return s.finish(before, Committed, changed, future, hasFuture(got.next, s.limit(r)))
+	if !lag {
+		s.setOffset(r)
+	}
+
+	return s.finish(before, Committed, changed, future, hasFuture(next, s.limit(r)))
+}
+
+// judge tells whether a full read is older than the held state, and keeps the episode: the first such read opens it,
+// a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
+// closes the episode and is not older for the caller).
+func (s *Set) judge(read map[string]Item, top int64, limit bound) bool {
+	now := s.cfg.Elapsed()
+
+	if !s.behind(read, top, limit) {
+		s.lagging = false
+
+		return false
+	}
+
+	if s.lagging && now-s.lagSince >= s.cfg.StaleGrace {
+		s.lagging = false
+		s.stats.StaleAccepted++
+
+		return false
+	}
+
+	if !s.lagging {
+		s.lagging, s.lagSince = true, now
+	}
+
+	s.stats.StaleFullReads++
+
+	return true
+}
+
+// behind tells whether a full read is older than the held state: a held item has a higher version than the read has
+// for its key (an item without update time has no version to be older), or a held live item with an update time is missing from the read although its update time is past the
+// newest update time of the read (a read that has seen that late is also one that has seen the delete, so an item of
+// the same or an earlier update time is gone; a later one may just not have arrived). A held tombstone that the read
+// lacks is no sign: the store's own expiry removes tombstones.
+func (s *Set) behind(read map[string]Item, top int64, limit bound) bool {
+	for key, held := range s.items {
+		item, ok := read[key]
+
+		switch {
+		case ok:
+			if item.Updated > 0 && !item.same(held) && !item.replaces(held, limit) {
+				return true
+			}
+		case !held.Deleted && held.Updated > top && !limit.future(held.Updated):
+			return true
+		}
+	}
+
+	return false
+}
+
+// keepNewer is the held state after a full read that is older than it: the held items with what the read has that is
+// newer, and without the items the read proves gone (a tombstone it lacks, a live item it lacks whose update time is
+// not past the newest of the read).
+func (s *Set) keepNewer(items []Item, read map[string]Item, top int64, limit bound) merged {
+	out := merge(s.items, items, limit)
+
+	for key, held := range s.items {
+		if _, ok := read[key]; ok {
+			continue
+		}
+
+		if held.Deleted || held.Updated <= top || limit.future(held.Updated) {
+			delete(out.next, key)
+		}
+	}
+
+	return out
 }
 
 // fullChanged tells whether the live content of two held maps differs.
@@ -316,6 +414,8 @@ func (s *Set) fullReason(age time.Duration) Reason {
 		return ReasonFirst
 	case s.cfg.Mode == CountMode && s.stats.CountMissing:
 		return ReasonNoCount
+	case s.lagging:
+		return ReasonLagging
 	case s.forceFull:
 		return ReasonMismatch
 	case s.stats.ItemsWithoutUpdate > 0:
@@ -471,6 +571,7 @@ func (s *Set) finish(before state, outcome Outcome, changed bool, future int, he
 	s.stats.FutureItems += future
 	s.stats.FutureSeen = held
 	s.stats.Spaced = s.flaps >= minFlaps
+	s.stats.Lagging = s.lagging
 
 	return Result{
 		Outcome:     outcome,
@@ -496,6 +597,8 @@ func (s *Set) transitions(before state) Transitions {
 		NoCountLeft:           before.countMissing && !now.countMissing,
 		SpacingStarted:        !before.spaced && now.spaced,
 		SpacingEnded:          before.spaced && !now.spaced,
+		LaggingEntered:        !before.lagging && now.lagging,
+		LaggingLeft:           before.lagging && !now.lagging,
 		StoreNowLost:          before.storeNow && !now.storeNow,
 
 		DeltaUnavailableEntered: entered,
@@ -515,12 +618,13 @@ type state struct {
 	spaced        bool
 	storeNow      bool
 	unavailable   bool
+	lagging       bool
 }
 
 func (s *Set) state() state {
 	return state{
 		withoutUpdate: s.stats.ItemsWithoutUpdate, unreconciled: s.stats.Unreconciled, futureSeen: s.stats.FutureSeen,
 		countMissing: s.stats.CountMissing, spaced: s.stats.Spaced, storeNow: s.stats.StoreNowSupplied,
-		unavailable: s.stats.DeltaUnavailable,
+		unavailable: s.stats.DeltaUnavailable, lagging: s.stats.Lagging,
 	}
 }

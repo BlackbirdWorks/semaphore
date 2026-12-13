@@ -816,6 +816,10 @@ func scenarioSetRemovedWhileSpaced(t *testing.T, factory Factory) {
 	env.Stub.Delete(keyA)
 	env.Stub.Delete(keyB)
 
+	// a read with fewer flags than held, none newer, may come from a store that is behind: held back for the grace
+	env.Get(t.Context(), etag)
+	env.Advance(deltaset.DefaultStaleGrace)
+
 	body, _ := env.Get(t.Context(), etag)
 	assert.JSONEq(t, `{}`, body, "the flags are gone: a set that is absent is read in full, not tolerated as a delta")
 }

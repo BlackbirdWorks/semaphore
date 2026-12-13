@@ -390,6 +390,8 @@ func deltaAuthorityRows() []deltaRow {
 
 				env.store.Put("a", "a-new", deltaBase, 0)
 				env.fullDue()
+				env.get()
+				env.adapter.Advance(deltaset.DefaultStaleGrace)
 
 				flags, _ = env.get()
 				assert.Equal(env.t, "a-new", flags["a"])
@@ -403,6 +405,8 @@ func deltaAuthorityRows() []deltaRow {
 
 			env.store.Put("a", "a-restored", deltaBase, 0)
 			env.fullDue()
+			env.get()
+			env.adapter.Advance(deltaset.DefaultStaleGrace)
 
 			flags, notModified := env.get()
 			assert.False(env.t, notModified)

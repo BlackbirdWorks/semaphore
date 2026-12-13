@@ -887,11 +887,18 @@
             "format": "int64",
             "type": "integer"
           },
+          "lagging": {
+            "type": "boolean"
+          },
           "lastFullReason": {
             "type": "string"
           },
           "reason": {
             "type": "string"
+          },
+          "staleFullReads": {
+            "format": "int64",
+            "type": "integer"
           },
           "storeClockSupplied": {
             "type": "boolean"
@@ -927,6 +934,8 @@
           "countOffset",
           "deltaUnavailable",
           "unreconciled",
+          "staleFullReads",
+          "lagging",
           "storeClockSupplied"
         ],
         "type": "object"

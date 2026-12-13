@@ -43,7 +43,10 @@ const (
 	msgAgree  = "flag file: the sorted set agrees with the keys again"
 	msgFuture = "flag file: members have an update time in the future of the server clock; " +
 		"they are served but do not move the sync mark"
-	msgPast    = "flag file: no member has an update time in the future any more"
+	msgPast = "flag file: no member has an update time in the future any more"
+	msgLag  = "flag file: the store answered with older data than the relay holds (a replica that lags, or a failover); " +
+		"the flags held stay served and are not taken back until the store has caught up or the grace has passed"
+	msgCaught  = "flag file: the store answers with the state the relay holds or a newer one again"
 	msgNotJSON = "flag file: values that are no JSON are not read; " +
 		"the flags keep the definition held (a flag with none held is absent)"
 	msgReread    = "flag file: a full read went over the file again, as its keys and its sorted set differed"
@@ -104,6 +107,14 @@ func (r *Reader) logState(ctx context.Context, file string, trans deltaset.Trans
 
 	if trans.FutureCleared {
 		logger.LogAttrs(ctx, slog.LevelInfo, msgPast, where...)
+	}
+
+	if trans.LaggingEntered {
+		logger.LogAttrs(ctx, slog.LevelWarn, msgLag, where...)
+	}
+
+	if trans.LaggingLeft {
+		logger.LogAttrs(ctx, slog.LevelInfo, msgCaught, where...)
 	}
 }
 

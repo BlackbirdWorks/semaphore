@@ -123,6 +123,11 @@ func TestMongoStore_Get_DuplicateNames(t *testing.T) {
 
 	env.srv.Remove(database, collection, 2)
 
+	// the only document left is older than the one held: held back for the grace, then taken
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	env.advance(deltaset.DefaultStaleGrace)
+
 	second, err := read(t.Context(), store, keyFlags, first.ETag)
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{"note":"one"}}`, string(second.Bytes), "the deleted document is not served")
@@ -168,6 +173,11 @@ func TestMongoStore_Get_StampMovedBack(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotModified, "a delta cannot see it")
 
 	env.advance(11 * time.Minute)
+
+	// the full read finds a document older than the held one: it is held back for the grace, then taken
+	_, err = read(t.Context(), store, keyFlags, first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
+	env.advance(deltaset.DefaultStaleGrace)
 
 	got, err := read(t.Context(), store, keyFlags, first.ETag)
 	require.NoError(t, err)

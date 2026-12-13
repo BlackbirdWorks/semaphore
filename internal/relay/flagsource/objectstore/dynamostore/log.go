@@ -37,6 +37,19 @@ func (s *Store) logTransitions(ctx context.Context, file string, res deltaset.Re
 			append(where, slog.Int("items", res.FutureItems))...)
 	}
 
+	if trans.LaggingEntered {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"dynamodb file: the table answered with older data than the relay holds; the flags held stay served until it "+
+				"has caught up or the grace has passed",
+			where...)
+	}
+
+	if trans.LaggingLeft {
+		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: the table answers with the state held or a newer one again", where...)
+	}
+
 	if trans.FutureCleared {
 		logger.LogAttrs(
 			ctx,

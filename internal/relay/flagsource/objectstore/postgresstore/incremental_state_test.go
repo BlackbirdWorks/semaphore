@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -71,6 +72,8 @@ func TestStore_Get_BackstopHealsWhatADeltaCannotSee(t *testing.T) {
 		wantServed string
 		heldAt     int64
 		writtenAt  int64
+		// older: the written state is older than the held one, so it is served once the stale grace has passed
+		older bool
 	}{
 		{
 			name: "a long writer transaction: the stamp is before the window", heldAt: baseMs,
@@ -78,7 +81,7 @@ func TestStore_Get_BackstopHealsWhatADeltaCannotSee(t *testing.T) {
 		},
 		{
 			name: "a restore: older stamps, same count, other content", heldAt: baseMs + 5*minute,
-			writtenAt: baseMs + minute, wantServed: `{"x":{"v":"2"},"y":{}}`,
+			writtenAt: baseMs + minute, wantServed: `{"x":{"v":"2"},"y":{}}`, older: true,
 		},
 	}
 
@@ -105,6 +108,12 @@ func TestStore_Get_BackstopHealsWhatADeltaCannotSee(t *testing.T) {
 			require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 			env.env.advance(time.Millisecond)
+
+			if tcase.older {
+				_, err = env.get(t.Context())
+				require.ErrorIs(t, err, objectstore.ErrNotModified, "older than held: held back")
+				env.env.advance(deltaset.DefaultStaleGrace)
+			}
 
 			got, err := env.get(t.Context())
 			require.NoError(t, err)

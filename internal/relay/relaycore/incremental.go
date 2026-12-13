@@ -53,6 +53,8 @@ func incrementalFiles(all []deltaset.KeyStats) []model.IncrementalFileInfo {
 			ItemsWithoutUpdate: stats.ItemsWithoutUpdate,
 			FutureItems:        stats.FutureItems,
 			UnreadableItems:    stats.UnreadableItems,
+			StaleFullReads:     stats.StaleFullReads,
+			Lagging:            stats.Lagging,
 			StoreClockSupplied: stats.StoreNowSupplied,
 			DeltaUnavailable:   stats.DeltaUnavailable,
 			Unreconciled:       stats.Unreconciled,
