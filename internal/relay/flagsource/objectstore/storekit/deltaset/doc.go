@@ -11,9 +11,23 @@
 //
 // Every item has a version: the update time its writer set, in UTC milliseconds, and an optional revision. In a delta
 // the greater version replaces the held item; an older item is refused; at one version a tombstone wins and a live
-// item with other bytes replaces the held one (a writer that reuses a version). A full read is authoritative: it
-// replaces the held set by exactly what the store returned, whatever the versions, so a re-created item, or a store
-// restored from a backup, is served after the next full read.
+// item with other bytes replaces the held one (a writer that reuses a version). A full read that the adapter
+// says is [Primary] is authoritative: it replaces the held set by exactly what the store returned, whatever the
+// versions, so a re-created item, a deleted item, or a store restored from a backup, is served at once. A [MayLag] read
+// is the same unless it is older than the held state, see the next section.
+//
+// # Reads that may lag
+//
+// A full read from a replica can be older than what the relay holds (a replica that is behind, a failover to a node
+// that has not received the last writes). The adapter tells with [Read].Authority where the read came from, from a
+// fact it learns in the same round trip as the read (the role of the node that answered, pg_is_in_recovery(), a
+// strongly consistent read); an adapter that cannot tell says [MayLag], which is the zero value. A [MayLag] read is
+// older when it holds a lower version of a held item, or lacks a held live item whose update time is past the newest
+// update time of the read. Such a read removes nothing, reverts nothing and never moves the mark back; it applies the
+// items that are newer and the keys that are new, [Stats].StaleFullReads counts it, [Stats].Lagging is set and every
+// pass reads in full ([ReasonLagging]) until a read is not older, a [Primary] read arrives, or [Config].StaleGrace
+// (30 s) has passed since the first older read, when the state of the store is taken as it is (a store restored on
+// purpose, or a deleted item that was the newest, behind a replica).
 //
 // # Unreadable items
 //
@@ -77,7 +91,10 @@
 // A writer whose clock is behind that of the writer that deleted an item, by less than the overlap, can re-create the
 // item with an update time below the held tombstone's. The delta refuses it (an older item never replaces a newer
 // one, which is what keeps a late read from bringing a deleted item back) and the item is missing until the next
-// full read. A full read is authoritative, so this heals at the reconcile ([TombstoneMode]) or the backstop.
+// full read. A full read heals this at the reconcile ([TombstoneMode]) or the backstop.
+//
+// A [MayLag] store (an adapter that cannot tell the role of the node that answers) shows a deletion of its newest
+// item only after the stale grace, with a full read at every pass meanwhile; a [Primary] read has no such delay.
 //
 // # Passes
 //

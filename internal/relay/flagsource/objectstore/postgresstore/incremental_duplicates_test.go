@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -121,10 +120,6 @@ func TestStore_Get_ModifiedIsOfTheCurrentRows(t *testing.T) {
 
 	// a hard delete of the newest row: the warm reader and a new reader report the time of the same flags
 	env.srv.Remove("", table, "b", "one")
-
-	// the newest row is gone: a read that lacks it may be a replica that is behind, so it is taken after the grace
-	_, _ = env.get(t.Context())
-	env.env.advance(deltaset.DefaultStaleGrace)
 
 	warm, err := env.get(t.Context())
 	require.NoError(t, err)

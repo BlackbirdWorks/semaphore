@@ -124,9 +124,11 @@ func (h *harvest) grow(name string, size, limit int64) error {
 }
 
 // readOf is the read of the set that a harvest makes. Without a statement that counts (a full read) the number of
-// flag names read is the count: a full read is authoritative, so its count is never compared.
+// flag names read is the count: a full read is authoritative, so its count is never compared. Every read is [deltaset.Primary]: the
+// client reads the primary only (the read preference is forced to primary, and a direct connection to a secondary is refused
+// before the pass), at no cost of a round trip.
 func (h *harvest) readOf() deltaset.Read {
-	read := deltaset.Read{Items: h.items, Count: len(h.items), HasCount: true}
+	read := deltaset.Read{Items: h.items, Count: len(h.items), HasCount: true, Authority: deltaset.Primary}
 
 	if h.counted {
 		read.Count = h.count

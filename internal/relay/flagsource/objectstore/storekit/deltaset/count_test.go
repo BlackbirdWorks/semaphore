@@ -208,7 +208,7 @@ func TestSet_StoreNow(t *testing.T) {
 
 			set, clk := newSet(t, deltaset.CountMode)
 			readFor := func(storeNow int64, count int, items ...deltaset.Item) deltaset.Read {
-				return deltaset.Read{Items: items, Count: count, HasCount: true,
+				return deltaset.Read{Items: items, Count: count, HasCount: true, Authority: deltaset.Primary,
 					StoreNow: storeNow, HasStoreNow: tt.withStoreNow}
 			}
 
@@ -363,7 +363,7 @@ func TestSet_StoreNowSupplied(t *testing.T) {
 	held := item("a", minute, 0, "a")
 
 	res := set.Full(deltaset.Read{
-		Items: []deltaset.Item{held}, Count: 1, HasCount: true, StoreNow: minute, HasStoreNow: true,
+		Items: []deltaset.Item{held}, Count: 1, HasCount: true, StoreNow: minute, HasStoreNow: true, Authority: deltaset.Primary,
 	})
 	assert.True(t, set.Stats().StoreNowSupplied)
 	assert.False(t, res.Transitions.StoreNowLost)

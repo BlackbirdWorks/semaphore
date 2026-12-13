@@ -462,14 +462,14 @@ func scenarioProbe(t *testing.T, factory Factory) {
 
 	for _, args := range env.Stub.Commands() {
 		switch name := strings.ToLower(args[0]); name {
-		case "multi", "zcard", "zrangebyscore", "time", "exec":
+		case "multi", "zcard", "zrangebyscore", "time", "role", "exec":
 			got = append(got, name)
 		}
 	}
 
-	one := []string{"multi", "zcard", "zrangebyscore", "time", "exec"}
+	one := []string{"multi", "zcard", "zrangebyscore", "time", "role", "exec"}
 	assert.Equal(t, slices.Concat(one, one), got,
-		"the count, the members and the time of the server are one transaction; a full read takes it before the keys "+
+		"the count, the members, the time and the role of the server are one transaction; a full read takes it before the keys "+
 			"and after them")
 }
 
@@ -815,10 +815,6 @@ func scenarioSetRemovedWhileSpaced(t *testing.T, factory Factory) {
 
 	env.Stub.Delete(keyA)
 	env.Stub.Delete(keyB)
-
-	// a read with fewer flags than held, none newer, may come from a store that is behind: held back for the grace
-	env.Get(t.Context(), etag)
-	env.Advance(deltaset.DefaultStaleGrace)
 
 	body, _ := env.Get(t.Context(), etag)
 	assert.JSONEq(t, `{}`, body, "the flags are gone: a set that is absent is read in full, not tolerated as a delta")

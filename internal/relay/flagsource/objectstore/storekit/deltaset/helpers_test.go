@@ -54,10 +54,12 @@ func tomb(key string, updated int64) deltaset.Item {
 	return deltaset.Item{Key: key, Updated: updated, Deleted: true}
 }
 
-func read(items ...deltaset.Item) deltaset.Read { return deltaset.Read{Items: items} }
+func read(items ...deltaset.Item) deltaset.Read {
+	return deltaset.Read{Items: items, Authority: deltaset.Primary}
+}
 
 func counted(count int, items ...deltaset.Item) deltaset.Read {
-	return deltaset.Read{Items: items, Count: count, HasCount: true}
+	return deltaset.Read{Items: items, Count: count, HasCount: true, Authority: deltaset.Primary}
 }
 
 func defs(set *deltaset.Set) map[string]string {

@@ -152,7 +152,7 @@ func (m *model) pass() bool {
 
 	if full {
 		m.set.Full(deltaset.Read{Items: m.store.read(-1, m.fullTombs), Count: len(m.store.live()),
-			HasCount: m.mode == deltaset.CountMode})
+			HasCount: m.mode == deltaset.CountMode, Authority: deltaset.Primary})
 	}
 
 	return full
@@ -176,12 +176,6 @@ func (m *model) run() {
 		got, want := defs(m.set), m.store.live()
 
 		switch {
-		case full && m.set.Stats().Lagging:
-			// a full read that lacks a held item newer than everything it holds may come from a store that is
-			// behind: it is the store once the grace has passed
-			m.clk.advance(deltaset.DefaultStaleGrace)
-			require.True(m.t, m.pass())
-			require.Equal(m.t, want, defs(m.set), "a full read is the store after the grace")
 		case full:
 			require.Equal(m.t, want, got, "a full read is the store")
 		case !m.wild && m.mode == deltaset.TombstoneMode:
@@ -203,12 +197,6 @@ func (m *model) run() {
 	// the backstop heals everything
 	m.clk.advance(deltaset.DefaultBackstopEvery)
 	require.True(m.t, m.pass())
-
-	if m.set.Stats().Lagging {
-		m.clk.advance(deltaset.DefaultStaleGrace)
-		require.True(m.t, m.pass())
-	}
-
 	assert.Equal(m.t, m.store.live(), defs(m.set))
 }
 

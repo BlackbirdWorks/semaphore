@@ -73,21 +73,23 @@ func (s *Set) Plan() Plan {
 	return Plan{Full: true, Reason: reason}
 }
 
-// Full applies a full read. A read that is not older than what the set holds is authoritative for which items exist and
-// what they hold: a held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed
-// it), a live item replaces a held tombstone, and a lower version than the held one is still what the store has now. The
-// sync mark is the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a
-// bad update time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items
-// of the read (zero for a healthy store): later deltas must keep that difference.
+// Full applies a full read. A read with [Primary] authority is authoritative for which items exist and what they hold:
+// a held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live
+// item replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark
+// is the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a bad update
+// time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items of the read
+// (zero for a healthy store): later deltas must keep that difference.
 //
-// A read that is older than what the set holds (a lagging replica, a failover to a node that is behind) is not
-// authoritative: it holds an item at an older version than the held one, or lacks a held live item whose update time is
-// past the newest update time of the read, so that the item may be one the store has not received yet. Such a read
-// applies what is newer than the held items and new keys, never reverts an item or removes one that it cannot prove
-// deleted, and never moves the mark back; [Stats].Lagging is set, [Stats].StaleFullReads counts it and the next plan
-// is a full read ([ReasonLagging]) while it lasts. The state the store answers with is taken as it is (a store restored
-// from an older backup on purpose, a deleted item that was the newest) at the first full read after
-// [Config].StaleGrace has passed since the first such read, see [DefaultStaleGrace].
+// A [MayLag] read is the same while it is not older than what the set holds. A [MayLag] read that is older (a lagging
+// replica, a failover to a node that is behind) holds an item at an older version than the held one, or lacks a held
+// live item whose update time is past the newest update time of the read, so that the item may be one the store has not
+// received yet. Such a read removes nothing (no item, no tombstone: a skewed writer clock can give an item an update
+// time below the top of a replica that has not got it), never reverts an item and never moves the mark back; it applies
+// what is newer than the held items and new keys. [Stats].Lagging is set, [Stats].StaleFullReads counts it and the next
+// plan is a full read ([ReasonLagging]) while it lasts. The state the store answers with is taken as it is (a store
+// restored from an older backup on purpose, a deleted item that was the newest) at the first full read after
+// [Config].StaleGrace has passed since the first such read, see [DefaultStaleGrace]; a [Primary] read ends the episode
+// and is taken at once.
 func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,11 +102,11 @@ func (s *Set) Full(r Read) Result {
 
 	top, future := s.scan(all)
 	before := s.state()
-	lag := s.judge(got.next, top, s.limit(r))
+	lag := s.judge(r.Authority, got.next, top, s.limit(r))
 	next, tombstones := got.next, got.tombstones
 
 	if lag {
-		keep := s.keepNewer(r.Items, got.next, top, s.limit(r))
+		keep := merge(s.items, r.Items, s.limit(r))
 		next, tombstones = keep.next, keep.tombstones
 	}
 
@@ -147,11 +149,18 @@ func (s *Set) Full(r Read) Result {
 	return s.finish(before, Committed, changed, future, hasFuture(next, s.limit(r)))
 }
 
-// judge tells whether a full read is older than the held state, and keeps the episode: the first such read opens it,
+// judge tells whether a full read is older than the held state, and keeps the episode (a [Primary] read is never
+// older and ends it): the first such read opens it,
 // a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
 // closes the episode and is not older for the caller).
-func (s *Set) judge(read map[string]Item, top int64, limit bound) bool {
+func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound) bool {
 	now := s.cfg.Elapsed()
+
+	if authority == Primary {
+		s.lagging = false
+
+		return false
+	}
 
 	if !s.behind(read, top, limit) {
 		s.lagging = false
@@ -195,25 +204,6 @@ func (s *Set) behind(read map[string]Item, top int64, limit bound) bool {
 	}
 
 	return false
-}
-
-// keepNewer is the held state after a full read that is older than it: the held items with what the read has that is
-// newer, and without the items the read proves gone (a tombstone it lacks, a live item it lacks whose update time is
-// not past the newest of the read).
-func (s *Set) keepNewer(items []Item, read map[string]Item, top int64, limit bound) merged {
-	out := merge(s.items, items, limit)
-
-	for key, held := range s.items {
-		if _, ok := read[key]; ok {
-			continue
-		}
-
-		if held.Deleted || held.Updated <= top || limit.future(held.Updated) {
-			delete(out.next, key)
-		}
-	}
-
-	return out
 }
 
 // fullChanged tells whether the live content of two held maps differs.

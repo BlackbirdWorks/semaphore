@@ -57,6 +57,8 @@ type Stub struct {
 	extra extras
 	// storeTime is the answer of TIME in milliseconds (zero: the clock).
 	storeTime atomic.Int64
+	// replica makes ROLE answer as a replica does.
+	replica atomic.Bool
 	wg        sync.WaitGroup
 	// accepting is the accept loop, which ends when the listener is closed.
 	accepting sync.WaitGroup

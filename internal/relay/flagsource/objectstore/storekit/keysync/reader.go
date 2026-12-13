@@ -297,6 +297,10 @@ func (r *Reader) fullRead(
 	read := got.snap.read(got.items, got.counted)
 	read.Attempts, read.Inconsistent = attempts, inconsistent
 
+	if got.primary {
+		read.Authority = deltaset.Primary
+	}
+
 	res := set.Full(read)
 	r.logState(ctx, file, res.Transitions)
 	r.reportUnreadable(ctx, file, set)
@@ -332,6 +336,8 @@ type fullAttempt struct {
 	// usable tells that the set is there; counted that it was the same after the keys were read.
 	usable  bool
 	counted bool
+	// primary tells that the set was read from a primary before the keys and, when it is usable, after them too.
+	primary bool
 }
 
 // difference is the keys with no member and the members with no key of the read.
@@ -436,15 +442,17 @@ func (r *Reader) attempt(ctx context.Context, file, prefix string, limit int64) 
 		return fullAttempt{}, err
 	}
 
-	counted := usable
+	counted, primary := usable, snap.Primary
 	if usable {
-		counted, err = r.unchanged(ctx, prefix, snap)
+		counted, primary, err = r.unchanged(ctx, prefix, snap)
 		if err != nil {
 			return fullAttempt{}, err
 		}
 	}
 
-	return fullAttempt{snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted}, nil
+	return fullAttempt{
+		snap: snap, state: state, items: items, prefix: prefix, usable: usable, counted: counted, primary: primary,
+	}, nil
 }
 
 // driftScanEvery is how often the keys under a prefix with a sorted set are listed by a SCAN to find the ones the set
@@ -571,17 +579,20 @@ func (r *Reader) probeAll(ctx context.Context, file, prefix string) (Snapshot, s
 // unchanged reads the set again after the keys were read and tells whether it is the one first read: the same
 // cardinality and the same members with the same scores. When it is not, a writer was at work during the read, so
 // the count of this read says nothing; the next read takes it again.
-func (r *Reader) unchanged(ctx context.Context, prefix string, first Snapshot) (bool, error) {
+// It tells also whether the node that answered was a primary both times.
+func (r *Reader) unchanged(ctx context.Context, prefix string, first Snapshot) (bool, bool, error) {
 	again, err := r.src.Probe(ctx, prefix, AllScores)
 
 	switch {
 	case errors.Is(err, ErrRefused), errors.Is(err, ErrWrongType):
-		return false, nil
+		return false, false, nil
 	case err != nil:
-		return false, fmt.Errorf("probe: %w", err)
+		return false, false, fmt.Errorf("probe: %w", err)
 	}
 
-	return first.Count == again.Count && sameMembers(first.Members, again.Members), nil
+	same := first.Count == again.Count && sameMembers(first.Members, again.Members)
+
+	return same, first.Primary && again.Primary, nil
 }
 
 // sameMembers tells whether two lists hold the same members with the same scores, whatever the order.

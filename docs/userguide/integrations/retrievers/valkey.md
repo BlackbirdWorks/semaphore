@@ -58,13 +58,13 @@ new-checkout:
 
 ## Credentials and permissions
 
-The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`, and for a `flagFiles` entry also with `MULTI`, `EXEC`, `ZCARD`, `ZRANGEBYSCORE` and `TIME` (it reads the sorted set `<prefix>:updated`, which the key pattern must cover):
+The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`, and for a `flagFiles` entry also with `MULTI`, `EXEC`, `ZCARD`, `ZRANGEBYSCORE`, `TIME` and `ROLE` (it reads the sorted set `<prefix>:updated`, which the key pattern must cover):
 
 ```shell
-valkey-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan +multi +exec +zcard +zrangebyscore +time
+valkey-cli ACL SETUSER semaphore on '>change-me' '~flags/*' -@all +getrange +strlen +exists +scan +multi +exec +zcard +zrangebyscore +time +role
 ```
 
-Without the last five commands a flag file is still read, in full at every poll, and the relay logs an error once; it does not send the refused commands again for 10 minutes.
+Without `+multi +exec +zcard +zrangebyscore +time` a flag file is still read, in full at every poll, and the relay logs an error once; it does not send the refused commands again for 10 minutes. Without `+role` the index still works, but the relay cannot tell a primary from a replica: [every read may lag](#a-replica-that-lags).
 
 A single server needs nothing more. For a cluster, add `+cluster|slots` to the line.
 
@@ -129,6 +129,17 @@ A writer that stops between the two commands leaves one of two states:
 
 Do not give the flag keys a TTL, and use `noeviction` (or a volatile policy with no TTL on them). A key that disappears while its member stays is seen at the next full read, up to 10 minutes later.
 
+### A replica that lags
+
+The relay asks the server for its role in the same transaction as the read (`ROLE`, no extra round trip).
+
+- **A primary answers:** the read is the current state. A flag deleted on the primary is gone at the next poll.
+- **A replica answers (or the user may not run `ROLE`):** a read that is older than what the relay already serves never takes flags back. This is a replica that lags, or a failover to a node that is behind.
+  - The flags the relay holds stay served; nothing is removed or reverted on the word of such a read, and newer flags are added.
+  - Every poll reads the whole prefix until the server has caught up. The relay logs one warning at the start of the episode and one line at its end.
+  - After 30 seconds of such reads the relay takes the state of the server as it is. This is the way out for a store that was reset on purpose (a restored backup), and for a deleted flag that was the newest one: behind a replica it is gone after 30 seconds.
+- `/info` shows it for each `flagFiles` entry: `staleFullReads` counts the reads that were older, and `lagging` is `true` while an episode lasts.
+
 ### What `/info` shows
 
 For each `flagFiles` entry that was read, `/info` lists under `incremental` the counters of its reads, with no keys and no flag content:
@@ -140,6 +151,7 @@ For each `flagFiles` entry that was read, `/info` lists under `incremental` the 
 | `deltaUnavailable` | `true` while the server cannot answer the delta (the index is missing or refused): every read is a full read |
 | `countOffset`, `unreconciled` | The set and the keys differ by a constant (a member with no key): `unreconciled` is `true` and the flags served are the keys that exist |
 | `unreadableItems` | Keys whose value cannot be read as a flag now; the flag keeps its last good definition |
+| `staleFullReads`, `lagging` | Full reads that were older than what the relay holds, and `true` while the last one was (see above) |
 | `fullRereads` | Full reads done again because the keys and the set disagreed while it read; a count that keeps rising is a store whose keys and members differ |
 
 ### What is not verified

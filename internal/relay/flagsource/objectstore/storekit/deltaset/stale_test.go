@@ -25,10 +25,14 @@ type held struct {
 type pass struct {
 	read    deltaset.Read
 	delta   bool
+	primary bool
 	advance time.Duration
 }
 
 func full(items ...deltaset.Item) pass { return pass{read: read(items...)} }
+
+// fromPrimary is a full read answered by the primary of the store.
+func fromPrimary(items ...deltaset.Item) pass { return pass{read: read(items...), primary: true} }
 
 func later(p pass, d time.Duration) pass {
 	p.advance = d
@@ -119,6 +123,39 @@ func TestSet_FullReadOlderThanHeld(t *testing.T) {
 			want: held{live: map[string]string{"a": "a2", "b": "b1", "c": "c1", "e": "e1"}, mark: 30 * minute, stale: 1,
 				lagging: true, enteredAt: 2, reason: deltaset.ReasonLagging},
 		},
+		{
+			name: "a lagging read removes no item, whatever its update time (a skewed writer clock)",
+			mode: deltaset.TombstoneMode,
+			passes: []pass{
+				full(a2, b1, c1, item("x", 5*minute, 0, "x1")), full(a1, b1),
+			},
+			want: held{live: map[string]string{"a": "a2", "b": "b1", "c": "c1", "x": "x1"}, mark: 30 * minute, stale: 1,
+				lagging: true, enteredAt: 2, reason: deltaset.ReasonLagging},
+		},
+		{
+			name: "a lagging read keeps a held tombstone and so refuses an older late item",
+			mode: deltaset.TombstoneMode,
+			passes: []pass{
+				full(a2, b1, c1), {read: read(tomb("b", 40*minute)), delta: true}, full(a1, b1, c1),
+			},
+			want: held{live: map[string]string{"a": "a2", "c": "c1"}, mark: 40 * minute, stale: 1, lagging: true,
+				enteredAt: 3, reason: deltaset.ReasonLagging},
+		},
+		{
+			name: "a read from the primary that lacks the newest item applies at once", mode: deltaset.CountMode,
+			passes: []pass{{read: counted(3, a2, b1, c1)}, {read: counted(2, a2, b1), primary: true}},
+			want:   held{live: map[string]string{"a": "a2", "b": "b1"}, mark: 20 * minute},
+		},
+		{
+			name: "a read from the primary that is older than the held state is the state of the store",
+			mode: deltaset.TombstoneMode, passes: []pass{full(a2, b1, c1), fromPrimary(a1, b1)},
+			want: held{live: one, mark: 20 * minute},
+		},
+		{
+			name: "a read from the primary ends the episode of a lagging replica", mode: deltaset.TombstoneMode,
+			passes: []pass{full(a2, b1, c1), full(a1, b1), fromPrimary(a2, b1, c1)},
+			want:   held{live: two, mark: 30 * minute, stale: 1, enteredAt: 2, leftAt: 3},
+		},
 	}
 
 	for _, tt := range tests {
@@ -130,6 +167,10 @@ func TestSet_FullReadOlderThanHeld(t *testing.T) {
 
 			for i, p := range tt.passes {
 				clk.advance(p.advance)
+
+				if !p.primary {
+					p.read.Authority = deltaset.MayLag
+				}
 
 				var res deltaset.Result
 				if p.delta {
