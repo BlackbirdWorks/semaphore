@@ -4,6 +4,7 @@ package corehttp_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -17,13 +18,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
 const (
-	// daxWindowBound bounds the wait for the end of the window after a start: item TTL 1s, metadata interval 5s, plus
-	// one interval and the margin of the window, plus room for a slow runner.
+	// daxWindowStep is the time that passes in each round of the wait: more than the window of a start (item TTL 1s,
+	// metadata interval 5s, plus one interval and the margin of the window). The clock of the relay is the one of the
+	// test, which moves only when told to, so a window ends when the test lets time pass and not by luck.
+	daxWindowStep = time.Hour
+	// daxWindowBound bounds the wait for the relay to read the version tokens of the segments (the metadata interval
+	// runs on real time) and for the window that follows to end, plus room for a slow runner.
 	daxWindowBound = 40 * time.Second
 	daxWindowTick  = 250 * time.Millisecond
 )
@@ -31,9 +37,17 @@ const (
 // A connection with a daxEndpoint serves the member lookups of the keys and the set layout through the DAX data plane
 // of the emulator (the real DAX client of the relay, with the projection of the request): the flags are evaluated
 // through the HTTP API, /info shows the accelerator as ok with its requests counted, and the DAX series are in the
-// metrics.
+// metrics. The first lookups read the table (the window of a start, with the clock of the relay stopped); then the
+// clock is stepped past the window and each layout is shown to go through DAX: the requests to the cluster grow with a
+// lookup for a key nobody asked for, and no lookup read the table in place of DAX.
 func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 	t.Parallel()
+
+	clocktest.Isolated(t, throughDAX)
+}
+
+func throughDAX(t *testing.T, control *clocktest.Control) {
+	t.Helper()
 
 	tbl := newDDBTableOn(t, gopherstack.StartDAX)
 	require.NotEmpty(t, tbl.daxEndpoint)
@@ -84,10 +98,12 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 		}
 	}
 
-	acc := awaitAccelerator(t, rig)
+	for _, flag := range []string{ddbFlagKeys, ddbFlagSet} {
+		acc := lookupThroughDAX(t, rig, control, flag)
 
-	assert.Equal(t, "ok", acc.State)
-	assert.Empty(t, acc.Failures)
+		assert.Equal(t, "ok", acc.State, flag)
+		assert.Empty(t, acc.Failures, flag)
+	}
 
 	families, err := rig.metrics.Registry.Gather()
 	require.NoError(t, err)
@@ -104,12 +120,15 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 	}
 }
 
-// awaitAccelerator asks until /info shows lookups that went through DAX and returns the state it showed.
-func awaitAccelerator(t *testing.T, rig *v2) *model.SegmentAcceleratorInfo {
+// lookupThroughDAX waits until a lookup of the flag goes through DAX and returns the accelerator as /info shows it
+// after that lookup. Each round lets the window of a start pass (the clock of the test steps), asks for a key of the
+// flag that nobody asked for (no cache answers it) and compares /info before and after: the requests to the cluster
+// grew and the count of lookups that read the table in place of DAX did not. Rounds fail until the relay has read the
+// version tokens of the segments (its metadata interval runs on real time) and the window opened by that has passed.
+// A request count above zero alone would prove nothing: /info counts the probes of the relay too.
+func lookupThroughDAX(t *testing.T, rig *v2, control *clocktest.Control, flag string) *model.SegmentAcceleratorInfo {
 	t.Helper()
 
-	// After a start the lookups read the table for a window (the longer of the item TTL and the metadata interval, plus
-	// one interval): then they go through DAX. Each round asks for a key nobody asked for, so no cache answers it.
 	var acc *model.SegmentAcceleratorInfo
 
 	round := 0
@@ -117,40 +136,71 @@ func awaitAccelerator(t *testing.T, rig *v2) *model.SegmentAcceleratorInfo {
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		round++
 
-		got, evalErr := tryEval(rig, ddbFlagKeys, "nobody"+strconv.Itoa(round))
-		if assert.NoError(collect, evalErr) {
-			assert.False(collect, isMember(got), "%+v", got)
+		control.StepElapsed(daxWindowStep)
+
+		before, status, err := fetchAccelerator(t, rig)
+		if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, status) ||
+			!assert.NotNil(collect, before, "/info shows the accelerator") {
+			return
 		}
 
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.opsURL+"/info", http.NoBody)
+		got, err := tryEval(rig, flag, "nobody-asked-"+strconv.Itoa(round))
 		if !assert.NoError(collect, err) {
 			return
 		}
 
-		resp, err := testClient(t).Do(req)
-		if !assert.NoError(collect, err) {
+		assert.False(collect, isStoreError(got), "%s: %+v", flag, got)
+		assert.False(collect, isMember(got), "%s: %+v", flag, got)
+
+		acc, status, err = fetchAccelerator(t, rig)
+		if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, status) ||
+			!assert.NotNil(collect, acc) {
 			return
 		}
 
-		defer resp.Body.Close()
-
-		body, err := io.ReadAll(resp.Body)
-		if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, resp.StatusCode) {
-			return
-		}
-
-		var info model.InfoResponse
-		if !assert.NoError(collect, jsonv2.Unmarshal(body, &info, jsonkit.Lenient())) ||
-			!assert.NotNil(collect, info.Config) || !assert.Len(collect, info.Config.SegmentStores, 1) {
-			return
-		}
-
-		acc = info.Config.SegmentStores[0].Accelerator
-		if assert.NotNil(collect, acc, "the connection has a daxEndpoint") {
-			assert.Equal(collect, "ok", acc.State)
-			assert.Positive(collect, acc.Requests, "lookups went through DAX")
-		}
-	}, daxWindowBound, daxWindowTick, "lookups go through DAX after the window")
+		assert.Greater(collect, acc.Requests, before.Requests, "%s: the lookup went through DAX", flag)
+		assert.Equal(collect, before.BypassedLookups, acc.BypassedLookups, "%s: the lookup read the table", flag)
+	}, daxWindowBound, daxWindowTick, flag+": lookups go through DAX")
 
 	return acc
+}
+
+// fetchAccelerator reads the accelerator of the one segment store from /info: nil with the status of the answer when
+// /info is not 200 or shows no single segment store. It never fails the test, so a poll can call it.
+func fetchAccelerator(t *testing.T, rig *v2) (*model.SegmentAcceleratorInfo, int, error) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rig.opsURL+"/info", http.NoBody)
+	if err != nil {
+		return nil, 0, fmt.Errorf("build the /info request: %w", err)
+	}
+
+	resp, err := testClient(t).Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get /info: %w", err)
+	}
+
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("read /info: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, resp.StatusCode, nil
+	}
+
+	var info model.InfoResponse
+
+	err = jsonv2.Unmarshal(body, &info, jsonkit.Lenient())
+	if err != nil {
+		return nil, resp.StatusCode, fmt.Errorf("decode /info: %w", err)
+	}
+
+	if info.Config == nil || len(info.Config.SegmentStores) != 1 {
+		return nil, resp.StatusCode, nil
+	}
+
+	return info.Config.SegmentStores[0].Accelerator, resp.StatusCode, nil
 }
