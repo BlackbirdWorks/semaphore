@@ -119,6 +119,8 @@ type nameStats struct {
 	// drops of the managers still running.
 	mu         sync.Mutex
 	mgrDropped uint64
+	// usageLost is the usage counts that the instances of the name that finished lost for good, each counted once.
+	usageLost int64
 }
 
 // instanceStats are the counters of one instance of an exporter: what it needs to tell, when it closes, which

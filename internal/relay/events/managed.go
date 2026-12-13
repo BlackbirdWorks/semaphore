@@ -554,8 +554,18 @@ func (m *managed) finalize() {
 	_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: dropped count",
 		func() { dropped = uint64(max(m.mgr.DroppedEvents(), 0)) })
 
+	// the instance of a replaced exporter keeps counting until it ends: its final count is kept in the name
+	var lost int64
+
+	if m.def.UsageLost != nil {
+		_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: usage lost",
+			func() { lost = max(m.def.UsageLost(), 0) })
+	}
+
 	stats.mu.Lock()
 	defer stats.mu.Unlock()
+
+	stats.usageLost += lost
 
 	m.mgrFinal.Store(dropped)
 

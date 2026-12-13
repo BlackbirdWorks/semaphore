@@ -414,9 +414,15 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 			status.ReadOnly = latest.def.ReadOnly()
 		}
 
-		if latest.def.UsageLost != nil {
-			status.UsageLost = latest.def.UsageLost()
+		// the lost counts of the finished instances of the name, and those of the one that runs
+		stats.mu.Lock()
+		status.UsageLost = stats.usageLost
+
+		if latest.def.UsageLost != nil && !latest.finalized.Load() {
+			status.UsageLost += latest.def.UsageLost()
 		}
+
+		stats.mu.Unlock()
 	}
 
 	return status

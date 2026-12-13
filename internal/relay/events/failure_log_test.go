@@ -318,3 +318,35 @@ func TestExporter_FailureLogText(t *testing.T) {
 		})
 	}
 }
+
+// TestDispatcher_UsageLostSurvivesAReplacedInstance: the lost usage counts of an exporter that a later Apply replaces
+// stay in the status of its name, once, and the new instance adds its own.
+func TestDispatcher_UsageLostSurvivesAReplacedInstance(t *testing.T) {
+	t.Parallel()
+
+	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
+	require.NoError(t, disp.Start(context.Background()))
+
+	var first, second atomic.Int64
+
+	first.Store(5)
+
+	one := def("a", "v1")
+	one.UsageLost = first.Load
+
+	_, err := disp.Apply(context.Background(), []events.ExporterDef{one})
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, statusOf(t, new(disp.Status()), "a").UsageLost)
+
+	first.Store(7) // lost during the final flush of the old instance
+
+	two := def("a", "v2")
+	two.UsageLost = second.Load
+
+	_, err = disp.Apply(context.Background(), []events.ExporterDef{two})
+	require.NoError(t, err)
+
+	second.Store(2)
+
+	assert.EqualValues(t, 9, statusOf(t, new(disp.Status()), "a").UsageLost, "7 of the old instance once, 2 of the new")
+}
