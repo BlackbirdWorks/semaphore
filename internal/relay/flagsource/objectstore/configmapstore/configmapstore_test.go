@@ -10,13 +10,17 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 func TestNewConfigMapStore(t *testing.T) {
@@ -546,4 +550,63 @@ func TestConfigMapStore_Format(t *testing.T) {
 	store := storeOn(t, srv.URL, nil)
 
 	assert.Equal(t, "ConfigMapStore{flags-ns/flag-sets}", formatted(store))
+}
+
+// A RoundTripper in the config routes ConfigMap requests through memory instead of a real socket, keeps the tracing
+// wrapper around it, and a nil transport leaves the store using its own.
+func TestNew_RoundTripper(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	api := kubefake.New()
+	api.Create(nsName, cmName, map[string]string{keyFlags: "from memory"})
+
+	network := memhttp.New()
+	network.HandleStream("kube.test", api)
+
+	store, err := configmapstore.New(&configmapstore.Config{
+		Namespace:    nsName,
+		ConfigMap:    cmName,
+		Endpoint:     "https://kube.test",
+		Tracing:      tracing.New(provider, nil, nil),
+		RoundTripper: network,
+	})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	got, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.Equal(t, "from memory", string(got.Bytes))
+
+	require.Len(t, network.Requests(), 1)
+	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
+
+	plain, err := configmapstore.New(&configmapstore.Config{
+		Namespace: nsName,
+		ConfigMap: cmName,
+		Endpoint:  "https://kube.test",
+	})
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = read(t.Context(), plain, keyFlags, "")
+	require.Error(t, err, "its own transport has no host kube.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
+
+	kubeconfig := kubeconfigOf(
+		t, kubeCtx, clusterOf("c", "https://kube.test", ""), userOf("u", "t"), [3]string{kubeCtx, "c", "u"},
+	)
+	kstore, err := onKubeconfig(t, kubeconfig, "", func(cfg *configmapstore.Config) {
+		cfg.RoundTripper = network
+	})
+	require.NoError(t, err)
+
+	got, err = read(t.Context(), kstore, keyFlags, "")
+	require.NoError(t, err)
+	assert.Equal(t, "from memory", string(got.Bytes))
+	assert.Len(t, network.Requests(), 2)
 }

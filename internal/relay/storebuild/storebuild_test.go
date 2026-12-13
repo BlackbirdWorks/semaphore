@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
@@ -32,6 +33,7 @@ const (
 	azDocHead    = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
 		"    container: control\n"
 	tcAccountkey = "accountKey"
+	flagFileKey  = "flags/a.yaml"
 )
 
 var errNoFile = errors.New("file does not exist")
@@ -294,7 +296,7 @@ func TestAzure_WithRoundTripper(t *testing.T) {
 	t.Parallel()
 
 	backend := cloudfake.NewAzure("")
-	require.NoError(t, backend.Put("flags/a.yaml", []byte("name: a\n")))
+	require.NoError(t, backend.Put(flagFileKey, []byte("name: a\n")))
 
 	network := memhttp.New()
 	network.Handle("azure.test", backend)
@@ -315,7 +317,7 @@ func TestAzure_WithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "flags/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 	assert.NotEmpty(t, network.Requests())
@@ -326,7 +328,47 @@ func TestAzure_WithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(plain.CloseIdleConnections)
 
-	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: "flags/a.yaml", Limit: 1 << 20})
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
 	require.Error(t, err, "its own transport has no host azure.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
+}
+
+// WithRoundTripper routes ConfigMap requests through the given transport, and a nil transport leaves the store with
+// its own.
+func TestConfigMap_WithRoundTripper(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	api.Create("flags", "sets", map[string]string{flagFileKey: "name: a\n"})
+
+	network := memhttp.New()
+	network.HandleStream("kube.test", api)
+
+	opts := options(envMap{}, nil)
+	doc := "version: 2\nconnections:\n  k:\n    type: kubernetesConfigMap\n" +
+		"    namespace: flags\n    configMap: sets\n    endpoint: https://kube.test\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.ConfigMap(
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(network),
+	)
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+	assert.NotEmpty(t, network.Requests())
+
+	plain, err := storebuild.ConfigMap(
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+	)
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.Error(t, err, "its own transport has no host kube.test")
 	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
 }

@@ -105,7 +105,11 @@ func TestMongoStore_Get_TimerOfTheDriver(t *testing.T) {
 
 	// driver v2 has no socket timeout (the URI option is read and never applied): the timer that ends a held read is
 	// the deadline of the request
-	store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) { cfg.RequestTimeout = time.Second })
+	store := storeOn(
+		t,
+		srv.URI()+"/?serverSelectionTimeoutMS=250",
+		func(cfg *mongostore.Config) { cfg.RequestTimeout = 100 * time.Millisecond },
+	)
 
 	// a first read connects, so that the deadline of the second ends a read that the server holds, not the connecting
 	_, err := read(t.Context(), store, keyFlags, "")

@@ -31,9 +31,14 @@ type Request struct {
 	Body   string
 }
 
+type hostEntry struct {
+	handler http.Handler
+	stream  bool
+}
+
 // Net routes requests by host name. The zero value is not usable: use [New].
 type Net struct {
-	hosts    map[string]http.Handler
+	hosts    map[string]hostEntry
 	reached  map[int][]chan struct{}
 	requests []Request
 	mu       sync.Mutex
@@ -41,7 +46,7 @@ type Net struct {
 
 // New returns an empty network.
 func New() *Net {
-	return &Net{hosts: map[string]http.Handler{}, reached: map[int][]chan struct{}{}}
+	return &Net{hosts: map[string]hostEntry{}, reached: map[int][]chan struct{}{}}
 }
 
 var _ http.RoundTripper = (*Net)(nil)
@@ -51,7 +56,16 @@ func (n *Net) Handle(host string, handler http.Handler) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	n.hosts[host] = handler
+	n.hosts[host] = hostEntry{handler: handler, stream: false}
+}
+
+// HandleStream serves the requests to host with a streaming pipe response, so handlers that flush chunks or hold open
+// watch streams return response headers immediately without waiting for the handler to return.
+func (n *Net) HandleStream(host string, handler http.Handler) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.hosts[host] = hostEntry{handler: handler, stream: true}
 }
 
 // Requests returns the requests received so far, oldest first. A request is listed before its handler runs.
@@ -83,7 +97,7 @@ func (n *Net) Reached(count int) <-chan struct{} {
 // context ends, and the handler sees the same context.
 func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	n.mu.Lock()
-	handler, ok := n.hosts[req.URL.Host]
+	entry, ok := n.hosts[req.URL.Host]
 	n.mu.Unlock()
 
 	if !ok {
@@ -114,13 +128,17 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	served.Body = io.NopCloser(bytes.NewReader(body))
 	served.RequestURI = req.URL.RequestURI()
 
+	if entry.stream {
+		return roundTripStream(req, served, entry.handler)
+	}
+
 	recorder := httptest.NewRecorder()
 	done := make(chan struct{})
 
 	go func() {
 		defer close(done)
 
-		handler.ServeHTTP(recorder, served)
+		entry.handler.ServeHTTP(recorder, served)
 	}()
 
 	select {
@@ -144,6 +162,89 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
+}
+
+type streamWriter struct {
+	header http.Header
+	snap   http.Header
+	pw     *io.PipeWriter
+	ready  chan struct{}
+	once   sync.Once
+	status int
+}
+
+var (
+	_ http.ResponseWriter = (*streamWriter)(nil)
+	_ http.Flusher        = (*streamWriter)(nil)
+)
+
+func (w *streamWriter) Header() http.Header { return w.header }
+
+func (w *streamWriter) WriteHeader(code int) { w.commit(code) }
+
+func (w *streamWriter) Write(p []byte) (int, error) {
+	w.commit(http.StatusOK)
+
+	written, err := w.pw.Write(p)
+	if err != nil {
+		return written, fmt.Errorf("memhttp: write stream: %w", err)
+	}
+
+	return written, nil
+}
+
+func (w *streamWriter) Flush() { w.commit(http.StatusOK) }
+
+func (w *streamWriter) commit(code int) {
+	w.once.Do(func() {
+		if code == 0 {
+			code = http.StatusOK
+		}
+
+		w.status = code
+		w.snap = w.header.Clone()
+		close(w.ready)
+	})
+}
+
+func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Response, error) {
+	pipeReader, pipeWriter := io.Pipe()
+	writer := &streamWriter{header: http.Header{}, pw: pipeWriter, ready: make(chan struct{})}
+
+	go func() {
+		defer func() {
+			writer.commit(http.StatusOK)
+
+			_ = pipeWriter.Close()
+		}()
+
+		handler.ServeHTTP(writer, served)
+	}()
+
+	select {
+	case <-writer.ready:
+	case <-req.Context().Done():
+		_ = pipeReader.Close()
+		_ = pipeWriter.Close()
+
+		return nil, fmt.Errorf("memhttp: %w", req.Context().Err())
+	}
+
+	if writer.snap.Get("Date") == "" {
+		writer.snap.Set("Date", clock.Now().UTC().Format(http.TimeFormat))
+	}
+
+	return &http.Response{
+		StatusCode:    writer.status,
+		Status:        strconv.Itoa(writer.status) + " " + http.StatusText(writer.status),
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        writer.snap,
+		Body:          pipeReader,
+		ContentLength: -1,
+		Request:       req,
+	}, nil
 }
 
 func (n *Net) record(req *http.Request, body []byte) {

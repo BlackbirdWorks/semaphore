@@ -120,9 +120,9 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 // Option changes the setting of the store of a connection after it was made from the bootstrap file.
 type Option func(*httpstore.Config)
 
-// WithRoundTripper makes the stores of the http, github, gitlab, bitbucket and azureBlobStorage connections send
-// their requests through rt instead of their own transport. It is for tests: the TLS, client and dial settings of the
-// connection do not apply to rt. The tracing wrapper stays around it. A nil rt changes nothing.
+// WithRoundTripper makes the stores of the http, github, gitlab, bitbucket, azureBlobStorage and kubernetesConfigMap
+// connections send their requests through rt instead of their own transport. It is for tests: the TLS, client and dial
+// settings of the connection do not apply to rt. The tracing wrapper stays around it. A nil rt changes nothing.
 func WithRoundTripper(rt http.RoundTripper) Option {
 	return func(cfg *httpstore.Config) {
 		if rt != nil {
@@ -436,16 +436,23 @@ func Valkey(
 // account of the pod. With the providers enabled its requests, and its watch streams, are traced.
 func ConfigMap(
 	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	over ...Option,
 ) (*configmapstore.Store, error) {
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
+	var httpCfg httpstore.Config
+	for _, apply := range over {
+		apply(&httpCfg)
+	}
+
 	store, err := configmapstore.New(&configmapstore.Config{
 		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
 		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Kubeconfig: conn.Kubeconfig, KubeContext: conn.Context,
+		RoundTripper: httpCfg.RoundTripper,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)

@@ -176,7 +176,9 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.built.stores[name], set.built.listers[name] = store, store
 	default:
-		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
+		store, err := storebuild.ConfigMap(
+			conn.ConfigMap, set.opts, set.providers, storebuild.WithRoundTripper(set.trip),
+		)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}

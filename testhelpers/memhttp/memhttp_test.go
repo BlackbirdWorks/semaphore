@@ -169,3 +169,101 @@ func TestNet_RoundTrip_dateHeader(t *testing.T) {
 		})
 	}
 }
+
+// HandleStream returns response headers on Flush before the handler exits, so a client reads streamed chunks while the
+// handler keeps running until the request context ends.
+func TestNet_HandleStream(t *testing.T) {
+	t.Parallel()
+
+	network := memhttp.New()
+	gate := make(chan struct{})
+
+	network.HandleStream("stream.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+
+		_, _ = w.Write([]byte("one\n"))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+
+		select {
+		case <-gate:
+			_, _ = w.Write([]byte("two\n"))
+		case <-r.Context().Done():
+		}
+	}))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://stream.test/", http.NoBody)
+	require.NoError(t, err)
+
+	resp, err := (&http.Client{Transport: network}).Do(req)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	buf := make([]byte, 4)
+	n, err := io.ReadFull(resp.Body, buf)
+	require.NoError(t, err)
+	assert.Equal(t, "one\n", string(buf[:n]))
+
+	close(gate)
+
+	rest, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, "two\n", string(rest))
+	require.NoError(t, resp.Body.Close())
+
+	// cancelling the context before headers are flushed returns the context error
+	cancelNetwork := memhttp.New()
+	release := make(chan struct{})
+
+	cancelNetwork.HandleStream("hang.test", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-release
+	}))
+	t.Cleanup(func() { close(release) })
+
+	cctx, ccancel := context.WithCancel(t.Context())
+	creq, err := http.NewRequestWithContext(cctx, http.MethodGet, "https://hang.test/", http.NoBody)
+	require.NoError(t, err)
+
+	go func() {
+		<-cancelNetwork.Reached(1)
+		ccancel()
+	}()
+
+	cresp, err := (&http.Client{Transport: cancelNetwork}).Do(creq)
+	if err == nil {
+		_ = cresp.Body.Close()
+	}
+
+	require.ErrorIs(t, err, context.Canceled)
+
+	// closing the response body early makes a subsequent Write on the handler fail with an error
+	writeErr := make(chan error, 1)
+	closedReady := make(chan struct{})
+	errNetwork := memhttp.New()
+
+	errNetwork.HandleStream("early.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(0)
+		<-closedReady
+
+		_, werr := w.Write([]byte("late"))
+		writeErr <- werr
+	}))
+
+	ereq, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://early.test/", http.NoBody)
+	require.NoError(t, err)
+
+	eresp, err := (&http.Client{Transport: errNetwork}).Do(ereq)
+	require.NoError(t, err)
+	require.NoError(t, eresp.Body.Close())
+	close(closedReady)
+	require.Error(t, <-writeErr)
+}

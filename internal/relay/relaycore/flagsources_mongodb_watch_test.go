@@ -49,8 +49,7 @@ func mongoRelay(t *testing.T, srv *mongofake.Server, extra string) *rig {
 func mongoRelayAt(t *testing.T, uri, extra string) *rig {
 	t.Helper()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: uri})
+	opts := secretOptions(map[string]string{mongoURIEnv: uri})
 	doc := "version: 2\nconnections:\n  mongo:\n    type: mongodb\n    database: " + mongoDB + "\n" +
 		"    uri: {fromEnv: " + mongoURIEnv + "}\n" + extra +
 		"flags:\n  sources:\n    - {connection: mongo, key: a.json}\n" +

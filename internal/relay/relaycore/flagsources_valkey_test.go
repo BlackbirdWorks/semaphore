@@ -38,12 +38,12 @@ func TestFlagSourcesValkey(t *testing.T) {
 func TestFlagSourcesValkey_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, _ := newDeps(t, opts)
+	opts := secretOptions(nil)
+	deps := &relaycore.Deps{Secrets: opts}
 
 	doc := "version: 2\nconnections:\n  repo:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n" +
-		"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n" + flagTail("    - {connection: repo, prefix: flagsets/}\n", "")
+		"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n" +
+		quietTail("    - {connection: repo, prefix: flagsets/}\n", "")
 
 	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.Error(t, err)
@@ -108,9 +108,8 @@ func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: closedMongoURI})
-			deps, _ := newDeps(t, opts)
+			opts := secretOptions(map[string]string{mongoURIEnv: closedMongoURI})
+			deps := &relaycore.Deps{Secrets: opts}
 
 			var doc string
 
@@ -131,11 +130,10 @@ func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
 					"flags:\n  sources:\n    - {connection: other2, key: flags/a.yaml}\n" +
 					"  segments:\n    - {connection: other2, key: segments/s.yaml}\n" +
 					"exporters:\n  tracked: {kind: log}\n" +
-					"notifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n" +
 					segments
 			} else {
 				doc = "version: 2\nconnections:\n  other: " + tt.connection + "\n" +
-					flagTail("    - {connection: other2, prefix: flagsets/}\n", "") + tt.segments
+					quietTail("    - {connection: other2, prefix: flagsets/}\n", "") + tt.segments
 				doc = strings.Replace(
 					doc,
 					"version: 2\nconnections:\n",

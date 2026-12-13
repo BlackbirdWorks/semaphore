@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -128,6 +129,12 @@ func (c *Config) wrapKubeconfig(cfg *rest.Config) func() http.RoundTripper {
 	cfg.QPS = -1
 
 	cfg.Wrap(func(next http.RoundTripper) http.RoundTripper {
+		if c.RoundTripper != nil {
+			utilnet.CloseIdleConnectionsFor(next)
+
+			return c.Tracing.Transport(newAnswerCap(storekit.WholeObjectsOnly(c.RoundTripper)))
+		}
+
 		base = next // the transport that client-go made: its idle connections are the ones to close
 
 		return c.Tracing.Transport(newAnswerCap(storekit.WholeObjectsOnly(next)))
