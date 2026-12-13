@@ -2,8 +2,12 @@ package stream_test
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -262,4 +266,158 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 			i,
 		)
 	}
+}
+
+// recordingConn is a websocket client that keeps what it is sent, in order: one prepared message is encoded once for
+// all the clients of a broadcast, so the pointer names the broadcast.
+type recordingConn struct {
+	*mockConn
+
+	mu   sync.Mutex
+	sent []*websocket.PreparedMessage
+}
+
+func newRecordingConn() *recordingConn {
+	return &recordingConn{mockConn: newMockConn()}
+}
+
+func (r *recordingConn) WritePrepared(msg *websocket.PreparedMessage, bound time.Duration) error {
+	r.mu.Lock()
+	r.sent = append(r.sent, msg)
+	r.mu.Unlock()
+
+	return r.mockConn.WritePrepared(msg, bound)
+}
+
+func (r *recordingConn) received() []*websocket.PreparedMessage {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Clone(r.sent)
+}
+
+// A removal that happens while broadcasts go on never makes a broadcast skip a client or visit one twice: every client
+// that is not removed hears every broadcast exactly once, in the order of the broadcasts (so all of them hear the same
+// sequence), and a removed client hears a prefix of that sequence and nothing after its removal. A removal swaps the
+// last client into the freed place, so a broadcast that walked the slice while it moved would skip the moved client
+// or visit it twice.
+func TestWebsocketRemovalDuringBroadcastsKeepsEachClientsOrder(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clients    = 40
+		broadcasts = 25
+		set        = "a"
+	)
+
+	tests := []struct {
+		// removeFrom lists which clients leave, in order of removal
+		removeFrom func(n int) []int
+		name       string
+	}{
+		{name: "from the front", removeFrom: func(n int) []int { return seq(0, n, 2) }},
+		{name: "from the back", removeFrom: func(n int) []int { return seq(n-1, -1, -2) }},
+		{name: "every second, back to front", removeFrom: func(n int) []int { return seq(n-2, -1, -2) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewWebsocketBroker()
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+			conns := make([]*recordingConn, clients)
+
+			for i := range conns {
+				conns[i] = newRecordingConn()
+				svc.Register(conns[i], set)
+			}
+
+			leaving := tt.removeFrom(clients)
+			stays := map[int]bool{}
+
+			for i := range clients {
+				stays[i] = true
+			}
+
+			for _, i := range leaving {
+				delete(stays, i)
+			}
+
+			// hand-off: the remover takes one client out after each broadcast that the broadcaster announces, and the
+			// broadcaster starts the next one at once, so the removal and the walk of the next broadcast overlap
+			announce := make(chan struct{})
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				for _, i := range leaving {
+					if _, ok := <-announce; !ok {
+						return
+					}
+
+					svc.Deregister(conns[i])
+				}
+			}()
+
+			for swap := range uint64(broadcasts) {
+				svc.BroadcastChange(set, swap+1, genDiff(swap+1))
+
+				select {
+				case announce <- struct{}{}:
+				case <-done:
+				}
+			}
+
+			close(announce)
+			<-done
+			waitIdle(t, svc)
+
+			var order []*websocket.PreparedMessage
+
+			for i := range stays {
+				order = conns[i].received()
+
+				break
+			}
+
+			require.Len(t, order, broadcasts, "a client that stayed heard every broadcast once")
+
+			distinct := map[*websocket.PreparedMessage]bool{}
+			for _, msg := range order {
+				distinct[msg] = true
+			}
+
+			assert.Len(t, distinct, broadcasts, "every broadcast is a message of its own")
+
+			for i, conn := range conns {
+				got := conn.received()
+
+				if stays[i] {
+					assert.Equal(t, order, got, "client %d stayed: every broadcast once, in order", i)
+
+					continue
+				}
+
+				require.LessOrEqual(t, len(got), broadcasts, "client %d heard no broadcast twice", i)
+				assert.Equal(t, order[:len(got)], got, "client %d left: what it heard is a prefix", i)
+			}
+
+			assert.Equal(t, len(stays), svc.Connections())
+		})
+	}
+}
+
+// seq lists from, from+step, ... up to but not including to (step may be negative).
+func seq(from, to, step int) []int {
+	var out []int
+
+	for i := from; (step > 0 && i < to) || (step < 0 && i > to); i += step {
+		out = append(out, i)
+	}
+
+	return out
 }
