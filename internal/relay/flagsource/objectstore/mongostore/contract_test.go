@@ -68,7 +68,7 @@ func (e *deltaEnv) advance(d time.Duration) {
 func (e *deltaEnv) storeOn(t *testing.T) *mongostore.Store {
 	t.Helper()
 
-	return storeOn(t, e.srv.URI()+"/?serverSelectionTimeoutMS=250", func(cfg *mongostore.Config) {
+	return storeOn(t, e.srv.URI(), func(cfg *mongostore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: e.now}
 	})
 }
