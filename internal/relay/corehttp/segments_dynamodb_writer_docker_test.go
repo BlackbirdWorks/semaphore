@@ -161,8 +161,7 @@ func TestE2E_DynamoDBWriterChangesReachTheRelay(t *testing.T) {
 }
 
 // A set segment that has lost its last member answers "not a member", with no error. The service deletes the attribute
-// of the set with its last element and leaves the item; the writer's own DELETE of the last element does it here (the
-// emulator refused that DELETE until gopherstack 1.10.2, https://github.com/BlackbirdWorks/gopherstack/issues/2576).
+// of the set with its last element and leaves the item; the writer's own DELETE of the last element does it here.
 func TestE2E_DynamoDBWriterEmptiedSetAnswersNotAMember(t *testing.T) {
 	t.Parallel()
 

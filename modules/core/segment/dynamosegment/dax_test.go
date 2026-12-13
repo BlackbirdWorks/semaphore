@@ -748,8 +748,8 @@ func TestProvider_AcceleratorCountsARequestTheCallerLeftAfter(t *testing.T) {
 	assert.Equal(t, segment.AcceleratorIdle, got.State, "a caller that left says nothing of the cluster")
 }
 
-// The request that the product sends to the cluster, for both layouts: the emulator rows drop the projection because of
-// gopherstack#2584, so this is the one place that pins it. Real DAX takes a projection with # names.
+// The request that the product sends to the cluster, for both layouts: the emulator rows send the same one; this
+// pins its exact shape on a fake. Real DAX takes a projection with # names.
 func TestProvider_AcceleratedRequestProjection(t *testing.T) {
 	t.Parallel()
 

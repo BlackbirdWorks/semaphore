@@ -29,10 +29,15 @@ import (
 const bound = 90 * time.Second
 
 // emulatorAttempts is the number of attempts of a request to the emulator, the first one included. The default of the
-// SDK is 3. TODO: remove the raise when BlackbirdWorks/gopherstack issue 2568 (the emulator drops connections now and
-// then, reproduced with a bare SDK client) is fixed. The retry quota of the SDK client (500 tokens, 14 for each retry
-// of a dropped connection) is off for the same reason: with 32 parallel reads on one client and a loaded machine the
-// drops use it up, and the read then fails with "retry quota exceeded" long before the attempts are used.
+// SDK is 3. With the default, one run in 33 of TestStore_ContractEmulator failed on gopherstack 1.10.3: first one read
+// with "use of closed network connection" or "connection reset by peer", then every CreateTable of the next subtests
+// with "exceeded maximum number of attempts, 4". The first is the smithy-go bug aws/smithy-go#719 (fix: pull request
+// aws/smithy-go#767, not released), which closes the connection of a request whose answer is still being read; the
+// second was reproduced against a bare SDK client only when the host held tens of thousands of sockets in TIME_WAIT
+// (many clients with their own connections), never against a quiet host, and the emulator logged no error at either.
+// Remove the raise when the smithy-go fix is released and in go.mod. The retry quota of the SDK client (500
+// tokens, 14 for each retry of a dropped connection) is off for the same reason: with 32 parallel reads on one client
+// the drops use it up, and the read then fails with "retry quota exceeded" long before the attempts are used.
 const emulatorAttempts = 10
 
 // table is a table of the shared emulator, made as the user guide says, and a client of it.

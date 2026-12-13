@@ -29,10 +29,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-// emulatorAttempts is the number of attempts of a request to the emulator, the first one included. The default of the
-// relay is 3. TODO: remove the raise (the default is enough) when BlackbirdWorks/gopherstack issue 2568 is fixed.
-const emulatorAttempts = 10
-
 // emulatorEnv is a fresh table of the shared gopherstack emulator in the single table layout, written with the real
 // SDK, and a client for the store that goes through the spy.
 type emulatorEnv struct {
@@ -70,8 +66,7 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 				gopherstack.SecretKey,
 				"",
 			),
-			HTTPClient:       &http.Client{Transport: spy},
-			RetryMaxAttempts: emulatorAttempts,
+			HTTPClient: &http.Client{Transport: spy},
 		}),
 	}
 

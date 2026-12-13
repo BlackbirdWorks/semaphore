@@ -430,7 +430,7 @@ func TestEmulator_IDsOfAnotherTypeAndAnEmptiedSet(t *testing.T) {
 	require.NoError(t, err)
 
 	// the set item as the writer leaves it after the last member goes: DELETE ids of the last element removes the
-	// attribute and keeps the item (the emulator refused that DELETE until gopherstack 1.10.2, #2576)
+	// attribute and keeps the item
 	tbl.addToSet(t, memAlice)
 	tbl.removeFromSet(t, segVIP, memAlice)
 

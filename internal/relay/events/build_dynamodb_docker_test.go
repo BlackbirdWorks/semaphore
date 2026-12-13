@@ -46,8 +46,6 @@ func TestBuilder_DynamoDBExporter_WritesAndTraces(t *testing.T) {
 	defer cancel()
 
 	awsCfg := srv.MustAwsConfig(t)
-	// the retries of the emulator that drops connections now and then: see the exporter's docker tests
-	awsCfg.RetryMaxAttempts = 10
 	admin := dynamodb.NewFromConfig(awsCfg)
 
 	_, err := admin.CreateTable(ctx, &dynamodb.CreateTableInput{

@@ -20,8 +20,7 @@ import (
 
 // The limit of the writer on the id of a member of the keys layout (dynamoproto.MaxIndexedIDBytes) is the limit of the
 // service on the sort key of the index of the members: a member item whose id has that many bytes is stored, one byte
-// more is refused by the service, and the check of the writer draws the line at the same byte. The emulator accepted
-// any length until gopherstack 1.10.2 (https://github.com/BlackbirdWorks/gopherstack/issues/2579).
+// more is refused by the service, and the check of the writer draws the line at the same byte.
 func TestEmulator_indexSortKeyLimit(t *testing.T) {
 	t.Parallel()
 
