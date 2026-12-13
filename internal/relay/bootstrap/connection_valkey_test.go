@@ -115,6 +115,8 @@ func TestConnection_ReadRetry(t *testing.T) {
 		pathReadRetry = "connections.c.readRetry.retry"
 		valkey        = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
 		redis         = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
+		asJSON        = `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["a:6379"], ` +
+			`"readRetry": {"retry": 4, "backoff": "2s"}}}}`
 	)
 
 	tests := []struct {
@@ -190,8 +192,7 @@ func TestConnection_ReadRetry(t *testing.T) {
 		},
 		{
 			name:      "written as JSON",
-			doc: `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["cache.example.com:6379"],
-				"readRetry": {"retry": 4, "backoff": "2s"}}}}`,
+			doc:       asJSON,
 			wantRetry: new(4),
 			wantPause: 2e9,
 		},
