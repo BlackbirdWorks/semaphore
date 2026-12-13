@@ -66,7 +66,7 @@ func replyOf(err error) (*valkey.ValkeyError, bool) {
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. No result holds an address, a user
 // name or text of the server.
 func classify(ctx context.Context, err error) error {
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		return deadlineFailure()
 	}
 

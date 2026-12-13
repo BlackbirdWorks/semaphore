@@ -15,7 +15,9 @@ import (
 // ParseJSONFlagsTree scans a JSON flag file once into a [FlagsTree] whose entries each carry their raw JSON value
 // slice and content digest. A file that is not a plain top-level object with unique string keys yields a non-plain tree
 // so callers fall back to whole-file decoding.
-func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
+func ParseJSONFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error) {
+	limit := readLimit(opts)
+
 	dec := jsontext.NewDecoder(
 		bytes.NewReader(data),
 		jsontext.AllowDuplicateNames(true),
@@ -32,7 +34,7 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 			return nil, &DecodeError{Reason: reasonInvalidJSON}
 		}
 
-		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false}, nil
+		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false, maxSteps: limit}, nil
 	}
 
 	entries, plain, err := scanJSONObjectEntries(dec, data)
@@ -41,7 +43,7 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 	}
 
 	if !plain {
-		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false}, nil
+		return &FlagsTree{jsonData: data, isJSON: true, listed: true, plain: false, maxSteps: limit}, nil
 	}
 
 	sortFlagEntries(entries)
@@ -52,6 +54,7 @@ func ParseJSONFlagsTree(data []byte) (*FlagsTree, error) {
 		isJSON:   true,
 		listed:   true,
 		plain:    true,
+		maxSteps: limit,
 	}, nil
 }
 
@@ -209,7 +212,7 @@ func (t *FlagsTree) readJSONEntries(entries []FlagEntry) (Flags, []int, error) {
 		return nil, nil, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
-	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	walk := walker{fields: t.fields, stack: t.stack[:0], limit: t.maxSteps}
 	steps := make([]int, len(entries))
 	checks := make([]FlagCheck, len(entries))
 
@@ -265,7 +268,7 @@ func (t *FlagsTree) checkJSONEntry(entry *FlagEntry) (FlagCheck, error) {
 		return FlagCheck{}, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
-	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	walk := walker{fields: t.fields, stack: t.stack[:0], limit: t.maxSteps}
 	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
 
 	err = walk.walk(childPath(nil, entry.Name), root.Content[1], reflect.TypeFor[Flags]().Elem(), 1)

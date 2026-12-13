@@ -32,7 +32,7 @@ func TestConsumer_StepLimitOfTheWholeFile(t *testing.T) {
 
 	const bound = 2_000_000
 
-	over := sort.Search(bound, flagspec.StepsExceeded)
+	over := sort.Search(bound, func(n int) bool { return flagspec.StepsExceeded(n) })
 	require.Less(t, over, bound)
 
 	// the flag takes its own steps and each zero one; the file check allows this many zeros, and not one more

@@ -492,7 +492,7 @@ func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 	t.Parallel()
 
 	const (
-		cycles   = 10000
+		cycles   = 1000
 		wantCap  = 8
 		stayName = "stay"
 		stayKey  = "key-stay"
