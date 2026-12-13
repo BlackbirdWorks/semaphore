@@ -32,9 +32,6 @@ type cancelRow struct {
 	timeout time.Duration
 	// callerBound gives the context of the caller a deadline of its own, far before the call timeout.
 	callerBound time.Duration
-	// alwaysOnly skips the row under auto: there the socket deadline and the deadline of the caller are one instant, and
-	// which of the two the classifier sees first is a race of the client (a pre-existing property, reported on the PR).
-	alwaysOnly bool
 	wantClass  valkeysegment.Class
 	cancel     bool
 	// withDeadline gives the context of the caller a deadline far behind the call timeout.
@@ -127,7 +124,7 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 		},
 		{
 			name: "deadline of the caller before the timeout", timeout: cancelRemote,
-			callerBound: 50 * time.Millisecond, alwaysOnly: true,
+			callerBound: 50 * time.Millisecond,
 			wantClass: valkeysegment.ClassCanceled, wantErr: context.DeadlineExceeded,
 		},
 		{
@@ -140,10 +137,6 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 		for _, transaction := range []bool{true, false} {
 			for i := range tests {
 				tt := &tests[i]
-				if tt.alwaysOnly && mode != valkeysegment.PipeliningAlways {
-					continue
-				}
-
 				t.Run(fmt.Sprintf("%s/%s/transaction=%v", mode, tt.name, transaction), func(t *testing.T) {
 					t.Parallel()
 

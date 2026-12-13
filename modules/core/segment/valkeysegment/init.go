@@ -52,7 +52,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()
 
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := newResult(ctx, callCtx, p.closed.Load())
 
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
 	pings := p.client.DoMulti(callCtx, pingCmd)
@@ -321,7 +321,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmds...)
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := newResult(ctx, callCtx, p.closed.Load())
 
 	if len(results) != len(cmds) {
 		res.fail(len(cmds), ClassProtocol)

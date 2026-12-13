@@ -188,7 +188,7 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			return nil
 		default:
 			// the store failed for this one: what was read before stays for the status, and the failure is the version
-			res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+			res := newResult(ctx, callCtx, p.closed.Load())
 			p.record(res.classify(replyErr))
 
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)

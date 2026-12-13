@@ -376,6 +376,20 @@ type result struct {
 	failed   int
 	class    Class
 	closed   bool // the provider was shut down when the call ended
+	// callerBound: the deadline of the caller is no later than the deadline of the call, so a deadline that ended the
+	// call is the caller's (decided from the contexts, never from which error reached the provider first)
+	callerBound bool
+	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
+	deadlineRace bool
+}
+
+// newResult starts the reading of the replies of one call.
+func newResult(ctx, callCtx context.Context, closed bool) result {
+	callerDl, hasCaller := ctx.Deadline()
+	callDl, hasCall := callCtx.Deadline()
+
+	return result{ctx: ctx, callCtx: callCtx, closed: closed,
+		callerBound: hasCaller && hasCall && !callerDl.After(callDl)}
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport or context error and not an error
@@ -400,14 +414,19 @@ func isTransportErr(err error) bool {
 func (r *result) classify(err error) Class {
 	_, isReply := valkey.IsValkeyErr(err)
 
-	return redisproto.Classify(err,
-		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
-		redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
+	call := redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: r.callerBound}
+	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
+
+	if class == ClassCanceled && call.Caller == nil && r.callerBound && redisproto.DeadlineError(err, call) {
+		r.deadlineRace = true
+	}
+
+	return class
 }
 
 // callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
 func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && redisproto.CallerDeadline(r.ctx.Err())
+	return r.class == ClassCanceled && (redisproto.CallerDeadline(r.ctx.Err()) || r.deadlineRace)
 }
 
 func (r *result) fail(n int, class Class) {
@@ -1231,7 +1250,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	obs.RoundTrips = trips
 
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := newResult(ctx, callCtx, p.closed.Load())
 	res.read(lookups, steps, replies)
 
 	obs.Answered = res.answered
