@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -64,6 +65,35 @@ func TestNet_RoundTrip_unknownHost(t *testing.T) {
 	}
 
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
+}
+
+// A request to a host that has no handler still has its body closed, as the contract of a transport says.
+func TestNet_RoundTrip_unknownHostClosesTheBody(t *testing.T) {
+	t.Parallel()
+
+	body := &closeCounter{Reader: strings.NewReader("x")}
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://nowhere.test/", body)
+	require.NoError(t, err)
+
+	resp, err := memhttp.New().RoundTrip(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+
+	require.ErrorIs(t, err, memhttp.ErrNoHost)
+	assert.True(t, body.closed.Load())
+}
+
+type closeCounter struct {
+	io.Reader
+	closed atomic.Bool
+}
+
+func (c *closeCounter) Close() error {
+	c.closed.Store(true)
+
+	return nil
 }
 
 func TestNet_RoundTrip_contextEnds(t *testing.T) {

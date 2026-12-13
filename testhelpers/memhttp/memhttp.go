@@ -86,6 +86,11 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	n.mu.Unlock()
 
 	if !ok {
+		// a transport closes the body of the request on every path, an error included
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+
 		return nil, fmt.Errorf("%w: %s", ErrNoHost, req.URL.Host)
 	}
 
