@@ -50,8 +50,8 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 		t: t, put: put,
 		flags: map[string][]byte{objA: flagsYAML(1), objB: flagsYAML(2)},
 		sets: []flagspec.FlagSet{
-			{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}},
-			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
+			{Name: flagSetOne, Sources: []string{objA}, APIKeys: []string{"key-one"}},
+			{Name: flagSetTwo, Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},
 	}
 }
@@ -190,15 +190,19 @@ func linesOf(logs *syncBuffer, text string) string {
 func TestUnresolvedSegmentsAreWarned(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newFixture(t)
+		fix := newFixture(t)
 		logs := &syncBuffer{}
-		fx.deps.Logger = quietLogs(logs)
-		fx.pub.flags[objA] = ghostFlag(1, "ghost")
-		fx.pub.publish()
-		fx.run(t, "")
+		fix.deps.Logger = quietLogs(logs)
+		fix.pub.flags[objA] = ghostFlag(1, "ghost")
+		fix.pub.publish()
+		fix.run(t, "")
 
-		assert.Equal(t, `msg="flags use segment names that no segments object of their flag set defines: they answer not a `+
-			`member" unresolved=1 names=[one/ghost]`, linesOf(logs, "no segments object"))
+		assert.Equal(
+			t,
+			`msg="flags use segment names that no segments object of their flag set defines: they answer not a `+
+				`member" unresolved=1 names=[one/ghost]`,
+			linesOf(logs, "no segments object"),
+		)
 	})
 }
 
@@ -210,20 +214,24 @@ func TestLifecycle(t *testing.T) {
 		"run then shutdown leaves no goroutine": func(t *testing.T) {
 			t.Helper()
 
-			fx := newFixture(t)
-			cfg := parse(t, fileDoc(fx.dir, filepath.Join(t.TempDir(), "state")), fx.opts)
+			fix := newFixture(t)
+			cfg := parse(t, fileDoc(fix.dir, filepath.Join(t.TempDir(), "state")), fix.opts)
 			label := t.Name()
 
 			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
-				core, err := relaycore.New(ctx, cfg, fx.deps)
+				core, err := relaycore.New(ctx, cfg, fix.deps)
 				require.NoError(t, err)
 
 				done := make(chan error, 1)
 
 				go func() { done <- core.Run(ctx) }()
 
-				fx.settle(t)
-				assert.NotEmpty(t, goroutinesLabelled("relaycore-test", label), "the label reaches the goroutines of the core")
+				fix.settle(t)
+				assert.NotEmpty(
+					t,
+					goroutinesLabelled("relaycore-test", label),
+					"the label reaches the goroutines of the core",
+				)
 				require.NoError(t, core.Shutdown(ctx))
 				require.NoError(t, <-done)
 			})
@@ -233,12 +241,12 @@ func TestLifecycle(t *testing.T) {
 		"shutdown without run": func(t *testing.T) {
 			t.Helper()
 
-			fx := newFixture(t)
-			cfg := parse(t, fileDoc(fx.dir, ""), fx.opts)
+			fix := newFixture(t)
+			cfg := parse(t, fileDoc(fix.dir, ""), fix.opts)
 			label := t.Name()
 
 			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
-				core, err := relaycore.New(ctx, cfg, fx.deps)
+				core, err := relaycore.New(ctx, cfg, fix.deps)
 				require.NoError(t, err)
 
 				require.NoError(t, core.Shutdown(ctx))
@@ -251,38 +259,38 @@ func TestLifecycle(t *testing.T) {
 		"double shutdown and double run": func(t *testing.T) {
 			t.Helper()
 
-			fx := newFixture(t)
-			fx.run(t, "")
+			fix := newFixture(t)
+			fix.run(t, "")
 
-			require.ErrorIs(t, fx.core.Run(t.Context()), relaycore.ErrAlreadyRunning)
-			require.NoError(t, fx.core.Shutdown(t.Context()))
-			require.NoError(t, fx.core.Shutdown(t.Context()))
-			fx.awaitRun(t)
+			require.ErrorIs(t, fix.core.Run(t.Context()), relaycore.ErrAlreadyRunning)
+			require.NoError(t, fix.core.Shutdown(t.Context()))
+			require.NoError(t, fix.core.Shutdown(t.Context()))
+			fix.awaitRun(t)
 		},
 		"run ends with its context and shutdown still drains": func(t *testing.T) {
 			t.Helper()
 
-			fx := newFixture(t)
-			fx.run(t, "")
-			fx.cancel()
+			fix := newFixture(t)
+			fix.run(t, "")
+			fix.cancel()
 
-			fx.awaitRun(t)
-			require.NoError(t, fx.core.Shutdown(t.Context()))
+			fix.awaitRun(t)
+			require.NoError(t, fix.core.Shutdown(t.Context()))
 		},
 		"shutdown is bounded by its context and cleans up after the loops": func(t *testing.T) {
 			t.Helper()
 
-			fx := newFixture(t)
+			fix := newFixture(t)
 			state := filepath.Join(t.TempDir(), "state")
 			registry := prometheus.NewRegistry()
-			fx.deps.Registerer = registry
+			fix.deps.Registerer = registry
 
 			// the engine is held in its first round, so the loops cannot end
 			entered, release := make(chan struct{}, 1), make(chan struct{})
 
 			var open sync.Once
 
-			fx.deps.Hooks.AfterRound = func(flagruntime.RoundResult) {
+			fix.deps.Hooks.AfterRound = func(flagruntime.RoundResult) {
 				select {
 				case entered <- struct{}{}:
 				default:
@@ -291,8 +299,8 @@ func TestLifecycle(t *testing.T) {
 				<-release
 			}
 
-			fx.wantShutdownErr = relaycore.ErrNotDrained
-			fx.start(t, parse(t, fileDoc(fx.dir, state), fx.opts), fx.deps)
+			fix.wantShutdownErr = relaycore.ErrNotDrained
+			fix.start(t, parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
 			// registered after the start, so it runs before the shutdown of the cleanup: the gate opens first
 			t.Cleanup(func() { open.Do(func() { close(release) }) })
 			<-entered
@@ -305,14 +313,14 @@ func TestLifecycle(t *testing.T) {
 			var err error
 
 			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(context.Context) {
-				err = fx.core.Shutdown(expired)
+				err = fix.core.Shutdown(expired)
 			})
 
 			require.ErrorIs(t, err, relaycore.ErrNotDrained)
 			require.ErrorIs(t, err, context.Canceled)
 
 			// the loops are held: the cache directory is still locked and the collector registered
-			_, err = relaycore.New(t.Context(), parse(t, fileDoc(fx.dir, state), fx.opts), fx.deps)
+			_, err = relaycore.New(t.Context(), parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
 
 			var built *relaycore.BuildError
 
@@ -320,14 +328,14 @@ func TestLifecycle(t *testing.T) {
 			assert.Equal(t, "observability.metrics", built.Path)
 
 			open.Do(func() { close(release) })
-			fx.awaitRun(t)
+			fix.awaitRun(t)
 
 			// the first result stands for every later call, which waits for the cleanup within its own context
-			require.ErrorIs(t, fx.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
+			require.ErrorIs(t, fix.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
 			assert.Empty(t, settledGoroutines("relaycore-test", label), "the cleanup goroutine ended")
 
 			// the cleanup ran: the registry takes a new collector, and the cache directory opens again
-			again, err := relaycore.New(t.Context(), parse(t, fileDoc(fx.dir, state), fx.opts), fx.deps)
+			again, err := relaycore.New(t.Context(), parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
 			require.NoError(t, err)
 
 			assert.Empty(t, again.Status().CacheDirDisabled)
@@ -344,23 +352,23 @@ func TestLifecycle(t *testing.T) {
 func TestReload(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newFixture(t)
-		fx.run(t, "")
+		fix := newFixture(t)
+		fix.run(t, "")
 
-		require.ErrorIs(t, fx.core.Reload(nil), relaycore.ErrNilConfig)
-		require.ErrorIs(t, fx.core.Reload(parse(t, "version: 2\n", fx.opts)), relaycore.ErrNoFlagSets)
+		require.ErrorIs(t, fix.core.Reload(nil), relaycore.ErrNilConfig)
+		require.ErrorIs(t, fix.core.Reload(parse(t, "version: 2\n", fix.opts)), relaycore.ErrNoFlagSets)
 
-		inline := fx.opts
+		inline := fix.opts
 		inline.AllowInlineSecrets = true
-		next := parse(t, fileDoc(fx.dir, "")+"auth:\n  adminKeys: [admin-key-1]\n", inline)
+		next := parse(t, fileDoc(fix.dir, "")+"auth:\n  adminKeys: [admin-key-1]\n", inline)
 		next.Exporters = nil
-		require.NoError(t, fx.core.Reload(next))
-		fx.settle(t)
+		require.NoError(t, fix.core.Reload(next))
+		fix.settle(t)
 
-		_, route := fx.core.Holder().Load().Route("admin-key-1")
+		_, route := fix.core.Holder().Load().Route("admin-key-1")
 		assert.Equal(t, flagruntime.RouteAdmin, route)
-		assert.Equal(t, []string{flagruntime.SettingExporters}, fx.core.Holder().Load().Status.PendingRestart)
-		assert.Equal(t, []string{flagruntime.SettingExporters}, fx.core.Status().Source.Runtime.PendingRestart)
+		assert.Equal(t, []string{flagruntime.SettingExporters}, fix.core.Holder().Load().Status.PendingRestart)
+		assert.Equal(t, []string{flagruntime.SettingExporters}, fix.core.Status().Source.Runtime.PendingRestart)
 	})
 }
 
@@ -370,35 +378,35 @@ func TestReload(t *testing.T) {
 func TestWiring(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newFixture(t)
+		fix := newFixture(t)
 
 		// the cache directory is a file: it is refused
 		notDir := filepath.Join(t.TempDir(), "state-file")
 		require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600))
 
-		doc := fileDoc(fx.dir, notDir) + "evaluation:\n  environment: staging\n  contextEnrichment: {region: eu}\n"
-		fx.start(t, parse(t, doc, fx.opts), fx.deps)
-		fx.settle(t)
-		fx.awaitGeneration(t, 1)
+		doc := fileDoc(fix.dir, notDir) + "evaluation:\n  environment: staging\n  contextEnrichment: {region: eu}\n"
+		fix.start(t, parse(t, doc, fix.opts), fix.deps)
+		fix.settle(t)
+		fix.awaitGeneration(t, 1)
 
-		fx.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
+		fix.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
 
-		set, _ := fx.core.Holder().Load().Route("key-one")
+		set, _ := fix.core.Holder().Load().Route("key-one")
 		require.NotNil(t, set)
 
-		assert.Equal(t, map[string]any{"region": "eu"}, fx.core.Evaluator().EvaluationContextEnrichment(set))
-		assert.Equal(t, flagName, (<-fx.exports.got).Key, "the evaluation of a tracked flag reaches the exporter")
+		assert.Equal(t, map[string]any{"region": "eu"}, fix.core.Evaluator().EvaluationContextEnrichment(set))
+		assert.Equal(t, flagName, (<-fix.exports.got).Key, "the evaluation of a tracked flag reaches the exporter")
 
-		fx.pub.flags[objA] = flagsYAML(10)
-		fx.pub.publish()
-		fx.poll(t)
-		fx.awaitGeneration(t, 2)
+		fix.pub.flags[objA] = flagsYAML(10)
+		fix.pub.publish()
+		fix.poll(t)
+		fix.awaitGeneration(t, 2)
 
 		assert.Equal(t, []memhttp.Request{
 			hookCall(hookAdded(1)), hookCall(hookAdded(2)), hookCall(hookUpdated(1, 10)),
-		}, hookCalls(fx.hook))
+		}, hookCalls(fix.hook))
 
-		status := fx.core.Status()
+		status := fix.core.Status()
 		assert.Equal(t, statedir.DisabledUnsafe, status.CacheDirDisabled)
 		assert.Equal(t, []string{"hook"}, notifierNames(&status.Events))
 		assert.Equal(t, []string{"tracked"}, exporterNames(&status.Events))
@@ -430,23 +438,26 @@ func exporterNames(status *events.Status) []string {
 func TestCore_Collect(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newFixture(t)
-		fx.run(t, "")
+		fix := newFixture(t)
+		fix.run(t, "")
 
-		event := &exporter.FeatureEvent{Kind: "feature", Key: flagName}
+		event := &exporter.FeatureEvent{
+			Kind: "feature", ContextKind: "", Key: flagName, UserKey: "", CreationDate: 0, Variation: "", Value: nil,
+			Default: false, Version: "", Source: "", Metadata: nil,
+		}
 
-		assert.True(t, fx.core.Collect(event), "the event is accepted")
-		fx.settle(t)
-		assert.Same(t, event, <-fx.exports.got)
+		assert.True(t, fix.core.Collect(event), "the event is accepted")
+		fix.settle(t)
+		assert.Same(t, event, <-fix.exports.got)
 
-		fx.core.DropNotPublic(3)
-		fx.core.DropNotPublic(0)
+		fix.core.DropNotPublic(3)
+		fix.core.DropNotPublic(0)
 
-		status := fx.core.Status()
+		status := fix.core.Status()
 		assert.Equal(t, uint64(3), status.Events.Queue.Dropped.NotPublic)
 		assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
-		require.NotNil(t, fx.core.Usage())
-		assert.False(t, fx.core.Usage().Enabled())
+		require.NotNil(t, fix.core.Usage())
+		assert.False(t, fix.core.Usage().Enabled())
 		assert.Zero(t, status.Events.Usage)
 	})
 }
@@ -464,16 +475,16 @@ func TestCore_ReaderSeries(t *testing.T) {
 	}, func(t *testing.T, tt row) {
 		t.Helper()
 
-		fx := newFixture(t)
+		fix := newFixture(t)
 		registry := prometheus.NewRegistry()
-		fx.deps.Registerer = registry
+		fix.deps.Registerer = registry
 
 		state := ""
 		if tt.withState {
 			state = filepath.Join(t.TempDir(), "state")
 		}
 
-		fx.run(t, state)
+		fix.run(t, state)
 
 		families, err := registry.Gather()
 		require.NoError(t, err)
@@ -495,20 +506,20 @@ func TestCore_ReaderSeries(t *testing.T) {
 func TestCore_Refresh(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		fx := newFixture(t)
-		fx.run(t, "")
+		fix := newFixture(t)
+		fix.run(t, "")
 
-		res, err := fx.core.Refresh(t.Context())
+		res, err := fix.core.Refresh(t.Context())
 		require.NoError(t, err)
 
 		assert.Equal(t, uint64(1), res.Running, "the generation served after the refresh")
 
-		fx.settle(t) // the refresh is a round of the reader: it ends by waiting for its next tick
+		fix.settle(t) // the refresh is a round of the reader: it ends by waiting for its next tick
 
-		fx.pub.flags[objA] = flagsYAML(5)
-		fx.pub.publish()
+		fix.pub.flags[objA] = flagsYAML(5)
+		fix.pub.publish()
 
-		res, err = fx.core.Refresh(t.Context())
+		res, err = fix.core.Refresh(t.Context())
 		require.NoError(t, err)
 
 		assert.Equal(t, uint64(2), res.Running, "a refresh serves the generation that it found")
@@ -517,8 +528,9 @@ func TestCore_Refresh(t *testing.T) {
 	})
 }
 
-// A flag file with an invalid flag is refused as a whole, so no flag is rejected in the engine: the counters of rejected
-// flags stay at zero, and the status of the flag data counts the flag set file that cannot be served as it is.
+// A flag file with an invalid flag is refused as a whole, so no flag is rejected in the engine: the counters of
+// rejected flags stay at zero, and the status of the flag data counts the flag set file that cannot be served as it
+// is.
 func TestCore_Status(t *testing.T) {
 	t.Parallel()
 
@@ -542,28 +554,28 @@ func TestCore_Status(t *testing.T) {
 	}, func(t *testing.T, tt row) {
 		t.Helper()
 
-		fx := newFixture(t)
-		fx.pub.flags = map[string][]byte{objA: []byte(tt.versions[0])}
-		fx.pub.sets = fx.pub.sets[:1]
-		fx.pub.publish()
-		fx.start(t, parse(t, fileDoc(fx.dir, ""), fx.opts), fx.deps)
-		fx.settle(t)
+		fix := newFixture(t)
+		fix.pub.flags = map[string][]byte{objA: []byte(tt.versions[0])}
+		fix.pub.sets = fix.pub.sets[:1]
+		fix.pub.publish()
+		fix.start(t, parse(t, fileDoc(fix.dir, ""), fix.opts), fix.deps)
+		fix.settle(t)
 
 		for _, version := range tt.versions[1:] {
-			fx.pub.flags[objA] = []byte(version)
-			fx.pub.publish()
+			fix.pub.flags[objA] = []byte(version)
+			fix.pub.publish()
 
-			_, err := fx.core.Refresh(t.Context())
+			_, err := fix.core.Refresh(t.Context())
 			require.NoError(t, err)
-			fx.settle(t)
+			fix.settle(t)
 		}
 
 		// a pass that the flag data has handled
-		_, err := fx.core.Refresh(t.Context())
+		_, err := fix.core.Refresh(t.Context())
 		require.NoError(t, err)
-		fx.settle(t)
+		fix.settle(t)
 
-		status := fx.core.Status()
+		status := fix.core.Status()
 		assert.Len(t, status.FlagSources.Data.Invalid, tt.wantInvalid)
 		assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedKept])
 		assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedDropped])
@@ -616,20 +628,28 @@ func TestCore_UnknownFields(t *testing.T) {
 	}, func(t *testing.T, tt row) {
 		t.Helper()
 
-		fx := newFixture(t)
+		fix := newFixture(t)
 		logs := &syncBuffer{}
-		fx.deps.Logger = quietLogs(logs)
+		fix.deps.Logger = quietLogs(logs)
 
-		fx.pub.sets = []flagspec.FlagSet{{Name: "one", Sources: []string{objA, objB}, APIKeys: []string{"key-one"}}}
+		fix.pub.sets = []flagspec.FlagSet{
+			{Name: flagSetOne, Sources: []string{objA, objB}, APIKeys: []string{"key-one"}},
+		}
 
 		for i, step := range tt.steps {
-			fx.pub.flags[objA], fx.pub.flags[objB] = flagFile(flagName, step.value, step.a...), flagFile("g", step.value, step.b...)
-			fx.pub.publish()
+			fix.pub.flags[objA], fix.pub.flags[objB] = flagFile(
+				flagName,
+				step.value,
+				step.a...), flagFile(
+				"g",
+				step.value,
+				step.b...)
+			fix.pub.publish()
 
 			if i == 0 {
-				fx.run(t, "")
+				fix.run(t, "")
 			} else {
-				fx.poll(t)
+				fix.poll(t)
 			}
 
 			text := linesOf(logs, "unknown fields")
@@ -1036,7 +1056,11 @@ func TestNew_SegmentKinds(t *testing.T) {
 			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				require.EqualError(t, err, `segment store kinds: two kinds of segment store have the same type: "redis"`)
+				require.EqualError(
+					t,
+					err,
+					`segment store kinds: two kinds of segment store have the same type: "redis"`,
+				)
 
 				return
 			}

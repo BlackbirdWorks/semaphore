@@ -43,7 +43,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 	}{
 		{name: "file", sources: byPrefix, connection: "{type: file, path: " + dir + "}"},
 		{name: "s3", sources: byPrefix, connection: "{type: s3, region: us-east-1, bucket: flags}"},
-		{name: "http", sources: byKey, connection: "{type: http, url: \"http://127.0.0.1:1\"}"},
+		{name: typeHTTP, sources: byKey, connection: "{type: http, url: \"http://127.0.0.1:1\"}"},
 		{
 			name:    "github",
 			sources: byKey,
@@ -51,13 +51,13 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 				"endpoint: \"http://127.0.0.1:1/api/v3\"}",
 		},
 		{
-			name:    "gitlab",
+			name:    typeGitLab,
 			sources: byKey,
 			connection: "{type: gitlab, repositorySlug: acme/flags, gitlabToken: {fromEnv: TOKEN}, " +
 				"endpoint: \"http://127.0.0.1:1\"}",
 		},
 		{
-			name:    "bitbucket",
+			name:    typeBitbucket,
 			sources: byKey,
 			connection: "{type: bitbucket, repositorySlug: acme/flags, bitbucketToken: {fromEnv: TOKEN}, " +
 				"endpoint: \"http://127.0.0.1:1\"}",
@@ -137,9 +137,18 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = webNet(map[string]http.Handler{"fast.test": fast, "slow.test": slow})
 
-		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") + "  slow:\n" +
-			httpConn("https://slow.test", "") +
-			flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(
+			"https://fast.test",
+			"",
+		) + "  slow:\n" +
+			httpConn(
+				"https://slow.test",
+				"",
+			) +
+			flagTail(
+				httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"),
+				"",
+			)
 
 		harness.start(t, parse(t, doc, opts), deps)
 
@@ -148,7 +157,11 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 
 		runErr := <-harness.runDone
 		require.ErrorAs(t, runErr, &startErr)
-		require.EqualError(t, runErr, "the start failed: the start timeout is over and a flag source was never read: slow/sets/two.yaml")
+		require.EqualError(
+			t,
+			runErr,
+			"the start failed: the start timeout is over and a flag source was never read: slow/sets/two.yaml",
+		)
 
 		status := harness.core.Status().FlagSources.Data
 		assert.False(t, status.Ready, "a source that was never read keeps the relay not ready")

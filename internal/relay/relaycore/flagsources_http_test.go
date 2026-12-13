@@ -99,8 +99,14 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 		harness.poll(t)
 
 		after := fake.Counts()
+
 		assert.Equal(t, gen, generation(harness), "nothing changed: no generation is built")
-		assert.Equal(t, tt.wantNoBodies, after.Bodies == before.Bodies, "no file is downloaded when the server said not modified")
+		assert.Equal(
+			t,
+			tt.wantNoBodies,
+			after.Bodies == before.Bodies,
+			"no file is downloaded when the server said not modified",
+		)
 		assert.Equal(t, tt.wantNotModify, after.NotModified > before.NotModified, "the server answered not modified")
 
 		// a changed flag file
@@ -124,7 +130,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
 		assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
 		assert.Equal(t, []flagdata.Problem{{
-			File: "web/flagsets/one.yaml", Reason: "the object does not exist; the last version is kept", Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
+			File: "web/flagsets/one.yaml", Reason: problemKept, Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
 		}}, harness.invalid())
 
 		// and it follows when the file is back
@@ -164,10 +170,10 @@ func assertNoURLSecret(t *testing.T, sink *spanSink) {
 	assert.Positive(t, seen, "the client spans carry the address")
 }
 
-// A server that accepts a request and never answers it holds nothing but its own flag sets (the request of a hung server
-// ends after 20 seconds by itself: the bubble never gets there, its clock does not move). The flag set on the server
-// that answers is updated at once, pass after pass, and the one on the hung server keeps what it served until the
-// server answers. The hung server gets one request, not one for each pass.
+// A server that accepts a request and never answers it holds nothing but its own flag sets (the request of a hung
+// server ends after 20 seconds by itself: the bubble never gets there, its clock does not move). The flag set on the
+// server that answers is updated at once, pass after pass, and the one on the hung server keeps what it served until
+// the server answers. The hung server gets one request, not one for each pass.
 func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -240,7 +246,7 @@ func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 		other.Put("sets/one.yaml", []byte(setFileOne))
 		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{"home.test": home, "other.test": other})
+		network := webNet(map[string]http.Handler{"home.test": home, hostOther: other})
 		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
@@ -253,7 +259,7 @@ func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
 		assert.Equal(t, []string{"https://home.test/sets/one.yaml"}, hostRequests(network, "home.test"))
-		assert.Empty(t, hostRequests(network, "other.test"), "the other origin was never asked")
+		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
 	})
 }
 
@@ -292,8 +298,8 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 				more = "    tls: {caBundleFile: " + bundle + "}\n"
 			}
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+			hook, hooks := hookServer(t)
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hook})
 			opts.ReadFile = os.ReadFile
 			deps, harness := newDeps(t, opts)
 
@@ -305,6 +311,12 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 
 			if tt.withCA {
 				harness.awaitGeneration(t, 1)
+
+				select {
+				case <-hooks:
+				case <-time.After(waitBound):
+					require.FailNow(t, "the change of the flag set did not reach the notifier")
+				}
 			}
 
 			_, route := harness.value("key-one")
@@ -333,7 +345,7 @@ func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 	limit := "    maxRequestsPerSecond: 2\n"
 
 	rows(t, map[string]row{
-		"http": {
+		typeHTTP: {
 			handler: web, put: web.Put, env: httpTokenEnv, token: httpToken(), name: "web",
 			conn: httpConn("https://web.test", limit),
 		},
@@ -370,10 +382,19 @@ func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 
 		limits := harness.core.Status().RequestLimits
 		require.Len(t, limits, 1)
-		assert.Equal(t, relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused}, limits[0])
+		assert.Equal(
+			t,
+			relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused},
+			limits[0],
+		)
 		assert.Positive(t, limits[0].Refused)
 
-		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1) // what was served stays while the requests are refused
+		harness.wantServes(
+			t,
+			"key-one",
+			flagruntime.RouteFlagSet,
+			1,
+		) // what was served stays while the requests are refused
 
 		// a second later the bucket is full again
 		clk.Advance(2 * time.Second)
@@ -396,9 +417,14 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 		secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"}),
 	)
 	require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
-	require.EqualError(t, err, `flagSets.sources[0].prefix (line 11): key not allowed here: connection "web" is of type http, `+
-		`github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb: it cannot be listed, so name the `+
-		"file with key\nflagSets.sources[0].key (line 11): required value missing: name the flag set file of connection \"web\"")
+	require.EqualError(
+		t,
+		err,
+		`flagSets.sources[0].prefix (line 11): key not allowed here: connection "web" is of type http, `+
+			`github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb: it cannot be listed, so name the `+
+			"file with key\nflagSets.sources[0].key (line 11): required value missing: "+
+			`name the flag set file of connection "web"`,
+	)
 }
 
 func httpToken() string {

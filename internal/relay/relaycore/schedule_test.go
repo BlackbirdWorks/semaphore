@@ -98,10 +98,9 @@ func drain(changes <-chan flagruntime.Change) []changed {
 	}
 }
 
-// step is a tick of the schedule loop at a time, with the changes that it broadcasts and the values that follow.
+// step is a tick of the schedule loop at a time, with the changes that it broadcasts.
 type step struct {
 	at          time.Time
-	wantValues  map[string]any
 	wantChanged []changed
 }
 
@@ -167,7 +166,7 @@ func TestCore_ScheduledSteps(t *testing.T) {
 
 	hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
 	both := func(set ...string) []changed {
-		return []changed{{Set: "one", Added: set}, {Set: "two", Added: []string{flagName}}}
+		return []changed{{Set: flagSetOne, Added: set}, {Set: flagSetTwo, Added: []string{flagName}}}
 	}
 
 	type row struct {
@@ -183,30 +182,31 @@ func TestCore_ScheduledSteps(t *testing.T) {
 			flags: scheduledFlag, start: hourAt(11), wantFirst: both(flagName),
 			steps: []step{
 				{at: hourAt(11)},
-				{at: hourAt(12), wantChanged: []changed{{Set: "one", Updated: []string{flagName}}}},
+				{at: hourAt(12), wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}}},
 				{at: hourAt(13)},
 			},
 		},
 		"a step in the first second after the start": {
-			flags: scheduledFlag, start: time.Date(2030, time.January, 1, 11, 59, 59, int(500*time.Millisecond), time.UTC),
+			flags:     scheduledFlag,
+			start:     time.Date(2030, time.January, 1, 11, 59, 59, int(500*time.Millisecond), time.UTC),
 			wantFirst: both(flagName),
 			steps: []step{{
 				at:          time.Date(2030, time.January, 1, 12, 0, 0, int(500*time.Millisecond), time.UTC),
-				wantChanged: []changed{{Set: "one", Updated: []string{flagName}}},
+				wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}},
 			}},
 		},
 		"the step gives one root span": {
 			flags: scheduledFlag, start: hourAt(11), wantFirst: both(flagName), wantSpanSets: 1,
-			steps: []step{{at: hourAt(12), wantChanged: []changed{{Set: "one", Updated: []string{flagName}}}}},
+			steps: []step{{at: hourAt(12), wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}}}},
 		},
 	}, func(t *testing.T, tt row) {
 		t.Helper()
 
-		fx := newFixture(t)
+		fix := newFixture(t)
 		sink := newSpanSink(t)
-		sink.tune(fx.deps)
+		sink.tune(fix.deps)
 
-		run := fx.schedule(t, tt.flags, &tt.start)
+		run := fix.schedule(t, tt.flags, &tt.start)
 		assert.Equal(t, tt.wantFirst, drain(run.changes), "the flag sets of the first generation")
 
 		for _, one := range tt.steps {

@@ -51,8 +51,11 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 				pathSetOne: futureFlagSet(),
 				pathSetTwo: "apiVersion: semaphore/v9\n" + setFileTwo(),
 			},
-			wantServes:  map[string]any{apiKeyOne(): nil, apiKeyTwo(): nil},
-			wantInvalid: []flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", false), problem(fileSetTwo, "not a flag set file: line 1: unknown field", false)},
+			wantServes: map[string]any{apiKeyOne(): nil, apiKeyTwo(): nil},
+			wantInvalid: []flagdata.Problem{
+				problem(fileSetOne, "not a flag set file: line 1: unknown field", false),
+				problem(fileSetTwo, "not a flag set file: line 1: unknown field", false),
+			},
 		},
 		"one of two flag set files has an unsupported version": {
 			files:       map[string]string{pathSetOne: futureFlagSet(), pathSetTwo: setFileTwo()},
@@ -61,9 +64,11 @@ func TestCore_UnsupportedVersion(t *testing.T) {
 			wantFlagSet: 1,
 		},
 		"a segments file with an unsupported version refuses the flag set that names it": {
-			files:       map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": futureSegments},
-			wantServes:  map[string]any{apiKeyOne(): nil},
-			wantInvalid: []flagdata.Problem{problem(fileSetOne, "segments control/segments/s.yaml: the object is not valid", false)},
+			files:      map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": futureSegments},
+			wantServes: map[string]any{apiKeyOne(): nil},
+			wantInvalid: []flagdata.Problem{
+				problem(fileSetOne, "segments control/segments/s.yaml: the object is not valid", false),
+			},
 		},
 		"a supported segments file raises nothing": {
 			files:       map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": goodSegments},
@@ -121,7 +126,11 @@ func TestCore_UnsupportedVersion_KeepsLastGood(t *testing.T) {
 		harness.poll(t)
 
 		// the last good version is still served
-		assert.Equal(t, []flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", true)}, harness.invalid())
+		assert.Equal(
+			t,
+			[]flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", true)},
+			harness.invalid(),
+		)
 		harness.wantServes(t, apiKeyOne(), flagruntime.RouteFlagSet, 1)
 
 		put(pathSetOne, []byte(setFileOne))

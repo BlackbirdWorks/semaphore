@@ -449,10 +449,6 @@ func (r *rig) awaitFirstPull(t *testing.T) uint64 {
 	return gen
 }
 
-// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
-// it did not wait for that request.
-const hungBound = 5 * time.Second
-
 // awaitGenerationWithin waits for the engine to apply the generation, at most for the bound.
 func (r *rig) awaitGenerationWithin(t *testing.T, gen uint64, bound time.Duration) {
 	t.Helper()
@@ -609,18 +605,6 @@ func prefixCases() []prefixCase {
 // azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
 const azureKeyEnv = "AZKEY"
 
-// tick lets n loops of the change source that wait go on, and waits for no round: a loop whose server hangs is not one
-// of them.
-func (r *rig) tick(t *testing.T, n int) {
-	t.Helper()
-
-	if !r.sched.await(n, hungBound) {
-		require.FailNow(t, "no loop of the change source is waiting for a tick")
-	}
-
-	r.sched.tick()
-}
-
 // hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
 func hookServer(t *testing.T) (string, <-chan struct{}) {
 	t.Helper()
@@ -639,7 +623,10 @@ func hookServer(t *testing.T) (string, <-chan struct{}) {
 // hookNetwork is an in-memory network with the endpoint of the webhook notifier ([hookURL]) on it.
 func hookNetwork() *memhttp.Net {
 	network := memhttp.New()
-	network.Handle("hook.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	network.Handle(
+		"hook.test",
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+	)
 
 	return network
 }
@@ -666,3 +653,16 @@ func hostRequests(network *memhttp.Net, host string) []string {
 
 	return urls
 }
+
+const (
+	flagSetOne    = "one"
+	flagSetTwo    = "two"
+	hostOther     = "other.test"
+	hostGitHub    = "gh.test"
+	hostRepo      = "repo.test"
+	typeHTTP      = "http"
+	typeBitbucket = "bitbucket"
+	typeGitLab    = "gitlab"
+	// problemKept is the reason of a flag set file that the store stopped serving.
+	problemKept = "the object does not exist; the last version is kept"
+)

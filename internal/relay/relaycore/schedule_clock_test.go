@@ -24,20 +24,20 @@ func TestCore_ScheduledStepsEndToEnd(t *testing.T) {
 		t.Helper()
 
 		synctest.Test(t, func(t *testing.T) {
-			fx := newFixture(t)
-			run := fx.schedule(t, scheduleFlags, nil)
+			fix := newFixture(t)
+			run := fix.schedule(t, scheduleFlags, nil)
 
 			// the clock starts at the instant of the test; no tick has run yet
 			assert.Equal(t, []changed{
-				{Set: "one", Added: []string{flagBetween, flagFirst, "past", flagTwoA, flagTwoB}},
-				{Set: "two", Added: []string{flagName}},
+				{Set: flagSetOne, Added: []string{flagBetween, flagFirst, "past", flagTwoA, flagTwoB}},
+				{Set: flagSetTwo, Added: []string{flagName}},
 			}, drain(run.changes), "the flag sets of the first generation")
 
 			value := func(key string) any {
-				set, _ := fx.core.Holder().Load().Route("key-one")
+				set, _ := fix.core.Holder().Load().Route("key-one")
 				require.NotNil(t, set)
 
-				res, err := fx.core.Evaluator().
+				res, err := fix.core.Evaluator().
 					RawVariation(context.Background(), set, key, ffcontext.NewEvaluationContext("user"), nil)
 				require.NoError(t, err)
 
@@ -53,27 +53,25 @@ func TestCore_ScheduledStepsEndToEnd(t *testing.T) {
 			both := map[string]any{flagFirst: 2, flagBetween: 2, flagTwoA: 2, flagTwoB: 2}
 
 			for _, one := range []struct {
-				name string
-				step
-				advance time.Duration
+				wantValues  map[string]any
+				name        string
+				wantChanged []changed
+				advance     time.Duration
 			}{
 				{
-					name: "the first second", advance: 2 * time.Second, step: step{
-						wantChanged: []changed{{Set: "one", Updated: []string{flagFirst}}}, wantValues: first,
-					},
+					name: "the first second", advance: 2 * time.Second, wantValues: first,
+					wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagFirst}}},
 				},
-				{name: "a tick before the step between two ticks", advance: 7 * time.Second, step: step{wantValues: first}},
+				{name: "a tick before the step between two ticks", advance: 7 * time.Second, wantValues: first},
 				{
-					name: "between two ticks", advance: 2 * time.Second, step: step{
-						wantChanged: []changed{{Set: "one", Updated: []string{flagBetween}}}, wantValues: between,
-					},
+					name: "between two ticks", advance: 2 * time.Second, wantValues: between,
+					wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagBetween}}},
 				},
 				{
-					name: "two steps in one tick", advance: 11 * time.Second, step: step{
-						wantChanged: []changed{{Set: "one", Updated: []string{flagTwoA, flagTwoB}}}, wantValues: both,
-					},
+					name: "two steps in one tick", advance: 11 * time.Second, wantValues: both,
+					wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagTwoA, flagTwoB}}},
 				},
-				{name: "nothing is due", advance: time.Hour, step: step{wantValues: both}},
+				{name: "nothing is due", advance: time.Hour, wantValues: both},
 			} {
 				control.StepWall(one.advance)
 				run.tick(time.Time{})

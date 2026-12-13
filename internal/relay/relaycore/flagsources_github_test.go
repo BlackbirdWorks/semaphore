@@ -49,7 +49,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 		sink := newSpanSink(t)
 		deps, harness := newBubbleDeps(t, opts)
 		sink.tune(deps)
-		deps.HTTPTransport = webNet(map[string]http.Handler{"gh.test": fake})
+		deps.HTTPTransport = webNet(map[string]http.Handler{hostGitHub: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + githubConn(ghOrigin, "") +
 			flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"), "")
@@ -94,7 +94,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
 		assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
 		assert.Equal(t, []flagdata.Problem{{
-			File: "repo/flagsets/one.yaml", Reason: "the object does not exist; the last version is kept",
+			File: "repo/flagsets/one.yaml", Reason: problemKept,
 			Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
 		}}, harness.invalid())
 
@@ -145,7 +145,7 @@ func TestE2E_FlagSourcesGitHubRedirectToAnotherOrigin(t *testing.T) {
 		other.Put("sets/one.yaml", []byte(setFileOne))
 		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{"gh.test": home, "other.test": other})
+		network := webNet(map[string]http.Handler{hostGitHub: home, hostOther: other})
 		opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
@@ -158,7 +158,7 @@ func TestE2E_FlagSourcesGitHubRedirectToAnotherOrigin(t *testing.T) {
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
 		assert.Positive(t, home.Counts().Requests)
-		assert.Empty(t, hostRequests(network, "other.test"), "the other origin was never asked")
+		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
 	})
 }
 
@@ -181,7 +181,7 @@ func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
 		opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.Now = clk.Now
-		deps.HTTPTransport = webNet(map[string]http.Handler{"gh.test": fake})
+		deps.HTTPTransport = webNet(map[string]http.Handler{hostGitHub: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + githubConn(ghOrigin, "") +
 			flagTail(httpSources("repo", "flagsets/one.yaml"), "")
@@ -240,7 +240,11 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
 	require.True(t, ok)
 	assert.Equal(t, "connections.repo", buildErr.Path)
-	require.EqualError(t, err, "connections.repo: githubToken: secret cannot be resolved: environment variable GH_TOKEN is not set")
+	require.EqualError(
+		t,
+		err,
+		"connections.repo: githubToken: secret cannot be resolved: environment variable GH_TOKEN is not set",
+	)
 }
 
 func githubToken() string {

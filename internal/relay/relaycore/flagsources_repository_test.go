@@ -54,8 +54,8 @@ type repositoryKind struct {
 
 func repositoryKinds() map[string]repositoryKind {
 	return map[string]repositoryKind{
-		"bitbucket": {
-			name:     "bitbucket",
+		typeBitbucket: {
+			name:     typeBitbucket,
 			tokenEnv: "BB_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
@@ -70,8 +70,8 @@ func repositoryKinds() map[string]repositoryKind {
 			urlPrefix:    "/bb/2.0/repositories/acme/flags/src/main/",
 			urlSuffix:    ".yaml",
 		},
-		"gitlab": {
-			name:     "gitlab",
+		typeGitLab: {
+			name:     typeGitLab,
 			tokenEnv: "GL_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ=="),
 			newFake: func(branch string) repositoryFake {
@@ -109,7 +109,7 @@ func TestE2E_FlagSourcesRepository(t *testing.T) {
 		sink := newSpanSink(t)
 		deps, harness := newBubbleDeps(t, opts)
 		sink.tune(deps)
-		deps.HTTPTransport = webNet(map[string]http.Handler{"repo.test": fake})
+		deps.HTTPTransport = webNet(map[string]http.Handler{hostRepo: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
 			flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"), "")
@@ -152,7 +152,7 @@ func TestE2E_FlagSourcesRepository(t *testing.T) {
 		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
 		assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
 		assert.Equal(t, []flagdata.Problem{{
-			File: "repo/flagsets/one.yaml", Reason: "the object does not exist; the last version is kept",
+			File: "repo/flagsets/one.yaml", Reason: problemKept,
 			Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
 		}}, harness.invalid())
 
@@ -204,7 +204,7 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 		other.Put("sets/one.yaml", []byte(setFileOne))
 		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{"repo.test": home, "other.test": other})
+		network := webNet(map[string]http.Handler{hostRepo: home, hostOther: other})
 		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
@@ -217,7 +217,7 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
 		assert.Positive(t, home.Counts().Requests)
-		assert.Empty(t, hostRequests(network, "other.test"), "the other origin was never asked")
+		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
 	})
 }
 
@@ -243,7 +243,7 @@ func TestE2E_FlagSourcesRepositoryWaitsForTheReset(t *testing.T) {
 		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.Now = clk.Now
-		deps.HTTPTransport = webNet(map[string]http.Handler{"repo.test": fake})
+		deps.HTTPTransport = webNet(map[string]http.Handler{hostRepo: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
 			flagTail(httpSources("repo", "flagsets/one.yaml"), "")
@@ -305,8 +305,12 @@ func TestFlagSourcesRepository_BuildFailureNamesTheConnection(t *testing.T) {
 			buildErr, ok := errors.AsType[*relaycore.BuildError](err)
 			require.True(t, ok)
 			assert.Equal(t, "connections.repo", buildErr.Path)
-			require.EqualError(t, err, "connections.repo: "+kind.tokenSetting+": secret cannot be resolved: environment variable "+
-				kind.tokenEnv+" is not set")
+			require.EqualError(
+				t,
+				err,
+				"connections.repo: "+kind.tokenSetting+": secret cannot be resolved: environment variable "+
+					kind.tokenEnv+" is not set",
+			)
 		})
 	}
 }
