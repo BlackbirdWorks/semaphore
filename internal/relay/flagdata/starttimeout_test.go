@@ -2,6 +2,8 @@ package flagdata_test
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -222,6 +224,69 @@ func TestStartup_StopWithAPendingEventAfterTheDeadlineIsNoStartTimeout(t *testin
 			status := cons.Status()
 			require.False(t, status.StartTimedOut, "a stop is never a start timeout")
 			require.False(t, status.Ready)
+		}
+	})
+}
+
+// A pass whose read the start deadline cut reaches the consumer at the bound, before its own timer is handled: the
+// owner reads ONE error for that, the line of the start timeout with the cause, not that line and a second one of the
+// source that says the same.
+func TestStartup_ReadCutAtTheDeadlineIsReportedOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		// the select of the run picks among the ready cases at random: the order of the two does not matter
+		for range 50 {
+			logs := &syncLogs{}
+			failed := make(chan error, 1)
+			cons := flagdata.New(&flagdata.Config{
+				Applier:       &recorder{},
+				Expected:      []flagsource.Scope{downScope()},
+				StartDeadline: time.Now().Add(startBound),
+				Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
+				OnStartFailed: func(_ context.Context, err error) { failed <- err },
+			})
+			events := make(chan flagsource.Event, 1)
+
+			events <- flagsource.Event{
+				Kind: flagsource.KindPass,
+				Incomplete: []flagsource.Incomplete{{
+					Scope: downScope(), Reason: flagsource.ReasonTimeout,
+					Detail: "the read took longer than the start deadline allowed",
+				}},
+			}
+
+			time.Sleep(startBound) // the deadline has passed with the event unread
+
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				_ = cons.Run(ctx, events)
+			}()
+
+			synctest.Wait()
+
+			var startErr *flagdata.StartError
+
+			require.ErrorAs(t, <-failed, &startErr)
+
+			cancel()
+			<-done
+
+			var errorLines []string
+
+			for line := range strings.SplitSeq(strings.TrimSpace(logs.String()), "\n") {
+				if strings.Contains(line, `"level":"ERROR"`) {
+					errorLines = append(errorLines, line)
+				}
+			}
+
+			require.Len(t, errorLines, 1, "one error for one cause: %v", errorLines)
+			assert.Contains(t, errorLines[0], "the start timeout is over and a flag source was never read")
+			assert.Contains(t, errorLines[0], "the read took longer than the start deadline allowed")
 		}
 	})
 }
