@@ -68,7 +68,7 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: ./.github/actions/setup-go
+      - uses: $/.github/actions/setup-go
       - name: Fuzz the targets of the package
         env:
           FUZZ_MODULE: ${{ matrix.module }}
