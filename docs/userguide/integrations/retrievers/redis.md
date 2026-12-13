@@ -134,6 +134,12 @@ The relay asks the server for its role in the same transaction as the read (`ROL
   - The flags the relay holds stay served; nothing is removed or reverted on the word of such a read, and newer flags are added.
   - Every poll reads the whole prefix until the server has caught up. The relay logs one warning at the start of the episode and one line at its end.
   - After 30 seconds of such reads the relay takes the state of the server as it is. This is the way out for a store that was reset on purpose (a restored backup), and for a deleted flag that was the newest one: behind a replica it is gone after 30 seconds.
+- **A relay that always reads from a replica** (a reader endpoint) never gets a primary read, so a deleted flag goes by these rules:
+  - Deleting a flag that is not the newest one: gone at the next poll.
+  - Deleting the newest flag: gone about 30 seconds later (plus one poll). A write of any newer flag ends the wait at once.
+  - The 30 seconds are fixed; they cannot be set.
+  - During them every poll reads the whole prefix, so a large prefix costs a full read for each poll for that time.
+- A replica that is promoted (or detached with `REPLICAOF NO ONE`) answers as a primary: the relay takes its state at once, even if it lacks writes the old primary had. That is a loss of writes in the server, not something the relay can see.
 - `/info` shows it for each `flagFiles` entry: `staleFullReads` counts the reads that were older, and `lagging` is `true` while an episode lasts.
 
 ### What `/info` shows
