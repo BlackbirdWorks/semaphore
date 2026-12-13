@@ -382,19 +382,12 @@ func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 
 		limits := harness.core.Status().RequestLimits
 		require.Len(t, limits, 1)
-		assert.Equal(
-			t,
-			relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused},
-			limits[0],
-		)
+		want := relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused}
+		assert.Equal(t, want, limits[0])
 		assert.Positive(t, limits[0].Refused)
 
-		harness.wantServes(
-			t,
-			"key-one",
-			flagruntime.RouteFlagSet,
-			1,
-		) // what was served stays while the requests are refused
+		// what was served stays while the requests are refused
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
 
 		// a second later the bucket is full again
 		clk.Advance(2 * time.Second)
@@ -411,11 +404,8 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 	doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://flags.example.com", "") +
 		flagTail("    - {connection: web, prefix: sets/}\n", "")
 
-	_, err := bootstrap.Parse(
-		[]byte(doc),
-		nil,
-		secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"}),
-	)
+	opts := secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"})
+	_, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
 	require.EqualError(
 		t,
