@@ -167,6 +167,12 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,
   and removes the commands one at a time: each one makes a command fail. Redis Cluster and Sentinel are not tested.
 - `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
+- A command that the ACL refuses, also inside a script (`+persist` and `+del` of the swap script, for example), is
+  reported as "the user of the store may not run the command", followed by the text of the server that names the
+  command. Add the command to the user; running the import again does not help. The swap script runs the commands that
+  the ACL can refuse (`+persist`, `+pexpire`, `+del`) before it changes the live segment, so a refusal leaves the live
+  segment as it was, with no expiry. A refused `+del` also keeps the lock: it ends by itself after `--lock-ttl` (one
+  minute by default), and the report of the run says why it was left.
 
 ## Options
 

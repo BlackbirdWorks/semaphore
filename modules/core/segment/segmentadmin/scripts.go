@@ -83,6 +83,7 @@ if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 1 end
 local want = tonumber(ARGV[2])
 if ARGV[4] == '1' then
   local code = 0
+  if ARGV[5] == '' then redis.call('DEL', KEYS[6]) end
   if not pcall(redis.call, 'UNLINK', KEYS[3]) then
     redis.call('DEL', KEYS[3])
     code = 4
@@ -92,12 +93,19 @@ if ARGV[4] == '1' then
 end
 if redis.call('EXISTS', KEYS[2]) == 0 then return 2 end
 if redis.call('SCARD', KEYS[2]) < want then return 3 end
+-- A script is not rolled back when a command stops it (an ACL refuses it): the commands that can be refused run
+-- before the first change to the live key. PERSIST of the temporary key comes before the rename, which keeps the
+-- TTL of its source: after the rename a refused PERSIST would leave the live segment with the TTL of the staging
+-- and it would expire. PEXPIRE of the old key (a no-op on a key that is absent) is refused here too, not after the
+-- live key moved. The record of the source then ends the script; its DEL of the old fingerprint is refused here.
+redis.call('PERSIST', KEYS[2])
+redis.call('PEXPIRE', KEYS[4], ARGV[3])
+if ARGV[5] == '' then redis.call('DEL', KEYS[6]) end
 if redis.call('EXISTS', KEYS[3]) == 1 then
   redis.call('RENAME', KEYS[3], KEYS[4])
   redis.call('PEXPIRE', KEYS[4], ARGV[3])
 end
 redis.call('RENAME', KEYS[2], KEYS[3])
-redis.call('PERSIST', KEYS[3])
 record()
 return 0
 `

@@ -387,7 +387,15 @@ func (s *session) report(ctx context.Context, name string, rep *segmentadmin.Rep
 	}
 
 	if rep.LockLeft {
-		_, _ = lines.WriteString("note: the lock was not released, it expires\n")
+		_, _ = lines.WriteString("note: the lock was not released, it expires")
+
+		if errors.Is(rep.LockLeftErr, segments.ErrNoPermission) {
+			_, _ = lines.WriteString(
+				" (the ACL user lacks a command of the unlock script: " + rep.LockLeftErr.Error() + ")",
+			)
+		}
+
+		_, _ = lines.WriteString("\n")
 	}
 
 	return s.write(ctx, "import", lines.String(), rep.Read, rep.Accepted, rep.Added)
