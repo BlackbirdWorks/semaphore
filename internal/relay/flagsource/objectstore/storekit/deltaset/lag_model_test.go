@@ -199,7 +199,7 @@ func (m *lagModel) check(before *deltaset.Stats, liveBefore []deltaset.Item, ful
 		}
 	}
 
-	m.checkMark(before.HighWater, stats.HighWater, live, free)
+	m.checkMark(before.HighWater, &stats, live, free, full)
 	m.checkRemovals(liveBefore, got, snap, free)
 	m.checkVersions(versions, free)
 	m.checkRemoved(liveBefore, versions, free)
@@ -214,12 +214,34 @@ func (m *lagModel) check(before *deltaset.Stats, liveBefore []deltaset.Item, ful
 	}
 }
 
-// checkMark is invariant (iv): the mark moves back only for a primary read or the grace, or down to the newest item
-// held (the newest item that set it was removed by a read that is not older).
-func (m *lagModel) checkMark(before, after int64, live []deltaset.Item, free bool) {
-	if after < before && !free && after < newest(live) {
-		m.failf("mark went back %d -> %d", before, after)
+// checkMark is invariant (iv). The mark moves back only for a primary read or the grace, or when a read that is not
+// older replaced the held items (then the mark is the newest update time of that read: in CountMode exactly the newest
+// held item). It is never above the newest update time the store ever held (a delta would skip what it has not seen),
+// and a read that is older never moves it back.
+func (m *lagModel) checkMark(before int64, stats *deltaset.Stats, live []deltaset.Item, free, full bool) {
+	after := stats.HighWater
+
+	if after > m.everNewest() {
+		m.failf("mark %d above anything the store ever held", after)
 	}
+
+	if after < before && !free && stats.Lagging {
+		m.failf("mark went back %d -> %d by a read that is older", before, after)
+	}
+
+	if m.mode == deltaset.CountMode && full && !stats.Lagging && after != newest(live) {
+		m.failf("mark %d after a read that is not older, newest held item %d", after, newest(live))
+	}
+}
+
+func (m *lagModel) everNewest() int64 {
+	var out int64
+
+	for _, snap := range m.history {
+		out = max(out, top(snap))
+	}
+
+	return out
 }
 
 func runLagSeed(t *testing.T, seed int) {

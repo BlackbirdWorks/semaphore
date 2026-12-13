@@ -94,7 +94,7 @@ func (l *removedLog) screen(items []Item, now, grace time.Duration) ([]Item, int
 			continue
 		}
 
-		if item.Updated > cur.updated || item.Updated == cur.updated && item.Rev > cur.rev {
+		if item.newerThan(cur.updated, cur.rev) {
 			recreated = append(recreated, item.Key)
 
 			if kept != nil {

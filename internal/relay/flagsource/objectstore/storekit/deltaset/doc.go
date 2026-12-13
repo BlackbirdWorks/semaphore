@@ -38,7 +38,9 @@
 // ignored and counted like an older read ([Stats].StaleFullReads, [Stats].Lagging, [ReasonLagging]), and no count
 // offset is taken from it, so the plan does not loop on offsets. A [Primary] read forgets the memory and is taken as
 // it is, as is a read after [Config].StaleGrace: an entry older than the grace is dropped, so a replica that never
-// catches up gives the old item back after the grace (the defined reset behaviour). In [TombstoneMode] the held
+// catches up gives the old item back after the grace (the defined reset behaviour). The removals of a read taken after
+// the grace are remembered too (the deleted item that was the newest), so a copy of such an item at the removed
+// version waits one more grace, a newer version never. In [TombstoneMode] the held
 // tombstone does the same job and nothing is remembered.
 //
 // # Unreadable items
