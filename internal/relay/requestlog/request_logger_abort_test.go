@@ -11,7 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+const (
+	exampleHost        = "example.com"
+	serverErrorMessage = "Server error"
 )
 
 // TestRequestLoggerAbortedRequest: a request that ends by the abort of the connection (http.ErrAbortHandler, which the
@@ -23,8 +29,8 @@ func TestRequestLoggerAbortedRequest(t *testing.T) {
 	longID := strings.Repeat("a", 300)
 
 	type want struct {
-		message string
 		fields  map[string]any
+		message string
 		level   slog.Level
 	}
 
@@ -37,9 +43,9 @@ func TestRequestLoggerAbortedRequest(t *testing.T) {
 		{
 			name:    "nothing sent",
 			handler: func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
-			want: want{level: slog.LevelError, message: "Server error", fields: map[string]any{
-				"host": "example.com", "request": getSomethingRoute, "request_id": "", "size": int64(0),
-				"status": int64(0), "user_agent": "",
+			want: want{level: slog.LevelError, message: serverErrorMessage, fields: map[string]any{
+				hostKey: exampleHost, fixtures.LogKeyRequest: getSomethingRoute, requestID: "", sizeKey: int64(0),
+				statusKey: int64(0), userAgent: "",
 			}},
 		},
 		{
@@ -48,9 +54,9 @@ func TestRequestLoggerAbortedRequest(t *testing.T) {
 				w.WriteHeader(http.StatusEarlyHints)
 				panic(http.ErrAbortHandler)
 			},
-			want: want{level: slog.LevelError, message: "Server error", fields: map[string]any{
-				"host": "example.com", "request": getSomethingRoute, "request_id": "", "size": int64(0),
-				"status": int64(0), "user_agent": "",
+			want: want{level: slog.LevelError, message: serverErrorMessage, fields: map[string]any{
+				hostKey: exampleHost, fixtures.LogKeyRequest: getSomethingRoute, requestID: "", sizeKey: int64(0),
+				statusKey: int64(0), userAgent: "",
 			}},
 		},
 		{
@@ -62,17 +68,17 @@ func TestRequestLoggerAbortedRequest(t *testing.T) {
 				panic(http.ErrAbortHandler)
 			},
 			want: want{level: slog.LevelDebug, message: "Success", fields: map[string]any{
-				"host": "example.com", "request": getSomethingRoute, "request_id": "", "size": int64(7),
-				"status": int64(http.StatusAccepted), "user_agent": "",
+				hostKey: exampleHost, fixtures.LogKeyRequest: getSomethingRoute, requestID: "", sizeKey: int64(7),
+				statusKey: int64(http.StatusAccepted), userAgent: "",
 			}},
 		},
 		{
 			name:     "a request ID of the client is cut",
 			clientID: longID,
 			handler:  func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
-			want: want{level: slog.LevelError, message: "Server error", fields: map[string]any{
-				"host": "example.com", "request": getSomethingRoute, "request_id": longID[:256],
-				"size": int64(0), "status": int64(0), "user_agent": "",
+			want: want{level: slog.LevelError, message: serverErrorMessage, fields: map[string]any{
+				hostKey: exampleHost, fixtures.LogKeyRequest: getSomethingRoute, requestID: longID[:256],
+				sizeKey: int64(0), statusKey: int64(0), userAgent: "",
 			}},
 		},
 	}

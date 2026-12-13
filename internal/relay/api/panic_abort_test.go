@@ -3,6 +3,7 @@ package api_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -55,8 +56,6 @@ func get(t *testing.T, url string, header http.Header) *http.Response {
 
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
-
-	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	return resp
 }
@@ -115,29 +114,30 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 	wantError := "panic: " + huge[:1023] + "…"
 
 	tests := []struct {
-		name           string
-		wantBody       string
 		wantReadErr    error
 		wantAccess     map[string]any
-		wantAccessLvl  slog.Level
-		wantAccessText string
 		wantCounted    map[string]float64
+		name           string
+		wantBody       string
+		wantAccessText string
+		wantAccessLvl  slog.Level
 		wantStatus     int
 		started        bool
 	}{
 		{
 			name: "after the response started", started: true, wantStatus: http.StatusOK, wantBody: "partial",
-			wantReadErr: io.ErrUnexpectedEOF, wantCounted: map[string]float64{"200": 1}, wantAccessLvl: slog.LevelDebug, wantAccessText: "Success",
+			wantReadErr: io.ErrUnexpectedEOF, wantCounted: map[string]float64{"200": 1},
+			wantAccessLvl: slog.LevelDebug, wantAccessText: "Success",
 			wantAccess: map[string]any{
-				"error": wantError, "flagset": "default", "request": "GET /stream/v1/sse/flag/change", "request_id": longID[:256],
+				"error": wantError, "flagset": "default", "request": "GET " + streamV1Sse, "request_id": longID[:256],
 				"size": int64(7), "status": int64(http.StatusOK), "user_agent": userAgentGo,
 			},
 		},
 		{
-			name: "before anything was sent", wantStatus: http.StatusInternalServerError, wantAccessLvl: slog.LevelError,
-			wantCounted: map[string]float64{"500": 1}, wantAccessText: "Server error",
+			name: "before anything was sent", wantStatus: http.StatusInternalServerError,
+			wantAccessLvl: slog.LevelError, wantCounted: map[string]float64{"500": 1}, wantAccessText: "Server error",
 			wantAccess: map[string]any{
-				"error": wantError, "flagset": "default", "request": "GET /stream/v1/sse/flag/change", "request_id": longID[:256],
+				"error": wantError, "flagset": "default", "request": "GET " + streamV1Sse, "request_id": longID[:256],
 				"size": int64(36), "status": int64(http.StatusInternalServerError), "user_agent": userAgentGo,
 			},
 		},
@@ -161,6 +161,9 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 			server, left := serveAborting(t, srv.Handler())
 
 			resp := get(t, server.URL+streamV1Sse, http.Header{"X-Request-Id": {longID}})
+
+			defer func() { _ = resp.Body.Close() }()
+
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 
 			body, readErr := io.ReadAll(resp.Body)
@@ -177,7 +180,7 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 
 			<-left
 
-			assert.Equal(t, map[string]float64{"api": 1, "ops": 0}, panicSeries(t, metrics.Registry))
+			assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
 
 			assert.Equal(t, tt.wantCounted, requestsByCode(t, metrics.Registry),
 				"the request is counted with the status that was sent")
@@ -220,7 +223,12 @@ func (w breakingWriter) Write(p []byte) (int, error) {
 		panic("stream write failed")
 	}
 
-	return w.ResponseWriter.Write(p)
+	n, err := w.ResponseWriter.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("writing to the client: %w", err)
+	}
+
+	return n, nil
 }
 
 func (w breakingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -246,12 +254,16 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 	conf.flags = newDefaultFlags(t, nil)
 
 	broker := stream.NewSSEBroker()
+
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: breakingSSE{broker}}, logger)
 	server, left := serveAborting(t, srv.Handler())
 
 	resp := get(t, server.URL+streamV1Sse, nil)
+
+	defer func() { _ = resp.Body.Close() }()
+
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	reader := bufio.NewReader(resp.Body)
@@ -269,7 +281,7 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 	<-left
 
 	assert.Equal(t, 0, broker.Connections(), "the broker dropped the client")
-	assert.Equal(t, map[string]float64{"api": 1, "ops": 0}, panicSeries(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
 
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)
@@ -298,6 +310,7 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 	conf.flags = newDefaultFlags(t, nil)
 
 	broker := stream.NewWebsocketBroker()
+
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	srv := newTestServer(t, conf,
@@ -313,13 +326,13 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 
 	messageType, message, err := conn.ReadMessage()
-	require.Error(t, err, "no frame: nothing was written to the hijacked connection (got type %d, %q)", messageType, message)
-	assert.True(t, websocket.IsCloseError(err, websocket.CloseAbnormalClosure), "the connection was dropped: %v", err)
+	require.Error(t, err, "no frame: nothing was written to the hijacked connection (got %d, %q)", messageType, message)
+	assert.True(t, websocket.IsCloseError(err, websocket.CloseAbnormalClosure), "dropped: %v", err)
 
 	<-left
 
 	assert.Equal(t, 0, broker.Connections(), "the broker removed the client")
-	assert.Equal(t, map[string]float64{"api": 1, "ops": 0}, panicSeries(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
 
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)
@@ -378,7 +391,7 @@ func TestServer_BulkPanicAfterFirstBytes(t *testing.T) {
 
 	<-left
 
-	assert.Equal(t, map[string]float64{"api": 1, "ops": 0}, panicSeries(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
 
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)

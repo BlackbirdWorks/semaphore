@@ -52,8 +52,11 @@ func BenchmarkRelayChainSingleEvaluation(b *testing.B) {
 			require.NoError(b, err)
 
 			var serverOpts []api.Option
+
 			if opts.tracer != nil {
-				serverOpts = append(serverOpts, api.WithTracing(opts.tracer, tracing.New(opts.tracer, nil, nil).Propagator))
+				propagator := tracing.New(opts.tracer, nil, nil).Propagator
+
+				serverOpts = append(serverOpts, api.WithTracing(opts.tracer, propagator))
 			}
 
 			srv, err := corehttp.New(rig.source, &corehttp.Config{
