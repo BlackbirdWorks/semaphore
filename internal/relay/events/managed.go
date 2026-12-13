@@ -541,6 +541,16 @@ func (m *managed) stopManager(drain context.Context) {
 	_ = m.mgr.Stop(context.WithoutCancel(drain))
 }
 
+// liveUsageLost is the usage lost for good by an instance that is not finalized yet. The caller holds the lock of the
+// name and the instance is among its unfinished ones.
+func (m *managed) liveUsageLost() int64 {
+	if m.def.UsageLost == nil {
+		return 0
+	}
+
+	return max(m.def.UsageLost(), 0)
+}
+
 // finalize folds the instance in its name: the drops of the manager, and the events that were handed and are
 // neither exported nor dropped, which can no longer be delivered, are counted as drain drops. It runs when the
 // manager has stopped, however late that is, so a manager that finished after its drain was cut reconciles.
@@ -554,8 +564,19 @@ func (m *managed) finalize() {
 	_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: dropped count",
 		func() { dropped = uint64(max(m.mgr.DroppedEvents(), 0)) })
 
+	// the instance of a replaced exporter keeps counting until it ends: its final count is kept in the name
+	var lost int64
+
+	if m.def.UsageLost != nil {
+		_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: usage lost",
+			func() { lost = max(m.def.UsageLost(), 0) })
+	}
+
 	stats.mu.Lock()
 	defer stats.mu.Unlock()
+
+	stats.usageLost += lost
+	delete(stats.unfinished, m)
 
 	m.mgrFinal.Store(dropped)
 

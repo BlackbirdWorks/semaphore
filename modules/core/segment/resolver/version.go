@@ -162,7 +162,7 @@ func (r *Resolver) RefreshVersions(ctx context.Context, versioner segment.Versio
 
 		// each read is bound by the call timeout of the resolver, as a lookup of the same store is: the pass above bounds
 		// the whole step, and one slow read does not use up the budget of the next
-		readCtx, cancel := context.WithTimeout(ctx, r.timeout)
+		readCtx, cancel := segment.WithBudget(ctx, r.timeout)
 		token, readErr := versioner.Version(readCtx, name)
 
 		cancel()

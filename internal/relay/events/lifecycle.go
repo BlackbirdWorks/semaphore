@@ -253,6 +253,14 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 		after: d.cfg.After, now: d.cfg.Now, stopRetries: stopRetries, handoff: d.cfg.HandoffSize,
 		batch: d.cfg.BatchSize, drain: d.cfg.DrainTimeout,
 	})
+	entry.stats.mu.Lock()
+
+	if entry.stats.unfinished == nil {
+		entry.stats.unfinished = map[*managed]struct{}{}
+	}
+
+	entry.stats.unfinished[inst] = struct{}{}
+	entry.stats.mu.Unlock()
 	entry.latest.Store(inst)
 
 	return inst

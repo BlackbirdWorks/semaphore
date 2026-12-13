@@ -188,7 +188,7 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 			return nil
 		default:
 			// the store failed for this one: what was read before stays for the status, and the failure is the version
-			res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+			res := newResult(ctx, callCtx, p.closed.Load())
 			p.record(res.classify(replyErr))
 
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
@@ -363,7 +363,7 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 
 	replies := p.client.DoMulti(callCtx, p.metaProbe())
 	if len(replies) != 1 {
-		return p.initFailed(ctx, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "")
 	}
 
 	err := replies[0].Error()
@@ -377,5 +377,5 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 		return nil
 	}
 
-	return p.initFailed(ctx, res.classify(err), redisproto.CommandHMGet)
+	return p.initFailed(ctx, res, res.classify(err), redisproto.CommandHMGet)
 }

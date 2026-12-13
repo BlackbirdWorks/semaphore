@@ -39,6 +39,8 @@ type ConfigInfo struct {
 	// SegmentStores are the connections that can serve dynamic segments, with their state; left out when the file has
 	// none.
 	SegmentStores []SegmentStoreInfo `json:"segmentStores,omitempty"`
+	// Exporters are the exporters with their state and the usage counts they lost; left out when the file has none.
+	Exporters []ExporterInfo `json:"exporters,omitempty"`
 	// SegmentBindings is what the flag sets share of the dynamic segments; left out when none is served.
 	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitzero"`
 	// UnknownFields reports unknown fields noticed in flag files and segments files, by kind; absent when zero.

@@ -77,6 +77,10 @@ type Call struct {
 	Timer error
 	// Closed tells that the provider was shut down.
 	Closed bool
+	// CallerBound tells that the deadline of the caller is no later than the deadline of the call: the call ended at
+	// the deadline of the caller, whatever error reached the provider first (the deadline of the socket and the
+	// context of the caller end at one instant, and the client reports either of them first).
+	CallerBound bool
 }
 
 // Reading is what the provider found out about an error by looking at its client library.
@@ -98,6 +102,9 @@ func endedBy(err error, call Call, cause error) bool {
 //     call was cancelled, or the error is [context.Canceled], or the provider was shut down and the error is a lost
 //     connection: [ClassCanceled]. It is no timeout and no failure of the store;
 //   - a reply that is not the one of the command: [ClassProtocol];
+//   - the deadline of the caller bounded the call ([Call].CallerBound) and the error is the end of a deadline:
+//     [ClassCanceled] whichever of the socket and the context reported it, so the class never depends on which
+//     error came first;
 //   - the timeout of the provider passed while the caller was still waiting, or a network timeout: [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
 //   - anything else (a lost or refused connection): [ClassUnavailable].
@@ -107,12 +114,13 @@ func Classify(err error, call Call, reading Reading) Class {
 		return ClassCanceled
 	case reading.Protocol:
 		return ClassProtocol
+	case call.CallerBound && DeadlineError(err, call):
+		return ClassCanceled
 	case endedBy(err, call, context.DeadlineExceeded):
 		return ClassTimeout
 	}
 
-	netErr, isNet := errors.AsType[net.Error](err)
-	if isNet && netErr.Timeout() {
+	if isNetTimeout(err) {
 		return ClassTimeout
 	}
 
@@ -124,6 +132,18 @@ func Classify(err error, call Call, reading Reading) Class {
 	}
 
 	return ClassUnavailable
+}
+
+func isNetTimeout(err error) bool {
+	netErr, isNet := errors.AsType[net.Error](err)
+
+	return isNet && netErr.Timeout()
+}
+
+// DeadlineError tells whether the error is the end of a deadline: [context.DeadlineExceeded], a network timeout, or
+// a call context that ended by its deadline.
+func DeadlineError(err error, call Call) bool {
+	return endedBy(err, call, context.DeadlineExceeded) || isNetTimeout(err)
 }
 
 // CallerDeadline tells whether the error of the context of the caller is a deadline that passed (and not a cancel).

@@ -2,6 +2,7 @@ package valkeystore_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -33,8 +34,14 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 		cancel  bool
 		// withDeadline gives the context of the caller a deadline far behind the request timeout (a pass deadline).
 		withDeadline bool
+		// callerBound gives the context of the caller a deadline far before the request timeout.
+		callerBound time.Duration
 	}{
 		{name: "cancelled", timeout: remote, cancel: true, want: context.Canceled},
+		{
+			name: "deadline of the caller before the request timeout", timeout: remote,
+			callerBound: 50 * time.Millisecond, want: context.DeadlineExceeded,
+		},
 		{name: "request timeout", timeout: 50 * time.Millisecond, want: context.DeadlineExceeded},
 		{
 			name: "request timeout before the deadline of the caller", timeout: 50 * time.Millisecond,
@@ -74,6 +81,13 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 				defer stop()
 			}
 
+			if tt.callerBound > 0 {
+				var stop context.CancelFunc
+
+				ctx, stop = context.WithTimeout(ctx, tt.callerBound)
+				defer stop()
+			}
+
 			done := make(chan error, 1)
 
 			go func() {
@@ -95,9 +109,23 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 			select {
 			case err := <-done:
 				require.ErrorIs(t, err, tt.want)
+				assertTimeoutReason(t, err, tt.want)
 			case <-time.After(bound):
 				assert.Fail(t, "the read did not return", "within %s", bound)
 			}
 		})
 	}
+}
+
+// assertTimeoutReason checks that a deadline is a timeout, whichever of the socket and the context ended first.
+func assertTimeoutReason(t *testing.T, err, want error) {
+	t.Helper()
+
+	if !errors.Is(want, context.DeadlineExceeded) {
+		return
+	}
+
+	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
+	require.True(t, isFetch)
+	assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason)
 }
