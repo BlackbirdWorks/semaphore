@@ -18,20 +18,20 @@
 // defaults (always, never, false). Client-side caching is not used: lookups go through DoMulti, which valkey-go never
 // caches, and the resolver is the cache. Under PipeliningAlways the client reads in the background even for a call
 // that is alone on its connection: a connection that fails inside a batch keeps the replies already read, and a
-// cancel ends the call at once. valkey-go's own default (PipeliningAuto) writes and reads a lone call that has a
-// deadline synchronously, which loses the whole batch on a failure and sees only the deadline. The calls of the
-// provider carry no deadline in their context (the call timeout is a timer), so with a client that [Dial] creates
-// PipeliningAuto behaves as PipeliningAlways. A client passed to [New] should be created like the
+// cancel ends the call at once. valkey-go's own default (PipeliningAuto) writes and reads a lone call synchronously,
+// which loses the whole batch on a failure and sees only the deadline: a cancelled lookup returns at its call timeout
+// at the latest, a timeout closes the connection (a store that never answers cannot make calls queue), and a reply that arrives after the cancel and
+// before the deadline is returned as the answer (a correct one). A client passed to [New] should be created like the
 // default, see [Client]. valkey-go moves a call of BlockingPipeline commands or more to a dedicated connection, where
 // a cancel waits for the connection to close; the default threshold of the provider is never.
 //
 // Limits: a server or proxy that sends a reply nobody asked for makes valkey-go panic in its reader goroutine,
 // which ends the process. The reader runs on every connection that pipelines in the background: all of them under
-// PipeliningAlways, and under PipeliningAuto too, for the calls of this provider (see above). The go-redis provider
+// PipeliningAlways, and under PipeliningAuto the connections that concurrent calls share. The go-redis provider
 // (type redis) drops such a connection, closes it and the next call works: use it when the store sits behind a proxy
 // that you do not trust. Also, when a slow peer stops reading until the ring of commands of a connection is full
-// (1024 commands waiting, the commands of calls that ended at their timeout or cancel among them), valkey-go's
-// DoMulti waits for a slot without looking at the context: the call timeout does
+// (1024 commands waiting, those of calls that ended at their timeout or cancel among them: under PipeliningAlways a
+// store that never answers fills it, PipeliningAuto closes the connection at a timeout instead), valkey-go's DoMulti waits for a slot without looking at the context: the call timeout does
 // not end that wait. It ends when the connection is closed because of ClientOption.ConnWriteTimeout (about 10
 // seconds by default): set a lower value if you need a tighter bound.
 //

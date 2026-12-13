@@ -306,10 +306,10 @@ func TestAConnectionCutInsideABatch(t *testing.T) {
 			wantFailed: 2,
 		},
 		{
-			name:       "auto keeps the replies already read",
+			name:       "auto loses the whole batch",
 			pipelining: valkeysegment.PipeliningAuto,
-			wantStates: []segment.State{segment.Member, segment.Unknown, segment.Unknown},
-			wantFailed: 2,
+			wantStates: []segment.State{segment.Unknown, segment.Unknown, segment.Unknown},
+			wantFailed: 3,
 		},
 	}
 
