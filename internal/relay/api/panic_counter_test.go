@@ -107,12 +107,14 @@ func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request)
 	if s.writeBeforePanic {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("partial"))
+		_ = http.NewResponseController(w).Flush()
 	}
 
 	panic(s.panicVal)
 }
 
-// A handler panic is counted whether it happens before or after headers are sent, and logged panic values are capped.
+// A handler panic before the response started is answered with 500, counted, and the logged panic value is capped
+// (a panic after the response started aborts the connection: TestServer_PanicAfterResponseStarted).
 func TestServer_Handler_PanicRecovery(t *testing.T) {
 	t.Parallel()
 
@@ -120,23 +122,13 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 	multibyte := strings.Repeat("é", 1100)
 
 	tests := []struct {
-		name             string
-		panicVal         string
-		wantBodySubstr   string
-		wantStatus       int
-		wantPanics       float64
-		wantLogRunes     int
-		writeBeforePanic bool
+		name           string
+		panicVal       string
+		wantBodySubstr string
+		wantStatus     int
+		wantPanics     float64
+		wantLogRunes   int
 	}{
-		{
-			name:             "panic after writing response is still counted and capped",
-			panicVal:         huge,
-			writeBeforePanic: true,
-			wantStatus:       http.StatusOK,
-			wantBodySubstr:   "partial",
-			wantPanics:       1,
-			wantLogRunes:     1024,
-		},
 		{
 			name:           "panic before writing returns 500 and is counted and capped",
 			panicVal:       huge,
@@ -176,8 +168,7 @@ func TestServer_Handler_PanicRecovery(t *testing.T) {
 			services := &service.Services{
 				Metrics: metrics,
 				SSEService: panicAfterWriteStream{
-					panicVal:         tt.panicVal,
-					writeBeforePanic: tt.writeBeforePanic,
+					panicVal: tt.panicVal,
 				},
 			}
 			srv := newTestServer(t, conf, services, logger)
