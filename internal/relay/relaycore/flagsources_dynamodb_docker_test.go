@@ -111,9 +111,8 @@ func TestE2E_FlagSourcesDynamoDBEmulator(t *testing.T) {
 	flags.put(t, flagName, 7, 1000, false)
 	flags.put(t, dockerFlagG, 8, 1001, false)
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv: hookURL, "AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey,
+		"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey,
 	})
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
 		srv.Endpoint + "\n    table: " + flags.table + "\n" +

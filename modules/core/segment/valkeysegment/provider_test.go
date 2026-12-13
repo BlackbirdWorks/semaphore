@@ -652,113 +652,60 @@ func TestExists(t *testing.T) {
 	require.ErrorIs(t, err, valkeysegment.ErrProtocol)
 }
 
+type initWant struct {
+	smis      int
+	exists    int
+	readyFlag bool
+}
+
+func setupInitTest(
+	t *testing.T, optsFn func(*valkeysegment.Options), arrange func(*stubServer),
+) (*valkeysegment.Provider, *stubServer) {
+	t.Helper()
+
+	srv := loaded(t)
+	opts := baseOptions(nil)
+	opts.Segments = map[string]valkeysegment.SegmentOptions{
+		segBeta: {Key: keyBeta}, segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
+	}
+
+	if optsFn != nil {
+		optsFn(opts)
+	}
+
+	prov := newProvider(t, srv, opts)
+
+	if arrange != nil {
+		arrange(srv)
+	}
+
+	return prov, srv
+}
+
 func TestInit(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		arrange       func(*stubServer)
-		opts          func(*valkeysegment.Options)
-		wantErr       error
-		wantMessage   string
-		wantSMIS      int
-		wantExists    int
-		wantReadyFlag bool
+		opts    func(*valkeysegment.Options)
+		arrange func(*stubServer)
+		name    string
+		want    initWant
 	}{
 		{
-			name:          "a store that has the commands",
-			wantSMIS:      1,
-			wantExists:    2,
-			wantReadyFlag: true,
+			name: "a store that has the commands",
+			want: initWant{smis: 1, exists: 2, readyFlag: true},
 		},
 		{
 			name: "PING refused by the ACL: the other probes tell that the store answers",
 			arrange: func(s *stubServer) {
 				s.refuseWith("ping", "-NOPERM this user has no permissions to run the 'ping' command\r\n")
 			},
-			wantSMIS:      1,
-			wantExists:    2,
-			wantReadyFlag: true,
+			want: initWant{smis: 1, exists: 2, readyFlag: true},
 		},
 		{
-			name:          "a missing key is not checked when it is a non-member",
-			opts:          func(o *valkeysegment.Options) { o.MissingKey = valkeysegment.MissingNotMember },
-			wantSMIS:      1,
-			wantExists:    1,
-			wantReadyFlag: true,
-		},
-		{
-			name:    "SMISMEMBER refused",
-			arrange: func(s *stubServer) { s.refuse("smismember") },
-			wantErr: valkeysegment.ErrServer,
-			wantMessage: "valkey segment: init failed: the command SMISMEMBER is not available: " +
-				"valkey segment: store returned an error",
-			wantSMIS:   1,
-			wantExists: 2,
-		},
-		{
-			name:        "store down",
-			arrange:     func(s *stubServer) { s.Fail() },
-			wantErr:     valkeysegment.ErrUnavailable,
-			wantMessage: "valkey segment: init failed: valkey segment: store unavailable",
-			wantSMIS:    0,
-			wantExists:  0,
-		},
-		{
-			name:        "a probe answers an OK",
-			arrange:     func(s *stubServer) { s.answer(replyOK) },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "a probe answers a bulk string",
-			arrange:     func(s *stubServer) { s.answer("$3\r\nfoo\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "a probe answers a list of the wrong length",
-			arrange:     func(s *stubServer) { s.answer("*2\r\n:0\r\n:0\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "a probe answers a nil",
-			arrange:     func(s *stubServer) { s.answer("_\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "EXISTS answers a count that is not 0 or 1",
-			arrange:     func(s *stubServer) { s.answerOnly("exists", ":7\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "EXISTS answers a bulk string",
-			arrange:     func(s *stubServer) { s.answerOnly("exists", "$1\r\n1\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    1,
-			wantExists:  2,
-		},
-		{
-			name:        "ping answers something else",
-			arrange:     func(s *stubServer) { s.pongWith("+NOPE\r\n") },
-			wantErr:     valkeysegment.ErrProtocol,
-			wantMessage: msgInitProtocol,
-			wantSMIS:    0,
-			wantExists:  0,
+			name: "a missing key is not checked when it is a non-member",
+			opts: func(o *valkeysegment.Options) { o.MissingKey = valkeysegment.MissingNotMember },
+			want: initWant{smis: 1, exists: 1, readyFlag: true},
 		},
 	}
 
@@ -766,35 +713,105 @@ func TestInit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := loaded(t)
-			opts := baseOptions(nil)
-			opts.Segments = map[string]valkeysegment.SegmentOptions{
-				segBeta: {Key: keyBeta}, segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
-			}
+			prov, srv := setupInitTest(t, tt.opts, tt.arrange)
+			require.NoError(t, prov.Init(context.Background()))
+			assert.Equal(t, tt.want, initWant{
+				smis:      srv.count("smismember"),
+				exists:    srv.count("exists"),
+				readyFlag: prov.Status().Ready,
+			})
+		})
+	}
+}
 
-			if tt.opts != nil {
-				tt.opts(opts)
-			}
+func TestInit_Errors(t *testing.T) {
+	t.Parallel()
 
-			prov := newProvider(t, srv, opts)
+	tests := []struct {
+		name        string
+		arrange     func(*stubServer)
+		wantErr     error
+		wantMessage string
+		want        initWant
+	}{
+		{
+			name:    "SMISMEMBER refused",
+			arrange: func(s *stubServer) { s.refuse("smismember") },
+			wantErr: valkeysegment.ErrServer,
+			wantMessage: "valkey segment: init failed: the command SMISMEMBER is not available: " +
+				"valkey segment: store returned an error",
+			want: initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "store down",
+			arrange:     func(s *stubServer) { s.Fail() },
+			wantErr:     valkeysegment.ErrUnavailable,
+			wantMessage: "valkey segment: init failed: valkey segment: store unavailable",
+		},
+		{
+			name:        "a probe answers an OK",
+			arrange:     func(s *stubServer) { s.answer(replyOK) },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "a probe answers a bulk string",
+			arrange:     func(s *stubServer) { s.answer("$3\r\nfoo\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "a probe answers a list of the wrong length",
+			arrange:     func(s *stubServer) { s.answer("*2\r\n:0\r\n:0\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "a probe answers a nil",
+			arrange:     func(s *stubServer) { s.answer("_\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "EXISTS answers a count that is not 0 or 1",
+			arrange:     func(s *stubServer) { s.answerOnly("exists", ":7\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "EXISTS answers a bulk string",
+			arrange:     func(s *stubServer) { s.answerOnly("exists", "$1\r\n1\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+			want:        initWant{smis: 1, exists: 2},
+		},
+		{
+			name:        "ping answers something else",
+			arrange:     func(s *stubServer) { s.pongWith("+NOPE\r\n") },
+			wantErr:     valkeysegment.ErrProtocol,
+			wantMessage: msgInitProtocol,
+		},
+	}
 
-			if tt.arrange != nil {
-				tt.arrange(srv)
-			}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
+			prov, srv := setupInitTest(t, nil, tt.arrange)
 			err := prov.Init(context.Background())
-
-			if tt.wantErr == nil {
-				require.NoError(t, err)
-			} else {
-				require.ErrorIs(t, err, tt.wantErr)
-				require.ErrorIs(t, err, valkeysegment.ErrInit)
-				assert.Equal(t, tt.wantMessage, err.Error())
-			}
-
-			assert.Equal(t, tt.wantReadyFlag, prov.Status().Ready)
-			assert.Equal(t, tt.wantSMIS, srv.count("smismember"))
-			assert.Equal(t, tt.wantExists, srv.count("exists"))
+			require.ErrorIs(t, err, tt.wantErr)
+			require.ErrorIs(t, err, valkeysegment.ErrInit)
+			require.EqualError(t, err, tt.wantMessage)
+			assert.Equal(t, tt.want, initWant{
+				smis:      srv.count("smismember"),
+				exists:    srv.count("exists"),
+				readyFlag: prov.Status().Ready,
+			})
 		})
 	}
 }
@@ -873,26 +890,29 @@ func TestNewAndDial(t *testing.T) {
 func TestOptionsValidation(t *testing.T) {
 	t.Parallel()
 
+	prov, validErr := valkeysegment.New(&fakeClient{}, &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown})
+	require.NoError(t, validErr)
+	assert.NotNil(t, prov)
+
 	tests := []struct {
 		name    string
 		opts    *valkeysegment.Options
 		wantErr string
 	}{
-		{name: "defaults", opts: &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown}},
 		{
 			name:    "negative timeout",
 			opts:    &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: -1},
-			wantErr: "timeout is negative",
+			wantErr: "valkey segment: invalid options: timeout is negative",
 		},
 		{
 			name:    "negative max id",
 			opts:    &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, MaxIDBytes: -1},
-			wantErr: "max id bytes is negative",
+			wantErr: "valkey segment: invalid options: max id bytes is negative",
 		},
 		{
 			name:    "bad missing key",
 			opts:    &valkeysegment.Options{MissingKey: "x"},
-			wantErr: `must be unknown or notMember, got "x"`,
+			wantErr: `valkey segment: invalid options: missing key must be unknown or notMember, got "x"`,
 		},
 		{
 			name: "bad segment name",
@@ -900,7 +920,7 @@ func TestOptionsValidation(t *testing.T) {
 				MissingKey: valkeysegment.MissingUnknown,
 				Segments:   map[string]valkeysegment.SegmentOptions{"a b": {}},
 			},
-			wantErr: `invalid segment name: "a b"`,
+			wantErr: `valkey segment: invalid options: invalid segment name: "a b"`,
 		},
 		{
 			name: "bad layout",
@@ -908,7 +928,7 @@ func TestOptionsValidation(t *testing.T) {
 				MissingKey: valkeysegment.MissingUnknown,
 				Segments:   map[string]valkeysegment.SegmentOptions{"a": {Layout: "x"}},
 			},
-			wantErr: `"a": layout must be set or keys, got "x"`,
+			wantErr: `valkey segment: invalid options: "a": layout must be set or keys, got "x"`,
 		},
 	}
 
@@ -916,17 +936,9 @@ func TestOptionsValidation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := valkeysegment.New(&fakeClient{}, tt.opts)
-
-			if tt.wantErr == "" {
-				require.NoError(t, err)
-				assert.NotNil(t, prov)
-
-				return
-			}
-
+			_, err := valkeysegment.New(&fakeClient{}, tt.opts)
 			require.ErrorIs(t, err, valkeysegment.ErrInvalidOptions)
-			assert.Contains(t, err.Error(), tt.wantErr)
+			require.EqualError(t, err, tt.wantErr)
 		})
 	}
 }
@@ -967,12 +979,12 @@ func TestDialValidatesTheClientSettingsAndNewIgnoresThem(t *testing.T) {
 		{
 			name:    "bad pipelining",
 			opts:    valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Pipelining: "off"},
-			wantErr: `pipelining must be always or auto, got "off"`,
+			wantErr: `valkey segment: invalid options: pipelining must be always or auto, got "off"`,
 		},
 		{
 			name:    "negative blocking pipeline",
 			opts:    valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, BlockingPipeline: -1},
-			wantErr: "blocking pipeline is negative",
+			wantErr: "valkey segment: invalid options: blocking pipeline is negative",
 		},
 	}
 
@@ -983,7 +995,7 @@ func TestDialValidatesTheClientSettingsAndNewIgnoresThem(t *testing.T) {
 			_, err := valkeysegment.Dial(loaded(t).clientOption(), &tt.opts)
 
 			require.ErrorIs(t, err, valkeysegment.ErrInvalidOptions)
-			assert.Contains(t, err.Error(), tt.wantErr)
+			require.EqualError(t, err, tt.wantErr)
 
 			prov, newErr := valkeysegment.New(&fakeClient{}, &tt.opts)
 

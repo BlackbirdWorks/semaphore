@@ -58,7 +58,7 @@ func TestPostgreSQL_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.json", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsJSONKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{}}`, string(obj.Bytes))
 }

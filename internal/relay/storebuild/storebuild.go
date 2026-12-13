@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -461,11 +462,25 @@ func ConfigMap(
 	return store, nil
 }
 
+// MongoOption changes the configuration of a MongoDB store when built by [MongoDB].
+type MongoOption func(*mongostore.Config)
+
+// WithMongoDialer makes the store of a mongodb connection dial through dial instead of opening TCP connections with the
+// driver's default dialer. It is for tests (they connect over an in-memory pipe). A nil dial changes nothing.
+func WithMongoDialer(dial func(ctx context.Context, network, address string) (net.Conn, error)) MongoOption {
+	return func(cfg *mongostore.Config) {
+		if dial != nil {
+			cfg.DialContext = dial
+		}
+	}
+}
+
 // MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The store
 // keeps the logger that ctx carries ([logctx.From]); it receives the one line about the documents of a collection that
 // are not flags.
 func MongoDB(
 	ctx context.Context, conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	over ...MongoOption,
 ) (*mongostore.Store, error) {
 	uri, err := resolveCredential(conn.URI, opts)
 	if err != nil {
@@ -477,10 +492,15 @@ func MongoDB(
 		return nil, err
 	}
 
-	store, err := mongostore.New(&mongostore.Config{
+	cfg := &mongostore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), Client: conn.Client, URI: uri, Database: conn.Database,
 		CABundlePEM: caBundle, MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
-	})
+	}
+	for _, apply := range over {
+		apply(cfg)
+	}
+
+	store, err := mongostore.New(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("mongodb store: %w", err)
 	}

@@ -21,7 +21,7 @@ func TestE2E_FlagSourcesFilesRestart(t *testing.T) {
 		store: &flagStore{
 			env: map[string]string{}, put: filePut(t, dir),
 			doc: "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
-				flagTail("    - {connection: src, prefix: flagsets/}\n", state),
+				quietTail("    - {connection: src, prefix: flagsets/}\n", state),
 		},
 		down: func() { require.NoError(t, os.Chmod(filepath.Join(dir, "flagsets"), 0o000)) },
 		up:   func() { require.NoError(t, os.Chmod(filepath.Join(dir, "flagsets"), 0o750)) },

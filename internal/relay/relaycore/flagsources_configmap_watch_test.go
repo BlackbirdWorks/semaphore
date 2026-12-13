@@ -86,7 +86,7 @@ func TestE2E_FlagSourcesConfigMapWatch(t *testing.T) {
 
 	table := map[string]watchRow{
 		"the watch is on by default": {wantState: configmapstore.WatchWatching},
-		"the watch is off":           {conn: "    watch: false\n", wantTick: true, wantNone: true},
+		"the watch is off":           {conn: watchOffLine, wantTick: true, wantNone: true},
 		"the API server refuses the watch": {
 			arrange:   func(api *kubefake.Server) { api.FailWatch(403) },
 			wantState: configmapstore.WatchPollingOnly, wantTick: true,

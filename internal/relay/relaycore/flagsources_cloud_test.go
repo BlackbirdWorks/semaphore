@@ -54,7 +54,7 @@ func TestE2E_FlagSourcesGCS(t *testing.T) {
 					)
 				},
 				doc: "version: 2\nconnections:\n  src:\n" + conn +
-					flagTail("    - {connection: src, prefix: flagsets/}\n", ""),
+					quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
 				after: func(t *testing.T, poll func()) {
 					t.Helper()
 

@@ -30,7 +30,7 @@ func TestFlagSourcesValkey(t *testing.T) {
 		put: func(key string, data []byte) { stub.Put(key, string(data)) }, remove: stub.Delete,
 		doc: "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + stub.Address() + "\"]\n" +
 			"    username: reader\n    password: {fromEnv: " + valkeyPasswordEnv + "}\n    maxRequestsPerSecond: 1000\n" +
-			flagTail("    - {connection: src, prefix: flagsets/}\n", ""),
+			quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
 	})
 }
 

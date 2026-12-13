@@ -84,7 +84,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": fake})
 
 		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://web.test", "") +
-			flagTail(httpSources("web", "flagsets/one.yaml", "flagsets/two.yaml"), "")
+			flagTail(httpSources("web", "flagsets/one.yaml", "flagsets/two.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -190,7 +190,7 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 
 		doc := "version: 2\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") + "  slow:\n" +
 			httpConn("https://slow.test", "") +
-			flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+			flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -252,7 +252,7 @@ func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 		deps.HTTPTransport = network
 
 		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://"+hostHome, "") +
-			flagTail(httpSources("web", "sets/one.yaml"), "")
+			flagTail(httpSources("web", "sets/one.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -298,25 +298,18 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 				more = "    tls: {caBundleFile: " + bundle + "}\n"
 			}
 
-			hook, hooks := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hook})
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken()})
 			opts.ReadFile = os.ReadFile
 			deps, harness := newDeps(t, opts)
 
 			doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, more) +
-				flagTail(httpSources("web", "sets/one.yaml"), "")
+				quietTail(httpSources("web", "sets/one.yaml"), "")
 
 			harness.start(t, parse(t, doc, opts), deps)
 			harness.settle(t)
 
 			if tt.withCA {
 				harness.awaitGeneration(t, 1)
-
-				select {
-				case <-hooks:
-				case <-time.After(waitBound):
-					require.FailNow(t, "the change of the flag set did not reach the notifier")
-				}
 			}
 
 			_, route := harness.value("key-one")
@@ -368,7 +361,7 @@ func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": tt.handler})
 
 		doc := "version: 2\nconnections:\n  " + tt.name + ":\n" + tt.conn +
-			flagTail(httpSources(tt.name, "sets/one.yaml"), "")
+			flagTail(httpSources(tt.name, "sets/one.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -402,7 +395,7 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 	t.Parallel()
 
 	doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://flags.example.com", "") +
-		flagTail("    - {connection: web, prefix: sets/}\n", "")
+		flagTail("    - {connection: web, prefix: sets/}\n")
 
 	opts := secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"})
 	_, err := bootstrap.Parse([]byte(doc), nil, opts)

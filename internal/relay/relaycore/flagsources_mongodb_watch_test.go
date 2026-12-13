@@ -1,16 +1,17 @@
 package relaycore_test
 
 import (
-	"strconv"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -24,7 +25,8 @@ const (
 	fieldVersion = "version"
 	segBeta      = "beta"
 	// missingSkip is the most passes that the reader skips a flag file that was missing.
-	missingSkip = 8
+	missingSkip  = 8
+	watchOffLine = "    watch: false\n"
 )
 
 // flagDoc is the document of the flag f, valued value, as GO Feature Flag stores it.
@@ -37,25 +39,21 @@ func flagDoc(value int) bson.D {
 	}
 }
 
-// mongoRelay starts a relay on a fake MongoDB server: the collection is the flag file of the flags section. extra is
-// added to the connection (watch: false).
+// mongoRelay starts a relay in the test's bubble on an in-memory fake MongoDB server: the collection is the flag file
+// of the flags section. extra is added to the connection (watch: false).
 func mongoRelay(t *testing.T, srv *mongofake.Server, extra string) *rig {
 	t.Helper()
 
-	return mongoRelayAt(t, srv.URI(), extra)
-}
-
-// mongoRelayAt is [mongoRelay] on a server at the URI.
-func mongoRelayAt(t *testing.T, uri, extra string) *rig {
-	t.Helper()
-
-	opts := secretOptions(map[string]string{mongoURIEnv: uri})
+	opts := secretOptions(map[string]string{mongoURIEnv: srv.URI()})
 	doc := "version: 2\nconnections:\n  mongo:\n    type: mongodb\n    database: " + mongoDB + "\n" +
 		"    uri: {fromEnv: " + mongoURIEnv + "}\n" + extra +
 		"flags:\n  sources:\n    - {connection: mongo, key: a.json}\n" +
 		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 
-	return startFlags(t, doc, opts, &flagStore{})
+	return startFlags(t, doc, opts, &flagStore{
+		bubble: true,
+		tune:   func(deps *relaycore.Deps) { deps.MongoDialer = srv.DialContext },
+	})
 }
 
 // The change stream of a mongodb connection asks the change source for a pass at once: a change of the collection is
@@ -64,64 +62,56 @@ func mongoRelayAt(t *testing.T, uri, extra string) *rig {
 func TestE2E_FlagSourcesMongoDBWatch(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		arrange   func(*mongofake.Server)
-		name      string
 		conn      string
 		wantState string
 		wantTick  bool
-	}{
-		{name: "the watch is on by default", arrange: replicaSet, wantState: mongostore.WatchWatching},
-		{
-			name: "the watch is off", arrange: replicaSet, conn: "    watch: false\n", wantTick: true,
-			wantState: mongostore.WatchOff,
+	}
+
+	rows(t, map[string]row{
+		"the watch is on by default": {arrange: replicaSet, wantState: mongostore.WatchWatching},
+		"the watch is off": {
+			arrange: replicaSet, conn: watchOffLine, wantTick: true, wantState: mongostore.WatchOff,
 		},
-		{name: "a standalone server", wantTick: true, wantState: mongostore.WatchNotAvailable},
-	}
+		"a standalone server": {wantTick: true, wantState: mongostore.WatchNotAvailable},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		srv := mongofake.NewInMemory(t)
+		srv.Set(mongoDB, mongoCollection, flagDoc(1))
 
-			srv := mongofake.New(t)
-			srv.Set(mongoDB, mongoCollection, flagDoc(1))
+		if tt.arrange != nil {
+			tt.arrange(srv)
+		}
 
-			if tt.arrange != nil {
-				tt.arrange(srv)
-			}
+		harness := mongoRelay(t, srv, tt.conn)
+		first := harness.awaitFirstPull(t)
 
-			harness := mongoRelay(t, srv, tt.conn)
-			first := harness.awaitFirstPull(t)
+		if tt.wantState == mongostore.WatchWatching {
+			<-srv.StreamOpened()
+		}
 
-			require.Eventually(t, func() bool {
-				watches := harness.core.Status().MongoDBWatches
+		synctest.Wait()
 
-				return len(watches) == 1 && watches[0].Watch.State == tt.wantState
-			}, waitBound, time.Millisecond)
+		watches := harness.core.Status().MongoDBWatches
+		require.Len(t, watches, 1)
+		assert.Equal(t, "mongo", watches[0].Connection)
+		assert.Equal(t, tt.wantState, watches[0].Watch.State)
 
-			assert.Equal(t, "mongo", harness.core.Status().MongoDBWatches[0].Connection)
+		srv.Set(mongoDB, mongoCollection, flagDoc(10))
 
-			if tt.wantState == mongostore.WatchWatching {
-				<-srv.StreamOpened()
-			}
+		if tt.wantTick {
+			harness.poll(t)
+		}
 
-			srv.Set(mongoDB, mongoCollection, flagDoc(10))
+		harness.awaitGeneration(t, first+1)
+		harness.wantServes(t, "", flagruntime.RouteFlagSet, 10)
 
-			if tt.wantTick {
-				harness.poll(t)
-			}
-
-			harness.awaitGeneration(t, first+1)
-
-			got, route := harness.value("")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 10, got)
-
-			if !tt.wantTick {
-				assert.Positive(t, harness.core.Status().MongoDBWatches[0].Watch.Events, "the watch asked for the pass")
-			}
-		})
-	}
+		if !tt.wantTick {
+			assert.Positive(t, harness.core.Status().MongoDBWatches[0].Watch.Events, "the watch asked for the pass")
+		}
+	})
 }
 
 // replicaSet makes the fake serve change streams.
@@ -132,65 +122,64 @@ func replicaSet(srv *mongofake.Server) { srv.EnableChangeStreams() }
 func TestE2E_FlagSourcesMongoDBDroppedCollection(t *testing.T) {
 	t.Parallel()
 
-	for _, watch := range []bool{true, false} {
-		t.Run("watch "+strconv.FormatBool(watch), func(t *testing.T) {
-			t.Parallel()
+	type row struct {
+		conn  string
+		watch bool
+	}
 
-			srv := mongofake.New(t)
-			srv.EnableChangeStreams()
-			srv.Set(mongoDB, mongoCollection, flagDoc(1))
+	rows(t, map[string]row{
+		"watch true":  {watch: true, conn: "    watch: true\n"},
+		"watch false": {watch: false, conn: watchOffLine},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-			extra := "    watch: " + strconv.FormatBool(watch) + "\n"
-			harness := mongoRelay(t, srv, extra)
-			harness.awaitFirstPull(t)
+		srv := mongofake.NewInMemory(t)
+		srv.EnableChangeStreams()
+		srv.Set(mongoDB, mongoCollection, flagDoc(1))
 
-			if watch {
-				<-srv.StreamOpened()
-			}
+		harness := mongoRelay(t, srv, tt.conn)
+		harness.awaitFirstPull(t)
 
-			srv.Drop(mongoDB, mongoCollection)
+		if tt.watch {
+			<-srv.StreamOpened()
+		}
 
-			if watch {
-				require.Eventually(t, func() bool { return len(harness.core.Status().FlagSources.Data.Invalid) > 0 },
-					waitBound, time.Millisecond)
-			} else {
-				harness.poll(t)
-			}
+		srv.Drop(mongoDB, mongoCollection)
 
-			got, route := harness.value("")
-			assert.Equal(t, flagruntime.RouteFlagSet, route, "the flags stay served")
-			assert.EqualValues(t, 1, got)
+		if tt.watch {
+			synctest.Wait()
+		} else {
+			harness.poll(t)
+		}
 
-			invalid := harness.core.Status().FlagSources.Data.Invalid
-			require.Len(t, invalid, 1)
-			assert.True(t, invalid[0].KeptPrevious)
-			assert.Contains(t, invalid[0].Reason, "the object does not exist")
+		harness.wantServes(t, "", flagruntime.RouteFlagSet, 1)
 
-			// the collection is back with a new value: served, and the problem is gone. With the watch the event does it
-			// alone; without it the reader is ticked (a flag file that was missing is not asked for in every pass: up to
-			// eight passes are skipped).
-			srv.Set(mongoDB, mongoCollection, flagDoc(5))
+		assert.Equal(t, []flagdata.Problem{{
+			File:         "the flags section of the bootstrap file",
+			Reason:       "flags mongo/a.json: the object does not exist",
+			Kind:         flagdata.ProblemMissing,
+			KeptPrevious: true,
+		}}, harness.invalid())
 
+		// the collection is back with a new value: served, and the problem is gone. With the watch the event does it
+		// alone; without it the reader is ticked (a flag file that was missing is not asked for in every pass: up to
+		// eight passes are skipped).
+		srv.Set(mongoDB, mongoCollection, flagDoc(5))
+
+		if tt.watch {
+			synctest.Wait()
+		} else {
 			for range missingSkip + 1 {
-				got, _ = harness.value("")
-				if assert.ObjectsAreEqualValues(5, got) || watch {
+				got, _ := harness.value("")
+				if assert.ObjectsAreEqualValues(5, got) {
 					break
 				}
 
 				harness.poll(t)
 			}
+		}
 
-			if watch {
-				require.Eventually(t, func() bool {
-					got, _ = harness.value("")
-
-					return assert.ObjectsAreEqualValues(5, got)
-				}, waitBound, time.Millisecond)
-			}
-
-			assert.EqualValues(t, 5, got)
-			require.Eventually(t, func() bool { return len(harness.core.Status().FlagSources.Data.Invalid) == 0 },
-				waitBound, time.Millisecond)
-		})
-	}
+		harness.wantServes(t, "", flagruntime.RouteFlagSet, 5)
+		assert.Empty(t, harness.invalid())
+	})
 }

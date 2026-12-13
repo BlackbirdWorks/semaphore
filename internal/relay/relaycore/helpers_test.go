@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -604,21 +603,6 @@ func prefixCases() []prefixCase {
 
 // azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
 const azureKeyEnv = "AZKEY"
-
-// hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
-func hookServer(t *testing.T) (string, <-chan struct{}) {
-	t.Helper()
-
-	calls := make(chan struct{}, 64)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls <- struct{}{}
-
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-
-	return srv.URL, calls
-}
 
 // hookNetwork is an in-memory network with the endpoint of the webhook notifier ([hookURL]) on it.
 func hookNetwork() *memhttp.Net {

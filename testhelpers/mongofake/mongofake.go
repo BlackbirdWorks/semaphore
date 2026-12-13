@@ -65,6 +65,7 @@ var (
 	errQuery     = errors.New("mongofake: bad OP_QUERY")
 	errNoBody    = errors.New("mongofake: no body section")
 	errOperation = errors.New("mongofake: unsupported operation")
+	errClosed    = errors.New("mongofake: server closed")
 )
 
 // Fault is what the server does with the next data commands (find, getMore, listCollections).
@@ -101,6 +102,7 @@ type Server struct {
 	cursors     map[int64]*cursor
 	indexes     map[string]map[string]bson.D
 	done        chan struct{}
+	host        string
 	password    string
 	user        string
 	conns       []net.Conn
@@ -141,6 +143,25 @@ func NewTLS(tb testing.TB, cfg *tls.Config) *Server {
 	return start(tb, cfg)
 }
 
+// NewInMemory starts a server without a TCP listener, for tests inside a testing/synctest bubble that dial it
+// through [Server.DialContext]. Its URI sets directConnection=true.
+func NewInMemory(tb testing.TB) *Server {
+	tb.Helper()
+
+	srv := &Server{
+		host:    "127.0.0.1:27017",
+		done:    make(chan struct{}),
+		closed:  make(chan struct{}),
+		data:    map[string][]bson.D{},
+		cursors: map[int64]*cursor{},
+		nextID:  1,
+	}
+
+	tb.Cleanup(srv.Close)
+
+	return srv
+}
+
 func start(tb testing.TB, cfg *tls.Config) *Server {
 	tb.Helper()
 
@@ -153,6 +174,7 @@ func start(tb testing.TB, cfg *tls.Config) *Server {
 
 	srv := &Server{
 		listener: listener,
+		host:     listener.Addr().String(),
 		secure:   cfg != nil,
 		done:     make(chan struct{}),
 		closed:   make(chan struct{}),
@@ -171,15 +193,37 @@ func start(tb testing.TB, cfg *tls.Config) *Server {
 }
 
 // Host is the address of the server, host and port.
-func (s *Server) Host() string { return s.listener.Addr().String() }
+func (s *Server) Host() string { return s.host }
 
 // URI is the connection string of the server, without credentials (with tls=true for a server of [NewTLS]).
 func (s *Server) URI() string {
 	if s.secure {
-		return "mongodb://" + s.Host() + "/?tls=true"
+		return "mongodb://" + s.host + "/?tls=true"
 	}
 
-	return "mongodb://" + s.Host()
+	if s.listener == nil {
+		return "mongodb://" + s.host + "/?directConnection=true"
+	}
+
+	return "mongodb://" + s.host
+}
+
+// DialContext opens an in-memory pipe connection to the server, matching the signature of [net.Dialer.DialContext].
+func (s *Server) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	err := ctx.Err()
+	if err != nil {
+		return nil, fmt.Errorf("mongofake dial: %w", err)
+	}
+
+	clientConn, serverConn := net.Pipe()
+	if !s.attachConn(context.WithoutCancel(ctx), serverConn) {
+		_ = clientConn.Close()
+		_ = serverConn.Close()
+
+		return nil, errClosed
+	}
+
+	return clientConn, nil
 }
 
 // Require makes the server ask for a login: the user and the password of authMechanism=PLAIN. The URI of such a client
@@ -279,7 +323,9 @@ func (s *Server) Close() {
 	conns := slices.Clone(s.conns)
 	s.mu.Unlock()
 
-	_ = s.listener.Close()
+	if s.listener != nil {
+		_ = s.listener.Close()
+	}
 
 	for _, conn := range conns {
 		_ = conn.Close()
@@ -306,6 +352,27 @@ func (s *Server) DropIndex(database, collection, name string) {
 	defer s.mu.Unlock()
 
 	delete(s.indexes[database+"."+collection], name)
+}
+
+func (s *Server) attachConn(ctx context.Context, conn net.Conn) bool {
+	s.mu.Lock()
+
+	select {
+	case <-s.done:
+		s.mu.Unlock()
+
+		return false
+	default:
+	}
+
+	s.conns = append(s.conns, conn)
+	s.mu.Unlock()
+
+	s.wg.Add(1)
+
+	go s.serve(ctx, conn)
+
+	return true
 }
 
 func (s *Server) accept() {
@@ -335,7 +402,7 @@ func (s *Server) accept() {
 
 		s.wg.Add(1)
 
-		go s.serve(conn)
+		go s.serve(context.Background(), conn)
 	}
 }
 
@@ -349,11 +416,11 @@ type message struct {
 	legacy  bool
 }
 
-func (s *Server) serve(conn net.Conn) {
+func (s *Server) serve(parent context.Context, conn net.Conn) {
 	defer s.wg.Done()
 	defer func() { _ = conn.Close() }()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
 	go func() {

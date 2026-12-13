@@ -3,6 +3,8 @@ package relaycore_test
 import (
 	"context"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,9 +78,9 @@ func quietTail(sources, cacheDir string) string {
 	return "flagSets:\n  jitter: 0\n  sources:\n" + sources + plane + "exporters:\n  tracked: {kind: log}\n"
 }
 
-// flagTail is quietTail with a notifier, for the tests that run a webhook server.
-func flagTail(sources, cacheDir string) string {
-	return quietTail(sources, cacheDir) +
+// flagTail is quietTail with a webhook notifier, for the tests that wire a hook endpoint.
+func flagTail(sources string) string {
+	return quietTail(sources, "") +
 		"notifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n"
 }
 
@@ -87,7 +89,6 @@ func flagTail(sources, cacheDir string) string {
 func runFlags(t *testing.T, store *flagStore) {
 	t.Helper()
 
-	store.wireHook(t)
 	opts := secretOptions(store.env)
 
 	store.put("flags/a.yaml", flagsYAML(1))
@@ -180,7 +181,6 @@ type flagsRestart struct {
 func runFlagsRestart(t *testing.T, scenario *flagsRestart) {
 	t.Helper()
 
-	scenario.store.wireHook(t)
 	opts := secretOptions(scenario.store.env)
 
 	scenario.store.put("flags/a.yaml", flagsYAML(1))
@@ -214,16 +214,6 @@ func runFlagsRestart(t *testing.T, scenario *flagsRestart) {
 	second.awaitGeneration(t, 2)
 
 	second.wantServes(t, keyOne, flagruntime.RouteFlagSet, 5)
-}
-
-// wireHook points the webhook notifier at a server of the test; a bubble test has no notifier (see [quietTail]).
-func (s *flagStore) wireHook(t *testing.T) {
-	t.Helper()
-
-	if !s.bubble {
-		url, _ := hookServer(t)
-		s.env[hookEnv] = url
-	}
 }
 
 func startFlags(t *testing.T, doc string, opts bootstrap.LoadOptions, store *flagStore) *rig {
@@ -303,49 +293,64 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 	})
 }
 
-// The connections of the other store kinds are built with the others but can not list yet: a flag source on one is
-// refused by the bootstrap file, and a file source next to them runs. It stays out of a bubble: the mongodb and
-// kubernetesConfigMap connections dial their address from background goroutines of their own.
 func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		put := filePut(t, dir)
 
-	dir := t.TempDir()
-	put := filePut(t, dir)
+		put("flags/a.yaml", flagsYAML(1))
+		put("flagsets/one.yaml", []byte(setFileOne))
 
-	put("flags/a.yaml", flagsYAML(1))
-	put("flagsets/one.yaml", []byte(setFileOne))
+		opts := secretOptions(
+			map[string]string{
+				"AZ_KEY":    base64Key(),
+				mongoURIEnv: "mongodb://127.0.0.1:27017/?directConnection=true",
+				"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
+			},
+		)
 
-	opts := secretOptions(
-		map[string]string{
-			"AZ_KEY":    base64Key(),
-			mongoURIEnv: closedMongoURI,
-			"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
-		},
-	)
+		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+			"  mdb: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}\n" +
+			"  pg: {type: postgresql, uri: {fromEnv: PG_URI}}\n" +
+			"  web: {type: http, url: \"https://web.test/flags\"}\n" +
+			"  kin: {type: kinesis, region: us-east-1}\n" +
+			"  gcs: {type: googleStorage, bucket: b, endpoint: \"https://gcs.test/storage/v1/\"}\n" +
+			"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"https://az.test\"," +
+			" accountKey: {fromEnv: AZ_KEY}}\n" +
+			"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"https://k8s.test\"}\n"
 
-	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
-		"  mdb: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}\n" +
-		"  pg: {type: postgresql, uri: {fromEnv: PG_URI}}\n" +
-		"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
-		"  kin: {type: kinesis, region: us-east-1}\n" +
-		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
-		"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
-		" accountKey: {fromEnv: AZ_KEY}}\n" +
-		"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"http://127.0.0.1:1\"}\n"
+		harness := startFlags(
+			t,
+			conns+quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
+			opts,
+			&flagStore{
+				bubble: true,
+				tune: func(deps *relaycore.Deps) {
+					deps.HTTPTransport = webNet(map[string]http.Handler{
+						"k8s.test": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+							w.WriteHeader(http.StatusServiceUnavailable)
+						}),
+					})
+					deps.MongoDialer = func(context.Context, string, string) (net.Conn, error) {
+						return nil, net.ErrClosed
+					}
+				},
+			},
+		)
+		harness.awaitGeneration(t, 1)
 
-	harness := startFlags(t, conns+quietTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
-	harness.awaitGeneration(t, 1)
+		harness.wantServes(t, keyOne, flagruntime.RouteFlagSet, 1)
 
-	harness.wantServes(t, keyOne, flagruntime.RouteFlagSet, 1)
+		status := harness.core.Status()
+		assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
+		assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
 
-	status := harness.core.Status()
-	assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
-	assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
-
-	// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
-	_, err := bootstrap.Parse([]byte(conns+quietTail("    - {connection: kin}\n", "")), nil, opts)
-	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
-	require.ErrorContains(t, err, "flagSets.sources[0].connection")
+		// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
+		_, err := bootstrap.Parse([]byte(conns+quietTail("    - {connection: kin}\n", "")), nil, opts)
+		require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
+		require.ErrorContains(t, err, "flagSets.sources[0].connection")
+	})
 }
 
 // The relay registers the flag source series; flagSets.maxObjects fails a pass over the limit, and the error of a build

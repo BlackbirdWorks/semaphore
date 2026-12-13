@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"sync"
@@ -88,6 +89,9 @@ type Deps struct {
 	// TLS, proxy, dial and pool settings, so the operator settings of those connections do not apply while it is set.
 	// The tracing wrapper stays around it. Nil, the production value, is the transport of each client, as it was.
 	HTTPTransport http.RoundTripper
+	// MongoDialer opens connections for the mongodb flag source. It is for tests (they connect over an in-memory pipe
+	// inside a synctest bubble). Nil, the production value, uses the default dialer of the MongoDB driver.
+	MongoDialer func(ctx context.Context, network, address string) (net.Conn, error)
 	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
 	// type fail [New] with [segmentstore.ErrDuplicateKind].
 	SegmentKinds []segmentstore.Kind
