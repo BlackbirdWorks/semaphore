@@ -366,9 +366,8 @@ func (s *Server) attachConn(ctx context.Context, conn net.Conn) bool {
 	}
 
 	s.conns = append(s.conns, conn)
-	s.mu.Unlock()
-
 	s.wg.Add(1)
+	s.mu.Unlock()
 
 	go s.serve(ctx, conn)
 

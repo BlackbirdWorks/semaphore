@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -137,6 +138,7 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		srv, network := newDynamoMem()
+		network.HandleStream(hostDynamo, srv)
 		srv.CreateFlagTable(dynamoTable)
 		require.NoError(t, srv.PutFlag(dynamoTable, "flagtable", flagName, `{}`, 1000))
 		srv.StallFrom(1)
@@ -148,12 +150,15 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 			"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
 			"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 
-		// startFlags waits for the end of the first round
 		harness := startFlags(t, doc, opts, dynamoStore(network, nil))
 
 		<-srv.Reached(1)
+		time.Sleep(250 * time.Millisecond)
+		synctest.Wait()
 
-		assert.Equal(t, 0, harness.core.Status().FlagSources.Data.Flags)
+		status := harness.core.Status().FlagSources
+		assert.Equal(t, uint64(1), status.Source.Failures)
+		assert.Equal(t, 0, status.Data.Flags)
 		assert.Len(t, srv.Requests(), 1)
 	})
 }
