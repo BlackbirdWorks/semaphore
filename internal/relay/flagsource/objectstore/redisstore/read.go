@@ -8,6 +8,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
 // batchSize is the most keys that one pipeline asks for.
@@ -37,15 +38,21 @@ func (s *Store) values(
 			err   error
 		)
 
-		// a value that grew between its length and its read: ask for the lengths again, a few times
-		for range maxAttempts {
-			taken, err = s.readBatch(ctx, batch, limit-total, visit)
-			if !errors.Is(err, ErrChanged) {
-				break
-			}
-		}
+		// a value that grew between its length and its read: ask for the lengths again, as the connection allows (each
+		// attempt receives at most the limit plus one byte for each key)
+		err = storekit.Reread(ctx, s.retries, s.backoff, func(err error) bool { return errors.Is(err, ErrChanged) },
+			func() error {
+				var readErr error
 
+				taken, readErr = s.readBatch(ctx, batch, limit-total, visit)
+
+				return readErr
+			})
 		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+				return classify(ctx, err) // the pause between two attempts ended with the context
+			}
+
 			return exhausted(err)
 		}
 
@@ -54,10 +61,6 @@ func (s *Store) values(
 
 	return nil
 }
-
-// maxAttempts is how many times a batch is read again when a value grew while it was read. Each attempt receives at
-// most the limit plus one byte for each key.
-const maxAttempts = 5
 
 // readBatch is the lengths of a batch, and then its values when the lengths fit in room bytes; it returns the bytes
 // that the values took, which are charged to the next batch.

@@ -142,10 +142,10 @@ const (
 	racePasses = 150
 	raceValues = 1000
 	// raceBurst is how many writes run while one pass reads. A write spoils at most one attempt of the read of a
-	// batch, and the store reads a batch maxAttempts (5) times, so a burst of four can never use up the attempts:
-	// every pass must succeed. A writer with no pause is ErrChanged by design (a hot key, read again at the next
+	// batch, and the store reads a batch four times (the first attempt and the three retries of the default), so a burst of three can never use
+	// up the attempts: every pass must succeed. A writer with no pause is ErrChanged by design (a hot key, read again at the next
 	// poll), which a test must not require to be absent.
-	raceBurst = 4
+	raceBurst = 3
 )
 
 // A writer that adds, rewrites and deletes flags with the script while the store reads: every pass succeeds with whole

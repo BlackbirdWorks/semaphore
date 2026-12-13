@@ -2940,6 +2940,20 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "ReadRetry": {
+            "properties": {
+                "retry": {
+                    "type": "integer",
+                    "maximum": 10,
+                    "minimum": 0
+                },
+                "backoff": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "RedisConnection": {
             "allOf": [
                 {
@@ -3047,6 +3061,9 @@
                 },
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
+                },
+                "readRetry": {
+                    "$ref": "#/$defs/ReadRetry"
                 },
                 "type": {
                     "type": "string",
@@ -3703,6 +3720,9 @@
                 },
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
+                },
+                "readRetry": {
+                    "$ref": "#/$defs/ReadRetry"
                 },
                 "type": {
                     "type": "string",

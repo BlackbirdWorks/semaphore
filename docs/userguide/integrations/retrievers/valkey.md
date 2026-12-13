@@ -54,7 +54,29 @@ new-checkout:
 | `forceSingleClient` | boolean | `false` | One address only; skips the cluster probe |
 | `retry` | boolean | `false` | Lets the client send a failed read again |
 | `flagFiles[].key`, `flagFiles[].prefix` | string | none | One flag for each key |
+| `readRetry.retry` | integer | `3` | Times a read of the keys is repeated after the first try when a value grew while it was read; `0` to `10` |
+| `readRetry.backoff` | duration | none | Pause between two tries, up to `10s`; the pause ends when the pass is cancelled or out of time |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
+
+## When a value changes during a read
+
+The relay asks for the length of the values first and then reads them. A value that grew in between makes it read the
+keys again. By default it does that up to three more times, one after the other, and then the pass fails and the next poll
+tries again (before this setting it was up to five tries in all). `readRetry` changes this on the connection:
+
+```yaml
+connections:
+  cache:
+    type: valkey
+    addresses: ["cache.internal:6379"]
+    readRetry:
+      retry: 2        # tries after the first one; 0 turns them off
+      backoff: 50ms   # pause between two tries; leave it out for none
+```
+
+The tries and the pauses all stay inside the deadline of the pass: a pass that is cancelled or runs out of time ends at
+once, even in a pause. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
+on a valkey connection already means the client's retry of a failed read.
 
 ## Credentials and permissions
 

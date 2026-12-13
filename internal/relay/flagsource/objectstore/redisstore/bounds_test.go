@@ -452,7 +452,7 @@ func TestRedisStore_FlagFile_ValueKeepsGrowing(t *testing.T) {
 	fetch, ok := errorAs(err)
 	require.True(t, ok)
 	assert.True(t, fetch.Retryable)
-	assert.Less(t, hook.received.Load(), int64(5*bound+(8<<10)), "five attempts, each within the limit")
+	assert.Less(t, hook.received.Load(), int64(4*bound+(8<<10)), "four attempts, each within the limit")
 }
 
 // A single value that grows past the limit while it is read is refused by its size, and no more than the limit arrives.

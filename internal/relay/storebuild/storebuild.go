@@ -388,7 +388,11 @@ func Redis(
 		files = append(files, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
 	}
 
-	store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client.Cluster(), FlagFiles: files})
+	retry, backoff := rereadOf(conn.ReadRetry)
+
+	store, err := redisstore.New(&redisstore.Config{
+		Client: client, Cluster: client.Cluster(), FlagFiles: files, Retry: retry, Backoff: backoff,
+	})
 	if err != nil {
 		_ = client.Close()
 
@@ -396,6 +400,20 @@ func Redis(
 	}
 
 	return store, nil
+}
+
+// rereadOf is the read retry of a redis or valkey connection: the number of retries (nil when unset) and the pause.
+func rereadOf(read *bootstrap.ReadRetry) (*int, time.Duration) {
+	if read == nil {
+		return nil, 0
+	}
+
+	var backoff time.Duration
+	if read.Backoff != nil {
+		backoff = time.Duration(*read.Backoff)
+	}
+
+	return read.Retry, backoff
 }
 
 // Valkey builds the store of a valkey connection: the valkey-go client of the connection behind the object store. The
@@ -417,7 +435,11 @@ func Valkey(
 		files = append(files, valkeystore.FlagFile{Key: file.Key, Prefix: file.Prefix})
 	}
 
-	store, err := valkeystore.New(&valkeystore.Config{Dial: valkeydial.Dialer(conn, opts, providers), FlagFiles: files})
+	retry, backoff := rereadOf(conn.ReadRetry)
+
+	store, err := valkeystore.New(&valkeystore.Config{
+		Dial: valkeydial.Dialer(conn, opts, providers), FlagFiles: files, Retry: retry, Backoff: backoff,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey store: %w", err)
 	}

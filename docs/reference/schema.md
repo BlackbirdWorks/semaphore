@@ -86,6 +86,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
+| `connections.<name>.readRetry` | object |  |  | restart |  | Only for `redis`, `valkey`. |
+| `connections.<name>.readRetry.backoff` | duration |  |  | restart |  |  |
+| `connections.<name>.readRetry.retry` | integer |  |  | restart | at least 0; at most 10 |  |
 | `connections.<name>.script` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.sentinel` | object |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.sentinel.addresses` | list of string | yes |  | restart | at least items: 1 |  |

@@ -19,6 +19,17 @@ type RedisTimeouts struct {
 	Write *Duration `json:"write,omitempty" validate:"omitempty,min=1s" yaml:"write,omitempty"`
 }
 
+// ReadRetry is how a flag source of a redis or valkey connection reads a batch of keys again when a value grew while
+// it was read (between the question of its length and its read). Segments do not read this way and ignore it.
+type ReadRetry struct {
+	// Retry is how many times the batch is read again after the first attempt, from 0 (no second attempt) to 10.
+	// Unset means 3.
+	Retry *int `json:"retry,omitempty" validate:"omitempty,min=0,max=10" yaml:"retry,omitempty"`
+	// Backoff is the pause between two attempts, at most 10s. Unset means none. The pause ends at once when the pass
+	// is cancelled or runs out of time, so the attempts never outlast it.
+	Backoff *Duration `json:"backoff,omitempty" validate:"omitempty,max=10s" yaml:"backoff,omitempty"`
+}
+
 // ValkeyTimeouts are the valkey-go timeouts of a valkey connection. An unset timeout keeps the valkey-go default.
 type ValkeyTimeouts struct {
 	// Connect is the dial timeout.
@@ -50,6 +61,10 @@ type RedisConnection struct {
 	PoolSize *int `json:"poolSize,omitempty" validate:"omitempty,min=1" yaml:"poolSize,omitempty"`
 	// LookupTimeout bounds one lookup call to the store. Unset means 100ms.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
+	// ReadRetry sets how the flag source reads a batch of keys again when a value grew while it was read: retry and
+	// backoff. It is a block of its own because retry already means the network retry of the valkey-go client. The
+	// segments do not read this way and ignore it.
+	ReadRetry *ReadRetry `json:"readRetry,omitzero" validate:"omitempty" yaml:"readRetry,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=redis" validate:"-" yaml:"type"`
 
@@ -97,6 +112,9 @@ type ValkeyConnection struct {
 	Atomic *bool `json:"atomic,omitempty" validate:"-" yaml:"atomic,omitempty"`
 	// LookupTimeout bounds one lookup call to the store. Unset means 100ms.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
+	// ReadRetry sets how the flag source reads a batch of keys again when a value grew while it was read: retry and
+	// backoff. It has the same shape as on a valkey connection. The segments do not read this way and ignore it.
+	ReadRetry *ReadRetry `json:"readRetry,omitzero" validate:"omitempty" yaml:"readRetry,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=valkey" validate:"-" yaml:"type"`
 
