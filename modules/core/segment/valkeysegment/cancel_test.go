@@ -32,8 +32,8 @@ type cancelRow struct {
 	timeout time.Duration
 	// callerBound gives the context of the caller a deadline of its own, far before the call timeout.
 	callerBound time.Duration
-	wantClass  valkeysegment.Class
-	cancel     bool
+	wantClass   valkeysegment.Class
+	cancel      bool
 	// withDeadline gives the context of the caller a deadline far behind the call timeout.
 	withDeadline bool
 }
@@ -125,7 +125,7 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 		{
 			name: "deadline of the caller before the timeout", timeout: cancelRemote,
 			callerBound: 50 * time.Millisecond,
-			wantClass: valkeysegment.ClassCanceled, wantErr: context.DeadlineExceeded,
+			wantClass:   valkeysegment.ClassCanceled, wantErr: context.DeadlineExceeded,
 		},
 		{
 			name: "timeout before the deadline of the caller", timeout: 50 * time.Millisecond, withDeadline: true,

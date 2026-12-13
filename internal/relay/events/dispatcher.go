@@ -413,6 +413,10 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		if latest.def.ReadOnly != nil {
 			status.ReadOnly = latest.def.ReadOnly()
 		}
+
+		if latest.def.UsageLost != nil {
+			status.UsageLost = latest.def.UsageLost()
+		}
 	}
 
 	return status

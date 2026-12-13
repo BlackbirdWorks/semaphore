@@ -154,6 +154,43 @@ func TestDispatcher_ReadOnlyStatus(t *testing.T) {
 	}
 }
 
+// TestDispatcher_UsageLostStatus: an exporter that can tell what usage it lost for good shows it in its status and as
+// a counter, read when asked; an exporter that cannot tell shows 0.
+func TestDispatcher_UsageLostStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		lost     events.LostFunc
+		name     string
+		wantLost int64
+	}{
+		{name: "an exporter that cannot tell"},
+		{name: "nothing lost", lost: func() int64 { return 0 }},
+		{name: "lost counts", lost: func() int64 { return 42 }, wantLost: 42},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
+			require.NoError(t, disp.Start(context.Background()))
+
+			expDef := def("a", "v1")
+			expDef.UsageLost = tt.lost
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantLost, statusOf(t, new(disp.Status()), "a").UsageLost)
+
+			metrics := gather(t, disp)
+			want := map[string]string{labelExporter: "a", labelKind: kindFile}
+			assert.InDelta(t, float64(tt.wantLost), find(t, metrics["semaphore_exporter_usage_lost_total"], want).value, 0)
+		})
+	}
+}
+
 // failStep is one flush of a script: the time that passes before it and its answer (nil is a success).
 type failStep struct {
 	err     error

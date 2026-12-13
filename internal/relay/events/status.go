@@ -96,6 +96,10 @@ type ExporterStatus struct {
 	// exporter kind that does not tell.
 	ReadOnly bool  `json:"readOnly"`
 	Dropped  Drops `json:"dropped"`
+	// UsageLost counts the usage increments that the exporter lost for good over its life: refused by the store for
+	// good, or sent and never confirmed (a lost answer whose delivery marker had expired). Any increase is a loss of
+	// counts to alert on. It is read at the time of the request; 0 for an exporter kind that does not tell.
+	UsageLost int64 `json:"usageLost"`
 	// Queued is everything the relay still owes the exporter: the events handed to it that are neither exported nor
 	// dropped. It is memory the relay holds. It can be above the limit of the queue of the exporter, because it
 	// counts the events on their way to that queue too (see Waiting).
