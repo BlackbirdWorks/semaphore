@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 )
 
 // TestExporter_Export_RealServerFlushOutcomes: the four ways a flush can end, on a real server behind a proxy. After
@@ -103,7 +104,12 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 
 				// the pipeline sends the batch again after a failure; after it the store holds the true count, once
 				if tt.wantFirstErr {
-					require.NoError(t, exp.Export(t.Context(), batch), "the next flush settles it")
+					// the client may learn only now that the connection was cut: that flush can fail as an unknown outcome
+					// (the batch stays owed), and the one after it settles it. The counts below are exact either way.
+					if err := exp.Export(t.Context(), batch); err != nil {
+						require.ErrorIs(t, err, valkeyexporter.ErrBatch, "an outcome that is not known stays owed")
+						require.NoError(t, exp.Export(t.Context(), batch), "the flush after it settles it")
+					}
 				}
 
 				assert.Equal(t, map[string]int64{"g": 7}, rig.hash(t, "o"),
