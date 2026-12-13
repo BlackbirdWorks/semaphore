@@ -104,10 +104,14 @@ type Record struct {
 // no answer at all: nobody failed.
 const StatusClientClosed = 499
 
+// StatusNone is the status of a request that ended by a panic before it sent anything (the access log reports 0): the
+// client got no answer, so the line is a server error, not a success.
+const StatusNone = 0
+
 // requestLevel is the level of the line of a request with that status.
 func requestLevel(status int) slog.Level {
 	switch {
-	case status >= http.StatusInternalServerError:
+	case status >= http.StatusInternalServerError || status == StatusNone:
 		return slog.LevelError
 	case status == StatusClientClosed:
 		return slog.LevelDebug
@@ -149,7 +153,7 @@ func Log(ctx context.Context, r *Record) {
 	}
 
 	switch n := r.Status; {
-	case n >= http.StatusInternalServerError:
+	case n >= http.StatusInternalServerError || n == StatusNone:
 		logger.LogAttrs(ctx, level, "Server error", attrs...)
 	case n >= http.StatusBadRequest:
 		logger.LogAttrs(ctx, level, "Client error", attrs...)

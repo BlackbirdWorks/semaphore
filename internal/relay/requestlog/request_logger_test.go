@@ -198,7 +198,7 @@ func TestLog(t *testing.T) {
 				RemoteIP: "10.0.0.1", Host: "relay", UserAgent: "curl", RequestID: "id-1", Size: 7,
 				Latency: 1500 * time.Microsecond,
 			},
-			wantLevel: slog.LevelError, wantMessage: "Server error",
+			wantLevel: slog.LevelError, wantMessage: serverErrorMessage,
 			wantContext: map[string]any{
 				"error": "boom", remoteIP: "10.0.0.1", latency: "1.5ms", hostKey: "relay",
 				fixtures.LogKeyRequest: "POST /v1/eval", statusKey: int64(502), sizeKey: int64(7), userAgent: "curl",
@@ -468,7 +468,7 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 		},
 			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
-			wantMessage: "Server error", wantErr: true},
+			wantMessage: serverErrorMessage, wantErr: true},
 		{
 			name:        "no status is a 200",
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },

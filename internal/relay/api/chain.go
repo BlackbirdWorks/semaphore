@@ -38,7 +38,9 @@ import (
 //  6. the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
-//     above (access log, spans, metrics) then see like any other 500.
+//     above (access log, spans, metrics) then see like any other 500. A panic after the response started cannot be
+//     answered: the recovery logs it and raises http.ErrAbortHandler, so the connection is aborted and the client
+//     sees the cut. The access log and the metrics write their record for that request while the panic goes by.
 //
 // A panic inside a middleware above the recovery (CORS, metrics, access log, request logger) is not recovered here:
 // net/http recovers it per connection, closes that connection and logs through the ErrorLog of the server, which goes
