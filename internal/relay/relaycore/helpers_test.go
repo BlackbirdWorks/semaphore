@@ -367,13 +367,6 @@ func rows[R any](t *testing.T, table map[string]R, body func(t *testing.T, row R
 	}
 }
 
-// inBubble runs the body of a test with one case in a synctest bubble, parallel with the other tests.
-func inBubble(t *testing.T, body func(t *testing.T)) {
-	t.Helper()
-	t.Parallel()
-	synctest.Test(t, body)
-}
-
 func boolInt(b bool) int {
 	if b {
 		return 1

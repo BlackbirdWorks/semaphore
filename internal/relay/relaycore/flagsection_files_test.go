@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -178,6 +179,8 @@ func TestCore_FlagsSection_ColdStartFailingFile(t *testing.T) {
 		caseMissing:   {key: "gone.yaml", files: map[string][]byte{}},
 		"parse error": {key: "bad.yaml", files: map[string][]byte{"bad.yaml": []byte(brokenFile)}},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
+
 		tt.files[sectA] = namedFlagDoc("fa", 1)
 		tt.files[sectC] = namedFlagDoc("fc", 3)
 
@@ -204,12 +207,17 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 	}
 
 	rows(t, map[string]row{
-		caseMissing:   {fail: func(t *testing.T, sect *sectionRig) { sect.remove(t, sectB) }},
+		caseMissing: {fail: func(t *testing.T, sect *sectionRig) {
+			t.Helper()
+			sect.remove(t, sectB)
+		}},
 		"parse error": {fail: func(_ *testing.T, sect *sectionRig) { sect.put(sectB, []byte(brokenFile)) }},
 		"unreadable": {fail: func(t *testing.T, sect *sectionRig) {
+			t.Helper()
 			require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o000))
 		}},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		sect := newSection(t, []string{sectA, sectB, sectC}, nil, map[string][]byte{
 			sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2), sectC: namedFlagDoc("fc", 3),
 		})
@@ -221,7 +229,8 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 		sect.wantServed(t, map[string]string{"fa": "10", "fb": "2", "fc": "3"})
 
 		// the failed file recovers with new content
-		if _, err := os.Stat(filepath.Join(sect.dir, sectB)); err == nil {
+		_, statErr := os.Stat(filepath.Join(sect.dir, sectB))
+		if statErr == nil {
 			require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o600))
 		}
 
@@ -233,7 +242,8 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 // A flag in two files: the later file wins. When the later file fails, its last good definition still wins; the earlier
 // file must not take over.
 func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		sect := newSection(t, []string{sectA, sectB}, nil,
 			map[string][]byte{sectA: namedFlagDoc("dup", 1), sectB: namedFlagDoc("dup", 2)})
 		sect.wantValue(t, "dup", 2)
@@ -257,7 +267,8 @@ func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing
 
 // The segments files of the section follow the same rule.
 func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		query := "f:\n  variations: {on: %d, off: 0}\n  targeting:\n" +
 			"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"
 		sect := newSection(t, []string{sectA}, []string{"s.yaml"},
@@ -283,7 +294,8 @@ func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 
 // A file that leaves the section is dropped at once, with its last good flags.
 func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		sect := newSection(t, []string{sectA, sectB}, nil,
 			map[string][]byte{sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2)})
 		sect.wantValue(t, "fb", 2)
@@ -306,7 +318,8 @@ func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
 // The same holds for a flag set file that names several flag files: the files that read are served, the missing one
 // joins when it appears.
 func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		put := filePut(t, dir)
 		put("flags/a.yaml", namedFlagDoc("fa", 1))

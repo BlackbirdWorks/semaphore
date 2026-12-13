@@ -94,15 +94,7 @@ func runFlags(t *testing.T, store *flagStore) {
 	store.put("flags/b.yaml", flagsYAML(2))
 	store.put("flagsets/one.yaml", []byte(setFileOne))
 
-	cfg := parse(t, store.doc, opts)
-	rdeps, harness := newDepsIn(t, opts, store.bubble)
-
-	if store.tune != nil {
-		store.tune(rdeps)
-	}
-
-	harness.start(t, cfg, rdeps)
-	harness.settle(t)
+	harness := startFlags(t, store.doc, opts, store)
 
 	// 1. a cold start serves the flag set, with no manifest anywhere
 	harness.awaitGeneration(t, 1)
@@ -162,7 +154,8 @@ func runFlags(t *testing.T, store *flagStore) {
 
 // The flag sources on a directory.
 func TestE2E_FlagSourcesFiles(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		put := filePut(t, dir)
 
@@ -252,17 +245,18 @@ func startFlags(t *testing.T, doc string, opts bootstrap.LoadOptions, store *fla
 // A change of flagSets.sources is applied by the reload; a file that names an unknown connection or leaves the flag
 // sources is refused and the relay keeps what it has.
 func TestCore_Reload_DirectSources(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		put := filePut(t, dir)
 		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
 		sources := func(prefixes ...string) string {
-			list := ""
+			list := make([]string, 0, len(prefixes))
 			for _, prefix := range prefixes {
-				list += "    - {connection: src, prefix: " + prefix + "}\n"
+				list = append(list, "    - {connection: src, prefix: "+prefix+"}\n")
 			}
 
-			return conns + quietTail(list, "")
+			return conns + quietTail(strings.Join(list, ""), "")
 		}
 
 		opts := secretOptions(nil)
@@ -294,8 +288,8 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 		harness.wantServes(t, keyOne, flagruntime.RouteUnknown, nil)
 		assert.Empty(t, harness.core.Status().Source.Runtime.PendingRestart)
 
-		// a file that leaves the places as they are asks for no pass: the refresh that follows is the only one. A refresh
-		// first, so that the pass that the last change of the places asked for is over when the count is read.
+		// a file that leaves the places as they are asks for no pass: the refresh that follows is the only one (a refresh
+		// first ends the pass that the last change of the places asked for)
 		_, err := harness.core.Refresh(t.Context())
 		require.NoError(t, err)
 
@@ -359,7 +353,8 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 // The relay registers the flag source series; flagSets.maxObjects fails a pass over the limit, and the error of a build
 // step names the setting.
 func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir, put := seedDirect(t)
 		opts := secretOptions(nil)
 		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
@@ -419,7 +414,8 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 // The `flags` section reloads live: a new entry is read at once, a removed entry takes its flags with it, and a file
 // that has neither the section nor flagSets.sources is refused while the relay keeps what it has.
 func TestCore_Reload_FlagsSection(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		put := filePut(t, dir)
 
@@ -437,12 +433,10 @@ func TestCore_Reload_FlagsSection(t *testing.T) {
 
 		harness.wantServes(t, "", flagruntime.RouteFlagSet, 1)
 
-		// a file that names nothing to read is refused
 		_, parseErr := bootstrap.Parse([]byte(conns+"flagSets:\n  jitter: 0\n"), nil, opts)
 		require.ErrorIs(t, parseErr, bootstrap.ErrMissingValue)
 		require.ErrorIs(t, harness.core.Reload(&bootstrap.Config{Version: bootstrap.Version}), relaycore.ErrNoFlagSets)
 
-		// a second entry is read at once
 		require.NoError(t, harness.core.Reload(parse(
 			t, doc("    - {connection: src, prefix: flags/}\n    - {connection: src, key: more/b.yaml}\n"), opts,
 		)))
@@ -451,7 +445,6 @@ func TestCore_Reload_FlagsSection(t *testing.T) {
 
 		assert.Equal(t, 2, harness.core.Status().FlagSources.Data.Flags)
 
-		// the entry removed: its flags are gone
 		require.NoError(t, harness.core.Reload(parse(t, doc("    - {connection: src, prefix: flags/}\n"), opts)))
 		harness.poll(t)
 		harness.awaitGeneration(t, 3)
@@ -489,6 +482,7 @@ func TestCore_Run_CancelledInAPass(t *testing.T) {
 			deps.Hooks.OnParse = func(flagruntime.ParseEvent) { fire() }
 		}},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		dir, put := seedDirect(t)
 
 		var (
@@ -496,13 +490,14 @@ func TestCore_Run_CancelledInAPass(t *testing.T) {
 			cancel context.CancelFunc
 		)
 
-		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), &flagStore{bubble: true, tune: func(deps *relaycore.Deps) {
+		store := &flagStore{bubble: true, tune: func(deps *relaycore.Deps) {
 			tt.arm(deps, func() {
 				if armed.CompareAndSwap(true, false) {
 					cancel()
 				}
 			})
-		}})
+		}}
+		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), store)
 		harness.awaitGeneration(t, 1)
 
 		put("flags/a.yaml", flagsYAML(5))
@@ -625,12 +620,17 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 	rows(t, map[string]row{
 		"the directory is wiped while running": {
 			// the directory leaves its place in one step: removing it file by file would race with the write
-			wipe: func(t *testing.T, cacheDir string) { require.NoError(t, os.Rename(cacheDir, cacheDir+".gone")) },
+			wipe: func(t *testing.T, cacheDir string) {
+				t.Helper()
+				require.NoError(t, os.Rename(cacheDir, cacheDir+".gone"))
+			},
 			want: cacheOutcome{Restore: cachestate.RestoreEmpty},
 		},
 		// a file the relay did not write is refused: the relay runs without a cache directory and says why
 		"a cached file is corrupt at the start": {
 			damage: func(t *testing.T, cacheDir string) {
+				t.Helper()
+
 				corrupted := 0
 
 				require.NoError(t, filepath.WalkDir(cacheDir, func(path string, entry os.DirEntry, err error) error {
@@ -649,12 +649,14 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 		// the restore reads, the write is refused and counted
 		"the directory is read-only": {
 			damage: func(t *testing.T, cacheDir string) {
+				t.Helper()
 				require.NoError(t, os.Chmod(cacheDir, 0o500))
 				t.Cleanup(func() { _ = os.Chmod(cacheDir, 0o700) })
 			},
 			want: cacheOutcome{Restore: cachestate.RestoreRestored, LastSaveError: deniedWrite},
 		},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		cacheDir := filepath.Join(t.TempDir(), "cache")
 		dir, put := seedDirect(t)
 		doc := fileDocQuiet(dir, cacheDir)
@@ -685,7 +687,6 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 		second := startFlags(t, doc, opts, &flagStore{bubble: true})
 		second.awaitValue(t, keyOne, 5)
 
-		// a change after the start is written to the directory when the relay stops
 		put("flags/a.yaml", flagsYAML(6))
 		second.poll(t)
 		second.awaitValue(t, keyOne, 6)

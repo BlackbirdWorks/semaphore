@@ -62,7 +62,8 @@ func (r *rig) invalid() []flagdata.Problem {
 // A restart while one file of the flags section is gone: the flags that file served before are still served, and the
 // cache keeps them for the next restart; the file loads again when it comes back.
 func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
-	inBubble(t, func(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		cacheDir := filepath.Join(t.TempDir(), "cache")
 		keys := []string{sectA, sectB}
@@ -159,6 +160,7 @@ func TestCore_Restart_FlagSetFileFailingFile(t *testing.T) {
 			wantServed: map[string]string{"fa": "1", "fb": notServed},
 		},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		doc := restartBothFiles(t, tt.after)
 
 		for range 2 {
@@ -183,7 +185,10 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 
 	rows(t, map[string]row{
 		caseMissing: {
-			damage: func(t *testing.T, r *sectionRig) { r.remove(t, segmentsFile) },
+			damage: func(t *testing.T, r *sectionRig) {
+				t.Helper()
+				r.remove(t, segmentsFile)
+			},
 			wantInvalid: []flagdata.Problem{{
 				File: sectionFile + " / segments src/s.yaml", Reason: segmentsGone,
 				Kind: flagdata.ProblemMissing, KeptPrevious: true,
@@ -197,6 +202,7 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 			}},
 		},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		dir := t.TempDir()
 		cacheDir := filepath.Join(t.TempDir(), "cache")
 
@@ -235,6 +241,11 @@ func TestCore_SegmentsFileColdStartRefuses(t *testing.T) {
 		wantInvalid []flagdata.Problem
 	}
 
+	const (
+		setPath = "control/flagsets/one.yaml"
+		segCtl  = "segments control/segments/s.yaml: "
+	)
+
 	flagA := fmt.Appendf(nil, queryFlag, 1)
 	flagSetDoc := func(dir string) string { return fileDocQuiet(dir, "") }
 	section := func(dir string) string { return sectionDoc(dir, "", []string{sectA}, []string{segmentsFile}) }
@@ -255,19 +266,21 @@ func TestCore_SegmentsFileColdStartRefuses(t *testing.T) {
 			wantInvalid: problem(sectionFile, segmentsGone),
 		},
 		"flags section and invalid segments file": {
-			doc: section, fixKey: segmentsFile, files: map[string][]byte{sectA: flagA, segmentsFile: []byte(brokenSegments)},
+			doc: section, fixKey: segmentsFile,
+			files:       map[string][]byte{sectA: flagA, segmentsFile: []byte(brokenSegments)},
 			wantInvalid: problem(sectionFile, "segments src/s.yaml: "+segmentsBroken),
 		},
 		"flag set file and missing segments file": {
 			doc: flagSetDoc, apiKey: keyOne, fixKey: segmentsKey, files: setFiles(nil),
-			wantInvalid: problem("control/flagsets/one.yaml", "segments control/segments/s.yaml: the object does not exist"),
+			wantInvalid: problem(setPath, segCtl+"the object does not exist"),
 		},
 		"flag set file and invalid segments file": {
 			doc: flagSetDoc, apiKey: keyOne, fixKey: segmentsKey,
 			files:       setFiles(map[string][]byte{segmentsKey: []byte(brokenSegments)}),
-			wantInvalid: problem("control/flagsets/one.yaml", "segments control/segments/s.yaml: "+segmentsBroken),
+			wantInvalid: problem(setPath, segCtl+segmentsBroken),
 		},
 	}, func(t *testing.T, tt row) {
+		t.Helper()
 		dir := t.TempDir()
 		put := filePut(t, dir)
 
