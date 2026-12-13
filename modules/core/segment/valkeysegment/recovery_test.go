@@ -2,7 +2,6 @@ package valkeysegment_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -72,7 +71,7 @@ func TestProvider_Lookups_RecoverWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 				var lookupErr *valkeysegment.LookupError
 
-				require.True(t, errors.As(last, &lookupErr), "a typed failure while it recovers: %v", last)
+				require.ErrorAs(t, last, &lookupErr, "a typed failure while it recovers")
 			}
 
 			require.Fail(t, "the provider did not recover", "%v", last)

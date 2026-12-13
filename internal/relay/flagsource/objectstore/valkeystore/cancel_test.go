@@ -109,15 +109,23 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 			select {
 			case err := <-done:
 				require.ErrorIs(t, err, tt.want)
-
-				if errors.Is(tt.want, context.DeadlineExceeded) {
-					fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
-					require.True(t, isFetch)
-					assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason, "a deadline is a timeout, whichever ended first")
-				}
+				assertTimeoutReason(t, err, tt.want)
 			case <-time.After(bound):
 				assert.Fail(t, "the read did not return", "within %s", bound)
 			}
 		})
 	}
+}
+
+// assertTimeoutReason checks that a deadline is a timeout, whichever of the socket and the context ended first.
+func assertTimeoutReason(t *testing.T, err, want error) {
+	t.Helper()
+
+	if !errors.Is(want, context.DeadlineExceeded) {
+		return
+	}
+
+	fetch, isFetch := errors.AsType[*objectstore.FetchError](err)
+	require.True(t, isFetch)
+	assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason)
 }

@@ -102,8 +102,9 @@ func endedBy(err error, call Call, cause error) bool {
 //     call was cancelled, or the error is [context.Canceled], or the provider was shut down and the error is a lost
 //     connection: [ClassCanceled]. It is no timeout and no failure of the store;
 //   - a reply that is not the one of the command: [ClassProtocol];
-//   - the deadline of the caller bounded the call ([Call].CallerBound) and the error is the end of a deadline: [ClassCanceled]
-//     whichever of the socket and the context reported it, so the class never depends on which error came first;
+//   - the deadline of the caller bounded the call ([Call].CallerBound) and the error is the end of a deadline:
+//     [ClassCanceled] whichever of the socket and the context reported it, so the class never depends on which
+//     error came first;
 //   - the timeout of the provider passed while the caller was still waiting, or a network timeout: [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
 //   - anything else (a lost or refused connection): [ClassUnavailable].

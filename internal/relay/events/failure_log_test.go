@@ -186,7 +186,8 @@ func TestDispatcher_UsageLostStatus(t *testing.T) {
 
 			metrics := gather(t, disp)
 			want := map[string]string{labelExporter: "a", labelKind: kindFile}
-			assert.InDelta(t, float64(tt.wantLost), find(t, metrics["semaphore_exporter_usage_lost_total"], want).value, 0)
+			lost := find(t, metrics["semaphore_exporter_usage_lost_total"], want)
+			assert.InDelta(t, float64(tt.wantLost), lost.value, 0)
 		})
 	}
 }

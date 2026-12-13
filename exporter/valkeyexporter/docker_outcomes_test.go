@@ -54,7 +54,7 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				defer release()
 
 				require.Error(t, send(t.Context()))
-				require.Eventually(t, rig.appliedBy(t, "s", "f", 5), faultBound, faultTick)
+				require.Eventually(t, rig.appliedBy(t, "o", "f", 5), faultBound, faultTick)
 				rig.proxy.Cut()
 			},
 			wantAfterFirst: 5,
@@ -73,7 +73,7 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 
 				go func() { done <- send(ctx) }()
 
-				require.Eventually(t, rig.appliedBy(t, "s", "f", 5), faultBound, faultTick)
+				require.Eventually(t, rig.appliedBy(t, "o", "f", 5), faultBound, faultTick)
 				cancel()
 				require.Error(t, <-done)
 			},
@@ -95,17 +95,19 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				used := now().Add(-time.Minute)
 				require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("warm", "w", 1, used)}))
 
-				batch := []exporter.ExportableEvent{usage("s", "f", 5, used)}
+				batch := []exporter.ExportableEvent{usage("o", "f", 5, used)}
+
 				tt.disturb(t, rig, func(ctx context.Context) error { return exp.Export(ctx, batch) })
 
-				assert.Equal(t, tt.wantAfterFirst, rig.hash(t, "s")["f"])
+				assert.Equal(t, tt.wantAfterFirst, rig.hash(t, "o")["f"])
 
 				// the pipeline sends the batch again after a failure; after it the store holds the true count, once
 				if tt.wantFirstErr {
 					require.NoError(t, exp.Export(t.Context(), batch), "the next flush settles it")
 				}
 
-				assert.Equal(t, map[string]int64{"f": 5}, rig.hash(t, "s"), "the true count: never doubled, never short")
+				assert.Equal(t, map[string]int64{"f": 5}, rig.hash(t, "o"),
+					"the true count: never doubled, never short")
 				assert.Zero(t, exp.Dropped(), "an outcome that was not known is settled, not lost")
 				assert.Zero(t, exp.Remembered())
 			})
