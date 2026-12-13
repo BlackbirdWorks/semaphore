@@ -106,7 +106,8 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				if tt.wantFirstErr {
 					// the client may learn only now that the connection was cut: that flush can fail as an unknown outcome
 					// (the batch stays owed), and the one after it settles it. The counts below are exact either way.
-					if err := exp.Export(t.Context(), batch); err != nil {
+					err := exp.Export(t.Context(), batch)
+					if err != nil {
 						require.ErrorIs(t, err, valkeyexporter.ErrBatch, "an outcome that is not known stays owed")
 						require.NoError(t, exp.Export(t.Context(), batch), "the flush after it settles it")
 					}
