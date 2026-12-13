@@ -10,6 +10,9 @@ import (
 // maxSpacingShift caps the spacing of full reads at 1<<6 = 64 passes.
 const maxSpacingShift = 6
 
+// lagLogEvery is the least time between two reports of the start of a lag episode.
+const lagLogEvery = 10 * time.Minute
+
 // minFlaps is the number of consecutive full reads with a changed count offset before full reads are spaced out. A
 // racy count costs one change of the offset and a change back, so it is the adapter that keeps it from being a flap:
 // a read that says [Read.Inconsistent] is recorded but never compared with, or taken as, the offset that flaps count.
@@ -34,8 +37,11 @@ type Set struct {
 	lastFull      time.Duration
 	pendingReason Reason
 	lagSince      time.Duration
+	lagReportedAt time.Duration
 	hasOffset     bool
 	lagging       bool
+	lagReported   bool
+	lagQuiet      bool
 	hasTrusted    bool
 	synced        bool
 	forceFull     bool
@@ -581,7 +587,7 @@ func (s *Set) transitions(before state) Transitions {
 	futureEntered, futureLeft := edges(before.futureSeen, now.futureSeen)
 	noCountEntered, noCountLeft := edges(before.countMissing, now.countMissing)
 	spacedEntered, spacedLeft := edges(before.spaced, now.spaced)
-	lagEntered, lagLeft := edges(before.lagging, now.lagging)
+	lagEntered, lagLeft := s.lagEdges(before.lagging, now.lagging)
 
 	return Transitions{
 		EnteredUnreconciled:   unrecEntered,
@@ -601,6 +607,27 @@ func (s *Set) transitions(before state) Transitions {
 		DeltaUnavailableEntered: entered,
 		DeltaUnavailableCleared: cleared,
 	}
+}
+
+// lagEdges are the edges of the lag episode that a log line reports. An episode that starts within lagLogEvery of the
+// last one reported is not reported, nor is its end: a replica that flaps between caught up and behind costs one line
+// pair for each lagLogEvery, not one for each flip.
+func (s *Set) lagEdges(before, now bool) (bool, bool) {
+	entered, left := edges(before, now)
+	at := s.cfg.Elapsed()
+
+	if entered {
+		s.lagQuiet = s.lagReported && at-s.lagReportedAt < lagLogEvery
+		if !s.lagQuiet {
+			s.lagReported, s.lagReportedAt = true, at
+		}
+	}
+
+	if left && s.lagQuiet {
+		left = false
+	}
+
+	return entered && !s.lagQuiet, left
 }
 
 // edges tells whether a flag went on, or went off, between two states.

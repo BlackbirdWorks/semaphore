@@ -75,7 +75,7 @@ func (s *Store) probeWith(ctx context.Context, prefix string, since int64, withR
 		}
 
 		reply, replied := replyOf(resErr)
-		if replied && refused(reply.Error()) {
+		if replied && (refused(reply.Error()) || unknownRole(reply.Error(), withRole)) {
 			return keysync.Snapshot{}, refusal(reply.Error(), withRole)
 		}
 
@@ -153,11 +153,19 @@ func refusal(text string, withRole bool) error {
 	return fmt.Errorf("%w", keysync.ErrRefused)
 }
 
+// unknownRole tells whether the server does not know ROLE (a renamed or disabled command: the transaction is discarded
+// when the command is queued). It is treated like a refusal of ROLE: the probe is sent without it.
+func unknownRole(text string, withRole bool) bool {
+	lower := strings.ToLower(text)
+
+	return withRole && strings.Contains(lower, "unknown command") && strings.Contains(lower, "'role'")
+}
+
 // nestedFailure is the refusal or the wrong type that a command reports inside the answer of EXEC, nil when none does.
 func nestedFailure(replies []valkey.ValkeyMessage, withRole bool) error {
 	for _, reply := range replies {
 		nested, replied := replyOf(reply.Error())
-		if replied && refused(nested.Error()) {
+		if replied && (refused(nested.Error()) || unknownRole(nested.Error(), withRole)) {
 			return refusal(nested.Error(), withRole)
 		}
 

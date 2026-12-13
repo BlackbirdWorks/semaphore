@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
 
+const unknownRole = "-ERR unknown command 'ROLE', with args beginning with: \r\n"
+
 const refusedRole = "-NOPERM User flags has no permissions to run the 'role' command\r\n"
 
 // The role of the node that answers is read in the transaction of the probe: the newest flag deleted on a primary is
@@ -23,14 +25,18 @@ func TestStore_Get_RoleOfTheNode(t *testing.T) {
 		name        string
 		wantStale   int
 		replica     bool
-		refuseRole  bool
+		roleError   string
 		wantHeld    bool
 		wantLagging bool
 	}{
 		{name: "a primary applies the deletion at once"},
 		{name: "a replica holds the deletion back", replica: true, wantHeld: true, wantStale: 1, wantLagging: true},
 		{
-			name: "a server that refuses ROLE is read as one that may lag", refuseRole: true, wantHeld: true,
+			name: "a server that refuses ROLE is read as one that may lag", roleError: refusedRole, wantHeld: true,
+			wantStale: 1, wantLagging: true,
+		},
+		{
+			name: "a server that does not know ROLE is read as one that may lag", roleError: unknownRole, wantHeld: true,
 			wantStale: 1, wantLagging: true,
 		},
 	}
@@ -57,8 +63,8 @@ func TestStore_Get_RoleOfTheNode(t *testing.T) {
 
 			stub.SetReplica(tt.replica)
 
-			if tt.refuseRole {
-				stub.FailCommand("ROLE", refusedRole)
+			if tt.roleError != "" {
+				stub.FailCommand("ROLE", tt.roleError)
 			}
 
 			stub.Delete(prefixGOFF + "b")

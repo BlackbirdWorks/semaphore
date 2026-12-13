@@ -92,7 +92,7 @@ func failureOf(ctx context.Context, execErr error, cmds []redis.Cmder, withRole 
 
 	for _, err := range errs {
 		reply, replied := errors.AsType[redis.Error](err)
-		if replied && refused(reply.Error()) {
+		if replied && (refused(reply.Error()) || unknownRole(reply.Error(), withRole)) {
 			return refusal(reply.Error(), withRole)
 		}
 
@@ -114,6 +114,14 @@ func refusal(text string, withRole bool) error {
 	}
 
 	return fmt.Errorf("%w", keysync.ErrRefused)
+}
+
+// unknownRole tells whether the server does not know ROLE (a renamed or disabled command: the transaction is discarded
+// when the command is queued). It is treated like a refusal of ROLE: the probe is sent without it.
+func unknownRole(text string, withRole bool) bool {
+	lower := strings.ToLower(text)
+
+	return withRole && strings.Contains(lower, "unknown command") && strings.Contains(lower, "'role'")
 }
 
 // isPrimary tells whether the answer of ROLE, which came in the same transaction as the read, is that of a primary. An

@@ -1,0 +1,320 @@
+package deltaset_test
+
+import (
+	"fmt"
+	"maps"
+	"math/rand/v2"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+)
+
+const (
+	lagSeeds = 50_000
+	lagOps   = 40
+	lagKeys  = 4
+)
+
+// lagRow is one row of the truth: a live item, or (in tombstone mode) a tombstone.
+type lagRow struct {
+	def     string
+	updated int64
+	deleted bool
+}
+
+type lagSnap map[string]lagRow
+
+func (s lagSnap) liveDefs() map[string]string {
+	out := map[string]string{}
+
+	for key, r := range s {
+		if !r.deleted {
+			out[key] = r.def
+		}
+	}
+
+	return out
+}
+
+func (s lagSnap) liveCount() int { return len(s.liveDefs()) }
+
+// lagModel drives one set against a history of the truth: reads come from the current truth (a primary, or a caught-up
+// replica) or from an earlier point of it (a replica that lags).
+type lagModel struct {
+	t       *testing.T
+	rng     *rand.Rand
+	set     *deltaset.Set
+	clk     *elapsed
+	mode    deltaset.Mode
+	history []lagSnap
+	now     int64
+	seed    int
+	trace   []string
+	// served is the highest version served for each key since the last read that may take state back.
+	served map[string]int64
+	// resetPending is true from an operator reset until a primary read or the grace took the older state.
+	resetPending bool
+	mark         int64
+}
+
+func (m *lagModel) truth() lagSnap { return m.history[len(m.history)-1] }
+
+func (m *lagModel) logf(format string, args ...any) { m.trace = append(m.trace, fmt.Sprintf(format, args...)) }
+
+func (m *lagModel) fail(format string, args ...any) {
+	m.t.Helper()
+	require.FailNowf(m.t, "model violation", "seed %d: %s\ntrace:\n%s", m.seed, fmt.Sprintf(format, args...),
+		joinLines(m.trace))
+}
+
+func joinLines(lines []string) string {
+	out := ""
+	for _, l := range lines {
+		out += l + "\n"
+	}
+
+	return out
+}
+
+func (m *lagModel) write() {
+	next := maps.Clone(m.truth())
+	key := fmt.Sprintf("k%d", m.rng.IntN(lagKeys))
+	m.now += int64(1+m.rng.IntN(20)) * 1000
+
+	cur, has := next[key]
+
+	switch {
+	case m.rng.IntN(2) == 0 || !has || cur.deleted:
+		next[key] = lagRow{def: fmt.Sprintf("v%d", m.now), updated: m.now}
+		m.logf("write %s=v%d@%d", key, m.now, m.now)
+	case m.mode == deltaset.TombstoneMode:
+		next[key] = lagRow{updated: m.now, deleted: true}
+		m.logf("tombstone %s@%d", key, m.now)
+	default:
+		delete(next, key)
+		m.logf("delete %s", key)
+	}
+
+	m.history = append(m.history, next)
+}
+
+// reset restores an older state of the store (an operator restore): the old rows with their old update times.
+func (m *lagModel) reset() {
+	old := m.history[m.rng.IntN(len(m.history))]
+	m.history = append(m.history, maps.Clone(old))
+	m.resetPending = true
+	m.logf("reset to an older state")
+}
+
+func (m *lagModel) snapshot(authority deltaset.Authority) (lagSnap, string) {
+	if authority == deltaset.Primary || m.rng.IntN(3) == 0 {
+		return m.truth(), "current"
+	}
+
+	back := 1 + m.rng.IntN(min(4, len(m.history)))
+	idx := max(len(m.history)-1-back, 0)
+
+	return m.history[idx], fmt.Sprintf("back%d", back)
+}
+
+func (m *lagModel) items(snap lagSnap, since int64, full bool) []deltaset.Item {
+	var out []deltaset.Item
+
+	for _, key := range slices.Sorted(maps.Keys(snap)) {
+		r := snap[key]
+		if !full && r.updated < since {
+			continue
+		}
+
+		out = append(out, deltaset.Item{Key: key, Definition: []byte(r.def), Updated: r.updated, Deleted: r.deleted})
+	}
+
+	return out
+}
+
+// pass is one pass of the adapter: plan, read, apply (a delta that answers NeedFull is followed by the full read).
+func (m *lagModel) pass() {
+	authority := deltaset.MayLag
+	if m.rng.IntN(3) == 0 {
+		authority = deltaset.Primary
+	}
+
+	plan := m.set.Plan()
+	snap, from := m.snapshot(authority)
+	before := m.set.Stats()
+	liveBefore := m.set.Live()
+
+	if !plan.Full {
+		res := m.set.Delta(deltaset.Read{Items: m.items(snap, plan.Since, false), Count: snap.liveCount(), HasCount: true})
+		m.logf("delta from %s -> %v", from, res.Outcome)
+
+		if res.Outcome != deltaset.NeedFull {
+			m.check(before, liveBefore, false, deltaset.MayLag, snap)
+
+			return
+		}
+
+		plan.Full = true
+	}
+
+	m.set.Full(deltaset.Read{Items: m.items(snap, 0, true), Count: snap.liveCount(), HasCount: true,
+		Authority: authority})
+	m.logf("full %v from %s (%v)", authority, from, plan.Reason)
+	m.check(before, liveBefore, true, authority, snap)
+}
+
+func (m *lagModel) check(before deltaset.Stats, liveBefore []deltaset.Item, full bool, authority deltaset.Authority,
+	snap lagSnap) {
+	m.t.Helper()
+
+	stats := m.set.Stats()
+	live := m.set.Live()
+	got := map[string]string{}
+	versions := map[string]int64{}
+
+	for _, it := range live {
+		got[it.Key] = string(it.Definition)
+		versions[it.Key] = it.Updated
+	}
+
+	accepted := stats.StaleAccepted > before.StaleAccepted
+	primary := full && authority == deltaset.Primary
+	free := primary || accepted
+
+	// (i) a primary full read of the truth leaves exactly the truth (a primary reads the current truth)
+	if primary {
+		want := m.truth().liveDefs()
+		if !maps.Equal(got, want) {
+			m.fail("after a primary full read held %v, truth %v", got, want)
+		}
+	}
+
+	// (iv) the mark moves back only for a primary read or the grace
+	if stats.HighWater < before.HighWater && !free {
+		m.fail("mark went back %d -> %d", before.HighWater, stats.HighWater)
+	}
+
+	// (iii) a read that may lag removes a held item only when the truth lacks it
+	if !free {
+		for _, it := range liveBefore {
+			if _, ok := got[it.Key]; !ok {
+				_, seen := snap[it.Key]
+				if r, in := m.truth()[it.Key]; in && !r.deleted && !seen && !m.resetPending && it.Updated > top(snap) {
+					m.fail("item %s removed by a read that may lag, truth still has it", it.Key)
+				}
+			}
+		}
+	}
+
+	// (ii) no item is served at a version older than one served before
+	if free {
+		m.served = map[string]int64{}
+	}
+
+	for key := range m.served {
+		if _, ok := versions[key]; !ok {
+			delete(m.served, key)
+		}
+	}
+
+	for key, ver := range versions {
+		if ver < m.served[key] && !m.resetPending {
+			m.fail("item %s served at version %d after %d", key, ver, m.served[key])
+		}
+
+		m.served[key] = max(m.served[key], ver)
+	}
+
+	// (vi) after a read that was older the next plan is a full read
+	if stats.Lagging && !m.set.Plan().Full {
+		m.fail("lagging but the next plan is a delta")
+	}
+
+	if free && primary {
+		m.resetPending = false
+	}
+
+	if accepted {
+		m.resetPending = false
+	}
+}
+
+func runLagSeed(t *testing.T, seed int) {
+	t.Helper()
+
+	rng := rand.New(rand.NewPCG(uint64(seed), 7))
+	mode := deltaset.CountMode
+
+	if seed%2 == 1 {
+		mode = deltaset.TombstoneMode
+	}
+
+	clk := &elapsed{}
+	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: clk.read})
+	require.NoError(t, err)
+
+	m := &lagModel{
+		t: t, rng: rng, set: set, clk: clk, mode: mode, seed: seed, now: 1_000_000,
+		history: []lagSnap{{}}, served: map[string]int64{},
+	}
+
+	for range lagOps {
+		switch n := rng.IntN(10); {
+		case n < 4:
+			m.write()
+		case n == 4 && rng.IntN(6) == 0:
+			m.reset()
+		default:
+			clk.advance(time.Duration(rng.IntN(25)) * time.Second)
+			m.pass()
+		}
+	}
+
+	// liveness: reads of the current truth that may lag but are not older converge within the grace, whatever came
+	// before (a reset included)
+	for range 3 {
+		clk.advance(31 * time.Second)
+		m.pass2()
+	}
+
+	want := m.truth().liveDefs()
+	got := map[string]string{}
+
+	for _, it := range set.Live() {
+		got[it.Key] = string(it.Definition)
+	}
+
+	if !maps.Equal(got, want) {
+		m.fail("no convergence: held %v, truth %v", got, want)
+	}
+}
+
+// pass2 is a full read of the current truth from a node that may lag.
+func (m *lagModel) pass2() {
+	snap := m.truth()
+	m.set.Plan()
+	m.set.Full(deltaset.Read{Items: m.items(snap, 0, true), Count: snap.liveCount(), HasCount: true})
+	m.logf("settle full MayLag current")
+}
+
+func TestSet_LagModel(t *testing.T) {
+	t.Parallel()
+
+	for seed := range lagSeeds {
+		runLagSeed(t, seed)
+	}
+}
+
+func top(s lagSnap) int64 {
+	var out int64
+
+	for _, r := range s {
+		out = max(out, r.updated)
+	}
+
+	return out
+}

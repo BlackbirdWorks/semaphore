@@ -245,3 +245,49 @@ func play(t *testing.T, mode deltaset.Mode, passes []pass) held {
 
 	return got
 }
+
+// A replica that flaps between caught up and behind is reported once for each ten minutes, not once for each flip.
+func TestSet_FullReadOlderThanHeld_Flapping(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		gap         time.Duration
+		wantEntered int
+		wantLeft    int
+	}{
+		{name: "flips each second are one pair", gap: time.Second, wantEntered: 1, wantLeft: 1},
+		{name: "flips each minute are one pair for ten minutes", gap: time.Minute, wantEntered: 10, wantLeft: 10},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, clk := newSet(t, deltaset.TombstoneMode)
+			newA, oldA := item("a", 10*minute, 0, "a2"), item("a", 5*minute, 0, "a1")
+			entered, left := 0, 0
+
+			for i := range 100 {
+				clk.advance(tt.gap)
+
+				one := oldA
+				if i%2 == 1 {
+					one = newA
+				}
+
+				res := set.Full(deltaset.Read{Items: []deltaset.Item{one}, Authority: deltaset.MayLag})
+				if res.Transitions.LaggingEntered {
+					entered++
+				}
+
+				if res.Transitions.LaggingLeft {
+					left++
+				}
+			}
+
+			assert.Equal(t, tt.wantEntered, entered)
+			assert.Equal(t, tt.wantLeft, left)
+		})
+	}
+}
