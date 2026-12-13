@@ -945,10 +945,7 @@ func TestNewErrors(t *testing.T) {
 			core, err := relaycore.New(t.Context(), tcase.build(t), &relaycore.Deps{Secrets: secretOptions(tcase.env)})
 			require.Error(t, err)
 			assert.Nil(t, core)
-
-			if tcase.wantErr != nil {
-				require.ErrorIs(t, err, tcase.wantErr)
-			}
+			require.ErrorIs(t, err, tcase.wantErr)
 
 			if tcase.wantPath != "" {
 				var built *relaycore.BuildError

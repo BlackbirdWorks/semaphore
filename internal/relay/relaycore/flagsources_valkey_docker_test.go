@@ -37,6 +37,6 @@ func TestFlagSourcesValkey_Docker(t *testing.T) {
 			require.NoError(t, admin.Del(context.Background(), key).Err())
 		},
 		doc: "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + address + "\"]\n" +
-			flagTail("    - {connection: src, prefix: flagsets/}\n", ""),
+			quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
 	})
 }

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -619,4 +620,31 @@ func TestMongoFakeServer_OpenCursors(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, ids(t, cursor), 3)
 	assert.Equal(t, 0, srv.OpenCursors(), "a cursor read to its end is gone")
+}
+
+func TestMongoFakeServer_InMemory(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Set(database, "c", bson.D{{Key: fieldID, Value: 1}}, bson.D{{Key: fieldID, Value: 2}})
+
+		client := connect(t, srv.URI(), func(o *options.ClientOptions) {
+			o.SetDialer(srv)
+		})
+
+		cursor, err := client.Database(database).Collection("c").Find(t.Context(), bson.D{})
+		require.NoError(t, err)
+		assert.Equal(t, []any{int64(1), int64(2)}, ids(t, cursor))
+
+		canceled, stop := context.WithCancel(t.Context())
+		stop()
+
+		_, dialErr := srv.DialContext(canceled, "tcp", srv.Host())
+		require.ErrorIs(t, dialErr, context.Canceled)
+
+		srv.Close()
+
+		_, closedErr := srv.DialContext(t.Context(), "tcp", srv.Host())
+		require.Error(t, closedErr)
+	})
 }

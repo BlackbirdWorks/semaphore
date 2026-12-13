@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 func azStoreOn(t *testing.T, handler http.Handler) *azurestore.Store {
@@ -634,4 +635,53 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 
 func cloudSecret() string {
 	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
+}
+
+// A RoundTripper in the config routes Azure Blob requests through memory instead of a real socket, keeps the tracing
+// wrapper around it, and a nil transport leaves the store using its own.
+func TestNew_RoundTripper(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	backend := cloudfake.NewAzure("")
+	require.NoError(t, backend.Put(keyYAML, []byte("from azure memory")))
+
+	network := memhttp.New()
+	network.Handle("azure.test", backend)
+
+	store, err := azurestore.New(&azurestore.Config{
+		AccountName:  cloudfake.AzureAccount,
+		Container:    cloudfake.AzureContainer,
+		Endpoint:     backend.Endpoint("https://azure.test"),
+		AccountKey:   storekit.NewSecret(cloudfake.AzureKey()),
+		Tracing:      tracing.New(provider, nil, nil),
+		RoundTripper: network,
+	})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "from azure memory", string(got.Bytes))
+
+	require.Len(t, network.Requests(), 1)
+	assert.NotEmpty(t, network.Requests()[0].Header.Get("Traceparent"), "the request carries the trace context")
+	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
+
+	plain, err := azurestore.New(&azurestore.Config{
+		AccountName: cloudfake.AzureAccount,
+		Container:   cloudfake.AzureContainer,
+		Endpoint:    backend.Endpoint("https://azure.test"),
+		AccountKey:  storekit.NewSecret(cloudfake.AzureKey()),
+	})
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
+	require.Error(t, err, "its own transport has no host azure.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
 }

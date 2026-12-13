@@ -106,8 +106,8 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 		wantErr error
 		// callerContext makes the context of the Shutdown call
 		callerContext func() (context.Context, context.CancelFunc)
-		wantDeadline  time.Time
 		name          string
+		wantCall      storeCall
 		// endCaller ends the context of the caller once the store has been reached
 		endCaller bool
 	}{
@@ -116,7 +116,9 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 			callerContext: func() (context.Context, context.CancelFunc) {
 				return context.WithDeadline(context.Background(), farDeadline())
 			},
-			endCaller: true, wantErr: resolver.ErrShutdown, wantDeadline: farDeadline().Add(grace),
+			endCaller: true,
+			wantErr:   resolver.ErrShutdown,
+			wantCall:  storeCall{hasLimit: true, deadline: farDeadline().Add(grace)},
 		},
 		{
 			name: "a caller whose context ended before the call and nothing is in flight",
@@ -126,15 +128,16 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 
 				return ctx, cancel
 			},
-			wantErr: resolver.ErrShutdown, wantDeadline: farDeadline().Add(grace),
+			wantErr:  resolver.ErrShutdown,
+			wantCall: storeCall{hasLimit: true, deadline: farDeadline().Add(grace)},
 		},
 		{
 			name:          "a caller without a deadline",
 			callerContext: func() (context.Context, context.CancelFunc) { return context.WithCancel(context.Background()) },
 			// the caller has no deadline: the store's deadline is the grace after the call, counted on the clock of
 			// the resolver and run on the clock of the bubble
-			wantErr:      context.DeadlineExceeded,
-			wantDeadline: bubbleStart().Add(grace),
+			wantErr:  context.DeadlineExceeded,
+			wantCall: storeCall{hasLimit: true, deadline: bubbleStart().Add(grace)},
 		},
 	}
 
@@ -145,7 +148,7 @@ func TestTheShutdownOfTheStoreEndsAtTheFirstDeadlinePlusTheGrace(t *testing.T) {
 			// in a bubble the grace of the caller without a deadline runs on the fake clock: no real wait, and the
 			// deadline of the store's context is an exact instant
 			synctest.Test(t, func(t *testing.T) {
-				runShutdownGraceRow(t, tt.callerContext, tt.endCaller, tt.wantErr, tt.wantDeadline, grace)
+				runShutdownGraceRow(t, tt.callerContext, tt.endCaller, tt.wantErr, tt.wantCall, grace)
 			})
 		})
 	}
@@ -156,7 +159,7 @@ func runShutdownGraceRow(
 	callerContext func() (context.Context, context.CancelFunc),
 	endCaller bool,
 	wantErr error,
-	wantDeadline time.Time,
+	wantCall storeCall,
 	grace time.Duration,
 ) {
 	t.Helper()
@@ -185,9 +188,7 @@ func runShutdownGraceRow(
 
 	receive(t, store.entered, &call, "the store's Shutdown was never called")
 
-	assert.True(t, call.hasLimit, "the context of the store has a deadline")
-
-	assert.Equal(t, wantDeadline, call.deadline.UTC())
+	assert.Equal(t, wantCall, storeCall{hasLimit: call.hasLimit, deadline: call.deadline.UTC()})
 
 	if endCaller {
 		cancel()

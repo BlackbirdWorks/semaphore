@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -303,4 +304,34 @@ func signed() string {
 	return "AWS4-HMAC-SHA256 Credential=" + testsecret.Decode(
 		"QUtJQVRFU1Q=",
 	) + "/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
+}
+
+// NewHandler serves DynamoDB requests through an in-memory transport with no listener.
+func TestNewHandler(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.NewHandler()
+	srv.SetTable("t", `{"a":{"S":"1"}}`)
+
+	network := memhttp.New()
+	network.Handle("ddb.test", srv)
+
+	client := &http.Client{Transport: network}
+
+	req, err := http.NewRequestWithContext(
+		t.Context(), http.MethodPost, "https://ddb.test/", strings.NewReader(tableBody),
+	)
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", scanTarget)
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.JSONEq(t, `{"Count":1,"Items":[{"a":{"S":"1"}}]}`, string(out))
 }

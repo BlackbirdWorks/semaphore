@@ -35,7 +35,7 @@ func TestCore_HTTPTransport_KeepsTheTracing(t *testing.T) {
 		deps.HTTPTransport = network
 
 		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://flags.test", "") +
-			flagTail(httpSources("web", "sets/one.yaml"), "")
+			flagTail(httpSources("web", "sets/one.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)

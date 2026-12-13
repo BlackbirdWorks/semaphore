@@ -338,6 +338,18 @@ func TestStore_TLSConfig(t *testing.T) {
 				{advance: 1 * time.Second, wantSerial: 2, wantReads: 4},
 			},
 		},
+		{
+			name:        "zero interval uses DefaultInterval",
+			wantReloads: 1,
+			interval:    0,
+			steps: []step{
+				{
+					advance: tlscert.DefaultInterval - time.Nanosecond,
+					change:  replace(second), wantSerial: 1, wantReads: 2,
+				},
+				{advance: time.Nanosecond, wantSerial: 2, wantReads: 4},
+			},
+		},
 	}
 
 	for _, tt := range tests {

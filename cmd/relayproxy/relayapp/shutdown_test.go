@@ -665,18 +665,26 @@ func labelled(label string) string {
 func TestRun_ShutdownSettingsOfTheFile(t *testing.T) {
 	t.Parallel()
 
+	type wantResult struct {
+		timeout  time.Duration
+		code     int
+		draining bool
+	}
+
 	tests := []struct {
-		name        string
-		extra       string
-		wantLog     string
-		wantTimeout time.Duration
+		name  string
+		extra string
+		want  wantResult
 	}{
 		{
-			name: "a timeout", extra: "server:\n  shutdown: {timeout: 1m}\n", wantTimeout: time.Minute,
+			name:  "a timeout",
+			extra: "server:\n  shutdown: {timeout: 1m}\n",
+			want:  wantResult{timeout: time.Minute, code: 0, draining: false},
 		},
 		{
-			name: "a short drain delay passes", extra: "server:\n  shutdown: {drainDelay: 1ms}\n",
-			wantTimeout: bootstrap.DefaultShutdownTimeout, wantLog: "shutdown: draining, still serving",
+			name:  "a short drain delay passes",
+			extra: "server:\n  shutdown: {drainDelay: 1ms}\n",
+			want:  wantResult{timeout: bootstrap.DefaultShutdownTimeout, code: 0, draining: true},
 		},
 	}
 	for _, tt := range tests {
@@ -687,12 +695,12 @@ func TestRun_ShutdownSettingsOfTheFile(t *testing.T) {
 			rig.awaitGeneration(1)
 			rig.cancel()
 
-			assert.Equal(t, tt.wantTimeout, rig.awaitTimeout())
-			assert.Equal(t, 0, rig.awaitCode())
-
-			if tt.wantLog != "" {
-				assert.Contains(t, rig.stderr.String(), tt.wantLog)
+			got := wantResult{
+				timeout:  rig.awaitTimeout(),
+				code:     rig.awaitCode(),
+				draining: strings.Contains(rig.stderr.String(), "shutdown: draining, still serving"),
 			}
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }

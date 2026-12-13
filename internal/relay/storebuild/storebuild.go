@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -120,9 +121,9 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 // Option changes the setting of the store of a connection after it was made from the bootstrap file.
 type Option func(*httpstore.Config)
 
-// WithRoundTripper makes the stores of the http, github, gitlab and bitbucket connections send their requests through
-// rt instead of their own transport. It is for tests: the TLS, client and dial settings of the connection do not apply
-// to rt. The tracing wrapper stays around it. A nil rt changes nothing.
+// WithRoundTripper makes the stores of the http, github, gitlab, bitbucket, azureBlobStorage and kubernetesConfigMap
+// connections send their requests through rt instead of their own transport. It is for tests: the TLS, client and dial
+// settings of the connection do not apply to rt. The tracing wrapper stays around it. A nil rt changes nothing.
 func WithRoundTripper(rt http.RoundTripper) Option {
 	return func(cfg *httpstore.Config) {
 		if rt != nil {
@@ -355,15 +356,22 @@ func GCS(
 // Azure builds the store of an azureBlobStorage connection.
 func Azure(
 	conn *bootstrap.AzureBlobStorageConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	over ...Option,
 ) (*azurestore.Store, error) {
 	key, err := resolveCredential(conn.AccountKey, opts)
 	if err != nil {
 		return nil, fmt.Errorf("accountKey: %w", err)
 	}
 
+	var httpCfg httpstore.Config
+	for _, apply := range over {
+		apply(&httpCfg)
+	}
+
 	store, err := azurestore.New(&azurestore.Config{
 		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
 		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
+		RoundTripper: httpCfg.RoundTripper,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
@@ -451,16 +459,23 @@ func Valkey(
 // account of the pod. With the providers enabled its requests, and its watch streams, are traced.
 func ConfigMap(
 	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	over ...Option,
 ) (*configmapstore.Store, error) {
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
+	var httpCfg httpstore.Config
+	for _, apply := range over {
+		apply(&httpCfg)
+	}
+
 	store, err := configmapstore.New(&configmapstore.Config{
 		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
 		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Kubeconfig: conn.Kubeconfig, KubeContext: conn.Context,
+		RoundTripper: httpCfg.RoundTripper,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)
@@ -469,11 +484,25 @@ func ConfigMap(
 	return store, nil
 }
 
+// MongoOption changes the configuration of a MongoDB store when built by [MongoDB].
+type MongoOption func(*mongostore.Config)
+
+// WithMongoDialer makes the store of a mongodb connection dial through dial instead of opening TCP connections with the
+// driver's default dialer. It is for tests (they connect over an in-memory pipe). A nil dial changes nothing.
+func WithMongoDialer(dial func(ctx context.Context, network, address string) (net.Conn, error)) MongoOption {
+	return func(cfg *mongostore.Config) {
+		if dial != nil {
+			cfg.DialContext = dial
+		}
+	}
+}
+
 // MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The store
 // keeps the logger that ctx carries ([logctx.From]); it receives the one line about the documents of a collection that
 // are not flags.
 func MongoDB(
 	ctx context.Context, conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	over ...MongoOption,
 ) (*mongostore.Store, error) {
 	uri, err := resolveCredential(conn.URI, opts)
 	if err != nil {
@@ -485,10 +514,15 @@ func MongoDB(
 		return nil, err
 	}
 
-	store, err := mongostore.New(&mongostore.Config{
+	cfg := &mongostore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), Client: conn.Client, URI: uri, Database: conn.Database,
 		CABundlePEM: caBundle, MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
-	})
+	}
+	for _, apply := range over {
+		apply(cfg)
+	}
+
+	store, err := mongostore.New(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("mongodb store: %w", err)
 	}

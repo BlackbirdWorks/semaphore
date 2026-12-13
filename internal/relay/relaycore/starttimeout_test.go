@@ -139,7 +139,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 
 		sources := httpSources("fast", "sets/one.yaml") + httpSources("slow", "sets/two.yaml")
 		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") +
-			"  slow:\n" + httpConn("https://slow.test", "") + flagTail(sources, "")
+			"  slow:\n" + httpConn("https://slow.test", "") + flagTail(sources)
 
 		harness.start(t, parse(t, doc, opts), deps)
 
@@ -194,13 +194,12 @@ func TestE2E_StartTimeoutCutsAHungListingAndSaysSo(t *testing.T) {
 		}
 	})
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+	opts := secretOptions(map[string]string{httpTokenEnv: httpToken()})
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") +
 		"  slow: {type: redis, addresses: [\"" + listener.Addr().String() + "\"]}\n" +
-		flagTail(httpSources("fast", "sets/one.yaml")+"    - {connection: slow, prefix: sets/}\n", "")
+		quietTail(httpSources("fast", "sets/one.yaml")+"    - {connection: slow, prefix: sets/}\n", "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 

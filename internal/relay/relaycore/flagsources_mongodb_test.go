@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -17,54 +18,54 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// A mongodb connection that cannot be built (a URI the driver refuses) stops the start and names the connection, and
-// not the URI.
-func TestFlagSourcesMongoDB_BuildFailureNamesTheConnection(t *testing.T) {
+// A mongodb connection whose URI the driver refuses or whose read preference is not primary stops the start and names
+// the connection and reason, never the URI.
+func TestFlagSourcesMongoDB_BuildErrors(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(
-		map[string]string{hookEnv: hookURL, mongoURIEnv: "http://user:" + testsecret.Decode("UExBTlRFRA==") + "@h"},
-	)
-	deps, _ := newDeps(t, opts)
+	tests := []struct {
+		name     string
+		uri      string
+		wantText string
+		noHost   bool
+	}{
+		{
+			name:     "invalid URI",
+			uri:      "http://user:" + testsecret.Decode("UExBTlRFRA==") + "@h",
+			wantText: "mongodb store",
+		},
+		{
+			name:     "secondary read preference",
+			uri:      "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
+			wantText: "read preference other than primary",
+			noHost:   true,
+		},
+	}
 
-	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
-		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
-	require.Error(t, err)
+			opts := secretOptions(map[string]string{mongoURIEnv: tt.uri})
+			deps := &relaycore.Deps{Secrets: opts}
 
-	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
-	require.True(t, ok)
-	assert.Equal(t, "connections.repo", buildErr.Path)
-	assert.Contains(t, err.Error(), "mongodb store")
-	assert.NotContains(t, err.Error(), "PLANTED")
-}
+			doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+				"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
 
-// A URI that asks to read from a secondary is refused at the start: a secondary can lag and serve an older state. The
-// error names the connection and the reason, and not the URI.
-func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
-	t.Parallel()
+			_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+			require.Error(t, err)
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
-		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
-	})
-	deps, _ := newDeps(t, opts)
+			buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+			require.True(t, ok)
+			assert.Equal(t, "connections.repo", buildErr.Path)
+			assert.Contains(t, err.Error(), tt.wantText)
+			assert.NotContains(t, err.Error(), "PLANTED")
 
-	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
-		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
-
-	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
-	require.Error(t, err)
-
-	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
-	require.True(t, ok)
-	assert.Equal(t, "connections.repo", buildErr.Path)
-	assert.Contains(t, err.Error(), "read preference other than primary")
-	assert.NotContains(t, err.Error(), "PLANTED")
-	assert.NotContains(t, err.Error(), "127.0.0.1")
+			if tt.noHost {
+				assert.NotContains(t, err.Error(), "127.0.0.1")
+			}
+		})
+	}
 }
 
 // A mongodb connection whose URI turns the verification of the server certificate off is said once at the start, with
@@ -72,15 +73,12 @@ func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
 func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
 		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 		"MONGO_OK":  "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
 	})
-	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	deps.Logger = logger
+	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  weak:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
 		"  sound:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_OK}\n" +
@@ -112,18 +110,15 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
 		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 	})
-	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	deps.Logger = logger
+	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  segonly:\n    type: mongodb\n    database: flags\n" +
 		"    uri: {fromEnv: MONGO_URI}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
-		flagTail("    - {connection: files, prefix: flagsets/}\n", "")
+		quietTail("    - {connection: files, prefix: flagsets/}\n", "")
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.NoError(t, err)
@@ -145,35 +140,38 @@ func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 // incremental one, the status would list neither.
 func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.SetClock(1_800_000_000_000)
+		srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
 
-	srv := mongofake.New(t)
-	srv.SetClock(1_800_000_000_000)
-	srv.AddIndex("flags", "sets", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
+		definition := append(flagDoc(7), bson.E{Key: fieldUpdated, Value: bson.DateTime(1_799_999_000_000)})
 
-	definition := append(flagDoc(7), bson.E{Key: fieldUpdated, Value: bson.DateTime(1_799_999_000_000)})
+		srv.Set("flags", "sets", definition)
+		srv.Set("flags", "plain", definition)
+		srv.AddIndex("flags", "bare", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
+		srv.Set("flags", "bare", flagDoc(7))
 
-	srv.Set("flags", "sets", definition)
-	srv.Set("flags", "plain", definition)
-	srv.AddIndex("flags", "bare", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
-	srv.Set("flags", "bare", flagDoc(7))
+		opts := secretOptions(map[string]string{mongoURIEnv: srv.URI()})
+		doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+			"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n    - {connection: repo, key: plain.json}\n" +
+			"    - {connection: repo, key: bare.json}\n" +
+			"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
-	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
-		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n    - {connection: repo, key: plain.json}\n" +
-		"    - {connection: repo, key: bare.json}\n" +
-		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+		harness := startFlags(t, doc, opts, &flagStore{
+			bubble: true,
+			tune:   func(deps *relaycore.Deps) { deps.MongoDialer = srv.DialContext },
+		})
+		harness.awaitGeneration(t, 1)
 
-	harness := startFlags(t, doc, opts, &flagStore{})
-	harness.awaitGeneration(t, 1)
-
-	incremental := harness.core.Status().Incremental
-	require.Len(t, incremental, 1)
-	assert.Equal(t, "repo", incremental[0].Connection)
-	require.Len(t, incremental[0].Files, 2, "the collection without the index is not an incremental file")
-	assert.Equal(t, "bare", incremental[0].Files[0].File)
-	assert.Equal(t, "documentsWithoutUpdateTime", incremental[0].Files[0].Reason, "a document has no update time")
-	assert.Equal(t, "sets", incremental[0].Files[1].File)
-	assert.Empty(t, incremental[0].Files[1].Reason, "a file read by deltas has no reason")
-	assert.True(t, incremental[0].Files[1].StoreClockSupplied)
+		incremental := harness.core.Status().Incremental
+		require.Len(t, incremental, 1)
+		assert.Equal(t, "repo", incremental[0].Connection)
+		require.Len(t, incremental[0].Files, 2, "the collection without the index is not an incremental file")
+		assert.Equal(t, "bare", incremental[0].Files[0].File)
+		assert.Equal(t, "documentsWithoutUpdateTime", incremental[0].Files[0].Reason, "a document has no update time")
+		assert.Equal(t, "sets", incremental[0].Files[1].File)
+		assert.Empty(t, incremental[0].Files[1].Reason, "a file read by deltas has no reason")
+		assert.True(t, incremental[0].Files[1].StoreClockSupplied)
+	})
 }

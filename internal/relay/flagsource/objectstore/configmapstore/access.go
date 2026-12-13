@@ -128,8 +128,17 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 	base := storekit.NewCloudTransport(cfg.Host)
 	base.TLSClientConfig = tlsCfg
 
+	var transport http.RoundTripper = base
+
+	if c.RoundTripper != nil {
+		base.CloseIdleConnections()
+
+		base = nil
+		transport = c.RoundTripper
+	}
+
 	cfg.TLSClientConfig = rest.TLSClientConfig{}
-	cfg.Transport = newAnswerCap(storekit.WholeObjectsOnly(base))
+	cfg.Transport = newAnswerCap(storekit.WholeObjectsOnly(transport))
 
 	if tokenFile != "" {
 		cfg.Transport = newFileToken(cfg.Transport, tokenFile)

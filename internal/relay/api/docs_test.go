@@ -407,15 +407,41 @@ func Test_Upload(t *testing.T) {
 			)
 			require.NoError(t, err)
 			postReq.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
+
+			beforeServe := time.Now()
 			resp, err := testclient.New(t).Do(postReq)
+			afterServe := time.Now()
+
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			first, set := watched.firstDeadline()
 			require.True(t, set, "the server sets a read deadline when it starts to read a request")
-			assert.Equal(t, tt.wantDeadline, !first.IsZero(),
-				"the server arms its own read deadline (before any handler) only with a read timeout, got %v", first)
+
+			if tt.wantDeadline {
+				assert.False(
+					t,
+					first.Before(beforeServe.Add(serveTimeout)),
+					"the server read deadline is at least ReadTimeout (%v), got %v",
+					serveTimeout,
+					first,
+				)
+				assert.False(
+					t,
+					first.After(afterServe.Add(serveTimeout)),
+					"the server read deadline is at most ReadTimeout (%v), got %v",
+					serveTimeout,
+					first,
+				)
+			} else {
+				assert.True(
+					t,
+					first.IsZero(),
+					"the server clears its read deadline when ReadTimeout is 0, got %v",
+					first,
+				)
+			}
 
 			if !tt.wantEnded {
 				return

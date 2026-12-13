@@ -78,7 +78,7 @@ func TestE2E_FlagSourcesS3(t *testing.T) {
 	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
 		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n" +
-		"      secretAccessKey: {fromEnv: SK}\n" + flagTail("    - {connection: src, prefix: flagsets/}\n", "")
+		"      secretAccessKey: {fromEnv: SK}\n" + quietTail("    - {connection: src, prefix: flagsets/}\n", "")
 
 	store := &flagStore{
 		env: map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey},
@@ -144,7 +144,7 @@ func TestE2E_FlagSourcesS3Restart(t *testing.T) {
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
 		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n" +
 		"      secretAccessKey: {fromEnv: SK}\n    retry: {maxAttempts: 1}\n" +
-		flagTail("    - {connection: src, prefix: flagsets/}\n", t.TempDir())
+		quietTail("    - {connection: src, prefix: flagsets/}\n", t.TempDir())
 
 	runFlagsRestart(t, &flagsRestart{
 		store: &flagStore{
@@ -192,13 +192,12 @@ func TestE2E_FlagSourcesS3RequestLimit(t *testing.T) {
 			clk := &steppedClock{}
 			clk.at.Store(clock.Now().UnixNano())
 
-			hookURL, _ := hookServer(t)
-			env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL}
+			env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}
 
 			srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
 			srv.PutObject(t, bucket, "flagsets/one.yaml", []byte(setFileOne))
 
-			doc := s3Doc(srv, bucket, tt.limit, flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
+			doc := s3Doc(srv, bucket, tt.limit, quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 			opts := secretOptions(env)
 			deps, harness := newDeps(t, opts)
@@ -265,10 +264,9 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 	bucket := srv.CreateBucket(t, "relaycore-reqs")
 	wire := &requestCounter{next: testclient.New(t).Transport}
 
-	doc := s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
+	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
-	hookURL, _ := hookServer(t)
-	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL}
+	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}
 	opts := secretOptions(env)
 
 	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
@@ -407,12 +405,10 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 		return "version: 2\nconnections:\n  src:\n    type: s3" + awsDoc + "    bucket: " + bucket +
 			"\n    pathStyle: true\n  events:\n    type: sqs" + awsDoc + "    queueUrl: " + *created.QueueUrl + "\n" +
 			"flagSets:\n  jitter: 0\n  sources:\n    - {connection: src, prefix: flagsets/}\n" + setting +
-			"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
-			hookEnv + "}}\n"
+			"exporters:\n  tracked: {kind: log}\n"
 	}
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 
 	deps, harness := newDeps(t, opts)
 	wire := &requestCounter{next: testclient.New(t).Transport}
@@ -600,8 +596,7 @@ func TestE2E_FlagsSectionS3(t *testing.T) {
 	bucket := srv.CreateBucket(t, "plain")
 	wire := &requestCounter{next: testclient.New(t).Transport}
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 
 	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
 
@@ -610,7 +605,7 @@ func TestE2E_FlagsSectionS3(t *testing.T) {
 		bucket,
 		"",
 		"flagSets:\n  jitter: 0\nflags:\n  sources:\n    - {connection: src, prefix: flags/}\n"+
-			"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: "+hookEnv+"}}\n",
+			"exporters:\n  tracked: {kind: log}\n",
 	)
 
 	deps, harness := newDeps(t, opts)
@@ -676,10 +671,9 @@ func TestE2E_FlagSourcesS3RequestsMetric(t *testing.T) {
 	srv.PutObject(t, bucket, "flags/a.yaml", flagsYAML(1))
 	srv.PutObject(t, bucket, "flagsets/one.yaml", []byte(setFileOne))
 
-	hookURL, _ := hookServer(t)
-	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL}
+	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}
 	opts := secretOptions(env)
-	doc := s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
+	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 	deps, harness := newDeps(t, opts)
 	registry := prom.NewRegistry()
@@ -724,7 +718,7 @@ func TestE2E_FlagSourcesS3Traces(t *testing.T) {
 	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
 		"    credentials:\n      type: static\n      accessKeyId: {fromEnv: AK}\n" +
-		"      secretAccessKey: {fromEnv: SK}\n" + flagTail("    - {connection: src, prefix: flagsets/}\n", "")
+		"      secretAccessKey: {fromEnv: SK}\n" + quietTail("    - {connection: src, prefix: flagsets/}\n", "")
 
 	store := &flagStore{
 		env: map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey},

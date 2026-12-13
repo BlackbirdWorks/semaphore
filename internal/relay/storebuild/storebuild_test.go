@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 // The documents and values the tests of the stores of the connections use.
@@ -30,6 +33,7 @@ const (
 	azDocHead    = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
 		"    container: control\n"
 	tcAccountkey = "accountKey"
+	flagFileKey  = "flags/a.yaml"
 )
 
 var errNoFile = errors.New("file does not exist")
@@ -284,4 +288,87 @@ func azKeyBase64() string {
 // canaryToken returns the fake value that the tests use.
 func canaryToken() string {
 	return testsecret.Decode("dG9rZW4tQ0FOQVJZLXZhbHVl")
+}
+
+// WithRoundTripper routes Azure Blob requests through the given transport, and a nil transport leaves the store with
+// its own.
+func TestAzure_WithRoundTripper(t *testing.T) {
+	t.Parallel()
+
+	backend := cloudfake.NewAzure("")
+	require.NoError(t, backend.Put(flagFileKey, []byte("name: a\n")))
+
+	network := memhttp.New()
+	network.Handle("azure.test", backend)
+
+	opts := options(envMap{envToken: cloudfake.AzureKey()}, nil)
+	doc := "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n" +
+		"    accountName: " + cloudfake.AzureAccount + "\n" +
+		"    container: " + cloudfake.AzureContainer + "\n" +
+		"    endpoint: " + backend.Endpoint("https://azure.test") + "\n" +
+		"    accountKey: {fromEnv: TOKEN}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.Azure(
+		cfg.Connections["g"].Cloud.Azure, opts, tracing.Providers{}, storebuild.WithRoundTripper(network),
+	)
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+	assert.NotEmpty(t, network.Requests())
+
+	plain, err := storebuild.Azure(
+		cfg.Connections["g"].Cloud.Azure, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+	)
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.Error(t, err, "its own transport has no host azure.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
+}
+
+// WithRoundTripper routes ConfigMap requests through the given transport, and a nil transport leaves the store with
+// its own.
+func TestConfigMap_WithRoundTripper(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	api.Create("flags", "sets", map[string]string{flagFileKey: "name: a\n"})
+
+	network := memhttp.New()
+	network.HandleStream("kube.test", api)
+
+	opts := options(envMap{}, nil)
+	doc := "version: 2\nconnections:\n  k:\n    type: kubernetesConfigMap\n" +
+		"    namespace: flags\n    configMap: sets\n    endpoint: https://kube.test\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.ConfigMap(
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(network),
+	)
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+	assert.NotEmpty(t, network.Requests())
+
+	plain, err := storebuild.ConfigMap(
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+	)
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.Error(t, err, "its own transport has no host kube.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
 }

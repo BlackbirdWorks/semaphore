@@ -46,11 +46,10 @@ func TestE2E_FlagSourceS3FirstReadFailsThenReads(t *testing.T) {
 	srv := gopherstack.Connect(t)
 	bucket := gopherstack.UniqueName(t, "late")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 	deps, harness := newDeps(t, opts)
 
-	doc := s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
+	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 	harness.start(t, parse(t, doc, opts), deps)
 
@@ -88,11 +87,10 @@ func TestE2E_FlagSourceS3EmptyBucketIsRead(t *testing.T) {
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "empty")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 	deps, harness := newDeps(t, opts)
 
-	doc := s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
+	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 	harness.start(t, parse(t, doc, opts), deps)
 
@@ -115,12 +113,11 @@ func TestE2E_FlagSourceS3NeverReadFailsTheStart(t *testing.T) {
 	srv := gopherstack.Connect(t)
 	bucket := gopherstack.UniqueName(t, "never")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
+	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 	deps, harness := newDeps(t, opts)
 
 	doc := strings.Replace(
-		s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", "")),
+		s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", "")),
 		"version: 2\n", "version: 2\nstartTimeout: 3s\n", 1,
 	)
 
@@ -232,12 +229,11 @@ func TestE2E_FlagSourceValkeyUnreachableAtStart(t *testing.T) {
 
 	front := newGate(t, address)
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	opts := secretOptions(nil)
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + front.listener.Addr().String() +
-		"\"]\n" + flagTail("    - {connection: src, prefix: flagsets/}\n", "")
+		"\"]\n" + quietTail("    - {connection: src, prefix: flagsets/}\n", "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"strings"
 	"sync"
 	"time"
@@ -78,6 +79,8 @@ type Config struct {
 	Logger *slog.Logger
 	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
 	Jitter func() float64
+	// DialContext opens the TCP connections of the MongoDB client; nil uses the default dialer of the driver.
+	DialContext func(ctx context.Context, network, address string) (net.Conn, error)
 	// Client holds optional MongoDB client settings decoded strictly by [mongoclient.ApplyClient].
 	Client map[string]any
 	// URI is the connection string. It holds the user and the password, and is never printed.
@@ -243,6 +246,10 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
+	if c.DialContext != nil {
+		opts.SetDialer(dialerFunc(c.DialContext))
+	}
+
 	// Seam of the command spans: when the stock OpenTelemetry instrumentation of driver v2 is released, attach its
 	// monitor here with opts.SetMonitor, built from c.Tracing, with the command attribute off and the message of a
 	// failed command replaced (the server quotes the command in it). Until then MongoDB commands have no client span.
@@ -280,6 +287,12 @@ func (s *Store) Close(ctx context.Context) error {
 
 // CloseIdleConnections does nothing: the driver owns its pool and closes the idle connections by itself.
 func (*Store) CloseIdleConnections() {}
+
+type dialerFunc func(context.Context, string, string) (net.Conn, error)
+
+func (d dialerFunc) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	return d(ctx, network, address)
+}
 
 // CollectionOf is the collection of a key, and false for a key that names none: the key is the name of the collection
 // and [KeySuffix].

@@ -25,6 +25,10 @@ type Config struct {
 	// Azure SDK has no tracing of its own for the blob client (azblob starts no span, so azotel would record nothing).
 	// The zero value instruments nothing.
 	Tracing tracing.Providers
+	// RoundTripper replaces the transport of the store, with its dialer and its connection pool: the tracing wrapper
+	// of Tracing and WholeObjectsOnly stay around it. Nil means the cloud transport of the store. It is for a caller
+	// that owns the wire, such as a test that serves the requests from memory.
+	RoundTripper http.RoundTripper
 	// AccountName is the storage account. It builds the default endpoint, and it is the account of the key.
 	AccountName string
 	// Container is the container of the blobs.
@@ -84,9 +88,18 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w", err)
 	}
 
+	var base http.RoundTripper = transport
+
+	if cfg.RoundTripper != nil {
+		transport.CloseIdleConnections()
+
+		transport = nil
+		base = cfg.RoundTripper
+	}
+
 	opts := &container.ClientOptions{}
 	opts.Transport = &azureTransport{
-		client: storekit.NewCloudClient(cfg.Tracing.Transport(storekit.WholeObjectsOnly(transport))),
+		client: storekit.NewCloudClient(cfg.Tracing.Transport(storekit.WholeObjectsOnly(base))),
 	}
 	// a negative value is one try and no retry: the reader owns the retries
 	opts.Retry.MaxRetries = -1
@@ -97,7 +110,9 @@ func New(cfg *Config) (*Store, error) {
 
 	client, err := newAzureContainer(url, cfg, opts)
 	if err != nil {
-		transport.CloseIdleConnections()
+		if transport != nil {
+			transport.CloseIdleConnections()
+		}
 
 		return nil, err
 	}
@@ -151,7 +166,11 @@ func (s *Store) Format(f fmt.State, _ rune) {
 }
 
 // CloseIdleConnections closes the idle connections of the client.
-func (s *Store) CloseIdleConnections() { s.transport.CloseIdleConnections() }
+func (s *Store) CloseIdleConnections() {
+	if s.transport != nil {
+		s.transport.CloseIdleConnections()
+	}
+}
 
 // Get implements [objectstore.ObjectStore]. See [Store] for the rules.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
