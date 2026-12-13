@@ -62,7 +62,7 @@ new-checkout:
 
 The relay asks for the length of the values first and then reads them. A value that grew in between makes it read the
 keys again. By default it does that up to three more times, one after the other, and then the pass fails and the next poll
-tries again (before this setting it was up to five tries in all). `readRetry` changes this on the connection:
+tries again. `readRetry` changes this on the connection:
 
 ```yaml
 connections:
@@ -74,6 +74,7 @@ connections:
       backoff: 50ms   # pause between two tries; leave it out for none
 ```
 
+The pause comes before each new try of a batch of up to 1000 keys, so the most it adds is the number of batches times `retry` times `backoff`.
 The tries and the pauses all stay inside the deadline of the pass: a pass that is cancelled or runs out of time ends at
 once, even in a pause. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
 on a valkey connection already means the client's retry of a failed read.
@@ -94,7 +95,7 @@ A single server needs nothing more. For a cluster, add `+cluster|slots` to the l
 
 The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
 
-A key that changes at every one of the five reads of a poll is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
+A key that changes at every read of a poll (four by default, see `readRetry`) is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
 
 ### The index: a sorted set `<prefix>:updated`
 

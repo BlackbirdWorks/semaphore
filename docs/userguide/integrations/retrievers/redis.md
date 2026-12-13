@@ -64,7 +64,7 @@ To store one flag in each key instead, give the connection `flagFiles: [{key: fl
 
 The relay asks for the length of the values first and then reads them. A value that grew in between makes it read the
 keys again. By default it does that up to three more times, one after the other, and then the pass fails and the next poll
-tries again (before this setting it was up to five tries in all). `readRetry` changes this on the connection:
+tries again. `readRetry` changes this on the connection:
 
 ```yaml
 connections:
@@ -76,6 +76,7 @@ connections:
       backoff: 50ms   # pause between two tries; leave it out for none
 ```
 
+The pause comes before each new try of a batch of up to 1000 keys, so the most it adds is the number of batches times `retry` times `backoff`.
 The tries and the pauses all stay inside the deadline of the pass: a pass that is cancelled or runs out of time ends at
 once, even in a pause. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
 on a valkey connection already means the client's retry of a failed read.
@@ -99,7 +100,7 @@ The relay scans the prefix at every `flagSets.pollInterval`; it does not subscri
 loaded again only when its content changed.
 
 A server that answers `LOADING` (it is still loading its dataset after a restart) is not an error of your setting: the
-relay logs that the server is still loading its dataset, keeps the flags it serves and reads again at the next poll. A key that changes at every one of the five reads of a poll is logged as
+relay logs that the server is still loading its dataset, keeps the flags it serves and reads again at the next poll. A key that changes at every read of a poll (four by default, see `readRetry`) is logged as
 `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
 
 ### Read only what changed

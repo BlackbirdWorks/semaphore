@@ -178,6 +178,22 @@ func TestConnection_ReadRetry(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration,
 		},
 		{name: nameUnknownKey, doc: valkey + "    readRetry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
+		{
+			name:    "a dynamodb connection refuses the block",
+			doc:     "version: 2\nconnections:\n  c: {type: dynamodb, region: us-east-1, readRetry: {retry: 1}}\n",
+			wantErr: bootstrap.ErrUnknownKey,
+		},
+		{
+			name:    "an s3 connection refuses the block",
+			doc:     "version: 2\nconnections:\n  c: {type: s3, region: us-east-1, readRetry: {retry: 1}}\n",
+			wantErr: bootstrap.ErrUnknownKey,
+		},
+		{
+			name:      "written as JSON",
+			doc:       `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["cache.example.com:6379"], "readRetry": {"retry": 4, "backoff": "2s"}}}}`,
+			wantRetry: new(4),
+			wantPause: 2e9,
+		},
 	}
 
 	for _, tt := range tests {

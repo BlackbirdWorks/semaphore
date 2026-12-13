@@ -57,7 +57,7 @@ Every change needs tests. The test style, the design, performance, compatibility
 ## Fuzzing
 
 Pull requests run every fuzz target for 10 seconds (job `fuzz` of `ci.yml`). The workflow `fuzz-weekly.yml` runs them for
-5 minutes each, every Sunday at 04:23 UTC. Start it by hand with another time: `gh workflow run fuzz-weekly.yml -f fuzztime=15m`.
+5 minutes each, every Sunday at 04:23 UTC. Start it by hand with another time, from `10s` to `30m` for each target: `gh workflow run fuzz-weekly.yml -f fuzztime=15m`.
 Locally: `task fuzz-dir MODULE=./ DIR=./internal/cache FUZZTIME=5m`. When a target fails, the run uploads the new files under
 `testdata/fuzz/` as the artifact `fuzz-crashers-<n>` (kept 30 days). Commit that input as a seed in the same place in the
 repository, so that every normal `go test` replays it, and fix the code until it passes.

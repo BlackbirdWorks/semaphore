@@ -55,8 +55,9 @@ jobs:
     name: fuzz (${{ matrix.module }} ${{ matrix.dir }})
     needs: [plan]
     runs-on: ubuntu-latest
-    # A package of up to about 6 targets at the default 5m each is 30 minutes of fuzzing; the longest packages need more room.
-    timeout-minutes: 120
+    # The leg with the most targets has 5 (modules/core/flagdef): 5 x 5m = 25 minutes at the default, 5 x 30m = 150 minutes at
+    # the longest fuzztime the check below allows, plus the build; the limit leaves 30 minutes of margin for that.
+    timeout-minutes: 180
     permissions:
       contents: read
     strategy:
@@ -75,7 +76,11 @@ jobs:
           FUZZ_DIR: ${{ matrix.dir }}
           FUZZ_TIME: ${{ inputs.fuzztime || '5m' }}
         run: |
-          [[ "$FUZZ_TIME" =~ ^[0-9]+(s|m|h)$ ]] || { echo "::error::fuzztime must look like 30s, 5m or 1h"; exit 1; }
+          # Only digits and one unit reach the task line; from 10 seconds to 30 minutes, so that the longest leg fits the job limit.
+          [[ "$FUZZ_TIME" =~ ^([0-9]{1,4})(s|m)$ ]] || { echo "::error::fuzztime must look like 30s or 5m"; exit 1; }
+          seconds=$(( 10#${BASH_REMATCH[1]} ))
+          if [[ "${BASH_REMATCH[2]}" == "m" ]]; then seconds=$(( seconds * 60 )); fi
+          (( seconds >= 10 && seconds <= 1800 )) || { echo "::error::fuzztime must be from 10s to 30m"; exit 1; }
           task fuzz-dir MODULE="$FUZZ_MODULE" DIR="$FUZZ_DIR" FUZZTIME="$FUZZ_TIME"
       # go test writes a crashing input to testdata/fuzz/<Target>/ of the package: the files that are not in the repository.
       - name: Collect the crashing inputs
