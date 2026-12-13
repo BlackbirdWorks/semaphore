@@ -354,6 +354,26 @@ func (r *rig) start(t *testing.T, cfg *bootstrap.Config, deps *relaycore.Deps) {
 	})
 }
 
+// rows runs each row of the table as a parallel subtest of its own, in a synctest bubble: the body gets the T of the
+// bubble and builds everything with it.
+func rows[R any](t *testing.T, table map[string]R, body func(t *testing.T, row R)) {
+	t.Helper()
+
+	for name, row := range table {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) { body(t, row) })
+		})
+	}
+}
+
+// inBubble runs the body of a test with one case in a synctest bubble, parallel with the other tests.
+func inBubble(t *testing.T, body func(t *testing.T)) {
+	t.Helper()
+	t.Parallel()
+	synctest.Test(t, body)
+}
+
 func boolInt(b bool) int {
 	if b {
 		return 1
