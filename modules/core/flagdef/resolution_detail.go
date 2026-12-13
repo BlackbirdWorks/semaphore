@@ -5,7 +5,9 @@ import "github.com/blackbirdworks/semaphore/modules/core/segment"
 // ResolutionDetails is the object used to manipulate the data internally, it allows to retrieve
 // the details of your evaluation.
 type ResolutionDetails struct {
-	// RuleIndex indicates which rules applied
+	// RuleIndex indicates which rules applied. For a validated flag it points into a table that the flag shares with all
+	// its answers: it is READ-ONLY, write through it and every later answer of the rule changes. Copy the number
+	// before changing it.
 	RuleIndex *int
 	// RuleName (optional) is the name of the associated rule if we have one
 	RuleName *string

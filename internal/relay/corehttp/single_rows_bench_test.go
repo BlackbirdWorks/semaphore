@@ -1,12 +1,17 @@
+//go:build bench
+
 package corehttp_test
 
 import (
+	"log/slog"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/exporter"
 )
 
 // singleRowsFlagsYAML has the three kinds of flag that the single evaluation row guards: a static one, one with
@@ -37,7 +42,10 @@ const singleRowsBody = `{"context":{"targetingKey":"vip","tier":"vip","version":
 // middleware, API key, decode, engine, usage hand-off, encode), for a static flag, a flag with targeting rules and a
 // flag whose rule names a segment answered from memory. It reports; there is no assertion on the numbers.
 func BenchmarkSingleEvaluationRows(b *testing.B) {
-	rig := buildV2(b, &v2Options{flags: singleRowsFlagsYAML}, nil)
+	rig := buildV2(b, &v2Options{flags: singleRowsFlagsYAML}, func(string, exporter.Config, *slog.Logger) events.EventManager {
+		// the events are taken and dropped: the recorder of the tests would fill after 256 and block
+		return discardEvents{}
+	})
 	rig.segments = map[string][]byte{paritySegments: []byte(parityBetaSegments)}
 	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{paritySegments},
