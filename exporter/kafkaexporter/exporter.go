@@ -55,7 +55,7 @@ type Exporter struct {
 	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
 	// can continue the trace. The zero value (tracing off) adds no span and no header.
 	Tracing tracing.Providers
-	sender sarama.SyncProducer
+	sender  sarama.SyncProducer
 	// drained is closed by the last send that ends while Close waits; nil when no Close waits.
 	drained chan struct{}
 	// abandoned is closed when the send that an expired context left running ends; nil when none was left. The
