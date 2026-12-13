@@ -27,10 +27,11 @@
 //
 // Limits: a server or proxy that sends a reply nobody asked for makes valkey-go panic in its reader goroutine,
 // which ends the process. The reader runs on every connection that pipelines in the background: all of them under
-// PipeliningAlways, and under PipeliningAuto the connections that concurrent calls share. The go-redis provider
+// PipeliningAlways, and under PipeliningAuto too, for the calls of this provider (see above). The go-redis provider
 // (type redis) drops such a connection, closes it and the next call works: use it when the store sits behind a proxy
 // that you do not trust. Also, when a slow peer stops reading until the ring of commands of a connection is full
-// (1024 calls waiting), valkey-go's DoMulti waits for a slot without looking at the context: the call timeout does
+// (1024 commands waiting, the commands of calls that ended at their timeout or cancel among them), valkey-go's
+// DoMulti waits for a slot without looking at the context: the call timeout does
 // not end that wait. It ends when the connection is closed because of ClientOption.ConnWriteTimeout (about 10
 // seconds by default): set a lower value if you need a tighter bound.
 //

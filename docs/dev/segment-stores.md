@@ -112,7 +112,7 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
   resolver does not count such a call for the breaker, and nothing is cached from it (an unknown answer never is). An error reply (`WRONGTYPE`, `NOPERM`) is class `server` and fails only its command. A reply of the wrong
   shape is class `protocol` and no lookup of the call is answered.
 - The call ends at its `Timeout` at the latest, except when a slow peer stops reading until the ring of a connection is
-  full. With `pipelining: always` (the relay default is `auto`; the default of the Go package `valkeysegment` is still `always`) a cancel by the caller also ends the call at once. A client you pass to
+  full; the commands of calls that ended at their timeout or cancel stay in that ring until the store answers or the connection closes, so a store that stops answering under load can fill it. With `pipelining: auto` (the relay default) and with `always` (the default of the Go package `valkeysegment`) a cancel by the caller ends the call at once. A client you pass to
   `New` should be created with `AlwaysPipelining`.
 - `Shutdown` stops new calls, waits for the calls in flight until its context ends, then closes an owned client. It is
   safe to call twice.

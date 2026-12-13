@@ -39,7 +39,10 @@ const (
 	// no deadline in their context (the timeout is a timer, see ctxwait.WithTimeoutUnbound), so the client reads them
 	// in the background as under PipeliningAlways: a cancel ends the call at once, and a connection that fails inside
 	// a batch keeps the replies already read. The exposure to the unsolicited-reply panic is that of
-	// PipeliningAlways.
+	// PipeliningAlways. A call that ends leaves its command in the queue of the client until the store answers or
+	// the client closes the connection (about 1.5 times ConnWriteTimeout): when the store stops answering under
+	// load, the queue of a connection (1024 commands) fills, and a later call waits for room in it beyond its
+	// timeout, up to that close.
 	PipeliningAuto Pipelining = "auto"
 )
 
