@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -76,5 +77,54 @@ func TestProvider_Lookups_RecoverWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 			require.Fail(t, "the provider did not recover", "%v", last)
 		})
+	}
+}
+
+// Repeated silences leak nothing: after twenty cycles of a store that goes silent and answers again, the number of
+// goroutines is back to what it was with the connection warm. The count is process-wide, so the test is not parallel
+// (the parallel tests of the package wait until it ends); the return to the baseline is a bounded loop, not a sleep.
+func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
+	const (
+		cycles = 20
+		bound  = 30 * time.Second
+	)
+
+	srv := loaded(t)
+	opts := baseOptions(nil)
+	opts.Pipelining = valkeysegment.PipeliningAuto
+	opts.Timeout = 100 * time.Millisecond
+	opts.ConnWriteTimeout = time.Second
+	prov := newProvider(t, srv, opts)
+
+	require.NoError(t, prov.Init(context.Background()))
+	require.NoError(t, prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)}), "the connection is warm")
+
+	baseline := runtime.NumGoroutine()
+
+	for range cycles {
+		srv.Hang()
+
+		var lookupErr *valkeysegment.LookupError
+
+		require.ErrorAs(t, prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)}), &lookupErr)
+		assert.Equal(t, valkeysegment.ClassTimeout, lookupErr.Class)
+
+		srv.Release()
+
+		answered := false
+
+		for deadline := time.Now().Add(bound); time.Now().Before(deadline) && !answered; {
+			answered = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)}) == nil
+		}
+
+		require.True(t, answered, "the provider answers again after the silence")
+	}
+
+	for deadline := time.Now().Add(bound); runtime.NumGoroutine() > baseline; {
+		if !time.Now().Before(deadline) {
+			require.Fail(t, "goroutines did not return to the baseline", "%d now, %d before", runtime.NumGoroutine(), baseline)
+		}
+
+		runtime.Gosched()
 	}
 }

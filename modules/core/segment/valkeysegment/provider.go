@@ -379,6 +379,11 @@ type result struct {
 	// callerBound: the deadline of the caller is no later than the deadline of the call, so a deadline that ended the
 	// call is the caller's (decided from the contexts, never from which error reached the provider first)
 	callerBound bool
+	// budget: the deadline of ctx is the budget of the relay for this call ([segment.IsBudget]): a store that is too
+	// slow for it is a timeout of the store, never an affair of the caller
+	budget bool
+	// callerDl is the deadline of the caller: a call is the caller's by deadline only once that instant has passed
+	callerDl time.Time
 	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
 	deadlineRace bool
 }
@@ -388,8 +393,10 @@ func newResult(ctx, callCtx context.Context, closed bool) result {
 	callerDl, hasCaller := ctx.Deadline()
 	callDl, hasCall := callCtx.Deadline()
 
-	return result{ctx: ctx, callCtx: callCtx, closed: closed,
-		callerBound: hasCaller && hasCall && !callerDl.After(callDl)}
+	budget := segment.IsBudget(ctx)
+
+	return result{ctx: ctx, callCtx: callCtx, closed: closed, budget: budget, callerDl: callerDl,
+		callerBound: !budget && hasCaller && hasCall && !callerDl.After(callDl)}
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport or context error and not an error
@@ -414,10 +421,13 @@ func isTransportErr(err error) bool {
 func (r *result) classify(err error) Class {
 	_, isReply := valkey.IsValkeyErr(err)
 
-	call := redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: r.callerBound}
+	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
+	// the connection, which can be shorter) is the store's, however the deadlines are ordered
+	bound := r.callerBound && !time.Now().Before(r.callerDl)
+	call := redisproto.Call{Caller: r.callerErr(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: bound}
 	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
 
-	if class == ClassCanceled && call.Caller == nil && r.callerBound && redisproto.DeadlineError(err, call) {
+	if class == ClassCanceled && call.Caller == nil && bound && redisproto.DeadlineError(err, call) {
 		r.deadlineRace = true
 	}
 
@@ -426,7 +436,18 @@ func (r *result) classify(err error) Class {
 
 // callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
 func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && (redisproto.CallerDeadline(r.ctx.Err()) || r.deadlineRace)
+	return r.class == ClassCanceled && (redisproto.CallerDeadline(r.callerErr()) || r.deadlineRace)
+}
+
+// callerErr is the error of the context of the caller. The end of the budget of the relay is not one: the relay
+// bounds the call, so the store that did not answer in time is a timeout.
+func (r *result) callerErr() error {
+	err := r.ctx.Err()
+	if r.budget && errors.Is(err, context.DeadlineExceeded) {
+		return nil
+	}
+
+	return err
 }
 
 func (r *result) fail(n int, class Class) {

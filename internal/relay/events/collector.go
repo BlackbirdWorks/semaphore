@@ -105,13 +105,13 @@ func NewCollector(source StatusReader) *Collector {
 
 // Describe implements [prometheus.Collector].
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
-	for _, desc := range []*prometheus.Desc{
+	for _, d := range []*prometheus.Desc{
 		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.waiting, c.handed, c.exported, c.exporterDrops,
 		c.failures, c.flushTime, c.exporterState, c.exporterReadOnly, c.exporterUsageLost, c.notifierQueued, c.notifierTotal,
 		c.usageRecords,
 		c.usagePending,
 	} {
-		out <- desc
+		out <- d
 	}
 }
 

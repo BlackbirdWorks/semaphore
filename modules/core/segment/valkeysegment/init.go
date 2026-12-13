@@ -57,7 +57,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
 	pings := p.client.DoMulti(callCtx, pingCmd)
 	if len(pings) != 1 {
-		return p.initFailed(ctx, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "")
 	}
 
 	pingErr := p.checkPong(ctx, &res, pings[0])
@@ -68,13 +68,13 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	if len(cmds) > 0 {
 		results := p.client.DoMulti(callCtx, cmds...)
 		if len(results) != len(cmds) {
-			return p.initFailed(ctx, ClassProtocol, "")
+			return p.initFailed(ctx, nil, ClassProtocol, "")
 		}
 
 		for i := range results {
 			replyErr := probeReply(results[i], probes[i].name)
 			if replyErr != nil {
-				return p.initFailed(ctx, res.classify(replyErr), probes[i].name)
+				return p.initFailed(ctx, &res, res.classify(replyErr), probes[i].name)
 			}
 		}
 
@@ -96,9 +96,9 @@ func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.Valke
 	case isDenied(err):
 		return nil
 	case err != nil:
-		return p.initFailed(ctx, res.classify(err), "PING")
+		return p.initFailed(ctx, res, res.classify(err), "PING")
 	case pong != "PONG":
-		return p.initFailed(ctx, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "")
 	}
 
 	return nil
@@ -188,7 +188,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 			denied = true
 		default:
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
-			return p.initFailed(ctx, res.classify(replies[i].err), "")
+			return p.initFailed(ctx, res, res.classify(replies[i].err), "")
 		}
 	}
 
@@ -242,7 +242,7 @@ func (p *Provider) probeCommands(builder *valkey.Builder) []probe {
 }
 
 // initFailed records the class and returns the error of Init for it. A server error names the command.
-func (p *Provider) initFailed(ctx context.Context, class Class, command string) error {
+func (p *Provider) initFailed(ctx context.Context, res *result, class Class, command string) error {
 	p.record(class)
 
 	if class == ClassServer && command != "" {
@@ -250,6 +250,10 @@ func (p *Provider) initFailed(ctx context.Context, class Class, command string) 
 	}
 
 	if class == ClassCanceled {
+		if res != nil && res.callerDeadline() {
+			return fmt.Errorf("%w: %w", ErrInit, ErrCallerDeadline)
+		}
+
 		return fmt.Errorf("%w: %w", ErrInit, contextSentinel(ctx.Err()))
 	}
 

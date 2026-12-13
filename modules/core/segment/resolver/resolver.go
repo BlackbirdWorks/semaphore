@@ -902,7 +902,7 @@ func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *
 }
 
 func newCall(ctx context.Context, timeout time.Duration) *call {
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
+	callCtx, cancel := segment.WithBudget(context.WithoutCancel(ctx), timeout)
 
 	return &call{ctx: callCtx, cancel: cancel}
 }
@@ -1257,7 +1257,7 @@ func (s *segState) releaseExists() {
 func (r *Resolver) existsCall(
 	ctx context.Context, existencer segment.Existencer, names []string,
 ) ([]segment.State, error) {
-	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(r.opts.ExistsTimeout, r.timeout))
+	callCtx, cancel := segment.WithBudget(context.WithoutCancel(ctx), cmp.Or(r.opts.ExistsTimeout, r.timeout))
 	defer cancel()
 
 	state := &calldecision.Decision{}

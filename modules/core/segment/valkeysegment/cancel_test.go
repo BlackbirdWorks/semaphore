@@ -36,6 +36,10 @@ type cancelRow struct {
 	cancel      bool
 	// withDeadline gives the context of the caller a deadline far behind the call timeout.
 	withDeadline bool
+	// connWrite is the timeout of the connection (zero: the default); it ends a call on its own, before both deadlines
+	connWrite time.Duration
+	// autoOnly runs the row with pipelining auto only
+	autoOnly bool
 }
 
 // runCancelRow runs one lookup against a server that holds every command and reports how it ended.
@@ -47,6 +51,7 @@ func runCancelRow(t *testing.T, mode valkeysegment.Pipelining, transaction bool,
 	opts.Atomic = &transaction
 	opts.Pipelining = mode
 	opts.Timeout = tt.timeout
+	opts.ConnWriteTimeout = tt.connWrite
 
 	if mode == valkeysegment.PipeliningAuto && tt.cancel {
 		opts.Timeout = autoCancelTimeout
@@ -128,6 +133,13 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 			wantClass:   valkeysegment.ClassCanceled, wantErr: context.DeadlineExceeded,
 		},
 		{
+			// the connection timeout (1 s) ends the call while the deadline of the caller and the call timeout are both
+			// far away: the store did not answer, and the caller did not leave
+			name: "connection timeout before both deadlines", timeout: cancelRemote, withDeadline: true,
+			connWrite: time.Second, autoOnly: true,
+			wantClass: valkeysegment.ClassTimeout, wantErr: context.DeadlineExceeded,
+		},
+		{
 			name: "timeout before the deadline of the caller", timeout: 50 * time.Millisecond, withDeadline: true,
 			wantClass: valkeysegment.ClassTimeout, wantErr: context.DeadlineExceeded,
 		},
@@ -137,6 +149,10 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 		for _, transaction := range []bool{true, false} {
 			for i := range tests {
 				tt := &tests[i]
+				if tt.autoOnly && mode != valkeysegment.PipeliningAuto {
+					continue
+				}
+
 				t.Run(fmt.Sprintf("%s/%s/transaction=%v", mode, tt.name, transaction), func(t *testing.T) {
 					t.Parallel()
 
