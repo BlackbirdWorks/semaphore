@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -107,4 +108,104 @@ func boolText(v bool) string {
 	}
 
 	return "false"
+}
+
+// One rule decides the class and the error of a call that a deadline ended, at every entry point: a deadline of the
+// caller is ErrCallerDeadline (ClassCanceled), also when the relay's budget below it is longer; the budget of the relay
+// is a timeout of the store.
+func TestEntryPoints_DeadlineOwner(t *testing.T) {
+	t.Parallel()
+
+	const callerBound = 150 * time.Millisecond
+
+	type entry func(ctx context.Context, prov *valkeysegment.Provider) error
+
+	entries := []struct {
+		call entry
+		name string
+	}{
+		{name: "init", call: func(ctx context.Context, prov *valkeysegment.Provider) error { return prov.Init(ctx) }},
+		{name: "contains", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+		}},
+		{name: "exists", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			_, err := prov.Exists(ctx, []string{segBeta})
+			if err != nil {
+				return fmt.Errorf("exists: %w", err)
+			}
+
+			return nil
+		}},
+	}
+
+	owners := []struct {
+		wantCause   error
+		wrap        func(context.Context) (context.Context, context.CancelFunc)
+		name        string
+		wantFailure valkeysegment.Class // the health of the provider: an affair of the caller leaves it as it was
+	}{
+		{
+			name:        "deadline of the caller",
+			wantFailure: valkeysegment.ClassNone,
+			wantCause:   valkeysegment.ErrCallerDeadline,
+			wrap: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return context.WithTimeout(ctx, callerBound)
+			},
+		},
+		{
+			name: "deadline of the caller below a longer budget", wantFailure: valkeysegment.ClassNone,
+			wantCause: valkeysegment.ErrCallerDeadline,
+			wrap: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				caller, stop := context.WithTimeout(ctx, callerBound)
+				budget, cancel := segment.WithBudget(caller, cancelRemote)
+
+				return budget, func() { cancel(); stop() }
+			},
+		},
+		{
+			name: "budget of the relay", wantFailure: valkeysegment.ClassTimeout, wantCause: nil,
+			wrap: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				return segment.WithBudget(ctx, callerBound)
+			},
+		},
+	}
+
+	for _, mode := range []valkeysegment.Pipelining{valkeysegment.PipeliningAuto, valkeysegment.PipeliningAlways} {
+		for _, entry := range entries {
+			for _, owner := range owners {
+				t.Run(string(mode)+"/"+entry.name+"/"+owner.name, func(t *testing.T) {
+					t.Parallel()
+
+					srv := loaded(t)
+					opts := atomicOptions(nil)
+					opts.Pipelining = mode
+					opts.Timeout = cancelRemote
+
+					prov := newProvider(t, srv, opts)
+
+					if entry.name != "init" {
+						require.NoError(t, prov.Init(context.Background()))
+					}
+
+					srv.Hang()
+
+					ctx, stop := owner.wrap(context.Background())
+					defer stop()
+
+					err := entry.call(ctx, prov)
+
+					require.Error(t, err)
+
+					if owner.wantCause != nil {
+						require.ErrorIs(t, err, owner.wantCause)
+						require.NotErrorIs(t, err, valkeysegment.ErrCanceled)
+					} else {
+						require.NotErrorIs(t, err, valkeysegment.ErrCallerDeadline)
+					}
+
+					assert.Equal(t, owner.wantFailure, prov.Status().LastFailure)
+				})
+			}
+		}
+	}
 }

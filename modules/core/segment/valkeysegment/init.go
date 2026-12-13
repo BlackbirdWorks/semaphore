@@ -250,7 +250,7 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	}
 
 	if class == ClassCanceled {
-		if res != nil && res.callerDeadline() {
+		if res != nil && res.callerDeadline(class) {
 			return fmt.Errorf("%w: %w", ErrInit, ErrCallerDeadline)
 		}
 
@@ -338,7 +338,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 
 		return &LookupError{
 			Class:          res.class,
-			CallerDeadline: res.callerDeadline(),
+			CallerDeadline: res.callerDeadline(res.class),
 			Failed:         res.failed,
 			Total:          len(names),
 		}

@@ -433,9 +433,11 @@ func (r *result) classify(err error) Class {
 	return class
 }
 
-// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
-func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && (redisproto.CallerDeadline(r.callerErr()) || r.deadlineRace)
+// callerDeadline tells that a call that ended with class (the class of its failure, from [result.classify] or
+// [result.fail]) ended as a class of the caller (ClassCanceled) because its deadline passed. Lookups and Init ask
+// it the same way, with the class they decided.
+func (r *result) callerDeadline(class Class) bool {
+	return class == ClassCanceled && (redisproto.CallerDeadline(r.callerErr()) || r.deadlineRace)
 }
 
 // callerErr is the error of the context of the caller. The end of the budget of the relay is not one: the relay
@@ -1282,7 +1284,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(res.class), Failed: res.failed,
 		Total: len(lookups)}
 }
 
