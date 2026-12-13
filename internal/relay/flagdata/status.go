@@ -1,6 +1,7 @@
 package flagdata
 
 import (
+	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -16,17 +17,21 @@ type Status struct {
 	Invalid         []Problem          `json:"invalid,omitempty"`
 	Incomplete      []IncompleteSource `json:"incompleteSources,omitempty"`
 	Waiting         []string           `json:"waitingFor,omitempty"`
-	Objects         []flagspec.Object  `json:"objects,omitempty"`
-	Passes          uint64             `json:"passes"`
-	Failures        uint64             `json:"failures"`
-	Generation      uint64             `json:"generation"`
-	ObjectCount     int                `json:"objectCount"`
-	FlagSets        int                `json:"flagSets"`
-	Flags           int                `json:"flags"`
-	Revision        uint64             `json:"revision"`
-	PassesSeen      uint64             `json:"passesSeen"`
-	Ready           bool               `json:"ready"`
-	StartTimedOut   bool               `json:"startTimedOut,omitzero"`
+	// Unread are the sources that were never read and have reported a failure (a listing that failed, or no flag set
+	// file of the place could be read), with the cause. A source that only waits for its first look is not in it. The
+	// relay is not ready while there is one.
+	Unread        []IncompleteSource `json:"unreadSources,omitempty"`
+	Objects       []flagspec.Object  `json:"objects,omitempty"`
+	Passes        uint64             `json:"passes"`
+	Failures      uint64             `json:"failures"`
+	Generation    uint64             `json:"generation"`
+	ObjectCount   int                `json:"objectCount"`
+	FlagSets      int                `json:"flagSets"`
+	Flags         int                `json:"flags"`
+	Revision      uint64             `json:"revision"`
+	PassesSeen    uint64             `json:"passesSeen"`
+	Ready         bool               `json:"ready"`
+	StartTimedOut bool               `json:"startTimedOut,omitzero"`
 	// Unconfirmed counts the flag sets of a restored state that no source has confirmed yet: they are served as they
 	// were saved, and go when their place is listed without them.
 	Unconfirmed int `json:"restoredUnconfirmed,omitzero"`
@@ -107,4 +112,27 @@ type IncompleteSource struct {
 	Reason string `json:"reason"`
 	// Detail is bounded text about the failure.
 	Detail string `json:"detail"`
+}
+
+// StartError is the cause of a start that failed: the start deadline passed while flag sources had never been read.
+// The text names the sources and the reason of each failure, never a secret.
+type StartError struct {
+	// Sources are the places that were never read.
+	Sources []string
+	// Details are the failures of the last pass.
+	Details []IncompleteSource
+}
+
+// Error implements error.
+func (e *StartError) Error() string {
+	var out strings.Builder
+
+	_, _ = out.WriteString("the start timeout is over and a flag source was never read: ")
+	_, _ = out.WriteString(strings.Join(e.Sources, ", "))
+
+	for _, inc := range e.Details {
+		_, _ = out.WriteString("; " + inc.Source + ": " + inc.Reason + ": " + inc.Detail)
+	}
+
+	return out.String()
 }

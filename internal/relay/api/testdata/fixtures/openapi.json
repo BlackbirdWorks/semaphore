@@ -3285,7 +3285,7 @@
                 }
               }
             },
-            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|waiting-for-segment-stores|shutting-down\"}"
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|shutting-down\"}"
           }
         },
         "summary": "Readiness",

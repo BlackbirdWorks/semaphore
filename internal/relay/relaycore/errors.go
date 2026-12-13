@@ -20,6 +20,9 @@ var (
 	ErrClosed = errors.New("the relay core is shut down")
 	// ErrAlreadyRunning is returned by a second [Core.Run].
 	ErrAlreadyRunning = errors.New("the relay core runs already")
+	// ErrStartFailed is returned by [Core.Run] when the start deadline passed while a flag source was never read. The
+	// error that wraps it names the sources and the cause of each.
+	ErrStartFailed = errors.New("the start failed")
 	// ErrNotDrained is returned by [Core.Shutdown] when the deadline passed before everything stopped.
 	ErrNotDrained = errors.New("the relay core did not stop in time")
 )

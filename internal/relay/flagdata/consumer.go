@@ -59,6 +59,10 @@ type Config struct {
 	// OnReady is called once, from the goroutine of the consumer, when the first pull is complete (the status says
 	// Ready). It must not block.
 	OnReady func(context.Context)
+	// OnStartFailed is called once, from the goroutine of the consumer, when the start deadline passes while a source
+	// has never been read (listed once without a failure): the relay is not ready, and the owner decides what to do (the
+	// relay process stops with the error). Without it the consumer stays not ready and goes on reading. It must not block.
+	OnStartFailed func(context.Context, error)
 	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source
 	// to report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the
 	// wait and cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has
@@ -100,6 +104,8 @@ type unit struct {
 	content string
 	// kind is the cause of err.
 	kind ProblemKind
+	// reason is the typed reason of the last unreadable event of the file.
+	reason flagsource.Reason
 	// pending is the content of each file of cur, by [goodKey]: it becomes good when a generation that serves cur is
 	// built, never before, so a refused generation or a lost claim leaves the last served content as it was.
 	pending map[string]flagsource.File
@@ -107,6 +113,9 @@ type unit struct {
 	fileProblems []Problem
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
+	// defRead tells that the last unreadable event came with the bytes of the flag set file itself: the definition was
+	// read, and the problem is one of the files it names.
+	defRead bool
 	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
 	// does: the place that holds it is not listed now.
 	ghost bool
@@ -143,23 +152,32 @@ type Consumer struct {
 	lastIncomplete string
 	incomplete     []IncompleteSource
 	waiting        []flagsource.Scope
-	moves          []claimMove
-	downScopes     []flagsource.Scope
-	cfg            Config
-	stats          Status
-	revision       uint64
-	gen            uint64
-	claimMoves     uint64
-	treeBytes      int
-	lastMore       int // the count of the files that the last summary record said were not named
-	readyOnce      sync.Once
-	mu             sync.Mutex
-	running        atomic.Bool
-	firstPullOpen  bool
-	unsaved        bool
-	timedOut       bool
-	timeoutLogged  bool
-	pulled         bool
+	// neverRead are the expected places that no pass has listed without a failure yet: the first pull is complete when
+	// none is left. A place is read by what is said of its own place (see [sameSource]): another source's failure
+	// never keeps it here. A place that was read once never comes back: a later failure keeps the flag sets it served.
+	neverRead []flagsource.Scope
+	// unread are the never-read places that have reported a failure, with the cause: a failed listing, or a place whose
+	// flag set files none could be read. A place that only waits for its first look is not in it.
+	unread []IncompleteSource
+	// cached are the connections whose flag sets the cache directory brought back.
+	cached        map[string]struct{}
+	moves         []claimMove
+	downScopes    []flagsource.Scope
+	cfg           Config
+	stats         Status
+	revision      uint64
+	gen           uint64
+	claimMoves    uint64
+	treeBytes     int
+	lastMore      int // the count of the files that the last summary record said were not named
+	readyOnce     sync.Once
+	mu            sync.Mutex
+	running       atomic.Bool
+	firstPullOpen bool
+	unsaved       bool
+	timedOut      bool
+	timeoutLogged bool
+	pulled        bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -190,6 +208,8 @@ func New(cfg *Config) *Consumer {
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
+
+		neverRead: slices.Clone(conf.Expected),
 	}
 
 	cons.stats.Waiting = waitingOf(incompleteOf(scopesAsIncomplete(conf.Expected)))
@@ -210,6 +230,11 @@ func scopesAsIncomplete(scopes []flagsource.Scope) []flagsource.Incomplete {
 
 // maxWaiting is the number of places that the status names while the relay waits for them.
 const maxWaiting = 10
+
+// firstOf is the first n of the list: the text of a start error and its log line stay short however many sources fail.
+func firstOf(list []IncompleteSource, n int) []IncompleteSource {
+	return list[:min(len(list), n)]
+}
 
 // waitingOf names the places that a start waits for, at most [maxWaiting].
 func waitingOf(list []IncompleteSource) []string {
@@ -267,6 +292,11 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 				return nil
 			}
 
+			// what the source already sent may read the last place: it is handled before the start is given up
+			if !c.settleBuffered(ctx, events) {
+				return nil
+			}
+
 			c.expire(ctx)
 			endStart()
 
@@ -299,6 +329,27 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 	}
 }
 
+// settleBuffered handles the events that wait in the channel when the start bound passes, the ones that were there when
+// it began (the select of the run may take the bound before an event that is already ready). It takes only as many as
+// the channel holds at that instant and never waits for more, so a stream of events cannot hold the bound back: after
+// them the run decides once. It returns false when the channel is closed.
+func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.Event) bool {
+	for range len(events) {
+		event, open := <-events
+		if !open {
+			return false
+		}
+
+		c.guardedEvent(ctx, &event)
+
+		if c.pulled || ctx.Err() != nil {
+			break
+		}
+	}
+
+	return true
+}
+
 // guardedEvent is [Consumer.onEvent] under a recover: the unit of work of the loop is one event. A panic drops that
 // event and is logged; the generation that serves stays, and the loop takes the next event (the next change of the
 // flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
@@ -319,25 +370,21 @@ func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.Canc
 	return startCtx.Done(), cancel
 }
 
-// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: it is told
-// first, so that the order of the two wake-ups does not change what the status says.
-func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
-	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
-	if ctx.Err() == nil && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
-		c.expire(ctx)
-	}
+// onEvent handles one event of the run. It never ends the start wait: an event that comes at or after the deadline may
+// have events behind it in the channel that complete the first pull, so only the timer branch of [Consumer.Run] (which
+// takes what is buffered first) gives the start up.
+func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
-	c.process(ctx, event)
-}
-
-// expire ends the wait of the first pull when its bound is over: the relay is ready, and the sources that have not
-// reported stay in the status as problems until they do.
+// expire ends the wait of the first pull when its bound is over. A place that was never read keeps the relay not ready,
+// and the owner is told (the relay stops with the error). The consumer goes on reading: a later pass that reads the
+// place makes the relay ready, when nobody stopped it. When every place was read or restored from the cache directory
+// the relay is ready at the bound, without the live listing of the places that have not answered.
 func (c *Consumer) expire(ctx context.Context) {
-	if c.pulled {
+	if c.pulled || c.timedOut {
 		return
 	}
 
-	c.pulled, c.timedOut = true, true
+	c.timedOut = true
 
 	if c.lastPass == nil {
 		// no look ended at all: nothing was listed, and every place is waited for
@@ -348,9 +395,35 @@ func (c *Consumer) expire(ctx context.Context) {
 		}
 
 		c.decide(ctx, last)
+	} else {
+		c.mu.Lock()
+		c.stats.StartTimedOut = true
+		c.mu.Unlock()
+	}
+
+	if len(c.neverRead) == 0 {
+		c.readyAtBound(ctx)
 
 		return
 	}
+
+	c.noteTimeout(ctx)
+
+	if c.cfg.OnStartFailed != nil {
+		c.cfg.OnStartFailed(
+			ctx,
+			&StartError{
+				Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))),
+				Details: firstOf(c.unread, maxWaiting),
+			},
+		)
+	}
+}
+
+// readyAtBound ends the first pull at the start bound when no place is left that was never read (what is left waits for
+// its live listing, and the flag sets it served from the cache directory stay served).
+func (c *Consumer) readyAtBound(ctx context.Context) {
+	c.pulled = true
 
 	c.mu.Lock()
 	c.stats.Ready = true
@@ -362,7 +435,6 @@ func (c *Consumer) expire(ctx context.Context) {
 	}
 
 	c.markReady(ctx)
-	c.noteTimeout(ctx)
 	// the bound ends the first pull: what is still wrong in the places that were read is told now, once
 	c.noteInvalid(ctx)
 }
@@ -492,6 +564,7 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	// a problem that a retry may fix keeps the claims that were known: the file affects itself alone
 
 	unt.err, unt.kind = flagsource.Problemf("%s", event.Detail), kindOfReason(event.Reason)
+	unt.reason, unt.defRead = event.Reason, len(event.Bytes) > 0
 }
 
 // kindOfErr is the kind of the problem of a version that was read: none when it has no error.
@@ -550,7 +623,24 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		c.restored = nil
 	}
 
-	if len(c.waiting) == 0 {
+	c.neverRead = slices.DeleteFunc(c.neverRead, func(place flagsource.Scope) bool {
+		if _, ok := c.cached[place.Connection]; ok {
+			return true
+		}
+
+		if c.refused(place) {
+			// the place lists, and no flag set file of it could be read (access to the objects is denied): nothing was read
+			return false
+		}
+
+		return !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
+			return sameSource(place, inc.Scope)
+		})
+	})
+
+	c.unread = c.unreadOf(event)
+
+	if len(c.waiting) == 0 && len(c.neverRead) == 0 {
 		c.pulled = true
 	}
 
@@ -689,33 +779,133 @@ func (c *Consumer) prune(event *flagsource.Event) {
 	}
 }
 
-// noteTimeout logs, once, that the start bound ended the wait and which sources had not reported.
+// sameSource tells whether a place of a pass (a failure or a first look that has not ended) is the place of the
+// expected source itself. A source is read, or not, by what is said of its own place: the failure of another source
+// whose place overlaps it (a prefix below it, a prefix above it) is that source's failure, and never undoes a read. A
+// prefix is compared with its closing slash, as the sources write it.
+func sameSource(place, scope flagsource.Scope) bool {
+	return place.Connection == scope.Connection && place.Key == scope.Key &&
+		slashed(place.Prefix) == slashed(scope.Prefix)
+}
+
+// slashed is a prefix as a directory: it ends with a slash, and the whole connection stays empty.
+func slashed(prefix string) string {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		return prefix + "/"
+	}
+
+	return prefix
+}
+
+// noteTimeout logs, once, that the start bound is over, with every place that has never been read and its cause (a
+// place that has not answered has none). It is the one line of the bound: the stop of the relay does not repeat it.
 func (c *Consumer) noteTimeout(ctx context.Context) {
-	if !c.timedOut || len(c.waiting) == 0 || c.timeoutLogged {
+	if !c.timedOut || len(c.neverRead) == 0 || c.timeoutLogged {
 		return
 	}
 
 	c.timeoutLogged = true
 
+	attrs := []slog.Attr{slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))))}
+	if len(c.unread) > 0 {
+		attrs = append(attrs, slog.Any("causes", firstOf(c.unread, maxWaiting)))
+	}
+
 	c.log.LogAttrs(
 		ctx,
-		slog.LevelWarn,
-		"flag data: the start timeout is over: the relay is ready without the sources that have not answered; their flag "+
-			"sets are served when they do",
-		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.waiting)))),
+		slog.LevelError,
+		"flag data: the start timeout is over and a flag source was never read: the relay is not ready",
+		attrs...,
 	)
 }
 
-// noteIncomplete logs the places that could not be listed, once until the set changes.
+// unreadOf lists the never-read places that have reported a failure: the places of the pass that it could not list and
+// that overlap a never-read place (a place that only waits for its first look is not one), and the never-read places
+// whose flag set files none could be read.
+func (c *Consumer) unreadOf(event *flagsource.Event) []IncompleteSource {
+	var out []IncompleteSource
+
+	for _, inc := range event.Incomplete {
+		if slices.Contains(event.Waiting, inc.Scope) {
+			continue
+		}
+
+		if slices.ContainsFunc(c.neverRead, func(place flagsource.Scope) bool { return sameSource(place, inc.Scope) }) {
+			out = append(out, incompleteOf([]flagsource.Incomplete{inc})...)
+		}
+	}
+
+	for _, place := range c.neverRead {
+		if unt := c.firstRefused(place); unt != nil {
+			out = append(out, IncompleteSource{
+				Source: place.String(), Reason: string(unt.reason),
+				Detail: "no flag set file of the place could be read: " + unt.err.Error(),
+			})
+		}
+	}
+
+	return out
+}
+
+// firstRefused is the first flag set file (by name) of a place whose definitions the store could not give, nil when the
+// place is not in that state: see [Consumer.refused].
+func (c *Consumer) firstRefused(place flagsource.Scope) *unit {
+	if !c.refused(place) {
+		return nil
+	}
+
+	var first *unit
+
+	for ref, unt := range c.units {
+		if place.Contains(ref) && (first == nil || unt.origin < first.origin) {
+			first = unt
+		}
+	}
+
+	return first
+}
+
+// refused tells whether the place holds flag set files and the store could give none of their definitions. A definition
+// that was read counts as a read of the place, whatever happened to the flag files it names.
+func (c *Consumer) refused(place flagsource.Scope) bool {
+	var found bool
+
+	for ref, unt := range c.units {
+		if !place.Contains(ref) {
+			continue
+		}
+
+		if unt.kind != ProblemUnreadable || unt.defRead {
+			return false
+		}
+
+		found = true
+	}
+
+	return found
+}
+
+// noteIncomplete logs the places that could not be listed, once until the set changes. A failure of a place that was
+// never read is an error (the relay is not ready until it is read once); any other is a warning.
 func (c *Consumer) noteIncomplete(ctx context.Context) {
 	var sig strings.Builder
 
 	// a place that has not ended its first look is not a failure: it is told by the status, and by the start bound
 	reported := slices.DeleteFunc(slices.Clone(c.incomplete), func(inc IncompleteSource) bool {
-		return slices.ContainsFunc(c.waiting, func(scope flagsource.Scope) bool { return scope.String() == inc.Source })
+		return slices.ContainsFunc(
+			c.waiting,
+			func(scope flagsource.Scope) bool { return scope.String() == inc.Source },
+		) ||
+			slices.ContainsFunc(c.unread, func(un IncompleteSource) bool { return un.Source == inc.Source })
 	})
 
 	for _, inc := range reported {
+		_, _ = sig.WriteString(inc.Source + ":" + inc.Reason + ";")
+	}
+
+	_, _ = sig.WriteString("|")
+
+	for _, inc := range c.unread {
 		_, _ = sig.WriteString(inc.Source + ":" + inc.Reason + ";")
 	}
 
@@ -724,6 +914,18 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 	}
 
 	c.lastIncomplete = sig.String()
+
+	for _, inc := range c.unread {
+		c.log.LogAttrs(
+			ctx,
+			slog.LevelError,
+			"flag data: a flag source cannot be read and has never been read: the relay is not ready until it is read once "+
+				"(check the access of its connection)",
+			slog.String("source", inc.Source),
+			slog.String("reason", inc.Reason),
+			slog.String("detail", inc.Detail),
+		)
+	}
 
 	for _, inc := range reported {
 		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a source could not be listed, its flag sets stay as they are",
@@ -827,6 +1029,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Invalid:         invalid[:min(len(invalid), maxProblems)],
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
+		Unread:          c.unread,
 		StartTimedOut:   c.timedOut,
 		Unconfirmed:     len(c.restored),
 		ClaimMoves:      c.claimMoves,

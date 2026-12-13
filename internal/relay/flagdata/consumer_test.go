@@ -926,16 +926,20 @@ func newBoundRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 	clk := newFakeClock()
 	logs := &bytes.Buffer{}
 
-	return &rig{
-		cons: flagdata.New(&flagdata.Config{
-			Applier:       rec,
-			Now:           clk.Now,
-			StartDeadline: deadlineIn(timeout),
-			Expected:      []flagsource.Scope{downScope()},
-			Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
-		}),
-		rec: rec, clk: clk,
-	}, logs
+	out := &rig{rec: rec, clk: clk}
+	out.cons = flagdata.New(&flagdata.Config{
+		Applier:       rec,
+		Now:           clk.Now,
+		StartDeadline: deadlineIn(timeout),
+		Expected:      []flagsource.Scope{downScope()},
+		Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
+		OnStartFailed: func(_ context.Context, err error) {
+			out.startFailed.Add(1)
+			out.startErr.Store(&err)
+		},
+	})
+
+	return out, logs
 }
 
 // A flag set is served as soon as its own source has loaded; the first pull is complete when every source reported
@@ -968,9 +972,8 @@ func TestConsumer_Handle_FirstPull(t *testing.T) {
 			wantFlagSets: 1, wantReady: true, wantReadyClosed: true,
 		},
 		{
-			name:   "a source that failed its first look has reported: ready, and named as a problem",
+			name:   "a source that failed its first look has not been read: served, not ready, named as a problem",
 			events: []flagsource.Event{one, failed}, wantIncomplete: 1, wantFlagSets: 1,
-			wantReady: true, wantReadyClosed: true,
 		},
 		{
 			name: "a source with no files has reported: ready, nothing served", events: []flagsource.Event{pass()},
@@ -1018,17 +1021,18 @@ func TestConsumer_Run_StartBound(t *testing.T) {
 		answer          bool
 		wantReady       bool
 		wantTimedOut    bool
+		wantFailed      int32
 		wantTimeoutLogs int
 		wantFlagSets    int
 		wantIncomplete  int
 	}{
 		{name: "before the bound", timeout: bound, advance: bound - time.Second, wantFlagSets: 1, wantIncomplete: 1},
 		{
-			name:            "the bound passes: ready, the source stays a problem",
+			name:            "the bound passes: not ready, the start fails, the source stays a problem",
 			timeout:         bound,
 			advance:         bound,
-			wantReady:       true,
 			wantTimedOut:    true,
+			wantFailed:      1,
 			wantTimeoutLogs: 1,
 			wantFlagSets:    1,
 			wantIncomplete:  1,
@@ -1070,6 +1074,7 @@ func TestConsumer_Run_StartBound(t *testing.T) {
 				status := rig.cons.Status()
 				assert.Equal(t, tt.wantReady, status.Ready)
 				assert.Equal(t, tt.wantTimedOut, status.StartTimedOut)
+				assert.Equal(t, tt.wantFailed, rig.startFailed.Load(), "the owner is told once that the start failed")
 				assert.Equal(t, tt.wantFlagSets, status.FlagSets)
 				assert.Len(t, status.Incomplete, tt.wantIncomplete)
 				assert.Equal(t, tt.wantTimeoutLogs, strings.Count(logs.String(), "the start timeout is over"))
@@ -1094,8 +1099,8 @@ func TestConsumer_Run_StartBound(t *testing.T) {
 	}
 }
 
-// When no look ends at all the bound still makes the relay ready: an empty generation is applied, and every expected
-// source is named as a problem.
+// When no look ends at all the bound makes the start fail: an empty generation is applied, the relay is not ready, and
+// every expected source is named as a problem.
 func TestConsumer_Run_StartBoundWithNoLook(t *testing.T) {
 	t.Parallel()
 
@@ -1110,8 +1115,11 @@ func TestConsumer_Run_StartBoundWithNoLook(t *testing.T) {
 		synctest.Wait()
 
 		status := rig.cons.Status()
-		assert.True(t, status.Ready)
+		assert.False(t, status.Ready)
 		assert.True(t, status.StartTimedOut)
+		assert.Equal(t, int32(1), rig.startFailed.Load())
+		require.NotNil(t, rig.startErr.Load())
+		require.ErrorContains(t, *rig.startErr.Load(), downScope().String())
 		assert.Equal(t, 0, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation)
 		require.Len(t, status.Incomplete, 1)
@@ -1275,4 +1283,28 @@ func TestConsumer_Handle_UnreadableFileOfOneFlagSet(t *testing.T) {
 	status = rig.cons.Status()
 	assert.Equal(t, uint64(3), status.Generation)
 	assert.Empty(t, status.Invalid)
+}
+
+// A source that was read once and fails later keeps the relay ready and its flag sets served: only a source that was
+// never read keeps the relay out of rotation. The failed place shows as a problem.
+func TestConsumer_Handle_LaterFailureKeepsReady(t *testing.T) {
+	t.Parallel()
+
+	one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
+	later := pass(setOne)
+	later.Incomplete = []flagsource.Incomplete{
+		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+	}
+
+	rig, _ := newBoundRig(t, 0)
+	rig.feed(one, pass(setOne))
+	require.True(t, rig.cons.Status().Ready)
+
+	rig.feed(later)
+
+	status := rig.cons.Status()
+	assert.True(t, status.Ready, "a source that was read once and fails later stays ready")
+	assert.Equal(t, 1, status.FlagSets, "the last good flag set is served")
+	assert.Len(t, status.Incomplete, 1)
+	assert.Equal(t, int32(0), rig.startFailed.Load())
 }

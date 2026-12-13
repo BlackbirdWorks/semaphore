@@ -68,7 +68,7 @@ cert: {fromEnvB64: TLS_CERT_B64}                   # a variable that holds the v
 | `auth` | object | none | Admin keys |
 | `segments` | object | none | Settings of dynamic segments |
 | `cacheDir` | string | none | Directory for a saved copy of what the relay serves |
-| `startTimeout` | duration | `60s` | How long `/readyz` waits for the first look at every source |
+| `startTimeout` | duration | `60s` | How long the relay waits for every source to be read once; after that it exits with status 1 |
 
 The relay needs `flags.sources` or `flagSets.sources` (both are allowed). Names of connections, exporters,
 notifiers and listeners match `^[a-z][a-z0-9-]{0,62}$`, and `default` is reserved. Durations are strings such as `30s`.
@@ -203,7 +203,7 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 ## Other keys
 
 - `cacheDir`: the relay keeps everything in memory. With a directory it also saves a copy and serves it at once after a restart.
-- `startTimeout`: positive. When it ends, `/readyz` answers 200 even if a source has not answered yet.
+- `startTimeout`: positive. A source that was never read when it ends makes the relay exit with status 1. A first load that takes longer than `startTimeout` exits too: raise it for a very large first load.
 - `exporters` and `notifiers`: each entry has a `kind`. Exporters: `file`, `webhook`, `log`, `s3`, `kinesis`,
   `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey`.
   Notifiers: `slack`, `microsoftteams`, `webhook`, `discord`. See [exporters](../integrations/exporters/README.md) and [notifiers](../integrations/notifiers/README.md).

@@ -111,6 +111,11 @@ func assertBasicProbeBody(t *testing.T, body []byte, msg string) {
 }
 
 // TestReadiness walks the state machine through every transition and every reason, with the exact answers.
+const (
+	reasonDenied = "access-denied"
+	otherSource  = "other/"
+)
+
 func TestReadiness(t *testing.T) {
 	t.Parallel()
 
@@ -127,6 +132,7 @@ func TestReadiness(t *testing.T) {
 	const (
 		notReadyStarting = `{"ready":false,"reason":"starting"}`
 		notReadyWaiting  = `{"ready":false,"reason":"waiting-for-flag-sets"}`
+		notReadyUnread   = `{"ready":false,"reason":"flag-source-unread"}`
 		notReadyStop     = `{"ready":false,"reason":"shutting-down"}`
 	)
 
@@ -174,32 +180,73 @@ func TestReadiness(t *testing.T) {
 					wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 			},
 		},
-		{"the first pull ends with a source that has not answered, which is added to the status", []step{
-			{name: "one source is served, the other has not answered", status: withData(
-				runtimeStatus(2, 1, serving(), okObject),
-				&flagdata.Status{
-					Generation: 1,
-					Waiting:    []string{slowSets},
-					Incomplete: []flagdata.IncompleteSource{{Source: slowSets}},
+		{
+			"the first pull ends with a source that has not answered, which is added to the status",
+			[]step{
+				{name: "one source is served, the other has not answered", status: withData(
+					runtimeStatus(2, 1, serving(), okObject),
+					&flagdata.Status{
+						Generation: 1,
+						Waiting:    []string{slowSets},
+						Incomplete: []flagdata.IncompleteSource{{Source: slowSets}},
+					},
+				), wantReadyz: 503, wantReadyBod: notReadyWaiting, wantStartz: 200, wantStartBod: bodyStarted},
+				{name: "the source failed its first read: it has reported, and was not read", status: withData(
+					runtimeStatus(2, 1, serving(), okObject),
+					&flagdata.Status{
+						Generation: 1,
+						Incomplete: []flagdata.IncompleteSource{{Source: slowSets, Reason: reasonDenied}},
+						Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: reasonDenied}},
+					},
+				), wantReadyz: 503, wantReadyBod: notReadyUnread, wantStartz: 200, wantStartBod: bodyStarted},
+				{name: "the start bound passed: still not ready, the process stops", status: withData(
+					runtimeStatus(2, 1, serving(), okObject),
+					&flagdata.Status{
+						StartTimedOut: true, Generation: 1,
+						Incomplete: []flagdata.IncompleteSource{{Source: slowSets, Reason: reasonDenied}},
+						Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: reasonDenied}},
+					},
+				), wantReadyz: 503, wantReadyBod: notReadyUnread, wantStartz: 200, wantStartBod: bodyStarted},
+				{
+					name: "one source failed its first read and another has not reported: the failure names the reason",
+					status: withData(
+						runtimeStatus(2, 1, serving(), okObject),
+						&flagdata.Status{
+							Generation: 1, Waiting: []string{otherSource},
+							Incomplete: []flagdata.IncompleteSource{{Source: slowSets}, {Source: otherSource}},
+							Unread:     []flagdata.IncompleteSource{{Source: slowSets, Reason: "refused"}},
+						},
+					),
+					wantReadyz:   503,
+					wantReadyBod: notReadyUnread,
+					wantStartz:   200,
+					wantStartBod: bodyStarted,
 				},
-			), wantReadyz: 503, wantReadyBod: notReadyWaiting, wantStartz: 200, wantStartBod: bodyStarted},
-			{name: "the start bound passed", status: withData(
-				runtimeStatus(2, 1, serving(), okObject),
-				&flagdata.Status{
-					Ready: true, StartTimedOut: true, Generation: 1,
-					Incomplete: []flagdata.IncompleteSource{{Source: slowSets}},
+				{
+					name: "a source that was read fails later and another has not reported: only waiting",
+					status: withData(
+						runtimeStatus(2, 1, serving(), okObject),
+						&flagdata.Status{
+							Generation: 1, Waiting: []string{otherSource},
+							Incomplete: []flagdata.IncompleteSource{{Source: slowSets}, {Source: otherSource}},
+						},
+					),
+					wantReadyz:   503,
+					wantReadyBod: notReadyWaiting,
+					wantStartz:   200,
+					wantStartBod: bodyStarted,
 				},
-			), wantReadyz: 200, wantReadyBod: bodyDegraded, wantStartz: 200, wantStartBod: bodyStarted},
-			{name: "the source answers", status: runtimeStatus(3, 2, serving(), okObject), wantReadyz: 200,
-				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
-			{name: "a source is added: it is a problem, and the relay stays ready", status: withData(
-				runtimeStatus(3, 2, serving(), okObject),
-				&flagdata.Status{
-					Ready: true, Generation: 2, Waiting: []string{"new/sets/"},
-					Incomplete: []flagdata.IncompleteSource{{Source: "new/sets/"}},
-				},
-			), wantReadyz: 200, wantReadyBod: bodyDegraded, wantStartz: 200, wantStartBod: bodyStarted},
-		}},
+				{name: "the source answers", status: runtimeStatus(3, 2, serving(), okObject), wantReadyz: 200,
+					wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
+				{name: "a source is added: it is a problem, and the relay stays ready", status: withData(
+					runtimeStatus(3, 2, serving(), okObject),
+					&flagdata.Status{
+						Ready: true, Generation: 2, Waiting: []string{"new/sets/"},
+						Incomplete: []flagdata.IncompleteSource{{Source: "new/sets/"}},
+					},
+				), wantReadyz: 200, wantReadyBod: bodyDegraded, wantStartz: 200, wantStartBod: bodyStarted},
+			},
+		},
 		{"the relay is ready when the engine decided the last generation, applied or not", []step{
 			{name: "the engine has not decided the last generation", status: withData(
 				runtimeStatus(2, 1, serving(), okObject), &flagdata.Status{Ready: true, Generation: 2},
@@ -302,7 +349,13 @@ func TestReadiness_ClosedLists(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{"starting", "waiting-for-flag-sets", "waiting-for-segment-stores", "shutting-down"},
+		[]string{
+			"starting",
+			"waiting-for-flag-sets",
+			"flag-source-unread",
+			"waiting-for-segment-stores",
+			"shutting-down",
+		},
 		corehttp.Reasons(),
 	)
 	assert.Equal(t, []string{"empty", "serving", stateDegraded}, corehttp.ReadyStates())

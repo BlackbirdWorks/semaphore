@@ -105,7 +105,11 @@ What a source (polling or push) must do for the consumer to be right:
 - **Start-up and readiness.** Every pass end is applied, the first one included: a flag set is served as soon as its own
   source has loaded, and sources never wait for each other.
   - **First pull.** It is complete when no place is in `Pass.Waiting` (the places whose lane has not ended its first
-    look, loaded or failed), or when the start bound passes. A restored state is served at once and is no first pull: the disk may be partial. The
+    look) and every expected place was read once (`Config.Expected`: a listing without a failure, even with no object, a
+    definition with bytes, one object, or a restore from the cache directory; a place that was read never goes back to
+    unread). A place whose first look failed is not read: the status names it in `unreadSources`, `/readyz` says
+    `flag-source-unread`, and at the start bound the consumer calls `Config.OnStartFailed` (the relay exits with status
+    1). When every place was read or restored, the bound only ends the wait for the live listing. A restored state is served at once and is no first pull: the disk may be partial. The
     consumer reports it as `Status.Ready`, and `/readyz` is ready when it is true and the engine decided the generation
     that the consumer made (applied or rejected). Ready never goes back.
   - **Start bound.** `startTimeout` (default one minute, a top-level key) is ONE deadline for everything that must
@@ -119,8 +123,8 @@ What a source (polling or push) must do for the consumer to be right:
     redial never. The consumer waits on a context of its own run for the deadline and cancels it when the first pull is
     complete. Nothing holds the deadline after the start: no timer, no wrapper in the path of a later poll.
   - **A place that has not reported** is in `Pass.Waiting` and in `Pass.Incomplete`: the status names it (`waitingFor`,
-    `incompleteSources`) and `/readyz` says `degraded`. A lane whose first pass fails sends the end of a pass too, so
-    a failure counts as a report.
+    `incompleteSources`) and `/readyz` says `waiting-for-flag-sets`. A lane whose first pass fails sends the end of a pass too, so
+    a failure counts as a report (not as a read).
   - **Ownership at start.** Which source reads a flag set file is decided by the order of the sources and by which
     prefix contains the file, never by which lane answers first, so a later source never serves a file that an earlier
     one may own. A claim between two different files (one name or API key) is decided by rank at each pass end, as on a

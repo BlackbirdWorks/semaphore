@@ -14,7 +14,7 @@ curl -s http://localhost:1031/readyz
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `waiting-for-segment-stores`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
@@ -22,22 +22,31 @@ curl -s http://localhost:1031/readyz
 ## Readiness rules
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
-  files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
-  no file counts), or `startTimeout` has passed. A copy in the cache directory is served at once but does not
-  make the relay ready: it may be partial. The relay retries with backoff and stays up.
+  files is complete (reason `waiting-for-flag-sets`, or `flag-source-unread` when a source failed its first read): every
+  source has been read once (a source with no file counts). A source that cannot be read at all (access denied, a
+  wrong bucket, unreachable) never counts. A copy in the cache directory is served at once; it makes the connection it
+  came from count as read, so a restart in an outage is ready (degraded). Without a cache directory a pod whose source cannot be read is never ready, and
+  with one it is ready on the saved flag sets: the cache directory is the operator's choice to serve saved flags. The relay retries with backoff.
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
-  - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
+  - A source that fails its first look has not been read: it is a problem in `/info`, and it keeps the relay not ready.
+  - The reason is `flag-source-unread` as soon as one source failed its first read, also while other sources only wait;
+    otherwise it is `waiting-for-flag-sets`.
+  - Anything read of a source counts as read for good: a listing with no object, the definition of a flag set (also when
+    every flag file it names is refused), or one object. A listing where no object can be read does not.
+  - A source restored from the cache directory is read: at `startTimeout` the relay is ready (degraded) without waiting
+    for its live listing.
   - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
-- A source that does not answer is bounded by `startTimeout` (a duration, `1m` by default, positive). When it
-  passes, the relay is ready, the sources that have not answered show as problems, and their flag sets appear when they
-  load, with no restart.
+- The wait is bounded by `startTimeout` (a duration, `1m` by default, positive). When it passes while a source was
+  never read, the start fails: the relay logs the cause at `ERROR` and exits with status 1, so the platform restarts it
+  and shows the reason. A first load that takes longer than `startTimeout` exits too: raise `startTimeout` for a very
+  large first load. A source that was read once and fails later never does this: it keeps its last good flags.
   - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
     unauthenticated caller learns no name. To see the sources that have not answered (a connection and a prefix, at
     most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
   - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
     cache directory restored the flag set: it is served as it was saved.
-  - A `WARN` log names the sources once, and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
+  - A source that cannot be listed is logged once (`ERROR` while it was never read, else `WARN`), and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
@@ -45,9 +54,9 @@ curl -s http://localhost:1031/readyz
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
-  flag set, or a source that failed or has not answered makes the state `degraded`, never unready.
-- With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, which
-  is a report, so the relay is ready as soon as that look ends.
+  flag set, or a source that failed after it was read once makes the state `degraded`, never unready.
+- With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, but
+  its saved flag sets count as read, so the relay is ready (degraded).
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
   drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 
@@ -176,10 +185,10 @@ readinessProbe:
 
 What each probe is for:
 
-- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
-  source that hangs never makes the kubelet restart the pod.
-- `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
-  `startTimeout` (`1m`) has passed, counted from the moment the relay is built (after the bootstrap file is loaded, so the
+- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources: a
+  source that is never read ends the process itself at `startTimeout` (exit status 1).
+- `readinessProbe` on `/readyz` keeps a pod out of the Service until every flag source has been read once. At
+  `startTimeout` (`1m`) the relay exits instead, counted from the moment the relay is built (after the bootstrap file is loaded, so the
   time to load it is not in it). The first dial of a segment store is bound by the same deadline; one that starts after
   it does not hold `/readyz`. The engine's first round can add a little.
 - `livenessProbe` on `/livez` never depends on a source.

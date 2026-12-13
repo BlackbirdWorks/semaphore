@@ -165,7 +165,8 @@ func TestStartup_HungSourceIsCutAtTheDeadline(t *testing.T) {
 		synctest.Wait()
 
 		status := rig.cons.Status()
-		assert.True(t, status.Ready)
+		assert.False(t, status.Ready)
+		assert.Equal(t, int32(1), rig.startFailed.Load())
 		assert.True(t, status.StartTimedOut)
 		assert.Equal(t, begin.Add(startBound), time.Now())
 		require.Len(t, status.Incomplete, 1)

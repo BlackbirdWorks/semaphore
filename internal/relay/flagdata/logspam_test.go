@@ -384,7 +384,7 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 
 		cons := flagdata.New(&flagdata.Config{
 			Applier: rec, Now: clk.Now, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
-			StartDeadline: time.Now().Add(bound),
+			StartDeadline: time.Now().Add(bound), Expected: []flagsource.Scope{otherPlace()},
 		})
 
 		events := make(chan flagsource.Event, 8)
@@ -408,9 +408,10 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 		synctest.Wait()
 
 		assert.True(t, cons.Status().StartTimedOut)
-		assert.Equal(t, 1, logs.warnings(t), "at the deadline")
+		assert.Equal(t, 0, logs.warnings(t), "at the deadline the one record is the error of the start")
+		assert.Equal(t, 1, logs.levelCount(t, "ERROR"), "at the deadline")
 
-		// the first pull ends later with the same problem: no second record
+		// the first pull ends later: what is still wrong is told once
 		events <- logPass(nil, nil, setOne)
 
 		synctest.Wait()

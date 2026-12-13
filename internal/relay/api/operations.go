@@ -461,7 +461,7 @@ func operationReadyz() *huma.Operation {
 		"200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 "+
 			"with a reason. Once ready the relay stays ready until shutdown. The body holds fixed words only: see /info on "+
 			"the ops listener for what the relay waits for. Served by the relay runtime. No API key.",
-		"starting|waiting-for-flag-sets|waiting-for-segment-stores|shutting-down")
+		"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|shutting-down")
 }
 
 func operationStartupz() *huma.Operation {

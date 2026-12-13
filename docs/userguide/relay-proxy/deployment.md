@@ -195,12 +195,17 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 | Probe | Path | Meaning |
 |---|---|---|
 | Startup | `/startupz` | 200 once the bootstrap file is applied. It does not wait for a source |
-| Readiness | `/readyz` | 200 when every source has answered once, or when `startTimeout` (default `60s`) has passed. An answer can be a failure. 503 `waiting-for-flag-sets` before that, 503 `shutting-down` after `SIGTERM` |
+| Readiness | `/readyz` | 200 when every flag source has been read once. 503 `waiting-for-flag-sets` while a source has not answered yet, 503 `flag-source-unread` when a source failed its first read, 503 `shutting-down` after `SIGTERM` |
 | Liveness | `/livez` | 200 while the process serves. It never depends on a source |
 
 - Use `/readyz`, not `/startupz`, to hold traffic back until the first load.
-- A source that fails its first read (a wrong bucket name, access denied, the bucket unreachable) counts as an answer: the pod
-  becomes ready at once with `"state":"degraded"` and serves no flags. Check `/info` after a roll-out, or alert on `degraded`.
+- The pod does not become ready until every flag source has been read once. A source that fails its first read (a wrong
+  bucket name, access denied, the bucket unreachable) keeps `/readyz` at 503 `flag-source-unread`. The usual cause is IAM.
+  - The log has one `ERROR` line, `a flag source cannot be read and has never been read`, with the source and the cause.
+  - A source counts as read once anything of it was read, or restored from `cacheDir`; the reason is `flag-source-unread` as soon as one source failed, also while others still wait.
+  - If the source is still unread after `startTimeout` (default `60s`), the relay exits with status 1 and the same cause
+    in the log. A first load that is slower than `startTimeout` exits too: raise `startTimeout` for a very large first load. Kubernetes restarts it, and `kubectl logs --previous` shows the reason.
+  - The flag sets of the sources that did load are served meanwhile.
 - Once ready, the pod stays ready through a source outage and serves the last good flags.
 - A restart does not fix a source outage, so liveness stays on `/livez`.
 

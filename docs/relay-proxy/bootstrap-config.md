@@ -568,13 +568,21 @@ flagSets:
 ### `startTimeout`
 
 One top-level duration, `60s` by default, positive (zero and negative are refused). It bounds the time that **the relay
-waits to become ready** (`/readyz`): every flag source of every kind has to report once, and the first dial of a segment
-store has to end. It is one deadline, not a time for each: a plain value that each of them applies to its first request,
-kept by nothing after the start.
+waits to become ready** (`/readyz`): every flag source has to be read once, and the first dial of a segment store has to
+end. A flag source that was never read when it passes ends the start: the relay logs the cause at `ERROR` and exits with
+status 1. It is one deadline, not a time for each: a plain value that each of them applies to its first request, kept by
+nothing after the start.
+
+**A first load that takes longer than `startTimeout` makes the relay exit.** The first read of a source that is still
+running at the deadline is cut, and the source counts as never read. For a very large first load (many flag set files, a
+slow store) raise `startTimeout`.
 
 - **When it starts.** It is computed when the relay is built (`relaycore.New`), after the bootstrap file was read and
   validated, and just before the sources are started. The time that the process spent before that (loading the file,
   reading secrets) is not counted: set startup probes against `startTimeout` plus that time.
+- **Read once is read for good.** A source counts as read once anything of it was read (a listing with no object, the
+  definition of a flag set, one object) or the cache directory restored its flag sets. It never goes back to unread, and
+  only a source that was never read can fail the start.
 - **Serving and readiness are separate.** A flag set is served as soon as its own source has loaded, while another source
   is still loading. The deadline decides only when `/readyz` stops waiting.
 
@@ -582,13 +590,16 @@ A key `flagSets.startTimeout` is refused with an error that names `startTimeout`
 
 - Every flag set is served as soon as its own source has loaded, before the deadline.
 - When the deadline passes, a request of a source that has not finished is cancelled and the source reports an error
-  (a problem in `incompleteSources` of `/info`, with the connection name and no secret). The relay is ready (`/readyz`
-  `200`, state `degraded`), the process does not exit, and the source looks again at its next poll: its flag sets appear
-  when it answers, with no restart. See [A source that never completes](flag-sources.md#a-source-that-never-completes).
+  (a problem in `incompleteSources` of `/info`, with the connection name and no secret). A source that was never read
+  ends the start: one `ERROR` line names every such source with its cause (no secret), and the process exits with
+  status 1. When every source was read, or restored from the cache directory, the relay is ready (`/readyz` `200`, state
+  `degraded` for a source that is not confirmed) and does not exit. See
+  [A source that never completes](flag-sources.md#a-source-that-never-completes).
 - The deadline binds the first request of each source and the first dial of each segment store. A first request or dial
   that starts after the deadline (a source added by a reload later, a segment store first needed by a generation that was
   built late) is not cut by it: it has only its own request or `timeouts.connect` timeout, and `/readyz` does not wait for
-  it. A later poll, of a slow source or any other, keeps its own
+  it. A source added by a reload never ends the start of a relay that is ready: if its first read fails, the relay stays
+  ready and the source shows as a problem in `/info`. A later poll, of a slow source or any other, keeps its own
   timeouts and is never cut by it, and a restored copy in the cache directory keeps serving during an outage. `/info`
   shows `startTimedOut: true` for the rest of the process once the deadline cut or ended the wait.
 - A segment store whose first dial is not finished at the deadline is a store that is down: its segments answer by their

@@ -433,7 +433,17 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	rel.loops.Go(func() {
 		runErr := core.Run(runCtx)
 		if runErr != nil {
-			logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", slogkit.Err(runErr))
+			if errors.Is(runErr, relaycore.ErrStartFailed) {
+				// the consumer told the sources and their causes in one line at the bound: not told again here
+				logger.LogAttrs(
+					runCtx,
+					slog.LevelError,
+					"the core stopped: the start failed (the flag sources are named above)",
+				)
+			} else {
+				logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", slogkit.Err(runErr))
+			}
+
 			rel.fail()
 		}
 	})
