@@ -112,7 +112,7 @@ func (e *Engine) ScheduleTick(now time.Time) int {
 	e.sched.mu.Lock()
 	from := e.sched.last
 
-	if from.IsZero() || now.After(from) {
+	if now.After(from) {
 		e.sched.last = now
 	}
 

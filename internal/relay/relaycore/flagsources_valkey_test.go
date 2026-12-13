@@ -90,6 +90,11 @@ func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
 			connection: redisConn + `{minIdleConns: "2"}}`,
 			segments:   segments,
 		},
+		{
+			name:       "redis, used by a segments file only",
+			connection: redisConn + `{minIdleConns: "2"}}`,
+			segFile:    true,
+		},
 		{name: "redis, a refused key", connection: redisConn + `{readOnly: true}}`},
 		{name: "mongodb, no flag source and no segments section", connection: mongoConn + `{maxPoolSize: 9999}}`},
 		{
