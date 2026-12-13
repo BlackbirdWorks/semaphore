@@ -643,3 +643,26 @@ func hookNetwork() *memhttp.Net {
 
 	return network
 }
+
+// webNet is an in-memory network with the webhook endpoint and the handlers by host.
+func webNet(handlers map[string]http.Handler) *memhttp.Net {
+	network := hookNetwork()
+	for host, handler := range handlers {
+		network.Handle(host, handler)
+	}
+
+	return network
+}
+
+// hostRequests are the URLs that the network received for the host, in order.
+func hostRequests(network *memhttp.Net, host string) []string {
+	var urls []string
+
+	for _, req := range network.Requests() {
+		if strings.HasPrefix(req.URL, "https://"+host+"/") {
+			urls = append(urls, req.URL)
+		}
+	}
+
+	return urls
+}

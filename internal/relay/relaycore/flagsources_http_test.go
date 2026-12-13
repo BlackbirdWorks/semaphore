@@ -22,8 +22,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
-	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
@@ -50,16 +50,6 @@ func httpSources(conn string, keys ...string) string {
 
 // generation is the number of the generation the flag data holds.
 func generation(harness *rig) uint64 { return harness.core.Status().FlagSources.Data.Generation }
-
-// webNet is an in-memory network with the webhook endpoint and the handlers by host.
-func webNet(handlers map[string]http.Handler) *memhttp.Net {
-	network := hookNetwork()
-	for host, handler := range handlers {
-		network.Handle(host, handler)
-	}
-
-	return network
-}
 
 // The flag sources on an http server, with each kind of validator: a flag set file that appears (a 404 before) and a
 // changed flag file are live after one poll, and a flag set file that answers 404 again keeps its flags; a poll over
@@ -241,19 +231,6 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	})
 }
 
-// hostRequests are the URLs that the network received for the host, in order.
-func hostRequests(network *memhttp.Net, host string) []string {
-	var urls []string
-
-	for _, req := range network.Requests() {
-		if strings.HasPrefix(req.URL, "https://"+host+"/") {
-			urls = append(urls, req.URL)
-		}
-	}
-
-	return urls
-}
-
 // A redirect to another origin is refused: the credentials never leave for the other server, which sees no request.
 func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 	t.Parallel()
@@ -337,32 +314,55 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 	}
 }
 
-// The request limit of an http connection counts the reads of the flag set file and the flag files together: a flag
-// set whose request is refused keeps what it served, is listed with the reason, and recovers on a later poll; the
-// refusals are counted for the connection.
-func TestE2E_FlagSourcesHTTPRequestLimit(t *testing.T) {
+// The request limit of an http or github connection counts the reads of the flag set file and the flag files together:
+// a flag set whose request is refused keeps what it served, is listed with the reason, and recovers on a later poll;
+// the refusals are counted for the connection.
+func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		fake := httpfake.New(httpfake.ETag)
-		fake.Put("flags/a.yaml", flagsYAML(1))
-		fake.Put("sets/one.yaml", []byte(setFileOne))
+
+	type row struct {
+		handler http.Handler
+		put     func(key string, data []byte)
+		env     string
+		token   string
+		conn    string
+		name    string
+	}
+
+	web, repo := httpfake.New(httpfake.ETag), githubfake.New("/api/v3", "acme/flags", "main")
+	limit := "    maxRequestsPerSecond: 2\n"
+
+	rows(t, map[string]row{
+		"http": {
+			handler: web, put: web.Put, env: httpTokenEnv, token: httpToken(), name: "web",
+			conn: httpConn("https://web.test", limit),
+		},
+		"github": {
+			handler: repo, put: repo.Put, env: githubTokenEnv, token: githubToken(), name: "repo",
+			conn: githubConn("https://web.test", limit),
+		},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
 		clk := &steppedClock{}
 		clk.at.Store(clock.Now().UnixNano())
 
-		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+		tt.put("flags/a.yaml", flagsYAML(1))
+		tt.put("sets/one.yaml", []byte(setFileOne))
+
+		opts := secretOptions(map[string]string{tt.env: tt.token, hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.Now = clk.Now
-		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": fake})
+		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": tt.handler})
 
-		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://web.test", "    maxRequestsPerSecond: 2\n") +
-			flagTail(httpSources("web", "sets/one.yaml"), "")
+		doc := "version: 2\nconnections:\n  " + tt.name + ":\n" + tt.conn +
+			flagTail(httpSources(tt.name, "sets/one.yaml"), "")
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
 		harness.awaitGeneration(t, 1)
 
-		fake.Put("flags/a.yaml", flagsYAML(7))
+		tt.put("flags/a.yaml", flagsYAML(7))
 
 		for range 3 {
 			harness.poll(t)
@@ -370,7 +370,7 @@ func TestE2E_FlagSourcesHTTPRequestLimit(t *testing.T) {
 
 		limits := harness.core.Status().RequestLimits
 		require.Len(t, limits, 1)
-		assert.Equal(t, relaycore.RequestLimitStatus{Connection: "web", MaxPerSecond: 2, Refused: limits[0].Refused}, limits[0])
+		assert.Equal(t, relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused}, limits[0])
 		assert.Positive(t, limits[0].Refused)
 
 		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1) // what was served stays while the requests are refused

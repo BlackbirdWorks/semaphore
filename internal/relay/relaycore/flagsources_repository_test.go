@@ -3,7 +3,6 @@ package relaycore_test
 import (
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -52,9 +52,9 @@ type repositoryKind struct {
 	urlSuffix string
 }
 
-func repositoryKinds() []repositoryKind {
-	return []repositoryKind{
-		{
+func repositoryKinds() map[string]repositoryKind {
+	return map[string]repositoryKind{
+		"bitbucket": {
 			name:     "bitbucket",
 			tokenEnv: "BB_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1CSVRCVUNLRVQtVE9LRU4tNDcxMQ=="),
@@ -70,7 +70,7 @@ func repositoryKinds() []repositoryKind {
 			urlPrefix:    "/bb/2.0/repositories/acme/flags/src/main/",
 			urlSuffix:    ".yaml",
 		},
-		{
+		"gitlab": {
 			name:     "gitlab",
 			tokenEnv: "GL_TOKEN",
 			token:    testsecret.Decode("UExBTlRFRC1HSVRMQUItVE9LRU4tNDcxMQ=="),
@@ -96,91 +96,73 @@ func repositoryKinds() []repositoryKind {
 func TestE2E_FlagSourcesRepository(t *testing.T) {
 	t.Parallel()
 
-	for _, kind := range repositoryKinds() {
-		t.Run(kind.name, func(t *testing.T) {
-			t.Parallel()
+	rows(t, repositoryKinds(), func(t *testing.T, kind repositoryKind) {
+		t.Helper()
 
-			fake := kind.newFake("main")
-			fake.RequireToken(kind.token)
+		fake := kind.newFake("main")
+		fake.RequireToken(kind.token)
+		fake.Put("flags/a.yaml", flagsYAML(1))
+		fake.Put("flags/b.yaml", flagsYAML(2))
+		fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
-			srv := httptest.NewServer(fake)
-			t.Cleanup(srv.Close)
+		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
+		sink := newSpanSink(t)
+		deps, harness := newBubbleDeps(t, opts)
+		sink.tune(deps)
+		deps.HTTPTransport = webNet(map[string]http.Handler{"repo.test": fake})
 
-			fake.Put("flags/a.yaml", flagsYAML(1))
-			fake.Put("flags/b.yaml", flagsYAML(2))
-			fake.Put("flagsets/one.yaml", []byte(setFileOne))
+		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
+			flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"), "")
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
-			sink := newSpanSink(t)
-			deps, harness := newDeps(t, opts)
-			sink.tune(deps)
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+		first := harness.awaitFirstPull(t)
 
-			doc := "version: 2\nconnections:\n  repo:\n" + kind.conn(srv.URL) +
-				flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"), "")
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
+		harness.wantServes(t, "key-two", flagruntime.RouteUnknown, nil) // the second flag set file is not there yet
 
-			harness.start(t, parse(t, doc, opts), deps)
-			harness.settle(t)
-			first := harness.awaitFirstPull(t)
+		// an unchanged poll: only the 304 of the files that are there, and the 404 of the one that is not
+		before, gen := fake.Counts(), generation(harness)
 
-			got, route := harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 1, got)
+		harness.poll(t)
 
-			_, route = harness.value("key-two")
-			assert.Equal(t, flagruntime.RouteUnknown, route, "the second flag set file is not there yet")
+		after := fake.Counts()
+		assert.Positive(t, after.NotModified-before.NotModified)
+		assert.Zero(t, after.Bodies-before.Bodies, "no file is downloaded")
+		assert.Equal(t, gen, generation(harness), "nothing changed: no generation is built")
 
-			// an unchanged poll: only the 304 of the files that are there, and the 404 of the one that is not
-			before, gen := fake.Counts(), generation(harness)
+		// a changed flag file
+		fake.Put("flags/a.yaml", flagsYAML(10))
+		harness.poll(t)
+		harness.awaitGeneration(t, first+1)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
 
-			harness.poll(t)
+		// a flag set file that was a 404 appears
+		fake.Put("flagsets/two.yaml", []byte(setTwo))
+		harness.poll(t)
+		harness.awaitGeneration(t, first+2)
+		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
 
-			after := fake.Counts()
-			assert.Positive(t, after.NotModified-before.NotModified)
-			assert.Zero(t, after.Bodies-before.Bodies, "no file is downloaded")
-			assert.Equal(t, gen, generation(harness), "nothing changed: no generation is built")
+		// a flag set file that is away keeps its flags, and the status shows the problem
+		gen = generation(harness)
 
-			// a changed flag file
-			fake.Put("flags/a.yaml", flagsYAML(10))
-			harness.poll(t)
-			harness.awaitGeneration(t, first+1)
+		fake.Delete("flagsets/one.yaml")
+		harness.poll(t)
 
-			got, _ = harness.value("key-one")
-			assert.EqualValues(t, 10, got)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
+		assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
+		assert.Equal(t, []flagdata.Problem{{
+			File: "repo/flagsets/one.yaml", Reason: "the object does not exist; the last version is kept",
+			Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
+		}}, harness.invalid())
 
-			// a flag set file that was a 404 appears
-			fake.Put("flagsets/two.yaml", []byte(setTwo))
-			harness.poll(t)
-			harness.awaitGeneration(t, first+2)
+		fake.Put("flagsets/one.yaml", []byte(setFileOne))
+		harness.poll(t)
+		assert.Empty(t, harness.invalid())
 
-			got, route = harness.value("key-two")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 2, got)
-
-			// a flag set file that is away keeps its flags, and the status shows the problem
-			gen = generation(harness)
-
-			fake.Delete("flagsets/one.yaml")
-			harness.poll(t)
-
-			got, route = harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 10, got)
-			assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
-
-			invalid := harness.core.Status().FlagSources.Data.Invalid
-			require.Len(t, invalid, 1)
-			assert.Equal(t, "repo/flagsets/one.yaml", invalid[0].File)
-			assert.True(t, invalid[0].KeptPrevious)
-
-			fake.Put("flagsets/one.yaml", []byte(setFileOne))
-			harness.poll(t)
-			assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
-
-			sink.assertClientSpanCount(t, fake.Counts().Requests, kind.token)
-			assertRepositoryURLs(t, sink, srv.URL, &kind)
-		})
-	}
+		sink.assertClientSpanCount(t, fake.Counts().Requests, kind.token)
+		assertRepositoryURLs(t, sink, "https://repo.test", &kind)
+	})
 }
 
 // assertRepositoryURLs checks the url.full of every client span: the endpoint and the file path of the kind (Bitbucket:
@@ -215,38 +197,28 @@ func assertRepositoryURLs(t *testing.T, sink *spanSink, origin string, kind *rep
 func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 	t.Parallel()
 
-	for _, kind := range repositoryKinds() {
-		t.Run(kind.name, func(t *testing.T) {
-			t.Parallel()
+	rows(t, repositoryKinds(), func(t *testing.T, kind repositoryKind) {
+		t.Helper()
 
-			other := httpfake.New(httpfake.ETag)
-			otherSrv := httptest.NewServer(other)
-			t.Cleanup(otherSrv.Close)
+		other, home := httpfake.New(httpfake.ETag), kind.newFake("main")
+		other.Put("sets/one.yaml", []byte(setFileOne))
+		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
 
-			other.Put("sets/one.yaml", []byte(setFileOne))
+		network := webNet(map[string]http.Handler{"repo.test": home, "other.test": other})
+		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.HTTPTransport = network
 
-			home := kind.newFake("main")
-			homeSrv := httptest.NewServer(home)
-			t.Cleanup(homeSrv.Close)
+		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
+			flagTail(httpSources("repo", "sets/one.yaml"), "")
 
-			home.Redirect("sets/one.yaml", otherSrv.URL+"/sets/one.yaml")
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
-			deps, harness := newDeps(t, opts)
-
-			doc := "version: 2\nconnections:\n  repo:\n" + kind.conn(homeSrv.URL) +
-				flagTail(httpSources("repo", "sets/one.yaml"), "")
-
-			harness.start(t, parse(t, doc, opts), deps)
-			harness.settle(t)
-
-			_, route := harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteUnknown, route, "nothing is served from the other origin")
-			assert.Positive(t, home.Counts().Requests)
-			assert.Zero(t, other.Counts().Requests, "the other origin was never asked")
-		})
-	}
+		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
+		assert.Positive(t, home.Counts().Requests)
+		assert.Empty(t, hostRequests(network, "other.test"), "the other origin was never asked")
+	})
 }
 
 // After an answer that says the request limit is used up, the relay does not call the repository before the reset time:
@@ -255,69 +227,60 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 func TestE2E_FlagSourcesRepositoryWaitsForTheReset(t *testing.T) {
 	t.Parallel()
 
-	for _, kind := range repositoryKinds() {
-		t.Run(kind.name, func(t *testing.T) {
-			t.Parallel()
+	rows(t, repositoryKinds(), func(t *testing.T, kind repositoryKind) {
+		t.Helper()
 
-			fake := kind.newFake("main")
-			fake.RequireToken(kind.token)
+		fake := kind.newFake("main")
+		fake.RequireToken(kind.token)
 
-			srv := httptest.NewServer(fake)
-			t.Cleanup(srv.Close)
+		clk := &steppedClock{}
+		clk.at.Store(clock.Now().UnixNano())
 
-			clk := &steppedClock{}
-			clk.at.Store(clock.Now().UnixNano())
+		fake.Put("flags/a.yaml", flagsYAML(1))
+		fake.Put("flags/b.yaml", flagsYAML(2))
+		fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
-			fake.Put("flags/a.yaml", flagsYAML(1))
-			fake.Put("flags/b.yaml", flagsYAML(2))
-			fake.Put("flagsets/one.yaml", []byte(setFileOne))
+		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.Now = clk.Now
+		deps.HTTPTransport = webNet(map[string]http.Handler{"repo.test": fake})
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
-			deps, harness := newDeps(t, opts)
-			deps.Now = clk.Now
+		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
+			flagTail(httpSources("repo", "flagsets/one.yaml"), "")
 
-			doc := "version: 2\nconnections:\n  repo:\n" + kind.conn(srv.URL) +
-				flagTail(httpSources("repo", "flagsets/one.yaml"), "")
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+		harness.awaitGeneration(t, 1)
 
-			harness.start(t, parse(t, doc, opts), deps)
-			harness.settle(t)
-			harness.awaitGeneration(t, 1)
+		fake.Put("flags/a.yaml", flagsYAML(10))
+		fake.Throttle(clk.Now().Add(time.Hour), 0)
+		harness.poll(t)
 
-			fake.Put("flags/a.yaml", flagsYAML(10))
-			fake.Throttle(clk.Now().Add(time.Hour), 0)
+		gated := fake.Counts().Requests
+		failures := harness.core.Status().FlagSources.Source.Failures
+
+		assert.Positive(t, failures, "the pass failed")
+		assert.NotEmpty(t, harness.core.Status().FlagSources.Source.LastError, "the status shows the problem")
+		assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, kind.token)
+
+		// the repository is fine again, but the relay keeps to the reset time it was given
+		fake.Throttle(time.Time{}, 0)
+
+		for range 3 {
 			harness.poll(t)
+		}
 
-			gated := fake.Counts().Requests
-			failures := harness.core.Status().FlagSources.Source.Failures
+		assert.Equal(t, gated, fake.Counts().Requests, "no request before the reset time")
+		assert.Greater(t, harness.core.Status().FlagSources.Source.Failures, failures)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1) // the flags it had are still served
 
-			assert.Positive(t, failures, "the pass failed")
-			assert.NotEmpty(t, harness.core.Status().FlagSources.Source.LastError, "the status shows the problem")
-			assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, kind.token)
+		clk.Advance(time.Hour)
+		harness.poll(t)
+		harness.awaitGeneration(t, 2)
 
-			// the repository is fine again, but the relay keeps to the reset time it was given
-			fake.Throttle(time.Time{}, 0)
-
-			for range 3 {
-				harness.poll(t)
-			}
-
-			assert.Equal(t, gated, fake.Counts().Requests, "no request before the reset time")
-			assert.Greater(t, harness.core.Status().FlagSources.Source.Failures, failures)
-
-			got, route := harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 1, got, "the flags it had are still served")
-
-			clk.Advance(time.Hour)
-			harness.poll(t)
-			harness.awaitGeneration(t, 2)
-
-			got, _ = harness.value("key-one")
-			assert.EqualValues(t, 10, got)
-			assert.Empty(t, harness.core.Status().FlagSources.Source.LastError)
-		})
-	}
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
+		assert.Empty(t, harness.core.Status().FlagSources.Source.LastError)
+	})
 }
 
 // A token that cannot be read when the stores are built stops the start, names the connection, and leaves the token
@@ -329,7 +292,6 @@ func TestFlagSourcesRepository_BuildFailureNamesTheConnection(t *testing.T) {
 		t.Run(kind.name, func(t *testing.T) {
 			t.Parallel()
 
-			hookURL, _ := hookServer(t)
 			opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
 			deps, _ := newDeps(t, opts)
 			deps.Secrets = secretOptions(map[string]string{hookEnv: hookURL})
@@ -343,8 +305,8 @@ func TestFlagSourcesRepository_BuildFailureNamesTheConnection(t *testing.T) {
 			buildErr, ok := errors.AsType[*relaycore.BuildError](err)
 			require.True(t, ok)
 			assert.Equal(t, "connections.repo", buildErr.Path)
-			assert.Contains(t, err.Error(), kind.tokenSetting)
-			assert.NotContains(t, err.Error(), kind.token)
+			require.EqualError(t, err, "connections.repo: "+kind.tokenSetting+": secret cannot be resolved: environment variable "+
+				kind.tokenEnv+" is not set")
 		})
 	}
 }
