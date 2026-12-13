@@ -176,7 +176,7 @@ func TestWithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 
 	fake := githubfake.New("/api/v3", "acme/flags", "main")
-	fake.Put("sets/a.yaml", []byte("name: a\n"))
+	fake.Put(redisSetKey, []byte("name: a\n"))
 	fake.RequireToken(canaryToken())
 
 	network := memhttp.New()
@@ -188,7 +188,7 @@ func TestWithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 	assert.NotEmpty(t, network.Requests())
@@ -199,7 +199,7 @@ func TestWithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(plain.CloseIdleConnections)
 
-	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.Error(t, err, "its own transport has no host api.test")
 	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
 }
