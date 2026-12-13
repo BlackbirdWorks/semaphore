@@ -541,6 +541,16 @@ func (m *managed) stopManager(drain context.Context) {
 	_ = m.mgr.Stop(context.WithoutCancel(drain))
 }
 
+// liveUsageLost is the usage lost for good by an instance that is not finalized yet, and 0 for one that is: its final
+// count is in its name by then. The caller holds the lock of the name.
+func (m *managed) liveUsageLost() int64 {
+	if m.def.UsageLost == nil || m.finalized.Load() {
+		return 0
+	}
+
+	return max(m.def.UsageLost(), 0)
+}
+
 // finalize folds the instance in its name: the drops of the manager, and the events that were handed and are
 // neither exported nor dropped, which can no longer be delivered, are counted as drain drops. It runs when the
 // manager has stopped, however late that is, so a manager that finished after its drain was cut reconciles.
