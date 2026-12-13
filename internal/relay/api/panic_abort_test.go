@@ -578,7 +578,7 @@ func TestServer_RequestEndings(t *testing.T) {
 					panic("boom")
 				}}}
 			},
-			wantClient: "200 cut", wantCount: map[string]float64{"200": 1}, wantPanics: 1,
+			wantClient: clientCut, wantCount: map[string]float64{"200": 1}, wantPanics: 1,
 			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
@@ -607,10 +607,11 @@ func TestServer_RequestEndings(t *testing.T) {
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
 					_ = http.NewResponseController(w).Flush()
+
 					panic("boom")
 				}}}
 			},
-			wantClient: "200 cut", wantCount: map[string]float64{"200": 1}, wantPanics: 1,
+			wantClient: clientCut, wantCount: map[string]float64{"200": 1}, wantPanics: 1,
 			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
@@ -710,6 +711,9 @@ func TestServer_RequestEndings(t *testing.T) {
 	}
 }
 
+// clientCut is what clientSees says of a body that ended unexpectedly.
+const clientCut = "200 cut"
+
 // clientSees reads the answer of req as a client does and says what it saw: the status and the body, "cut" for a body
 // that ended unexpectedly, "left" for a client that stops reading after the first chunk, "gone" for a request that was
 // cancelled before an answer came, "no response" for a connection that was closed with no answer.
@@ -742,7 +746,7 @@ func clientSees(t *testing.T, client *http.Client, req *http.Request, leaveAfter
 
 	body, err := io.ReadAll(resp.Body)
 	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return "200 cut"
+		return clientCut
 	}
 
 	require.NoError(t, err)
