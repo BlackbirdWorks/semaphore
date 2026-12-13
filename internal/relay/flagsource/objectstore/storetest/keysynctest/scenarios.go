@@ -469,8 +469,8 @@ func scenarioProbe(t *testing.T, factory Factory) {
 
 	one := []string{"multi", "zcard", "zrangebyscore", "time", "role", "exec"}
 	assert.Equal(t, slices.Concat(one, one), got,
-		"the count, the members, the time and the role of the server are one transaction; a full read takes it before the keys "+
-			"and after them")
+		"the count, the members, the time and the role of the server are one transaction; "+
+			"a full read takes it before the keys and after them")
 }
 
 func scenarioRetain(t *testing.T, factory Factory) {

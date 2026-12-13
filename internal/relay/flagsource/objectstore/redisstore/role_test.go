@@ -13,22 +13,25 @@ import (
 
 const refusedRole = "-NOPERM User flags has no permissions to run the 'role' command\r\n"
 
-// The role of the node that answers is read in the transaction of the probe: the newest flag deleted on a primary is gone
-// at the next pass, the same read from a replica (or from a server that refuses ROLE) is held back as it may lag.
+// The role of the node that answers is read in the transaction of the probe: the newest flag deleted on a primary is
+// gone at the next pass, the same read from a replica (or from a server that refuses ROLE) is held back as it may lag.
 func TestStore_Get_RoleOfTheNode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name        string
+		wantStale   int
 		replica     bool
 		refuseRole  bool
 		wantHeld    bool
-		wantStale   int
 		wantLagging bool
 	}{
 		{name: "a primary applies the deletion at once"},
 		{name: "a replica holds the deletion back", replica: true, wantHeld: true, wantStale: 1, wantLagging: true},
-		{name: "a server that refuses ROLE is read as one that may lag", refuseRole: true, wantHeld: true, wantStale: 1, wantLagging: true},
+		{
+			name: "a server that refuses ROLE is read as one that may lag", refuseRole: true, wantHeld: true,
+			wantStale: 1, wantLagging: true,
+		},
 	}
 
 	for _, tt := range tests {

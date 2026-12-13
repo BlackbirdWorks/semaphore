@@ -1045,14 +1045,14 @@ func TestReader_Get_RoleOfTheNode(t *testing.T) {
 					src.mu.Unlock()
 				}
 
-				got, err := get(t, reader, etag, 1<<20)
+				got, getErr := get(t, reader, etag, 1<<20)
 				if i == 0 || one.wantBody != tt.steps[i-1].wantBody {
-					require.NoError(t, err)
+					require.NoError(t, getErr)
 					assert.JSONEq(t, one.wantBody, string(got.Bytes))
 
 					etag = got.ETag
 				} else {
-					require.ErrorIs(t, err, objectstore.ErrNotModified)
+					require.ErrorIs(t, getErr, objectstore.ErrNotModified)
 				}
 			}
 

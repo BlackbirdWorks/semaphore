@@ -13,9 +13,9 @@ import (
 )
 
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
-// for [keysync.AllScores]), TIME and ROLE, then EXEC, so that no write lands between the count and the members. On a cluster
-// the one key is one slot (TIME and ROLE have no key). A refused command is [keysync.ErrRefused]; a key of the set that holds
-// another kind of value is [keysync.ErrWrongType].
+// for [keysync.AllScores]), TIME and ROLE, then EXEC, so that no write lands between the count and the members. On a
+// cluster the one key is one slot (TIME and ROLE have no key). A refused command is [keysync.ErrRefused]; a key of the
+// set that holds another kind of value is [keysync.ErrWrongType].
 //
 // ROLE is in the same transaction, so that the role of the node that answered costs no round trip. A server whose ACL
 // refuses ROLE gets a probe without it from then on (one more round trip, once): its reads are then [deltaset.MayLag].
@@ -49,23 +49,12 @@ func (s *Store) probeWith(ctx context.Context, prefix string, since int64, withR
 
 	_, execErr := pipe.Exec(ctx)
 	if execErr != nil {
-		errs := []error{execErr, count.Err(), members.Err(), clock.Err()}
+		cmds := []redis.Cmder{count, members, clock}
 		if withRole {
-			errs = append(errs, role.Err())
+			cmds = append(cmds, role)
 		}
 
-		for _, err := range errs {
-			reply, replied := errors.AsType[redis.Error](err)
-			if replied && refused(reply.Error()) {
-				return keysync.Snapshot{}, refusal(reply.Error(), withRole)
-			}
-
-			if replied && isWrongType(err) {
-				return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrWrongType)
-			}
-		}
-
-		return keysync.Snapshot{}, classify(ctx, execErr)
+		return keysync.Snapshot{}, failureOf(ctx, execErr, cmds, withRole)
 	}
 
 	scored, err := members.Result()
@@ -73,7 +62,11 @@ func (s *Store) probeWith(ctx context.Context, prefix string, since int64, withR
 		return keysync.Snapshot{}, classify(ctx, err)
 	}
 
-	snap := keysync.Snapshot{Count: int(count.Val()), StoreNow: clock.Val().UnixMilli(), Primary: withRole && isPrimary(role)}
+	snap := keysync.Snapshot{
+		Count:    int(count.Val()),
+		StoreNow: clock.Val().UnixMilli(),
+		Primary:  withRole && isPrimary(role),
+	}
 
 	for _, one := range scored {
 		name, isString := one.Member.(string)
@@ -85,6 +78,30 @@ func (s *Store) probeWith(ctx context.Context, prefix string, since int64, withR
 	}
 
 	return snap, nil
+}
+
+// failureOf is the error of a transaction that failed: a refusal or a wrong type that the exec or one of its commands
+// reports, or the classified error of the exec.
+func failureOf(ctx context.Context, execErr error, cmds []redis.Cmder, withRole bool) error {
+	errs := make([]error, 0, 1+len(cmds))
+	errs = append(errs, execErr)
+
+	for _, cmd := range cmds {
+		errs = append(errs, cmd.Err())
+	}
+
+	for _, err := range errs {
+		reply, replied := errors.AsType[redis.Error](err)
+		if replied && refused(reply.Error()) {
+			return refusal(reply.Error(), withRole)
+		}
+
+		if replied && isWrongType(err) {
+			return fmt.Errorf("%w", keysync.ErrWrongType)
+		}
+	}
+
+	return classify(ctx, execErr)
 }
 
 // errRoleRefused is the refusal of ROLE by the ACL of the user.

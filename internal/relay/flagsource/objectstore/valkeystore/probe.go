@@ -106,15 +106,9 @@ func snapshotOf(exec valkey.ValkeyResult, withRole bool) (keysync.Snapshot, erro
 		return keysync.Snapshot{}, errors.Join(errBadProbe, err)
 	}
 
-	for _, reply := range replies {
-		nested, replied := replyOf(reply.Error())
-		if replied && refused(nested.Error()) {
-			return keysync.Snapshot{}, refusal(nested.Error(), withRole)
-		}
-
-		if isWrongType(reply.Error()) {
-			return keysync.Snapshot{}, fmt.Errorf("%w", keysync.ErrWrongType)
-		}
+	err = nestedFailure(replies, withRole)
+	if err != nil {
+		return keysync.Snapshot{}, err
 	}
 
 	count, err := replies[0].AsInt64()
@@ -133,7 +127,11 @@ func snapshotOf(exec valkey.ValkeyResult, withRole bool) (keysync.Snapshot, erro
 	}
 
 	snap := keysync.Snapshot{
-		Count: int(count), StoreNow: clock[0]*msPerSecond + clock[1]/usPerMilli, Primary: withRole && isPrimary(replies[3]),
+		Count: int(
+			count,
+		),
+		StoreNow: clock[0]*msPerSecond + clock[1]/usPerMilli,
+		Primary:  withRole && isPrimary(replies[3]),
 	}
 
 	for _, one := range scored {
@@ -153,6 +151,22 @@ func refusal(text string, withRole bool) error {
 	}
 
 	return fmt.Errorf("%w", keysync.ErrRefused)
+}
+
+// nestedFailure is the refusal or the wrong type that a command reports inside the answer of EXEC, nil when none does.
+func nestedFailure(replies []valkey.ValkeyMessage, withRole bool) error {
+	for _, reply := range replies {
+		nested, replied := replyOf(reply.Error())
+		if replied && refused(nested.Error()) {
+			return refusal(nested.Error(), withRole)
+		}
+
+		if isWrongType(reply.Error()) {
+			return fmt.Errorf("%w", keysync.ErrWrongType)
+		}
+	}
+
+	return nil
 }
 
 // isPrimary tells whether the answer of ROLE, which came in the same transaction as the read, is that of a primary. An

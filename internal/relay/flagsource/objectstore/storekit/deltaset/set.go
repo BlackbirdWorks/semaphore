@@ -149,63 +149,6 @@ func (s *Set) Full(r Read) Result {
 	return s.finish(before, Committed, changed, future, hasFuture(next, s.limit(r)))
 }
 
-// judge tells whether a full read is older than the held state, and keeps the episode (a [Primary] read is never
-// older and ends it): the first such read opens it,
-// a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
-// closes the episode and is not older for the caller).
-func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound) bool {
-	now := s.cfg.Elapsed()
-
-	if authority == Primary {
-		s.lagging = false
-
-		return false
-	}
-
-	if !s.behind(read, top, limit) {
-		s.lagging = false
-
-		return false
-	}
-
-	if s.lagging && now-s.lagSince >= s.cfg.StaleGrace {
-		s.lagging = false
-		s.stats.StaleAccepted++
-
-		return false
-	}
-
-	if !s.lagging {
-		s.lagging, s.lagSince = true, now
-	}
-
-	s.stats.StaleFullReads++
-
-	return true
-}
-
-// behind tells whether a full read is older than the held state: a held item has a higher version than the read has
-// for its key (an item without update time has no version to be older), or a held live item with an update time is missing from the read although its update time is past the
-// newest update time of the read (a read that has seen that late is also one that has seen the delete, so an item of
-// the same or an earlier update time is gone; a later one may just not have arrived). A held tombstone that the read
-// lacks is no sign: the store's own expiry removes tombstones.
-func (s *Set) behind(read map[string]Item, top int64, limit bound) bool {
-	for key, held := range s.items {
-		item, ok := read[key]
-
-		switch {
-		case ok:
-			if item.Updated > 0 && !item.same(held) && !item.replaces(held, limit) {
-				return true
-			}
-		case !held.Deleted && held.Updated > top && !limit.future(held.Updated):
-			return true
-		}
-	}
-
-	return false
-}
-
 // fullChanged tells whether the live content of two held maps differs.
 func fullChanged(old, next map[string]Item) bool {
 	live := 0
@@ -360,6 +303,64 @@ func (s *Set) Stats() Stats {
 	stats.UnreadableItems = len(s.bad)
 
 	return stats
+}
+
+// judge tells whether a full read is older than the held state, and keeps the episode (a [Primary] read is never
+// older and ends it): the first such read opens it,
+// a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
+// closes the episode and is not older for the caller).
+func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound) bool {
+	now := s.cfg.Elapsed()
+
+	if authority == Primary {
+		s.lagging = false
+
+		return false
+	}
+
+	if !s.behind(read, top, limit) {
+		s.lagging = false
+
+		return false
+	}
+
+	if s.lagging && now-s.lagSince >= s.cfg.StaleGrace {
+		s.lagging = false
+		s.stats.StaleAccepted++
+
+		return false
+	}
+
+	if !s.lagging {
+		s.lagging, s.lagSince = true, now
+	}
+
+	s.stats.StaleFullReads++
+
+	return true
+}
+
+// behind tells whether a full read is older than the held state: a held item has a higher version than the read has
+// for its key (an item without update time has no version to be older), or a held live item with an update time is
+// missing from the read although its update time is past the newest update time of the read (a read that has seen
+// that late may also have seen the delete, but it may as well lack an item that has not arrived: it is a sign of lag,
+// and a read that lags removes nothing). A held tombstone that the read lacks is no sign: the store's own expiry
+// removes tombstones.
+func (s *Set) behind(read map[string]Item, top int64, limit bound) bool {
+	for key, held := range s.items {
+		item, ok := read[key]
+
+		switch {
+		case ok:
+			if item.Updated > 0 && !item.same(held) && !item.replaces(held, limit) {
+				return true
+			}
+		case !held.Deleted && held.Updated > top && !limit.future(held.Updated):
+			return true
+		}
+	}
+
+	return false
 }
 
 // unreadableKeys is the set of keys of the unreadable items of a read.
@@ -575,20 +576,26 @@ func (s *Set) finish(before state, outcome Outcome, changed bool, future int, he
 func (s *Set) transitions(before state) Transitions {
 	now := s.state()
 	entered, cleared := edges(before.unavailable, now.unavailable)
+	unrecEntered, unrecLeft := edges(before.unreconciled, now.unreconciled)
+	noUpdateEntered, noUpdateLeft := edges(before.withoutUpdate > 0, now.withoutUpdate > 0)
+	futureEntered, futureLeft := edges(before.futureSeen, now.futureSeen)
+	noCountEntered, noCountLeft := edges(before.countMissing, now.countMissing)
+	spacedEntered, spacedLeft := edges(before.spaced, now.spaced)
+	lagEntered, lagLeft := edges(before.lagging, now.lagging)
 
 	return Transitions{
-		EnteredUnreconciled:   !before.unreconciled && now.unreconciled,
-		LeftUnreconciled:      before.unreconciled && !now.unreconciled,
-		WithoutUpdateAppeared: before.withoutUpdate == 0 && now.withoutUpdate > 0,
-		WithoutUpdateCleared:  before.withoutUpdate > 0 && now.withoutUpdate == 0,
-		FutureAppeared:        !before.futureSeen && now.futureSeen,
-		FutureCleared:         before.futureSeen && !now.futureSeen,
-		NoCountEntered:        !before.countMissing && now.countMissing,
-		NoCountLeft:           before.countMissing && !now.countMissing,
-		SpacingStarted:        !before.spaced && now.spaced,
-		SpacingEnded:          before.spaced && !now.spaced,
-		LaggingEntered:        !before.lagging && now.lagging,
-		LaggingLeft:           before.lagging && !now.lagging,
+		EnteredUnreconciled:   unrecEntered,
+		LeftUnreconciled:      unrecLeft,
+		WithoutUpdateAppeared: noUpdateEntered,
+		WithoutUpdateCleared:  noUpdateLeft,
+		FutureAppeared:        futureEntered,
+		FutureCleared:         futureLeft,
+		NoCountEntered:        noCountEntered,
+		NoCountLeft:           noCountLeft,
+		SpacingStarted:        spacedEntered,
+		SpacingEnded:          spacedLeft,
+		LaggingEntered:        lagEntered,
+		LaggingLeft:           lagLeft,
 		StoreNowLost:          before.storeNow && !now.storeNow,
 
 		DeltaUnavailableEntered: entered,

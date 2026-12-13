@@ -133,7 +133,11 @@ func logChanges(ctx context.Context, key storekit.PostgresKey, file string, res 
 	}
 
 	if trans.LaggingLeft {
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: the server answers with the state held or a newer one again", attrs...)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: the server answers with the state held or a newer one again",
+			attrs...)
 	}
 
 	if trans.FutureCleared {

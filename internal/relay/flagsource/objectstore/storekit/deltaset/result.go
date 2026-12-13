@@ -83,18 +83,6 @@ const (
 	Primary
 )
 
-// String is the name of the authority.
-func (a Authority) String() string {
-	switch a {
-	case MayLag:
-		return "mayLag"
-	case Primary:
-		return "primary"
-	default:
-		return "invalid"
-	}
-}
-
 // Read is what an adapter read in one pass.
 type Read struct {
 	// Items are the items read: the whole file for [Set.Full], the items at or after [Plan.Since] for [Set.Delta].
@@ -236,6 +224,12 @@ type Stats struct {
 	FutureItems int
 	// CountOffset is the store count less the live items after the last full read (gauge): zero for a healthy store.
 	CountOffset int
+	// StaleFullReads counts the full reads that were older than the held state and were not taken as the state of the
+	// store: a store that keeps rising here is a replica that lags, or one behind a failover.
+	StaleFullReads int
+	// StaleAccepted counts the episodes that ended by the grace: the store kept answering with older state, which is
+	// then served (a store restored on purpose).
+	StaleAccepted int
 	// ItemsWithoutUpdate is the number of held live items without an update time (gauge).
 	ItemsWithoutUpdate int
 	// HeldTombstones is the number of held tombstones (gauge).
@@ -258,12 +252,6 @@ type Stats struct {
 	// DeltaUnavailable is true from [Set.MarkDeltaUnavailable] until the next delta commits (gauge): the store cannot
 	// answer a delta, and every pass reads the whole file.
 	DeltaUnavailable bool
-	// StaleFullReads counts the full reads that were older than the held state and were not taken as the state of the
-	// store: a store that keeps rising here is a replica that lags, or one behind a failover.
-	StaleFullReads int
-	// StaleAccepted counts the episodes that ended by the grace: the store kept answering with older state, which is
-	// then served (a store restored on purpose).
-	StaleAccepted int
 	// Lagging is true from the first full read older than the held state until one that is not, or the grace (gauge).
 	Lagging bool
 	// Spaced is true while full reads are spaced out because the count offset keeps changing (gauge).

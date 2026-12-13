@@ -932,9 +932,9 @@
           "futureItems",
           "unreadableItems",
           "countOffset",
+          "staleFullReads",
           "deltaUnavailable",
           "unreconciled",
-          "staleFullReads",
           "lagging",
           "storeClockSupplied"
         ],

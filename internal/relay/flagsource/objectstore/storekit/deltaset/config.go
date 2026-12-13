@@ -73,7 +73,10 @@ func (c Config) Validate() error {
 	for _, bad := range []struct {
 		name string
 		d    time.Duration
-	}{{"overlap", c.Overlap}, {"backstopEvery", c.BackstopEvery}, {"reconcileEvery", c.ReconcileEvery}, {"staleGrace", c.StaleGrace}} {
+	}{
+		{"overlap", c.Overlap}, {"backstopEvery", c.BackstopEvery}, {"reconcileEvery", c.ReconcileEvery},
+		{"staleGrace", c.StaleGrace},
+	} {
 		if bad.d < 0 {
 			return fmt.Errorf("%w: %s is negative", ErrInvalidConfig, bad.name)
 		}

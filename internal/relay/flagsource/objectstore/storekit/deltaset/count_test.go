@@ -363,7 +363,14 @@ func TestSet_StoreNowSupplied(t *testing.T) {
 	held := item("a", minute, 0, "a")
 
 	res := set.Full(deltaset.Read{
-		Items: []deltaset.Item{held}, Count: 1, HasCount: true, StoreNow: minute, HasStoreNow: true, Authority: deltaset.Primary,
+		Items: []deltaset.Item{
+			held,
+		},
+		Count:       1,
+		HasCount:    true,
+		StoreNow:    minute,
+		HasStoreNow: true,
+		Authority:   deltaset.Primary,
 	})
 	assert.True(t, set.Stats().StoreNowSupplied)
 	assert.False(t, res.Transitions.StoreNowLost)

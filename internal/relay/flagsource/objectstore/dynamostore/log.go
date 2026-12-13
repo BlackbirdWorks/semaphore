@@ -47,7 +47,11 @@ func (s *Store) logTransitions(ctx context.Context, file string, res deltaset.Re
 	}
 
 	if trans.LaggingLeft {
-		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: the table answers with the state held or a newer one again", where...)
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"dynamodb file: the table answers with the state held or a newer one again",
+			where...)
 	}
 
 	if trans.FutureCleared {

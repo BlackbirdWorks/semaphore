@@ -43,16 +43,16 @@ type IncrementalFileInfo struct {
 	// CountOffset is the constant that the count of the store differs from the live items read in full by (see
 	// Unreconciled).
 	CountOffset int `json:"countOffset"`
+	// StaleFullReads counts the full reads that came back older than the state the relay holds (a replica that lags, a
+	// failover to a node that is behind): their older flags were not taken, and nothing was removed on their word. A
+	// count that keeps rising is a store that does not catch up.
+	StaleFullReads int `json:"staleFullReads"`
 	// DeltaUnavailable is true while the store cannot answer a delta (the index it reads deltas from is missing or
 	// refused): every read is then a full read, and the flags stay current at that cost.
 	DeltaUnavailable bool `json:"deltaUnavailable"`
 	// Unreconciled is true while the count the store gives (a sorted set, a counter) differs from the items it lists by
 	// a constant, CountOffset: a member with no key, say. The flags served are the ones the store lists.
 	Unreconciled bool `json:"unreconciled"`
-	// StaleFullReads counts the full reads that came back older than the state the relay holds (a replica that lags, a
-	// failover to a node that is behind): their older flags were not taken, and nothing was removed on their word. A
-	// count that keeps rising is a store that does not catch up.
-	StaleFullReads int `json:"staleFullReads"`
 	// Lagging is true while the last full read was older than what the relay holds: the flags held stay served and
 	// every pass reads the whole file until the store has caught up, or its state is taken after a short grace.
 	Lagging bool `json:"lagging"`

@@ -6,6 +6,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 
@@ -85,7 +86,7 @@ func (f *forwarder) serve(client net.Conn) {
 	)
 
 	for {
-		n, err := client.Read(buf)
+		size, err := client.Read(buf)
 		if err != nil {
 			if upstream != nil {
 				_ = upstream.Close()
@@ -121,7 +122,7 @@ func (f *forwarder) serve(client net.Conn) {
 			}(upstream)
 		}
 
-		_, err = upstream.Write(buf[:n])
+		_, err = upstream.Write(buf[:size])
 		if err != nil {
 			return
 		}
@@ -146,7 +147,7 @@ func TestDocker_ValkeyStore_ReplicaLagNeverTakesFlagsBack(t *testing.T) {
 	admin := adminOn(t, primary)
 	onReplica := adminOn(t, replica)
 
-	for _, name := range []string{"alpha", "beta"} {
+	for _, name := range []string{"one", "two"} {
 		require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, name, flagOne))
 	}
 
@@ -159,33 +160,28 @@ func TestDocker_ValkeyStore_ReplicaLagNeverTakesFlagsBack(t *testing.T) {
 	})
 
 	flags := func(names ...string) string {
-		body := "{"
-
-		for i, name := range names {
-			if i > 0 {
-				body += ","
-			}
-
-			body += `"` + name + `":` + flagOne
+		parts := make([]string, 0, len(names))
+		for _, name := range names {
+			parts = append(parts, `"`+name+`":`+flagOne)
 		}
 
-		return body + "}"
+		return "{" + strings.Join(parts, ",") + "}"
 	}
 
 	first, err := read(t.Context(), store, goffKey, "")
 	require.NoError(t, err)
-	assert.JSONEq(t, flags("alpha", "beta"), string(first.Bytes), "the replica holds S1")
+	assert.JSONEq(t, flags("one", "two"), string(first.Bytes), "the replica holds S1")
 
 	// the replica is cut off (it stays a replica by its role and keeps S1); the primary takes a new flag
 	require.NoError(t, onReplica.Do(t.Context(),
 		onReplica.B().Arbitrary("REPLICAOF").Args("127.0.0.1", "1").Build()).Error())
-	require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "gamma", flagOne))
+	require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "three", flagOne))
 
 	fwd.route(primary.Addrs[0])
 
 	second, err := read(t.Context(), store, goffKey, first.ETag)
 	require.NoError(t, err)
-	assert.JSONEq(t, flags("alpha", "beta", "gamma"), string(second.Bytes), "the primary holds S2")
+	assert.JSONEq(t, flags("one", "two", "three"), string(second.Bytes), "the primary holds S2")
 
 	fwd.route(replica.Addrs[0])
 
@@ -208,9 +204,9 @@ func TestDocker_ValkeyStore_ReplicaLagNeverTakesFlagsBack(t *testing.T) {
 
 	// the newest flag is deleted on the primary and read from the primary: gone at the next pass
 	fwd.route(primary.Addrs[0])
-	require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "gamma", ""))
+	require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "three", ""))
 
 	third, err := read(t.Context(), store, goffKey, second.ETag)
 	require.NoError(t, err)
-	assert.JSONEq(t, flags("alpha", "beta"), string(third.Bytes), "a primary read is authoritative at once")
+	assert.JSONEq(t, flags("one", "two"), string(third.Bytes), "a primary read is authoritative at once")
 }
