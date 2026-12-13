@@ -298,10 +298,9 @@ func TestExporter_Close(t *testing.T) {
 			assert.Equal(t, make([]error, tt.calls), errs)
 
 			if tt.export {
-				// the producer was dropped: the next Export dials again
-				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), events))
-				assert.Len(t, rec.sent(), 2)
-				require.NoError(t, exp.Close())
+				// a closed exporter sends nothing any more
+				require.ErrorIs(t, exp.Export(logctx.With(context.Background(), slog.Default()), events), kafkaexporter.ErrClosed)
+				assert.Len(t, rec.sent(), 1)
 			}
 		})
 	}
