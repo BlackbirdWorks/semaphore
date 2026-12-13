@@ -169,7 +169,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.built.stores[name], set.built.listers[name] = store, store
 	case conn.AzureBlobStorage() != nil:
-		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers)
+		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers, storebuild.WithRoundTripper(set.trip))
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
