@@ -389,10 +389,66 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 
 	assert.Equal(t, 0, broker.Connections(), "the broker removed the client")
 	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{"500": 1}, requestsByCode(t, metrics.Registry))
+
+	var statuses []any
+
+	for _, entry := range logs.All() {
+		if status, ok := entry.ContextMap()["status"]; ok {
+			statuses = append(statuses, status)
+		}
+	}
+
+	assert.Equal(t, []any{int64(http.StatusInternalServerError)}, statuses, "the one access record")
 
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)
 	assert.Equal(t, "websocket handler failed", panics[0].ContextMap()["panic"])
+}
+
+// TestServer_WebsocketNormalClose: a websocket request that ends normally is recorded with 200, not 101. The websocket
+// library (gorilla, ws_flag_change.go) writes the 101 handshake as raw bytes on the hijacked connection and never calls
+// WriteHeader, so no recorder can see the status. The row pins what an operator reads today.
+func TestServer_WebsocketNormalClose(t *testing.T) {
+	t.Parallel()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	conf := testConfig(t)
+	conf.flags = newDefaultFlags(t, nil)
+
+	broker := stream.NewWebsocketBroker()
+
+	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+
+	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, WebsocketService: broker}, logger)
+	server, left := serveAborting(t, srv.Handler())
+
+	url := "ws" + strings.TrimPrefix(server.URL, "http") + "/stream/v1/ws/flag/change"
+
+	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode, "the client got 101")
+	require.NoError(t, conn.Close())
+
+	<-left
+
+	assert.Equal(t, map[string]float64{"200": 1}, requestsByCode(t, metrics.Registry))
+
+	var statuses []any
+
+	for _, entry := range logs.All() {
+		if status, ok := entry.ContextMap()["status"]; ok {
+			statuses = append(statuses, status)
+		}
+	}
+
+	assert.Equal(t, []any{int64(http.StatusOK)}, statuses, "the one access record")
 }
 
 // breakAfterFirstWrite sends the first write of the answer to the client and then panics: a handler that fails while
@@ -519,6 +575,38 @@ func TestServer_RequestEndings(t *testing.T) {
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
 					flushText(w, "partial")
+					panic("boom")
+				}}}
+			},
+			wantClient: "200 cut", wantCount: map[string]float64{"200": 1}, wantPanics: 1,
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "handler flushes before any write, then returns",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					_ = http.NewResponseController(w).Flush()
+				}}}
+			},
+			wantClient: "200 ", wantCount: map[string]float64{"200": 1},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "handler flushes before any write, writes, then returns",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					_ = http.NewResponseController(w).Flush()
+					flushText(w, "late")
+				}}}
+			},
+			wantClient: "200 late", wantCount: map[string]float64{"200": 1},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "handler flushes before any write, then panics",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					_ = http.NewResponseController(w).Flush()
 					panic("boom")
 				}}}
 			},

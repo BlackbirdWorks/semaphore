@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -60,7 +61,12 @@ func BenchmarkRelayChainSingleEvaluation(b *testing.B) {
 			}
 
 			srv, err := corehttp.New(rig.source, &corehttp.Config{
-				Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics,
+				Settings: &api.Settings{
+					MonitoringPort: opsPort,
+					// telemetry off whatever the environment says (OTEL_TRACES_EXPORTER, OTEL_EXPORTER_OTLP_ENDPOINT):
+					// only the tracer provider of the traced row turns the tracing on
+					Telemetry: opentelemetry.Settings{SDKDisabled: true},
+				}, Streams: rig.streams, Metrics: metrics,
 				Readiness: rig.ready,
 				Logger:    slog.New(slog.NewJSONHandler(nopWriter{}, &slog.HandlerOptions{Level: slog.LevelDebug})),
 			}, serverOpts...)

@@ -554,8 +554,21 @@ func (r *recorder) WriteString(str string) (int, error) {
 func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // Flush sends the buffered data to the client.
-func (r *recorder) Flush() {
-	if f, ok := r.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+func (r *recorder) Flush() { _ = r.FlushError() }
+
+// FlushError sends the buffered data to the client and reports what the writer behind says, so
+// [http.ResponseController] sees the real result (including "not supported"). A flush on a response that has not
+// started sends the headers with the implicit 200: the recorder notes it, as it does for a write, so that a request
+// that panics after such a flush (the connection is aborted) is counted with the status that was sent.
+func (r *recorder) FlushError() error {
+	err := http.NewResponseController(r.ResponseWriter).Flush()
+	if err == nil && r.status == 0 {
+		r.status = http.StatusOK
 	}
+
+	if err != nil {
+		return fmt.Errorf("flushing the response: %w", err)
+	}
+
+	return nil
 }
