@@ -311,7 +311,9 @@ const (
 )
 
 // DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
-// takes more is too large to check, and reports no unknown fields. Pass [WithMaxSteps] to a reader to change it.
+// takes more is too large to check: the Unmarshal readers return a [*DecodeError] ("the document is too deep or too
+// large") and give no flags, and the relay, which serves the flags through its engine parser, reports no unknown
+// fields for the file. Pass [WithMaxSteps] to a reader to change it.
 const DefaultMaxSteps = 1_000_000
 
 // ReadOption changes how a reader of flag files works.

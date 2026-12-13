@@ -71,7 +71,7 @@ type Meta struct {
 func DecodeMeta(pairs []string) (Meta, error) {
 	var (
 		meta Meta
-		seen int
+		seen = map[string]bool{}
 	)
 
 	if len(pairs)%2 != 0 {
@@ -108,16 +108,16 @@ func DecodeMeta(pairs []string) (Meta, error) {
 			return Meta{}, fmt.Errorf("%w: field %s", ErrBadMeta, name)
 		}
 
-		seen++
+		seen[name] = true
 	}
 
-	if seen-btoi(meta.HasMembers) != requiredMetaFields {
-		return Meta{}, fmt.Errorf(
-			"%w: %d of %d required fields",
-			ErrBadMeta,
-			seen-btoi(meta.HasMembers),
-			requiredMetaFields,
-		)
+	required := len(seen)
+	if seen[MetaFieldMembers] {
+		required--
+	}
+
+	if required != requiredMetaFields {
+		return Meta{}, fmt.Errorf("%w: %d of %d required fields", ErrBadMeta, required, requiredMetaFields)
 	}
 
 	return meta, nil
@@ -125,14 +125,6 @@ func DecodeMeta(pairs []string) (Meta, error) {
 
 // requiredMetaFields is how many fields a metadata hash must have: all but the count of members.
 const requiredMetaFields = 4
-
-func btoi(on bool) int {
-	if on {
-		return 1
-	}
-
-	return 0
-}
 
 // MetaReadFields are the fields that a reader asks of the metadata hash, in the order of the reply that
 // [DecodeMetaReply] reads: the five that [DecodeMeta] needs and [MetaFieldPending].

@@ -127,6 +127,14 @@ func TestDecodeMeta(t *testing.T) {
 		{name: "bad number", pairs: append([]string{fieldVersion, "x"}, good[2:]...), wantErr: true},
 		{name: "bad time", pairs: append([]string{fieldUpdated, "x"}, good...), wantErr: true},
 		{name: "missing field", pairs: good[2:], wantErr: true},
+		{
+			name: "a repeated field does not stand for the one that is missing",
+			pairs: []string{
+				fieldVersion, "3", fieldVersion, "4", fieldUpdated, "2026-12-09T10:00:00Z", redisproto.MetaFieldLayout,
+				layoutKeys,
+			},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
