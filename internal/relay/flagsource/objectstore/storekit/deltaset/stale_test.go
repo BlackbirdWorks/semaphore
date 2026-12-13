@@ -217,7 +217,8 @@ func removedRows(newA, itemB, itemC deltaset.Item) []staleRow {
 			want:   kept,
 		},
 		{
-			name: "a delta from a replica that still holds a removed item does not bring it back", mode: deltaset.CountMode,
+			name:   "a delta from a replica that still holds a removed item does not bring it back",
+			mode:   deltaset.CountMode,
 			passes: []pass{start, withoutB, {read: counted(2, itemB), delta: true}},
 			want:   kept,
 		},
