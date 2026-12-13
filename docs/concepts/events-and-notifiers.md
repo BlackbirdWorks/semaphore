@@ -137,6 +137,7 @@ When a drain is cut, what still waits is counted as dropped at once; the context
 | `semaphore_exporter_queued_events`, `semaphore_exporter_waiting_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
 | `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`) |
 | `semaphore_exporter_read_only` | `exporter`, `kind` (`1` while the destination of the exporter is read-only, `0` otherwise and for the kinds that cannot tell; only the valkey and redis usage exporters tell) |
+| `semaphore_exporter_usage_lost_total` | `exporter`, `kind` (usage increments lost for good: refused by the store for good, or sent and never confirmed; alert on any increase; only the valkey usage exporter tells, others show `0`) |
 | `semaphore_exporter_state` | `exporter`, `kind`, `state` (`running`, `draining`, `stopped`, `cut`) |
 | `semaphore_notifier_queued_changes` | `notifier`, `kind` |
 | `semaphore_notifier_changes_total` | `notifier`, `kind`, `result` (`delivered`, `error`, `panic`, `dropped`) |
