@@ -181,7 +181,8 @@ func staleRows() []staleRow {
 				enteredAt: 3, reason: deltaset.ReasonLagging},
 		},
 		{
-			name: "a read from the primary that lacks the newest item applies at once", mode: deltaset.CountMode,
+			name:   "a read from the primary that lacks the newest item applies at once",
+			mode:   deltaset.CountMode,
 			passes: []pass{{read: counted(3, newA, itemB, itemC)}, {read: counted(2, newA, itemB), primary: true}},
 			want:   held{live: map[string]string{"a": "a2", "b": "b1"}, mark: 20 * minute},
 		},
@@ -191,7 +192,8 @@ func staleRows() []staleRow {
 			want: held{live: one, mark: 20 * minute},
 		},
 		{
-			name: "a read from the primary ends the episode of a lagging replica", mode: deltaset.TombstoneMode,
+			name:   "a read from the primary ends the episode of a lagging replica",
+			mode:   deltaset.TombstoneMode,
 			passes: []pass{full(newA, itemB, itemC), full(oldA, itemB), fromPrimary(newA, itemB, itemC)},
 			want:   held{live: two, mark: 30 * minute, stale: 1, enteredAt: 2, leftAt: 3},
 		},
@@ -240,14 +242,16 @@ func removedRows(newA, itemB, itemC deltaset.Item) []staleRow {
 			want:   held{live: all, mark: 30 * minute},
 		},
 		{
-			name: "the stale copy is taken as the state of the store once the grace has passed", mode: deltaset.CountMode,
+			name: "the stale copy is taken as the state of the store once the grace has passed",
+			mode: deltaset.CountMode,
 			passes: []pass{
 				start, withoutB, {read: counted(3, newA, itemB, itemC), advance: deltaset.DefaultStaleGrace},
 			},
 			want: held{live: all, mark: 30 * minute},
 		},
 		{
-			name: "a stale copy of a removed item is refused at the version it was removed with only", mode: deltaset.CountMode,
+			name:   "a stale copy of a removed item is refused at the version it was removed with only",
+			mode:   deltaset.CountMode,
 			passes: []pass{start, withoutB, {read: counted(3, newA, item("b", 20*minute, 1, "b1r"), itemC)}},
 			want:   held{live: map[string]string{"a": "a2", "b": "b1r", "c": "c1"}, mark: 30 * minute},
 		},
