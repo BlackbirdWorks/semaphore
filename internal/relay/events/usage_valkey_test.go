@@ -159,6 +159,7 @@ func TestRuntime_UsageLostIsWhatTheStoreRefusedForGood(t *testing.T) {
 			}
 
 			set := ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
+
 			clk.Set(usageEpoch().Add(5 * time.Second))
 
 			for range 7 {
@@ -178,9 +179,10 @@ func TestRuntime_UsageLostIsWhatTheStoreRefusedForGood(t *testing.T) {
 func usageLostOf(tb testing.TB, runtime *events.Runtime) int64 {
 	tb.Helper()
 
-	for _, exp := range runtime.Status().Exporters {
-		if exp.Name == "usage" {
-			return exp.UsageLost
+	exporters := runtime.Status().Exporters
+	for i := range exporters {
+		if exporters[i].Name == "usage" {
+			return exporters[i].UsageLost
 		}
 	}
 

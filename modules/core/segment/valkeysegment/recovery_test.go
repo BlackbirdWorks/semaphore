@@ -122,43 +122,48 @@ func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
 		label  = "silence-goroutines-test"
 	)
 
-	pprof.Do(t.Context(), pprof.Labels(label, "on"), func(ctx context.Context) {
-		srv := loaded(t)
-		opts := baseOptions(nil)
-		opts.Pipelining = valkeysegment.PipeliningAuto
-		opts.Timeout = 100 * time.Millisecond
-		opts.ConnWriteTimeout = time.Second
-		prov := newProvider(t, srv, opts)
+	// the label goes to every goroutine the client starts from here on
+	ctx := pprof.WithLabels(t.Context(), pprof.Labels(label, "on"))
+	pprof.SetGoroutineLabels(ctx)
 
-		require.NoError(t, prov.Init(ctx))
-		require.NoError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}), "the connection is warm")
+	defer pprof.SetGoroutineLabels(context.Background())
 
-		baseline := labelled(t, label)
-		require.Positive(t, baseline, "the label reaches the goroutines of the client")
+	srv := loaded(t)
+	opts := baseOptions(nil)
+	opts.Pipelining = valkeysegment.PipeliningAuto
+	opts.Timeout = 100 * time.Millisecond
+	opts.ConnWriteTimeout = time.Second
+	prov := newProvider(t, srv, opts)
 
-		for range cycles {
-			srv.Hang()
+	require.NoError(t, prov.Init(ctx))
+	require.NoError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}), "the connection is warm")
 
-			var lookupErr *valkeysegment.LookupError
+	baseline := labelled(t, label)
+	require.Positive(t, baseline, "the label reaches the goroutines of the client")
 
-			require.ErrorAs(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}), &lookupErr)
-			assert.Equal(t, valkeysegment.ClassTimeout, lookupErr.Class)
+	for range cycles {
+		srv.Hang()
 
-			srv.Release()
+		var lookupErr *valkeysegment.LookupError
 
-			answered := false
+		require.ErrorAs(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}), &lookupErr)
+		assert.Equal(t, valkeysegment.ClassTimeout, lookupErr.Class)
 
-			for deadline := time.Now().Add(bound); time.Now().Before(deadline) && !answered; {
-				answered = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) == nil
-			}
+		srv.Release()
 
-			require.True(t, answered, "the provider answers again after the silence")
+		answered := false
+
+		for deadline := time.Now().Add(bound); time.Now().Before(deadline) && !answered; {
+			answered = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) == nil
 		}
 
-		for deadline := time.Now().Add(bound); labelled(t, label) > baseline; runtime.Gosched() {
-			if !time.Now().Before(deadline) {
-				require.Fail(t, "goroutines did not return to the baseline", "%d now, %d before", labelled(t, label), baseline)
-			}
+		require.True(t, answered, "the provider answers again after the silence")
+	}
+
+	for deadline := time.Now().Add(bound); labelled(t, label) > baseline; runtime.Gosched() {
+		if !time.Now().Before(deadline) {
+			now := labelled(t, label)
+			require.Fail(t, "goroutines did not return to the baseline", "%d now, %d before", now, baseline)
 		}
-	})
+	}
 }

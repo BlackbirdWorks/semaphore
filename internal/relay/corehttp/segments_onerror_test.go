@@ -74,6 +74,7 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 			store := newHungStore(t)
 			doc := segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 				"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+
 			if tt.onError != "" {
 				doc += "    onError: " + tt.onError + "\n"
 			}
@@ -81,7 +82,8 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 			rig := newUsageRigWith(t, &v2Options{
 				connections: "  audiences: {type: redis, addresses: [\"" + store.address + "\"], lookupTimeout: 150ms, " +
 					"timeouts: {connect: 1m, read: 1m, write: 1m}}\n",
-				cold: true, flags: onErrorFlags,
+				cold:  true,
+				flags: onErrorFlags,
 			})
 			rig.segments = map[string][]byte{segObjectName: []byte(doc)}
 			rig.sets = []flagspec.FlagSet{{

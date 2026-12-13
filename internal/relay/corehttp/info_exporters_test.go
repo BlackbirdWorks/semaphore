@@ -21,7 +21,7 @@ func TestInfo_ListsTheExportersWithTheirUsageLoss(t *testing.T) {
 
 	for _, exp := range cfg.Exporters {
 		assert.Equal(t, events.StateRunning, exp.State, exp.Name)
-		assert.Equal(t, string(events.ErrorNone), exp.LastError, exp.Name)
+		assert.Equal(t, exp.LastError, string(events.ErrorNone), exp.Name)
 		assert.Zero(t, exp.UsageLost, exp.Name)
 		assert.False(t, exp.ReadOnly, exp.Name)
 	}
