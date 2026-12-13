@@ -3,6 +3,7 @@ package flagspec_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
 const (
@@ -17,8 +19,18 @@ const (
 	fuzzSmallLimit = 24
 )
 
-func addFuzzSeeds(f *testing.F, patterns ...string) {
+// addFuzzSeeds adds the embedded fixtures whose names start with one of prefixes, and the files of the testdata
+// patterns.
+func addFuzzSeeds(f *testing.F, prefixes []string, patterns ...string) {
 	f.Helper()
+
+	for _, name := range fixture.List(f, fixturesFS) {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(name, prefix) {
+				f.Add(fixture.Read(f, fixturesFS, name))
+			}
+		}
+	}
 
 	for _, pattern := range patterns {
 		files, err := filepath.Glob(pattern)
@@ -37,8 +49,8 @@ func addFuzzSeeds(f *testing.F, patterns ...string) {
 // name "yaml" and the empty one agree; JSON text reads the same under "json" as under "yaml"; the flags that were
 // read can be validated.
 func FuzzUnmarshalFlags(f *testing.F) {
-	addFuzzSeeds(f,
-		"testdata/fixtures/flagfile.*", "testdata/v1/valid/flags-*", "testdata/v1/invalid/flags-*",
+	addFuzzSeeds(f, []string{"flagfile."},
+		"testdata/v1/valid/flags-*", "testdata/v1/invalid/flags-*",
 		"testdata/v1/forward-compatible/flags-*")
 	f.Add([]byte("a: {variations: {v: 1}, defaultRule: {variation: v}}\n---\nb: 1\n"))
 	f.Add([]byte(`{"a":{"variations":{"v":1},"defaultRule":{"variation":"v"}},"a":1}`))
@@ -96,7 +108,7 @@ func FuzzUnmarshalFlags(f *testing.F) {
 // FuzzUnmarshalSegments holds the reader and the validation of a segments file to: no panic, a typed answer, the same
 // answer for the small step-free reads, and a segment that validates keeps its name.
 func FuzzUnmarshalSegments(f *testing.F) {
-	addFuzzSeeds(f, "testdata/fixtures/segments.*", "testdata/v1/*/segments-*")
+	addFuzzSeeds(f, []string{"segments."}, "testdata/v1/*/segments-*")
 	f.Add([]byte("apiVersion: semaphore.dev/v1\nkind: Segments\nsegments:\n  - name: vip\n    members: [a, b]\n"))
 	f.Add([]byte(`{"kind":"Segments","segments":[{"name":"a","name":"b"}]}`))
 	f.Add([]byte("kind: Segments\nsegments: [{name: A!, onError: nope}]\n"))
@@ -125,7 +137,7 @@ func FuzzUnmarshalSegments(f *testing.F) {
 // FuzzDocumentRoundTrip holds the writer to the reader: a manifest or a flag set that reads, and that writes, reads
 // again and writes again to the same text.
 func FuzzDocumentRoundTrip(f *testing.F) {
-	addFuzzSeeds(f, "testdata/fixtures/manifest.*", "testdata/fixtures/flagset.*", "testdata/v1/*/manifest-*",
+	addFuzzSeeds(f, []string{"manifest.", "flagset."}, "testdata/v1/*/manifest-*",
 		"testdata/v1/*/flagset-*")
 
 	f.Fuzz(func(t *testing.T, data []byte) {
