@@ -5,6 +5,7 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"sync"
@@ -82,6 +83,15 @@ func lateCall(prov *valkeysegment.Provider, worker, round int, out *lateOutcome)
 	cancel()
 
 	if err != nil {
+		// a reply that is not the one of its command (a late reply taken for another call) is a protocol error: it is
+		// not a cancel, so it counts as wrong; a connection closed under the calls (auto) is unavailable and allowed
+		var lookupErr *valkeysegment.LookupError
+		if !errors.As(err, &lookupErr) || lookupErr.Class == valkeysegment.ClassProtocol {
+			out.wrong.Add(1)
+
+			return
+		}
+
 		out.cancelled.Add(1)
 
 		return
