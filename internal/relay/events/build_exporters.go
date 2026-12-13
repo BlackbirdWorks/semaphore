@@ -107,7 +107,12 @@ type builtExporter struct {
 	usage *UsageSource
 	// readOnly tells whether the destination is read-only now; nil for an exporter that cannot tell.
 	readOnly ReadOnlyFunc
+	// usageLost tells the usage increments that the exporter lost for good; nil for an exporter that cannot tell.
+	usageLost LostFunc
 }
+
+// LostFunc tells the usage increments that an exporter lost for good since it was built.
+type LostFunc func() int64
 
 // ReadOnlyFunc tells whether the destination of an exporter is read-only now. A builder that makes an exporter with
 // this state returns it with the exporter (the port of the exporter does not carry it).
@@ -138,6 +143,9 @@ type ExporterDef struct {
 	// ReadOnly tells whether the destination is read-only now (status and metric `readOnly`); nil for an exporter
 	// kind that cannot tell.
 	ReadOnly ReadOnlyFunc
+	// UsageLost tells the usage increments that the exporter lost for good (status `usageLost` and the metric
+	// `semaphore_exporter_usage_lost_total`); nil for an exporter kind that cannot tell.
+	UsageLost LostFunc
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
@@ -265,6 +273,7 @@ func (b Builder) exporter(
 	def.EventType = exp.EventType
 	def.Usage = built.usage
 	def.ReadOnly = built.readOnly
+	def.UsageLost = built.usageLost
 
 	return def, nil
 }

@@ -21,6 +21,7 @@ const (
 	metricFlushDuration  = "semaphore_exporter_flush_duration_seconds"
 	metricExporterState  = "semaphore_exporter_state"
 	metricExporterRO     = "semaphore_exporter_read_only"
+	metricExporterLost   = "semaphore_exporter_usage_lost_total"
 	metricNotifierQueued = "semaphore_notifier_queued_changes"
 	metricNotifierTotal  = "semaphore_notifier_changes_total"
 	metricUsageRecords   = "semaphore_usage_records_total"
@@ -37,6 +38,7 @@ type Collector struct {
 	flushTime                                                  *prometheus.Desc
 	exporterState, notifierQueued, notifierTotal               *prometheus.Desc
 	exporterReadOnly                                           *prometheus.Desc
+	exporterUsageLost                                          *prometheus.Desc
 	usageRecords, usagePending                                 *prometheus.Desc
 }
 
@@ -79,6 +81,12 @@ func NewCollector(source StatusReader) *Collector {
 			"1 while the destination of the exporter is read-only (a replica): it writes nothing until it is not.",
 			exp,
 		),
+		exporterUsageLost: desc(
+			metricExporterLost,
+			"Usage increments the exporter lost for good (refused by the store, or sent and never confirmed): "+
+				"alert on any increase.",
+			exp,
+		),
 		notifierQueued: desc(metricNotifierQueued, "Changes waiting for the notifier.", notifLabels[:2]),
 		notifierTotal: desc(
 			metricNotifierTotal,
@@ -97,12 +105,13 @@ func NewCollector(source StatusReader) *Collector {
 
 // Describe implements [prometheus.Collector].
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{
+	for _, descriptor := range []*prometheus.Desc{
 		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.waiting, c.handed, c.exported, c.exporterDrops,
-		c.failures, c.flushTime, c.exporterState, c.exporterReadOnly, c.notifierQueued, c.notifierTotal, c.usageRecords,
+		c.failures, c.flushTime, c.exporterState, c.exporterReadOnly, c.exporterUsageLost, c.notifierQueued, c.notifierTotal,
+		c.usageRecords,
 		c.usagePending,
 	} {
-		out <- d
+		out <- descriptor
 	}
 }
 
@@ -168,6 +177,7 @@ func (c *Collector) collectExporter(
 	}
 
 	gauge(c.exporterReadOnly, readOnly, exp.Name, exp.Kind)
+	counter(c.exporterUsageLost, uint64(max(exp.UsageLost, 0)), exp.Name, exp.Kind)
 
 	for _, state := range []string{StateRunning, StateDraining, StateStopped, StateCut} {
 		value := 0.0

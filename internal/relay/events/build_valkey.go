@@ -75,10 +75,11 @@ func (b Builder) valkeyExporter(
 	}
 
 	return builtExporter{
-		Exporter: built,
-		closer:   built,
-		usage:    ret.source(openValkeyStore(readDial, built.KeyPrefix), b.Now, b.tracing()),
-		readOnly: built.ReadOnly,
+		Exporter:  built,
+		closer:    built,
+		usage:     ret.source(openValkeyStore(readDial, built.KeyPrefix), b.Now, b.tracing()),
+		readOnly:  built.ReadOnly,
+		usageLost: built.Dropped,
 	}, nil
 }
 

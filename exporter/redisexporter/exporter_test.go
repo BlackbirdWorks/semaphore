@@ -486,7 +486,7 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 				assert.Contains(t, text.String(), "redisexporter: store replied "+tt.code)
 			} else {
 				require.NoError(t, err)
-				assert.Equal(t, int64(2), exp.Dropped())
+				assert.Equal(t, int64(1), exp.Dropped(), "one use is lost once, in two counts")
 
 				for _, entry := range logs.All() {
 					text.WriteString(entry.Message)

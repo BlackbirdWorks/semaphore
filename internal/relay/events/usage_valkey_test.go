@@ -114,3 +114,94 @@ func withoutMarker(t *testing.T, snap map[string]valkeyfake.Entry) map[string]va
 
 	return out
 }
+
+// A usage count that the Valkey exporter loses for good (the store refuses its commands) is shown as usageLost in the
+// status of the exporter, and the counts the store accepts are in it exactly once: the total in the store and the lost
+// counts are the true total, never more.
+func TestRuntime_UsageLostIsWhatTheStoreRefusedForGood(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		deny      bool
+		wantLost  int64
+		wantStore int64
+	}{
+		{name: "the store takes the counts", wantStore: 7},
+		{name: "the store refuses the counts for good", deny: true, wantLost: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := valkeyfake.Start(t, usageEpoch)
+			doc := "version: 2\nconnections:\n" +
+				"  store: {type: valkey, addresses: [\"" + store.Addr() + "\"], forceSingleClient: true," +
+				" timeouts: {connect: 1s}}\n" +
+				"exporters:\n" +
+				"  usage: {kind: valkey, connection: store, eventType: usage, flushInterval: 1h}\n"
+
+			cfg, opts := parseDoc(t, doc, nil)
+			clk := newUsageClock()
+			ledger := usage.NewLedger(clk.Now)
+
+			runtime := newRuntime(t, &events.RuntimeConfig{
+				Builder: events.Builder{Secrets: opts}, Usage: ledger, UsageTicks: make(chan time.Time), Now: clk.Now,
+			})
+
+			_, err := runtime.Reload(context.Background(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.NoError(t, runtime.Start(context.Background(), nil))
+
+			if tt.deny {
+				store.DenyAtExec("NOPERM User u has no permissions to run the 'hincrby' command", "HINCRBY")
+			}
+
+			set := ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
+
+			clk.Set(usageEpoch().Add(5 * time.Second))
+
+			for range 7 {
+				set.Count("a")
+			}
+
+			_, err = runtime.DrainEvents(bounded(t))
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantLost, usageLostOf(t, runtime), "usageLost")
+			assert.Equal(t, tt.wantStore, usageTotal(store), "the counts in the store")
+		})
+	}
+}
+
+// usageLostOf is the usage count the exporter named usage reports as lost.
+func usageLostOf(tb testing.TB, runtime *events.Runtime) int64 {
+	tb.Helper()
+
+	exporters := runtime.Status().Exporters
+	for i := range exporters {
+		if exporters[i].Name == "usage" {
+			return exporters[i].UsageLost
+		}
+	}
+
+	require.FailNow(tb, "the exporter usage is not in the status")
+
+	return 0
+}
+
+// usageTotal is the sum of the counts of the hourly hashes in the store.
+func usageTotal(store *valkeyfake.Store) int64 {
+	var total int64
+
+	for key, entry := range store.Snapshot() {
+		if strings.Contains(key, ":h:") {
+			for _, n := range entry.Hash {
+				total += n
+			}
+		}
+	}
+
+	return total
+}

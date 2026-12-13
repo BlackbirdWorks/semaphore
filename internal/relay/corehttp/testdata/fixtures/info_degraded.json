@@ -131,6 +131,17 @@
         "kept": 0
       }
     ],
+    "exporters": [
+      {
+        "name": "tracked",
+        "kind": "log",
+        "state": "running",
+        "lastError": "none",
+        "queued": 0,
+        "usageLost": 0,
+        "readOnly": false
+      }
+    ],
     "withdrawn": [
       {
         "name": "gone",

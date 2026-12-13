@@ -82,6 +82,21 @@ var errNotOK = errors.New("the status is not 200")
 func awaitEval(t *testing.T, rig *v2, key string, want func(evalBody) bool, msg string) evalBody {
 	t.Helper()
 
+	return awaitEvalWithin(t, rig, key, want, msg, eventually)
+}
+
+// awaitEvalWithin is awaitEval for a change that the relay sees at its next read of a store at an interval of its own:
+// the wait must cover that interval, however slow the machine.
+func awaitEvalWithin(
+	t *testing.T,
+	rig *v2,
+	key string,
+	want func(evalBody) bool,
+	msg string,
+	within time.Duration,
+) evalBody {
+	t.Helper()
+
 	var last atomic.Pointer[evalBody]
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -99,7 +114,7 @@ func awaitEval(t *testing.T, rig *v2, key string, want func(evalBody) bool, msg 
 			got,
 			rig.core.Status().Segments.Resolver,
 		)
-	}, eventually, poll, msg)
+	}, within, poll, msg)
 
 	return *last.Load()
 }

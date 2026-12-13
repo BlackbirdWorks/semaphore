@@ -154,6 +154,44 @@ func TestDispatcher_ReadOnlyStatus(t *testing.T) {
 	}
 }
 
+// TestDispatcher_UsageLostStatus: an exporter that can tell what usage it lost for good shows it in its status and as
+// a counter, read when asked; an exporter that cannot tell shows 0.
+func TestDispatcher_UsageLostStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		lost     events.LostFunc
+		name     string
+		wantLost int64
+	}{
+		{name: "an exporter that cannot tell"},
+		{name: "nothing lost", lost: func() int64 { return 0 }},
+		{name: "lost counts", lost: func() int64 { return 42 }, wantLost: 42},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
+			require.NoError(t, disp.Start(context.Background()))
+
+			expDef := def("a", "v1")
+			expDef.UsageLost = tt.lost
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantLost, statusOf(t, new(disp.Status()), "a").UsageLost)
+
+			metrics := gather(t, disp)
+			want := map[string]string{labelExporter: "a", labelKind: kindFile}
+			lost := find(t, metrics["semaphore_exporter_usage_lost_total"], want)
+			assert.InDelta(t, float64(tt.wantLost), lost.value, 0)
+		})
+	}
+}
+
 // failStep is one flush of a script: the time that passes before it and its answer (nil is a success).
 type failStep struct {
 	err     error
@@ -279,4 +317,36 @@ func TestExporter_FailureLogText(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestDispatcher_UsageLostSurvivesAReplacedInstance: the lost usage counts of an exporter that a later Apply replaces
+// stay in the status of its name, once, and the new instance adds its own.
+func TestDispatcher_UsageLostSurvivesAReplacedInstance(t *testing.T) {
+	t.Parallel()
+
+	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
+	require.NoError(t, disp.Start(context.Background()))
+
+	var first, second atomic.Int64
+
+	first.Store(5)
+
+	one := def("a", "v1")
+	one.UsageLost = first.Load
+
+	_, err := disp.Apply(context.Background(), []events.ExporterDef{one})
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, statusOf(t, new(disp.Status()), "a").UsageLost)
+
+	first.Store(7) // lost during the final flush of the old instance
+
+	two := def("a", "v2")
+	two.UsageLost = second.Load
+
+	_, err = disp.Apply(context.Background(), []events.ExporterDef{two})
+	require.NoError(t, err)
+
+	second.Store(2)
+
+	assert.EqualValues(t, 9, statusOf(t, new(disp.Status()), "a").UsageLost, "7 of the old instance once, 2 of the new")
 }

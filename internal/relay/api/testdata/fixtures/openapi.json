@@ -75,6 +75,15 @@
           "eventAccelerator": {
             "$ref": "#/components/schemas/EventAcceleratorInfo"
           },
+          "exporters": {
+            "items": {
+              "$ref": "#/components/schemas/ExporterInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "flagSets": {
             "items": {
               "$ref": "#/components/schemas/FlagSetInfo"
@@ -463,6 +472,45 @@
           "receiveErrors",
           "deleteErrors",
           "minIntervalSeconds"
+        ],
+        "type": "object"
+      },
+      "ExporterInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "queued": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "readOnly": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "usageLost": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "state",
+          "lastError",
+          "queued",
+          "usageLost",
+          "readOnly"
         ],
         "type": "object"
       },

@@ -413,6 +413,8 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		if latest.def.ReadOnly != nil {
 			status.ReadOnly = latest.def.ReadOnly()
 		}
+
+		status.UsageLost = e.usageLost()
 	}
 
 	return status
@@ -510,4 +512,25 @@ func (d *Dispatcher) countUntaken(batch []Event, taken *[kindCount]bool) {
 			d.dropNoExporter.Add(1)
 		}
 	}
+}
+
+// usageLost is the usage that the instances of the name lost for good: the final counts of the finished ones, and the
+// live count of each one that is not finished, one that drains after a replacement included. The unfinished ones are
+// kept by the name itself, from launch to finalize, so that no snapshot of the set can miss one. An instance is
+// counted once: it is folded in the name and leaves the unfinished ones in one step under the lock that this reads
+// under, so it is either in the sum of the finished or live, never in both and never in neither. The value never goes
+// down.
+func (e *nameEntry) usageLost() int64 {
+	stats := &e.stats
+
+	stats.mu.Lock()
+	defer stats.mu.Unlock()
+
+	lost := stats.usageLost
+
+	for inst := range stats.unfinished {
+		lost += inst.liveUsageLost()
+	}
+
+	return lost
 }
