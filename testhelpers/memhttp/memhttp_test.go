@@ -277,12 +277,14 @@ func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
 	tests := map[string]http.Handler{
 		"a handler that watches its context": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			w.(http.Flusher).Flush()
+			_ = http.NewResponseController(w).Flush()
+
 			<-r.Context().Done()
 		}),
 		"a handler that ignores its context": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			w.(http.Flusher).Flush()
+			_ = http.NewResponseController(w).Flush()
+
 			select {}
 		}),
 	}

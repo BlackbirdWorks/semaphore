@@ -4,8 +4,8 @@
 package memhttp
 
 import (
-	"context"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -256,13 +256,19 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 // streamBody is the body of a streamed response: closing it also drops the watch on the context.
 type streamBody struct {
 	*io.PipeReader
+
 	stop func() bool
 }
 
 func (b *streamBody) Close() error {
 	b.stop()
 
-	return b.PipeReader.Close()
+	err := b.PipeReader.Close()
+	if err != nil {
+		return fmt.Errorf("memhttp: close stream: %w", err)
+	}
+
+	return nil
 }
 
 func (n *Net) record(req *http.Request, body []byte) {
