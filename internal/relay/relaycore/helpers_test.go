@@ -6,6 +6,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
@@ -616,4 +619,27 @@ func (r *rig) tick(t *testing.T, n int) {
 	}
 
 	r.sched.tick()
+}
+
+// hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
+func hookServer(t *testing.T) (string, <-chan struct{}) {
+	t.Helper()
+
+	calls := make(chan struct{}, 64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls <- struct{}{}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv.URL, calls
+}
+
+// hookNetwork is an in-memory network with the endpoint of the webhook notifier ([hookURL]) on it.
+func hookNetwork() *memhttp.Net {
+	network := memhttp.New()
+	network.Handle("hook.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+
+	return network
 }
