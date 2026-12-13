@@ -28,26 +28,28 @@ func buildOps(
 
 	cutoff := usagefold.Cutoff(now, horizon)
 
-	// Every use is in an hourly and in a daily bucket: only the finest one weighs, so a use that the store refused is
-	// lost once (the daily bucket weighs when there is no hourly one)
-	hourly := map[string]bool{}
+	// every use is in an hourly and in a daily bucket: the hourly ones name the daily one that holds the same uses
+	rollup := map[string]string{}
+
 	for _, held := range set.Hours {
-		hourly[keys.HourBucket(name, held.Start).Key] = true
+		hour := keys.HourBucket(name, held.Start)
+		rollup[hour.Key] = keys.DayBucket(name, hour.Start).Key
 	}
 
 	for _, held := range set.KeyedBuckets(keys, name) {
-		for _, flag := range held.FlagKeys() {
-			weight := held.Counts[flag]
-			if len(hourly) > 0 && !hourly[held.Key] {
-				weight = 0
-			}
+		group, hourly := rollup[held.Key]
+		if !hourly {
+			group = held.Key
+		}
 
+		for _, flag := range held.FlagKeys() {
 			ops = append(ops, Op{
 				Kind:      OpHIncrBy,
 				Key:       held.Key,
 				Field:     flag,
 				Increment: held.Counts[flag],
-				Weight:    weight,
+				Weight:    held.Counts[flag],
+				Rollup:    group,
 			})
 		}
 

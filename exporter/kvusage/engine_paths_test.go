@@ -1000,3 +1000,63 @@ func BenchmarkEngine_Export_TenThousandFlags(b *testing.B) {
 	// reported, not asserted by time: the calls of one flush of 10,000 flags in one set
 	b.ReportMetric(float64(trips), "roundtrips/flush")
 }
+
+// A use is counted in an hourly and in a daily counter. What the store refuses of them is lost once: the daily count
+// when the daily counter refused it (alone or with the hourly one), the hourly count when only that one refused.
+func TestEngine_Export_RefusedCounterLosesTheUseOnce(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		refuse      func(op *kvusage.Op) bool
+		name        string
+		wantDropped int64
+	}{
+		{name: "none refused", refuse: func(*kvusage.Op) bool { return false }},
+		{
+			name:        "the hourly counter only",
+			wantDropped: 5,
+			refuse:      func(op *kvusage.Op) bool { return op.Kind == kvusage.OpHIncrBy && strings.Contains(op.Key, ":h:") },
+		},
+		{
+			name:        "the daily counter only",
+			wantDropped: 5,
+			refuse:      func(op *kvusage.Op) bool { return op.Kind == kvusage.OpHIncrBy && strings.Contains(op.Key, ":d:") },
+		},
+		{
+			name: "both counters", wantDropped: 5,
+			refuse: func(op *kvusage.Op) bool { return op.Kind == kvusage.OpHIncrBy },
+		},
+		{
+			name:   "a command with no count only",
+			refuse: func(op *kvusage.Op) bool { return op.Kind == kvusage.OpExpireAt },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newFakeClient()
+			client.execFn = func(ops []kvusage.Op) kvusage.TxResult {
+				elems := make([]error, len(ops))
+
+				for i := range ops {
+					if tt.refuse(&ops[i]) {
+						elems[i] = kvusage.NewServerError("WRONGTYPE", "WRONGTYPE")
+					}
+				}
+
+				return kvusage.TxResult{ExecElems: elems}
+			}
+
+			eng := kvusage.New()
+			cfg := testConfig(client, now)
+			cfg.DailyRetention = 48 * time.Hour
+
+			require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 5))))
+			assert.Equal(t, tt.wantDropped, eng.Dropped())
+		})
+	}
+}

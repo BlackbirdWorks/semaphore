@@ -81,12 +81,12 @@ func judgeQueue(cfg *Config, res *TxResult, ops []Op) (verdict, bool) {
 		}
 
 		if refusedForGood(code) {
-			var total int64
-			for idx := range ops {
-				total += ops[idx].Weight
-			}
-
-			return verdict{code: code, command: ops[i].Verb(), lost: total, refused: len(ops)}, true
+			return verdict{
+				code:    code,
+				command: ops[i].Verb(),
+				lost:    lostUses(ops, func(int) bool { return true }),
+				refused: len(ops),
+			}, true
 		}
 
 		return verdict{retry: true, err: replyOnly(cfg, err)}, true
@@ -143,20 +143,22 @@ func judgeMultiRefused(cfg *Config, res *TxResult, ops []Op) verdict {
 		return verdict{retry: true, err: out.err, ambiguous: !replied(res.MultiErr)}
 	}
 
+	refused := func(i int) bool { return i < len(res.QueueErrs) && res.QueueErrs[i] != nil }
+
 	for i := range ops {
-		if i >= len(res.QueueErrs) || res.QueueErrs[i] == nil {
+		if !refused(i) {
 			continue
 		}
 
-		err := res.QueueErrs[i]
 		if out.refused == 0 {
-			out.code = failureCode(err)
+			out.code = failureCode(res.QueueErrs[i])
 			out.command = ops[i].Verb()
 		}
 
-		out.lost += ops[i].Weight
 		out.refused++
 	}
+
+	out.lost = lostUses(ops, refused)
 
 	return out
 }
@@ -175,6 +177,7 @@ func judgeCommitted(cfg *Config, elems []error, ops []Op, marked bool) verdict {
 	}
 
 	out := verdict{committed: true}
+	counted := make([]bool, len(elems))
 
 	for i, err := range elems {
 		code, ok := replyCodeOf(err)
@@ -193,11 +196,49 @@ func judgeCommitted(cfg *Config, elems []error, ops []Op, marked bool) verdict {
 			out.command = ops[i].Verb()
 		}
 
-		out.lost += ops[i].Weight
+		counted[i] = true
 		out.refused++
 	}
 
+	out.lost = lostUses(ops, func(i int) bool { return counted[i] })
+
 	return out
+}
+
+// lostUses is the number of uses that the store refused in the commands of ops that refused tells, each use once: a use
+// is counted in an hourly and in a daily counter, so when both refused it, or the daily one alone, the daily count
+// is what is lost; when only hourly counters refused, the sum of those is.
+func lostUses(ops []Op, refused func(i int) bool) int64 {
+	type group struct{ daily, hourly int64 }
+
+	groups := map[string]*group{}
+
+	for i := range ops {
+		if ops[i].Kind != OpHIncrBy || ops[i].Weight == 0 || !refused(i) {
+			continue
+		}
+
+		id := ops[i].Rollup + "\x00" + ops[i].Field
+
+		held := groups[id]
+		if held == nil {
+			held = &group{}
+			groups[id] = held
+		}
+
+		if ops[i].Key == ops[i].Rollup {
+			held.daily += ops[i].Weight
+		} else {
+			held.hourly += ops[i].Weight
+		}
+	}
+
+	var total int64
+	for _, held := range groups {
+		total += max(held.daily, held.hourly)
+	}
+
+	return total
 }
 
 func replyCodeOf(err error) (string, bool) {
