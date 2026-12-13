@@ -541,10 +541,10 @@ func (m *managed) stopManager(drain context.Context) {
 	_ = m.mgr.Stop(context.WithoutCancel(drain))
 }
 
-// liveUsageLost is the usage lost for good by an instance that is not finalized yet, and 0 for one that is: its final
-// count is in its name by then. The caller holds the lock of the name.
+// liveUsageLost is the usage lost for good by an instance that is not finalized yet. The caller holds the lock of the
+// name and the instance is among its unfinished ones.
 func (m *managed) liveUsageLost() int64 {
-	if m.def.UsageLost == nil || m.finalized.Load() {
+	if m.def.UsageLost == nil {
 		return 0
 	}
 
@@ -576,6 +576,7 @@ func (m *managed) finalize() {
 	defer stats.mu.Unlock()
 
 	stats.usageLost += lost
+	delete(stats.unfinished, m)
 
 	m.mgrFinal.Store(dropped)
 

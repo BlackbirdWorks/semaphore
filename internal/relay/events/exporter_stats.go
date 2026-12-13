@@ -104,6 +104,10 @@ func (l *lastError) get() ErrorClass { return classOf(l.v.Load()) }
 // nameStats are the cumulative counters of one exporter name. They live as long as the dispatcher: a reload that
 // replaces the instance of the name does not reset them.
 type nameStats struct {
+	// unfinished are the instances of the name that were launched and not finalized yet, the draining ones included:
+	// the sum of their live usage counts plus usageLost is the count of the name, read in one step under mu.
+	unfinished map[*managed]struct{}
+	// (guarded by mu, like usageLost)
 	last     lastError
 	handed   atomic.Uint64
 	exported atomic.Uint64

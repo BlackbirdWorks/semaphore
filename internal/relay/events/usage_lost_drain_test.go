@@ -85,3 +85,50 @@ func TestDispatcher_UsageLostNeverGoesDownWhileAnInstanceDrains(t *testing.T) {
 	assert.IsNonDecreasing(t, reads, "the reported count never goes down")
 	assert.EqualValues(t, 11, statusOf(t, new(disp.Status()), "a").UsageLost, "9 of A once, 2 of B")
 }
+
+// TestDispatcher_UsageLostCountsEveryDrainingInstance: two replacements in a row leave two instances draining; the
+// name counts both of them and the live one, whatever snapshot of the set a reader took.
+func TestDispatcher_UsageLostCountsEveryDrainingInstance(t *testing.T) {
+	t.Parallel()
+
+	fac := newFactory()
+	fac.stopGate = newGate(t)
+	fac.stopEntered = make(chan struct{}, 4)
+
+	disp := startDispatcher(t, fac, &events.DispatcherConfig{})
+
+	lost := [3]*atomic.Int64{new(atomic.Int64), new(atomic.Int64), new(atomic.Int64)}
+	lost[0].Store(7)
+	lost[1].Store(3)
+	lost[2].Store(1)
+
+	applied := make(chan error, 2)
+
+	for i, identity := range []string{"v1", "v2", "v3"} {
+		next := def("a", identity)
+		next.UsageLost = lost[i].Load
+
+		if i == 0 {
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{next})
+			require.NoError(t, err)
+
+			continue
+		}
+
+		go func() {
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{next})
+			applied <- err
+		}()
+
+		await(t, fac.stopEntered, "the drain of the replaced instance")
+	}
+
+	assert.EqualValues(t, 11, statusOf(t, new(disp.Status()), "a").UsageLost, "two draining instances and the live one")
+
+	close(fac.stopGate)
+	require.NoError(t, await(t, applied, "the first replacement"))
+	require.NoError(t, await(t, applied, "the second replacement"))
+	waitDrains(t, disp)
+
+	assert.EqualValues(t, 11, statusOf(t, new(disp.Status()), "a").UsageLost, "each one counted once when they finish")
+}
