@@ -1059,6 +1059,11 @@ func TestE2EScriptRefusedByTheACL(t *testing.T) {
 
 				back := maker.build(t, srv, e2eSegments(), &credentials{user: tt.user, pass: password})
 
+				// a live segment that an earlier import (a user with every command) swapped in, without an expiry
+				_, err := segmentadmin.Import(t.Context(), admin.store, set, mustReader(&idSource{prefix: "old", n: 5}),
+					&segmentadmin.ImportOptions{})
+				require.NoError(t, err)
+
 				rep, err := segmentadmin.Import(t.Context(), back.store, set, mustReader(&idSource{prefix: "w", n: 10}),
 					&segmentadmin.ImportOptions{})
 
@@ -1071,6 +1076,17 @@ func TestE2EScriptRefusedByTheACL(t *testing.T) {
 					require.ErrorIs(t, rep.LockLeftErr, segmentadmin.ErrNoPermission)
 					require.ErrorContains(t, rep.LockLeftErr, tt.want)
 				}
+
+				// the refusal stops the script before the live key changes: the segment is the old one and never
+				// expires (a PERSIST after the rename left the live key with the expiry of the staging key)
+				exists, ttl, ttlErr := admin.store.KeyTTL(t.Context(), set.Key)
+				require.NoError(t, ttlErr)
+				assert.True(t, exists, "the live segment stays, without %s", tt.command)
+				assert.Zero(t, ttl, "the live segment has no expiry, without %s", tt.command)
+
+				card, cardErr := admin.store.SCard(t.Context(), set.Key)
+				require.NoError(t, cardErr)
+				assert.Equal(t, int64(5), card, "the live segment is the old one, without %s", tt.command)
 			}
 		})
 	}

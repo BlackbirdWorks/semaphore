@@ -34,8 +34,9 @@ const DefaultCloseTimeout = 30 * time.Second
 var (
 	// ErrClosed is the error of an Export that starts after Close began: the exporter sends nothing any more.
 	ErrClosed = errors.New("kafka exporter is closed")
-	// ErrCloseTimeout is the error of a Close that gave up waiting for the sends in flight. The producer is then NOT
-	// closed (closing it under a send is a data race); a later Close tries again.
+	// ErrCloseTimeout is the error of a Close that gave up waiting for the sends in flight. The producer is not closed
+	// under them (sarama closes its input channel at Close, which a send still writing to it would race): it is closed
+	// by a goroutine of its own as soon as the last send ends, which the timeouts of the sarama configuration bound.
 	ErrCloseTimeout = errors.New("kafka sends still in flight")
 )
 
@@ -118,10 +119,15 @@ func (e *Exporter) Export(
 }
 
 // Close releases the producer of the exporter. It does nothing for an exporter that never exported, and it can be
-// called more than once. An Export that starts after Close began returns [ErrClosed]. Close waits for the sends in
-// flight (one that its context cut included) before it closes the producer: sarama closes its input channel, which a
-// send still writing to it would race. It waits at most [Exporter.CloseTimeout]; then it returns [ErrCloseTimeout]
-// and leaves the producer open, and a later Close tries again.
+// called more than once. An Export that starts after Close began returns [ErrClosed]; the exporter is not used again
+// after Close (the relay builds a new one at each reload).
+//
+// Sarama documents no safe Close while a send runs, and its Close closes the input channel that a send writes to
+// (async_producer.go, shutdown), so Close waits for the sends in flight (one that its context cut included) before it
+// closes the producer. It waits at most [Exporter.CloseTimeout]. At that bound Close does not close the producer under
+// the send: it returns [ErrCloseTimeout] and a goroutine closes the producer when the last send ends, which the
+// timeouts of the sarama configuration bound. Nobody calls Close again (the relay calls it once, in the background of
+// the drain), so this goroutine is what keeps the producer from leaking.
 func (e *Exporter) Close() error {
 	e.mu.Lock()
 	e.closed = true
@@ -136,6 +142,8 @@ func (e *Exporter) Close() error {
 
 		drained = e.drained
 	}
+
+	e.sender = nil
 	e.mu.Unlock()
 
 	if producer == nil {
@@ -145,13 +153,15 @@ func (e *Exporter) Close() error {
 	if drained != nil {
 		err := e.awaitDrained(drained)
 		if err != nil {
+			go func() {
+				<-drained
+
+				_ = producer.Close()
+			}()
+
 			return err
 		}
 	}
-
-	e.mu.Lock()
-	e.sender = nil
-	e.mu.Unlock()
 
 	err := producer.Close()
 	if err != nil {
@@ -189,8 +199,6 @@ func (e *Exporter) awaitDrained(drained <-chan struct{}) error {
 	if e.inflight == 0 {
 		return nil
 	}
-
-	e.drained = nil
 
 	return fmt.Errorf("close kafka producer: %w: %d after %s", ErrCloseTimeout, e.inflight, timeout)
 }

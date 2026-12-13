@@ -6,38 +6,34 @@ import (
 	"time"
 
 	"github.com/IBM/sarama"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 )
 
 // closeRaceRuns is how many times the cut send meets Close: the race is a window of a few microseconds.
-const closeRaceRuns = 300
+const closeRaceRuns = 10
 
-// A send that its context cut before the producer took the messages is still in flight: Close must not close the
-// producer under it (sarama closes its input channel, the send writes to it: a data race under -race).
+// A send that its context cut is still in flight: the broker holds its produce request, so it cannot end before the
+// test lets go. Close must not close the producer under it (sarama closes its input channel, the send writes to it: a
+// data race under -race) and says so at its bound; the producer is then closed by the end of the send, and the Close
+// after that finds nothing to do. The context is cut before Export starts, so the cut is certain.
 func TestExporter_Close_CutSendInFlight(t *testing.T) {
 	t.Parallel()
 
-	addresses := []string{broker(t, sarama.ErrNoError).Addr()}
-
 	for range closeRaceRuns {
-		exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
-			Topic: mockTopic, Addresses: addresses, Config: producerConfig(&recorder{}),
-		}}
-
-		require.NoError(t, exp.Export(t.Context(), oneEvent()))
+		exp, leader := hungExporter(t, time.Millisecond)
 
 		cut, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		// the send may end before the cut is seen: both outcomes leave a send that Close must wait for or find ended
-		err := exp.Export(cut, oneEvent())
-		if err != nil {
-			require.ErrorIs(t, err, context.Canceled)
-		}
+		require.ErrorIs(t, exp.Export(cut, oneEvent()), context.Canceled)
+		require.EqualError(t, exp.Close(), "close kafka producer: kafka sends still in flight: 1 after 1ms")
 
-		require.NoError(t, exp.Close())
+		leader.release()
+
+		require.NoError(t, exp.Close(), "the producer is closed by the end of the send")
 	}
 }
 
@@ -57,8 +53,8 @@ func hungExporter(tb testing.TB, closeTimeout time.Duration) (*kafkaexporter.Exp
 	}, leader
 }
 
-// Close, called while a send with a live context runs, waits for it: the send ends with the answer of the broker
-// (here the connection that closes), and Close returns after it.
+// Close, called while a send with a live context runs, waits for it: the send ends with the answer of the broker, and
+// Close returns after it. The broker received the produce request once.
 func TestExporter_Close_WaitsForTheSendInFlight(t *testing.T) {
 	t.Parallel()
 
@@ -74,14 +70,15 @@ func TestExporter_Close_WaitsForTheSendInFlight(t *testing.T) {
 
 	go func() { closed <- exp.Close() }()
 
-	leader.release()
+	leader.acknowledge(t)
 
-	require.Error(t, awaitErr(t, exportErr, "the end of Export"))
+	require.NoError(t, awaitErr(t, exportErr, "the end of Export"), "the broker acknowledged the send")
 	require.NoError(t, awaitErr(t, closed, "the end of Close"))
+	assert.Equal(t, int64(1), leader.produced.Load(), "the broker received one produce request")
 }
 
-// A broker that never answers holds the send: Close gives up at its bound, says so, and leaves the producer open; the
-// Close after the broker let go succeeds.
+// A broker that never answers holds the send: Close gives up at its bound and says so, and does not close the producer
+// under the send; the Close after the broker let go has nothing left to do.
 func TestExporter_Close_BrokerNeverAnswers(t *testing.T) {
 	t.Parallel()
 
