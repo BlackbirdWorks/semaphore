@@ -22,9 +22,9 @@ func TestStore_Get_RoleOfTheNode(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		roleError   string
 		wantStale   int
 		replica     bool
-		roleError   string
 		wantHeld    bool
 		wantLagging bool
 	}{
@@ -35,8 +35,8 @@ func TestStore_Get_RoleOfTheNode(t *testing.T) {
 			wantStale: 1, wantLagging: true,
 		},
 		{
-			name: "a server that does not know ROLE is read as one that may lag", roleError: unknownRole, wantHeld: true,
-			wantStale: 1, wantLagging: true,
+			name: "a server that does not know ROLE is read as one that may lag", roleError: unknownRole,
+			wantHeld: true, wantStale: 1, wantLagging: true,
 		},
 	}
 

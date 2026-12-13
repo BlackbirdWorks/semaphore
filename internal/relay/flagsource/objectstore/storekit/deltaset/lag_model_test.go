@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,27 +59,21 @@ type lagModel struct {
 	served map[string]int64
 	// resetPending is true from an operator reset until a primary read or the grace took the older state.
 	resetPending bool
-	mark         int64
 }
 
 func (m *lagModel) truth() lagSnap { return m.history[len(m.history)-1] }
 
-func (m *lagModel) logf(format string, args ...any) { m.trace = append(m.trace, fmt.Sprintf(format, args...)) }
+func (m *lagModel) logf(format string, args ...any) {
+	m.trace = append(m.trace, fmt.Sprintf(format, args...))
+}
 
-func (m *lagModel) fail(format string, args ...any) {
+func (m *lagModel) failf(format string, args ...any) {
 	m.t.Helper()
 	require.FailNowf(m.t, "model violation", "seed %d: %s\ntrace:\n%s", m.seed, fmt.Sprintf(format, args...),
 		joinLines(m.trace))
 }
 
-func joinLines(lines []string) string {
-	out := ""
-	for _, l := range lines {
-		out += l + "\n"
-	}
-
-	return out
-}
+func joinLines(lines []string) string { return strings.Join(lines, "\n") }
 
 func (m *lagModel) write() {
 	next := maps.Clone(m.truth())
@@ -121,7 +116,7 @@ func (m *lagModel) snapshot(authority deltaset.Authority) (lagSnap, string) {
 	return m.history[idx], fmt.Sprintf("back%d", back)
 }
 
-func (m *lagModel) items(snap lagSnap, since int64, full bool) []deltaset.Item {
+func lagItems(snap lagSnap, since int64, full bool) []deltaset.Item {
 	var out []deltaset.Item
 
 	for _, key := range slices.Sorted(maps.Keys(snap)) {
@@ -149,7 +144,9 @@ func (m *lagModel) pass() {
 	liveBefore := m.set.Live()
 
 	if !plan.Full {
-		res := m.set.Delta(deltaset.Read{Items: m.items(snap, plan.Since, false), Count: snap.liveCount(), HasCount: true})
+		res := m.set.Delta(deltaset.Read{
+			Items: lagItems(snap, plan.Since, false), Count: snap.liveCount(), HasCount: true,
+		})
 		m.logf("delta from %s -> %v", from, res.Outcome)
 
 		if res.Outcome != deltaset.NeedFull {
@@ -161,7 +158,7 @@ func (m *lagModel) pass() {
 		plan.Full = true
 	}
 
-	m.set.Full(deltaset.Read{Items: m.items(snap, 0, true), Count: snap.liveCount(), HasCount: true,
+	m.set.Full(deltaset.Read{Items: lagItems(snap, 0, true), Count: snap.liveCount(), HasCount: true,
 		Authority: authority})
 	m.logf("full %v from %s (%v)", authority, from, plan.Reason)
 	m.check(before, liveBefore, true, authority, snap)
@@ -189,49 +186,21 @@ func (m *lagModel) check(before deltaset.Stats, liveBefore []deltaset.Item, full
 	if primary {
 		want := m.truth().liveDefs()
 		if !maps.Equal(got, want) {
-			m.fail("after a primary full read held %v, truth %v", got, want)
+			m.failf("after a primary full read held %v, truth %v", got, want)
 		}
 	}
 
 	// (iv) the mark moves back only for a primary read or the grace
 	if stats.HighWater < before.HighWater && !free {
-		m.fail("mark went back %d -> %d", before.HighWater, stats.HighWater)
+		m.failf("mark went back %d -> %d", before.HighWater, stats.HighWater)
 	}
 
-	// (iii) a read that may lag removes a held item only when the truth lacks it
-	if !free {
-		for _, it := range liveBefore {
-			if _, ok := got[it.Key]; !ok {
-				_, seen := snap[it.Key]
-				if r, in := m.truth()[it.Key]; in && !r.deleted && !seen && !m.resetPending && it.Updated > top(snap) {
-					m.fail("item %s removed by a read that may lag, truth still has it", it.Key)
-				}
-			}
-		}
-	}
-
-	// (ii) no item is served at a version older than one served before
-	if free {
-		m.served = map[string]int64{}
-	}
-
-	for key := range m.served {
-		if _, ok := versions[key]; !ok {
-			delete(m.served, key)
-		}
-	}
-
-	for key, ver := range versions {
-		if ver < m.served[key] && !m.resetPending {
-			m.fail("item %s served at version %d after %d", key, ver, m.served[key])
-		}
-
-		m.served[key] = max(m.served[key], ver)
-	}
+	m.checkRemovals(liveBefore, got, snap, free)
+	m.checkVersions(versions, free)
 
 	// (vi) after a read that was older the next plan is a full read
 	if stats.Lagging && !m.set.Plan().Full {
-		m.fail("lagging but the next plan is a delta")
+		m.failf("lagging but the next plan is a delta")
 	}
 
 	if free && primary {
@@ -257,7 +226,7 @@ func runLagSeed(t *testing.T, seed int) {
 	set, err := deltaset.New(deltaset.Config{Mode: mode, Elapsed: clk.read})
 	require.NoError(t, err)
 
-	m := &lagModel{
+	lm := &lagModel{
 		t: t, rng: rng, set: set, clk: clk, mode: mode, seed: seed, now: 1_000_000,
 		history: []lagSnap{{}}, served: map[string]int64{},
 	}
@@ -265,12 +234,12 @@ func runLagSeed(t *testing.T, seed int) {
 	for range lagOps {
 		switch n := rng.IntN(10); {
 		case n < 4:
-			m.write()
+			lm.write()
 		case n == 4 && rng.IntN(6) == 0:
-			m.reset()
+			lm.reset()
 		default:
 			clk.advance(time.Duration(rng.IntN(25)) * time.Second)
-			m.pass()
+			lm.pass()
 		}
 	}
 
@@ -278,10 +247,10 @@ func runLagSeed(t *testing.T, seed int) {
 	// before (a reset included)
 	for range 3 {
 		clk.advance(31 * time.Second)
-		m.pass2()
+		lm.pass2()
 	}
 
-	want := m.truth().liveDefs()
+	want := lm.truth().liveDefs()
 	got := map[string]string{}
 
 	for _, it := range set.Live() {
@@ -289,7 +258,7 @@ func runLagSeed(t *testing.T, seed int) {
 	}
 
 	if !maps.Equal(got, want) {
-		m.fail("no convergence: held %v, truth %v", got, want)
+		lm.failf("no convergence: held %v, truth %v", got, want)
 	}
 }
 
@@ -297,7 +266,7 @@ func runLagSeed(t *testing.T, seed int) {
 func (m *lagModel) pass2() {
 	snap := m.truth()
 	m.set.Plan()
-	m.set.Full(deltaset.Read{Items: m.items(snap, 0, true), Count: snap.liveCount(), HasCount: true})
+	m.set.Full(deltaset.Read{Items: lagItems(snap, 0, true), Count: snap.liveCount(), HasCount: true})
 	m.logf("settle full MayLag current")
 }
 
@@ -317,4 +286,43 @@ func top(s lagSnap) int64 {
 	}
 
 	return out
+}
+
+// checkRemovals is invariant (iii): a read that may lag removes a held item only when the truth lacks it.
+func (m *lagModel) checkRemovals(liveBefore []deltaset.Item, got map[string]string, snap lagSnap, free bool) {
+	if free {
+		return
+	}
+
+	for _, it := range liveBefore {
+		if _, ok := got[it.Key]; ok {
+			continue
+		}
+
+		_, seen := snap[it.Key]
+		if r, in := m.truth()[it.Key]; in && !r.deleted && !seen && !m.resetPending && it.Updated > top(snap) {
+			m.failf("item %s removed by a read that may lag, truth still has it", it.Key)
+		}
+	}
+}
+
+// checkVersions is invariant (ii): no item is served at a version older than one served before.
+func (m *lagModel) checkVersions(versions map[string]int64, free bool) {
+	if free {
+		m.served = map[string]int64{}
+	}
+
+	for key := range m.served {
+		if _, ok := versions[key]; !ok {
+			delete(m.served, key)
+		}
+	}
+
+	for key, ver := range versions {
+		if ver < m.served[key] && !m.resetPending {
+			m.failf("item %s served at version %d after %d", key, ver, m.served[key])
+		}
+
+		m.served[key] = max(m.served[key], ver)
+	}
 }
