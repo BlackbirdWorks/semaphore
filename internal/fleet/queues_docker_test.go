@@ -3,6 +3,7 @@
 package fleet_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -20,7 +21,6 @@ import (
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -90,8 +90,6 @@ const (
 	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
 	// past the limit of its queue (50000 events) it drops, as a slow exporter does. The driver waits below that.
 	sqsBacklog = 10000
-	// kinesisRetained is the records that the emulator keeps in a shard.
-	kinesisRetained = 10000
 	// receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages,
 	// ten at a time.
 	receivers = 8
@@ -240,146 +238,57 @@ func readSQS(t *testing.T, client *sqs.Client, queueURL string, want int) []stri
 	return out
 }
 
-// drainPace is the pause between two reads of the stream while the relay runs.
-const drainPace = 10 * time.Millisecond
+// readStream reads the shard of the stream from its oldest record to its end and returns the events of the records, an
+// event once however many records hold it: a retried PutRecords may leave a record twice, and the status of the relay
+// (every event handed was exported once) vouches that the relay sent each event once.
+func readStream(t *testing.T, client *kinesis.Client, stream string, shard *string) []string {
+	t.Helper()
 
-// kinesisDrain reads a stream while the relay writes to it, and keeps what it read. The emulator keeps only the newest
-// 10000 records of a shard and an iterator of it returns 10000 records at most (issue 2565 of its repository), and the
-// exporter sends every event to one shard, so a read at the end of a run of 120000 events would find 10000 of them. A
-// goroutine that reads as the records come, with a new iterator after the last sequence number it saw each time, keeps
-// them all. It only records: the test goroutine asserts.
-type kinesisDrain struct {
-	client *kinesis.Client
-	bodies map[string]string
-	// last is the sequence number of the last record read, nil before the first.
-	last   *string
-	shard  *string
-	stream string
-	stop   chan struct{}
-	done   chan struct{}
-	errs   []error
-	mu     sync.Mutex
-}
+	first, err := client.GetShardIterator(t.Context(), &kinesis.GetShardIteratorInput{
+		StreamName: aws.String(stream), ShardId: shard, ShardIteratorType: kinesistypes.ShardIteratorTypeTrimHorizon,
+	})
+	require.NoError(t, err)
 
-// take reads the stream from the last record that it saw to its end and keeps the records, told apart by their
-// sequence number.
-func (d *kinesisDrain) take(ctx context.Context) {
-	input := &kinesis.GetShardIteratorInput{
-		StreamName: aws.String(
-			d.stream,
-		),
-		ShardId:           d.shard,
-		ShardIteratorType: kinesistypes.ShardIteratorTypeTrimHorizon,
-	}
-	if d.last != nil {
-		input.ShardIteratorType = kinesistypes.ShardIteratorTypeAfterSequenceNumber
-		input.StartingSequenceNumber = d.last
-	}
-
-	first, err := d.client.GetShardIterator(ctx, input)
-	if err != nil {
-		d.fail(err)
-
-		return
-	}
-
+	seen := map[string]struct{}{}
+	out := []string{}
+	records, repeated := 0, 0
 	iterator := first.ShardIterator
 
 	for {
-		out, getErr := d.client.GetRecords(ctx, &kinesis.GetRecordsInput{
+		got, getErr := client.GetRecords(t.Context(), &kinesis.GetRecordsInput{
 			ShardIterator: iterator, Limit: aws.Int32(getRecordsLimit),
 		})
-		if getErr != nil {
-			d.fail(getErr)
+		require.NoError(t, getErr, "read of the stream failed")
 
-			return
-		}
+		iterator = got.NextShardIterator
 
-		iterator = out.NextShardIterator
+		for _, rec := range got.Records {
+			records++
 
-		d.mu.Lock()
-		for _, rec := range out.Records {
-			d.bodies[aws.ToString(rec.SequenceNumber)] = string(rec.Data)
-			d.last = rec.SequenceNumber
-		}
-		d.mu.Unlock()
+			for _, event := range eventIDs(t, bytes.NewReader(rec.Data)) {
+				if _, dup := seen[event]; dup {
+					repeated++
 
-		if len(out.Records) == 0 {
-			return
-		}
-	}
-}
+					continue
+				}
 
-// fail records an error of the drain.
-func (d *kinesisDrain) fail(err error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+				seen[event] = struct{}{}
 
-	d.errs = append(d.errs, err)
-}
-
-// run reads every pace until it is told to stop, and once more after that.
-func (d *kinesisDrain) run(ctx context.Context) {
-	defer close(d.done)
-
-	ticker := time.NewTicker(drainPace)
-	defer ticker.Stop()
-
-	for {
-		d.take(ctx)
-
-		select {
-		case <-d.stop:
-			d.take(ctx)
-
-			return
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-// finish stops the drain, waits for it and returns the events it read.
-func (d *kinesisDrain) finish(t *testing.T) []string {
-	t.Helper()
-
-	close(d.stop)
-	<-d.done
-
-	// A failed read is a failed test, with no retry: the emulator was seen to end a GetRecords answer short ("unexpected
-	// EOF reading trailer", status 200) under load, once in CI. The cause is upstream, BlackbirdWorks/gopherstack issue
-	// 2567; a retry here would also hide a short answer of the exporter's own reads, so none is added.
-	require.Empty(t, d.errs, "read of the stream failed (a short answer of the emulator is gopherstack issue 2567)")
-
-	seen := make(map[string]struct{}, len(d.bodies))
-	out := make([]string, 0, len(d.bodies))
-	repeated := 0
-
-	for _, body := range d.bodies {
-		for _, event := range eventIDs(t, strings.NewReader(body)) {
-			// PutRecords is at-least-once: the SDK sends a request again when its answer is lost, and the emulator
-			// has stored its records already. Two records with the same event are one event of the relay: the stream
-			// does not tell a request that was sent twice from an event that was sent twice, and the status of the
-			// relay (every event handed was exported once) says the relay sent each one once.
-			if _, dup := seen[event]; dup {
-				repeated++
-
-				continue
+				out = append(out, event)
 			}
+		}
 
-			seen[event] = struct{}{}
-
-			out = append(out, event)
+		if len(got.Records) == 0 {
+			break
 		}
 	}
 
-	t.Logf("kinesis: %d records, %d of them repeat an event (PutRecords retries)", len(d.bodies), repeated)
+	t.Logf("kinesis: %d records, %d repeat an event (PutRecords retries)", records, repeated)
 
 	return out
 }
 
-// kinesisSink is the Kinesis exporter on a stream of the emulator, read by a drain that starts with the sink.
+// kinesisSink is the Kinesis exporter on a stream of the emulator, read in full once the relay stopped.
 func kinesisSink(t *testing.T) *eventSink {
 	t.Helper()
 
@@ -418,19 +327,6 @@ func kinesisSink(t *testing.T) *eventSink {
 	})
 	require.True(t, active.Done, "stream %s not active %s", stream, active)
 
-	drain := &kinesisDrain{
-		client: client, shard: shard, stream: stream, bodies: map[string]string{},
-		stop: make(chan struct{}), done: make(chan struct{}),
-	}
-
-	ctx, cancel := context.WithCancel(t.Context())
-	go drain.run(ctx)
-
-	t.Cleanup(func() {
-		cancel()
-		<-drain.done
-	})
-
 	sink := &eventSink{
 		connections: awsConnection(srv, "ev", "kinesis", ", stream: "+stream),
 		env:         awsEnv(),
@@ -439,19 +335,8 @@ func kinesisSink(t *testing.T) *eventSink {
 		read: func(t *testing.T) []string {
 			t.Helper()
 
-			return drain.finish(t)
+			return readStream(t, client, stream, shard)
 		},
-	}
-
-	// The emulator keeps the newest 10000 records of a shard and returns no more than that from an iterator (issue 2565
-	// of its repository, BlackbirdWorks/gopherstack), and the exporter writes every event to one shard: the full size
-	// holds 120000 events, so the stream gives back a part of them. At the full size this test proves that at least
-	// 10000 events are in the stream, that each was sent by the relay, and that none is twice in it. It does not prove
-	// that every event reached the stream: a loss inside the exporter (a partial PutRecords failure counted as
-	// exported, say) is not visible there; only the accounting of the relay (handed, exported, dropped) vouches for it.
-	// The small size, below the limit of the emulator, compares the exact set.
-	if sizeFromEnv(t).Name == fleet.NameFull {
-		sink.retained = kinesisRetained
 	}
 
 	return sink

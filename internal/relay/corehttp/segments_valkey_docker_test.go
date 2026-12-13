@@ -626,14 +626,25 @@ f-meta:
   defaultRule: {name: default, variation: off}
 `
 
-// aclSegmentsYAML has one segment for each feature: a set that is asked (lookup), keys that are asked, a set whose
-// missing key is unknown (the existence check, a transaction for valkey), and a set that is pulled (snapshot).
-const aclSegmentsYAML = segHeaderYAML +
-	"  - name: aset\n    connection: acl\n    mode: lookup\n    key: aud\n" +
-	"  - name: akeys\n    connection: acl\n    mode: lookup\n    layout: keys\n    key: \"staff:\"\n" +
-	"  - name: aunknown\n    connection: acl\n    mode: lookup\n    key: aud\n    missingKey: unknown\n" +
-	"  - name: asnap\n    connection: acl\n    key: snap\n    version: {key: snap-version, interval: 100ms}\n" +
-	"  - name: ameta\n    connection: acl\n    key: meta-set\n"
+// aclSegments has one segment for each feature: a set that is asked (lookup), keys that are asked, a set whose
+// missing key is unknown (the existence check, a transaction for valkey), and a set that is pulled (snapshot). With
+// hold the sets that are asked are held whole once the background read (SCARD, SSCAN) has loaded them, and a held set
+// answers every id from memory with no SMISMEMBER and no EXISTS: that read races with the first evaluation, so a row
+// that proves a command is needed for the lookups turns the hold off (`lru: {hold: false}`, the keys layout is never
+// held), and the rows that prove the commands of the hold itself turn it on.
+func aclSegments(hold bool) string {
+	lru := ""
+	if !hold {
+		lru = "    lru: {hold: false}\n"
+	}
+
+	return segHeaderYAML +
+		"  - name: aset\n    connection: acl\n    mode: lookup\n    key: aud\n" + lru +
+		"  - name: akeys\n    connection: acl\n    mode: lookup\n    layout: keys\n    key: \"staff:\"\n" +
+		"  - name: aunknown\n    connection: acl\n    mode: lookup\n    key: aud\n    missingKey: unknown\n" + lru +
+		"  - name: asnap\n    connection: acl\n    key: snap\n    version: {key: snap-version, interval: 100ms}\n" +
+		"  - name: ameta\n    connection: acl\n    key: meta-set\n"
+}
 
 // aclCase is a kind of store, the commands of its documented read-only ACL line, and what each of them is needed for.
 type aclCase struct {
@@ -684,7 +695,7 @@ func aclCases() []aclCase {
 	}
 }
 
-func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
+func aclRig(t *testing.T, store *valkeyStore, kind, user, password string, hold bool) *v2 {
 	t.Helper()
 
 	file := filepath.Join(t.TempDir(), "password")
@@ -708,7 +719,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
 		},
 	)
 	rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
-	rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
+	rig.segments = map[string][]byte{segObjectName: []byte(aclSegments(hold))}
 	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
@@ -788,7 +799,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 
 				grantACL(t, store, "relay", acl.line)
 
-				rig := aclRig(t, store, acl.kind, "relay", "pw")
+				rig := aclRig(t, store, acl.kind, "relay", "pw", true)
 
 				for _, flag := range aclAllFlags() {
 					awaitFlag(t, rig, flag, true, flag+" works with the documented line")
@@ -947,7 +958,7 @@ func runWithoutCommand(t *testing.T, store *valkeyStore, acl *aclCase, removed s
 	rest := slices.DeleteFunc(slices.Clone(acl.line), func(c string) bool { return c == removed })
 	grantACL(t, store, user, rest)
 
-	rig := aclRig(t, store, acl.kind, user, "pw")
+	rig := aclRig(t, store, acl.kind, user, "pw", len(acl.needed[removed]) == 0)
 
 	for _, flag := range acl.needed[removed] {
 		awaitFlag(t, rig, flag, false, flag+" needs "+removed)
@@ -1122,7 +1133,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 						logger:  slog.New(slog.NewJSONHandler(logs, nil)),
 					})
 					rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
-					rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
+					rig.segments = map[string][]byte{segObjectName: []byte(aclSegments(true))}
 					rig.sets = []flagspec.FlagSet{{
 						Name: setName, Sources: []string{flagsObject, dynFlagsObject},
 						SegmentSources: []string{segObjectName}, APIKeys: []string{tenantKey},

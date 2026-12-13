@@ -11,8 +11,7 @@ import (
 const onlyMember = "only"
 
 // Removing the last member of a set segment leaves a segment with no member, one raised version, and no error on any
-// read. It runs on the fake and on the emulator (which refused DELETE of the last element of a set until gopherstack
-// 1.10.2, https://github.com/BlackbirdWorks/gopherstack/issues/2576).
+// read. It runs on the fake and on the emulator.
 func TestWriter_removingTheLastMemberOfASet(t *testing.T) {
 	t.Parallel()
 

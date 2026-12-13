@@ -48,18 +48,26 @@ const (
 
 // ddbTable is the one table of the relay: the flag file and the segments live in it.
 type ddbTable struct {
-	client   *dynamodb.Client
-	endpoint string
-	name     string
+	client      *dynamodb.Client
+	endpoint    string
+	daxEndpoint string
+	name        string
 }
 
 func newDDBTable(t *testing.T) *ddbTable {
 	t.Helper()
 
+	return newDDBTableOn(t, gopherstack.StartIsolated)
+}
+
+// newDDBTableOn makes the table on an emulator that start brings up: one with a DAX data plane or without.
+func newDDBTableOn(t *testing.T, start func(context.Context) (*gopherstack.Server, error)) *ddbTable {
+	t.Helper()
+
 	ctx, cancel := context.WithTimeout(t.Context(), ddbStartBound)
 	defer cancel()
 
-	srv, err := gopherstack.StartIsolated(ctx)
+	srv, err := start(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = srv.Terminate() })
 
@@ -114,7 +122,7 @@ func newDDBTable(t *testing.T) *ddbTable {
 	})
 	require.NoError(t, err)
 
-	return &ddbTable{client: client, endpoint: srv.Endpoint, name: name}
+	return &ddbTable{client: client, endpoint: srv.Endpoint, daxEndpoint: srv.DAXEndpoint, name: name}
 }
 
 func ddbS(value string) *types.AttributeValueMemberS {

@@ -115,9 +115,8 @@ func TestE2E_FlagSourcesDynamoDBEmulator(t *testing.T) {
 	opts := secretOptions(map[string]string{
 		hookEnv: hookURL, "AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey,
 	})
-	// the retry raise: see BlackbirdWorks/gopherstack issue 2568
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
-		srv.Endpoint + "\n    table: " + flags.table + "\n    retry: {maxAttempts: 10}\n" +
+		srv.Endpoint + "\n    table: " + flags.table + "\n" +
 		"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
 		"flags:\n  sources:\n    - {connection: ddb, key: " + flags.file + ".json}\n" +
 		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
