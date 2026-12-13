@@ -151,6 +151,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 		// the details of the last pass are there or not, as the cancel of the request and the deadline come first
 		assert.Equal(t, []string{"slow/sets/two.yaml"}, startErr.Sources)
 		assert.NotContains(t, runErr.Error(), httpToken())
+
 		status := harness.core.Status().FlagSources.Data
 		assert.False(t, status.Ready, "a source that was never read keeps the relay not ready")
 		assert.True(t, status.StartTimedOut, "the start deadline passed")

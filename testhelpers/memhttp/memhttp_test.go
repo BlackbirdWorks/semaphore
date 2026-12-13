@@ -156,7 +156,7 @@ func TestNet_RoundTrip_dateHeader(t *testing.T) {
 			network := memhttp.New()
 			network.Handle("api.test", tt.handler)
 
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.test/", nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.test/", http.NoBody)
 			require.NoError(t, err)
 
 			resp, err := network.RoundTrip(req)
