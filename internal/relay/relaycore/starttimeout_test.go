@@ -148,8 +148,9 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 
 		runErr := <-harness.runDone
 		require.ErrorAs(t, runErr, &startErr)
-		// the details of the last pass are there or not, as the cancel of the request and the deadline come first
 		assert.Equal(t, []string{"slow/sets/two.yaml"}, startErr.Sources)
+		require.EqualError(t, runErr, "the start failed: the start timeout is over and a flag source was never read: "+
+			"slow/sets/two.yaml; slow/sets/two.yaml: timeout: the read took longer than the start deadline allowed")
 		assert.NotContains(t, runErr.Error(), httpToken())
 
 		status := harness.core.Status().FlagSources.Data
