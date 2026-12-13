@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
@@ -124,6 +125,12 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	resp := recorder.Result()
 	resp.Request = req
+
+	// a real server delimits a body that the handler wrote without a length: the client sees its size
+	if resp.ContentLength < 0 && resp.Header.Get("Transfer-Encoding") == "" {
+		resp.ContentLength = int64(recorder.Body.Len())
+		resp.Header.Set("Content-Length", strconv.FormatInt(resp.ContentLength, 10))
+	}
 
 	return resp, nil
 }

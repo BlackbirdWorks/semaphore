@@ -43,6 +43,7 @@ func TestNet_RoundTrip(t *testing.T) {
 
 	assert.Equal(t, http.StatusAccepted, resp.StatusCode)
 	assert.Equal(t, "POST /x?y=1 hi", string(got))
+	assert.Equal(t, int64(len(got)), resp.ContentLength, "a body without a length is delimited, as a server does")
 	assert.Equal(t, []memhttp.Request{{
 		Header: http.Header{"Content-Type": {"text/plain"}}, Method: http.MethodPost, URL: "https://api.test/x?y=1",
 		Body: "hi",

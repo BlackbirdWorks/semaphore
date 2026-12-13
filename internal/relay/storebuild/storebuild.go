@@ -121,7 +121,8 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 type Option func(*httpstore.Config)
 
 // WithRoundTripper makes the stores of the http, github, gitlab and bitbucket connections send their requests through
-// rt instead of their own transport (tests). The tracing wrapper stays around it. A nil rt changes nothing.
+// rt instead of their own transport. It is for tests: the TLS, client and dial settings of the connection do not apply
+// to rt. The tracing wrapper stays around it. A nil rt changes nothing.
 func WithRoundTripper(rt http.RoundTripper) Option {
 	return func(cfg *httpstore.Config) {
 		if rt != nil {

@@ -112,7 +112,8 @@ type Config struct {
 	DialContext func(ctx context.Context, network, address string) (net.Conn, error) `json:"-" yaml:"-"`
 	// RoundTripper replaces the transport of the store, with its dialer and its connection pool: the tracing wrapper
 	// of Tracing stays around it, so the requests still have their client spans. Nil means the transport of the store.
-	// It is for a caller that owns the wire, such as a test that serves the requests from memory.
+	// It is for a caller that owns the wire, such as a test that serves the requests from memory: the TLS, client
+	// and dial settings of the store do not apply to it. The timeouts, the redirect limit and the headers still do.
 	RoundTripper http.RoundTripper `json:"-" yaml:"-"`
 	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
 	// prints them, and never sends them to another host.

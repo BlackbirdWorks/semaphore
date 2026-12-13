@@ -46,7 +46,8 @@ type Builder struct {
 	// the connection of the entry. A test hands the reader a fake driver with it.
 	MongoReader func() (MongoReaderClient, error)
 	// RoundTripper is the transport under the HTTP client of the webhook kinds; nil is the default transport. The
-	// tracing wrapper stays around it. A test serves the calls from memory with it.
+	// tracing wrapper stays around it. It is for tests (they serve the calls from memory); nothing in the bootstrap
+	// file sets it.
 	RoundTripper http.RoundTripper
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
