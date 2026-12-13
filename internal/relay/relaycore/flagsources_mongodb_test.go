@@ -17,54 +17,54 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// A mongodb connection that cannot be built (a URI the driver refuses) stops the start and names the connection, and
-// not the URI.
-func TestFlagSourcesMongoDB_BuildFailureNamesTheConnection(t *testing.T) {
+// A mongodb connection whose URI the driver refuses or whose read preference is not primary stops the start and names
+// the connection and reason, never the URI.
+func TestFlagSourcesMongoDB_BuildErrors(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(
-		map[string]string{hookEnv: hookURL, mongoURIEnv: "http://user:" + testsecret.Decode("UExBTlRFRA==") + "@h"},
-	)
-	deps, _ := newDeps(t, opts)
+	tests := []struct {
+		name     string
+		uri      string
+		wantText string
+		noHost   bool
+	}{
+		{
+			name:     "invalid URI",
+			uri:      "http://user:" + testsecret.Decode("UExBTlRFRA==") + "@h",
+			wantText: "mongodb store",
+		},
+		{
+			name:     "secondary read preference",
+			uri:      "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
+			wantText: "read preference other than primary",
+			noHost:   true,
+		},
+	}
 
-	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
-		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
-	require.Error(t, err)
+			opts := secretOptions(map[string]string{mongoURIEnv: tt.uri})
+			deps := &relaycore.Deps{Secrets: opts}
 
-	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
-	require.True(t, ok)
-	assert.Equal(t, "connections.repo", buildErr.Path)
-	assert.Contains(t, err.Error(), "mongodb store")
-	assert.NotContains(t, err.Error(), "PLANTED")
-}
+			doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+				"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
 
-// A URI that asks to read from a secondary is refused at the start: a secondary can lag and serve an older state. The
-// error names the connection and the reason, and not the URI.
-func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
-	t.Parallel()
+			_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+			require.Error(t, err)
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
-		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?readPreference=secondary",
-	})
-	deps, _ := newDeps(t, opts)
+			buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+			require.True(t, ok)
+			assert.Equal(t, "connections.repo", buildErr.Path)
+			assert.Contains(t, err.Error(), tt.wantText)
+			assert.NotContains(t, err.Error(), "PLANTED")
 
-	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
-		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"
-
-	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
-	require.Error(t, err)
-
-	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
-	require.True(t, ok)
-	assert.Equal(t, "connections.repo", buildErr.Path)
-	assert.Contains(t, err.Error(), "read preference other than primary")
-	assert.NotContains(t, err.Error(), "PLANTED")
-	assert.NotContains(t, err.Error(), "127.0.0.1")
+			if tt.noHost {
+				assert.NotContains(t, err.Error(), "127.0.0.1")
+			}
+		})
+	}
 }
 
 // A mongodb connection whose URI turns the verification of the server certificate off is said once at the start, with
@@ -72,15 +72,12 @@ func TestFlagSourcesMongoDB_ReadPreferenceIsRefused(t *testing.T) {
 func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
 		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 		"MONGO_OK":  "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
 	})
-	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	deps.Logger = logger
+	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  weak:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
 		"  sound:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_OK}\n" +
@@ -112,18 +109,15 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{
-		hookEnv:     hookURL,
 		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 	})
-	deps, _ := newDeps(t, opts)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
-	deps.Logger = logger
+	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  segonly:\n    type: mongodb\n    database: flags\n" +
 		"    uri: {fromEnv: MONGO_URI}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
-		flagTail("    - {connection: files, prefix: flagsets/}\n", "")
+		quietTail("    - {connection: files, prefix: flagsets/}\n", "")
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.NoError(t, err)
@@ -157,8 +151,7 @@ func TestFlagSourcesMongoDB_IncrementalStatus(t *testing.T) {
 	srv.AddIndex("flags", "bare", "semaphore_updated_at", bson.D{{Key: fieldUpdated, Value: 1}})
 	srv.Set("flags", "bare", flagDoc(7))
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: srv.URI()})
+	opts := secretOptions(map[string]string{mongoURIEnv: srv.URI()})
 	doc := "version: 2\nconnections:\n  repo:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
 		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n    - {connection: repo, key: plain.json}\n" +
 		"    - {connection: repo, key: bare.json}\n" +

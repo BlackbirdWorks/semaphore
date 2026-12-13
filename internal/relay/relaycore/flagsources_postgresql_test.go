@@ -16,14 +16,12 @@ import (
 func TestFlagSourcesPostgreSQL_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(
 		map[string]string{
-			hookEnv:  hookURL,
 			"PG_URI": "postgres://user:" + testsecret.Decode("UExBTlRFRA==") + "@h:notaport/db",
 		},
 	)
-	deps, _ := newDeps(t, opts)
+	deps := &relaycore.Deps{Secrets: opts}
 
 	doc := "version: 2\nconnections:\n  repo:\n    type: postgresql\n    uri: {fromEnv: PG_URI}\n" +
 		"flags:\n  sources:\n    - {connection: repo, key: sets.json}\n"

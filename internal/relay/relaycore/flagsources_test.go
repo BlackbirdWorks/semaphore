@@ -315,10 +315,8 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	put("flags/a.yaml", flagsYAML(1))
 	put("flagsets/one.yaml", []byte(setFileOne))
 
-	hookURL, _ := hookServer(t)
 	opts := secretOptions(
 		map[string]string{
-			hookEnv:     hookURL,
 			"AZ_KEY":    base64Key(),
 			mongoURIEnv: closedMongoURI,
 			"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
@@ -335,7 +333,7 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 		" accountKey: {fromEnv: AZ_KEY}}\n" +
 		"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"http://127.0.0.1:1\"}\n"
 
-	harness := startFlags(t, conns+flagTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
+	harness := startFlags(t, conns+quietTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
 	harness.awaitGeneration(t, 1)
 
 	harness.wantServes(t, keyOne, flagruntime.RouteFlagSet, 1)
@@ -345,7 +343,7 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
 
 	// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
-	_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: kin}\n", "")), nil, opts)
+	_, err := bootstrap.Parse([]byte(conns+quietTail("    - {connection: kin}\n", "")), nil, opts)
 	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
 	require.ErrorContains(t, err, "flagSets.sources[0].connection")
 }

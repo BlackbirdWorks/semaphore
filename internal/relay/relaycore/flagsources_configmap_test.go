@@ -15,13 +15,12 @@ import (
 func TestFlagSourcesConfigMap_BuildFailureNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, _ := newDeps(t, opts)
+	opts := secretOptions(nil)
+	deps := &relaycore.Deps{Secrets: opts}
 
 	doc := "version: 2\nconnections:\n  repo:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
 		"    configMap: sets\n    endpoint: https://kube.example.com\n    tls: {caBundleFile: /etc/ca.pem}\n" +
-		flagTail(httpSources("repo", "sets.yaml"), "")
+		quietTail(httpSources("repo", "sets.yaml"), "")
 
 	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.Error(t, err)

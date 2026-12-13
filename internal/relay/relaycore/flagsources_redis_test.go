@@ -21,8 +21,7 @@ func TestCore_FlagsSection_RedisIncrementalStatus(t *testing.T) {
 	stub.PutMember("flag::updated", "flag:orphan", 1000)
 	stub.SetTime(1_000_000)
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	opts := secretOptions(nil)
 	doc := "version: 2\nconnections:\n  cache:\n    type: redis\n    addresses: [\"" + stub.Address() + "\"]\n" +
 		"    flagFiles: [{key: flags.json, prefix: \"flag:\"}]\n" +
 		"flags:\n  sources:\n    - {connection: cache, key: flags.json}\n" +
