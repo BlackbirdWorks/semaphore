@@ -997,14 +997,82 @@ func TestE2EWriterACL(t *testing.T) {
 }
 
 // assertRefused: a path without a command of the line fails; the metadata script that lacks +hset or +hget is refused
-// by the ACL, and that refusal has its class (a refusal inside the other scripts is not classed yet).
+// by the ACL, and that refusal has its class, also when a script of the stage, the lock or the swap meets it (see
+// [TestE2EScriptRefusedByTheACL]).
 func assertRefused(t *testing.T, command string, err error) {
 	t.Helper()
 
 	require.Error(t, err, "without %s", command)
 
-	if slices.Contains([]string{"+hset", "+hget"}, command) {
+	if slices.Contains([]string{"+hset", "+hget", "+persist", "+del"}, command) {
 		assert.ErrorIs(t, err, segmentadmin.ErrNoPermission, "without %s", command)
+		assert.NotErrorIs(t, err, segmentadmin.ErrTempGone, "without %s", command)
+		assert.NotErrorIs(t, err, segmentadmin.ErrImportRunning, "without %s", command)
+	}
+}
+
+// TestE2EScriptRefusedByTheACL: a command that the swap script calls and the ACL refuses is a permission error that
+// names the command, not "the temporary key is gone" or "another import is running". The swap script of a user without
+// +persist stops after the rename, and a user without +del stops at the record of the source: sending the swap again
+// finds no temporary key, so a refusal is not sent again. The unlock script needs +del as well, so the lock stays, and
+// the report of the run says why.
+func TestE2EScriptRefusedByTheACL(t *testing.T) {
+	t.Parallel()
+
+	line := writerLine(t)
+	password := writerPassword(t)
+
+	aclOf := func(user, skip string) []string {
+		args := slices.DeleteFunc(slices.Clone(line), func(arg string) bool { return arg == skip })
+		args[2] = user
+
+		for i, arg := range args {
+			if strings.HasPrefix(arg, ">") {
+				args[i] = ">" + password
+			}
+		}
+
+		return args
+	}
+
+	tests := []struct {
+		user    string
+		command string
+		want    string
+		lockErr bool
+	}{
+		{user: "segnoperm", command: "+persist", want: "has no permissions to run the 'persist' command"},
+		{user: "segnodel", command: "+del", want: "has no permissions to run the 'del' command", lockErr: true},
+	}
+
+	for _, maker := range makers() {
+		t.Run(maker.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := maker.start(t)
+			admin := maker.build(t, srv, e2eSegments(), nil)
+			set := e2eTarget(segEdit, redissegment.LayoutSet)
+
+			for _, tt := range tests {
+				require.NoError(t, admin.admin(t.Context(), aclOf(tt.user, tt.command)...))
+				require.NoError(t, admin.admin(t.Context(), "FLUSHALL"))
+
+				back := maker.build(t, srv, e2eSegments(), &credentials{user: tt.user, pass: password})
+
+				rep, err := segmentadmin.Import(t.Context(), back.store, set, mustReader(&idSource{prefix: "w", n: 10}),
+					&segmentadmin.ImportOptions{})
+
+				require.ErrorIs(t, err, segmentadmin.ErrNoPermission, "without %s", tt.command)
+				require.NotErrorIs(t, err, segmentadmin.ErrTempGone, "without %s", tt.command)
+				require.ErrorContains(t, err, tt.want)
+
+				if tt.lockErr {
+					assert.True(t, rep.LockLeft)
+					require.ErrorIs(t, rep.LockLeftErr, segmentadmin.ErrNoPermission)
+					require.ErrorContains(t, rep.LockLeftErr, tt.want)
+				}
+			}
+		})
 	}
 }
 

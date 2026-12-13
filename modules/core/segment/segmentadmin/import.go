@@ -134,6 +134,10 @@ type Report struct {
 	CleanupFailed bool
 	// LockLeft tells that the lock could not be released after the run: it expires by its ttl.
 	LockLeft bool
+	// LockLeftErr is why the lock could not be released (nil unless LockLeft). An error that matches [ErrNoPermission]
+	// means that the ACL user lacks the command of the unlock script: until the lock expires, the next import of the
+	// segment fails with [ErrImportRunning].
+	LockLeftErr error
 	// FellBackToDel tells that the server has no UNLINK and DEL removed the old set.
 	FellBackToDel bool
 	// DryRun tells that nothing was written.
@@ -384,6 +388,7 @@ func (run *importRun) release(ctx context.Context, failure error) {
 
 	err := run.store.Unlock(cctx, run.keys.Lock, run.keys.Last, run.keys.Committed, run.token)
 	run.rep.LockLeft = err != nil // the ttl removes the lock
+	run.rep.LockLeftErr = err
 }
 
 // fill reads the input and writes its ids to the temporary key in batches.
@@ -613,6 +618,13 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		}
 
 		err = sendErr
+
+		if errors.Is(err, ErrNoPermission) {
+			// the ACL refuses a command of the script: sending it again is refused the same way, and the script may have
+			// run up to that command (the swap is not rolled back), so a repeat would answer "the temporary key is gone"
+			// and hide the refusal
+			break
+		}
 
 		if try < tries-1 {
 			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))

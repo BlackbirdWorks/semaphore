@@ -167,6 +167,9 @@ ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,
   and removes the commands one at a time: each one makes a command fail. Redis Cluster and Sentinel are not tested.
 - `+cluster|...` and `+role` are for a cluster client, `+script|load` for the Valkey client only.
+- A command that the ACL refuses, also inside a script (`+persist` and `+del` of the swap script, for example), is
+  reported as "the user of the store may not run the command", followed by the text of the server that names the
+  command. Add the command to the user; running the import again does not help.
 
 ## Options
 
