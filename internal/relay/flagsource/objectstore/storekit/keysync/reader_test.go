@@ -27,6 +27,7 @@ const (
 	bodyA    = `{"a":{"v":1}}`
 	ghostVal = `{"v":9}`
 	valB     = `{"v":2}`
+	valOne   = `{"v":1}`
 	keyA     = "p:a"
 	keyB     = "p:b"
 	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
@@ -148,7 +149,7 @@ func (f *fakeSource) Values(
 
 func newFake() *fakeSource {
 	return &fakeSource{
-		values: map[string]string{keyA: `{"v":1}`, keyB: valB},
+		values: map[string]string{keyA: valOne, keyB: valB},
 		scores: map[string]int64{keyA: 1000, keyB: 1000}, storeNow: 1_000_000,
 	}
 }
@@ -815,7 +816,7 @@ func TestReader_FullReadUsesTheIndex(t *testing.T) {
 
 			for i := range flags {
 				key := "p:flag" + strconv.Itoa(i)
-				src.values[key], src.scores[key] = `{"v":1}`, 1000
+				src.values[key], src.scores[key] = valOne, 1000
 			}
 
 			for i := range unlisted {
@@ -950,7 +951,7 @@ func TestReader_LaggingReplicaCatchesUp(t *testing.T) {
 		{
 			name: "a replica that has the old definition of a flag",
 			lagged: func(f *fakeSource) {
-				f.values[keyB] = `{"v":1}`
+				f.values[keyB] = valOne
 				f.scores[keyB] = 500
 			},
 			wantLag: `{"a":{"v":1},"b":{"v":1}}`, wantBody: bodyAB,

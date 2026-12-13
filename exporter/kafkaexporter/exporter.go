@@ -51,25 +51,16 @@ type Settings struct {
 
 // Exporter sends events to a Kafka topic using a synchronous producer.
 type Exporter struct {
+	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
+	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
+	// can continue the trace. The zero value (tracing off) adds no span and no header.
+	Tracing tracing.Providers
 	sender sarama.SyncProducer
 	// drained is closed by the last send that ends while Close waits; nil when no Close waits.
 	drained chan struct{}
 	// abandoned is closed when the send that an expired context left running ends; nil when none was left. The
 	// producer takes one send at a time: the next one waits for it.
 	abandoned chan struct{}
-	// inflight counts the sends that run on their own goroutine, the abandoned one included.
-	inflight int
-	// closed is set when Close began: Export refuses to start.
-	closed bool
-	// mu guards sender, drained, inflight and closed.
-	mu sync.Mutex
-	// CloseTimeout is how long Close waits for the sends in flight before it gives up with [ErrCloseTimeout].
-	// Zero means [DefaultCloseTimeout].
-	CloseTimeout time.Duration
-	// Tracing are the providers of the relay. With tracing on, every send is a producer span (a child of the span of
-	// the context of Export) and the trace context is injected into the headers of the messages, so that a consumer
-	// can continue the trace. The zero value (tracing off) adds no span and no header.
-	Tracing tracing.Providers
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -77,6 +68,15 @@ type Exporter struct {
 	// Settings contains the Kafka producer's configuration. The Topic and Addresses fields are required. If
 	// no sarama.Config is provided a sensible default will be used.
 	Settings Settings
+	// inflight counts the sends that run on their own goroutine, the abandoned one included.
+	inflight int
+	// CloseTimeout is how long Close waits for the sends in flight before it gives up with [ErrCloseTimeout].
+	// Zero means [DefaultCloseTimeout].
+	CloseTimeout time.Duration
+	// mu guards sender, drained, inflight and closed.
+	mu sync.Mutex
+	// closed is set when Close began: Export refuses to start.
+	closed bool
 }
 
 // Export will produce a message to the Kafka topic. The message's value will contain the event encoded in the
@@ -98,9 +98,9 @@ func (e *Exporter) Export(
 
 	messages := make([]*sarama.ProducerMessage, 0, len(events))
 	for _, event := range events {
-		data, err := e.formatMessage(event)
-		if err != nil {
-			return fmt.Errorf("format: %w", err)
+		data, formatErr := e.formatMessage(event)
+		if formatErr != nil {
+			return fmt.Errorf("format: %w", formatErr)
 		}
 
 		messages = append(messages, &sarama.ProducerMessage{
@@ -161,6 +161,11 @@ func (e *Exporter) Close() error {
 	return nil
 }
 
+// IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
+func (*Exporter) IsBulk() bool {
+	return false
+}
+
 // awaitDrained waits until the last send in flight ended, or the close timeout passed.
 func (e *Exporter) awaitDrained(drained <-chan struct{}) error {
 	timeout := e.CloseTimeout
@@ -188,11 +193,6 @@ func (e *Exporter) awaitDrained(drained <-chan struct{}) error {
 	e.drained = nil
 
 	return fmt.Errorf("close kafka producer: %w: %d after %s", ErrCloseTimeout, e.inflight, timeout)
-}
-
-// IsBulk returns false: this exporter sends each event on its own as a Kafka message, it does not batch events.
-func (*Exporter) IsBulk() bool {
-	return false
 }
 
 // sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
@@ -257,10 +257,12 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 		}
 	}
 
-	producer, err := e.enter()
+	held, err := e.enter()
 	if err != nil {
 		return err
 	}
+
+	producer := held.producer
 
 	var (
 		done   = make(chan struct{})
@@ -280,9 +282,9 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 	}()
 
 	select {
-	case err := <-result:
-		if err != nil {
-			return fmt.Errorf("send: %w", err)
+	case sendErr := <-result:
+		if sendErr != nil {
+			return fmt.Errorf("send: %w", sendErr)
 		}
 
 		return nil
@@ -309,18 +311,21 @@ func (e *Exporter) ensureProducer() error {
 	return e.initializeProducer()
 }
 
+// inflightSend is the producer that a registered send uses.
+type inflightSend struct{ producer sarama.SyncProducer }
+
 // enter registers a send in flight and returns the producer it uses; it refuses once Close began.
-func (e *Exporter) enter() (sarama.SyncProducer, error) {
+func (e *Exporter) enter() (inflightSend, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	if e.closed || e.sender == nil {
-		return nil, ErrClosed
+		return inflightSend{}, ErrClosed
 	}
 
 	e.inflight++
 
-	return e.sender, nil
+	return inflightSend{producer: e.sender}, nil
 }
 
 // leave ends the registration of a send; the last one tells a waiting Close.

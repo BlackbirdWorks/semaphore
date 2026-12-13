@@ -108,12 +108,16 @@ func TestExporter_Close_Rows(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		want   error
 		name   string
 		export bool
-		want   error
 	}{
 		{name: "an Export after Close is refused", export: true, want: kafkaexporter.ErrClosed},
-		{name: "an Export after Close of an exporter that never exported is refused", export: false, want: kafkaexporter.ErrClosed},
+		{
+			name:   "an Export after Close of an exporter that never exported is refused",
+			export: false,
+			want:   kafkaexporter.ErrClosed,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

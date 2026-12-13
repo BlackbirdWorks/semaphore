@@ -299,7 +299,11 @@ func TestExporter_Close(t *testing.T) {
 
 			if tt.export {
 				// a closed exporter sends nothing any more
-				require.ErrorIs(t, exp.Export(logctx.With(context.Background(), slog.Default()), events), kafkaexporter.ErrClosed)
+				require.ErrorIs(
+					t,
+					exp.Export(logctx.With(context.Background(), slog.Default()), events),
+					kafkaexporter.ErrClosed,
+				)
 				assert.Len(t, rec.sent(), 1)
 			}
 		})
