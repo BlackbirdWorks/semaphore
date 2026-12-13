@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -128,7 +129,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrNotFound // the server keeps no versions
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := ctxwait.WithTimeoutUnbound(ctx, s.timeout)
 	defer cancel()
 
 	if prefix, virtual := s.virtual[req.Key]; virtual {

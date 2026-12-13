@@ -69,7 +69,7 @@ func (st *stage) staleFlagObject(name string, obj *Object, prev *objState) *objS
 func (st *stage) parsedFlags(name string, obj *Object, prev *objState, sum, key string) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
-		parsed = parseFlags(st.b.svc, obj, prev)
+		parsed = parseFlags(st.b.svc, obj, prev, st.b.opts.MaxSteps)
 		st.built.flagSet[key] = parsed
 		st.built.Stats.FlagsReused += parsed.reused
 		st.built.Stats.ChecksReused += parsed.checksReused

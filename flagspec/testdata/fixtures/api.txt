@@ -96,6 +96,7 @@ const (
 	SegmentMissingUnknown	= "unknown"
 )
 const DefaultMaxObjects = 20000
+const DefaultMaxSteps = 1000000
 const DurationPattern = "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
 const NoIndex = -1
 func (*DecodeError) Is(target error) bool
@@ -123,19 +124,20 @@ func (t *FlagsTree) IsJSON() bool
 func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
 func (t *FlagsTree) Release()
 func (t *FlagsTree) Single() bool
+func (t *FlagsTree) StepsExceeded(steps int) bool
 func (t *FlagsTree) Take() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
 func EncodeJSONEntries(entries []FlagEntry) []byte
 func Marshal(m *Document) ([]byte, error)
 func MarshalFlagSet(d *FlagSetFile) ([]byte, error)
-func ParseFlagsTree(data []byte) (*FlagsTree, error)
-func ParseJSONFlagsTree(data []byte) (*FlagsTree, error)
-func StepsExceeded(steps int) bool
+func ParseFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error)
+func ParseJSONFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error)
+func StepsExceeded(steps int, opts ...ReadOption) bool
 func Unmarshal(data []byte) (*Document, DecodeInfo, error)
 func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)
-func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
-func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error)
+func UnmarshalFlags(data []byte, format string, opts ...ReadOption) (Flags, DecodeInfo, error)
+func UnmarshalFlagsTree(data []byte, format string, opts ...ReadOption) (Flags, *FlagsTree, error)
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
 func Validate(doc *Document, opts ...ValidateOption) error
 func ValidateFlagSet(set *FlagSetFile, doc *Document) error
@@ -144,6 +146,7 @@ func ValidateFlags(flags Flags) error
 func ValidateObject(entry *Object, body []byte) (DecodeInfo, *FlagSetFile, error)
 func ValidateSegments(doc *SegmentsDocument) error
 func WithMaxObjects(limit int) ValidateOption
+func WithMaxSteps(limit int) ReadOption
 type Checksum struct {
 	Algorithm	string	`json:"algorithm" yaml:"algorithm"`
 
@@ -287,6 +290,7 @@ type ProgressiveRolloutStep struct {
 	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
 	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
 }
+type ReadOption func(*readConfig)
 type Rule struct {
 	Name			*string			`json:"name,omitzero"               yaml:"name,omitempty"`
 	Query			*string			`json:"query,omitzero"              yaml:"query,omitempty"`

@@ -58,8 +58,8 @@ func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error) {
 // UnmarshalFlags reads a flag file. format is "yaml" (or empty) or "json"; toml is not read by this package
 // (ErrUnsupportedFormat). Input that is valid JSON is read as JSON whatever the format says, as JSON is YAML;
 // format "json" requires valid JSON. A flag file has no header: any top-level map is flag format v1.
-func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error) {
-	read, err := readFlags(data, format)
+func UnmarshalFlags(data []byte, format string, opts ...ReadOption) (Flags, DecodeInfo, error) {
+	read, err := readFlags(data, format, readLimit(opts))
 	if err != nil {
 		return nil, DecodeInfo{}, err
 	}
@@ -70,8 +70,10 @@ func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error) {
 // UnmarshalFlagsTree is [UnmarshalFlags] that also gives the tree it read when the text is JSON, so that a reader of
 // the same text that needs the unknown fields again takes them from the tree ([FlagsTree.UnknownFields]) and does not
 // read the text again. The tree is nil for any other text (a YAML flag file is read by [ParseFlagsTree]).
-func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error) {
-	read, err := readFlags(data, format)
+func UnmarshalFlagsTree(data []byte, format string, opts ...ReadOption) (Flags, *FlagsTree, error) {
+	limit := readLimit(opts)
+
+	read, err := readFlags(data, format, limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -83,7 +85,7 @@ func UnmarshalFlagsTree(data []byte, format string) (Flags, *FlagsTree, error) {
 	// the document node that a YAML text has above its root, so that the tree lists its entries as a YAML tree does
 	doc := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{read.root}, Line: read.root.Line}
 
-	return read.flags, &FlagsTree{doc: doc}, nil
+	return read.flags, &FlagsTree{doc: doc, maxSteps: limit}, nil
 }
 
 // flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
@@ -94,7 +96,7 @@ type flagsRead struct {
 }
 
 // readFlags is [UnmarshalFlags] with the node tree it read.
-func readFlags(data []byte, format string) (*flagsRead, error) {
+func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 	requireJSON := false
 
 	switch strings.ToLower(format) {
@@ -112,7 +114,7 @@ func readFlags(data []byte, format string) (*flagsRead, error) {
 
 	flags := Flags{}
 
-	info, err := decodeNode(root, &flags)
+	info, err := decodeNode(root, &flags, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +139,7 @@ func decodeDocument(data []byte, wantKind string, out any) (DecodeInfo, error) {
 
 	apiVersion, kind, readable := headerOf(root)
 	if !readable {
-		return decodeNode(root, out) // reports what is wrong with the mapping
+		return decodeNode(root, out, 0) // reports what is wrong with the mapping
 	}
 
 	err = checkHeader(apiVersion, kind, wantKind)
@@ -145,7 +147,7 @@ func decodeDocument(data []byte, wantKind string, out any) (DecodeInfo, error) {
 		return DecodeInfo{}, err
 	}
 
-	return decodeNode(root, out)
+	return decodeNode(root, out, 0)
 }
 
 // checkHeader gates a document on its kind and apiVersion.
@@ -162,14 +164,14 @@ func checkHeader(apiVersion, kind, wantKind string) error {
 }
 
 // decodeNode checks the node against the type of out, collects the unknown fields and decodes.
-func decodeNode(root *yaml.Node, out any) (DecodeInfo, error) {
+func decodeNode(root *yaml.Node, out any, limit int) (DecodeInfo, error) {
 	var info DecodeInfo
 
 	if root == nil {
 		return info, nil
 	}
 
-	walk := walker{}
+	walk := walker{limit: limit}
 
 	err := walk.walk(nil, root, reflect.TypeOf(out).Elem(), 0)
 	if err != nil {
@@ -306,8 +308,37 @@ const (
 	reasonNoMatch     = "the document does not match the format"
 
 	maxDepth = 200
-	maxSteps = 1_000_000
 )
+
+// DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
+// takes more is too large to check, and reports no unknown fields. Pass [WithMaxSteps] to a reader to change it.
+const DefaultMaxSteps = 1_000_000
+
+// ReadOption changes how a reader of flag files works.
+type ReadOption func(*readConfig)
+
+type readConfig struct{ maxSteps int }
+
+// WithMaxSteps sets the work that the check of a flag file may take (default [DefaultMaxSteps]). A value of zero or
+// less keeps the default.
+func WithMaxSteps(limit int) ReadOption {
+	return func(cfg *readConfig) {
+		if limit > 0 {
+			cfg.maxSteps = limit
+		}
+	}
+}
+
+// readLimit is the step limit that the options set, [DefaultMaxSteps] when they set none.
+func readLimit(opts []ReadOption) int {
+	cfg := readConfig{maxSteps: DefaultMaxSteps}
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	return cfg.maxSteps
+}
 
 // walker checks a node tree against the Go types it will be decoded into. It is the place of every format rule
 // of the readers, and it collects the unknown fields.
@@ -320,6 +351,16 @@ type walker struct {
 	stack   []pathElem
 	steps   int
 	merging int
+	// limit is the largest number of steps, zero for [DefaultMaxSteps].
+	limit int
+}
+
+func (w *walker) maxSteps() int {
+	if w.limit > 0 {
+		return w.limit
+	}
+
+	return DefaultMaxSteps
 }
 
 // enter puts the position of a child on the stack. The pointer stays valid until the matching leave: when the stack
@@ -367,7 +408,7 @@ func (*walker) fail(path *pathElem, node *yaml.Node, reason string) error {
 
 func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
 	w.steps++
-	if w.steps > maxSteps || depth > maxDepth {
+	if w.steps > w.maxSteps() || depth > maxDepth {
 		return &DecodeError{Path: path.String(), Reason: reasonTooDeep}
 	}
 
@@ -595,7 +636,7 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	w.merging++
 	defer func() { w.merging-- }()
 
-	if w.merging > maxDepth || w.steps > maxSteps {
+	if w.merging > maxDepth || w.steps > w.maxSteps() {
 		return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
 	}
 

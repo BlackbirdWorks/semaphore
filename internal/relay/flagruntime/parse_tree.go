@@ -26,8 +26,8 @@ type resolvedTree struct {
 	taken  bool
 }
 
-func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	resolved, errResult := resolveFlagsTree(svc, obj)
+func parseTree(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
+	resolved, errResult := resolveFlagsTree(svc, obj, maxSteps)
 	if errResult != nil {
 		return errResult
 	}
@@ -38,7 +38,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 		handed = obj.Decoded.take()
 	}
 
-	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON, handed)
+	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON, handed, maxSteps)
 	out.treeTaken = resolved.taken
 
 	if resolved.taken {
@@ -49,7 +49,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 	return out
 }
 
-func resolveFlagsTree(svc *flagdef.Service, obj *Object) (resolvedTree, *parsedFlags) {
+func resolveFlagsTree(svc *flagdef.Service, obj *Object, maxSteps int) (resolvedTree, *parsedFlags) {
 	tree, taken := obj.Tree, obj.Tree != nil
 	if taken {
 		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
@@ -62,15 +62,15 @@ func resolveFlagsTree(svc *flagdef.Service, obj *Object) (resolvedTree, *parsedF
 
 	isJSON := jsonFormat(obj)
 	if isJSON {
-		parsed, err := flagspec.ParseJSONFlagsTree(obj.Bytes)
+		parsed, err := flagspec.ParseJSONFlagsTree(obj.Bytes, flagspec.WithMaxSteps(maxSteps))
 		if err != nil {
-			return resolvedTree{}, parseRaw(svc, obj)
+			return resolvedTree{}, parseRaw(svc, obj, maxSteps)
 		}
 
 		return resolvedTree{tree: parsed, isJSON: true}, nil
 	}
 
-	parsed, err := flagspec.ParseFlagsTree(obj.Bytes)
+	parsed, err := flagspec.ParseFlagsTree(obj.Bytes, flagspec.WithMaxSteps(maxSteps))
 	if err != nil {
 		return resolvedTree{}, &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
 	}
@@ -85,12 +85,13 @@ func jsonFormat(obj *Object) bool {
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
 func readTree(
 	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool, handed map[string]dto.DTO,
+	maxSteps int,
 ) *parsedFlags {
 	sum := obj.checksum()
 
 	entries, plain := tree.Entries()
 	if !plain {
-		return fallbackWholeTree(svc, tree, obj, sum, isJSON)
+		return fallbackWholeTree(svc, tree, obj, sum, isJSON, maxSteps)
 	}
 
 	// the flags to read: the ones that prev does not hold with this very text
@@ -99,7 +100,7 @@ func readTree(
 
 	raw, ok := decodeFreshEntries(tree, obj, fresh, isJSON, handed)
 	if !ok {
-		return fallbackWholeTree(svc, tree, obj, sum, isJSON)
+		return fallbackWholeTree(svc, tree, obj, sum, isJSON, maxSteps)
 	}
 
 	out := &parsedFlags{
@@ -115,16 +116,16 @@ func readTree(
 
 	populateTreeFlags(out, svc, entries, held, prev, raw, checks, sum)
 
-	out.unknownCount, out.unknownFields = checks.report(out.sources, entries)
+	out.unknownCount, out.unknownFields = checks.report(tree, out.sources, entries)
 
 	return out
 }
 
 func fallbackWholeTree(
-	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool,
+	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool, maxSteps int,
 ) *parsedFlags {
 	if isJSON {
-		return parseRaw(svc, obj)
+		return parseRaw(svc, obj, maxSteps)
 	}
 
 	return parseWhole(svc, tree, sum)
@@ -425,7 +426,11 @@ func (c *checkResults) of(i int) ([]string, int, bool) {
 // report lists the unknown fields of the file, in the order of the whole-file check: by flag name, then in the order
 // of the flag. It reports none when no check applies or when the checks of all flags are more work than the check of a
 // file allows.
-func (c *checkResults) report(sources map[string]flagSource, entries []flagspec.FlagEntry) (int, []string) {
+func (c *checkResults) report(
+	tree *flagspec.FlagsTree,
+	sources map[string]flagSource,
+	entries []flagspec.FlagEntry,
+) (int, []string) {
 	if c.skipped {
 		return 0, nil
 	}
@@ -440,7 +445,7 @@ func (c *checkResults) report(sources map[string]flagSource, entries []flagspec.
 		all = append(all, src.unknown...)
 	}
 
-	if flagspec.StepsExceeded(steps) || len(all) == 0 {
+	if tree.StepsExceeded(steps) || len(all) == 0 {
 		return 0, nil
 	}
 

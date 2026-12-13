@@ -7,6 +7,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // oversize is the marker of a flag file that is larger than any object can be: it never equals a hash.
@@ -22,7 +23,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := ctxwait.WithTimeoutUnbound(ctx, s.timeout)
 	defer cancel()
 
 	scanned, err := s.scan(ctx, req.Prefix)
@@ -91,7 +92,7 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	ctx, cancel := ctxwait.WithTimeoutUnbound(ctx, s.timeout)
 	defer cancel()
 
 	return s.describe(ctx, key)

@@ -111,15 +111,15 @@ type parsedDoc struct {
 // prev is the state of the same object in the running generation, or nil. A YAML file (that is not JSON text) or an
 // explicit JSON file is read once into a tree; a flag whose text equals the one of the same name in prev is taken from
 // prev as it is (see [parseTree]).
-func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
+func parseFlags(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
 	if (yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes)) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
-		return parseTree(svc, obj, prev)
+		return parseTree(svc, obj, prev, maxSteps)
 	}
 
-	return parseRaw(svc, obj)
+	return parseRaw(svc, obj, maxSteps)
 }
 
-func parseRaw(svc *flagdef.Service, obj *Object) *parsedFlags {
+func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
@@ -142,7 +142,7 @@ func parseRaw(svc *flagdef.Service, obj *Object) *parsedFlags {
 	}
 
 	if obj.Format != flagspec.FormatTOML {
-		info, taken := unknownFieldsOf(obj)
+		info, taken := unknownFieldsOf(obj, maxSteps)
 		if len(info.UnknownFields) > 0 {
 			out.unknownCount = len(info.UnknownFields)
 			out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
@@ -180,7 +180,7 @@ func parseRaw(svc *flagdef.Service, obj *Object) *parsedFlags {
 // unknownFieldsOf reads the unknown fields of a flags object that is read by the engine parser: from the tree that the
 // caller handed over with the object when it is the first to claim it, else from the bytes. taken says which. A text
 // that cannot be read reports none, as the engine parser reports its error.
-func unknownFieldsOf(obj *Object) (flagspec.DecodeInfo, bool) {
+func unknownFieldsOf(obj *Object, maxSteps int) (flagspec.DecodeInfo, bool) {
 	if obj.Tree != nil && obj.Tree.Take() {
 		info, err := obj.Tree.UnknownFields()
 
@@ -193,7 +193,7 @@ func unknownFieldsOf(obj *Object) (flagspec.DecodeInfo, bool) {
 		return info, true
 	}
 
-	_, info, err := flagspec.UnmarshalFlags(obj.Bytes, obj.Format)
+	_, info, err := flagspec.UnmarshalFlags(obj.Bytes, obj.Format, flagspec.WithMaxSteps(maxSteps))
 	if err != nil {
 		return flagspec.DecodeInfo{}, false
 	}

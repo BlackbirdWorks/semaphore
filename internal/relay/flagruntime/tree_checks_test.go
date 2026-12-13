@@ -15,10 +15,10 @@ import (
 )
 
 // readFlags reads the first count entries of a text as the validation of a flag file does, and gives the tree.
-func readFlags(t *testing.T, text string, count int) *flagspec.FlagsTree {
+func readFlags(t *testing.T, text string, count int, opts ...flagspec.ReadOption) *flagspec.FlagsTree {
 	t.Helper()
 
-	tree, err := flagspec.ParseFlagsTree([]byte(text))
+	tree, err := flagspec.ParseFlagsTree([]byte(text), opts...)
 	require.NoError(t, err)
 
 	entries, plain := tree.Entries()
@@ -120,7 +120,8 @@ func TestBuilder_Build_ChecksOfDatedFlags(t *testing.T) {
 
 // A file whose flags take as many steps as the check of a file allows, less one and exactly: the build takes the step
 // count of each flag from the tree, so it reports the unknown fields of the first and none of the second, as a build
-// from the bytes does.
+// from the bytes does. The limit is a small one that the reader and the builder are given (see
+// [TestStepsExceeded_Default] for the default of the limit): a file at the default takes a million nodes.
 func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 	t.Parallel()
 
@@ -131,7 +132,11 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 			"  metadata: {m: [" + strings.TrimSuffix(strings.Repeat("0,", n), ",") + "]}\n" + extra
 	}
 
-	tree, parseErr := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")))
+	const limit = 3000
+
+	read := flagspec.WithMaxSteps(limit)
+
+	tree, parseErr := flagspec.ParseFlagsTree([]byte(flag("a", 0, "")), read)
 	require.NoError(t, parseErr)
 
 	entries, _ := tree.Entries()
@@ -139,12 +144,13 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 	require.NoError(t, readErr)
 
 	const (
-		bound = 2_000_000
-		each  = 500
+		bound = 2 * limit
+		each  = 100
 	)
 
 	base := steps[0]
-	over := sort.Search(bound, flagspec.StepsExceeded)
+	over := sort.Search(bound, func(n int) bool { return flagspec.StepsExceeded(n, read) })
+	require.Equal(t, limit, over)
 	require.Less(t, over, bound)
 
 	// build gives a file of flags that take target steps, the first with an unknown field
@@ -180,12 +186,14 @@ func TestBuilder_Build_StepLimitFromHandedTree(t *testing.T) {
 
 			text, flags := build(tt.target)
 
-			plain, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
+			opts := flagruntime.BuilderOptions{MaxSteps: limit}
+
+			plain, err := flagruntime.NewBuilder(newService(t), opts).
 				Build(context.Background(), treeContent(t, 1, "yaml", text))
 			require.NoError(t, err)
 
-			handed, err := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{}).
-				Build(context.Background(), treeHandoffContent(t, 2, text, readFlags(t, text, flags)))
+			handed, err := flagruntime.NewBuilder(newService(t), opts).
+				Build(context.Background(), treeHandoffContent(t, 2, text, readFlags(t, text, flags, read)))
 			require.NoError(t, err)
 
 			assert.Equal(t, flags, handed.Stats.ChecksReused)
