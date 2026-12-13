@@ -10,6 +10,9 @@ import (
 // maxSpacingShift caps the spacing of full reads at 1<<6 = 64 passes.
 const maxSpacingShift = 6
 
+// lagLogEvery is the least time between two reports of the start of a lag episode.
+const lagLogEvery = 10 * time.Minute
+
 // minFlaps is the number of consecutive full reads with a changed count offset before full reads are spaced out. A
 // racy count costs one change of the offset and a change back, so it is the adapter that keeps it from being a flap:
 // a read that says [Read.Inconsistent] is recorded but never compared with, or taken as, the offset that flaps count.
@@ -20,6 +23,7 @@ const minFlaps = 2
 type Set struct {
 	items         map[string]Item
 	bad           map[string]struct{}
+	removed       removedLog
 	cfg           Config
 	stats         Stats
 	mu            sync.Mutex
@@ -33,7 +37,12 @@ type Set struct {
 	plannedAt     time.Duration
 	lastFull      time.Duration
 	pendingReason Reason
+	lagSince      time.Duration
+	lagReportedAt time.Duration
 	hasOffset     bool
+	lagging       bool
+	lagReported   bool
+	lagQuiet      bool
 	hasTrusted    bool
 	synced        bool
 	forceFull     bool
@@ -71,12 +80,23 @@ func (s *Set) Plan() Plan {
 	return Plan{Full: true, Reason: reason}
 }
 
-// Full replaces the held items by a full read. The read is authoritative for which items exist and what they hold: a
-// held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live item
-// replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark is
-// the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a bad update
+// Full applies a full read. A read with [Primary] authority is authoritative for which items exist and what they hold:
+// a held item the read lacks goes, a held tombstone the read lacks goes (the store's own expiry removed it), a live
+// item replaces a held tombstone, and a lower version than the held one is still what the store has now. The sync mark
+// is the largest update time of this read (not counting a future one, see [Read.StoreNow]), so a mark that a bad update
 // time raised is recomputed here. In [CountMode] with a count, the offset is the count less the live items of the read
 // (zero for a healthy store): later deltas must keep that difference.
+//
+// A [MayLag] read is the same while it is not older than what the set holds. A [MayLag] read that is older (a lagging
+// replica, a failover to a node that is behind) holds an item at an older version than the held one, or lacks a held
+// live item whose update time is past the newest update time of the read, so that the item may be one the store has not
+// received yet. Such a read removes nothing (no item, no tombstone: a skewed writer clock can give an item an update
+// time below the top of a replica that has not got it), never reverts an item and never moves the mark back; it applies
+// what is newer than the held items and new keys. [Stats].Lagging is set, [Stats].StaleFullReads counts it and the next
+// plan is a full read ([ReasonLagging]) while it lasts. The state the store answers with is taken as it is (a store
+// restored from an older backup on purpose, a deleted item that was the newest) at the first full read after
+// [Config].StaleGrace has passed since the first such read, see [DefaultStaleGrace]; a [Primary] read ends the episode
+// and is taken at once.
 func (s *Set) Full(r Read) Result {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -85,37 +105,54 @@ func (s *Set) Full(r Read) Result {
 	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
 	s.keepHeld(got.next, unreadable)
+	known := s.bad
 	s.bad = unreadableKeys(unreadable)
+
+	top, future := s.scan(all)
+	before := s.state()
+	next, tombstones, lag := s.resolve(r, got, top)
+
+	if lag {
+		s.keepUnreadable(known, all.Items, next)
+	}
 
 	differs := 0
 
-	for key, item := range got.next {
+	for key, item := range next {
 		if cur, ok := s.items[key]; !ok || !cur.same(item) {
 			differs++
 		}
 	}
 
-	changed := fullChanged(s.items, got.next)
-	top, future := s.scan(all)
+	changed := fullChanged(s.items, next)
 
-	before := s.state()
 	s.stats.StoreNowSupplied = r.HasStoreNow
-	s.items, s.mark = got.next, top
+	s.items = next
+
+	if lag {
+		s.mark = max(s.mark, top)
+	} else {
+		s.mark = top
+	}
+
 	s.modified = max(s.modified, top)
 	s.synced, s.forceFull = true, false
 	s.stats.FullPasses++
 	s.stats.FullRereads += max(r.Attempts-1, 0)
 	s.stats.ItemsApplied += differs
-	s.stats.TombstonesApplied += got.tombstones
+	s.stats.TombstonesApplied += tombstones
 	s.lastFull = s.plannedMark()
 	s.stats.LastFullElapsed = s.lastFull
 	s.stats.LastFullReason = s.pendingReason
 	s.planned, s.pendingReason = false, ReasonNone
 
-	s.settle(got.next)
-	s.setOffset(r)
+	s.settle(next)
 
-	return s.finish(before, Committed, changed, future, hasFuture(got.next, s.limit(r)))
+	if !lag {
+		s.setOffset(r)
+	}
+
+	return s.finish(before, Committed, changed, future, hasFuture(next, s.limit(r)))
 }
 
 // fullChanged tells whether the live content of two held maps differs.
@@ -176,9 +213,14 @@ func (s *Set) Delta(r Read) Result {
 
 	limit := s.limit(r)
 	next, live, applied := s.items, s.live, merged{}
+	now := s.cfg.Elapsed()
 
-	if len(r.Items) > 0 {
-		applied = merge(s.items, r.Items, limit)
+	s.removed.expire(now, s.cfg.StaleGrace)
+
+	items, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
+
+	if len(items) > 0 {
+		applied = merge(s.items, items, limit)
 		next, live = applied.next, count(applied.next).live
 	}
 
@@ -195,8 +237,10 @@ func (s *Set) Delta(r Read) Result {
 	s.stats.ItemsApplied += applied.applied
 	s.stats.TombstonesApplied += applied.tombstones
 	s.trackUnreadable(all.Items)
+	s.removed.forget(recreated)
+	s.staleDelta(stale, now)
 
-	if len(r.Items) > 0 {
+	if len(items) > 0 {
 		s.settle(next)
 	}
 
@@ -274,6 +318,89 @@ func (s *Set) Stats() Stats {
 	return stats
 }
 
+// resolve is the state a full read leads to: the read itself, or (a read that is older than the held state, or that
+// holds a copy of an item the relay removed) the held state with only what is newer. It remembers what a read taken as
+// it is removed.
+func (s *Set) resolve(r Read, got merged, top int64) (map[string]Item, int, bool) {
+	now := s.cfg.Elapsed()
+
+	s.removed.expire(now, s.cfg.StaleGrace)
+
+	kept, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
+	lag := s.judge(r.Authority, got.next, top, s.limit(r), stale > 0)
+
+	if lag {
+		keep := merge(s.items, kept, s.limit(r))
+		s.removed.forget(recreated)
+
+		return keep.next, keep.tombstones, true
+	}
+
+	s.removed.forget(recreated)
+	s.rememberRemoved(r.Authority, stale > 0, got.next, now)
+
+	return got.next, got.tombstones, false
+}
+
+// judge tells whether a full read is older than the held state (it is when it holds a removed item at a version the set
+// removed, staleCopy), and keeps the episode (a [Primary] read is never
+// older and ends it): the first such read opens it,
+// a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
+// closes the episode and is not older for the caller).
+func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound, staleCopy bool) bool {
+	now := s.cfg.Elapsed()
+
+	if authority == Primary {
+		s.lagging = false
+
+		return false
+	}
+
+	if !staleCopy && !s.behind(read, top, limit) {
+		s.lagging = false
+
+		return false
+	}
+
+	if s.lagging && now-s.lagSince >= s.cfg.StaleGrace {
+		s.lagging = false
+		s.stats.StaleAccepted++
+
+		return false
+	}
+
+	if !s.lagging {
+		s.lagging, s.lagSince = true, now
+	}
+
+	s.stats.StaleFullReads++
+
+	return true
+}
+
+// behind tells whether a full read is older than the held state: a held item has a higher version than the read has
+// for its key (an item without update time has no version to be older), or a held live item with an update time is
+// missing from the read although its update time is past the newest update time of the read (a read that has seen
+// that late may also have seen the delete, but it may as well lack an item that has not arrived: it is a sign of lag,
+// and a read that lags removes nothing). A held tombstone that the read lacks is no sign: the store's own expiry
+// removes tombstones.
+func (s *Set) behind(read map[string]Item, top int64, limit bound) bool {
+	for key, held := range s.items {
+		item, ok := read[key]
+
+		switch {
+		case ok:
+			if item.Updated > 0 && !item.same(held) && !item.replaces(held, limit) {
+				return true
+			}
+		case !held.Deleted && held.Updated > top && !limit.future(held.Updated):
+			return true
+		}
+	}
+
+	return false
+}
+
 // unreadableKeys is the set of keys of the unreadable items of a read.
 func unreadableKeys(items []Item) map[string]struct{} {
 	keys := make(map[string]struct{}, len(items))
@@ -298,6 +425,29 @@ func (s *Set) trackUnreadable(items []Item) {
 	}
 }
 
+// keepUnreadable keeps the unreadable mark of a key that a read that is older does not mention and whose held item
+// that read keeps: nothing was learned about it, so the repair is not seen yet.
+func (s *Set) keepUnreadable(known map[string]struct{}, read []Item, next map[string]Item) {
+	if len(known) == 0 {
+		return
+	}
+
+	seen := make(map[string]struct{}, len(read))
+
+	for _, item := range read {
+		seen[item.Key] = struct{}{}
+	}
+
+	for key := range known {
+		_, mentioned := seen[key]
+		_, held := next[key]
+
+		if !mentioned && held {
+			s.bad[key] = struct{}{}
+		}
+	}
+}
+
 // keepHeld puts the held item of each unreadable key into the items of a full read that lack it.
 func (s *Set) keepHeld(next map[string]Item, unreadable []Item) {
 	for _, bad := range unreadable {
@@ -316,6 +466,8 @@ func (s *Set) fullReason(age time.Duration) Reason {
 		return ReasonFirst
 	case s.cfg.Mode == CountMode && s.stats.CountMissing:
 		return ReasonNoCount
+	case s.lagging:
+		return ReasonLagging
 	case s.forceFull:
 		return ReasonMismatch
 	case s.stats.ItemsWithoutUpdate > 0:
@@ -471,6 +623,7 @@ func (s *Set) finish(before state, outcome Outcome, changed bool, future int, he
 	s.stats.FutureItems += future
 	s.stats.FutureSeen = held
 	s.stats.Spaced = s.flaps >= minFlaps
+	s.stats.Lagging = s.lagging
 
 	return Result{
 		Outcome:     outcome,
@@ -484,23 +637,52 @@ func (s *Set) finish(before state, outcome Outcome, changed bool, future int, he
 func (s *Set) transitions(before state) Transitions {
 	now := s.state()
 	entered, cleared := edges(before.unavailable, now.unavailable)
+	unrecEntered, unrecLeft := edges(before.unreconciled, now.unreconciled)
+	noUpdateEntered, noUpdateLeft := edges(before.withoutUpdate > 0, now.withoutUpdate > 0)
+	futureEntered, futureLeft := edges(before.futureSeen, now.futureSeen)
+	noCountEntered, noCountLeft := edges(before.countMissing, now.countMissing)
+	spacedEntered, spacedLeft := edges(before.spaced, now.spaced)
+	lagEntered, lagLeft := s.lagEdges(before.lagging, now.lagging)
 
 	return Transitions{
-		EnteredUnreconciled:   !before.unreconciled && now.unreconciled,
-		LeftUnreconciled:      before.unreconciled && !now.unreconciled,
-		WithoutUpdateAppeared: before.withoutUpdate == 0 && now.withoutUpdate > 0,
-		WithoutUpdateCleared:  before.withoutUpdate > 0 && now.withoutUpdate == 0,
-		FutureAppeared:        !before.futureSeen && now.futureSeen,
-		FutureCleared:         before.futureSeen && !now.futureSeen,
-		NoCountEntered:        !before.countMissing && now.countMissing,
-		NoCountLeft:           before.countMissing && !now.countMissing,
-		SpacingStarted:        !before.spaced && now.spaced,
-		SpacingEnded:          before.spaced && !now.spaced,
+		EnteredUnreconciled:   unrecEntered,
+		LeftUnreconciled:      unrecLeft,
+		WithoutUpdateAppeared: noUpdateEntered,
+		WithoutUpdateCleared:  noUpdateLeft,
+		FutureAppeared:        futureEntered,
+		FutureCleared:         futureLeft,
+		NoCountEntered:        noCountEntered,
+		NoCountLeft:           noCountLeft,
+		SpacingStarted:        spacedEntered,
+		SpacingEnded:          spacedLeft,
+		LaggingEntered:        lagEntered,
+		LaggingLeft:           lagLeft,
 		StoreNowLost:          before.storeNow && !now.storeNow,
 
 		DeltaUnavailableEntered: entered,
 		DeltaUnavailableCleared: cleared,
 	}
+}
+
+// lagEdges are the edges of the lag episode that a log line reports. An episode that starts within lagLogEvery of the
+// last one reported is not reported, nor is its end: a replica that flaps between caught up and behind costs one line
+// pair for each lagLogEvery, not one for each flip.
+func (s *Set) lagEdges(before, now bool) (bool, bool) {
+	entered, left := edges(before, now)
+	at := s.cfg.Elapsed()
+
+	if entered {
+		s.lagQuiet = s.lagReported && at-s.lagReportedAt < lagLogEvery
+		if !s.lagQuiet {
+			s.lagReported, s.lagReportedAt = true, at
+		}
+	}
+
+	if left && s.lagQuiet {
+		left = false
+	}
+
+	return entered && !s.lagQuiet, left
 }
 
 // edges tells whether a flag went on, or went off, between two states.
@@ -515,12 +697,54 @@ type state struct {
 	spaced        bool
 	storeNow      bool
 	unavailable   bool
+	lagging       bool
 }
 
 func (s *Set) state() state {
 	return state{
 		withoutUpdate: s.stats.ItemsWithoutUpdate, unreconciled: s.stats.Unreconciled, futureSeen: s.stats.FutureSeen,
 		countMissing: s.stats.CountMissing, spaced: s.stats.Spaced, storeNow: s.stats.StoreNowSupplied,
-		unavailable: s.stats.DeltaUnavailable,
+		unavailable: s.stats.DeltaUnavailable, lagging: s.stats.Lagging,
 	}
+}
+
+// rememberRemoved keeps what the relay removes by a full read that is taken as the state of the store: each held live
+// item the read lacks is remembered with its version, in key order (only in [CountMode]: a tombstone holds that place
+// in the other mode). A [Primary] read, or a read taken after the grace, first forgets what was remembered: the truth
+// is known.
+func (s *Set) rememberRemoved(authority Authority, accepted bool, next map[string]Item, now time.Duration) {
+	if authority == Primary || accepted {
+		s.removed.reset()
+	}
+
+	if s.cfg.Mode != CountMode {
+		return
+	}
+
+	var gone []Item
+
+	for key, held := range s.items {
+		if _, has := next[key]; !has && !held.Deleted && held.Updated > 0 {
+			gone = append(gone, held)
+		}
+	}
+
+	slices.SortFunc(gone, func(a, b Item) int { return strings.Compare(a.Key, b.Key) })
+
+	for _, held := range gone {
+		s.removed.note(held, now)
+	}
+}
+
+// staleDelta counts a delta that carried a copy of a removed item as an older read: the next plan is a full read.
+func (s *Set) staleDelta(stale int, now time.Duration) {
+	if stale == 0 {
+		return
+	}
+
+	if !s.lagging {
+		s.lagging, s.lagSince = true, now
+	}
+
+	s.stats.StaleFullReads++
 }

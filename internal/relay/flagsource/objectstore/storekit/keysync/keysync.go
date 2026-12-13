@@ -113,6 +113,9 @@ type Snapshot struct {
 	Count int
 	// StoreNow is the time of the server in Unix milliseconds.
 	StoreNow int64
+	// Primary says that the node that answered is a primary (ROLE in the same atomic read): a replica, or an answer
+	// that does not say, is false, and a full read of such a node may lag.
+	Primary bool
 }
 
 // present tells whether the set exists: an absent set (and one that was emptied) is no opt-in.

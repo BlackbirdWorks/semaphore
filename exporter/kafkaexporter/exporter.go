@@ -74,7 +74,7 @@ type Exporter struct {
 	// CloseTimeout is how long Close waits for the sends in flight before it gives up with [ErrCloseTimeout].
 	// Zero means [DefaultCloseTimeout].
 	CloseTimeout time.Duration
-	// mu guards sender, drained, inflight and closed.
+	// mu guards sender, drained, abandoned, inflight and closed.
 	mu sync.Mutex
 	// closed is set when Close began: Export refuses to start.
 	closed bool
@@ -256,10 +256,20 @@ func (s sendSpan) finish(ctx context.Context, err error) {
 
 // send hands the messages to the producer and waits for the answer, or for the end of the context.
 func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage) error {
-	if e.abandoned != nil {
+	e.mu.Lock()
+	earlier := e.abandoned
+	e.mu.Unlock()
+
+	if earlier != nil {
 		select {
-		case <-e.abandoned:
-			e.abandoned = nil
+		case <-earlier:
+			e.mu.Lock()
+
+			if e.abandoned == earlier {
+				e.abandoned = nil
+			}
+
+			e.mu.Unlock()
 		case <-ctx.Done():
 			return fmt.Errorf("send: waiting for the earlier send: %w", ctx.Err())
 		}
@@ -297,7 +307,9 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 
 		return nil
 	case <-ctx.Done():
+		e.mu.Lock()
 		e.abandoned = done
+		e.mu.Unlock()
 
 		return fmt.Errorf("send: %w", ctx.Err())
 	}

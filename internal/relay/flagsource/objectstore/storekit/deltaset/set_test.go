@@ -141,7 +141,7 @@ func TestReason_String(t *testing.T) {
 		deltaset.ReasonNone: "none", deltaset.ReasonFirst: "first", deltaset.ReasonMismatch: "mismatch",
 		deltaset.ReasonNoUpdateTime: "noUpdateTime", deltaset.ReasonBackstop: "backstop",
 		deltaset.ReasonReconcile: "reconcile", deltaset.ReasonNoCount: "noCount", deltaset.Reason(99): "invalid",
-		deltaset.ReasonDeltaUnavailable: "deltaUnavailable",
+		deltaset.ReasonDeltaUnavailable: "deltaUnavailable", deltaset.ReasonLagging: "lagging",
 	} {
 		assert.Equal(t, want, r.String())
 	}

@@ -16,6 +16,9 @@ const (
 	DefaultBackstopEvery = time.Hour
 	// DefaultReconcileEvery is the elapsed time after which a pass in [TombstoneMode] reads the whole file.
 	DefaultReconcileEvery = 10 * time.Minute
+	// DefaultStaleGrace is how long full reads that are older than the held state are refused before the store's state
+	// is taken as it is: the bound on how long a relay serves flags a restored (or rebuilt) store no longer has.
+	DefaultStaleGrace = 30 * time.Second
 )
 
 // ErrInvalidConfig is the error of a [Config] that [New] refuses.
@@ -57,6 +60,8 @@ type Config struct {
 	BackstopEvery time.Duration
 	// ReconcileEvery is the interval of the full read in [TombstoneMode].
 	ReconcileEvery time.Duration
+	// StaleGrace is how long full reads older than the held state are refused (see [Set.Full]).
+	StaleGrace time.Duration
 }
 
 // Validate refuses a mode that is not one of the two and a negative duration.
@@ -68,7 +73,10 @@ func (c Config) Validate() error {
 	for _, bad := range []struct {
 		name string
 		d    time.Duration
-	}{{"overlap", c.Overlap}, {"backstopEvery", c.BackstopEvery}, {"reconcileEvery", c.ReconcileEvery}} {
+	}{
+		{"overlap", c.Overlap}, {"backstopEvery", c.BackstopEvery}, {"reconcileEvery", c.ReconcileEvery},
+		{"staleGrace", c.StaleGrace},
+	} {
 		if bad.d < 0 {
 			return fmt.Errorf("%w: %s is negative", ErrInvalidConfig, bad.name)
 		}
@@ -89,6 +97,10 @@ func (c Config) WithDefaults() Config {
 
 	if c.ReconcileEvery == 0 {
 		c.ReconcileEvery = DefaultReconcileEvery
+	}
+
+	if c.StaleGrace == 0 {
+		c.StaleGrace = DefaultStaleGrace
 	}
 
 	if c.Elapsed == nil {

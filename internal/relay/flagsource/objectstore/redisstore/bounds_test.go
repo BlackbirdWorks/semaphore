@@ -133,9 +133,9 @@ func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 	assert.Equal(t, 3, trips.singles["scan"], "the cursor of 2,500 keys with COUNT 1000 needs three rounds")
 	assert.Equal(
 		t,
-		[]int{5, 1000, 1000, 1000, 1000, 500, 500},
+		[]int{6, 1000, 1000, 1000, 1000, 500, 500},
 		trips.pipelines,
-		"the read of the sorted set, then the values",
+		"the read of the sorted set (MULTI, ZCARD, ZRANGEBYSCORE, TIME, ROLE, EXEC: one pipeline), then the values",
 	)
 }
 

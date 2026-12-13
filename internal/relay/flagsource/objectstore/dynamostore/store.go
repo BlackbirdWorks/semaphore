@@ -361,10 +361,13 @@ func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *r
 	return res, nil
 }
 
+// readOf is the read of the set that a harvest makes. Every read of the table is consistent (ConsistentRead on the
+// Query and on the BatchGetItem), so it is the state of the region: [deltaset.Primary]. A global table replicates
+// between regions with a lag that no read of one region can see, and this is the best fact there is.
 func readOf(got harvest, clk *storeClock) deltaset.Read {
 	now, has := clk.now()
 
-	return deltaset.Read{Items: got.items, StoreNow: now, HasStoreNow: has}
+	return deltaset.Read{Items: got.items, StoreNow: now, HasStoreNow: has, Authority: deltaset.Primary}
 }
 
 // answer builds the object of a committed pass. The file is built again only when the live content changed (or when

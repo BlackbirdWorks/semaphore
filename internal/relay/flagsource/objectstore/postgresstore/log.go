@@ -123,6 +123,23 @@ func logChanges(ctx context.Context, key storekit.PostgresKey, file string, res 
 			append(attrs, slog.Int("items", res.FutureItems))...)
 	}
 
+	if trans.LaggingEntered {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"postgresql table: the server answered with older data than the relay holds (a replica that lags); the rows "+
+				"held stay served until it has caught up or the grace has passed",
+			attrs...)
+	}
+
+	if trans.LaggingLeft {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"postgresql table: the server answers with the state held or a newer one again",
+			attrs...)
+	}
+
 	if trans.FutureCleared {
 		logger.LogAttrs(
 			ctx,

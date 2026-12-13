@@ -81,6 +81,9 @@ func (s *Stub) removeMember(key, member string) int {
 // SetTime sets the answer of TIME, in Unix milliseconds. Zero (the start) answers with the clock of the process.
 func (s *Stub) SetTime(ms int64) { s.storeTime.Store(ms) }
 
+// SetReplica makes ROLE answer as a replica (slave) does, or as a primary (master) again.
+func (s *Stub) SetReplica(replica bool) { s.replica.Store(replica) }
+
 // transaction handles MULTI, EXEC and the commands queued between them: the queue runs at EXEC under one lock of the
 // store, so that no write lands between two of its commands.
 func (s *Stub) transaction(sess *session, name string, args []string) (string, bool) {
@@ -196,6 +199,12 @@ func (s *Stub) zsetLocked(name string, args []string) (string, bool) {
 		return ":" + strconv.Itoa(len(s.zsets[args[1]])) + "\r\n", true
 	case "ZRANGEBYSCORE":
 		return s.zrangebyscore(args), true
+	case "ROLE":
+		if s.replica.Load() {
+			return "*5\r\n" + bulk("slave") + bulk("127.0.0.1") + ":6379\r\n" + bulk("connected") + ":0\r\n", true
+		}
+
+		return "*3\r\n" + bulk("master") + ":0\r\n*0\r\n", true
 	case "TIME":
 		millis := s.storeTime.Load()
 		if millis == 0 {

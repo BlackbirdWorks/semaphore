@@ -28,6 +28,9 @@ const (
 	// ReasonDeltaUnavailable follows a delta that the store could not answer because what it reads a delta from is
 	// missing or refused (an index): the file is read in full at once, at every pass, until a delta works again.
 	ReasonDeltaUnavailable
+	// ReasonLagging is every pass while the last full read was older than the held state (see [Set.Full]): the store
+	// is read in full until it has caught up or the stale grace has passed.
+	ReasonLagging
 )
 
 // String is the name of the reason.
@@ -49,6 +52,8 @@ func (r Reason) String() string {
 		return "noCount"
 	case ReasonDeltaUnavailable:
 		return "deltaUnavailable"
+	case ReasonLagging:
+		return "lagging"
 	default:
 		return "invalid"
 	}
@@ -64,6 +69,19 @@ type Plan struct {
 	// Full tells to read every item of the file.
 	Full bool
 }
+
+// Authority says how far a full read can be trusted to be the current state of the store.
+type Authority int
+
+const (
+	// MayLag is the zero value: the read may come from a replica (or a node that is behind a failover), or the adapter
+	// cannot tell. A full read that is older than the held state is then held back, see [Set.Full].
+	MayLag Authority = iota
+	// Primary says that the read was answered by the primary of the store, or with strongly consistent reads: it is
+	// the current state, whatever the versions, and applies at once (a deleted item is gone, a restored store is served).
+	// An adapter says it only for a fact it learned in the same read, never for a guess.
+	Primary
+)
 
 // Read is what an adapter read in one pass.
 type Read struct {
@@ -87,6 +105,9 @@ type Read struct {
 	// again. Nothing but [Stats].StoreNowSupplied being false shows it. A store with no clock at all is the only
 	// excuse, and the adapter says so in its documentation.
 	StoreNow int64
+	// Authority is [Primary] for a full read that came from a primary or was strongly consistent, [MayLag] otherwise.
+	// It is only used by [Set.Full].
+	Authority Authority
 	// Attempts is the number of times the adapter read the whole file for this full read (zero or one: once). A read
 	// again is a [Stats].FullRereads.
 	Attempts int
@@ -156,6 +177,10 @@ type Transitions struct {
 	// marked, or a delta committed while it was.
 	DeltaUnavailableEntered bool
 	DeltaUnavailableCleared bool
+	// LaggingEntered and LaggingLeft: a full read older than the held state arrived while none had, or a full read
+	// that is not older (or the first one after the grace) arrived while it was.
+	LaggingEntered bool
+	LaggingLeft    bool
 	// StoreNowLost: the pass before carried the store time and this one does not, see [Read.StoreNow].
 	StoreNowLost bool
 }
@@ -199,6 +224,12 @@ type Stats struct {
 	FutureItems int
 	// CountOffset is the store count less the live items after the last full read (gauge): zero for a healthy store.
 	CountOffset int
+	// StaleFullReads counts the full reads that were older than the held state and were not taken as the state of the
+	// store: a store that keeps rising here is a replica that lags, or one behind a failover.
+	StaleFullReads int
+	// StaleAccepted counts the episodes that ended by the grace: the store kept answering with older state, which is
+	// then served (a store restored on purpose).
+	StaleAccepted int
 	// ItemsWithoutUpdate is the number of held live items without an update time (gauge).
 	ItemsWithoutUpdate int
 	// HeldTombstones is the number of held tombstones (gauge).
@@ -221,6 +252,8 @@ type Stats struct {
 	// DeltaUnavailable is true from [Set.MarkDeltaUnavailable] until the next delta commits (gauge): the store cannot
 	// answer a delta, and every pass reads the whole file.
 	DeltaUnavailable bool
+	// Lagging is true from the first full read older than the held state until one that is not, or the grace (gauge).
+	Lagging bool
 	// Spaced is true while full reads are spaced out because the count offset keeps changing (gauge).
 	Spaced bool
 }

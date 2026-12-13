@@ -128,13 +128,20 @@ func canonicalObject(config []byte) (jsontext.Value, bool) {
 }
 
 // readOf is the read of the set that a harvest makes. Without a statement that counts (the table has no update time)
-// the number of items read is the count: every pass is a full read there, so the count is never compared.
+// the number of items read is the count: every pass is a full read there, so the count is never compared. The statement
+// that counts also asks pg_is_in_recovery(), so a read of it is [deltaset.Primary] unless the server is a standby; the
+// plain statement does not ask and its read may lag (it has no update times to be older by).
 func (h *harvest) readOf() deltaset.Read {
 	if !h.counted {
 		return deltaset.Read{Items: h.items, Count: len(h.items), HasCount: true}
 	}
 
-	return deltaset.Read{Items: h.items, Count: h.count, HasCount: true, StoreNow: h.now, HasStoreNow: true}
+	read := deltaset.Read{Items: h.items, Count: h.count, HasCount: true, StoreNow: h.now, HasStoreNow: true}
+	if !h.standby {
+		read.Authority = deltaset.Primary
+	}
+
+	return read
 }
 
 // duplicated tells that a flag name has several rows in the file, as the statement counted them.
