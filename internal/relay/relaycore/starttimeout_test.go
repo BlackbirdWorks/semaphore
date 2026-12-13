@@ -2,10 +2,12 @@ package relaycore_test
 
 import (
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -41,7 +43,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 	}{
 		{name: "file", sources: byPrefix, connection: "{type: file, path: " + dir + "}"},
 		{name: "s3", sources: byPrefix, connection: "{type: s3, region: us-east-1, bucket: flags}"},
-		{name: "http", sources: byKey, connection: "{type: http, url: \"http://127.0.0.1:1\"}"},
+		{name: typeHTTP, sources: byKey, connection: "{type: http, url: \"http://127.0.0.1:1\"}"},
 		{
 			name:    "github",
 			sources: byKey,
@@ -49,13 +51,13 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 				"endpoint: \"http://127.0.0.1:1/api/v3\"}",
 		},
 		{
-			name:    "gitlab",
+			name:    typeGitLab,
 			sources: byKey,
 			connection: "{type: gitlab, repositorySlug: acme/flags, gitlabToken: {fromEnv: TOKEN}, " +
 				"endpoint: \"http://127.0.0.1:1\"}",
 		},
 		{
-			name:    "bitbucket",
+			name:    typeBitbucket,
 			sources: byKey,
 			connection: "{type: bitbucket, repositorySlug: acme/flags, bitbucketToken: {fromEnv: TOKEN}, " +
 				"endpoint: \"http://127.0.0.1:1\"}",
@@ -119,61 +121,45 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 
 // A server that never answers does not hold the relay past the start timeout: when it passes, the request of the hung
 // source is cancelled, the relay is not ready, and the run ends with the start error that names the source (no secret
-// in it). The flag set of the source that answered was served before that. The timeout is generous (5 s): the source
-// that answers is served in milliseconds, long before it.
+// in it). The flag set of the source that answered was served before that.
 func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
+		fast.Put("flags/a.yaml", flagsYAML(1))
+		fast.Put("sets/one.yaml", []byte(setFileOne))
+		slow.Put("flags/b.yaml", flagsYAML(2))
+		slow.Put("sets/two.yaml", []byte(setTwo))
 
-	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
-	fastSrv, slowSrv := httptest.NewServer(fast), httptest.NewServer(slow)
-	t.Cleanup(fastSrv.Close)
-	t.Cleanup(slowSrv.Close)
+		t.Cleanup(slow.Hang())
 
-	fast.Put("flags/a.yaml", flagsYAML(1))
-	fast.Put("sets/one.yaml", []byte(setFileOne))
-	slow.Put("flags/b.yaml", flagsYAML(2))
-	slow.Put("sets/two.yaml", []byte(setTwo))
+		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.HTTPTransport = webNet(map[string]http.Handler{"fast.test": fast, "slow.test": slow})
 
-	release := slow.Hang()
-	t.Cleanup(release)
+		sources := httpSources("fast", "sets/one.yaml") + httpSources("slow", "sets/two.yaml")
+		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") +
+			"  slow:\n" + httpConn("https://slow.test", "") + flagTail(sources, "")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
+		harness.start(t, parse(t, doc, opts), deps)
 
-	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
-		httpConn(
-			slowSrv.URL,
-			"",
-		) + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+		// the bubble clock moves to the deadline when every goroutine waits: the start fails and the run says why
+		var startErr *flagdata.StartError
 
-	harness.start(t, parse(t, doc, opts), deps)
+		runErr := <-harness.runDone
+		require.ErrorAs(t, runErr, &startErr)
+		assert.Equal(t, []string{"slow/sets/two.yaml"}, startErr.Sources)
+		require.EqualError(t, runErr, "the start failed: the start timeout is over and a flag source was never read: "+
+			"slow/sets/two.yaml; slow/sets/two.yaml: timeout: the read took longer than the start deadline allowed")
+		assert.NotContains(t, runErr.Error(), httpToken())
 
-	// nothing here depends on how fast the runner is: the start fails when the deadline passes, and the run says why
-	statusOf := func() flagdata.Status { return harness.core.Status().FlagSources.Data }
+		status := harness.core.Status().FlagSources.Data
+		assert.False(t, status.Ready, "a source that was never read keeps the relay not ready")
+		assert.True(t, status.StartTimedOut, "the start deadline passed")
 
-	var runErr error
-
-	select {
-	case runErr = <-harness.runDone:
-	case <-time.After(waitBound * 2):
-		require.FailNow(t, "the start did not fail at the start timeout")
-	}
-
-	var startErr *flagdata.StartError
-
-	require.ErrorAs(t, runErr, &startErr)
-	assert.Contains(t, runErr.Error(), "two.yaml")
-	assert.NotContains(t, runErr.Error(), httpToken())
-	assert.False(t, statusOf().Ready, "a source that was never read keeps the relay not ready")
-	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
-
-	_, route := harness.value("key-two")
-	assert.Equal(t, flagruntime.RouteUnknown, route, "the cut source serves nothing")
-
-	got, route := harness.value("key-one")
-	assert.Equal(t, flagruntime.RouteFlagSet, route, "the source that answered was served before the start failed")
-	assert.EqualValues(t, 1, got)
+		harness.wantServes(t, "key-two", flagruntime.RouteUnknown, nil) // the cut source serves nothing
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)   // the source that answered was served before
+	})
 }
 
 // A store whose LISTING never answers is not an object that the pass can go on without: only the start deadline cuts

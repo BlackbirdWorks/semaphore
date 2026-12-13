@@ -6,6 +6,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -28,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
@@ -446,10 +449,6 @@ func (r *rig) awaitFirstPull(t *testing.T) uint64 {
 	return gen
 }
 
-// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
-// it did not wait for that request.
-const hungBound = 5 * time.Second
-
 // awaitGenerationWithin waits for the engine to apply the generation, at most for the bound.
 func (r *rig) awaitGenerationWithin(t *testing.T, gen uint64, bound time.Duration) {
 	t.Helper()
@@ -606,14 +605,67 @@ func prefixCases() []prefixCase {
 // azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
 const azureKeyEnv = "AZKEY"
 
-// tick lets n loops of the change source that wait go on, and waits for no round: a loop whose server hangs is not one
-// of them.
-func (r *rig) tick(t *testing.T, n int) {
+// hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
+func hookServer(t *testing.T) (string, <-chan struct{}) {
 	t.Helper()
 
-	if !r.sched.await(n, hungBound) {
-		require.FailNow(t, "no loop of the change source is waiting for a tick")
+	calls := make(chan struct{}, 64)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls <- struct{}{}
+
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv.URL, calls
+}
+
+// hookNetwork is an in-memory network with the endpoint of the webhook notifier ([hookURL]) on it.
+func hookNetwork() *memhttp.Net {
+	network := memhttp.New()
+	network.Handle(
+		"hook.test",
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
+	)
+
+	return network
+}
+
+// webNet is an in-memory network with the webhook endpoint and the handlers by host.
+func webNet(handlers map[string]http.Handler) *memhttp.Net {
+	network := hookNetwork()
+	for host, handler := range handlers {
+		network.Handle(host, handler)
 	}
 
-	r.sched.tick()
+	return network
 }
+
+// hostRequests are the URLs that the network received for the host, in order.
+func hostRequests(network *memhttp.Net, host string) []string {
+	var urls []string
+
+	for _, req := range network.Requests() {
+		if strings.HasPrefix(req.URL, "https://"+host+"/") {
+			urls = append(urls, req.URL)
+		}
+	}
+
+	return urls
+}
+
+const (
+	flagSetOne = "one"
+	flagSetTwo = "two"
+	hostHome   = "home.test"
+	// portOther is the port of the other origin of the redirect tests: the same host on another port is another
+	// origin (another host is refused by an earlier rule of the policy).
+	portOther     = ":8443"
+	hostGitHub    = "gh.test"
+	hostRepo      = "repo.test"
+	typeHTTP      = "http"
+	typeBitbucket = "bitbucket"
+	typeGitLab    = "gitlab"
+	// problemKept is the reason of a flag set file that the store stopped serving.
+	problemKept = "the object does not exist; the last version is kept"
+)

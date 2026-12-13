@@ -2,8 +2,12 @@ package relaycore_test
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -24,238 +28,209 @@ const scheduledFlag = flagName + `:
       defaultRule: {variation: w}
 `
 
+const (
+	flagFirst   = "first"
+	flagBetween = "between"
+	flagTwoA    = "twoa"
+	flagTwoB    = "twob"
+)
+
+// the flags of one flag set, all valued v until their step: past has its step before the relay starts, first one in
+// the first second, between one between two ticks, twoa and twob two in the same tick. The clock starts at
+// 2025-06-15T12:00:00Z.
+const scheduleFlags = `
+past:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2025-06-15T11:00:00Z
+      defaultRule: {variation: w}
+first:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2025-06-15T12:00:01Z
+      defaultRule: {variation: w}
+between:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2025-06-15T12:00:10Z
+      defaultRule: {variation: w}
+twoa:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2025-06-15T12:00:20Z
+      defaultRule: {variation: w}
+twob:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2025-06-15T12:00:21Z
+      defaultRule: {variation: w}
+`
+
+// changed is a change of a flag set that the relay broadcast, with the names of the flags that moved.
+type changed struct {
+	Set                     string
+	Added, Updated, Deleted []string
+}
+
+// drain takes the changes that were broadcast so far, by flag set.
+func drain(changes <-chan flagruntime.Change) []changed {
+	var got []changed
+
+	for {
+		select {
+		case change := <-changes:
+			got = append(got, changed{
+				Set:     change.FlagSet,
+				Added:   slices.Sorted(maps.Keys(change.Diff.Added)),
+				Updated: slices.Sorted(maps.Keys(change.Diff.Updated)),
+				Deleted: slices.Sorted(maps.Keys(change.Diff.Deleted)),
+			})
+		default:
+			slices.SortFunc(got, func(a, b changed) int { return strings.Compare(a.Set, b.Set) })
+
+			return got
+		}
+	}
+}
+
+// step is a tick of the schedule loop at a time, with the changes that it broadcasts.
+type step struct {
+	at          time.Time
+	wantChanged []changed
+}
+
+// scheduleRun drives the schedule loop of a core: each wait of the loop takes the next time from the test.
+type scheduleRun struct {
+	changes chan flagruntime.Change
+	times   chan time.Time
+}
+
+// schedule starts the fixture with the flags in its first flag set and a schedule loop that the test paces. The clock
+// of the relay is the time of the last tick when start is given, else the clock of the test process.
+func (f *fixture) schedule(t *testing.T, flags string, start *time.Time) *scheduleRun {
+	t.Helper()
+
+	run := &scheduleRun{changes: make(chan flagruntime.Change, 16), times: make(chan time.Time)}
+
+	var clockNow atomic.Pointer[time.Time]
+
+	f.deps.Broadcast = func(change flagruntime.Change) { run.changes <- change }
+
+	if start != nil {
+		clockNow.Store(start)
+
+		f.deps.Now = func() time.Time { return *clockNow.Load() }
+	}
+
+	f.deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+		select {
+		case next := <-run.times:
+			clockNow.Store(&next)
+
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	f.pub.flags[objA] = []byte(flags)
+	f.pub.publish()
+	f.run(t, "")
+
+	return run
+}
+
+// tick gives the loop the time and waits until its tick ended: the next wait of the loop takes the same time again.
+func (r *scheduleRun) tick(at time.Time) {
+	r.times <- at
+
+	r.times <- at
+
+	synctest.Wait()
+}
+
 // The loop of the schedule ticks hands the time of the relay clock to the engine: a step that takes effect between two
 // ticks reaches the change hook (the streams and the notifiers) as one change of its flag set, with no change of the
-// content behind it; a tick with no step due gives none.
-func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
+// content behind it; a tick with no step due gives none, and a step is announced once, from the first tick after its
+// date (also when the date lies in the first second after the start). A step that lies before the start of the relay is
+// served at once and is no news. What a client evaluates follows the date, and a step that takes effect gives one root
+// span of its own: named "<component> <operation>" with the component once, a trace of its own, and the attributes that
+// tell background work from a request.
+func TestCore_ScheduledSteps(t *testing.T) {
 	t.Parallel()
-
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-
-	changes := make(chan flagruntime.Change, 16)
-	times := make(chan time.Time)
-
-	var clockNow atomic.Pointer[time.Time]
-
-	deps.Broadcast = func(change flagruntime.Change) { changes <- change }
-	deps.Now = func() time.Time { return *clockNow.Load() }
-	// each wait of the loop takes the next time from the test: the tick that follows reads it
-	deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
-		select {
-		case next := <-times:
-			clockNow.Store(&next)
-
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
 
 	hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
-
-	// the clock at the start of the loop: its first tick runs at once and records this time
-	start := hourAt(11)
-	clockNow.Store(&start)
-
-	publication := twoSets(t, filePut(t, dir))
-	publication.flags[objA] = []byte(scheduledFlag)
-	publication.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	// the two flag sets of the first generation
-	for range 2 {
-		select {
-		case change := <-changes:
-			assert.NotEmpty(t, change.Diff.Added)
-		case <-time.After(waitBound):
-			require.FailNow(t, "the change of the first generation did not arrive")
-		}
+	both := func(set ...string) []changed {
+		return []changed{{Set: flagSetOne, Added: set}, {Set: flagSetTwo, Added: []string{flagName}}}
 	}
 
-	// a tick before the date; the next wait comes after it ended
-	times <- hourAt(11)
-
-	times <- hourAt(11)
-
-	assert.Empty(t, changes, "no step is due before the date")
-
-	// the tick that crosses the date; the next wait comes after it ended
-	times <- hourAt(12)
-
-	times <- hourAt(12)
-
-	select {
-	case change := <-changes:
-		assert.Equal(t, "one", change.FlagSet)
-		assert.Equal(t, []string{flagName}, sortedNames(change.Diff.Updated))
-		assert.Empty(t, change.Diff.Added)
-		assert.Empty(t, change.Diff.Deleted)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the scheduled step was not broadcast")
+	type row struct {
+		start        time.Time
+		flags        string
+		wantFirst    []changed
+		steps        []step
+		wantSpanSets int64
 	}
 
-	times <- hourAt(13)
-
-	times <- hourAt(13)
-
-	assert.Empty(t, changes, "a step is announced once")
-}
-
-func sortedNames[V any](m map[string]V) []string {
-	names := make([]string, 0, len(m))
-	for name := range m {
-		names = append(names, name)
-	}
-
-	return names
-}
-
-// The first tick of the loop records the time at which the loop starts: a step that falls between that time and the
-// first interval is news at the first tick that follows, not lost because the first tick only recorded its time.
-func TestCore_ScheduledStepInTheFirstSecondIsBroadcast(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-
-	changes := make(chan flagruntime.Change, 16)
-	times := make(chan time.Time)
-
-	var clockNow atomic.Pointer[time.Time]
-
-	deps.Broadcast = func(change flagruntime.Change) { changes <- change }
-	deps.Now = func() time.Time { return *clockNow.Load() }
-	deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
-		select {
-		case next := <-times:
-			clockNow.Store(&next)
-
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-
-	// half a second before the date of the step
-	start := time.Date(2030, time.January, 1, 11, 59, 59, int(500*time.Millisecond), time.UTC)
-	clockNow.Store(&start)
-
-	publication := twoSets(t, filePut(t, dir))
-	publication.flags[objA] = []byte(scheduledFlag)
-	publication.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	for range 2 {
-		select {
-		case change := <-changes:
-			assert.NotEmpty(t, change.Diff.Added)
-		case <-time.After(waitBound):
-			require.FailNow(t, "the change of the first generation did not arrive")
-		}
-	}
-
-	// the first interval ends half a second after the date
-	times <- time.Date(2030, time.January, 1, 12, 0, 0, int(500*time.Millisecond), time.UTC)
-
-	select {
-	case change := <-changes:
-		assert.Equal(t, "one", change.FlagSet)
-		assert.Equal(t, []string{flagName}, sortedNames(change.Diff.Updated))
-		assert.Empty(t, change.Diff.Added)
-		assert.Empty(t, change.Diff.Deleted)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the step of the first second was not broadcast")
-	}
-}
-
-// A scheduled step that takes effect gives one root span of its own: named "<component> <operation>" with the
-// component once, a trace of its own, and the attributes that tell background work from a request.
-func TestCore_ScheduleSpan(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		wantName      string
-		wantWork      string
-		wantComponent string
-		wantFlagSets  int64
-	}{
-		{
-			name: "a step took effect", wantName: "schedule tick", wantWork: "background",
-			wantComponent: "schedule", wantFlagSets: 1,
+	rows(t, map[string]row{
+		"a step between two ticks": {
+			flags: scheduledFlag, start: hourAt(11), wantFirst: both(flagName),
+			steps: []step{
+				{at: hourAt(11)},
+				{at: hourAt(12), wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}}},
+				{at: hourAt(13)},
+			},
 		},
-	}
+		"a step in the first second after the start": {
+			flags:     scheduledFlag,
+			start:     time.Date(2030, time.January, 1, 11, 59, 59, int(500*time.Millisecond), time.UTC),
+			wantFirst: both(flagName),
+			steps: []step{{
+				at:          time.Date(2030, time.January, 1, 12, 0, 0, int(500*time.Millisecond), time.UTC),
+				wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}},
+			}},
+		},
+		"the step gives one root span": {
+			flags: scheduledFlag, start: hourAt(11), wantFirst: both(flagName), wantSpanSets: 1,
+			steps: []step{{at: hourAt(12), wantChanged: []changed{{Set: flagSetOne, Updated: []string{flagName}}}}},
+		},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		fix := newFixture(t)
+		sink := newSpanSink(t)
+		sink.tune(fix.deps)
 
-			dir := t.TempDir()
-			opts := secretOptions(map[string]string{hookEnv: deadURL})
-			deps, harness := newDeps(t, opts)
-			sink := newSpanSink(t)
-			sink.tune(deps)
+		run := fix.schedule(t, tt.flags, &tt.start)
+		assert.Equal(t, tt.wantFirst, drain(run.changes), "the flag sets of the first generation")
 
-			changes := make(chan flagruntime.Change, 16)
-			times := make(chan time.Time)
+		for _, one := range tt.steps {
+			run.tick(one.at)
+			assert.Equal(t, one.wantChanged, drain(run.changes), one.at.String())
+		}
 
-			var clockNow atomic.Pointer[time.Time]
+		if tt.wantSpanSets == 0 {
+			return
+		}
 
-			deps.Broadcast = func(change flagruntime.Change) { changes <- change }
-			deps.Now = func() time.Time { return *clockNow.Load() }
-			deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
-				select {
-				case next := <-times:
-					clockNow.Store(&next)
+		var ended []sdktrace.ReadOnlySpan
 
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
+		for _, span := range sink.Ended() {
+			if span.InstrumentationScope().Name == tracing.ScopeName && span.Name() == "schedule tick" {
+				ended = append(ended, span)
 			}
+		}
 
-			hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
-			start := hourAt(11)
-			clockNow.Store(&start)
-
-			publication := twoSets(t, filePut(t, dir))
-			publication.flags[objA] = []byte(scheduledFlag)
-			publication.publish()
-
-			harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-			harness.settle(t)
-			harness.awaitGeneration(t, 1)
-
-			// the tick that crosses the date; the next wait comes after it ended
-			times <- hourAt(12)
-
-			times <- hourAt(12)
-
-			var ended []sdktrace.ReadOnlySpan
-
-			for _, span := range sink.Ended() {
-				if span.InstrumentationScope().Name == tracing.ScopeName && span.Name() == tt.wantName {
-					ended = append(ended, span)
-				}
-			}
-
-			require.Len(t, ended, 1)
-
-			span := ended[0]
-			assert.False(t, span.Parent().IsValid(), "a root span")
-			assert.Equal(t, trace.SpanKindInternal, span.SpanKind())
-			assert.Contains(t, span.Attributes(), attribute.String("semaphore.work", tt.wantWork))
-			assert.Contains(t, span.Attributes(), attribute.String("semaphore.component", tt.wantComponent))
-			assert.Contains(t, span.Attributes(), attribute.Int64("semaphore.schedule.flagsets", tt.wantFlagSets))
-		})
-	}
+		require.Len(t, ended, 1)
+		assert.False(t, ended[0].Parent().IsValid(), "a root span")
+		assert.Equal(t, trace.SpanKindInternal, ended[0].SpanKind())
+		assert.Contains(t, ended[0].Attributes(), attribute.String("semaphore.work", "background"))
+		assert.Contains(t, ended[0].Attributes(), attribute.String("semaphore.component", "schedule"))
+		assert.Contains(t, ended[0].Attributes(), attribute.Int64("semaphore.schedule.flagsets", tt.wantSpanSets))
+	})
 }

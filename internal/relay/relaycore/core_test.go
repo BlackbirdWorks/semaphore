@@ -6,14 +6,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime/pprof"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
@@ -33,27 +34,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
 	deadURL   = "http://127.0.0.1:1"
+	hookURL   = "https://hook.test/"
 	canaryKey = "AKIA-CANARY-ACCESS-KEY"
 )
-
-// hookServer is the endpoint of the webhook notifier: every call is signalled on the channel.
-func hookServer(t *testing.T) (string, <-chan struct{}) {
-	t.Helper()
-
-	calls := make(chan struct{}, 64)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls <- struct{}{}
-
-		w.WriteHeader(http.StatusOK)
-	}))
-	t.Cleanup(srv.Close)
-
-	return srv.URL, calls
-}
 
 func twoSets(t *testing.T, put func(string, []byte)) *publication {
 	t.Helper()
@@ -62,10 +50,57 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 		t: t, put: put,
 		flags: map[string][]byte{objA: flagsYAML(1), objB: flagsYAML(2)},
 		sets: []flagspec.FlagSet{
-			{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}},
-			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
+			{Name: flagSetOne, Sources: []string{objA}, APIKeys: []string{"key-one"}},
+			{Name: flagSetTwo, Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},
 	}
+}
+
+// fixture is a relay in a bubble on a directory of two published flag sets, with its webhook in memory.
+type fixture struct {
+	*rig
+
+	deps *relaycore.Deps
+	pub  *publication
+	hook *memhttp.Net
+	opts bootstrap.LoadOptions
+	dir  string
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	hook := hookNetwork()
+
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	deps, harness := newBubbleDeps(t, opts)
+	deps.HTTPTransport = hook
+	dir := t.TempDir()
+	pub := twoSets(t, filePut(t, dir))
+	pub.publish()
+
+	return &fixture{rig: harness, deps: deps, pub: pub, hook: hook, opts: opts, dir: dir}
+}
+
+// run starts the core on the directory and waits for the first generation.
+func (f *fixture) run(t *testing.T, cacheDir string) {
+	t.Helper()
+
+	f.start(t, parse(t, fileDoc(f.dir, cacheDir), f.opts), f.deps)
+	f.settle(t)
+	f.awaitGeneration(t, 1)
+}
+
+// flagFile is a flag file with one flag whose unknown fields are the names.
+func flagFile(name string, value int, unknown ...string) []byte {
+	var doc strings.Builder
+
+	_, _ = doc.WriteString(name + ":\n")
+	for _, field := range unknown {
+		_, _ = doc.WriteString("  " + field + ": " + testsecret.Decode("bmV2ZXItbG9nLXRoaXMtc2VjcmV0") + "\n")
+	}
+
+	return fmt.Appendf([]byte(doc.String()), "  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", value)
 }
 
 // The collector of the events is registered once and removed at shutdown.
@@ -123,292 +158,260 @@ func TestSegmentSeriesLifecycle(t *testing.T) {
 	assert.Contains(t, logs.String(), "the segment series are not registered")
 }
 
+// quietLogs is a logger that writes the records without their time and level to the buffer.
+func quietLogs(buf *syncBuffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey || a.Key == slog.LevelKey {
+			return slog.Attr{}
+		}
+
+		return a
+	}}))
+}
+
+// linesOf are the lines of the log that hold the text.
+func linesOf(logs *syncBuffer, text string) string {
+	var out []string
+
+	// the name of a flag file object holds the checksums of its content
+	objectSuffix := regexp.MustCompile(`f-[0-9a-f]+-[0-9a-f]+/`)
+
+	for line := range strings.Lines(logs.String()) {
+		if strings.Contains(line, text) {
+			out = append(out, objectSuffix.ReplaceAllString(strings.TrimSpace(line), "obj/"))
+		}
+	}
+
+	return strings.Join(out, "\n")
+}
+
 // An applied generation whose flags use a segment name that no segments object defines writes one WARN line with the
 // flag set and the name, and nothing else of the flag.
 func TestUnresolvedSegmentsAreWarned(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
+		logs := &syncBuffer{}
+		fix.deps.Logger = quietLogs(logs)
+		fix.pub.flags[objA] = ghostFlag(1, "ghost")
+		fix.pub.publish()
+		fix.run(t, "")
 
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-
-	var logs syncBuffer
-
-	deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-
-	publication := twoSets(t, filePut(t, dir))
-	publication.flags[objA] = []byte(`
-` + flagName + `:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("ghost")', variation: on}
-  defaultRule: {name: default, variation: off}
-`)
-	publication.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	out := logs.String()
-
-	assert.Contains(t, out, "no segments object of their flag set defines")
-	assert.Contains(t, out, `"names":["one/ghost"]`)
-	assert.Contains(t, out, `"unresolved":1`)
+		assert.Equal(
+			t,
+			`msg="flags use segment names that no segments object of their flag set defines: they answer not a `+
+				`member" unresolved=1 names=[one/ghost]`,
+			linesOf(logs, "no segments object"),
+		)
+	})
 }
 
+// The life of a core: what is running when it ends and what each call says.
 func TestLifecycle(t *testing.T) {
 	t.Parallel()
 
-	t.Run("run then shutdown leaves no goroutine", func(t *testing.T) {
-		t.Parallel()
+	rows(t, map[string]func(*testing.T){
+		"run then shutdown leaves no goroutine": func(t *testing.T) {
+			t.Helper()
 
-		dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
-		opts := secretOptions(map[string]string{hookEnv: deadURL})
-		cfg := parse(t, fileDoc(dir, state), opts)
-		twoSets(t, filePut(t, dir)).publish()
+			fix := newFixture(t)
+			cfg := parse(t, fileDoc(fix.dir, filepath.Join(t.TempDir(), "state")), fix.opts)
+			label := t.Name()
 
-		deps, harness := newDeps(t, opts)
-		label := t.Name()
+			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
+				core, err := relaycore.New(ctx, cfg, fix.deps)
+				require.NoError(t, err)
 
-		pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
-			core, err := relaycore.New(ctx, cfg, deps)
-			require.NoError(t, err)
+				done := make(chan error, 1)
 
-			done := make(chan error, 1)
+				go func() { done <- core.Run(ctx) }()
 
-			go func() { done <- core.Run(ctx) }()
+				fix.settle(t)
+				assert.NotEmpty(
+					t,
+					goroutinesLabelled("relaycore-test", label),
+					"the label reaches the goroutines of the core",
+				)
+				require.NoError(t, core.Shutdown(ctx))
+				require.NoError(t, <-done)
+			})
 
-			harness.settle(t)
-			assert.NotEmpty(
-				t,
-				goroutinesLabelled("relaycore-test", label),
-				"the label reaches the goroutines of the core",
-			)
-			require.NoError(t, core.Shutdown(ctx))
-			require.NoError(t, awaitResult(t, done))
-		})
+			assert.Empty(t, settledGoroutines("relaycore-test", label))
+		},
+		"shutdown without run": func(t *testing.T) {
+			t.Helper()
 
-		assert.Empty(t, settledGoroutines("relaycore-test", label))
-	})
+			fix := newFixture(t)
+			cfg := parse(t, fileDoc(fix.dir, ""), fix.opts)
+			label := t.Name()
 
-	t.Run("shutdown without run", func(t *testing.T) {
-		t.Parallel()
+			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
+				core, err := relaycore.New(ctx, cfg, fix.deps)
+				require.NoError(t, err)
 
-		dir := t.TempDir()
-		opts := secretOptions(map[string]string{hookEnv: deadURL})
-		cfg := parse(t, fileDoc(dir, ""), opts)
-		label := t.Name()
+				require.NoError(t, core.Shutdown(ctx))
+				require.ErrorIs(t, core.Run(ctx), relaycore.ErrClosed)
+				require.ErrorIs(t, core.Reload(cfg), relaycore.ErrClosed)
+			})
 
-		pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(ctx context.Context) {
-			core, err := relaycore.New(ctx, cfg, &relaycore.Deps{Secrets: opts})
-			require.NoError(t, err)
+			assert.Empty(t, settledGoroutines("relaycore-test", label))
+		},
+		"double shutdown and double run": func(t *testing.T) {
+			t.Helper()
 
-			require.NoError(t, core.Shutdown(ctx))
-			require.ErrorIs(t, core.Run(ctx), relaycore.ErrClosed)
-			require.ErrorIs(t, core.Reload(cfg), relaycore.ErrClosed)
-		})
+			fix := newFixture(t)
+			fix.run(t, "")
 
-		assert.Empty(t, settledGoroutines("relaycore-test", label))
-	})
+			require.ErrorIs(t, fix.core.Run(t.Context()), relaycore.ErrAlreadyRunning)
+			require.NoError(t, fix.core.Shutdown(t.Context()))
+			require.NoError(t, fix.core.Shutdown(t.Context()))
+			fix.awaitRun(t)
+		},
+		"run ends with its context and shutdown still drains": func(t *testing.T) {
+			t.Helper()
 
-	t.Run("double shutdown and double run", func(t *testing.T) {
-		t.Parallel()
+			fix := newFixture(t)
+			fix.run(t, "")
+			fix.cancel()
 
-		dir := t.TempDir()
-		opts := secretOptions(map[string]string{hookEnv: deadURL})
-		deps, harness := newDeps(t, opts)
-		twoSets(t, filePut(t, dir)).publish()
+			fix.awaitRun(t)
+			require.NoError(t, fix.core.Shutdown(t.Context()))
+		},
+		"shutdown is bounded by its context and cleans up after the loops": func(t *testing.T) {
+			t.Helper()
 
-		harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-		harness.settle(t)
+			fix := newFixture(t)
+			state := filepath.Join(t.TempDir(), "state")
+			registry := prometheus.NewRegistry()
+			fix.deps.Registerer = registry
 
-		require.ErrorIs(t, harness.core.Run(t.Context()), relaycore.ErrAlreadyRunning)
-		require.NoError(t, harness.core.Shutdown(t.Context()))
-		require.NoError(t, harness.core.Shutdown(t.Context()))
-		harness.awaitRun(t)
-	})
+			// the engine is held in its first round, so the loops cannot end
+			entered, release := make(chan struct{}, 1), make(chan struct{})
 
-	t.Run("run ends with its context and shutdown still drains", func(t *testing.T) {
-		t.Parallel()
+			var open sync.Once
 
-		dir := t.TempDir()
-		opts := secretOptions(map[string]string{hookEnv: deadURL})
-		deps, harness := newDeps(t, opts)
-		twoSets(t, filePut(t, dir)).publish()
+			fix.deps.Hooks.AfterRound = func(flagruntime.RoundResult) {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
 
-		harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-		harness.settle(t)
-		harness.cancel()
-
-		harness.awaitRun(t)
-		require.NoError(t, harness.core.Shutdown(t.Context()))
-	})
-
-	t.Run("shutdown is bounded by its context and cleans up after the loops", func(t *testing.T) {
-		t.Parallel()
-
-		dir, state := t.TempDir(), filepath.Join(t.TempDir(), "state")
-		opts := secretOptions(map[string]string{hookEnv: deadURL})
-		deps, harness := newDeps(t, opts)
-		registry := prometheus.NewRegistry()
-		deps.Registerer = registry
-
-		twoSets(t, filePut(t, dir)).publish()
-
-		// the engine is held in its first round, so the loops cannot end
-		entered, release := make(chan struct{}, 1), make(chan struct{})
-
-		var open sync.Once
-
-		deps.Hooks.AfterRound = func(flagruntime.RoundResult) {
-			select {
-			case entered <- struct{}{}:
-			default:
+				<-release
 			}
 
-			<-release
-		}
+			fix.wantShutdownErr = relaycore.ErrNotDrained
+			fix.start(t, parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
+			// registered after the start, so it runs before the shutdown of the cleanup: the gate opens first
+			t.Cleanup(func() { open.Do(func() { close(release) }) })
+			<-entered
 
-		harness.wantShutdownErr = relaycore.ErrNotDrained
-		harness.start(t, parse(t, fileDoc(dir, state), opts), deps)
-		// registered after the start, so it runs before the shutdown of the cleanup: the gate opens first
-		t.Cleanup(func() { open.Do(func() { close(release) }) })
+			expired, cancel := context.WithCancel(t.Context())
+			cancel()
 
-		select {
-		case <-entered:
-		case <-time.After(waitBound):
-			require.FailNow(t, "the engine did not reach its first round")
-		}
+			label := t.Name()
 
-		expired, cancel := context.WithCancel(t.Context())
-		cancel()
+			var err error
 
-		label := t.Name()
+			pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(context.Context) {
+				err = fix.core.Shutdown(expired)
+			})
 
-		var err error
+			require.ErrorIs(t, err, relaycore.ErrNotDrained)
+			require.ErrorIs(t, err, context.Canceled)
 
-		pprof.Do(t.Context(), pprof.Labels("relaycore-test", label), func(context.Context) {
-			err = harness.core.Shutdown(expired)
-		})
+			// the loops are held: the cache directory is still locked and the collector registered
+			_, err = relaycore.New(t.Context(), parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
 
-		require.ErrorIs(t, err, relaycore.ErrNotDrained)
-		require.ErrorIs(t, err, context.Canceled)
+			var built *relaycore.BuildError
 
-		// the loops are held: the cache directory is still locked and the collector registered
-		_, err = relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), deps)
+			require.ErrorAs(t, err, &built)
+			assert.Equal(t, "observability.metrics", built.Path)
 
-		var built *relaycore.BuildError
+			open.Do(func() { close(release) })
+			fix.awaitRun(t)
 
-		require.ErrorAs(t, err, &built)
-		assert.Equal(t, "observability.metrics", built.Path)
+			// the first result stands for every later call, which waits for the cleanup within its own context
+			require.ErrorIs(t, fix.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
+			assert.Empty(t, settledGoroutines("relaycore-test", label), "the cleanup goroutine ended")
 
-		open.Do(func() { close(release) })
-		harness.awaitRun(t)
+			// the cleanup ran: the registry takes a new collector, and the cache directory opens again
+			again, err := relaycore.New(t.Context(), parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)
+			require.NoError(t, err)
 
-		// the first result stands for every later call, which waits for the cleanup within its own context
-		require.ErrorIs(t, harness.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
-		assert.Empty(t, settledGoroutines("relaycore-test", label), "the cleanup goroutine ended")
+			assert.Empty(t, again.Status().CacheDirDisabled)
+			require.NoError(t, again.Shutdown(t.Context()))
+		},
+	}, func(t *testing.T, test func(*testing.T)) {
+		t.Helper()
 
-		// the cleanup ran: the registry takes a new collector, and the cache directory opens again
-		again, err := relaycore.New(t.Context(), parse(t, fileDoc(dir, state), opts), deps)
-		require.NoError(t, err)
-
-		assert.Empty(t, again.Status().CacheDirDisabled)
-		require.NoError(t, again.Shutdown(t.Context()))
+		test(t)
 	})
 }
 
+// A reload applies an admin key live; a change of the exporters waits for a restart and is named in the status.
 func TestReload(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
+		fix.run(t, "")
 
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-	twoSets(t, filePut(t, dir)).publish()
+		require.ErrorIs(t, fix.core.Reload(nil), relaycore.ErrNilConfig)
+		require.ErrorIs(t, fix.core.Reload(parse(t, "version: 2\n", fix.opts)), relaycore.ErrNoFlagSets)
 
-	cfg := parse(t, fileDoc(dir, ""), opts)
-	harness.start(t, cfg, deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
+		inline := fix.opts
+		inline.AllowInlineSecrets = true
+		next := parse(t, fileDoc(fix.dir, "")+"auth:\n  adminKeys: [admin-key-1]\n", inline)
+		next.Exporters = nil
+		require.NoError(t, fix.core.Reload(next))
+		fix.settle(t)
 
-	require.ErrorIs(t, harness.core.Reload(nil), relaycore.ErrNilConfig)
-	require.ErrorIs(t, harness.core.Reload(parse(t, "version: 2\n", opts)), relaycore.ErrNoFlagSets)
-
-	// an admin key applies live; a change of the exporters waits for a restart and is named in the status
-	next := parse(t, fileDoc(dir, "")+"auth:\n  adminKeys: [admin-key-1]\n", secretOptionsInline(opts))
-	next.Exporters = nil
-	require.NoError(t, harness.core.Reload(next))
-
-	require.Eventually(t, func() bool {
-		_, route := harness.core.Holder().Load().Route("admin-key-1")
-
-		return route == flagruntime.RouteAdmin
-	}, waitBound, time.Millisecond)
-
-	assert.Equal(t, []string{flagruntime.SettingExporters}, harness.core.Holder().Load().Status.PendingRestart)
-	assert.Equal(t, []string{flagruntime.SettingExporters}, harness.core.Status().Source.Runtime.PendingRestart)
+		_, route := fix.core.Holder().Load().Route("admin-key-1")
+		assert.Equal(t, flagruntime.RouteAdmin, route)
+		assert.Equal(t, []string{flagruntime.SettingExporters}, fix.core.Holder().Load().Status.PendingRestart)
+		assert.Equal(t, []string{flagruntime.SettingExporters}, fix.core.Status().Source.Runtime.PendingRestart)
+	})
 }
 
-func secretOptionsInline(opts bootstrap.LoadOptions) bootstrap.LoadOptions {
-	opts.AllowInlineSecrets = true
-
-	return opts
-}
-
-// Evaluating a flag that tracks its events reaches the exporter, a change of the document reaches the notifier,
-// and a cache directory that cannot be used does not stop the relay.
+// Evaluating a flag that tracks its events reaches the exporter, a change of the document reaches the notifier, a
+// cache directory that cannot be used does not stop the relay, and the evaluation settings of the file reach the
+// evaluator.
 func TestWiring(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
 
-	dir := t.TempDir()
-	hookURL, hooks := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-	pub := twoSets(t, filePut(t, dir))
-	pub.publish()
+		// the cache directory is a file: it is refused
+		notDir := filepath.Join(t.TempDir(), "state-file")
+		require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600))
 
-	// the cache directory is a file: it is refused
-	notDir := filepath.Join(t.TempDir(), "state-file")
-	require.NoError(t, os.WriteFile(notDir, []byte("x"), 0o600))
+		doc := fileDoc(fix.dir, notDir) + "evaluation:\n  environment: staging\n  contextEnrichment: {region: eu}\n"
+		fix.start(t, parse(t, doc, fix.opts), fix.deps)
+		fix.settle(t)
+		fix.awaitGeneration(t, 1)
 
-	harness.start(t, parse(t, fileDoc(dir, notDir), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
+		fix.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
 
-	assert.Equal(
-		t,
-		statedir.DisabledUnsafe,
-		harness.core.Status().CacheDirDisabled,
-		"the status says why there is no cache directory",
-	)
+		set, _ := fix.core.Holder().Load().Route("key-one")
+		require.NotNil(t, set)
 
-	got, route := harness.value("key-one")
-	assert.Equal(t, flagruntime.RouteFlagSet, route)
-	assert.EqualValues(t, 1, got, "the relay serves without a cache directory")
+		assert.Equal(t, map[string]any{"region": "eu"}, fix.core.Evaluator().EvaluationContextEnrichment(set))
+		assert.Equal(t, flagName, (<-fix.exports.got).Key, "the evaluation of a tracked flag reaches the exporter")
 
-	select {
-	case event := <-harness.exports.got:
-		assert.Equal(t, flagName, event.Key)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the evaluation of a tracked flag did not reach the exporter")
-	}
+		fix.pub.flags[objA] = flagsYAML(10)
+		fix.pub.publish()
+		fix.poll(t)
+		fix.awaitGeneration(t, 2)
 
-	pub.flags[objA] = flagsYAML(10)
-	pub.publish()
-	harness.poll(t)
-	harness.awaitGeneration(t, 2)
+		assert.Equal(t, []memhttp.Request{
+			hookCall(hookAdded(1)), hookCall(hookAdded(2)), hookCall(hookUpdated(1, 10)),
+		}, hookCalls(fix.hook))
 
-	select {
-	case <-hooks:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the change of the manifest did not reach the notifier")
-	}
-
-	status := harness.core.Status()
-	assert.Equal(t, []string{"hook"}, notifierNames(&status.Events))
-	assert.Equal(t, []string{"tracked"}, exporterNames(&status.Events))
-	assert.Equal(t, uint64(2), status.Source.LastGeneration)
+		status := fix.core.Status()
+		assert.Equal(t, statedir.DisabledUnsafe, status.CacheDirDisabled)
+		assert.Equal(t, []string{"hook"}, notifierNames(&status.Events))
+		assert.Equal(t, []string{"tracked"}, exporterNames(&status.Events))
+		assert.Equal(t, uint64(2), status.Source.LastGeneration)
+	})
 }
 
 func notifierNames(status *events.Status) []string {
@@ -429,26 +432,231 @@ func exporterNames(status *events.Status) []string {
 	return names
 }
 
-// The evaluation settings of the file reach the evaluator: the enrichment of every flag set.
-func TestEvaluationSettingsReachTheEvaluator(t *testing.T) {
+// Collect hands an event to the exporters and says whether it was accepted; DropNotPublic counts the events that a
+// caller without a key sent for a flag that is not public. The ledger of the usage counters counts only while an
+// exporter takes usage records, and the file of the test has none.
+func TestCore_Collect(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
+		fix.run(t, "")
+
+		event := &exporter.FeatureEvent{
+			Kind: "feature", ContextKind: "", Key: flagName, UserKey: "", CreationDate: 0, Variation: "", Value: nil,
+			Default: false, Version: "", Source: "", Metadata: nil,
+		}
+
+		assert.True(t, fix.core.Collect(event), "the event is accepted")
+		fix.settle(t)
+		assert.Same(t, event, <-fix.exports.got)
+
+		fix.core.DropNotPublic(3)
+		fix.core.DropNotPublic(0)
+
+		status := fix.core.Status()
+		assert.Equal(t, uint64(3), status.Events.Queue.Dropped.NotPublic)
+		assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
+		require.NotNil(t, fix.core.Usage())
+		assert.False(t, fix.core.Usage().Enabled())
+		assert.Zero(t, status.Events.Usage)
+	})
+}
+
+// The series of the polling flag source are read from the status of the reader at every scrape, with the state of the
+// cache directory as it is then: with a cache directory the series of its state are there, without one they are not.
+func TestCore_ReaderSeries(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: "http://127.0.0.1:1"})
-	deps, harness := newDeps(t, opts)
-	pub := twoSets(t, filePut(t, dir))
-	pub.publish()
+	type row struct{ withState, wantState bool }
 
-	doc := fileDoc(dir, "") + "evaluation:\n  environment: staging\n  contextEnrichment: {region: eu}\n"
-	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
+	rows(t, map[string]row{
+		"with a cache directory":    {withState: true, wantState: true},
+		"without a cache directory": {},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-	set, _ := harness.core.Holder().Load().Route("key-one")
-	require.NotNil(t, set)
+		fix := newFixture(t)
+		registry := prometheus.NewRegistry()
+		fix.deps.Registerer = registry
 
-	assert.Equal(t, map[string]any{"region": "eu"},
-		harness.core.Evaluator().EvaluationContextEnrichment(set))
+		state := ""
+		if tt.withState {
+			state = filepath.Join(t.TempDir(), "state")
+		}
+
+		fix.run(t, state)
+
+		families, err := registry.Gather()
+		require.NoError(t, err)
+
+		var stateSeries []string
+
+		for _, family := range families {
+			if strings.HasPrefix(family.GetName(), "semaphore_flagsource_state_") {
+				stateSeries = append(stateSeries, family.GetName())
+			}
+		}
+
+		assert.Equal(t, tt.wantState, len(stateSeries) > 0, "series of the state: %v", stateSeries)
+	})
+}
+
+// Refresh polls the flag sources now and tells what the engine decided of the generation the poll left: the relay
+// serves it when the call returns.
+func TestCore_Refresh(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
+		fix.run(t, "")
+
+		res, err := fix.core.Refresh(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, uint64(1), res.Running, "the generation served after the refresh")
+
+		fix.settle(t) // the refresh is a round of the reader: it ends by waiting for its next tick
+
+		fix.pub.flags[objA] = flagsYAML(5)
+		fix.pub.publish()
+
+		res, err = fix.core.Refresh(t.Context())
+		require.NoError(t, err)
+
+		assert.Equal(t, uint64(2), res.Running, "a refresh serves the generation that it found")
+		assert.Equal(t, flagruntime.OutcomeApplied, res.Engine.Outcome)
+		assert.Equal(t, uint64(2), res.Engine.Generation)
+	})
+}
+
+// A flag file with an invalid flag is refused as a whole, so no flag is rejected in the engine: the counters of
+// rejected flags stay at zero, and the status of the flag data counts the flag set file that cannot be served as it
+// is.
+func TestCore_Status(t *testing.T) {
+	t.Parallel()
+
+	const (
+		goodAndBad = "good:\n  variations: {a: 1}\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
+		bothBad    = "good:\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
+	)
+
+	type row struct {
+		versions    []string
+		wantInvalid int
+	}
+
+	rows(t, map[string]row{
+		"valid":                  {versions: []string{string(flagsYAML(1))}},
+		"invalid from the start": {versions: []string{goodAndBad}, wantInvalid: 1},
+		"same content again":     {versions: []string{goodAndBad, goodAndBad, goodAndBad}, wantInvalid: 1},
+		"every flag invalid":     {versions: []string{goodAndBad, bothBad}, wantInvalid: 1},
+		"fixed":                  {versions: []string{goodAndBad, string(flagsYAML(1))}},
+		"fixed then broken":      {versions: []string{goodAndBad, string(flagsYAML(1)), goodAndBad}, wantInvalid: 1},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+
+		fix := newFixture(t)
+		fix.pub.flags = map[string][]byte{objA: []byte(tt.versions[0])}
+		fix.pub.sets = fix.pub.sets[:1]
+		fix.pub.publish()
+		fix.start(t, parse(t, fileDoc(fix.dir, ""), fix.opts), fix.deps)
+		fix.settle(t)
+
+		for _, version := range tt.versions[1:] {
+			fix.pub.flags[objA] = []byte(version)
+			fix.pub.publish()
+
+			_, err := fix.core.Refresh(t.Context())
+			require.NoError(t, err)
+			fix.settle(t)
+		}
+
+		// a pass that the flag data has handled
+		_, err := fix.core.Refresh(t.Context())
+		require.NoError(t, err)
+		fix.settle(t)
+
+		status := fix.core.Status()
+		assert.Len(t, status.FlagSources.Data.Invalid, tt.wantInvalid)
+		assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedKept])
+		assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedDropped])
+	})
+}
+
+// The unknown fields of the flag files are logged once for a kind when the count or the paths change (also when the
+// count stays and a path changes), the paths are capped at ten, no value is ever logged, and a kind that has none
+// again logs that it is cleared.
+func TestCore_UnknownFields(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		want  string
+		a, b  []string
+		value int
+	}
+
+	six := func(prefix string) []string {
+		names := make([]string, 0, 6)
+		for i := range 6 {
+			names = append(names, fmt.Sprintf("%s%02d", prefix, i))
+		}
+
+		return names
+	}
+
+	const (
+		changed = `msg="unknown fields in flag files and segments files" kind=flags `
+		cleared = `msg="unknown fields cleared in flag files and segments files" kind=flags`
+		one     = changed + "count=1 fields=[obj/f.extraOne]"
+		two     = changed + "count=1 fields=[obj/f.extraTwo]"
+		capped  = changed + `count=12 fields="[obj/g.extraFlagB00 obj/g.extraFlagB01 obj/g.extraFlagB02 obj/g.extraFlagB03 ` +
+			`obj/g.extraFlagB04 obj/g.extraFlagB05 obj/f.extraFlagA00 obj/f.extraFlagA01 obj/f.extraFlagA02 obj/f.extraFlagA03]"`
+	)
+
+	type row struct{ steps []step }
+
+	rows(t, map[string]row{
+		"the path changes while the count stays": {steps: []step{
+			{a: []string{"extraOne"}, value: 1, want: one},
+			{a: []string{"extraTwo"}, value: 2, want: one + "\n" + two},
+			{a: []string{"extraTwo"}, value: 2, want: one + "\n" + two},
+		}},
+		"twelve fields capped then cleared": {steps: []step{
+			{a: six("extraFlagA"), b: six("extraFlagB"), value: 1, want: capped},
+			{a: six("extraFlagA"), b: six("extraFlagB"), value: 1, want: capped},
+			{value: 3, want: capped + "\n" + cleared},
+		}},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+
+		fix := newFixture(t)
+		logs := &syncBuffer{}
+		fix.deps.Logger = quietLogs(logs)
+
+		fix.pub.sets = []flagspec.FlagSet{
+			{Name: flagSetOne, Sources: []string{objA, objB}, APIKeys: []string{"key-one"}},
+		}
+
+		for i, step := range tt.steps {
+			fix.pub.flags[objA], fix.pub.flags[objB] = flagFile(
+				flagName,
+				step.value,
+				step.a...), flagFile(
+				"g",
+				step.value,
+				step.b...)
+			fix.pub.publish()
+
+			if i == 0 {
+				fix.run(t, "")
+			} else {
+				fix.poll(t)
+			}
+
+			text := linesOf(logs, "unknown fields")
+			assert.Equal(t, step.want, text, "step %d", i)
+			assert.NotContains(t, logs.String(), testsecret.Decode("bmV2ZXItbG9nLXRoaXMtc2VjcmV0"))
+		}
+	})
 }
 
 // The segments section builds a core that opens nothing until a segment needs a store: the connection is idle, and
@@ -529,137 +737,6 @@ func TestSerializeJitter(t *testing.T) {
 	}
 }
 
-// Collect hands an event to the exporters and says whether it was accepted; DropNotPublic counts the events that a
-// caller without a key sent for a flag that is not public.
-func TestCore_Collect(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-	pub := twoSets(t, filePut(t, dir))
-	pub.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	event := &exporter.FeatureEvent{
-		Kind:         "feature",
-		Key:          flagName,
-		ContextKind:  "",
-		UserKey:      "",
-		CreationDate: 0,
-		Variation:    "",
-		Value:        nil,
-		Default:      false,
-		Version:      "",
-		Source:       "",
-		Metadata:     nil,
-	}
-
-	assert.True(t, harness.core.Collect(event), "the event is accepted")
-
-	select {
-	case got := <-harness.exports.got:
-		assert.Same(t, event, got)
-	case <-time.After(waitBound):
-		require.FailNow(t, "the event did not reach the exporter")
-	}
-
-	harness.core.DropNotPublic(3)
-	harness.core.DropNotPublic(0)
-
-	status := harness.core.Status()
-	assert.Equal(t, uint64(3), status.Events.Queue.Dropped.NotPublic)
-	assert.Equal(t, uint64(1), status.Events.Queue.Accepted)
-}
-
-// The series of the polling flag source are read from the status of the reader at every scrape, with the state of the
-// cache
-// directory as it is then: with a cache directory the series of its state are there, without one they are not.
-func TestCore_ReaderSeries(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		withState bool
-		wantState bool
-	}{
-		{name: "with a cache directory", withState: true, wantState: true},
-		{name: "without a cache directory"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			opts := secretOptions(map[string]string{hookEnv: deadURL})
-			registry := prometheus.NewRegistry()
-			deps, harness := newDeps(t, opts)
-			deps.Registerer = registry
-
-			twoSets(t, filePut(t, dir)).publish()
-
-			state := ""
-			if tt.withState {
-				state = filepath.Join(t.TempDir(), "state")
-			}
-
-			harness.start(t, parse(t, fileDoc(dir, state), opts), deps)
-			harness.settle(t)
-			harness.awaitGeneration(t, 1)
-
-			families, err := registry.Gather()
-			require.NoError(t, err)
-
-			var stateSeries []string
-
-			for _, family := range families {
-				if strings.HasPrefix(family.GetName(), "semaphore_flagsource_state_") {
-					stateSeries = append(stateSeries, family.GetName())
-				}
-			}
-
-			assert.Equal(t, tt.wantState, len(stateSeries) > 0, "series of the state: %v", stateSeries)
-		})
-	}
-}
-
-// Refresh polls the flag sources now and tells what the engine decided of the generation the poll left: the relay
-// serves it when the call returns.
-func TestCore_Refresh(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-	pub := twoSets(t, filePut(t, dir))
-	pub.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	res, err := harness.core.Refresh(t.Context())
-	require.NoError(t, err)
-
-	assert.Equal(t, uint64(1), res.Running, "the generation served after the refresh")
-
-	harness.settle(t) // the refresh is a round of the reader: it ends by waiting for its next tick
-
-	pub.flags[objA] = flagsYAML(5)
-	pub.publish()
-
-	res, err = harness.core.Refresh(t.Context())
-	require.NoError(t, err)
-
-	assert.Equal(t, uint64(2), res.Running, "a refresh serves the generation that it found")
-	assert.Equal(t, flagruntime.OutcomeApplied, res.Engine.Outcome)
-	assert.Equal(t, uint64(2), res.Engine.Generation)
-}
-
 // A connection with maxRequestsPerSecond is behind one limit, and the status shows it with the requests it refused.
 func TestCore_RequestLimitsOfTheConnections(t *testing.T) {
 	t.Parallel()
@@ -715,20 +792,6 @@ func TestCore_RefreshBeforeRunAndShutdownTwice(t *testing.T) {
 	require.NoError(t, core.Shutdown(t.Context()), "a later call waits for the first and gives its result")
 }
 
-// The settings of the flag sets that the file leaves out take the defaults of the flag data.
-func TestNewWithFlagSetsSettingsLeftOut(t *testing.T) {
-	t.Parallel()
-
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	cfg := parse(t, fileDoc(t.TempDir(), ""), opts)
-	cfg.FlagSets.MaxObjects = nil
-	cfg.FlagSets.PollInterval, cfg.FlagSets.Jitter = nil, nil
-
-	core, err := relaycore.New(t.Context(), cfg, &relaycore.Deps{Secrets: opts})
-	require.NoError(t, err)
-	require.NoError(t, core.Shutdown(t.Context()))
-}
-
 // An event accelerator on an s3 source builds a core: the accelerator is part of its status. No request is made
 // before the core runs.
 func TestNewWithAnEventAccelerator(t *testing.T) {
@@ -749,182 +812,6 @@ func TestNewWithAnEventAccelerator(t *testing.T) {
 
 	status := core.Status()
 	require.NotNil(t, status.Accelerator)
-}
-
-// TestCore_Status: a flag file with an invalid flag is refused as a whole, so no flag is rejected in the engine: the
-// counters of rejected flags stay at zero, and the status of the flag data counts the flag set file that cannot be
-// served as it is.
-func TestCore_Status(t *testing.T) {
-	t.Parallel()
-
-	const (
-		goodAndBad = "good:\n  variations: {a: 1}\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
-		bothBad    = "good:\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
-	)
-
-	tests := []struct {
-		name        string
-		versions    []string
-		wantInvalid int
-	}{
-		{name: "valid", versions: []string{string(flagsYAML(1))}},
-		{name: "invalid from the start", versions: []string{goodAndBad}, wantInvalid: 1},
-		{name: "same content again", versions: []string{goodAndBad, goodAndBad, goodAndBad}, wantInvalid: 1},
-		{name: "every flag invalid", versions: []string{goodAndBad, bothBad}, wantInvalid: 1},
-		{name: "fixed", versions: []string{goodAndBad, string(flagsYAML(1))}},
-		{name: "fixed then broken", versions: []string{goodAndBad, string(flagsYAML(1)), goodAndBad}, wantInvalid: 1},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			dir := t.TempDir()
-			put := filePut(t, dir)
-			opts := secretOptions(map[string]string{hookEnv: deadURL})
-			deps, harness := newDeps(t, opts)
-
-			put("flagsets/one.yaml", []byte(setFileOne))
-			put("flags/a.yaml", []byte(tt.versions[0]))
-			harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-			harness.settle(t)
-
-			for _, version := range tt.versions[1:] {
-				put("flags/a.yaml", []byte(version))
-
-				_, err := harness.core.Refresh(t.Context())
-				require.NoError(t, err)
-				harness.settle(t)
-			}
-
-			// a pass that the flag data has handled
-			_, err := harness.core.Refresh(t.Context())
-			require.NoError(t, err)
-			harness.settle(t)
-
-			status := harness.core.Status()
-			assert.Len(t, status.FlagSources.Data.Invalid, tt.wantInvalid)
-			assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedKept])
-			assert.Zero(t, status.Reloads.FlagsRejected[relaycore.RejectedDropped])
-		})
-	}
-}
-
-// The unknown fields of the flag files are logged again when the paths change while their count stays, and not when
-// the same paths come again.
-func TestCore_UnknownFieldsLogsWhenPathChangesWithSameCount(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	put := filePut(t, dir)
-
-	logs := &syncBuffer{}
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
-	deps.Logger = slog.New(slog.NewTextHandler(logs, nil))
-
-	flagWith := func(extraKey string) []byte {
-		return []byte(
-			flagName + ":\n  " + extraKey + ": secret\n  variations:\n    v: 1\n  defaultRule:\n    variation: v\n",
-		)
-	}
-
-	const line = `msg="unknown fields in flag files and segments files"`
-
-	put("flagsets/one.yaml", []byte(setFileOne))
-	put("flags/a.yaml", flagWith("extraOne"))
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	assert.Equal(t, 1, strings.Count(logs.String(), line))
-	assert.Contains(t, logs.String(), "f.extraOne")
-
-	// extraOne becomes extraTwo: the count stays 1, so the change of the path logs a new line
-	put("flags/a.yaml", flagWith("extraTwo"))
-	harness.poll(t)
-	harness.awaitGeneration(t, 2)
-
-	assert.Equal(t, 2, strings.Count(logs.String(), line))
-	assert.Contains(t, logs.String(), "f.extraTwo")
-
-	// the same count and path again logs nothing, and no value is ever logged
-	put("flags/b.yaml", []byte("# a file the flag set does not name\n"))
-	harness.poll(t)
-
-	assert.Equal(t, 2, strings.Count(logs.String(), line))
-	assert.NotContains(t, logs.String(), "secret")
-}
-
-// The unknown fields of the flag files are logged once for a kind when the count or the paths change, the paths are
-// capped, no value is ever logged, and a kind that has none again logs that it is cleared.
-func TestCore_UnknownFieldsLoggedOnChange(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	put := filePut(t, dir)
-
-	logs := &syncBuffer{}
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-	deps.Logger = slog.New(slog.NewTextHandler(logs, nil))
-
-	secretValue := testsecret.Decode("bmV2ZXItbG9nLXRoaXMtc2VjcmV0")
-
-	var extraA, extraB strings.Builder
-
-	for i := range 6 {
-		fmt.Fprintf(&extraA, "  extraFlagA%02d: %s\n", i, secretValue)
-		fmt.Fprintf(&extraB, "  extraFlagB%02d: %s\n", i, secretValue)
-	}
-
-	flagFile := func(name, extra string, value int) []byte {
-		return []byte(
-			name + ":\n" + extra + fmt.Sprintf("  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", value),
-		)
-	}
-
-	put("flags/a.yaml", flagFile(flagName, extraA.String(), 1))
-	put("flags/b.yaml", flagFile("g", extraB.String(), 1))
-	put(
-		"flagsets/one.yaml",
-		[]byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"),
-	)
-
-	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
-
-	harness.start(t, parse(t, conns+flagTail("    - {connection: src, prefix: flagsets/}\n", ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	// twelve fields in two flag files: one line for the kind, the paths capped at ten
-	text := logs.String()
-	assert.NotContains(t, text, secretValue)
-	assert.Equal(t, 1, strings.Count(text, `msg="unknown fields in flag files and segments files"`))
-	assert.Contains(t, text, `kind=flags count=12`)
-
-	assert.Equal(t, 10, strings.Count(text, ".extraFlag"), "ten of the twelve paths are logged")
-
-	// a pass that finds the same files logs nothing more
-	harness.poll(t)
-	assert.Equal(t, 1, strings.Count(logs.String(), `msg="unknown fields in flag files and segments files"`))
-
-	// a file that changes is another object (its name holds its checksum), so its paths are new: the line comes again
-	put("flags/a.yaml", flagFile(flagName, extraA.String(), 2))
-	harness.poll(t)
-	harness.awaitGeneration(t, 2)
-
-	assert.Equal(t, 2, strings.Count(logs.String(), `msg="unknown fields in flag files and segments files"`))
-
-	// files without unknown fields: cleared, once
-	put("flags/a.yaml", flagFile(flagName, "", 3))
-	put("flags/b.yaml", flagFile("g", "", 3))
-	harness.poll(t)
-	harness.awaitGeneration(t, 3)
-
-	assert.Equal(t, 1, strings.Count(logs.String(), `msg="unknown fields cleared in flag files and segments files"`))
 }
 
 func TestNewErrors(t *testing.T) {
@@ -1100,11 +987,12 @@ func TestFailedBuildReleasesTheCacheDirectory(t *testing.T) {
 }
 
 // Every setting of the flag sets that the bootstrap file accepts builds a core: the boundaries of the interval and of
-// the jitter, and the shapes of the sources.
+// the jitter, the shapes of the sources, and the settings that the file leaves out (they take the defaults).
 func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		mutate   func(*bootstrap.Config)
 		name     string
 		settings string
 	}{
@@ -1114,6 +1002,9 @@ func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 		{name: "a limit of objects", settings: "  maxObjects: 50\n"},
 		{name: "a start timeout", settings: "startTimeout: 1s\n"},
 		{name: "defaults", settings: ""},
+		{name: "settings left out", mutate: func(cfg *bootstrap.Config) {
+			cfg.FlagSets.MaxObjects, cfg.FlagSets.PollInterval, cfg.FlagSets.Jitter = nil, nil, nil
+		}},
 	}
 
 	for _, tcase := range tests {
@@ -1125,7 +1016,12 @@ func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 				"flagSets:\n  sources: [{connection: " + connName + ", prefix: sets/prod/}]\n" +
 				strings.TrimSuffix(tcase.settings, "")
 
-			core, err := relaycore.New(t.Context(), parse(t, doc, secretOptions(nil)), &relaycore.Deps{})
+			cfg := parse(t, doc, secretOptions(nil))
+			if tcase.mutate != nil {
+				tcase.mutate(cfg)
+			}
+
+			core, err := relaycore.New(t.Context(), cfg, &relaycore.Deps{})
 			require.NoError(t, err)
 			require.NoError(t, core.Shutdown(t.Context()))
 		})
@@ -1160,7 +1056,11 @@ func TestNew_SegmentKinds(t *testing.T) {
 			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.Contains(t, err.Error(), `"redis"`)
+				require.EqualError(
+					t,
+					err,
+					`segment store kinds: two kinds of segment store have the same type: "redis"`,
+				)
 
 				return
 			}
@@ -1171,27 +1071,47 @@ func TestNew_SegmentKinds(t *testing.T) {
 	}
 }
 
-// The core has the ledger of the usage counters; it counts only while an exporter takes usage records, and the file of
-// the test has none.
-func TestCore_Usage(t *testing.T) {
-	t.Parallel()
-
-	dir := t.TempDir()
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-	pub := twoSets(t, filePut(t, dir))
-	pub.publish()
-
-	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	require.NotNil(t, harness.core.Usage())
-	assert.False(t, harness.core.Usage().Enabled())
-	assert.Zero(t, harness.core.Status().Events.Usage)
-}
-
 func canarySecret() string {
 	return testsecret.Decode("Q0FOQVJZLVNFQ1JFVC1WQUxVRQ==")
+}
+
+// hookCall is the call of the webhook notifier that tells the flags of the body.
+func hookCall(flags string) memhttp.Request {
+	return memhttp.Request{
+		Header: http.Header{"Content-Type": {"application/json"}},
+		Method: http.MethodPost,
+		URL:    hookURL,
+		Body:   `{"meta":{"hostname":"host"},"flags":` + flags + `}`,
+	}
+}
+
+// hookAdded is the flags of a call that adds the flag f with the value.
+func hookAdded(value int) string {
+	return fmt.Sprintf(`{"deleted":{},"added":{"f":{"variations":{"v":%d},"defaultRule":{"variation":"v"},`+
+		`"trackEvents":true}},"updated":{}}`, value)
+}
+
+// hookUpdated is the flags of a call that changes the flag f from one value to another.
+func hookUpdated(from, to int) string {
+	flag := `{"variations":{"v":%d},"defaultRule":{"variation":"v"},"trackEvents":true}`
+
+	return `{"deleted":{},"added":{},"updated":{"f":{"old_value":` + fmt.Sprintf(flag, from) +
+		`,"new_value":` + fmt.Sprintf(flag, to) + `}}}`
+}
+
+// hookCalls are the calls that the network received, by body, with the host name of the machine replaced.
+func hookCalls(network *memhttp.Net) []memhttp.Request {
+	host, err := os.Hostname()
+	if err != nil {
+		host = "unknown"
+	}
+
+	calls := network.Requests()
+	for i := range calls {
+		calls[i].Body = strings.Replace(calls[i].Body, `"hostname":"`+host+`"`, `"hostname":"host"`, 1)
+	}
+
+	slices.SortFunc(calls, func(a, b memhttp.Request) int { return strings.Compare(a.Body, b.Body) })
+
+	return calls
 }

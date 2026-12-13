@@ -2,10 +2,11 @@ package relaycore_test
 
 import (
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
@@ -16,154 +17,127 @@ const (
 	fileSetOne = "control/" + pathSetOne
 	fileSetTwo = "control/" + pathSetTwo
 
-	reasonNotFlagSet    = "not a flag set file"
-	reasonObjectInvalid = "the object is not valid"
-
 	futureSegments = "apiVersion: semaphore/v9\nkind: Segments\nsegments:\n  - name: beta\n    members: [alice]\n"
 	goodSegments   = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [alice]\n"
 )
 
+// problem is a flag set file that the flag data refuses.
+func problem(file, reason string, kept bool) flagdata.Problem {
+	return flagdata.Problem{File: file, Reason: reason, Kind: flagdata.ProblemInvalid, KeptPrevious: kept}
+}
+
 // A document that names a version this relay does not read is refused whole by the flag data, and the other documents
-// of the pass go on.
+// of the pass go on. A flag set that was served and then published with an unsupported version keeps serving what it
+// had, and says so; a supported version clears the problem.
 func TestCore_UnsupportedVersion(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		files map[string]string
-		// wantRoutes is the route of each API key after the first pull.
-		wantRoutes map[string]flagruntime.Route
-		// wantInvalid are the files the flag data reports, by key, with what it kept.
-		wantInvalid map[string]bool
-		name        string
-		// wantReason is in the reason of each problem: a flag set file has no apiVersion field, so a header is
-		// an unknown field.
-		wantReason  string
+		// wantServes is the value that each API key reaches after the first pull (nil: no flag set).
+		wantServes  map[string]any
+		wantInvalid []flagdata.Problem
 		wantFlagSet int
-	}{
-		{
-			name:        "the only flag set file has an unsupported version",
+	}
+
+	rows(t, map[string]row{
+		"the only flag set file has an unsupported version": {
 			files:       map[string]string{pathSetOne: futureFlagSet()},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteUnknown},
-			wantInvalid: map[string]bool{fileSetOne: false},
-			wantReason:  reasonNotFlagSet,
+			wantServes:  map[string]any{apiKeyOne(): nil},
+			wantInvalid: []flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", false)},
 		},
-		{
-			name: "every flag set file has an unsupported version",
+		"every flag set file has an unsupported version": {
 			files: map[string]string{
 				pathSetOne: futureFlagSet(),
 				pathSetTwo: "apiVersion: semaphore/v9\n" + setFileTwo(),
 			},
-			wantRoutes: map[string]flagruntime.Route{
-				apiKeyOne(): flagruntime.RouteUnknown, apiKeyTwo(): flagruntime.RouteUnknown,
+			wantServes: map[string]any{apiKeyOne(): nil, apiKeyTwo(): nil},
+			wantInvalid: []flagdata.Problem{
+				problem(fileSetOne, "not a flag set file: line 1: unknown field", false),
+				problem(fileSetTwo, "not a flag set file: line 1: unknown field", false),
 			},
-			wantInvalid: map[string]bool{fileSetOne: false, fileSetTwo: false},
-			wantReason:  reasonNotFlagSet,
 		},
-		{
-			name:  "one of two flag set files has an unsupported version",
-			files: map[string]string{pathSetOne: futureFlagSet(), pathSetTwo: setFileTwo()},
-			wantRoutes: map[string]flagruntime.Route{
-				apiKeyOne(): flagruntime.RouteUnknown, apiKeyTwo(): flagruntime.RouteFlagSet,
-			},
-			wantInvalid: map[string]bool{fileSetOne: false},
-			wantReason:  reasonNotFlagSet,
+		"one of two flag set files has an unsupported version": {
+			files:       map[string]string{pathSetOne: futureFlagSet(), pathSetTwo: setFileTwo()},
+			wantServes:  map[string]any{apiKeyOne(): nil, apiKeyTwo(): 2},
+			wantInvalid: []flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", false)},
 			wantFlagSet: 1,
 		},
-		{
-			name:        "a segments file with an unsupported version refuses the flag set that names it",
-			files:       map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": futureSegments},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteUnknown},
-			wantInvalid: map[string]bool{fileSetOne: false},
-			wantReason:  reasonObjectInvalid,
+		"a segments file with an unsupported version refuses the flag set that names it": {
+			files:      map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": futureSegments},
+			wantServes: map[string]any{apiKeyOne(): nil},
+			wantInvalid: []flagdata.Problem{
+				problem(fileSetOne, "segments control/segments/s.yaml: the object is not valid", false),
+			},
 		},
-		{
-			name:        "a supported segments file raises nothing",
+		"a supported segments file raises nothing": {
 			files:       map[string]string{pathSetOne: setWithSegment(), "segments/s.yaml": goodSegments},
-			wantRoutes:  map[string]flagruntime.Route{apiKeyOne(): flagruntime.RouteFlagSet},
-			wantInvalid: map[string]bool{},
+			wantServes:  map[string]any{apiKeyOne(): 1},
 			wantFlagSet: 1,
 		},
-	}
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		dir := t.TempDir()
+		put := filePut(t, dir)
 
-			dir := t.TempDir()
-			put := filePut(t, dir)
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL})
+		put("flags/a.yaml", flagsYAML(1))
+		put("flags/b.yaml", flagsYAML(2))
 
-			put("flags/a.yaml", flagsYAML(1))
-			put("flags/b.yaml", flagsYAML(2))
+		for key, text := range tt.files {
+			put(key, []byte(text))
+		}
 
-			for key, text := range tt.files {
-				put(key, []byte(text))
+		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), &flagStore{bubble: true})
+		harness.awaitFirstPull(t)
+
+		data := harness.core.Status().FlagSources.Data
+
+		assert.True(t, data.Ready, "a refused document never keeps the relay from being ready")
+		assert.Equal(t, tt.wantFlagSet, data.FlagSets)
+		assert.ElementsMatch(t, tt.wantInvalid, data.Invalid)
+
+		for key, want := range tt.wantServes {
+			route := flagruntime.RouteFlagSet
+			if want == nil {
+				route = flagruntime.RouteUnknown
 			}
 
-			harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{})
-
-			harness.awaitFirstPull(t)
-
-			data := harness.core.Status().FlagSources.Data
-
-			assert.True(t, data.Ready, "a refused document never keeps the relay from being ready")
-			assert.Equal(t, tt.wantFlagSet, data.FlagSets)
-
-			gotInvalid := map[string]bool{}
-			for _, problem := range data.Invalid {
-				gotInvalid[problem.File] = problem.KeptPrevious
-			}
-
-			assert.Equal(t, tt.wantInvalid, gotInvalid)
-
-			for _, problem := range data.Invalid {
-				assert.Contains(t, problem.Reason, tt.wantReason, problem.File)
-			}
-
-			for key, want := range tt.wantRoutes {
-				_, route := harness.value(key)
-				assert.Equal(t, want, route, key)
-			}
-		})
-	}
+			harness.wantServes(t, key, route, want)
+		}
+	})
 }
 
 // A flag set that was served and then published with an unsupported version keeps serving what it had, and says so.
 func TestCore_UnsupportedVersion_KeepsLastGood(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		put := filePut(t, dir)
 
-	dir := t.TempDir()
-	put := filePut(t, dir)
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL})
+		put("flags/a.yaml", flagsYAML(1))
+		put(pathSetOne, []byte(setFileOne))
 
-	put("flags/a.yaml", flagsYAML(1))
-	put(pathSetOne, []byte(setFileOne))
+		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), &flagStore{bubble: true})
+		harness.awaitFirstPull(t)
+		harness.wantServes(t, apiKeyOne(), flagruntime.RouteFlagSet, 1)
 
-	harness := startFlags(t, fileDoc(dir, ""), opts, &flagStore{})
-	harness.awaitFirstPull(t)
+		put(pathSetOne, []byte(futureFlagSet()))
+		harness.poll(t)
 
-	got, route := harness.value(apiKeyOne())
-	require.Equal(t, flagruntime.RouteFlagSet, route)
-	require.EqualValues(t, 1, got)
+		// the last good version is still served
+		assert.Equal(
+			t,
+			[]flagdata.Problem{problem(fileSetOne, "not a flag set file: line 1: unknown field", true)},
+			harness.invalid(),
+		)
+		harness.wantServes(t, apiKeyOne(), flagruntime.RouteFlagSet, 1)
 
-	put(pathSetOne, []byte(futureFlagSet()))
-	harness.poll(t)
+		put(pathSetOne, []byte(setFileOne))
+		harness.poll(t)
 
-	problems := harness.core.Status().FlagSources.Data.Invalid
-	require.Len(t, problems, 1)
-	assert.Equal(t, fileSetOne, problems[0].File)
-	assert.True(t, problems[0].KeptPrevious, "the last good version is still served")
-
-	got, route = harness.value(apiKeyOne())
-	assert.Equal(t, flagruntime.RouteFlagSet, route)
-	assert.EqualValues(t, 1, got)
-
-	put(pathSetOne, []byte(setFileOne))
-	harness.poll(t)
-
-	assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid, "a supported version clears the problem")
+		assert.Empty(t, harness.invalid(), "a supported version clears the problem")
+	})
 }
 
 // apiKeyOne returns the fake value that the tests use.
