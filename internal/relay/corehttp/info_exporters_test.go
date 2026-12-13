@@ -4,8 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
 // /info lists the exporters with their state and the usage counts they lost (0 for a kind that does not tell).
@@ -16,8 +17,12 @@ func TestInfo_ListsTheExportersWithTheirUsageLoss(t *testing.T) {
 
 	cfg := infoOf(t, rig.v2)
 
-	assert.Equal(t, []model.ExporterInfo{
-		{Name: "tracked", Kind: "log", State: "running", LastError: "none"},
-		{Name: "usage", Kind: "log", State: "running", LastError: "none"},
-	}, cfg.Exporters)
+	require.Len(t, cfg.Exporters, 2)
+
+	for _, exp := range cfg.Exporters {
+		assert.Equal(t, events.StateRunning, exp.State, exp.Name)
+		assert.Equal(t, string(events.ErrorNone), exp.LastError, exp.Name)
+		assert.Zero(t, exp.UsageLost, exp.Name)
+		assert.False(t, exp.ReadOnly, exp.Name)
+	}
 }

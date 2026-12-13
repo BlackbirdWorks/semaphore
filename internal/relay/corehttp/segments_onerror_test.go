@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -31,6 +32,17 @@ match-flag:
 func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 	t.Parallel()
 
+	// answer is the whole body of the answer of an evaluation that ended with a failed lookup
+	answer := func(flag string, value bool, reason, variant, rule string) string {
+		meta := `{"semaphore_segmentStatus":"STORE_ERROR"}`
+		if rule != "" {
+			meta = `{"evaluatedRuleName":"` + rule + `","semaphore_segmentStatus":"STORE_ERROR"}`
+		}
+
+		return fmt.Sprintf(`{"key":%q,"value":%t,"reason":%q,"variant":%q,"metadata":%s}`,
+			flag, value, reason, variant, meta)
+	}
+
 	tests := []struct {
 		name    string
 		onError string
@@ -38,20 +50,20 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 		want    string
 	}{
 		{
-			name: "default is not a member", flag: "dyn-flag",
-			want: `{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"STORE_ERROR"}}`,
+			name: "default is not a member", flag: parityDynFlag,
+			want: answer(parityDynFlag, false, "STATIC", "off", ""),
 		},
 		{
-			name: "member", onError: "member", flag: "dyn-flag",
-			want: `{"key":"dyn-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_segmentStatus":"STORE_ERROR"}}`,
+			name: "member", onError: "member", flag: parityDynFlag,
+			want: answer(parityDynFlag, true, "TARGETING_MATCH", "on", "audience"),
 		},
 		{
-			name: "unknown skips the rule", onError: "unknown", flag: "dyn-flag",
-			want: `{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"STORE_ERROR"}}`,
+			name: "unknown skips the rule", onError: unknownKey, flag: parityDynFlag,
+			want: answer(parityDynFlag, false, "STATIC", "off", ""),
 		},
 		{
-			name: "unknown with a rule that matches on error", onError: "unknown", flag: "match-flag",
-			want: `{"key":"match-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_segmentStatus":"STORE_ERROR"}}`,
+			name: "unknown with a rule that matches on error", onError: unknownKey, flag: "match-flag",
+			want: answer("match-flag", true, "TARGETING_MATCH", "on", "audience"),
 		},
 	}
 

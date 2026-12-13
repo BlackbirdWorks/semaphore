@@ -32,12 +32,12 @@ type cancelRow struct {
 	timeout time.Duration
 	// callerBound gives the context of the caller a deadline of its own, far before the call timeout.
 	callerBound time.Duration
-	wantClass   valkeysegment.Class
-	cancel      bool
-	// withDeadline gives the context of the caller a deadline far behind the call timeout.
-	withDeadline bool
 	// connWrite is the timeout of the connection (zero: the default); it ends a call on its own, before both deadlines
 	connWrite time.Duration
+	wantClass valkeysegment.Class
+	cancel    bool
+	// withDeadline gives the context of the caller a deadline far behind the call timeout.
+	withDeadline bool
 	// autoOnly runs the row with pipelining auto only
 	autoOnly bool
 }

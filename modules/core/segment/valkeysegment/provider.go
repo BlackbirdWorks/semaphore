@@ -372,6 +372,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 type result struct {
 	ctx      context.Context //nolint:containedctx // the scratch of one call, never stored
 	callCtx  context.Context //nolint:containedctx // the scratch of one call, never stored
+	callerDl time.Time       // the deadline of the caller: it is the caller's by deadline only once that instant passed
 	answered int
 	failed   int
 	class    Class
@@ -382,8 +383,6 @@ type result struct {
 	// budget: the deadline of ctx is the budget of the relay for this call ([segment.IsBudget]): a store that is too
 	// slow for it is a timeout of the store, never an affair of the caller
 	budget bool
-	// callerDl is the deadline of the caller: a call is the caller's by deadline only once that instant has passed
-	callerDl time.Time
 	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
 	deadlineRace bool
 }
@@ -443,11 +442,11 @@ func (r *result) callerDeadline() bool {
 // bounds the call, so the store that did not answer in time is a timeout.
 func (r *result) callerErr() error {
 	err := r.ctx.Err()
-	if r.budget && errors.Is(err, context.DeadlineExceeded) {
+	if err == nil || (r.budget && errors.Is(err, context.DeadlineExceeded)) {
 		return nil
 	}
 
-	return err
+	return fmt.Errorf("valkey segment: caller: %w", err)
 }
 
 func (r *result) fail(n int, class Class) {
