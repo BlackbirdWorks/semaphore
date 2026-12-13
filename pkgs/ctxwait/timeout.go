@@ -26,6 +26,12 @@ func WithTimeoutUnbound(parent context.Context, timeout time.Duration) (context.
 	timer := time.AfterFunc(timeout, func() { cancel(context.DeadlineExceeded) })
 	stopParent := context.AfterFunc(parent, func() { cancel(context.Cause(parent)) })
 
+	// a parent that has ended already ends the context before it is returned: AfterFunc runs its function on a
+	// goroutine of its own, and a call that starts at once must not run against a context that is not ended yet
+	if parent.Err() != nil {
+		cancel(context.Cause(parent))
+	}
+
 	return ctx, func() {
 		stopParent()
 		timer.Stop()

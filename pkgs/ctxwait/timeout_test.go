@@ -66,3 +66,18 @@ func TestWithTimeoutUnbound(t *testing.T) {
 		})
 	}
 }
+
+// A parent that has ended before the call makes a context that has ended when it is returned, with the cause of the
+// parent.
+func TestWithTimeoutUnboundParentEndedBefore(t *testing.T) {
+	t.Parallel()
+
+	parent, cancelParent := context.WithCancelCause(t.Context())
+	cancelParent(context.DeadlineExceeded)
+
+	ctx, cancel := ctxwait.WithTimeoutUnbound(parent, time.Hour)
+	defer cancel()
+
+	require.Error(t, ctx.Err(), "ended when returned")
+	assert.ErrorIs(t, context.Cause(ctx), context.DeadlineExceeded)
+}

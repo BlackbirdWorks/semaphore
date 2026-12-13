@@ -3,6 +3,7 @@ package valkeysegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -334,8 +335,42 @@ func TestAConnectionCutInsideABatch(t *testing.T) {
 				err,
 			)
 			assert.Equal(t, tt.wantStates, states(lookups))
-			assert.Equal(t, map[string]uint64{"unavailable": 1}, counters.Snapshot().Failures)
+			assert.Equal(t, map[string]uint64{healthUnavailable: 1}, counters.Snapshot().Failures)
 		})
+	}
+}
+
+// A transaction is one batch: a connection cut anywhere inside it fails every lookup of the call, so that no segment
+// is answered from a half batch (a member that the half batch did not reach is never read as not a member).
+func TestAConnectionCutInsideATransactionFailsTheWholeCall(t *testing.T) {
+	t.Parallel()
+
+	for _, pipelining := range []valkeysegment.Pipelining{valkeysegment.PipeliningAuto, valkeysegment.PipeliningAlways} {
+		for cut := range 4 {
+			t.Run(fmt.Sprintf("%s/cut after %d", pipelining, cut), func(t *testing.T) {
+				t.Parallel()
+
+				srv := loaded(t)
+				counters := &valkeysegment.Counters{}
+				opts := atomicOptions(counters)
+				opts.Pipelining = pipelining
+				prov := newProvider(t, srv, opts)
+
+				require.NoError(t, prov.Init(context.Background()))
+				srv.CutAfter(cut)
+
+				lookups := []segment.Lookup{lk(segFlags, idAlice), lk(segBeta, idAlice), lk(segFlags, "zed")}
+				err := prov.Contains(context.Background(), lookups)
+
+				assert.Equal(
+					t,
+					&valkeysegment.LookupError{Class: valkeysegment.ClassUnavailable, Failed: 3, Total: 3},
+					err,
+				)
+				assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown, segment.Unknown}, states(lookups))
+				assert.Equal(t, map[string]uint64{healthUnavailable: 1}, counters.Snapshot().Failures)
+			})
+		}
 	}
 }
 
