@@ -83,10 +83,11 @@ func (b Builder) redisExporter(
 	}
 
 	return builtExporter{
-		Exporter: built,
-		closer:   built,
-		usage:    redisUsageSource(built, readDial, ret, b),
-		readOnly: built.ReadOnly,
+		Exporter:  built,
+		closer:    built,
+		usage:     redisUsageSource(built, readDial, ret, b),
+		readOnly:  built.ReadOnly,
+		usageLost: built.Dropped,
 	}, nil
 }
 

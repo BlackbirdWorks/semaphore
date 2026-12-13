@@ -529,7 +529,7 @@ func TestExporter_Export_ReplyIsReducedToItsCode(t *testing.T) {
 				assert.Zero(t, exp.Dropped(), "a refusal that may pass loses nothing")
 			} else {
 				require.NoError(t, err, "a refusal for good drops the counts and does not fail the flush")
-				assert.Equal(t, int64(2), exp.Dropped(), "the hourly and the daily count are lost")
+				assert.Equal(t, int64(1), exp.Dropped(), "one use is lost once, though two counts miss it")
 				assert.Equal(t, 1, logs.FilterMessageSnippet("refuses for good").Len())
 			}
 

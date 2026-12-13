@@ -28,7 +28,20 @@ func buildOps(
 
 	cutoff := usagefold.Cutoff(now, horizon)
 
+	// every use is in an hourly and in a daily bucket: the hourly ones name the daily one that holds the same uses
+	rollup := map[string]string{}
+
+	for _, held := range set.Hours {
+		hour := keys.HourBucket(name, held.Start)
+		rollup[hour.Key] = keys.DayBucket(name, hour.Start).Key
+	}
+
 	for _, held := range set.KeyedBuckets(keys, name) {
+		group, hourly := rollup[held.Key]
+		if !hourly {
+			group = held.Key
+		}
+
 		for _, flag := range held.FlagKeys() {
 			ops = append(ops, Op{
 				Kind:      OpHIncrBy,
@@ -36,6 +49,7 @@ func buildOps(
 				Field:     flag,
 				Increment: held.Counts[flag],
 				Weight:    held.Counts[flag],
+				Rollup:    group,
 			})
 		}
 

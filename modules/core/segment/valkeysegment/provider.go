@@ -372,10 +372,30 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 type result struct {
 	ctx      context.Context //nolint:containedctx // the scratch of one call, never stored
 	callCtx  context.Context //nolint:containedctx // the scratch of one call, never stored
+	callerDl time.Time       // the deadline of the caller: it is the caller's by deadline only once that instant passed
 	answered int
 	failed   int
 	class    Class
 	closed   bool // the provider was shut down when the call ended
+	// callerBound: the deadline of the caller is no later than the deadline of the call, so a deadline that ended the
+	// call is the caller's (decided from the contexts, never from which error reached the provider first)
+	callerBound bool
+	// budget: the deadline of ctx is the budget of the relay for this call ([segment.IsBudget]): a store that is too
+	// slow for it is a timeout of the store, never an affair of the caller
+	budget bool
+	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
+	deadlineRace bool
+}
+
+// newResult starts the reading of the replies of one call.
+func newResult(ctx, callCtx context.Context, closed bool) result {
+	callerDl, hasCaller := ctx.Deadline()
+	callDl, hasCall := callCtx.Deadline()
+
+	budget := segment.IsBudget(ctx)
+
+	return result{ctx: ctx, callCtx: callCtx, closed: closed, budget: budget, callerDl: callerDl,
+		callerBound: !budget && hasCaller && hasCall && !callerDl.After(callDl)}
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport or context error and not an error
@@ -400,14 +420,35 @@ func isTransportErr(err error) bool {
 func (r *result) classify(err error) Class {
 	_, isReply := valkey.IsValkeyErr(err)
 
-	return redisproto.Classify(err,
-		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
-		redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
+	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
+	// the connection, which can be shorter) is the store's, however the deadlines are ordered
+	bound := r.callerBound && !time.Now().Before(r.callerDl)
+	call := redisproto.Call{Caller: r.callerErr(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: bound}
+	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
+
+	if class == ClassCanceled && call.Caller == nil && bound && redisproto.DeadlineError(err, call) {
+		r.deadlineRace = true
+	}
+
+	return class
 }
 
-// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
-func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && redisproto.CallerDeadline(r.ctx.Err())
+// callerDeadline tells that a call that ended with class (the class of its failure, from [result.classify] or
+// [result.fail]) ended as a class of the caller (ClassCanceled) because its deadline passed. Lookups and Init ask
+// it the same way, with the class they decided.
+func (r *result) callerDeadline(class Class) bool {
+	return class == ClassCanceled && (redisproto.CallerDeadline(r.callerErr()) || r.deadlineRace)
+}
+
+// callerErr is the error of the context of the caller. The end of the budget of the relay is not one: the relay
+// bounds the call, so the store that did not answer in time is a timeout.
+func (r *result) callerErr() error {
+	err := r.ctx.Err()
+	if err == nil || (r.budget && errors.Is(err, context.DeadlineExceeded)) {
+		return nil
+	}
+
+	return fmt.Errorf("valkey segment: caller: %w", err)
 }
 
 func (r *result) fail(n int, class Class) {
@@ -1231,7 +1272,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	obs.RoundTrips = trips
 
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := newResult(ctx, callCtx, p.closed.Load())
 	res.read(lookups, steps, replies)
 
 	obs.Answered = res.answered
@@ -1243,7 +1284,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(res.class), Failed: res.failed,
 		Total: len(lookups)}
 }
 

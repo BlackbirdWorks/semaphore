@@ -169,7 +169,8 @@ ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +
   flush. The relay keeps the counts and tries again. A password rotation can lose counts if `retry.onExhausted` is
   `drop`, if the outage fills the event store, or if a failing set is dropped at the memory limit (below).
 - A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
-  flag set in that flush; a key of another type loses only that command's count. A warning gives the error code.
+  flag set in that flush; a key of another type loses only that command's count. A use is in an hourly and a daily count and
+  is lost once in `Dropped` (and `usageLost`) when either count, or both, is refused. A warning gives the error code.
   A refused command that carries no count (the expiry, the last-use key, the marker) is skipped and logs "the usage exporter runs without a command that the store refuses for good: no count is lost", with the command name and the error code; "drops counts" is logged only when counts were lost (`exporter/kvusage/state.go:370`).
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.

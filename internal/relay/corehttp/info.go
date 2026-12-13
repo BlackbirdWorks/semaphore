@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
@@ -83,6 +84,7 @@ func configInfo(status *relaycore.Status) model.ConfigInfo {
 	info.MongoDBWatches = mongoDBWatchInfo(status.MongoDBWatches)
 	info.Incremental = incrementalInfo(status.Incremental)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
+	info.Exporters = exporterInfo(status.Events.Exporters)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
 	info.UnknownFields = UnknownFieldsInfo(status)
@@ -467,6 +469,20 @@ func incrementalInfo(stores []relaycore.IncrementalStatus) []model.IncrementalIn
 
 	for _, one := range stores {
 		out = append(out, model.IncrementalInfo{Connection: one.Connection, Files: one.Files})
+	}
+
+	return out
+}
+
+func exporterInfo(exporters []events.ExporterStatus) []model.ExporterInfo {
+	out := make([]model.ExporterInfo, 0, len(exporters))
+
+	for i := range exporters {
+		exp := &exporters[i]
+		out = append(out, model.ExporterInfo{
+			Name: exp.Name, Kind: exp.Kind, State: exp.State, LastError: string(exp.LastError), Queued: exp.Queued,
+			UsageLost: exp.UsageLost, ReadOnly: exp.ReadOnly,
+		})
 	}
 
 	return out

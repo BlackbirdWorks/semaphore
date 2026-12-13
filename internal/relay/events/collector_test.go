@@ -121,6 +121,7 @@ func TestCollector(t *testing.T) {
 		"semaphore_exporter_enqueued_events_total", "semaphore_exporter_exported_events_total",
 		"semaphore_exporter_flush_duration_seconds", "semaphore_exporter_flush_failures_total",
 		"semaphore_exporter_queued_events", "semaphore_exporter_read_only", "semaphore_exporter_state",
+		"semaphore_exporter_usage_lost_total",
 		"semaphore_exporter_waiting_events",
 		"semaphore_notifier_changes_total", "semaphore_notifier_queued_changes",
 	}

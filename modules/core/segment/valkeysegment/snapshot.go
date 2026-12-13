@@ -66,7 +66,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 
 	err := results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
-		res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+		res := newResult(ctx, callCtx, p.closed.Load())
 		p.record(res.classify(err))
 
 		if isWrongType(err) {
