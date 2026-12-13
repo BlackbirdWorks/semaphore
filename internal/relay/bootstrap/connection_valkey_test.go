@@ -106,36 +106,52 @@ func TestConnection_MaxRequestsPerSecond_Valkey(t *testing.T) {
 }
 
 // The readRetry block of a valkey or redis connection takes a retry count from 0 to 10 and a backoff up to 10s; it sits
-// next to the retry flag of the valkey client, which keeps its meaning. A value outside the bounds, of the wrong type or
-// a key that is not known is refused with the path of the key.
+// next to the retry flag of the valkey client, which keeps its meaning. A value outside the bounds, of the wrong type
+// or a key that is not known is refused.
 func TestConnection_ReadRetry(t *testing.T) {
 	t.Parallel()
 
 	const (
-		valkey = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
-		redis  = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
+		pathReadRetry = "connections.c.readRetry.retry"
+		valkey        = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
+		redis         = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
 	)
 
 	tests := []struct {
+		wantErr   error
+		wantRetry *int
 		name      string
 		doc       string
-		wantErr   error
 		wantPath  string
-		wantRetry *int
 		wantPause bootstrap.Duration
 	}{
-		{name: "valkey, both", doc: valkey + "    readRetry: {retry: 5, backoff: 250ms}\n", wantRetry: new(5), wantPause: 250e6},
+		{
+			name: "valkey, both", doc: valkey + "    readRetry: {retry: 5, backoff: 250ms}\n", wantRetry: new(5),
+			wantPause: 250e6,
+		},
 		{name: "valkey, no retry", doc: valkey + "    readRetry: {retry: 0}\n", wantRetry: new(0)},
-		{name: "valkey, the bounds", doc: valkey + "    readRetry: {retry: 10, backoff: 10s}\n", wantRetry: new(10), wantPause: 10e9},
-		{name: "valkey, with its own retry flag", doc: valkey + "    retry: true\n    readRetry: {retry: 1}\n", wantRetry: new(1)},
-		{name: "redis, both", doc: redis + "    readRetry: {retry: 2, backoff: 1s}\n", wantRetry: new(2), wantPause: 1e9},
+		{
+			name: "valkey, the bounds", doc: valkey + "    readRetry: {retry: 10, backoff: 10s}\n", wantRetry: new(10),
+			wantPause: 10e9,
+		},
+		{
+			name:      "valkey, with its own retry flag",
+			doc:       valkey + "    retry: true\n    readRetry: {retry: 1}\n",
+			wantRetry: new(1),
+		},
+		{
+			name:      "redis, both",
+			doc:       redis + "    readRetry: {retry: 2, backoff: 1s}\n",
+			wantRetry: new(2),
+			wantPause: 1e9,
+		},
 		{
 			name: "negative retry", doc: valkey + "    readRetry: {retry: -1}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.readRetry.retry",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathReadRetry,
 		},
 		{
 			name: "too many retries", doc: valkey + "    readRetry: {retry: 11}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.readRetry.retry",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathReadRetry,
 		},
 		{
 			name: "negative backoff", doc: valkey + "    readRetry: {backoff: -1s}\n",
@@ -150,12 +166,18 @@ func TestConnection_ReadRetry(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.readRetry.backoff",
 		},
 		{
-			name: "redis, too many retries", doc: redis + "    readRetry: {retry: 11}\n", wantErr: bootstrap.ErrInvalidValue,
-			wantPath: "connections.c.readRetry.retry",
+			name:     "redis, too many retries",
+			doc:      redis + "    readRetry: {retry: 11}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: pathReadRetry,
 		},
 		{name: "retry as text", doc: valkey + "    readRetry: {retry: three}\n", wantErr: bootstrap.ErrInvalidValue},
-		{name: "backoff as a bare number", doc: valkey + "    readRetry: {backoff: 5}\n", wantErr: bootstrap.ErrInvalidDuration},
-		{name: "an unknown key", doc: valkey + "    readRetry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
+		{
+			name:    "backoff as a bare number",
+			doc:     valkey + "    readRetry: {backoff: 5}\n",
+			wantErr: bootstrap.ErrInvalidDuration,
+		},
+		{name: nameUnknownKey, doc: valkey + "    readRetry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
 	}
 
 	for _, tt := range tests {
@@ -182,6 +204,7 @@ func TestConnection_ReadRetry(t *testing.T) {
 			conn := cfg.Connections["c"]
 
 			read := readRetryOf(conn)
+
 			if tt.wantRetry == nil && tt.wantPause == 0 {
 				return
 			}

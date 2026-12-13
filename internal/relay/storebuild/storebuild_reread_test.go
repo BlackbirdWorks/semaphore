@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const cacheAddress = "cache.example.com:6379"
+
 // The readRetry block of a redis or valkey connection reaches the store: values outside the bounds are refused when
 // the store is made, and the bounds themselves build.
 func TestStore_ReadRetryReachesTheStore(t *testing.T) {
@@ -25,7 +27,10 @@ func TestStore_ReadRetryReachesTheStore(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "unset"},
-		{name: "retry and backoff", read: &bootstrap.ReadRetry{Retry: new(0), Backoff: new(bootstrap.Duration(time.Second))}},
+		{
+			name: "retry and backoff",
+			read: &bootstrap.ReadRetry{Retry: new(0), Backoff: new(bootstrap.Duration(time.Second))},
+		},
 		{name: "negative retry", read: &bootstrap.ReadRetry{Retry: new(-1)}, wantErr: true},
 		{name: "too many retries", read: &bootstrap.ReadRetry{Retry: new(11)}, wantErr: true},
 		{
@@ -38,7 +43,7 @@ func TestStore_ReadRetryReachesTheStore(t *testing.T) {
 		t.Run("redis "+tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			conn := &bootstrap.RedisConnection{Addresses: []string{"cache.example.com:6379"}, ReadRetry: tt.read}
+			conn := &bootstrap.RedisConnection{Addresses: []string{cacheAddress}, ReadRetry: tt.read}
 
 			store, err := storebuild.Redis(conn, options(nil, nil), tracing.Providers{})
 			if tt.wantErr {
@@ -56,7 +61,7 @@ func TestStore_ReadRetryReachesTheStore(t *testing.T) {
 			t.Parallel()
 
 			conn := &bootstrap.ValkeyConnection{
-				Addresses: []string{"cache.example.com:6379"}, Pipelining: bootstrap.PipeliningAuto, ReadRetry: tt.read,
+				Addresses: []string{cacheAddress}, Pipelining: bootstrap.PipeliningAuto, ReadRetry: tt.read,
 			}
 
 			store, err := storebuild.Valkey(conn, options(nil, nil), tracing.Providers{})

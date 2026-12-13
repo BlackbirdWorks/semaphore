@@ -76,8 +76,9 @@ func TestValkeyStore_Get_EmptyAnswerRace(t *testing.T) {
 }
 
 // A key that changes on every attempt of the read ends the pass with the reason "changing", not a generic server error:
-// [ErrChanged] stays the cause, the read stops after four attempts, the first and the three that the default allows (one STRLEN and one EXISTS each), and sends nothing
-// more, and a key that steadies on the last attempt is served.
+// [ErrChanged] stays the cause, the read stops after the attempts that the connection allows (four by default: the
+// first and three retries, one STRLEN and one EXISTS each) and sends nothing more, and a key that steadies on the last
+// attempt is served.
 func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 	t.Parallel()
 

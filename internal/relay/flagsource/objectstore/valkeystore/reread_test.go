@@ -42,7 +42,11 @@ func TestValkeyStore_New_ReadRetryBounds(t *testing.T) {
 
 			stub := dialtest.StartStub(t, nil, nil)
 
-			conf := &valkeystore.Config{Dial: func() (valkey.Client, error) { return valkey.NewClient(optionsOn([]string{stub.Address()}, nil)) }, Retry: tt.retry, Backoff: tt.backoff}
+			conf := &valkeystore.Config{
+				Dial:    func() (valkey.Client, error) { return valkey.NewClient(optionsOn([]string{stub.Address()}, nil)) },
+				Retry:   tt.retry,
+				Backoff: tt.backoff,
+			}
 
 			store, err := valkeystore.New(conf)
 

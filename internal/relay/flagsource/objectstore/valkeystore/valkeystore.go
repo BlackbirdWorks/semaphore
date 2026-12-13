@@ -27,6 +27,9 @@ type Config struct {
 	// the first read (and again at the next read after a failure), so that a server that is down at the start does not
 	// stop it. The store owns the client: Close closes it.
 	Dial func() (valkey.Client, error)
+	// Retry is how many times a batch is read again, after the first attempt, when a value grew while it was read.
+	// Nil means [storekit.DefaultRereads] (3), zero means no second attempt; the most is [storekit.MaxRereads].
+	Retry *int
 	// FlagFiles are the virtual flag files of the layout of GO Feature Flag.
 	FlagFiles []FlagFile
 	// Timing sets the overlap, the backstop interval and the elapsed source of the flag files that read only what
@@ -36,9 +39,6 @@ type Config struct {
 	// RequestTimeout bounds one Get or List, every command of it together. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
-	// Retry is how many times a batch is read again, after the first attempt, when a value grew while it was read.
-	// Nil means [storekit.DefaultRereads] (3), zero means no second attempt; the most is [storekit.MaxRereads].
-	Retry *int
 	// Backoff is the pause between two attempts of a batch. Zero means none; the most is [storekit.MaxRereadBackoff].
 	// The pause ends at once when the read is cancelled or runs out of time.
 	Backoff time.Duration

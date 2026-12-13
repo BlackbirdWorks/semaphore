@@ -13,7 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
-var errGrew = errors.New("grew")
+var (
+	errGrew  = errors.New("grew")
+	errOther = errors.New("errOther")
+)
 
 func again(err error) bool { return errors.Is(err, errGrew) }
 
@@ -57,17 +60,15 @@ func TestRereadLimits(t *testing.T) {
 	}
 }
 
-// Reread makes one attempt and the retries that were asked for, as long as the error is worth another try, and waits
+// Reread makes one attempt and the retries that were asked for, as long as the error is worth anerrOther try, and waits
 // exactly the backoff between two attempts (on fake time) and not at all when it is zero.
 func TestReread(t *testing.T) {
 	t.Parallel()
 
-	other := errors.New("other")
-
 	tests := []struct {
 		wantErr   error
 		name      string
-		failures  int // the attempts that fail with errGrew before one succeeds; the others fail forever when large
+		failures  int // the attempts that fail with errGrew before one succeeds; the errOthers fail forever when large
 		failWith  error
 		retries   int
 		backoff   time.Duration
@@ -79,7 +80,14 @@ func TestReread(t *testing.T) {
 		{name: "three retries, grows", failures: 99, retries: 3, wantTries: 4, wantErr: errGrew},
 		{name: "success on the last attempt", failures: 3, retries: 3, wantTries: 4},
 		{name: "success at once", retries: 3, wantTries: 1},
-		{name: "an error that is not worth a try", failures: 99, failWith: other, retries: 3, wantTries: 1, wantErr: other},
+		{
+			name:      "an error that is not worth a try",
+			failures:  99,
+			failWith:  errOther,
+			retries:   3,
+			wantTries: 1,
+			wantErr:   errOther,
+		},
 		{
 			name: "three retries, a pause", failures: 99, retries: 3, backoff: 2 * time.Second, wantTries: 4,
 			wantWait: 6 * time.Second, wantErr: errGrew,
@@ -136,10 +144,10 @@ func TestReread_ContextEndsDuringThePause(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		name      string
 		deadline  time.Duration // zero: the context is cancelled after cancelAt
 		cancelAt  time.Duration
-		wantErr   error
 		wantTries int
 		wantWait  time.Duration
 	}{

@@ -55,7 +55,7 @@ func Reread(ctx context.Context, retries int, backoff time.Duration, again func(
 		if backoff > 0 {
 			waitErr := ctxwait.Sleep(ctx, backoff)
 			if waitErr != nil {
-				return waitErr
+				return fmt.Errorf("pause before the next read: %w", waitErr)
 			}
 		}
 	}
