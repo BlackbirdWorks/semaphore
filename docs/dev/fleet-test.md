@@ -55,10 +55,8 @@ SEMAPHORE_FLEET_SIZE=full go test -run 'TestFleet_|TestE2E_FleetEvents_' -v -tim
   sequence number) from one that the relay sent twice. The Kinesis API cannot tell a retried `PutRecords` from an event
   sent twice, so an event is counted once there and the status of the relay (every event handed was exported once)
   vouches for the relay.
-- The emulator keeps only the newest 10000 records of a Kinesis shard and stops an iterator after 10000 records, and the
-  exporter writes every event to one shard (gopherstack issue 2565). The test reads the stream while the relay writes,
-  with a new iterator each time. At the full size the stream still gives back only a part of the 120000 events: the test
-  checks that what it holds was sent, and the accounting of the relay stays exact.
+- The exporter writes every event to one Kinesis shard. The test reads the whole shard once, after the relay stopped,
+  and compares the events (an event twice in the stream, from a retried `PutRecords`, counts once).
 - The SQS exporter sends one message for each event. At the full size the relay hands it events faster than the emulator
   takes them, so the driver waits while 10000 events are queued: past 50000 queued events the exporter drops, as a slow
   exporter does.

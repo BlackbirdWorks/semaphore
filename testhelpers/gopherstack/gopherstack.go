@@ -40,7 +40,7 @@ const (
 
 const (
 	// Image is the pinned gopherstack image (sha256:e73ac5c6c4f31285f6122ce396aa503a65778b348f4db3518b812d521386cce0).
-	Image = "ghcr.io/blackbirdworks/gopherstack:1.10.2"
+	Image = "ghcr.io/blackbirdworks/gopherstack:1.10.3"
 	// Port is the port gopherstack listens on in the container.
 	Port = "8000/tcp"
 	// HealthPath is the health check endpoint.

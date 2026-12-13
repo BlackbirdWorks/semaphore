@@ -4,8 +4,6 @@ package dynamosegment_test
 
 import (
 	"context"
-	"fmt"
-	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -46,33 +44,6 @@ type daxEmulator struct {
 	fac   *connection.Factory
 	clock *windowClock
 	prov  *dynamosegment.Provider
-}
-
-// withoutProjection is the DAX client of the product with one change, because of the emulator: the lookups ask for
-// the keys only (a ProjectionExpression), and the DAX data plane of gopherstack 1.10.2 fails such a BatchGetItem
-// (https://github.com/BlackbirdWorks/gopherstack/issues/2584). The wire format, the client of the library, the cluster
-// discovery, the routing and the item cache are the real ones; only the request carries no projection, so the items
-// come back whole. Drop this wrapper when that issue is fixed.
-type withoutProjection struct{ dynamosegment.Client }
-
-func (w withoutProjection) BatchGetItem(
-	ctx context.Context, in *dynamodb.BatchGetItemInput, opts ...func(*dynamodb.Options),
-) (*dynamodb.BatchGetItemOutput, error) {
-	whole := *in
-	whole.RequestItems = maps.Clone(in.RequestItems)
-
-	for table, keys := range whole.RequestItems {
-		keys.ProjectionExpression = nil
-		keys.ExpressionAttributeNames = nil
-		whole.RequestItems[table] = keys
-	}
-
-	out, err := w.Client.BatchGetItem(ctx, &whole, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("batch get item through DAX: %w", err)
-	}
-
-	return out, nil
 }
 
 // newDAXEmulator starts the emulator with an item cache of the given TTL (none for zero), makes the table through the
@@ -119,7 +90,7 @@ func newDAXEmulator(
 
 	prov, err := dynamosegment.New(tbl.client, &dynamosegment.Options{
 		Table: tbl.name, Segments: segs, Now: clock.Now, LookupTimeout: 10 * time.Second,
-		Accelerated: withoutProjection{cluster}, MissingKey: missing,
+		Accelerated: cluster, MissingKey: missing,
 		AcceleratedItemTTL: itemTTL, MetaInterval: daxEmulatorMeta,
 	})
 	require.NoError(t, err)
