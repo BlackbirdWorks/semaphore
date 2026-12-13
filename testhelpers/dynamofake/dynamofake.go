@@ -110,20 +110,32 @@ type waiter struct {
 	count   int
 }
 
-// New starts a fake and stops it when the test ends. The listener is open from the start.
-func New(tb testing.TB) *Server {
-	tb.Helper()
+var _ http.Handler = (*Server)(nil)
 
+// NewHandler returns a fake DynamoDB service with no listener, for tests that route through an in-memory transport.
+func NewHandler() *Server {
 	fake := &Server{
 		tables: map[string][]jsontext.Value{}, keyed: map[string]*keyedTable{}, endless: map[string]bool{},
 		pageSize: DefaultPageSize, pageItems: defaultPageItems,
 	}
 	fake.date.Store(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).UnixNano())
-	fake.srv = httptest.NewServer(http.HandlerFunc(fake.serve))
+
+	return fake
+}
+
+// New starts a fake and stops it when the test ends. The listener is open from the start.
+func New(tb testing.TB) *Server {
+	tb.Helper()
+
+	fake := NewHandler()
+	fake.srv = httptest.NewServer(fake)
 	tb.Cleanup(fake.srv.Close)
 
 	return fake
 }
+
+// ServeHTTP serves one DynamoDB request.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.serve(w, r) }
 
 // URL is the endpoint of the service.
 func (s *Server) URL() string { return s.srv.URL }

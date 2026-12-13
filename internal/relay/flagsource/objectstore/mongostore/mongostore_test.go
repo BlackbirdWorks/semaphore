@@ -7,10 +7,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -736,4 +739,27 @@ func TestMongoStore_Get_DirectConnectionToASecondary(t *testing.T) {
 			assert.JSONEq(t, wantOneFlag, string(got.Bytes))
 		})
 	}
+}
+
+func TestMongoStore_DialContext(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Set(database, collection, flagDoc("a", "a"))
+
+		var dials atomic.Int32
+
+		store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) {
+			cfg.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				dials.Add(1)
+
+				return srv.DialContext(ctx, network, address)
+			}
+		})
+
+		got, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err)
+		assert.JSONEq(t, wantOneFlag, string(got.Bytes))
+		assert.Positive(t, dials.Load())
+	})
 }

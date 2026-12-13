@@ -75,14 +75,14 @@ func segmentsRelay(t *testing.T, uri string) (*rig, segmentGate) {
 	put("flagsets/one.yaml", []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"+
 		"segments:\n  - {key: segments/s.yaml}\n"))
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, mongoURIEnv: uri})
+	opts := secretOptions(map[string]string{mongoURIEnv: uri})
 	deps, harness := newDeps(t, opts)
 	gate := segmentGate{ticks: make(chan struct{})}
 	deps.SegmentWait = gate.wait
 
 	doc := "version: 2\nconnections:\n  mongo:\n    type: mongodb\n    database: " + mongoDB + "\n" +
-		"    uri: {fromEnv: " + mongoURIEnv + "}\n  files: {type: file, path: " + dir + "}\n" + controlDoc("files", "")
+		"    uri: {fromEnv: " + mongoURIEnv + "}\n  files: {type: file, path: " + dir + "}\n" +
+		quietTail("    - {connection: files, prefix: flagsets/}\n", "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)

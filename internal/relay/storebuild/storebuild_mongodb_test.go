@@ -2,7 +2,10 @@ package storebuild_test
 
 import (
 	"context"
+	"net"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +24,7 @@ import (
 const (
 	mongoURIEnv = "MONGO_URI"
 	bareURI     = "mongodb://h"
+	setsJSONKey = "sets.json"
 )
 
 func mongoDoc(extra string) string {
@@ -49,9 +53,39 @@ func TestMongoDB_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.json", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsJSONKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{}}`, string(obj.Bytes))
+}
+
+func TestMongoDB_WithMongoDialer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Set("flags", "sets", bson.D{{Key: "_id", Value: 1}, {Key: "flag", Value: "a"}})
+
+		opts := options(envMap{mongoURIEnv: srv.URI()}, nil)
+		cfg, err := bootstrap.Parse([]byte(mongoDoc("")), nil, opts)
+		require.NoError(t, err)
+
+		var dials atomic.Int32
+
+		store, err := storebuild.MongoDB(
+			t.Context(), cfg.Connections["db"].Cloud.Mongo, opts, tracing.Providers{},
+			storebuild.WithMongoDialer(func(ctx context.Context, network, address string) (net.Conn, error) {
+				dials.Add(1)
+
+				return srv.DialContext(ctx, network, address)
+			}),
+		)
+		require.NoError(t, err)
+		t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+		obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsJSONKey, Limit: 1 << 20})
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"a":{}}`, string(obj.Bytes))
+		assert.Positive(t, dials.Load())
+	})
 }
 
 func TestMongoDB_StoreFailures(t *testing.T) {

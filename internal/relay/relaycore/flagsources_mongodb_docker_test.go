@@ -17,6 +17,19 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongoreal"
 )
 
+// mongoRelayAt starts a relay on a real server at the URI.
+func mongoRelayAt(t *testing.T, uri, extra string) *rig {
+	t.Helper()
+
+	opts := secretOptions(map[string]string{mongoURIEnv: uri})
+	doc := "version: 2\nconnections:\n  mongo:\n    type: mongodb\n    database: " + mongoDB + "\n" +
+		"    uri: {fromEnv: " + mongoURIEnv + "}\n" + extra +
+		"flags:\n  sources:\n    - {connection: mongo, key: a.json}\n" +
+		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+
+	return startFlags(t, doc, opts, &flagStore{})
+}
+
 // realWrite replaces the documents of the collection of the database of the tests on the real server.
 func realWrite(t *testing.T, srv *mongoreal.Server, collection string, docs ...bson.D) {
 	t.Helper()

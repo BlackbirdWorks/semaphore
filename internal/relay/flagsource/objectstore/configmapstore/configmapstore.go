@@ -38,6 +38,10 @@ type Config struct {
 	// carries the trace context and the baggage of the context of the call, from the stock HTTP instrumentation
 	// (client-go takes it as the WrapTransport of its setting). The zero value instruments nothing.
 	Tracing tracing.Providers
+	// RoundTripper replaces the transport of the store, with its dialer and its connection pool: WholeObjectsOnly,
+	// newAnswerCap, newFileToken and Tracing stay around it. Nil means the transport of the store. It is for a caller
+	// that owns the wire, such as a test that serves the requests from memory.
+	RoundTripper http.RoundTripper
 	// LookupEnv reads the service address of the cluster (KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT) for the
 	// in-cluster access. Nil means [os.LookupEnv].
 	LookupEnv func(string) (string, bool)
@@ -121,33 +125,11 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	closeIdle := func() {}
 	insecure := restCfg.TLSClientConfig.Insecure
 
-	var kubeBase func() http.RoundTripper
-
-	if cfg.Kubeconfig != "" {
-		kubeBase = cfg.wrapKubeconfig(restCfg)
-	} else {
-		transport, transportErr := cfg.withTransport(restCfg, tokenFile)
-		if transportErr != nil {
-			return nil, transportErr
-		}
-
-		closeIdle = transport.CloseIdleConnections
-	}
-
-	httpClient, err := rest.HTTPClientFor(restCfg)
+	httpClient, closeIdle, err := cfg.buildHTTPClient(restCfg, tokenFile)
 	if err != nil {
-		closeIdle()
-
-		// the cause is dropped: it may quote a credential
-		return nil, fmt.Errorf("%w: the Kubernetes client cannot be built", objectstore.ErrInvalidConfig)
-	}
-
-	if kubeBase != nil {
-		// the transport is client-go's own: it is the one whose idle connections are closed
-		closeIdle = func() { utilnet.CloseIdleConnectionsFor(kubeBase()) }
+		return nil, err
 	}
 
 	// a redirect to another host is refused: the credentials are sent to the host that was configured only
@@ -185,6 +167,44 @@ func New(cfg *Config) (*Store, error) {
 		insecure:  insecure,
 		tracing:   cfg.Tracing,
 	}, nil
+}
+
+func (c *Config) buildHTTPClient(restCfg *rest.Config, tokenFile string) (*http.Client, func(), error) {
+	closeIdle := func() {}
+
+	var kubeBase func() http.RoundTripper
+
+	if c.Kubeconfig != "" {
+		kubeBase = c.wrapKubeconfig(restCfg)
+	} else {
+		transport, err := c.withTransport(restCfg, tokenFile)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if transport != nil {
+			closeIdle = transport.CloseIdleConnections
+		}
+	}
+
+	httpClient, err := rest.HTTPClientFor(restCfg)
+	if err != nil {
+		closeIdle()
+
+		// the cause is dropped: it may quote a credential
+		return nil, nil, fmt.Errorf("%w: the Kubernetes client cannot be built", objectstore.ErrInvalidConfig)
+	}
+
+	if kubeBase != nil {
+		// the transport is client-go's own: it is the one whose idle connections are closed
+		closeIdle = func() {
+			if transport := kubeBase(); transport != nil {
+				utilnet.CloseIdleConnectionsFor(transport)
+			}
+		}
+	}
+
+	return httpClient, closeIdle, nil
 }
 
 // InsecureTLS tells that the kubeconfig file of the store turns the verification of the API server certificate off

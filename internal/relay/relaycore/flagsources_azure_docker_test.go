@@ -70,7 +70,7 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 					require.NoError(t, delErr)
 				},
 				doc: "version: 2\nconnections:\n  src:\n" + conn +
-					flagTail("    - {connection: src, prefix: flagsets/}\n", ""),
+					quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
 				after: func(t *testing.T, poll func()) {
 					t.Helper()
 

@@ -105,6 +105,72 @@ func TestEngine_ScheduleTick(t *testing.T) {
 	}
 }
 
+// A first tick that lands after already-elapsed dates records its time and queues nothing, even if preceded by a zero
+// instant; only steps crossed after that first tick are reported.
+func TestEngine_ScheduleTick_FirstTick(t *testing.T) {
+	t.Parallel()
+
+	type tickOutcome struct {
+		updated []string
+		sets    int
+	}
+
+	type tickStep struct {
+		now  time.Time
+		want tickOutcome
+	}
+
+	nano := time.Nanosecond
+
+	tests := []struct {
+		name  string
+		steps []tickStep
+	}{
+		{
+			name: "first tick after elapsed dates",
+			steps: []tickStep{
+				{now: at(12, 30), want: tickOutcome{sets: 0, updated: nil}},
+				{now: at(13, 0).Add(nano), want: tickOutcome{sets: 1, updated: []string{"e"}}},
+			},
+		},
+		{
+			name: "zero tick does not arm the window",
+			steps: []tickStep{
+				{now: time.Time{}, want: tickOutcome{sets: 0, updated: nil}},
+				{now: at(12, 30), want: tickOutcome{sets: 0, updated: nil}},
+				{now: at(13, 0).Add(nano), want: tickOutcome{sets: 1, updated: []string{"e"}}},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRig(t, flagruntime.Hooks{})
+			r.start()
+
+			r.feed(content(1, objs{
+				"f":      obj(flagruntime.KindFlags, []byte(scheduleFlags)),
+				setsName: setsObj(t, fset("a", src("f"), keyA)),
+			}))
+			require.Equal(t, "a", r.nextChange().FlagSet)
+
+			for i, stp := range tt.steps {
+				sets := r.eng.ScheduleTick(stp.now)
+
+				var updated []string
+				if sets > 0 {
+					updated = sortedKeys(r.nextChange().Diff.Updated)
+				}
+
+				assert.Equal(t, stp.want, tickOutcome{sets: sets, updated: updated}, "step %d", i)
+				assert.Empty(t, r.eng.Changes(), "step %d", i)
+			}
+		})
+	}
+}
+
 // A tick that finds a step while a swap is on its way is not lost: the change is computed again on the flag set of the
 // swap for the same window, and merged with the change of the swap, so that one change names the flag whose step fell
 // in the window although its definition did not change.

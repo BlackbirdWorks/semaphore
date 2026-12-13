@@ -112,7 +112,7 @@ func TestE2E_FlagSourcesRepository(t *testing.T) {
 		deps.HTTPTransport = webNet(map[string]http.Handler{hostRepo: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
-			flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"), "")
+			flagTail(httpSources("repo", "flagsets/one.yaml", "flagsets/two.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -210,7 +210,7 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 		deps.HTTPTransport = network
 
 		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
-			flagTail(httpSources("repo", "sets/one.yaml"), "")
+			flagTail(httpSources("repo", "sets/one.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -246,7 +246,7 @@ func TestE2E_FlagSourcesRepositoryWaitsForTheReset(t *testing.T) {
 		deps.HTTPTransport = webNet(map[string]http.Handler{hostRepo: fake})
 
 		doc := "version: 2\nconnections:\n  repo:\n" + kind.conn("https://repo.test") +
-			flagTail(httpSources("repo", "flagsets/one.yaml"), "")
+			flagTail(httpSources("repo", "flagsets/one.yaml"))
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
@@ -297,7 +297,7 @@ func TestFlagSourcesRepository_BuildFailureNamesTheConnection(t *testing.T) {
 			deps.Secrets = secretOptions(map[string]string{hookEnv: hookURL})
 
 			doc := "version: 2\nconnections:\n  repo:\n" + kind.conn(kind.selfURL) +
-				flagTail(httpSources("repo", "flagsets/one.yaml"), "")
+				flagTail(httpSources("repo", "flagsets/one.yaml"))
 
 			_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 			require.Error(t, err)

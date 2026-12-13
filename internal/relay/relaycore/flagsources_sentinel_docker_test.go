@@ -68,11 +68,9 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 				sentinel += "      username: sentinel-user\n      password: {fromEnv: SENTINEL_PW}\n"
 			}
 
-			hookURL, _ := hookServer(t)
-			env[hookEnv] = hookURL
 			sopts := secretOptions(env)
 			doc := "version: 2\nconnections:\n  src:\n    type: " + tt.kind + "\n" + login + sentinel +
-				flagTail("    - {connection: src, prefix: flagsets/}\n", "")
+				quietTail("    - {connection: src, prefix: flagsets/}\n", "")
 			harness := startFlags(t, doc, sopts, &flagStore{})
 
 			harness.awaitGeneration(t, 1)

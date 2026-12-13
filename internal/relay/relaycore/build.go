@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"slices"
 	"time"
@@ -71,6 +72,7 @@ type builtStores struct {
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time, trip http.RoundTripper,
+	mongoDial func(context.Context, string, string) (net.Conn, error),
 ) (*builtStores, error) {
 	built := &builtStores{
 		stores:  make(map[string]objectstore.ObjectStore),
@@ -83,7 +85,9 @@ func objectStores(
 		mongoWatched: make(map[string]*mongostore.Store),
 		incremental:  make(map[string]incrementalStore),
 	}
-	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built, trip: trip}
+	set := &storeSetting{
+		opts: opts, factory: factory, providers: providers, now: now, built: built, trip: trip, mongoDial: mongoDial,
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
@@ -139,6 +143,7 @@ type storeSetting struct {
 	providers tracing.Providers
 	now       func() time.Time
 	trip      http.RoundTripper
+	mongoDial func(context.Context, string, string) (net.Conn, error)
 	built     *builtStores
 	opts      bootstrap.LoadOptions
 }
@@ -169,14 +174,16 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.built.stores[name], set.built.listers[name] = store, store
 	case conn.AzureBlobStorage() != nil:
-		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers)
+		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers, storebuild.WithRoundTripper(set.trip))
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
 		set.built.stores[name], set.built.listers[name] = store, store
 	default:
-		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
+		store, err := storebuild.ConfigMap(
+			conn.ConfigMap, set.opts, set.providers, storebuild.WithRoundTripper(set.trip),
+		)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
@@ -265,7 +272,9 @@ func addDatabaseStore(
 
 		set.built.stores[name], set.built.incremental[name] = store, store
 	case conn.MongoDB() != nil:
-		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
+		store, err := storebuild.MongoDB(
+			ctx, conn.Mongo, set.opts, set.providers, storebuild.WithMongoDialer(set.mongoDial),
+		)
 		if err != nil {
 			return true, fmt.Errorf("%w", err)
 		}

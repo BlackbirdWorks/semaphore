@@ -93,12 +93,11 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL, pgURIEnv: pgURI()})
-			deps, _ := newDeps(t, opts)
+			opts := secretOptions(map[string]string{pgURIEnv: pgURI()})
+			deps := &relaycore.Deps{Secrets: opts}
 
 			doc := "version: 2\nconnections:\n  other: " + tt.connection + "\n  other2: {type: file, path: /tmp}\n" +
-				flagTail("    - {connection: other2, prefix: flagsets/}\n", "")
+				quietTail("    - {connection: other2, prefix: flagsets/}\n", "")
 
 			_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 			require.Error(t, err)
