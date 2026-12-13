@@ -101,32 +101,33 @@ type ImportOptions struct {
 
 // Report is what an import did. It holds counts only, never an id.
 type Report struct {
+	// LockLeftErr is why the lock could not be released (nil unless LockLeft). An error that matches [ErrNoPermission]
+	// means that the ACL user lacks the command of the unlock script: until the lock expires, the next import of the
+	// segment fails with [ErrImportRunning].
+	LockLeftErr error
 	// Version is the value written to the version key, empty when none was.
 	Version string
 	// Rejected counts the lines that are not an id, by reason.
 	Rejected Rejections
+	// Removed is the ids that a remove took out of the segment.
+	Removed int64
 	// Renewed is the renewals that the keeper of the lock made (zero for a dry run and for a caller that holds the lock).
 	Renewed int64
-	// Read is the lines read.
-	Read int64
-	// Applied is the ids that an add or a remove sent to the store, whatever they changed.
-	Applied int64
 	// Accepted is the lines that are an id.
 	Accepted int64
 	// Batches is the staging commands that ran (zero for a dry run).
 	Batches int64
 	// Added is the distinct ids written (zero for a dry run).
 	Added int64
-	// Removed is the ids that a remove took out of the segment.
-	Removed int64
+	// Read is the lines read.
+	Read int64
 	// Duplicates is the accepted ids that were already in the input (zero for a dry run, and not exact when
 	// DuplicatesUnknown).
 	Duplicates int64
+	// Applied is the ids that an add or a remove sent to the store, whatever they changed.
+	Applied int64
 	// Swapped tells that the new set is live.
 	Swapped bool
-	// DuplicatesUnknown tells that a batch was sent again after a lost reply, so that the count of new members, and
-	// the duplicates that follow from it, are not exact.
-	DuplicatesUnknown bool
 	// FallbackLarge tells that DEL (no UNLINK on the server) removed a set above [DelWarnMembers]: it may have blocked.
 	FallbackLarge bool
 	// CleanupFailed tells that the temporary key could not be removed after a failure: it expires. A run that sent no
@@ -134,6 +135,9 @@ type Report struct {
 	CleanupFailed bool
 	// LockLeft tells that the lock could not be released after the run: it expires by its ttl.
 	LockLeft bool
+	// DuplicatesUnknown tells that a batch was sent again after a lost reply, so that the count of new members, and
+	// the duplicates that follow from it, are not exact.
+	DuplicatesUnknown bool
 	// FellBackToDel tells that the server has no UNLINK and DEL removed the old set.
 	FellBackToDel bool
 	// DryRun tells that nothing was written.
@@ -384,6 +388,7 @@ func (run *importRun) release(ctx context.Context, failure error) {
 
 	err := run.store.Unlock(cctx, run.keys.Lock, run.keys.Last, run.keys.Committed, run.token)
 	run.rep.LockLeft = err != nil // the ttl removes the lock
+	run.rep.LockLeftErr = err
 }
 
 // fill reads the input and writes its ids to the temporary key in batches.
@@ -613,6 +618,13 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		}
 
 		err = sendErr
+
+		if errors.Is(err, ErrNoPermission) {
+			// the ACL refuses a command of the script: sending it again is refused the same way, and the script may have
+			// run up to that command (the swap is not rolled back), so a repeat would answer "the temporary key is gone"
+			// and hide the refusal
+			break
+		}
 
 		if try < tries-1 {
 			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))

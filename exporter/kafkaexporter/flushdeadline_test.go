@@ -67,6 +67,8 @@ type hungLeader struct {
 	listener net.Listener
 	upstream string
 	conns    []net.Conn
+	// held are the produce requests that the broker read and keeps until [hungLeader.acknowledge].
+	held []heldRequest
 	// accepted counts the connections taken.
 	accepted int
 	// produced counts the produce requests read.
@@ -155,6 +157,10 @@ func (h *hungLeader) read(conn, onward net.Conn, number int) {
 		if len(frame) >= apiKeyBytes && binary.BigEndian.Uint16(frame) == apiKeyProduce {
 			h.produced.Add(1)
 
+			h.mu.Lock()
+			h.held = append(h.held, heldRequest{onward: onward, frame: append(length[:], frame...)})
+			h.mu.Unlock()
+
 			h.reached <- number
 
 			continue
@@ -165,6 +171,28 @@ func (h *hungLeader) read(conn, onward net.Conn, number int) {
 			return
 		}
 	}
+}
+
+// heldRequest is a produce request that the broker keeps, with the connection to the real broker it goes on.
+type heldRequest struct {
+	onward net.Conn
+	frame  []byte
+}
+
+// acknowledge passes the held produce requests on to the real broker: its answers reach the producer, and the sends
+// that wait for them end with success.
+func (h *hungLeader) acknowledge(tb testing.TB) {
+	tb.Helper()
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for _, req := range h.held {
+		_, err := req.onward.Write(req.frame)
+		require.NoError(tb, err)
+	}
+
+	h.held = nil
 }
 
 // release closes the connections that are open: the sends that wait on them fail.
@@ -212,6 +240,7 @@ func bootstrapPointingTo(tb testing.TB, leader string) *sarama.MockBroker {
 			SetBroker(mock.Addr(), mock.BrokerID()).
 			SetBroker(leader, hungLeaderID).
 			SetLeader(mockTopic, 0, hungLeaderID),
+		"ProduceRequest": sarama.NewMockProduceResponse(tb).SetError(mockTopic, 0, sarama.ErrNoError),
 	})
 
 	return mock

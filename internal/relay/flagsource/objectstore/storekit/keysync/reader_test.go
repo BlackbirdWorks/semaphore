@@ -27,6 +27,7 @@ const (
 	bodyA    = `{"a":{"v":1}}`
 	ghostVal = `{"v":9}`
 	valB     = `{"v":2}`
+	valOne   = `{"v":1}`
 	keyA     = "p:a"
 	keyB     = "p:b"
 	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
@@ -148,7 +149,7 @@ func (f *fakeSource) Values(
 
 func newFake() *fakeSource {
 	return &fakeSource{
-		values: map[string]string{keyA: `{"v":1}`, keyB: valB},
+		values: map[string]string{keyA: valOne, keyB: valB},
 		scores: map[string]int64{keyA: 1000, keyB: 1000}, storeNow: 1_000_000,
 	}
 }
@@ -815,7 +816,7 @@ func TestReader_FullReadUsesTheIndex(t *testing.T) {
 
 			for i := range flags {
 				key := "p:flag" + strconv.Itoa(i)
-				src.values[key], src.scores[key] = `{"v":1}`, 1000
+				src.values[key], src.scores[key] = valOne, 1000
 			}
 
 			for i := range unlisted {
@@ -923,4 +924,67 @@ func TestReader_MembersWithoutAnUpdateTime(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, strings.Count(logged.String(), "every key has a member in the sorted set again"))
+}
+
+// A replica that has not yet received what the primary wrote answers an older state, and a read of it is a read: the
+// next polls must still find every flag once the replica has caught up, because the sync mark comes from the update
+// times of the items that were read, never from the clock of the relay or of the replica.
+func TestReader_LaggingReplicaCatchesUp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		lagged   func(f *fakeSource)
+		name     string
+		wantLag  string
+		wantBody string
+	}{
+		{
+			name:    "an empty replica: no keys and no set",
+			lagged:  func(f *fakeSource) { f.values, f.scores = map[string]string{}, nil },
+			wantLag: `{}`, wantBody: bodyAB,
+		},
+		{
+			name:    "a replica that has the set and one key",
+			lagged:  func(f *fakeSource) { delete(f.values, keyB) },
+			wantLag: bodyA, wantBody: bodyAB,
+		},
+		{
+			name: "a replica that has the old definition of a flag",
+			lagged: func(f *fakeSource) {
+				f.values[keyB] = valOne
+				f.scores[keyB] = 500
+			},
+			wantLag: `{"a":{"v":1},"b":{"v":1}}`, wantBody: bodyAB,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			caughtUp := newFake()
+
+			tt.lagged(src)
+
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			first, err := get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.wantLag, string(first.Bytes), "what the lagging replica holds is served")
+
+			// a poll of the replica that has not moved
+			_, err = get(t, reader, first.ETag, 1<<20)
+			require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+			src.mu.Lock()
+			src.values, src.scores = caughtUp.values, caughtUp.scores
+			src.mu.Unlock()
+
+			second, err := get(t, reader, first.ETag, 1<<20)
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.wantBody, string(second.Bytes), "the next poll after the catch-up serves every flag")
+		})
+	}
 }
