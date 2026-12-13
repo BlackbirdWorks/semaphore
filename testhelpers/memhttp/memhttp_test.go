@@ -267,3 +267,48 @@ func TestNet_HandleStream(t *testing.T) {
 	close(closedReady)
 	require.Error(t, <-writeErr)
 }
+
+// The body of a streamed response ends with the error of the context when the context ends, as the body of a real
+// connection does, also when the handler does not watch its context: a client does not mistake a cancel for the end of
+// the stream.
+func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]http.Handler{
+		"a handler that watches its context": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}),
+		"a handler that ignores its context": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			select {}
+		}),
+	}
+
+	for name, handler := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			network := memhttp.New()
+			network.HandleStream("s.test", handler)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://s.test/", http.NoBody)
+			require.NoError(t, err)
+
+			resp, err := (&http.Client{Transport: network}).Do(req)
+			require.NoError(t, err)
+
+			defer func() { _ = resp.Body.Close() }()
+
+			cancel()
+
+			_, err = io.ReadAll(resp.Body)
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	}
+}

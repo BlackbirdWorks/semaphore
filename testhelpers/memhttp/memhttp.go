@@ -4,6 +4,7 @@
 package memhttp
 
 import (
+	"context"
 	"bytes"
 	"errors"
 	"fmt"
@@ -215,7 +216,8 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 		defer func() {
 			writer.commit(http.StatusOK)
 
-			_ = pipeWriter.Close()
+			// a handler that ends because its context ended ends the body with that error, not with a clean end
+			_ = pipeWriter.CloseWithError(req.Context().Err())
 		}()
 
 		handler.ServeHTTP(writer, served)
@@ -234,6 +236,10 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 		writer.snap.Set("Date", clock.Now().UTC().Format(http.TimeFormat))
 	}
 
+	// a transport ends the body with the error of the context, as a real connection does, and a handler that does not
+	// watch its context cannot hold the reader
+	stop := context.AfterFunc(req.Context(), func() { _ = pipeWriter.CloseWithError(req.Context().Err()) })
+
 	return &http.Response{
 		StatusCode:    writer.status,
 		Status:        strconv.Itoa(writer.status) + " " + http.StatusText(writer.status),
@@ -241,10 +247,22 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 		ProtoMajor:    1,
 		ProtoMinor:    1,
 		Header:        writer.snap,
-		Body:          pipeReader,
+		Body:          &streamBody{PipeReader: pipeReader, stop: stop},
 		ContentLength: -1,
 		Request:       req,
 	}, nil
+}
+
+// streamBody is the body of a streamed response: closing it also drops the watch on the context.
+type streamBody struct {
+	*io.PipeReader
+	stop func() bool
+}
+
+func (b *streamBody) Close() error {
+	b.stop()
+
+	return b.PipeReader.Close()
 }
 
 func (n *Net) record(req *http.Request, body []byte) {
