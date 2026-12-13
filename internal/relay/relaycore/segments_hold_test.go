@@ -96,17 +96,21 @@ func TestSegments_AHeldSetAnswersTheEvaluations(t *testing.T) {
 			}
 		}
 
-		for range 5 {
+		// tick the loop until it holds the set: a tick that nobody takes within waitBound (fake time) fails the test by
+		// name instead of by a count of ticks
+		for {
 			synctest.Wait()
 
 			if state().held {
 				break
 			}
 
-			gate.ticks <- struct{}{}
+			select {
+			case gate.ticks <- struct{}{}:
+			case <-time.After(waitBound):
+				require.FailNow(t, "the loop did not take a tick: the set is not held")
+			}
 		}
-
-		synctest.Wait()
 
 		want := heldOutcome{held: true, members: 2, hasAt: true, loc: time.UTC}
 		assert.Equal(t, want, state())

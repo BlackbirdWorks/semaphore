@@ -190,6 +190,9 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 }
 
 // A kubeconfig that turns the check of the certificate off is said at the start, and /info has the flag.
+// The requests are served from memory under the transport seam, so no TLS handshake happens here: the handshake with
+// insecure-skip-tls-verify against a TLS server is proved in the store package
+// (TestConfigMapStore_Kubeconfig_InsecureTLS); this test proves the log line and the flag of /info through the core.
 func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

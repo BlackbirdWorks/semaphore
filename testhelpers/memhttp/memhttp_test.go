@@ -172,7 +172,7 @@ func TestNet_RoundTrip_dateHeader(t *testing.T) {
 
 // HandleStream returns response headers on Flush before the handler exits, so a client reads streamed chunks while the
 // handler keeps running until the request context ends.
-func TestNet_HandleStream(t *testing.T) {
+func TestNet_HandleStream_FlushedChunks(t *testing.T) {
 	t.Parallel()
 
 	network := memhttp.New()
@@ -219,6 +219,11 @@ func TestNet_HandleStream(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "two\n", string(rest))
 	require.NoError(t, resp.Body.Close())
+}
+
+// Cancelling the context before the handler flushes the headers returns the context error.
+func TestNet_HandleStream_CancelBeforeHeaders(t *testing.T) {
+	t.Parallel()
 
 	// cancelling the context before headers are flushed returns the context error
 	cancelNetwork := memhttp.New()
@@ -244,6 +249,11 @@ func TestNet_HandleStream(t *testing.T) {
 	}
 
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Closing the response body early makes a later Write of the handler fail with an error.
+func TestNet_HandleStream_WriteAfterEarlyClose(t *testing.T) {
+	t.Parallel()
 
 	// closing the response body early makes a subsequent Write on the handler fail with an error
 	writeErr := make(chan error, 1)
