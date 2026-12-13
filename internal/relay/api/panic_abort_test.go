@@ -1,6 +1,8 @@
 package api_test
 
 import (
+	"errors"
+	"strconv"
 	"bufio"
 	"context"
 	"fmt"
@@ -86,6 +88,35 @@ func requestsByCode(t *testing.T, registry *prometheus.Registry) map[string]floa
 	return out
 }
 
+// observed is what a histogram of the HTTP metrics holds, summed over its series.
+type observed struct {
+	count uint64
+	sum   float64
+}
+
+// histogramOf returns the observations of the named histogram of the HTTP metrics.
+func histogramOf(t *testing.T, registry *prometheus.Registry, name string) observed {
+	t.Helper()
+
+	families, err := registry.Gather()
+	require.NoError(t, err)
+
+	var out observed
+
+	for _, family := range families {
+		if family.GetName() != name {
+			continue
+		}
+
+		for _, series := range family.GetMetric() {
+			out.count += series.GetHistogram().GetSampleCount()
+			out.sum += series.GetHistogram().GetSampleSum()
+		}
+	}
+
+	return out
+}
+
 // accessFields returns the fields of the access record of a request without the ones that change from run to run.
 func accessFields(t *testing.T, entry slogutil.Entry) map[string]any {
 	t.Helper()
@@ -121,11 +152,12 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 		wantBody       string
 		wantAccessText string
 		wantAccessLvl  slog.Level
+		wantSize       float64
 		wantStatus     int
 		started        bool
 	}{
 		{
-			name: "after the response started", started: true, wantStatus: http.StatusOK, wantBody: "partial",
+			name: "after the response started", started: true, wantSize: 7, wantStatus: http.StatusOK, wantBody: "partial",
 			wantReadErr: io.ErrUnexpectedEOF, wantCounted: map[string]float64{"200": 1},
 			wantAccessLvl: slog.LevelDebug, wantAccessText: "Success",
 			wantAccess: map[string]any{
@@ -134,7 +166,7 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 			},
 		},
 		{
-			name: "before anything was sent", wantStatus: http.StatusInternalServerError,
+			name: "before anything was sent", wantSize: 36, wantStatus: http.StatusInternalServerError,
 			wantAccessLvl: slog.LevelError, wantCounted: map[string]float64{"500": 1}, wantAccessText: "Server error",
 			wantAccess: map[string]any{
 				"error": wantError, "flagset": "default", "request": "GET " + streamV1Sse, "request_id": longID[:256],
@@ -184,6 +216,13 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 
 			assert.Equal(t, tt.wantCounted, requestsByCode(t, metrics.Registry),
 				"the request is counted with the status that was sent")
+
+			for _, name := range []string{"semaphore_request_duration_seconds", "semaphore_request_size_bytes"} {
+				assert.EqualValues(t, 1, histogramOf(t, metrics.Registry, name).count, "%s: observed once", name)
+			}
+
+			assert.Equal(t, observed{count: 1, sum: tt.wantSize}, histogramOf(t, metrics.Registry, "semaphore_response_size_bytes"),
+				"the size is what was sent")
 
 			panics := logs.FilterMessage(panicRecoveredMessage).All()
 			require.Len(t, panics, 1, "the panic is logged once")
@@ -396,4 +435,260 @@ func TestServer_BulkPanicAfterFirstBytes(t *testing.T) {
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)
 	assert.Equal(t, "bulk answer failed", panics[0].ContextMap()["panic"])
+}
+
+// streamFunc is the event stream service that serves what fn does.
+type streamFunc struct {
+	emptySSE
+
+	fn http.HandlerFunc
+}
+
+func (s streamFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.fn(w, r) }
+
+// flushText sends text and puts it on the wire.
+func flushText(w http.ResponseWriter, text string) {
+	_, _ = w.Write([]byte(text))
+	_ = http.NewResponseController(w).Flush()
+}
+
+// TestServer_RequestEndings: every way a request can end, over a real server: what the client sees, how the request is
+// counted in semaphore_requests_total (by code) and which access record it has. A request that the client left is
+// counted and logged as the response it was given; a request that was aborted before anything was sent has no code to
+// count, and its access record has status 0 at the error level.
+func TestServer_RequestEndings(t *testing.T) {
+	t.Parallel()
+
+	const none = "no response"
+
+	type access struct {
+		message string
+		status  int64
+		level   slog.Level
+	}
+
+	tests := []struct {
+		serve      func(entered chan struct{}) *service.Services
+		name       string
+		wantClient string
+		wantCount  map[string]float64
+		wantAccess access
+		wantPanics float64
+		leaveEarly bool
+		leaveAfterFirst bool
+	}{
+		{
+			name: "handler answers",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					flushText(w, "ok")
+				}}}
+			},
+			wantClient: "200 ok", wantCount: map[string]float64{"200": 1},
+			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "handler panics before it sent anything",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(http.ResponseWriter, *http.Request) {
+					panic("boom")
+				}}}
+			},
+			wantClient: "500", wantCount: map[string]float64{"500": 1}, wantPanics: 1,
+			wantAccess: access{message: "Server error", status: 500, level: slog.LevelError},
+		},
+		{
+			name: "handler panics after it sent a part",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					flushText(w, "partial")
+					panic("boom")
+				}}}
+			},
+			wantClient: "200 cut", wantCount: map[string]float64{"200": 1}, wantPanics: 1,
+			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "handler aborts the connection itself before it sent anything",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(http.ResponseWriter, *http.Request) {
+					panic(http.ErrAbortHandler)
+				}}}
+			},
+			wantClient: none, wantCount: map[string]float64{},
+			wantAccess: access{message: "Server error", status: 0, level: slog.LevelError},
+		},
+		{
+			name: "stream ended by the client",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, r *http.Request) {
+					flushText(w, "first")
+					<-r.Context().Done()
+				}}}
+			},
+			wantClient: "200 left", leaveAfterFirst: true, wantCount: map[string]float64{"200": 1},
+			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "stream ended by the server",
+			serve: func(chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					flushText(w, "first")
+				}}}
+			},
+			wantClient: "200 first", wantCount: map[string]float64{"200": 1},
+			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+		},
+		{
+			name: "client gone before anything was sent",
+			serve: func(entered chan struct{}) *service.Services {
+				return &service.Services{SSEService: streamFunc{fn: func(_ http.ResponseWriter, r *http.Request) {
+					close(entered)
+					<-r.Context().Done()
+				}}}
+			},
+			wantClient: "gone", wantCount: map[string]float64{"200": 1}, leaveEarly: true,
+			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			conf := testConfig(t)
+			conf.flags = newDefaultFlags(t, nil)
+			entered := make(chan struct{})
+			services := tt.serve(entered)
+			services.Metrics = metrics
+			srv := newTestServer(t, conf, services, logger)
+			server, left := serveAborting(t, srv.Handler())
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+streamV1Sse, http.NoBody)
+			require.NoError(t, err)
+
+			if tt.leaveEarly {
+				go func() {
+					<-entered
+					cancel()
+				}()
+			}
+
+			assert.Equal(t, tt.wantClient, clientSees(t, testclient.New(t), req, tt.leaveAfterFirst, cancel))
+
+			cancel()
+			<-left
+
+			assert.Equal(t, tt.wantCount, requestsByCode(t, metrics.Registry))
+			assert.Equal(t, map[string]float64{nameAPI: tt.wantPanics, nameOps: 0}, panicSeries(t, metrics.Registry))
+
+			var records []slogutil.Entry
+
+			for _, entry := range logs.All() {
+				if _, ok := entry.ContextMap()["status"]; ok {
+					records = append(records, entry)
+				}
+			}
+
+			require.Len(t, records, 1, "one access record")
+			assert.Equal(t, tt.wantAccess.message, records[0].Message)
+			assert.Equal(t, tt.wantAccess.level, records[0].Level)
+			assert.Equal(t, tt.wantAccess.status, records[0].ContextMap()["status"])
+		})
+	}
+}
+
+// clientSees reads the answer of req as a client does and says what it saw: the status and the body, "cut" for a body
+// that ended unexpectedly, "left" for a client that stops reading after the first chunk, "gone" for a request that was
+// cancelled before an answer came, "no response" for a connection that was closed with no answer.
+func clientSees(t *testing.T, client *http.Client, req *http.Request, leaveAfterFirst bool, cancel func()) string {
+	t.Helper()
+
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return "gone"
+		}
+
+		return "no response"
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusOK {
+		return strconv.Itoa(resp.StatusCode)
+	}
+
+	if leaveAfterFirst {
+		buf := make([]byte, 5)
+		_, err = io.ReadFull(resp.Body, buf)
+		require.NoError(t, err)
+		cancel()
+
+		return "200 left"
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		return "200 cut"
+	}
+
+	require.NoError(t, err)
+
+	return "200 " + string(body)
+}
+
+// TestServer_PanicAfterResponseStartedHTTP2: on HTTP/2 the abort resets the stream: the client reads an error from the
+// body (never a complete answer), and the request is counted with the status that was sent.
+func TestServer_PanicAfterResponseStartedHTTP2(t *testing.T) {
+	t.Parallel()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	conf := testConfig(t)
+	conf.flags = newDefaultFlags(t, nil)
+	srv := newTestServer(t, conf, &service.Services{
+		Metrics:    metrics,
+		SSEService: panicAfterWriteStream{panicVal: "boom", writeBeforePanic: true},
+	}, logger)
+
+	left := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() { left <- struct{}{} }()
+
+		srv.Handler().ServeHTTP(w, r)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	t.Cleanup(server.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+streamV1Sse, http.NoBody)
+	require.NoError(t, err)
+
+	resp, err := server.Client().Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	require.Equal(t, 2, resp.ProtoMajor)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	_, err = io.ReadAll(resp.Body)
+	require.Error(t, err, "the client sees the reset")
+	assert.Contains(t, err.Error(), "stream error")
+
+	<-left
+
+	assert.Equal(t, map[string]float64{"200": 1}, requestsByCode(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
+	assert.Len(t, logs.FilterMessage(panicRecoveredMessage).All(), 1)
 }
