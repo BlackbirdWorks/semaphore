@@ -143,9 +143,9 @@ func TestE2E_FlagSourcesGitHubRedirectToAnotherOrigin(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		other, home := httpfake.New(httpfake.ETag), githubfake.New("/api/v3", "acme/flags", "main")
 		other.Put("sets/one.yaml", []byte(setFileOne))
-		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
+		home.Redirect("sets/one.yaml", "https://"+hostGitHub+portOther+"/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{hostGitHub: home, hostOther: other})
+		network := webNet(map[string]http.Handler{hostGitHub: home, hostGitHub + portOther: other})
 		opts := secretOptions(map[string]string{githubTokenEnv: githubToken(), hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
@@ -158,7 +158,7 @@ func TestE2E_FlagSourcesGitHubRedirectToAnotherOrigin(t *testing.T) {
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
 		assert.Positive(t, home.Counts().Requests)
-		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
+		assert.Empty(t, hostRequests(network, hostGitHub+portOther), "the other origin was never asked")
 	})
 }
 

@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
@@ -130,6 +131,11 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	resp := recorder.Result()
 	resp.Request = req
+
+	// a real server dates its answers: with the clock of the relay, as the flag sources read it when an answer has none
+	if resp.Header.Get("Date") == "" {
+		resp.Header.Set("Date", clock.Now().UTC().Format(http.TimeFormat))
+	}
 
 	// a real server delimits a body that the handler wrote without a length: the client sees its size
 	if resp.ContentLength < 0 && resp.Header.Get("Transfer-Encoding") == "" {

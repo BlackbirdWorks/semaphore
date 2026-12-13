@@ -244,22 +244,22 @@ func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 		other, home := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
 		other.Put("flags/a.yaml", flagsYAML(1))
 		other.Put("sets/one.yaml", []byte(setFileOne))
-		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
+		home.Redirect("sets/one.yaml", "https://"+hostHome+portOther+"/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{"home.test": home, hostOther: other})
+		network := webNet(map[string]http.Handler{hostHome: home, hostHome + portOther: other})
 		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
 
-		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://home.test", "") +
+		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://"+hostHome, "") +
 			flagTail(httpSources("web", "sets/one.yaml"), "")
 
 		harness.start(t, parse(t, doc, opts), deps)
 		harness.settle(t)
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
-		assert.Equal(t, []string{"https://home.test/sets/one.yaml"}, hostRequests(network, "home.test"))
-		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
+		assert.Equal(t, []string{"https://home.test/sets/one.yaml"}, hostRequests(network, hostHome))
+		assert.Empty(t, hostRequests(network, hostHome+portOther), "the other origin was never asked")
 	})
 }
 

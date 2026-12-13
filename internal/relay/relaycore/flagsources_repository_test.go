@@ -202,9 +202,9 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 
 		other, home := httpfake.New(httpfake.ETag), kind.newFake("main")
 		other.Put("sets/one.yaml", []byte(setFileOne))
-		home.Redirect("sets/one.yaml", "https://other.test/sets/one.yaml")
+		home.Redirect("sets/one.yaml", "https://"+hostRepo+portOther+"/sets/one.yaml")
 
-		network := webNet(map[string]http.Handler{hostRepo: home, hostOther: other})
+		network := webNet(map[string]http.Handler{hostRepo: home, hostRepo + portOther: other})
 		opts := secretOptions(map[string]string{kind.tokenEnv: kind.token, hookEnv: hookURL})
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = network
@@ -217,7 +217,7 @@ func TestE2E_FlagSourcesRepositoryRedirectToAnotherOrigin(t *testing.T) {
 
 		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
 		assert.Positive(t, home.Counts().Requests)
-		assert.Empty(t, hostRequests(network, hostOther), "the other origin was never asked")
+		assert.Empty(t, hostRequests(network, hostRepo+portOther), "the other origin was never asked")
 	})
 }
 

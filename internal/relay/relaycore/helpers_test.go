@@ -655,9 +655,12 @@ func hostRequests(network *memhttp.Net, host string) []string {
 }
 
 const (
-	flagSetOne    = "one"
-	flagSetTwo    = "two"
-	hostOther     = "other.test"
+	flagSetOne = "one"
+	flagSetTwo = "two"
+	hostHome   = "home.test"
+	// portOther is the port of the other origin of the redirect tests: the same host on another port is another
+	// origin (another host is refused by an earlier rule of the policy).
+	portOther     = ":8443"
 	hostGitHub    = "gh.test"
 	hostRepo      = "repo.test"
 	typeHTTP      = "http"
