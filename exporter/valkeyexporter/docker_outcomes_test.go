@@ -33,7 +33,7 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				t.Helper()
 				require.NoError(t, send(t.Context()))
 			},
-			wantAfterFirst: 5,
+			wantAfterFirst: 7,
 		},
 		{
 			name: "cut before EXEC reached the server",
@@ -54,10 +54,10 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				defer release()
 
 				require.Error(t, send(t.Context()))
-				require.Eventually(t, rig.appliedBy(t, "o", "g", 5), faultBound, faultTick)
+				require.Eventually(t, rig.appliedBy(t, "o", "g", 7), faultBound, faultTick)
 				rig.proxy.Cut()
 			},
-			wantAfterFirst: 5,
+			wantAfterFirst: 7,
 			wantFirstErr:   true,
 		},
 		{
@@ -73,11 +73,11 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 
 				go func() { done <- send(ctx) }()
 
-				require.Eventually(t, rig.appliedBy(t, "o", "g", 5), faultBound, faultTick)
+				require.Eventually(t, rig.appliedBy(t, "o", "g", 7), faultBound, faultTick)
 				cancel()
 				require.Error(t, <-done)
 			},
-			wantAfterFirst: 5,
+			wantAfterFirst: 7,
 			wantFirstErr:   true,
 		},
 	}
@@ -95,7 +95,7 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 				used := now().Add(-time.Minute)
 				require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("warm", "w", 1, used)}))
 
-				batch := []exporter.ExportableEvent{usage("o", "g", 5, used)}
+				batch := []exporter.ExportableEvent{usage("o", "g", 7, used)}
 
 				tt.disturb(t, rig, func(ctx context.Context) error { return exp.Export(ctx, batch) })
 
@@ -106,7 +106,7 @@ func TestExporter_Export_RealServerFlushOutcomes(t *testing.T) {
 					require.NoError(t, exp.Export(t.Context(), batch), "the next flush settles it")
 				}
 
-				assert.Equal(t, map[string]int64{"g": 5}, rig.hash(t, "o"),
+				assert.Equal(t, map[string]int64{"g": 7}, rig.hash(t, "o"),
 					"the true count: never doubled, never short")
 				assert.Zero(t, exp.Dropped(), "an outcome that was not known is settled, not lost")
 				assert.Zero(t, exp.Remembered())
