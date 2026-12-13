@@ -414,10 +414,36 @@ func (c *Consumer) expire(ctx context.Context) {
 			ctx,
 			&StartError{
 				Sources: waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))),
-				Details: firstOf(c.unread, maxWaiting),
+				Details: firstOf(c.startCauses(), maxWaiting),
 			},
 		)
 	}
+}
+
+// startCutDetail is the cause of a place whose first read the start deadline cut.
+const startCutDetail = "the read took longer than the start deadline allowed"
+
+// startCauses is the cause of each place that was never read when the start bound is over, in one form whichever came
+// first, the pass of the read that the bound cut or the timer of the bound: the causes that the passes told, except a
+// timeout (the bound is that timeout), then one cut cause for each place that has none. The start error and the line of
+// the start timeout both take it.
+func (c *Consumer) startCauses() []IncompleteSource {
+	timeout := string(flagsource.ReasonTimeout)
+	out := make([]IncompleteSource, 0, len(c.unread)+len(c.neverRead))
+
+	for _, cause := range c.unread {
+		if cause.Reason != timeout {
+			out = append(out, cause)
+		}
+	}
+
+	for _, place := range c.neverRead {
+		if !slices.ContainsFunc(out, func(cause IncompleteSource) bool { return cause.Source == place.String() }) {
+			out = append(out, IncompleteSource{Source: place.String(), Reason: timeout, Detail: startCutDetail})
+		}
+	}
+
+	return out
 }
 
 // readyAtBound ends the first pull at the start bound when no place is left that was never read (what is left waits for
@@ -797,8 +823,9 @@ func slashed(prefix string) string {
 	return prefix
 }
 
-// noteTimeout logs, once, that the start bound is over, with every place that has never been read and its cause (a
-// place that has not answered has none). It is the one line of the bound: the stop of the relay does not repeat it.
+// noteTimeout logs, once, that the start bound is over, with every place that has never been read and its cause (the
+// read that the bound cut, when nothing else is known). It is the one line of the bound: the stop of the relay does not
+// repeat it.
 func (c *Consumer) noteTimeout(ctx context.Context) {
 	if !c.timedOut || len(c.neverRead) == 0 || c.timeoutLogged {
 		return
@@ -806,16 +833,12 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 
 	c.timeoutLogged = true
 
-	attrs := []slog.Attr{slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead))))}
-	if len(c.unread) > 0 {
-		attrs = append(attrs, slog.Any("causes", firstOf(c.unread, maxWaiting)))
-	}
-
 	c.log.LogAttrs(
 		ctx,
 		slog.LevelError,
 		"flag data: the start timeout is over and a flag source was never read: the relay is not ready",
-		attrs...,
+		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.neverRead)))),
+		slog.Any("causes", firstOf(c.startCauses(), maxWaiting)),
 	)
 }
 
@@ -919,6 +942,11 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 		if c.boundIsOver() {
 			// the line of the bound follows and names this source with this cause: one error for one cause
 			break
+		}
+
+		if c.timeoutLogged && inc.Reason == string(flagsource.ReasonTimeout) {
+			// the line of the bound named this source with this cause already: one error for one cause
+			continue
 		}
 
 		c.log.LogAttrs(

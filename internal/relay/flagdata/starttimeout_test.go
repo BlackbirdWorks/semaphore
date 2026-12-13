@@ -290,3 +290,89 @@ func TestStartup_ReadCutAtTheDeadlineIsReportedOnce(t *testing.T) {
 		}
 	})
 }
+
+// The start error and the line of the start timeout say the same for a source whose first read the deadline cut,
+// whether the pass of that read reaches the consumer before the timer of the bound or after it: the source and its
+// cause, once.
+func TestStartup_ReadCutAtTheDeadlineSaysTheSameInBothOrders(t *testing.T) {
+	t.Parallel()
+
+	const (
+		wantErr = "the start timeout is over and a flag source was never read: bucket-down/flagsets/" +
+			"; bucket-down/flagsets/: timeout: the read took longer than the start deadline allowed"
+		wantLog = `{"level":"ERROR","msg":"flag data: the start timeout is over and a flag source was never read: ` +
+			`the relay is not ready","sources":["bucket-down/flagsets/"],"causes":[{"source":"bucket-down/flagsets/",` +
+			`"reason":"timeout","detail":"the read took longer than the start deadline allowed"}]}`
+	)
+
+	cut := flagsource.Event{
+		Kind: flagsource.KindPass,
+		Incomplete: []flagsource.Incomplete{{
+			Scope: downScope(), Reason: flagsource.ReasonTimeout,
+			Detail: "no flag set file of the place could be read: the read took longer than the start deadline allowed",
+		}},
+	}
+
+	tests := map[string]struct{ passFirst bool }{
+		"the pass arrives before the timer": {passFirst: true},
+		"the pass arrives after the timer":  {passFirst: false},
+	}
+
+	for name, tcase := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				logs := &syncLogs{}
+				failed := make(chan error, 1)
+				cons := flagdata.New(&flagdata.Config{
+					Applier:       &recorder{},
+					Expected:      []flagsource.Scope{downScope()},
+					StartDeadline: time.Now().Add(startBound),
+					Logger:        slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{ReplaceAttr: dropTime})),
+					OnStartFailed: func(_ context.Context, err error) { failed <- err },
+				})
+				events := make(chan flagsource.Event, 1)
+
+				if tcase.passFirst {
+					events <- cut
+				}
+
+				time.Sleep(startBound) // the deadline passes
+
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan struct{})
+
+				go func() {
+					defer close(done)
+
+					_ = cons.Run(ctx, events)
+				}()
+
+				if !tcase.passFirst {
+					// the run reaches the bound with nothing to read; the cut pass follows
+					synctest.Wait()
+
+					events <- cut
+				}
+
+				synctest.Wait()
+
+				require.EqualError(t, <-failed, wantErr)
+
+				cancel()
+				<-done
+
+				assert.JSONEq(t, wantLog, strings.TrimSpace(logs.String()))
+			})
+		})
+	}
+}
+
+func dropTime(_ []string, attr slog.Attr) slog.Attr {
+	if attr.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+
+	return attr
+}

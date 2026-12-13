@@ -3,12 +3,11 @@ package relaycore_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
@@ -35,43 +34,28 @@ func (daxKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan 
 // that names the connection, and the state of the cluster is in /info.
 func TestUnusedDAXEndpointIsWarnedOnce(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fix := newFixture(t)
+		logs := &syncBuffer{}
+		fix.deps.Logger = quietLogs(logs)
+		fix.deps.SegmentKinds = []segmentstore.Kind{daxKind{}}
 
-	dir := t.TempDir()
-	opts := secretOptions(map[string]string{hookEnv: deadURL})
-	deps, harness := newDeps(t, opts)
+		doc := strings.Replace(fileDoc(fix.dir, ""), "connections:\n",
+			"connections:\n  ddb: {type: dynamodb, region: us-east-1, daxEndpoint: \"dax://cluster.test:8111\"}\n", 1)
 
-	var logs syncBuffer
+		fix.start(t, parse(t, doc, fix.opts), fix.deps)
+		fix.settle(t)
+		fix.awaitGeneration(t, 1)
 
-	deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	deps.SegmentKinds = []segmentstore.Kind{daxKind{}}
-
-	twoSets(t, filePut(t, dir)).publish()
-
-	doc := strings.Replace(fileDoc(dir, ""), "connections:\n",
-		"connections:\n  ddb: {type: dynamodb, region: us-east-1, daxEndpoint: \"dax://cluster.test:8111\"}\n", 1)
-
-	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	for range 3 {
-		harness.poll(t)
-	}
-
-	assert.Equal(t, 1, strings.Count(logs.String(), "daxEndpoint is set but no dynamic segment uses this connection"))
-	assert.Contains(t, logs.String(), `"connection":"ddb"`)
-
-	var found bool
-
-	for _, store := range harness.core.Status().Segments.Stores {
-		if store.Name == "ddb" {
-			found = true
-
-			require.NotNil(t, store.Accelerator)
-			assert.True(t, store.Accelerator.Configured)
-			assert.Equal(t, segment.AcceleratorIdle, store.Accelerator.State)
+		for range 3 {
+			fix.poll(t)
 		}
-	}
 
-	assert.True(t, found, "the connection is in /info")
+		assert.Equal(t, `msg="daxEndpoint is set but no dynamic segment uses this connection" connection=ddb`,
+			linesOf(logs, "daxEndpoint"))
+		assert.Equal(t, []segmentstore.ConnectionState{{
+			Name: "ddb", Kind: "dynamodb", State: "idle",
+			Accelerator: &segment.AcceleratorStatus{Configured: true, State: segment.AcceleratorIdle},
+		}}, fix.core.Status().Segments.Stores)
+	})
 }

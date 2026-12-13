@@ -2,12 +2,13 @@ package relaycore_test
 
 import (
 	"encoding/pem"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -15,11 +16,13 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
@@ -55,118 +58,94 @@ func generation(harness *rig) uint64 { return harness.core.Status().FlagSources.
 func TestE2E_FlagSourcesHTTP(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name          string
+	type row struct {
 		validators    httpfake.Validators
 		wantNoBodies  bool
 		wantNotModify bool
-	}{
-		{name: "etag", validators: httpfake.ETag, wantNoBodies: true, wantNotModify: true},
-		{name: "last modified", validators: httpfake.LastModified, wantNoBodies: true, wantNotModify: true},
-		{name: "no validator", validators: httpfake.None},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	rows(t, map[string]row{
+		"etag":          {validators: httpfake.ETag, wantNoBodies: true, wantNotModify: true},
+		"last modified": {validators: httpfake.LastModified, wantNoBodies: true, wantNotModify: true},
+		"no validator":  {validators: httpfake.None},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-			fake := httpfake.New(tt.validators)
-			fake.RequireHeader("Authorization", httpToken())
+		fake := httpfake.New(tt.validators)
+		fake.RequireHeader("Authorization", httpToken())
+		fake.Put("flags/a.yaml", flagsYAML(1))
+		fake.Put("flags/b.yaml", flagsYAML(2))
+		fake.Put("flagsets/one.yaml", []byte(setFileOne))
 
-			srv := httptest.NewServer(fake)
-			t.Cleanup(srv.Close)
+		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+		sink := newSpanSink(t)
+		deps, harness := newBubbleDeps(t, opts)
+		sink.tune(deps)
+		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": fake})
 
-			fake.Put("flags/a.yaml", flagsYAML(1))
-			fake.Put("flags/b.yaml", flagsYAML(2))
-			fake.Put("flagsets/one.yaml", []byte(setFileOne))
+		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://web.test", "") +
+			flagTail(httpSources("web", "flagsets/one.yaml", "flagsets/two.yaml"), "")
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-			sink := newSpanSink(t)
-			deps, harness := newDeps(t, opts)
-			sink.tune(deps)
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+		first := harness.awaitFirstPull(t)
 
-			doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, "") +
-				flagTail(httpSources("web", "flagsets/one.yaml", "flagsets/two.yaml"), "")
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
+		harness.wantServes(t, "key-two", flagruntime.RouteUnknown, nil) // the second flag set file is not there yet
 
-			harness.start(t, parse(t, doc, opts), deps)
-			harness.settle(t)
-			first := harness.awaitFirstPull(t)
+		// an unchanged poll builds no generation
+		before, gen := fake.Counts(), generation(harness)
 
-			got, route := harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 1, got)
+		harness.poll(t)
 
-			_, route = harness.value("key-two")
-			assert.Equal(t, flagruntime.RouteUnknown, route, "the second flag set file is not there yet")
+		after := fake.Counts()
 
-			// an unchanged poll
-			before, gen := fake.Counts(), generation(harness)
+		assert.Equal(t, gen, generation(harness), "nothing changed: no generation is built")
+		assert.Equal(
+			t,
+			tt.wantNoBodies,
+			after.Bodies == before.Bodies,
+			"no file is downloaded when the server said not modified",
+		)
+		assert.Equal(t, tt.wantNotModify, after.NotModified > before.NotModified, "the server answered not modified")
 
-			harness.poll(t)
+		// a changed flag file
+		fake.Put("flags/a.yaml", flagsYAML(10))
+		harness.poll(t)
+		harness.awaitGeneration(t, first+1)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
 
-			after := fake.Counts()
-			assert.Positive(t, after.Requests-before.Requests)
-			assert.Equal(t, gen, generation(harness), "nothing changed: no generation is built")
+		// a flag set file that was a 404 appears
+		fake.Put("flagsets/two.yaml", []byte(setTwo))
+		harness.poll(t)
+		harness.awaitGeneration(t, first+2)
+		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
 
-			if tt.wantNoBodies {
-				assert.Zero(t, after.Bodies-before.Bodies, "no file is downloaded: the server said not modified")
-				assert.Positive(t, after.NotModified-before.NotModified)
-			} else {
-				assert.Positive(t, after.Bodies-before.Bodies, "a server without validators sends the files again")
-				assert.Zero(t, after.NotModified)
-			}
+		// a flag set file that the server stops serving keeps its flags, and the status shows the problem
+		gen = generation(harness)
 
-			// a changed flag file
-			fake.Put("flags/a.yaml", flagsYAML(10))
-			harness.poll(t)
-			harness.awaitGeneration(t, first+1)
+		fake.Delete("flagsets/one.yaml")
+		harness.poll(t)
 
-			got, _ = harness.value("key-one")
-			assert.EqualValues(t, 10, got)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 10)
+		assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
+		assert.Equal(t, []flagdata.Problem{{
+			File: "web/flagsets/one.yaml", Reason: problemKept, Kind: flagdata.ProblemUnreadable, KeptPrevious: true,
+		}}, harness.invalid())
 
-			// a flag set file that was a 404 appears
-			fake.Put("flagsets/two.yaml", []byte(setTwo))
-			harness.poll(t)
-			harness.awaitGeneration(t, first+2)
+		// and it follows when the file is back
+		fake.Put("flagsets/one.yaml", []byte(setFileOne))
+		fake.Put("flags/a.yaml", flagsYAML(11))
+		harness.poll(t)
+		harness.awaitGeneration(t, gen+1)
 
-			got, route = harness.value("key-two")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 2, got)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 11)
+		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
+		assert.Empty(t, harness.invalid())
 
-			// a flag set file that the server stops serving keeps its flags, and the status shows the problem
-			gen = generation(harness)
-
-			fake.Delete("flagsets/one.yaml")
-			harness.poll(t)
-
-			got, route = harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteFlagSet, route)
-			assert.EqualValues(t, 10, got)
-			assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
-
-			invalid := harness.core.Status().FlagSources.Data.Invalid
-			require.Len(t, invalid, 1)
-			assert.Equal(t, "web/flagsets/one.yaml", invalid[0].File)
-			assert.True(t, invalid[0].KeptPrevious)
-
-			// and it follows when the file is back
-			fake.Put("flagsets/one.yaml", []byte(setFileOne))
-			fake.Put("flags/a.yaml", flagsYAML(11))
-			harness.poll(t)
-			harness.awaitGeneration(t, gen+1)
-
-			got, _ = harness.value("key-one")
-			assert.EqualValues(t, 11, got)
-			assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
-
-			got, _ = harness.value("key-two")
-			assert.EqualValues(t, 2, got)
-
-			sink.assertClientSpanCount(t, fake.Counts().Requests, httpToken(), "PLANTED-HTTP-TOKEN")
-			assertNoURLSecret(t, sink)
-		})
-	}
+		sink.assertClientSpanCount(t, fake.Counts().Requests, httpToken(), "PLANTED-HTTP-TOKEN")
+		assertNoURLSecret(t, sink)
+	})
 }
 
 // assertNoURLSecret checks the url.full of every client span: the address of the file, no user info and no query.
@@ -191,110 +170,97 @@ func assertNoURLSecret(t *testing.T, sink *spanSink) {
 	assert.Positive(t, seen, "the client spans carry the address")
 }
 
-// A server that accepts a request and never answers it holds nothing but its own flag sets, with the default timeouts
-// of
-// the connection (the request ends after 20 seconds: the test never waits for that). The flag set on the server that
-// answers is updated at once, pass after pass, and the one on the hung server keeps what it served until the server
-// answers. The hung server gets one request, not one for each pass.
+// A server that accepts a request and never answers it holds nothing but its own flag sets (the request of a hung
+// server ends after 20 seconds by itself: the bubble never gets there, its clock does not move). The flag set on the
+// server that answers is updated at once, pass after pass, and the one on the hung server keeps what it served until
+// the server answers. The hung server gets one request, not one for each pass.
 func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
+		fast.Put("flags/a.yaml", flagsYAML(1))
+		fast.Put("sets/one.yaml", []byte(setFileOne))
+		slow.Put("flags/b.yaml", flagsYAML(2))
+		slow.Put("sets/two.yaml", []byte(setTwo))
 
-	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
-	fastSrv, slowSrv := httptest.NewServer(fast), httptest.NewServer(slow)
-	t.Cleanup(fastSrv.Close)
-	t.Cleanup(slowSrv.Close)
+		network := webNet(map[string]http.Handler{"fast.test": fast, "slow.test": slow})
+		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.HTTPTransport = network
 
-	fast.Put("flags/a.yaml", flagsYAML(1))
-	fast.Put("sets/one.yaml", []byte(setFileOne))
-	slow.Put("flags/b.yaml", flagsYAML(2))
-	slow.Put("sets/two.yaml", []byte(setTwo))
+		doc := "version: 2\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") + "  slow:\n" +
+			httpConn("https://slow.test", "") +
+			flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
 
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+		first := harness.awaitFirstPull(t)
 
-	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" + httpConn(slowSrv.URL, "") +
-		flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
 
-	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-	first := harness.awaitFirstPull(t)
+		release := slow.Hang()
+		t.Cleanup(release)
 
-	got, _ := harness.value("key-two")
-	assert.EqualValues(t, 2, got)
+		// the pass of the hung server starts, and its request is in flight: the next passes never ask again
+		slow.Put("flags/b.yaml", flagsYAML(6))
+		harness.poll(t)
 
-	release := slow.Hang()
-	t.Cleanup(release)
+		for gen, value := first+1, 5; value <= 7; gen, value = gen+1, value+1 {
+			fast.Put("flags/a.yaml", flagsYAML(value))
+			harness.poll(t)
+			harness.awaitGeneration(t, gen)
 
-	// the pass of the hung server starts, and its request is in flight: the next passes never ask again
-	slow.Put("flags/b.yaml", flagsYAML(6))
-	harness.tick(t, 2)
-
-	for gen, value := first+1, 5; value <= 7; gen, value = gen+1, value+1 {
-		fast.Put("flags/a.yaml", flagsYAML(value))
-		harness.tick(t, 1)
-		harness.awaitGenerationWithin(t, gen, hungBound)
-
-		got, _ = harness.value("key-one")
-		assert.EqualValues(t, value, got, "the flag set on the server that answers follows at each pass")
-
-		got, _ = harness.value("key-two")
-		assert.EqualValues(t, 2, got, "the flag set on the hung server keeps what it served")
-	}
-
-	// the status shows the one pass that does not end, and that the hung server was asked once
-	var hung []flagsource.SourceStats
-
-	for _, one := range harness.core.Status().FlagSources.Source.Sources {
-		if strings.HasPrefix(one.Source, "slow/") {
-			hung = append(hung, one)
+			harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, value) // the flag set follows at each pass
+			harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)     // the hung one keeps what it served
 		}
-	}
 
-	require.Len(t, hung, 1)
-	assert.True(t, hung[0].Running)
-	assert.False(t, hung[0].RunningSince.IsZero())
-	assert.Equal(t, uint64(2), hung[0].Attempts, "the first pass, and the one whose request waits: none piles up")
+		// the status shows the one pass that does not end, and that the hung server was asked once
+		var hung []flagsource.SourceStats
 
-	// the request that waited is answered, and its pass ends with what the server holds now
-	release()
-	harness.awaitGeneration(t, first+4)
+		for _, one := range harness.core.Status().FlagSources.Source.Sources {
+			if strings.HasPrefix(one.Source, "slow/") {
+				hung = append(hung, one)
+			}
+		}
 
-	got, _ = harness.value("key-two")
-	assert.EqualValues(t, 6, got)
+		require.Len(t, hung, 1)
+		assert.True(t, hung[0].Running)
+		assert.False(t, hung[0].RunningSince.IsZero())
+		assert.Equal(t, []string{
+			"https://slow.test/sets/two.yaml", "https://slow.test/flags/b.yaml", "https://slow.test/sets/two.yaml",
+		}, hostRequests(network, "slow.test"), "the first pull, and one request that waits: none piles up")
+
+		// the request that waited is answered, and its pass ends with what the server holds now
+		release()
+		harness.awaitGeneration(t, first+4)
+		harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 6)
+	})
 }
 
 // A redirect to another origin is refused: the credentials never leave for the other server, which sees no request.
 func TestE2E_FlagSourcesHTTPRedirectToAnotherOrigin(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		other, home := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
+		other.Put("flags/a.yaml", flagsYAML(1))
+		other.Put("sets/one.yaml", []byte(setFileOne))
+		home.Redirect("sets/one.yaml", "https://"+hostHome+portOther+"/sets/one.yaml")
 
-	other := httpfake.New(httpfake.ETag)
-	otherSrv := httptest.NewServer(other)
-	t.Cleanup(otherSrv.Close)
+		network := webNet(map[string]http.Handler{hostHome: home, hostHome + portOther: other})
+		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.HTTPTransport = network
 
-	other.Put("flags/a.yaml", flagsYAML(1))
-	other.Put("sets/one.yaml", []byte(setFileOne))
+		doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://"+hostHome, "") +
+			flagTail(httpSources("web", "sets/one.yaml"), "")
 
-	home := httpfake.New(httpfake.ETag)
-	homeSrv := httptest.NewServer(home)
-	t.Cleanup(homeSrv.Close)
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
 
-	home.Redirect("sets/one.yaml", otherSrv.URL+"/sets/one.yaml")
-
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-
-	doc := "version: 2\nconnections:\n  web:\n" + httpConn(homeSrv.URL, "") +
-		flagTail(httpSources("web", "sets/one.yaml"), "")
-
-	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-
-	_, route := harness.value("key-one")
-	assert.Equal(t, flagruntime.RouteUnknown, route, "nothing is served from the other origin")
-	assert.Positive(t, home.Counts().Requests)
-	assert.Zero(t, other.Counts().Requests, "the other origin was never asked")
+		harness.wantServes(t, "key-one", flagruntime.RouteUnknown, nil) // nothing is served from the other origin
+		assert.Equal(t, []string{"https://home.test/sets/one.yaml"}, hostRequests(network, hostHome))
+		assert.Empty(t, hostRequests(network, hostHome+portOther), "the other origin was never asked")
+	})
 }
 
 // An https server with its own certificate authority: the connection trusts it with tls.caBundleFile, and without it
@@ -332,8 +298,8 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 				more = "    tls: {caBundleFile: " + bundle + "}\n"
 			}
 
-			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
+			hook, hooks := hookServer(t)
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hook})
 			opts.ReadFile = os.ReadFile
 			deps, harness := newDeps(t, opts)
 
@@ -345,6 +311,12 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 
 			if tt.withCA {
 				harness.awaitGeneration(t, 1)
+
+				select {
+				case <-hooks:
+				case <-time.After(waitBound):
+					require.FailNow(t, "the change of the flag set did not reach the notifier")
+				}
 			}
 
 			_, route := harness.value("key-one")
@@ -354,58 +326,75 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 	}
 }
 
-// The request limit of an http connection counts the reads of the flag set file and the flag files together: a flag
-// set whose request is refused keeps what it served, is listed with the reason, and recovers on a later poll; the
-// refusals are counted for the connection.
-func TestE2E_FlagSourcesHTTPRequestLimit(t *testing.T) {
+// The request limit of an http or github connection counts the reads of the flag set file and the flag files together:
+// a flag set whose request is refused keeps what it served, is listed with the reason, and recovers on a later poll;
+// the refusals are counted for the connection.
+func TestE2E_FlagSourcesRequestLimit(t *testing.T) {
 	t.Parallel()
 
-	fake := httpfake.New(httpfake.ETag)
-	srv := httptest.NewServer(fake)
-	t.Cleanup(srv.Close)
-
-	clk := &steppedClock{}
-	clk.at.Store(clock.Now().UnixNano())
-
-	fake.Put("flags/a.yaml", flagsYAML(1))
-	fake.Put("sets/one.yaml", []byte(setFileOne))
-
-	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-	deps, harness := newDeps(t, opts)
-	deps.Now = clk.Now
-
-	doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, "    maxRequestsPerSecond: "+strconv.Itoa(2)+"\n") +
-		flagTail(httpSources("web", "sets/one.yaml"), "")
-
-	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-	harness.awaitGeneration(t, 1)
-
-	fake.Put("flags/a.yaml", flagsYAML(7))
-
-	for range 3 {
-		harness.poll(t)
+	type row struct {
+		handler http.Handler
+		put     func(key string, data []byte)
+		env     string
+		token   string
+		conn    string
+		name    string
 	}
 
-	status := harness.core.Status()
+	web, repo := httpfake.New(httpfake.ETag), githubfake.New("/api/v3", "acme/flags", "main")
+	limit := "    maxRequestsPerSecond: 2\n"
 
-	require.Len(t, status.RequestLimits, 1)
-	assert.Equal(t, relaycore.RequestLimitStatus{
-		Connection: "web", MaxPerSecond: 2, Refused: status.RequestLimits[0].Refused,
-	}, status.RequestLimits[0])
-	assert.Positive(t, status.RequestLimits[0].Refused)
+	rows(t, map[string]row{
+		typeHTTP: {
+			handler: web, put: web.Put, env: httpTokenEnv, token: httpToken(), name: "web",
+			conn: httpConn("https://web.test", limit),
+		},
+		"github": {
+			handler: repo, put: repo.Put, env: githubTokenEnv, token: githubToken(), name: "repo",
+			conn: githubConn("https://web.test", limit),
+		},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-	got, _ := harness.value("key-one")
-	assert.EqualValues(t, 1, got, "what was served stays while the requests are refused")
+		clk := &steppedClock{}
+		clk.at.Store(clock.Now().UnixNano())
 
-	// a second later the bucket is full again
-	clk.Advance(2 * time.Second)
-	harness.poll(t)
-	harness.awaitGeneration(t, 2)
+		tt.put("flags/a.yaml", flagsYAML(1))
+		tt.put("sets/one.yaml", []byte(setFileOne))
 
-	got, _ = harness.value("key-one")
-	assert.EqualValues(t, 7, got)
+		opts := secretOptions(map[string]string{tt.env: tt.token, hookEnv: hookURL})
+		deps, harness := newBubbleDeps(t, opts)
+		deps.Now = clk.Now
+		deps.HTTPTransport = webNet(map[string]http.Handler{"web.test": tt.handler})
+
+		doc := "version: 2\nconnections:\n  " + tt.name + ":\n" + tt.conn +
+			flagTail(httpSources(tt.name, "sets/one.yaml"), "")
+
+		harness.start(t, parse(t, doc, opts), deps)
+		harness.settle(t)
+		harness.awaitGeneration(t, 1)
+
+		tt.put("flags/a.yaml", flagsYAML(7))
+
+		for range 3 {
+			harness.poll(t)
+		}
+
+		limits := harness.core.Status().RequestLimits
+		require.Len(t, limits, 1)
+		want := relaycore.RequestLimitStatus{Connection: tt.name, MaxPerSecond: 2, Refused: limits[0].Refused}
+		assert.Equal(t, want, limits[0])
+		assert.Positive(t, limits[0].Refused)
+
+		// what was served stays while the requests are refused
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
+
+		// a second later the bucket is full again
+		clk.Advance(2 * time.Second)
+		harness.poll(t)
+		harness.awaitGeneration(t, 2)
+		harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 7)
+	})
 }
 
 // Parse refuses what no relay could run, with the path of the setting: a prefix on an http source is one of them.
@@ -415,14 +404,17 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 	doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://flags.example.com", "") +
 		flagTail("    - {connection: web, prefix: sets/}\n", "")
 
-	_, err := bootstrap.Parse(
-		[]byte(doc),
-		nil,
-		secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"}),
-	)
+	opts := secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"})
+	_, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
-	assert.Contains(t, err.Error(), "flagSets.sources[0].prefix")
-	assert.Contains(t, err.Error(), "cannot be listed")
+	require.EqualError(
+		t,
+		err,
+		`flagSets.sources[0].prefix (line 11): key not allowed here: connection "web" is of type http, `+
+			`github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb: it cannot be listed, so name the `+
+			"file with key\nflagSets.sources[0].key (line 11): required value missing: "+
+			`name the flag set file of connection "web"`,
+	)
 }
 
 func httpToken() string {

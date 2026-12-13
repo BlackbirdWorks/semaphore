@@ -8,10 +8,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
@@ -126,4 +128,44 @@ func TestNet_RoundTrip_contextEnds(t *testing.T) {
 	}
 
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// An answer carries a Date, as a real server sends one: the one that the handler set stays.
+func TestNet_RoundTrip_dateHeader(t *testing.T) {
+	t.Parallel()
+
+	handlerDate := time.Date(2006, time.January, 2, 15, 4, 5, 0, time.UTC)
+
+	tests := map[string]struct {
+		handler  http.HandlerFunc
+		wantDate time.Time
+	}{
+		"the handler sets none": {handler: func(http.ResponseWriter, *http.Request) {}, wantDate: clock.Now()},
+		"the handler sets one": {
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Date", handlerDate.Format(http.TimeFormat))
+			},
+			wantDate: handlerDate,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			network := memhttp.New()
+			network.Handle("api.test", tt.handler)
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://api.test/", http.NoBody)
+			require.NoError(t, err)
+
+			resp, err := network.RoundTrip(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			got, err := http.ParseTime(resp.Header.Get("Date"))
+			require.NoError(t, err)
+			assert.WithinDuration(t, tt.wantDate, got, time.Minute)
+		})
+	}
 }
