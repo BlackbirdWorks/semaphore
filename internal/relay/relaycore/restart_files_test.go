@@ -2,6 +2,7 @@ package relaycore_test
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -62,7 +63,6 @@ func (r *rig) invalid() []flagdata.Problem {
 // cache keeps them for the next restart; the file loads again when it comes back.
 func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		cacheDir := filepath.Join(t.TempDir(), "cache")
@@ -138,15 +138,15 @@ func restartBothFiles(t *testing.T, after string) string {
 func TestCore_Restart_FlagSetFileFailingFile(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name string
+	type row struct {
 		// after is the flag set file the restarts read; empty keeps the one of the first run
 		after       string
 		wantServed  map[string]string
 		wantInvalid []flagdata.Problem
-	}{
-		{
-			name:       "the file is gone and still listed",
+	}
+
+	rows(t, map[string]row{
+		"the file is gone and still listed": {
 			wantServed: map[string]string{"fa": "1", "fb": "2"},
 			wantInvalid: []flagdata.Problem{{
 				File:         "control/flagsets/one.yaml / flags control/flags/b.yaml",
@@ -155,30 +155,22 @@ func TestCore_Restart_FlagSetFileFailingFile(t *testing.T) {
 				KeptPrevious: true,
 			}},
 		},
-		{
-			name:       "the file is gone and not listed",
+		"the file is gone and not listed": {
 			after:      "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n",
 			wantServed: map[string]string{"fa": "1", "fb": notServed},
 		},
-	}
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+		doc := restartBothFiles(t, tt.after)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				doc := restartBothFiles(t, tt.after)
-
-				for range 2 {
-					run := startFlags(t, doc, secretOptions(nil), &flagStore{bubble: true})
-					run.poll(t)
-					assert.Equal(t, tt.wantServed, run.answers(keyOne, "fa", "fb"))
-					assert.Equal(t, tt.wantInvalid, run.invalid())
-					stop(t, run)
-				}
-			})
-		})
-	}
+		for range 2 {
+			run := startFlags(t, doc, secretOptions(nil), &flagStore{bubble: true})
+			run.poll(t)
+			assert.Equal(t, tt.wantServed, run.answers(keyOne, "fa", "fb"))
+			assert.Equal(t, tt.wantInvalid, run.invalid())
+			stop(t, run)
+		}
+	})
 }
 
 // A segments file that is gone after a restart keeps its last good segments: a member of the segment still gets the
@@ -186,13 +178,13 @@ func TestCore_Restart_FlagSetFileFailingFile(t *testing.T) {
 func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		damage      func(t *testing.T, r *sectionRig)
-		name        string
 		wantInvalid []flagdata.Problem
-	}{
-		{
-			name: caseMissing,
+	}
+
+	rows(t, map[string]row{
+		caseMissing: {
 			damage: func(t *testing.T, r *sectionRig) {
 				t.Helper()
 				r.remove(t, segmentsFile)
@@ -202,45 +194,37 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 				Kind: flagdata.ProblemMissing, KeptPrevious: true,
 			}},
 		},
-		{
-			name:   caseInvalid,
+		caseInvalid: {
 			damage: func(_ *testing.T, r *sectionRig) { r.put(segmentsFile, []byte(brokenSegments)) },
 			wantInvalid: []flagdata.Problem{{
 				File: sectionFile + " / segments src/s.yaml", Reason: segmentsBroken,
 				Kind: flagdata.ProblemInvalid, KeptPrevious: true,
 			}},
 		},
-	}
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+		dir := t.TempDir()
+		cacheDir := filepath.Join(t.TempDir(), "cache")
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+		put := filePut(t, dir)
+		put(sectA, fmt.Appendf(nil, queryFlag, 1))
+		put(segmentsFile, []byte(segmentsA))
 
-			synctest.Test(t, func(t *testing.T) {
-				dir := t.TempDir()
-				cacheDir := filepath.Join(t.TempDir(), "cache")
+		first := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
+		first.wantValue(t, "f", 1)
+		stop(t, first.rig)
 
-				put := filePut(t, dir)
-				put(sectA, fmt.Appendf(nil, queryFlag, 1))
-				put(segmentsFile, []byte(segmentsA))
+		tt.damage(t, first)
 
-				first := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
-				first.wantValue(t, "f", 1)
-				stop(t, first.rig)
+		run := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
+		run.wantValue(t, "f", 1)
+		run.poll(t)
+		assert.Equal(t, tt.wantInvalid, run.invalid())
 
-				tt.damage(t, first)
-
-				run := restartSection(t, dir, cacheDir, []string{sectA}, []string{segmentsFile})
-				run.wantValue(t, "f", 1)
-				run.poll(t)
-				assert.Equal(t, tt.wantInvalid, run.invalid())
-
-				run.put(segmentsFile, []byte(segmentsA))
-				run.poll(t)
-				wantWell(t, run.rig)
-			})
-		})
-	}
+		run.put(segmentsFile, []byte(segmentsA))
+		run.poll(t)
+		wantWell(t, run.rig)
+	})
 }
 
 // At a cold start a segments file that is missing or invalid refuses the flag set, whether the flags section or a flag
@@ -249,86 +233,76 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 func TestCore_SegmentsFileColdStartRefuses(t *testing.T) {
 	t.Parallel()
 
-	fileSetDoc := func(dir string) string { return fileDocQuiet(dir, "") }
-	sectionDocOf := func(dir string) string { return sectionDoc(dir, "", []string{sectA}, []string{segmentsFile}) }
-	setFile := []byte("name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n" +
-		"segments:\n  - {key: segments/s.yaml}\n")
-
-	tests := []struct {
+	type row struct {
 		files       map[string][]byte
 		doc         func(dir string) string
-		name        string
 		apiKey      string
 		fixKey      string
 		wantInvalid []flagdata.Problem
-	}{
-		{
-			name: "flags section and missing segments file", doc: sectionDocOf, fixKey: segmentsFile,
-			files: map[string][]byte{sectA: fmt.Appendf(nil, queryFlag, 1)},
-			wantInvalid: []flagdata.Problem{{
-				File: sectionFile, Reason: segmentsGone, Kind: flagdata.ProblemInvalid,
-			}},
-		},
-		{
-			name: "flags section and invalid segments file", doc: sectionDocOf, fixKey: segmentsFile,
-			files: map[string][]byte{sectA: fmt.Appendf(nil, queryFlag, 1), segmentsFile: []byte(brokenSegments)},
-			wantInvalid: []flagdata.Problem{{
-				File: sectionFile, Reason: "segments src/s.yaml: " + segmentsBroken, Kind: flagdata.ProblemInvalid,
-			}},
-		},
-		{
-			name: "flag set file and missing segments file", doc: fileSetDoc,
-			apiKey: keyOne, fixKey: segmentsKey,
-			files: map[string][]byte{"flags/a.yaml": fmt.Appendf(nil, queryFlag, 1), "flagsets/one.yaml": setFile},
-			wantInvalid: []flagdata.Problem{{
-				File:   "control/flagsets/one.yaml",
-				Reason: "segments control/segments/s.yaml: the object does not exist",
-				Kind:   flagdata.ProblemInvalid,
-			}},
-		},
-		{
-			name: "flag set file and invalid segments file", doc: fileSetDoc,
-			apiKey: keyOne, fixKey: segmentsKey,
-			files: map[string][]byte{
-				"flags/a.yaml": fmt.Appendf(nil, queryFlag, 1), "flagsets/one.yaml": setFile,
-				segmentsKey: []byte(brokenSegments),
-			},
-			wantInvalid: []flagdata.Problem{{
-				File: "control/flagsets/one.yaml", Reason: "segments control/segments/s.yaml: " + segmentsBroken,
-				Kind: flagdata.ProblemInvalid,
-			}},
-		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	const (
+		setPath = "control/flagsets/one.yaml"
+		segCtl  = "segments control/segments/s.yaml: "
+	)
 
-			synctest.Test(t, func(t *testing.T) {
-				dir := t.TempDir()
-				put := filePut(t, dir)
+	flagA := fmt.Appendf(nil, queryFlag, 1)
+	flagSetDoc := func(dir string) string { return fileDocQuiet(dir, "") }
+	section := func(dir string) string { return sectionDoc(dir, "", []string{sectA}, []string{segmentsFile}) }
+	setFiles := func(extra map[string][]byte) map[string][]byte {
+		files := map[string][]byte{"flags/a.yaml": flagA, "flagsets/one.yaml": []byte(
+			"name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: segments/s.yaml}\n")}
+		maps.Copy(files, extra)
 
-				for key, body := range tt.files {
-					put(key, body)
-				}
+		return files
+	}
+	problem := func(file, reason string) []flagdata.Problem {
+		return []flagdata.Problem{{File: file, Reason: reason, Kind: flagdata.ProblemInvalid}}
+	}
 
-				harness := startFlags(t, tt.doc(dir), secretOptions(nil), &flagStore{bubble: true})
-				harness.poll(t)
+	rows(t, map[string]row{
+		"flags section and missing segments file": {
+			doc: section, fixKey: segmentsFile, files: map[string][]byte{sectA: flagA},
+			wantInvalid: problem(sectionFile, segmentsGone),
+		},
+		"flags section and invalid segments file": {
+			doc: section, fixKey: segmentsFile,
+			files:       map[string][]byte{sectA: flagA, segmentsFile: []byte(brokenSegments)},
+			wantInvalid: problem(sectionFile, "segments src/s.yaml: "+segmentsBroken),
+		},
+		"flag set file and missing segments file": {
+			doc: flagSetDoc, apiKey: keyOne, fixKey: segmentsKey, files: setFiles(nil),
+			wantInvalid: problem(setPath, segCtl+"the object does not exist"),
+		},
+		"flag set file and invalid segments file": {
+			doc: flagSetDoc, apiKey: keyOne, fixKey: segmentsKey,
+			files:       setFiles(map[string][]byte{segmentsKey: []byte(brokenSegments)}),
+			wantInvalid: problem(setPath, segCtl+segmentsBroken),
+		},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+		dir := t.TempDir()
+		put := filePut(t, dir)
 
-				_, route := harness.core.Holder().Load().Route(tt.apiKey)
-				assert.Equal(t, flagruntime.RouteUnknown, route)
-				assert.Equal(t, map[string]string{"f": notServed}, harness.answers(tt.apiKey, "f"))
-				assert.Equal(t, tt.wantInvalid, harness.invalid())
+		for key, body := range tt.files {
+			put(key, body)
+		}
 
-				put(tt.fixKey, []byte(segmentsA))
-				harness.pollUntil(t, "the flag set is served", func() bool {
-					_, route = harness.core.Holder().Load().Route(tt.apiKey)
+		harness := startFlags(t, tt.doc(dir), secretOptions(nil), &flagStore{bubble: true})
+		harness.poll(t)
 
-					return route == flagruntime.RouteFlagSet
-				})
-				assert.Equal(t, map[string]string{"f": "1"}, harness.answers(tt.apiKey, "f"))
-				wantWell(t, harness)
-			})
+		_, route := harness.core.Holder().Load().Route(tt.apiKey)
+		assert.Equal(t, flagruntime.RouteUnknown, route)
+		assert.Equal(t, map[string]string{"f": notServed}, harness.answers(tt.apiKey, "f"))
+		assert.Equal(t, tt.wantInvalid, harness.invalid())
+
+		put(tt.fixKey, []byte(segmentsA))
+		harness.pollUntil(t, "the flag set is served", func() bool {
+			_, route = harness.core.Holder().Load().Route(tt.apiKey)
+
+			return route == flagruntime.RouteFlagSet
 		})
-	}
+		assert.Equal(t, map[string]string{"f": "1"}, harness.answers(tt.apiKey, "f"))
+		wantWell(t, harness)
+	})
 }

@@ -111,7 +111,8 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	// nil is the clock of the module: the stores read dates from clock.Now and their waits from clock.Mono; an
 	// injected clock is read for both
-	built, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, deps.Now)
+	built, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, deps.Now,
+		deps.HTTPTransport)
 	if err != nil {
 		return err
 	}
@@ -256,7 +257,9 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Logger:     c.log,
 		Broadcast:  deps.Broadcast,
 		NewManager: deps.NewManager,
-		Builder:    events.Builder{Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now},
+		Builder: events.Builder{
+			Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now, RoundTripper: deps.HTTPTransport,
+		},
 		Usage:      c.usage,
 		UsageTicks: deps.UsageTicks,
 		Now:        deps.Now,

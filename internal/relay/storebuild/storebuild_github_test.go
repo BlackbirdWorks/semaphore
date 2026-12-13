@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const ghDocHead = "version: 2\nconnections:\n  gh:\n    type: github\n    repositorySlug: acme/flags\n"
@@ -161,4 +162,44 @@ func TestGitHub_StoreApp(t *testing.T) {
 		require.Error(t, err, name)
 		assert.NotContains(t, err.Error(), "CANARY", name)
 	}
+}
+
+// WithRoundTripper sends the requests of the store through the transport that it is given, and a nil transport leaves
+// the store with its own.
+func TestWithRoundTripper(t *testing.T) {
+	t.Parallel()
+
+	opts := options(envMap{envToken: canaryToken()}, nil)
+	doc := ghDocHead + "    endpoint: https://api.test/api/v3\n    githubToken: {fromEnv: TOKEN}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	fake := githubfake.New("/api/v3", "acme/flags", "main")
+	fake.Put(redisSetKey, []byte("name: a\n"))
+	fake.RequireToken(canaryToken())
+
+	network := memhttp.New()
+	network.Handle("api.test", fake)
+
+	store, err := storebuild.GitHub(
+		cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil, storebuild.WithRoundTripper(network),
+	)
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+	assert.NotEmpty(t, network.Requests())
+
+	plain, err := storebuild.GitHub(
+		cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil, storebuild.WithRoundTripper(nil),
+	)
+	require.NoError(t, err)
+	t.Cleanup(plain.CloseIdleConnections)
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
+	require.Error(t, err, "its own transport has no host api.test")
+	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
 }

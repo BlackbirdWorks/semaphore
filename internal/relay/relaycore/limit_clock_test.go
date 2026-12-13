@@ -1,16 +1,16 @@
 package relaycore_test
 
 import (
-	"net/http/httptest"
-	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 // The window of the request limit of a connection is elapsed time when the core has no clock injected: a system clock
@@ -21,42 +21,40 @@ func TestCore_DefaultClockRequestLimitFollowsElapsedTime(t *testing.T) {
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
 		t.Helper()
 
-		fake := httpfake.New(httpfake.ETag)
-		srv := httptest.NewServer(fake)
-		t.Cleanup(srv.Close)
+		synctest.Test(t, func(t *testing.T) {
+			fake := httpfake.New(httpfake.ETag)
+			fake.Put("flags/a.yaml", flagsYAML(1))
+			fake.Put("sets/one.yaml", []byte(setFileOne))
 
-		fake.Put("flags/a.yaml", flagsYAML(1))
-		fake.Put("sets/one.yaml", []byte(setFileOne))
+			network := memhttp.New()
+			network.Handle("flags.test", fake)
 
-		hookURL, _ := hookServer(t)
-		opts := secretOptions(map[string]string{httpTokenEnv: httpToken(), hookEnv: hookURL})
-		deps, harness := newDeps(t, opts)
+			opts := secretOptions(map[string]string{httpTokenEnv: httpToken()})
+			deps, harness := newBubbleDeps(t, opts)
+			deps.HTTPTransport = network
 
-		limit := "    maxRequestsPerSecond: " + strconv.Itoa(2) + "\n"
-		doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, limit) +
-			flagTail(httpSources("web", "sets/one.yaml"), "")
+			doc := "version: 2\nconnections:\n  web:\n" +
+				httpConn("https://flags.test", "    maxRequestsPerSecond: 2\n") +
+				quietTail(httpSources("web", "sets/one.yaml"), "")
 
-		harness.start(t, parse(t, doc, opts), deps)
-		harness.settle(t)
-		harness.awaitGeneration(t, 1)
+			harness.start(t, parse(t, doc, opts), deps)
+			harness.settle(t)
+			harness.awaitGeneration(t, 1)
 
-		fake.Put("flags/a.yaml", flagsYAML(7))
+			fake.Put("flags/a.yaml", flagsYAML(7))
 
-		for range 3 {
+			for range 3 {
+				harness.poll(t)
+			}
+
+			require.Positive(t, harness.core.Status().RequestLimits[0].Refused)
+			harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
+
+			control.StepWall(-time.Hour)
+			control.StepElapsed(2 * time.Second)
 			harness.poll(t)
-		}
-
-		require.Positive(t, harness.core.Status().RequestLimits[0].Refused)
-
-		got, _ := harness.value("key-one")
-		require.EqualValues(t, 1, got, "what was served stays while the requests are refused")
-
-		control.StepWall(-time.Hour)
-		control.StepElapsed(2 * time.Second)
-		harness.poll(t)
-		harness.awaitGeneration(t, 2)
-
-		got, _ = harness.value("key-one")
-		assert.EqualValues(t, 7, got)
+			harness.awaitGeneration(t, 2)
+			harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 7)
+		})
 	})
 }
