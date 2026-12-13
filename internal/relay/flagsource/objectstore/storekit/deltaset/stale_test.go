@@ -51,7 +51,7 @@ func staleRows() []staleRow {
 	two := map[string]string{"a": "a2", "b": "b1", "c": "c1"}
 	one := map[string]string{"a": "a1", "b": "b1"}
 
-	rows := []staleRow{
+	rows := append(make([]staleRow, 0, 32), []staleRow{
 		{
 			name:   "a full read from a replica behind a full read changes nothing and keeps the mark",
 			mode:   deltaset.TombstoneMode,
@@ -195,7 +195,7 @@ func staleRows() []staleRow {
 			passes: []pass{full(newA, itemB, itemC), full(oldA, itemB), fromPrimary(newA, itemB, itemC)},
 			want:   held{live: two, mark: 30 * minute, stale: 1, enteredAt: 2, leftAt: 3},
 		},
-	}
+	}...)
 
 	return append(rows, removedRows(newA, itemB, itemC)...)
 }
@@ -211,7 +211,8 @@ func removedRows(newA, itemB, itemC deltaset.Item) []staleRow {
 
 	return []staleRow{
 		{
-			name: "a full read from a replica that still holds a removed item does not bring it back", mode: deltaset.CountMode,
+			name:   "a full read from a replica that still holds a removed item does not bring it back",
+			mode:   deltaset.CountMode,
 			passes: []pass{start, withoutB, {read: counted(3, newA, itemB, itemC)}},
 			want:   kept,
 		},

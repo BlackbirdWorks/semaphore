@@ -57,14 +57,14 @@ type lagModel struct {
 	set *deltaset.Set
 	clk *elapsed
 	// served is the highest version served for each key since the last read that may take state back.
-	served  map[string]int64
+	served map[string]int64
+	// removed is the version each key held when the relay removed it, and when.
+	removed map[string]lagRemoval
 	history []lagSnap
 	trace   []string
 	mode    deltaset.Mode
 	now     int64
 	seed    int
-	// removed is the version each key held when the relay removed it, and when.
-	removed map[string]lagRemoval
 	// resetPending is true from an operator reset until a primary read or the grace took the older state.
 	resetPending bool
 }
@@ -199,12 +199,7 @@ func (m *lagModel) check(before *deltaset.Stats, liveBefore []deltaset.Item, ful
 		}
 	}
 
-	// (iv) the mark moves back only for a primary read or the grace, or down to the newest item held (the newest item
-	// that set it was removed by a read that is not older)
-	if stats.HighWater < before.HighWater && !free && stats.HighWater < newest(live) {
-		m.failf("mark went back %d -> %d", before.HighWater, stats.HighWater)
-	}
-
+	m.checkMark(before.HighWater, stats.HighWater, live, free)
 	m.checkRemovals(liveBefore, got, snap, free)
 	m.checkVersions(versions, free)
 	m.checkRemoved(liveBefore, versions, free)
@@ -214,12 +209,16 @@ func (m *lagModel) check(before *deltaset.Stats, liveBefore []deltaset.Item, ful
 		m.failf("lagging but the next plan is a delta")
 	}
 
-	if free && primary {
+	if primary || accepted {
 		m.resetPending = false
 	}
+}
 
-	if accepted {
-		m.resetPending = false
+// checkMark is invariant (iv): the mark moves back only for a primary read or the grace, or down to the newest item
+// held (the newest item that set it was removed by a read that is not older).
+func (m *lagModel) checkMark(before, after int64, live []deltaset.Item, free bool) {
+	if after < before && !free && after < newest(live) {
+		m.failf("mark went back %d -> %d", before, after)
 	}
 }
 

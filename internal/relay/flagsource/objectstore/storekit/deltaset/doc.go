@@ -33,13 +33,13 @@
 //
 // In [CountMode] a delete leaves no tombstone, so a read that lags could bring a removed item back. The set therefore
 // remembers each live item it removed, with the version it held ([RemovedCap] items per set at most, the oldest
-// forgotten first). An item of a [MayLag] read, full or delta, whose key was removed is applied only when its version is
-// higher than the removed one (a real re-creation); an equal or lower version is a stale copy: it is ignored and counted
-// like an older read ([Stats].StaleFullReads, [Stats].Lagging, [ReasonLagging], and no count offset is taken from it, so
-// the plan does not loop on offsets). A [Primary] read forgets the memory and is taken as it is, as is a read after
-// [Config].StaleGrace: an entry older than the grace is dropped, so a replica that never catches up gets its old item
-// back after the grace (the defined reset behaviour). In [TombstoneMode] the held tombstone does the same job and
-// nothing is remembered.
+// forgotten first). An item of a [MayLag] read, full or delta, whose key was removed is applied only when its
+// version is higher than the removed one (a real re-creation); an equal or lower version is a stale copy: it is
+// ignored and counted like an older read ([Stats].StaleFullReads, [Stats].Lagging, [ReasonLagging]), and no count
+// offset is taken from it, so the plan does not loop on offsets. A [Primary] read forgets the memory and is taken as
+// it is, as is a read after [Config].StaleGrace: an entry older than the grace is dropped, so a replica that never
+// catches up gives the old item back after the grace (the defined reset behaviour). In [TombstoneMode] the held
+// tombstone does the same job and nothing is remembered.
 //
 // # Unreadable items
 //

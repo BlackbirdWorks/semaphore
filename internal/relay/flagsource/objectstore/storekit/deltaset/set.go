@@ -109,22 +109,7 @@ func (s *Set) Full(r Read) Result {
 
 	top, future := s.scan(all)
 	before := s.state()
-	now := s.cfg.Elapsed()
-
-	s.removed.expire(now, s.cfg.StaleGrace)
-
-	kept, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
-	lag := s.judge(r.Authority, got.next, top, s.limit(r), stale > 0)
-	next, tombstones := got.next, got.tombstones
-
-	if lag {
-		keep := merge(s.items, kept, s.limit(r))
-		next, tombstones = keep.next, keep.tombstones
-		s.removed.forget(recreated)
-	} else {
-		s.removed.forget(recreated)
-		s.rememberRemoved(r.Authority, stale > 0, next, now)
-	}
+	next, tombstones, lag := s.resolve(r, got, top)
 
 	differs := 0
 
@@ -163,6 +148,30 @@ func (s *Set) Full(r Read) Result {
 	}
 
 	return s.finish(before, Committed, changed, future, hasFuture(next, s.limit(r)))
+}
+
+// resolve is the state a full read leads to: the read itself, or (a read that is older than the held state, or that
+// holds a copy of an item the relay removed) the held state with only what is newer. It remembers what a read taken as
+// it is removed.
+func (s *Set) resolve(r Read, got merged, top int64) (map[string]Item, int, bool) {
+	now := s.cfg.Elapsed()
+
+	s.removed.expire(now, s.cfg.StaleGrace)
+
+	kept, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
+	lag := s.judge(r.Authority, got.next, top, s.limit(r), stale > 0)
+
+	if lag {
+		keep := merge(s.items, kept, s.limit(r))
+		s.removed.forget(recreated)
+
+		return keep.next, keep.tombstones, true
+	}
+
+	s.removed.forget(recreated)
+	s.rememberRemoved(r.Authority, stale > 0, got.next, now)
+
+	return got.next, got.tombstones, false
 }
 
 // fullChanged tells whether the live content of two held maps differs.
@@ -672,8 +681,8 @@ func (s *Set) state() state {
 }
 
 // rememberRemoved keeps what the relay removes by a full read that is taken as the state of the store: each held live
-// item the read lacks is remembered with its version, in key order (only in [CountMode]: a tombstone holds that place in the other
-// mode). A [Primary] read, or a read taken after the grace, first forgets what was remembered: the truth is known.
+// item the read lacks is remembered with its version, in key order (only in [CountMode]: a tombstone holds that place in
+// the other mode). A [Primary] read, or a read taken after the grace, first forgets what was remembered: the truth is known.
 func (s *Set) rememberRemoved(authority Authority, accepted bool, next map[string]Item, now time.Duration) {
 	if authority == Primary || accepted {
 		s.removed.reset()
