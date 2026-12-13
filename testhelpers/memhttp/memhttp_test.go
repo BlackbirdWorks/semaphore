@@ -2,6 +2,7 @@ package memhttp_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -85,13 +86,18 @@ func TestNet_RoundTrip_unknownHostClosesTheBody(t *testing.T) {
 	assert.True(t, body.closed.Load())
 }
 
+var errClosedTwice = errors.New("body closed twice")
+
 type closeCounter struct {
 	io.Reader
+
 	closed atomic.Bool
 }
 
 func (c *closeCounter) Close() error {
-	c.closed.Store(true)
+	if c.closed.Swap(true) {
+		return errClosedTwice
+	}
 
 	return nil
 }
