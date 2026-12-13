@@ -67,9 +67,9 @@ func TestReread(t *testing.T) {
 
 	tests := []struct {
 		wantErr   error
-		name      string
-		failures  int // the attempts that fail with errGrew before one succeeds; the errOthers fail forever when large
 		failWith  error
+		name      string
+		failures  int // the attempts that fail with the error before one succeeds; a large number fails for ever
 		retries   int
 		backoff   time.Duration
 		wantTries int
