@@ -1,9 +1,9 @@
 package valkeysegment_test
 
 import (
-	"fmt"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"testing"
@@ -335,7 +335,7 @@ func TestAConnectionCutInsideABatch(t *testing.T) {
 				err,
 			)
 			assert.Equal(t, tt.wantStates, states(lookups))
-			assert.Equal(t, map[string]uint64{"unavailable": 1}, counters.Snapshot().Failures)
+			assert.Equal(t, map[string]uint64{healthUnavailable: 1}, counters.Snapshot().Failures)
 		})
 	}
 }
@@ -368,7 +368,7 @@ func TestAConnectionCutInsideATransactionFailsTheWholeCall(t *testing.T) {
 					err,
 				)
 				assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown, segment.Unknown}, states(lookups))
-				assert.Equal(t, map[string]uint64{"unavailable": 1}, counters.Snapshot().Failures)
+				assert.Equal(t, map[string]uint64{healthUnavailable: 1}, counters.Snapshot().Failures)
 			})
 		}
 	}

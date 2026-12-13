@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -12,28 +13,85 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+const (
+	cancelBound  = time.Second
+	cancelRemote = 30 * time.Second
+)
+
+type cancelRow struct {
+	wantErr   error
+	name      string
+	timeout   time.Duration
+	wantClass valkeysegment.Class
+	cancel    bool
+	// withDeadline gives the context of the caller a deadline far behind the call timeout.
+	withDeadline bool
+}
+
+// runCancelRow runs one lookup against a server that holds every command and reports how it ended.
+func runCancelRow(t *testing.T, mode valkeysegment.Pipelining, transaction bool, tt *cancelRow) {
+	t.Helper()
+
+	srv := loaded(t)
+	opts := atomicOptions(&valkeysegment.Counters{})
+	opts.Atomic = &transaction
+	opts.Pipelining = mode
+	opts.Timeout = tt.timeout
+	prov := newProvider(t, srv, opts)
+
+	require.NoError(t, prov.Init(context.Background()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	if tt.withDeadline {
+		var stop context.CancelFunc
+
+		ctx, stop = context.WithTimeout(ctx, cancelRemote)
+		defer stop()
+	}
+
+	entered := srv.Hang()
+	errs := make(chan error, 1)
+
+	go func() { errs <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
+
+	if tt.cancel {
+		select {
+		case <-entered:
+			cancel()
+		case err := <-errs:
+			require.Fail(t, "the call ended before the server held it", "%v", err)
+		case <-time.After(cancelBound):
+			require.Fail(t, "the server never held the call")
+		}
+	}
+
+	select {
+	case err := <-errs:
+		var lookupErr *valkeysegment.LookupError
+
+		require.ErrorAs(t, err, &lookupErr)
+		assert.Equal(t, tt.wantClass, lookupErr.Class)
+		require.ErrorIs(t, err, tt.wantErr)
+	case <-time.After(cancelBound):
+		assert.Fail(t, "the lookup did not return", "within %s", cancelBound)
+	}
+}
+
 // A lookup that the caller cancels returns at the cancel, with every pipelining mode, in a transaction and without:
 // the server never answers and the call timeout is far away. A lookup that nobody cancels ends at the call timeout, as
 // a timeout.
 func TestProvider_Lookup_ReturnsAtTheCancel(t *testing.T) {
 	t.Parallel()
 
-	const (
-		bound  = time.Second
-		remote = 30 * time.Second
-	)
-
-	tests := []struct {
-		name         string
-		timeout      time.Duration
-		wantClass    valkeysegment.Class
-		wantErr      error
-		cancel       bool
-		withDeadline bool
-	}{
-		{name: "cancelled", timeout: remote, cancel: true, wantClass: valkeysegment.ClassCanceled, wantErr: context.Canceled},
+	tests := []cancelRow{
 		{
-			name: "cancelled with a deadline of the caller", timeout: remote, cancel: true, withDeadline: true,
+			name: "cancelled", timeout: cancelRemote, cancel: true,
+			wantClass: valkeysegment.ClassCanceled, wantErr: context.Canceled,
+		},
+		{
+			name: "cancelled with a deadline of the caller", timeout: cancelRemote, cancel: true, withDeadline: true,
 			wantClass: valkeysegment.ClassCanceled, wantErr: context.Canceled,
 		},
 		{
@@ -47,62 +105,14 @@ func TestProvider_Lookup_ReturnsAtTheCancel(t *testing.T) {
 	}
 
 	for _, mode := range []valkeysegment.Pipelining{valkeysegment.PipeliningAuto, valkeysegment.PipeliningAlways} {
-		for _, atomic := range []bool{true, false} {
-			for _, tt := range tests {
-				name := string(mode) + "/" + tt.name
-				if atomic {
-					name += "/transaction"
-				}
+		for _, transaction := range []bool{true, false} {
+			for i := range tests {
+				tt := &tests[i]
 
-				t.Run(name, func(t *testing.T) {
+				t.Run(fmt.Sprintf("%s/%s/transaction=%v", mode, tt.name, transaction), func(t *testing.T) {
 					t.Parallel()
 
-					srv := loaded(t)
-					counters := &valkeysegment.Counters{}
-					opts := atomicOptions(counters)
-					opts.Atomic = &atomic
-					opts.Pipelining = mode
-					opts.Timeout = tt.timeout
-					prov := newProvider(t, srv, opts)
-
-					require.NoError(t, prov.Init(context.Background()))
-
-					ctx, cancel := context.WithCancel(t.Context())
-					defer cancel()
-
-					if tt.withDeadline {
-						var stop context.CancelFunc
-
-						ctx, stop = context.WithTimeout(ctx, remote)
-						defer stop()
-					}
-
-					entered := srv.Hang()
-					errs := make(chan error, 1)
-
-					go func() { errs <- prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) }()
-
-					if tt.cancel {
-						select {
-						case <-entered:
-							cancel()
-						case err := <-errs:
-							require.Fail(t, "the call ended before the server held it", "%v", err)
-						case <-time.After(bound):
-							require.Fail(t, "the server never held the call")
-						}
-					}
-
-					select {
-					case err := <-errs:
-						var lookupErr *valkeysegment.LookupError
-
-						require.ErrorAs(t, err, &lookupErr)
-						assert.Equal(t, tt.wantClass, lookupErr.Class)
-						require.ErrorIs(t, err, tt.wantErr)
-					case <-time.After(bound):
-						assert.Fail(t, "the lookup did not return", "within %s", bound)
-					}
+					runCancelRow(t, mode, transaction, tt)
 				})
 			}
 		}

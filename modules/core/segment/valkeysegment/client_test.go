@@ -955,7 +955,10 @@ func TestClientOptionConnWriteTimeoutEndsASilentPeer(t *testing.T) {
 }
 
 // healthTimeout is what the health and the failure counters name a timeout.
-const healthTimeout = "timeout"
+const (
+	healthTimeout     = "timeout"
+	healthUnavailable = "unavailable"
+)
 
 // expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
 type expiring struct {
@@ -1141,7 +1144,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 		wantReady  bool
 	}{
 		{name: "after a success", wantReady: true},
-		{name: "after a failure of the store", failFirst: true, wantHealth: "unavailable"},
+		{name: "after a failure of the store", failFirst: true, wantHealth: healthUnavailable},
 	}
 
 	for _, tt := range tests {

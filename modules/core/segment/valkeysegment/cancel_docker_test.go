@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+const segTwo = "two"
+
 // With the client of the relay (auto pipelining) an evaluation of one, three or ten lookups over segments of both
 // layouts is still one write of the client and one MULTI ... EXEC.
 func TestE2E_AnEvaluationIsOneTransactionWithAutoPipelining(t *testing.T) {
@@ -34,14 +36,14 @@ func TestE2E_AnEvaluationIsOneTransactionWithAutoPipelining(t *testing.T) {
 			prov := e2eProvider(t, opt, &valkeysegment.Options{
 				MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Pipelining: valkeysegment.PipeliningAuto,
 				Segments: map[string]valkeysegment.SegmentOptions{
-					segBeta: {Key: keyBeta}, "two": {Key: "seg:{two}"},
+					segBeta: {Key: keyBeta}, segTwo: {Key: "seg:{two}"},
 					segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
 				},
 			})
 
 			require.NoError(t, prov.Init(context.Background()))
 
-			names := []string{segBeta, "two", segFlags}
+			names := []string{segBeta, segTwo, segFlags}
 			lookups := make([]segment.Lookup, size)
 
 			for i := range lookups {
