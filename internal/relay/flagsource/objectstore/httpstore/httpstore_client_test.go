@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
@@ -250,4 +251,33 @@ func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
 
 	obj, err = getHTTP(t.Context(), store, "c.yaml", "")
 	assertHTTP(t, &httpWant{body: helloBody}, &obj, err)
+}
+
+// A RoundTripper in the config carries the requests of the store instead of its own transport (here the address is no
+// real host), and the tracing wrapper stays around it: the request has the trace context and a client span.
+func TestNew_RoundTripperIsTraced(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	network := memhttp.New()
+	network.Handle("flags.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("from memory"))
+	}))
+
+	store := storeOn(t, "https://flags.test", func(cfg *httpstore.Config) {
+		cfg.Tracing = tracing.New(provider, nil, nil)
+		cfg.RoundTripper = network
+	})
+
+	got, err := getHTTP(t.Context(), store, "a.yaml", "")
+	require.NoError(t, err)
+	assert.Equal(t, "from memory", string(got.Bytes))
+
+	require.Len(t, network.Requests(), 1)
+	assert.NotEmpty(t, network.Requests()[0].Header.Get("Traceparent"), "the request carries the trace context")
+	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
 }

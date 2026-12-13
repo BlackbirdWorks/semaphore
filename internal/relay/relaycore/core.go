@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -81,6 +82,12 @@ type Deps struct {
 	Tracing tracing.Providers
 	// Connection options for the factory (an HTTP client or round tripper, an observer).
 	Connection []connection.Option
+	// HTTPTransport is the transport under the requests of the http, github, gitlab and bitbucket flag sources and
+	// of the webhook notifier and exporter. It is for tests (they serve the calls from memory): no setting of the
+	// bootstrap file reaches it, and it replaces the transport of each client with its TLS, proxy, dial and pool
+	// settings, so the operator settings of those connections do not apply while it is set. The tracing wrapper stays
+	// around it. Nil, the production value, is the transport of each client, as it was.
+	HTTPTransport http.RoundTripper
 	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
 	// type fail [New] with [segmentstore.ErrDuplicateKind].
 	SegmentKinds []segmentstore.Kind

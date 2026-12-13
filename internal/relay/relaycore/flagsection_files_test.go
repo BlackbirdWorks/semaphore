@@ -170,37 +170,31 @@ func (s *sectionRig) wantServed(t *testing.T, want map[string]string) {
 func TestCore_FlagsSection_ColdStartFailingFile(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		files map[string][]byte
-		name  string
 		key   string
-	}{
-		{name: caseMissing, key: "gone.yaml", files: map[string][]byte{}},
-		{name: "parse error", key: "bad.yaml", files: map[string][]byte{"bad.yaml": []byte(brokenFile)}},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	rows(t, map[string]row{
+		caseMissing:   {key: "gone.yaml", files: map[string][]byte{}},
+		"parse error": {key: "bad.yaml", files: map[string][]byte{"bad.yaml": []byte(brokenFile)}},
+	}, func(t *testing.T, tt row) {
+		t.Helper()
 
-			synctest.Test(t, func(t *testing.T) {
-				tt.files[sectA] = namedFlagDoc("fa", 1)
-				tt.files[sectC] = namedFlagDoc("fc", 3)
+		tt.files[sectA] = namedFlagDoc("fa", 1)
+		tt.files[sectC] = namedFlagDoc("fc", 3)
 
-				sect := newSection(t, []string{sectA, tt.key, sectC}, nil, tt.files)
+		sect := newSection(t, []string{sectA, tt.key, sectC}, nil, tt.files)
 
-				want := map[string]string{"fa": "1", "fc": "3", "fl": notServed}
-				assert.Equal(t, want, sect.answers("", "fa", "fc", "fl"))
+		assert.Equal(t, map[string]string{"fa": "1", "fc": "3", "fl": notServed}, sect.answers("", "fa", "fc", "fl"))
 
-				data := sect.core.Status().FlagSources.Data
-				assert.True(t, data.Ready)
-				assert.Equal(t, 2, data.Flags)
+		data := sect.core.Status().FlagSources.Data
+		assert.True(t, data.Ready)
+		assert.Equal(t, 2, data.Flags)
 
-				sect.put(tt.key, namedFlagDoc("fl", 5))
-				sect.wantServed(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"})
-			})
-		})
-	}
+		sect.put(tt.key, namedFlagDoc("fl", 5))
+		sect.wantServed(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"})
+	})
 }
 
 // Later failures of one file: another file's change is served, the failed file keeps its last good flags, and its
@@ -208,58 +202,47 @@ func TestCore_FlagsSection_ColdStartFailingFile(t *testing.T) {
 func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
+	type row struct {
 		fail func(t *testing.T, sect *sectionRig)
-		name string
-	}{
-		{name: caseMissing, fail: func(t *testing.T, sect *sectionRig) {
+	}
+
+	rows(t, map[string]row{
+		caseMissing: {fail: func(t *testing.T, sect *sectionRig) {
 			t.Helper()
 			sect.remove(t, sectB)
 		}},
-		{name: "parse error", fail: func(t *testing.T, sect *sectionRig) {
+		"parse error": {fail: func(_ *testing.T, sect *sectionRig) { sect.put(sectB, []byte(brokenFile)) }},
+		"unreadable": {fail: func(t *testing.T, sect *sectionRig) {
 			t.Helper()
-			sect.put(sectB, []byte(brokenFile))
-		}},
-		{name: "unreadable", fail: func(t *testing.T, sect *sectionRig) {
-			t.Helper()
-
 			require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o000))
 		}},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				sect := newSection(t, []string{sectA, sectB, sectC}, nil, map[string][]byte{
-					sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2), sectC: namedFlagDoc("fc", 3),
-				})
-				sect.wantValue(t, "fb", 2)
-
-				test.fail(t, sect)
-				sect.put(sectA, namedFlagDoc("fa", 10))
-
-				sect.wantServed(t, map[string]string{"fa": "10", "fb": "2", "fc": "3"})
-
-				// the failed file recovers with new content
-				_, statErr := os.Stat(filepath.Join(sect.dir, sectB))
-				if statErr == nil {
-					require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o600))
-				}
-
-				sect.put(sectB, namedFlagDoc("fb", 20))
-				sect.wantServed(t, map[string]string{"fa": "10", "fb": "20", "fc": "3"})
-			})
+	}, func(t *testing.T, tt row) {
+		t.Helper()
+		sect := newSection(t, []string{sectA, sectB, sectC}, nil, map[string][]byte{
+			sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2), sectC: namedFlagDoc("fc", 3),
 		})
-	}
+		sect.wantValue(t, "fb", 2)
+
+		tt.fail(t, sect)
+		sect.put(sectA, namedFlagDoc("fa", 10))
+
+		sect.wantServed(t, map[string]string{"fa": "10", "fb": "2", "fc": "3"})
+
+		// the failed file recovers with new content
+		_, statErr := os.Stat(filepath.Join(sect.dir, sectB))
+		if statErr == nil {
+			require.NoError(t, os.Chmod(filepath.Join(sect.dir, sectB), 0o600))
+		}
+
+		sect.put(sectB, namedFlagDoc("fb", 20))
+		sect.wantServed(t, map[string]string{"fa": "10", "fb": "20", "fc": "3"})
+	})
 }
 
 // A flag in two files: the later file wins. When the later file fails, its last good definition still wins; the earlier
 // file must not take over.
 func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		sect := newSection(t, []string{sectA, sectB}, nil,
 			map[string][]byte{sectA: namedFlagDoc("dup", 1), sectB: namedFlagDoc("dup", 2)})
@@ -285,7 +268,6 @@ func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing
 // The segments files of the section follow the same rule.
 func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		query := "f:\n  variations: {on: %d, off: 0}\n  targeting:\n" +
 			"    - {name: m, query: 'targetingKey in segment(\"beta\")', variation: on}\n  defaultRule: {variation: off}\n"
@@ -313,7 +295,6 @@ func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 // A file that leaves the section is dropped at once, with its last good flags.
 func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		sect := newSection(t, []string{sectA, sectB}, nil,
 			map[string][]byte{sectA: namedFlagDoc("fa", 1), sectB: namedFlagDoc("fb", 2)})
@@ -338,7 +319,6 @@ func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
 // joins when it appears.
 func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
 	t.Parallel()
-
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		put := filePut(t, dir)
