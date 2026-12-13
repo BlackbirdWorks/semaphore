@@ -663,7 +663,7 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 	env.alive()
 
 	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, acceleratorOperation)
-	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	state := b.accel.CheckAccelerator(call)
 
 	cancel()
@@ -702,7 +702,7 @@ func (b *segBinding) probe(ctx context.Context, env *pollEnv) []error {
 
 	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, probeOperation)
 	pass := span.SpanContext()
-	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	err := b.initer.Init(call)
 
 	cancel()
@@ -856,7 +856,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 			metaErrs = b.refreshMeta(spanCtx)
 		}
 
-		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+		call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
@@ -908,7 +908,7 @@ func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEn
 
 	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, holdOperation)
 	pass := span.SpanContext()
-	call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	err := b.res.RefreshHeld(call, now, b.sizer, b.source)
 
 	cancel()
@@ -994,7 +994,7 @@ func (b *segBinding) refreshMeta(ctx context.Context) []error {
 		return nil
 	}
 
-	call, cancel := context.WithTimeout(ctx, b.pullTimeout)
+	call, cancel := segment.WithBudget(ctx, b.pullTimeout)
 	err := b.meta.RefreshMeta(call)
 
 	cancel()
@@ -1023,7 +1023,7 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
-		call, cancel := context.WithTimeout(ctx, b.pullTimeout)
+		call, cancel := segment.WithBudget(ctx, b.pullTimeout)
 		err := holder.Refresh(call)
 
 		cancel()

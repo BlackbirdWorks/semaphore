@@ -39,16 +39,19 @@ type ZMember struct {
 
 // Op describes one Redis/Valkey command queued inside a per-flag-set transaction.
 type Op struct {
-	Key        string
-	Field      string
-	Value      string
-	Min        string
-	Max        string
+	Key   string
+	Field string
+	Value string
+	Min   string
+	Max   string
+	// Rollup is the key of the daily counter that holds the same uses as an HINCRBY (its own key for a daily one): a
+	// use that the store refused in more than one counter of a Rollup is lost once.
+	Rollup     string
 	Members    []ZMember
 	Increment  int64
 	Timestamp  int64
 	TTLSeconds int64
-	Weight     int64
+	Weight     int64 // the uses that an HINCRBY adds to its counter
 	Kind       OpKind
 }
 
