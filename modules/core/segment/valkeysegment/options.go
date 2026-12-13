@@ -34,11 +34,12 @@ const (
 	// connection that fails inside a batch keeps the replies already read (the others are Unknown), and a cancel of
 	// the caller ends the call at once. Exposed to the unsolicited-reply panic of valkey-go (see the package doc).
 	PipeliningAlways Pipelining = "always"
-	// PipeliningAuto is the default of valkey-go: a call that is alone on a connection is written and read
-	// synchronously, and the background reader starts under concurrent load. A transport failure inside a batch
-	// loses the whole batch (all Unknown), and a cancel is seen only when the deadline of the call passes: a reply
-	// that arrives after the cancel and before the deadline is returned as the answer (a correct one). Alone on a
-	// connection it is not exposed to the unsolicited-reply panic; under concurrent load it is.
+	// PipeliningAuto is the default of valkey-go: a call that is alone on a connection and has a deadline is written
+	// and read synchronously, and the background reader starts under concurrent load. The calls of the provider carry
+	// no deadline in their context (the timeout is a timer, see ctxwait.WithTimeoutUnbound), so the client reads them
+	// in the background as under PipeliningAlways: a cancel ends the call at once, and a connection that fails inside
+	// a batch keeps the replies already read. The exposure to the unsolicited-reply panic is that of
+	// PipeliningAlways.
 	PipeliningAuto Pipelining = "auto"
 )
 

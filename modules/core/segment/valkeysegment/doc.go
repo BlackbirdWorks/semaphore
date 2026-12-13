@@ -18,9 +18,10 @@
 // defaults (always, never, false). Client-side caching is not used: lookups go through DoMulti, which valkey-go never
 // caches, and the resolver is the cache. Under PipeliningAlways the client reads in the background even for a call
 // that is alone on its connection: a connection that fails inside a batch keeps the replies already read, and a
-// cancel ends the call at once. valkey-go's own default (PipeliningAuto) writes and reads a lone call synchronously,
-// which loses the whole batch on a failure and sees only the deadline: a reply that arrives after the cancel and
-// before the deadline is returned as the answer (a correct one). A client passed to [New] should be created like the
+// cancel ends the call at once. valkey-go's own default (PipeliningAuto) writes and reads a lone call that has a
+// deadline synchronously, which loses the whole batch on a failure and sees only the deadline. The calls of the
+// provider carry no deadline in their context (the call timeout is a timer), so with a client that [Dial] creates
+// PipeliningAuto behaves as PipeliningAlways. A client passed to [New] should be created like the
 // default, see [Client]. valkey-go moves a call of BlockingPipeline commands or more to a dedicated connection, where
 // a cancel waits for the connection to close; the default threshold of the provider is never.
 //

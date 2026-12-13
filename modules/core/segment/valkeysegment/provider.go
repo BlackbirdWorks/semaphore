@@ -399,9 +399,16 @@ func isTransportErr(err error) bool {
 // classify gives the class of an error of the call by the rule of [redisproto.Classify].
 func (r *result) classify(err error) Class {
 	_, isReply := valkey.IsValkeyErr(err)
+	timer := context.Cause(r.callCtx)
+
+	// the context of a call ends cancelled, with the timeout as its cause: the client reports the cancel, and only
+	// the cause says that it was the timeout of the provider
+	if r.ctx.Err() == nil && errors.Is(timer, context.DeadlineExceeded) && errors.Is(err, context.Canceled) {
+		err = timer
+	}
 
 	return redisproto.Classify(err,
-		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
+		redisproto.Call{Caller: r.ctx.Err(), Timer: timer, Closed: r.closed},
 		redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
 }
 
@@ -1263,14 +1270,19 @@ func (p *Provider) admit() bool {
 }
 
 // callContext returns the context of one store call: the context of the caller under the timeout of the provider,
-// and ended too when Shutdown gives up waiting.
+// and ended too when Shutdown gives up waiting. It has no deadline (see [ctxwait.WithTimeoutUnbound]), so that
+// valkey-go queues the call and watches the context: a call with a deadline would wait out its deadline on a
+// connection that it takes for itself. What ended the call is the cause of the context: [context.DeadlineExceeded]
+// for the timeout of the provider, [context.Canceled] for Shutdown.
 func (p *Provider) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	callCtx, cancel := context.WithTimeout(ctx, p.timeout)
-	stop := context.AfterFunc(p.stopCtx, cancel)
+	parent, endParent := context.WithCancel(ctx)
+	stop := context.AfterFunc(p.stopCtx, endParent)
+	callCtx, cancel := ctxwait.WithTimeoutUnbound(parent, p.timeout)
 
 	return callCtx, func() {
 		stop()
 		cancel()
+		endParent()
 	}
 }
 
