@@ -79,3 +79,36 @@ func TestUnmarshalFlags_MaxSteps(t *testing.T) {
 		})
 	}
 }
+
+// The merged mapping of a "<<" key is a step of its own: the root and the merged mapping take two steps, so limit 1
+// refuses the file and limit 2 reads it.
+func TestUnmarshalFlags_MaxSteps_CountsMergedMapping(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		limit   int
+		refused bool
+	}{
+		{name: "one step", limit: 1, refused: true},
+		{name: "two steps", limit: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := flagspec.UnmarshalFlags([]byte("<<: {}\n"), "yaml", flagspec.WithMaxSteps(tt.limit))
+			if tt.refused {
+				var derr *flagspec.DecodeError
+
+				require.ErrorAs(t, err, &derr)
+				assert.Equal(t, "the document is too deep or too large", derr.Reason)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}

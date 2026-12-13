@@ -31,9 +31,19 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 		name    string
 		timeout time.Duration
 		cancel  bool
+		// withDeadline gives the context of the caller a deadline far behind the request timeout (a pass deadline).
+		withDeadline bool
 	}{
 		{name: "cancelled", timeout: remote, cancel: true, want: context.Canceled},
 		{name: "request timeout", timeout: 50 * time.Millisecond, want: context.DeadlineExceeded},
+		{
+			name: "request timeout before the deadline of the caller", timeout: 50 * time.Millisecond,
+			withDeadline: true, want: context.DeadlineExceeded,
+		},
+		{
+			name: "cancelled with a deadline of the caller", timeout: remote, cancel: true,
+			withDeadline: true, want: context.Canceled,
+		},
 	}
 
 	for _, tt := range tests {
@@ -57,6 +67,13 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
+			if tt.withDeadline {
+				var stop context.CancelFunc
+
+				ctx, stop = context.WithTimeout(ctx, remote)
+				defer stop()
+			}
+
 			done := make(chan error, 1)
 
 			go func() {
@@ -65,8 +82,14 @@ func TestStore_Get_ReturnsAtTheCancel(t *testing.T) {
 			}()
 
 			if tt.cancel {
-				<-held
-				cancel()
+				select {
+				case <-held:
+					cancel()
+				case err := <-done:
+					require.Fail(t, "the read ended before the server held it", "%v", err)
+				case <-time.After(bound):
+					require.Fail(t, "the server never held the read", "within %s", bound)
+				}
 			}
 
 			select {

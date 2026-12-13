@@ -85,7 +85,9 @@ type BuilderOptions struct {
 	// Zero means [DefaultWithdrawnCap].
 	WithdrawnCap int
 	// MaxSteps is the work that the format check of a flags object may take, in nodes visited: an object that takes
-	// more reports no unknown fields. Zero means [flagspec.DefaultMaxSteps]. It is not a setting of the relay.
+	// more reports no unknown fields. Zero means [flagspec.DefaultMaxSteps]. It is not a setting of the relay. A tree
+	// that the caller hands over with an object is checked with the limit it was read with: hand trees read with the
+	// same limit.
 	MaxSteps int
 }
 

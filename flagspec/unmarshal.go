@@ -643,6 +643,9 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	switch target.Kind { //nolint:exhaustive // only mappings and lists of mappings can be merged
 	case yaml.MappingNode:
 		w.steps++
+		if w.steps > w.maxSteps() {
+			return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
+		}
 
 		return w.entries(path, target)
 	case yaml.SequenceNode:

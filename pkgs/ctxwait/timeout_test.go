@@ -19,9 +19,19 @@ func TestWithTimeoutUnbound(t *testing.T) {
 		name    string
 		timeout time.Duration
 		cancel  bool
+		// parentFor is the deadline of the parent; zero means the parent has none.
+		parentFor time.Duration
 	}{
 		{name: "the timeout passes", timeout: time.Nanosecond, want: context.DeadlineExceeded},
 		{name: "the caller cancels", timeout: time.Hour, cancel: true, want: context.Canceled},
+		{
+			name: "the parent's deadline is earlier", timeout: time.Hour, parentFor: time.Nanosecond,
+			want: context.DeadlineExceeded,
+		},
+		{
+			name: "the parent's deadline is later", timeout: time.Nanosecond, parentFor: time.Hour,
+			want: context.DeadlineExceeded,
+		},
 	}
 
 	for _, tt := range tests {
@@ -30,6 +40,13 @@ func TestWithTimeoutUnbound(t *testing.T) {
 
 			parent, cancelParent := context.WithCancel(t.Context())
 			defer cancelParent()
+
+			if tt.parentFor > 0 {
+				var stop context.CancelFunc
+
+				parent, stop = context.WithTimeout(parent, tt.parentFor)
+				defer stop()
+			}
 
 			ctx, cancel := ctxwait.WithTimeoutUnbound(parent, tt.timeout)
 			defer cancel()
@@ -44,6 +61,7 @@ func TestWithTimeoutUnbound(t *testing.T) {
 			<-ctx.Done()
 
 			require.ErrorIs(t, context.Cause(ctx), tt.want)
+
 			require.ErrorIs(t, ctx.Err(), context.Canceled)
 		})
 	}
