@@ -1,6 +1,7 @@
 package deltaset_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func staleRows() []staleRow {
 	two := map[string]string{"a": "a2", "b": "b1", "c": "c1"}
 	one := map[string]string{"a": "a1", "b": "b1"}
 
-	return []staleRow{
+	rows := []staleRow{
 		{
 			name:   "a full read from a replica behind a full read changes nothing and keeps the mark",
 			mode:   deltaset.TombstoneMode,
@@ -193,6 +194,93 @@ func staleRows() []staleRow {
 			name: "a read from the primary ends the episode of a lagging replica", mode: deltaset.TombstoneMode,
 			passes: []pass{full(newA, itemB, itemC), full(oldA, itemB), fromPrimary(newA, itemB, itemC)},
 			want:   held{live: two, mark: 30 * minute, stale: 1, enteredAt: 2, leftAt: 3},
+		},
+	}
+
+	return append(rows, removedRows(newA, itemB, itemC)...)
+}
+
+// removedRows are the runs where the relay removed item b (a read from the primary lacked it) and a read that may lag
+// still holds it.
+func removedRows(newA, itemB, itemC deltaset.Item) []staleRow {
+	withoutB := pass{read: counted(2, newA, itemC)}
+	all := map[string]string{"a": "a2", "b": "b1", "c": "c1"}
+	noB := map[string]string{"a": "a2", "c": "c1"}
+	kept := held{live: noB, mark: 30 * minute, stale: 1, lagging: true, enteredAt: 3, reason: deltaset.ReasonLagging}
+	start := pass{read: counted(3, newA, itemB, itemC)}
+
+	return []staleRow{
+		{
+			name: "a full read from a replica that still holds a removed item does not bring it back", mode: deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(3, newA, itemB, itemC)}},
+			want:   kept,
+		},
+		{
+			name: "a delta from a replica that still holds a removed item does not bring it back", mode: deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(2, itemB), delta: true}},
+			want:   kept,
+		},
+		{
+			name:   "a delta whose count shows the stale copy asks for a full read and does not bring it back",
+			mode:   deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(3, itemB), delta: true}},
+			want:   held{live: noB, mark: 30 * minute, reason: deltaset.ReasonMismatch},
+		},
+		{
+			name: "an item re-created with a newer version is served at once", mode: deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(3, item("b", 40*minute, 0, "b2")), delta: true}},
+			want:   held{live: map[string]string{"a": "a2", "b": "b2", "c": "c1"}, mark: 40 * minute},
+		},
+		{
+			name:   "a read from the primary that holds an older version of a removed item is the truth",
+			mode:   deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(3, newA, itemB, itemC), primary: true}},
+			want:   held{live: all, mark: 30 * minute},
+		},
+		{
+			name: "the stale copy is taken as the state of the store once the grace has passed", mode: deltaset.CountMode,
+			passes: []pass{
+				start, withoutB, {read: counted(3, newA, itemB, itemC), advance: deltaset.DefaultStaleGrace},
+			},
+			want: held{live: all, mark: 30 * minute},
+		},
+		{
+			name: "a stale copy of a removed item is refused at the version it was removed with only", mode: deltaset.CountMode,
+			passes: []pass{start, withoutB, {read: counted(3, newA, item("b", 20*minute, 1, "b1r"), itemC)}},
+			want:   held{live: map[string]string{"a": "a2", "b": "b1r", "c": "c1"}, mark: 30 * minute},
+		},
+		{
+			name: "a tombstone holds the removal in tombstone mode and an older late item is refused",
+			mode: deltaset.TombstoneMode,
+			passes: []pass{
+				full(newA, itemB, itemC), {read: read(tomb("b", 40*minute)), delta: true}, {read: read(itemB), delta: true},
+			},
+			want: held{live: noB, mark: 40 * minute},
+		},
+		removedCapRow(),
+	}
+}
+
+// removedCapRow removes RemovedCap+1 items in one read: the first by key is forgotten, so its stale copy is applied and
+// the others are refused.
+func removedCapRow() staleRow {
+	keep := item("z", 100_000*minute, 0, "z1")
+	all := make([]deltaset.Item, 0, deltaset.RemovedCap+1)
+
+	for i := range deltaset.RemovedCap + 1 {
+		all = append(all, item(fmt.Sprintf("k%05d", i), int64(i+1)*minute, 0, "old"))
+	}
+
+	return staleRow{
+		name: "past the cap the oldest removal is forgotten", mode: deltaset.CountMode,
+		passes: []pass{
+			{read: counted(len(all)+1, append([]deltaset.Item{keep}, all...)...)},
+			{read: counted(1, keep)},
+			{read: counted(len(all)+1, append([]deltaset.Item{keep}, all...)...)},
+		},
+		want: held{
+			live: map[string]string{"z": "z1", "k00000": "old"}, mark: 100_000 * minute, stale: 1, lagging: true,
+			enteredAt: 3, reason: deltaset.ReasonLagging,
 		},
 	}
 }

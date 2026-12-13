@@ -23,6 +23,7 @@ const minFlaps = 2
 type Set struct {
 	items         map[string]Item
 	bad           map[string]struct{}
+	removed       removedLog
 	cfg           Config
 	stats         Stats
 	mu            sync.Mutex
@@ -108,12 +109,21 @@ func (s *Set) Full(r Read) Result {
 
 	top, future := s.scan(all)
 	before := s.state()
-	lag := s.judge(r.Authority, got.next, top, s.limit(r))
+	now := s.cfg.Elapsed()
+
+	s.removed.expire(now, s.cfg.StaleGrace)
+
+	kept, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
+	lag := s.judge(r.Authority, got.next, top, s.limit(r), stale > 0)
 	next, tombstones := got.next, got.tombstones
 
 	if lag {
-		keep := merge(s.items, r.Items, s.limit(r))
+		keep := merge(s.items, kept, s.limit(r))
 		next, tombstones = keep.next, keep.tombstones
+		s.removed.forget(recreated)
+	} else {
+		s.removed.forget(recreated)
+		s.rememberRemoved(r.Authority, stale > 0, next, now)
 	}
 
 	differs := 0
@@ -213,9 +223,14 @@ func (s *Set) Delta(r Read) Result {
 
 	limit := s.limit(r)
 	next, live, applied := s.items, s.live, merged{}
+	now := s.cfg.Elapsed()
 
-	if len(r.Items) > 0 {
-		applied = merge(s.items, r.Items, limit)
+	s.removed.expire(now, s.cfg.StaleGrace)
+
+	items, stale, recreated := s.removed.screen(r.Items, now, s.cfg.StaleGrace)
+
+	if len(items) > 0 {
+		applied = merge(s.items, items, limit)
 		next, live = applied.next, count(applied.next).live
 	}
 
@@ -232,8 +247,10 @@ func (s *Set) Delta(r Read) Result {
 	s.stats.ItemsApplied += applied.applied
 	s.stats.TombstonesApplied += applied.tombstones
 	s.trackUnreadable(all.Items)
+	s.removed.forget(recreated)
+	s.staleDelta(stale, now)
 
-	if len(r.Items) > 0 {
+	if len(items) > 0 {
 		s.settle(next)
 	}
 
@@ -311,11 +328,12 @@ func (s *Set) Stats() Stats {
 	return stats
 }
 
-// judge tells whether a full read is older than the held state, and keeps the episode (a [Primary] read is never
+// judge tells whether a full read is older than the held state (it is when it holds a removed item at a version the set
+// removed, staleCopy), and keeps the episode (a [Primary] read is never
 // older and ends it): the first such read opens it,
 // a read that is not older closes it, and a read that is older after the grace is taken as the state of the store (it
 // closes the episode and is not older for the caller).
-func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound) bool {
+func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit bound, staleCopy bool) bool {
 	now := s.cfg.Elapsed()
 
 	if authority == Primary {
@@ -324,7 +342,7 @@ func (s *Set) judge(authority Authority, read map[string]Item, top int64, limit 
 		return false
 	}
 
-	if !s.behind(read, top, limit) {
+	if !staleCopy && !s.behind(read, top, limit) {
 		s.lagging = false
 
 		return false
@@ -651,4 +669,44 @@ func (s *Set) state() state {
 		countMissing: s.stats.CountMissing, spaced: s.stats.Spaced, storeNow: s.stats.StoreNowSupplied,
 		unavailable: s.stats.DeltaUnavailable, lagging: s.stats.Lagging,
 	}
+}
+
+// rememberRemoved keeps what the relay removes by a full read that is taken as the state of the store: each held live
+// item the read lacks is remembered with its version, in key order (only in [CountMode]: a tombstone holds that place in the other
+// mode). A [Primary] read, or a read taken after the grace, first forgets what was remembered: the truth is known.
+func (s *Set) rememberRemoved(authority Authority, accepted bool, next map[string]Item, now time.Duration) {
+	if authority == Primary || accepted {
+		s.removed.reset()
+	}
+
+	if s.cfg.Mode != CountMode {
+		return
+	}
+
+	var gone []Item
+
+	for key, held := range s.items {
+		if _, has := next[key]; !has && !held.Deleted && held.Updated > 0 {
+			gone = append(gone, held)
+		}
+	}
+
+	slices.SortFunc(gone, func(a, b Item) int { return strings.Compare(a.Key, b.Key) })
+
+	for _, held := range gone {
+		s.removed.note(held, now)
+	}
+}
+
+// staleDelta counts a delta that carried a copy of a removed item as an older read: the next plan is a full read.
+func (s *Set) staleDelta(stale int, now time.Duration) {
+	if stale == 0 {
+		return
+	}
+
+	if !s.lagging {
+		s.lagging, s.lagSince = true, now
+	}
+
+	s.stats.StaleFullReads++
 }

@@ -210,3 +210,51 @@ func TestDocker_ValkeyStore_ReplicaLagNeverTakesFlagsBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, flags("one", "two"), string(third.Bytes), "a primary read is authoritative at once")
 }
+
+// A flag the relay removed after a read from the primary stays gone when the next read is answered by a replica that
+// has not received the delete yet.
+func TestDocker_ValkeyStore_ReplicaLagNeverBringsBackADeletedFlag(t *testing.T) {
+	t.Parallel()
+
+	primary, replica := segmenttest.StartReplicaPair(t)
+	admin := adminOn(t, primary)
+	onReplica := adminOn(t, replica)
+
+	for _, name := range []string{"one", "two"} {
+		require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, name, flagOne))
+	}
+
+	primary.AwaitReplica(t, replica)
+
+	fwd := startForwarder(t, replica.Addrs[0])
+	fwdServer := &segmenttest.Server{Addrs: []string{fwd.listener.Addr().String()}}
+	store := realStore(t, fwdServer, func(cfg *valkeystore.Config) {
+		cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
+	})
+
+	first, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"one":`+flagOne+`,"two":`+flagOne+`}`, string(first.Bytes), "the replica holds both flags")
+
+	// the replica is cut off and keeps both flags; the flag is deleted on the primary and the relay reads the primary
+	require.NoError(t, onReplica.Do(t.Context(),
+		onReplica.B().Arbitrary("REPLICAOF").Args("127.0.0.1", "1").Build()).Error())
+	require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "one", ""))
+
+	fwd.route(primary.Addrs[0])
+
+	second, err := read(t.Context(), store, goffKey, first.ETag)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"two":`+flagOne+`}`, string(second.Bytes), "the primary no longer holds the flag")
+
+	// the next read is answered by the stale replica, which still holds it: the flag stays gone
+	fwd.route(replica.Addrs[0])
+
+	_, err = read(t.Context(), store, goffKey, second.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the stale replica does not bring the deleted flag back")
+
+	stats := store.Stats()
+	require.Len(t, stats, 1)
+	assert.True(t, stats[0].Stats.Lagging)
+	assert.Positive(t, stats[0].Stats.StaleFullReads)
+}

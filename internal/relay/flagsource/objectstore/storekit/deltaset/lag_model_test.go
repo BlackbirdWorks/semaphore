@@ -27,6 +27,12 @@ type lagRow struct {
 	deleted bool
 }
 
+// lagRemoval is a removed key: the version it held and the elapsed time of the removal.
+type lagRemoval struct {
+	at      time.Duration
+	version int64
+}
+
 type lagSnap map[string]lagRow
 
 func (s lagSnap) liveDefs() map[string]string {
@@ -57,6 +63,8 @@ type lagModel struct {
 	mode    deltaset.Mode
 	now     int64
 	seed    int
+	// removed is the version each key held when the relay removed it, and when.
+	removed map[string]lagRemoval
 	// resetPending is true from an operator reset until a primary read or the grace took the older state.
 	resetPending bool
 }
@@ -191,13 +199,15 @@ func (m *lagModel) check(before *deltaset.Stats, liveBefore []deltaset.Item, ful
 		}
 	}
 
-	// (iv) the mark moves back only for a primary read or the grace
-	if stats.HighWater < before.HighWater && !free {
+	// (iv) the mark moves back only for a primary read or the grace, or down to the newest item held (the newest item
+	// that set it was removed by a read that is not older)
+	if stats.HighWater < before.HighWater && !free && stats.HighWater < newest(live) {
 		m.failf("mark went back %d -> %d", before.HighWater, stats.HighWater)
 	}
 
 	m.checkRemovals(liveBefore, got, snap, free)
 	m.checkVersions(versions, free)
+	m.checkRemoved(liveBefore, versions, free)
 
 	// (vi) after a read that was older the next plan is a full read
 	if stats.Lagging && !m.set.Plan().Full {
@@ -229,7 +239,7 @@ func runLagSeed(t *testing.T, seed int) {
 
 	model := &lagModel{
 		t: t, rng: rng, set: set, clk: clk, mode: mode, seed: seed, now: 1_000_000,
-		history: []lagSnap{{}}, served: map[string]int64{},
+		history: []lagSnap{{}}, served: map[string]int64{}, removed: map[string]lagRemoval{},
 	}
 
 	for range lagOps {
@@ -326,4 +336,44 @@ func (m *lagModel) checkVersions(versions map[string]int64, free bool) {
 
 		m.served[key] = max(m.served[key], ver)
 	}
+}
+
+// checkRemoved is invariant (vii): a key the relay removed is not served again at the version it held or a lower one,
+// unless a primary read, the grace or a reset took the older state.
+func (m *lagModel) checkRemoved(liveBefore []deltaset.Item, versions map[string]int64, free bool) {
+	if free {
+		m.removed = map[string]lagRemoval{}
+	}
+
+	now := m.clk.read()
+
+	for key, gone := range m.removed {
+		ver, back := versions[key]
+
+		switch {
+		case !back:
+		case ver > gone.version:
+			delete(m.removed, key)
+		case now-gone.at >= deltaset.DefaultStaleGrace || m.resetPending:
+			delete(m.removed, key)
+		default:
+			m.failf("item %s served at version %d after the relay removed it at %d", key, ver, gone.version)
+		}
+	}
+
+	for _, held := range liveBefore {
+		if _, ok := versions[held.Key]; !ok {
+			m.removed[held.Key] = lagRemoval{at: now, version: held.Updated}
+		}
+	}
+}
+
+func newest(items []deltaset.Item) int64 {
+	var out int64
+
+	for _, one := range items {
+		out = max(out, one.Updated)
+	}
+
+	return out
 }

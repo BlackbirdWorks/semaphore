@@ -132,6 +132,7 @@ The relay asks the server for its role in the same transaction as the read (`ROL
 - **A primary answers:** the read is the current state. A flag deleted on the primary is gone at the next poll.
 - **A replica answers (or the user may not run `ROLE`):** a read that is older than what the relay already serves never takes flags back. This is a replica that lags, or a failover to a node that is behind.
   - The flags the relay holds stay served; nothing is removed or reverted on the word of such a read, and newer flags are added.
+  - A flag the relay removed does not come back from such a read at the version it had, or an older one. A flag written again after the delete (a newer update time) is served at once. The relay remembers up to 10,000 removed flags per flag file, and forgets each one after the 30 seconds below.
   - Every poll reads the whole prefix until the server has caught up. The relay logs one warning at the start of the episode and one line at its end.
   - After 30 seconds of such reads the relay takes the state of the server as it is. This is the way out for a store that was reset on purpose (a restored backup), and for a deleted flag that was the newest one: behind a replica it is gone after 30 seconds.
 - **A relay that always reads from a replica** (a reader endpoint) never gets a primary read, so a deleted flag goes by these rules:
