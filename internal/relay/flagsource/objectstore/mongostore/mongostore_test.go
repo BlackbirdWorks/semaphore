@@ -546,7 +546,7 @@ func decoded(text string) string {
 
 // plainURI is the connection string of a login with authMechanism=PLAIN, the one the fake accepts.
 func plainURI(host, user, password string) string {
-	return "mongodb://" + urlUser(user, password) + "@" + host + "/?authMechanism=PLAIN&serverSelectionTimeoutMS=250"
+	return "mongodb://" + urlUser(user, password) + "@" + host + "/?authMechanism=PLAIN"
 }
 
 func TestMongoStore_Get_BytesAreTheCallers(t *testing.T) {
