@@ -4,10 +4,8 @@ package valkeystore_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // writerScript is the script of the package doc of keysync, verbatim.
@@ -149,9 +148,6 @@ const (
 	raceBurst = 4
 )
 
-// validValue is a whole value of the writer: a torn read (a prefix of a longer value) has no closing brace.
-var validValue = regexp.MustCompile(`^\{"v":\d+\}$`)
-
 // A writer that adds, rewrites and deletes flags with the script while the store reads: every pass succeeds with whole
 // values, and after the writer stops, the file equals the keys within two passes, and the race left no offset, no
 // suppressed mismatch and no difference.
@@ -173,7 +169,7 @@ func TestDocker_ValkeyStore_IncrementalWriterRace(t *testing.T) {
 // writer changes random flags with the script, raceBurst at a time, each time that burst is called; stop returns the
 // flags it left. The writer owns its map until stop has joined it. burst returns at once when the writer has ended
 // with an error (stop returns it).
-func startWriter(admin *admin) (burst func(), stop func() (map[string]string, error)) {
+func startWriter(admin *admin) (func(), func() (map[string]string, error)) {
 	held := map[string]string{}
 	bursts := make(chan struct{})
 	quit := make(chan struct{})
@@ -205,7 +201,7 @@ func startWriter(admin *admin) (burst func(), stop func() (map[string]string, er
 		}
 	})
 
-	burst = func() {
+	burst := func() {
 		select {
 		case bursts <- struct{}{}:
 		case <-dead:
@@ -257,13 +253,10 @@ func runWriterRace(t *testing.T, admin *admin, store *valkeystore.Store) {
 		got, err := read(t.Context(), store, goffKey, "")
 		require.NoError(t, err)
 
-		var flags map[string]json.RawMessage
-
-		require.NoError(t, json.Unmarshal(got.Bytes, &flags))
-
-		for name, raw := range flags {
-			assert.Regexp(t, validValue, string(raw), "a torn value of %s", name)
-		}
+		// a torn value (a prefix of a longer one) is no whole value of the writer
+		require.NoError(t, jsonkit.Unmarshal(got.Bytes, &map[string]struct {
+			V int `json:"v"`
+		}{}))
 	}
 
 	held, err := stop()
