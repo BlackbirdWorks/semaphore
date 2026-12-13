@@ -139,7 +139,7 @@ func TestRedis_Tracing(t *testing.T) {
 	// transaction that reads its sorted set
 	want := map[string]int{
 		"redis.pipeline strlen": 3, "redis.pipeline getrange": 3, "scan": 2,
-		"redis.pipeline multi zcard zrangebyscore time exec": 1,
+		"redis.pipeline multi zcard zrangebyscore time role exec": 1,
 	}
 	assert.Equal(t, want, spans, "one client span for each command and each pipeline")
 }
