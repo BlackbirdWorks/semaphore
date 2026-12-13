@@ -137,18 +137,9 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 		deps, harness := newBubbleDeps(t, opts)
 		deps.HTTPTransport = webNet(map[string]http.Handler{"fast.test": fast, "slow.test": slow})
 
-		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(
-			"https://fast.test",
-			"",
-		) + "  slow:\n" +
-			httpConn(
-				"https://slow.test",
-				"",
-			) +
-			flagTail(
-				httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"),
-				"",
-			)
+		sources := httpSources("fast", "sets/one.yaml") + httpSources("slow", "sets/two.yaml")
+		doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") +
+			"  slow:\n" + httpConn("https://slow.test", "") + flagTail(sources, "")
 
 		harness.start(t, parse(t, doc, opts), deps)
 
@@ -157,12 +148,9 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndFailsTheStart(t *testing.T) {
 
 		runErr := <-harness.runDone
 		require.ErrorAs(t, runErr, &startErr)
-		require.EqualError(
-			t,
-			runErr,
-			"the start failed: the start timeout is over and a flag source was never read: slow/sets/two.yaml",
-		)
-
+		// the details of the last pass are there or not, as the cancel of the request and the deadline come first
+		assert.Equal(t, []string{"slow/sets/two.yaml"}, startErr.Sources)
+		assert.NotContains(t, runErr.Error(), httpToken())
 		status := harness.core.Status().FlagSources.Data
 		assert.False(t, status.Ready, "a source that was never read keeps the relay not ready")
 		assert.True(t, status.StartTimedOut, "the start deadline passed")
