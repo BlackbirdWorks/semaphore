@@ -38,6 +38,8 @@ type FlagsTree struct {
 	stack []pathElem
 	// entries is the list of [FlagsTree.Entries], once listed is true.
 	entries []FlagEntry
+	// maxSteps is the step limit of the checks, zero for [DefaultMaxSteps].
+	maxSteps int
 	// taken is set by the first [FlagsTree.Take].
 	taken  atomic.Bool
 	isJSON bool
@@ -83,21 +85,23 @@ func (e *libraryError) Unwrap() error { return e.err }
 // ParseFlagsTree reads the first YAML document of a flag file, as the engine parser does, and notes whether a second
 // document follows. The caller has checked that the text is not JSON (that is read by another path). The error is the
 // one of the YAML library, unchanged. An empty file gives an empty tree.
-func ParseFlagsTree(data []byte) (*FlagsTree, error) {
+func ParseFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error) {
+	limit := readLimit(opts)
+
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 
 	var doc yaml.Node
 
 	err := dec.Decode(&doc)
 	if errors.Is(err, io.EOF) {
-		return &FlagsTree{}, nil
+		return &FlagsTree{maxSteps: limit}, nil
 	}
 
 	if err != nil {
 		return nil, &libraryError{err: err}
 	}
 
-	tree := &FlagsTree{doc: &doc}
+	tree := &FlagsTree{doc: &doc, maxSteps: limit}
 
 	var extra yaml.Node
 
@@ -152,7 +156,7 @@ func (t *FlagsTree) Decode(out any) error {
 // does. Call it after every [FlagsTree.Decode]: the check rewrites time nodes.
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
 	if t.isJSON {
-		_, info, err := UnmarshalFlags(t.jsonData, FormatJSON)
+		_, info, err := UnmarshalFlags(t.jsonData, FormatJSON, WithMaxSteps(t.maxSteps))
 
 		return info, err
 	}
@@ -163,7 +167,7 @@ func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
 
 	flags := Flags{}
 
-	return decodeNode(t.doc, &flags)
+	return decodeNode(t.doc, &flags, t.maxSteps)
 }
 
 // Entries lists the flags of a file whose top level is a plain mapping of string keys that are all different, with no
@@ -267,7 +271,7 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 		return nil, nil, t.second
 	}
 
-	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	walk := walker{fields: t.fields, stack: t.stack[:0], limit: t.maxSteps}
 	steps := make([]int, len(entries))
 	checks := make([]FlagCheck, len(entries))
 
@@ -334,7 +338,7 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 		return t.checkJSONEntry(entry)
 	}
 
-	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	walk := walker{fields: t.fields, stack: t.stack[:0], limit: t.maxSteps}
 	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
 
 	err := walk.walk(childPath(nil, entry.Name), entry.value, reflect.TypeFor[Flags]().Elem(), 1)
@@ -363,6 +367,11 @@ func (t *FlagsTree) Take() bool { return !t.taken.Swap(true) }
 func (t *FlagsTree) Release() {
 	t.doc, t.jsonData, t.entries, t.fields, t.stack, t.checked = nil, nil, nil, nil, nil, nil
 	t.isJSON, t.listed, t.plain = false, true, false
+}
+
+// StepsExceeded is [StepsExceeded] with the limit that the tree was read with.
+func (t *FlagsTree) StepsExceeded(steps int) bool {
+	return StepsExceeded(steps, WithMaxSteps(t.maxSteps))
 }
 
 // remember keeps the checks that [FlagsTree.ReadEntries] made, for [FlagsTree.Checked].
@@ -441,7 +450,8 @@ func (t *FlagsTree) topMapping() (*yaml.Node, bool) {
 }
 
 // StepsExceeded tells whether the checks of a file whose entries took steps in all are more than the check of a whole
-// file allows (one step is taken by the top level itself): such a file reports no unknown fields.
-func StepsExceeded(steps int) bool {
-	return steps >= maxSteps
+// file allows (one step is taken by the top level itself): such a file reports no unknown fields. The limit is the
+// one that opts set, [DefaultMaxSteps] if none.
+func StepsExceeded(steps int, opts ...ReadOption) bool {
+	return steps >= readLimit(opts)
 }
