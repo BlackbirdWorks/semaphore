@@ -190,7 +190,8 @@ func TestConnection_ReadRetry(t *testing.T) {
 		},
 		{
 			name:      "written as JSON",
-			doc:       `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["cache.example.com:6379"], "readRetry": {"retry": 4, "backoff": "2s"}}}}`,
+			doc: `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["cache.example.com:6379"],
+				"readRetry": {"retry": 4, "backoff": "2s"}}}}`,
 			wantRetry: new(4),
 			wantPause: 2e9,
 		},
