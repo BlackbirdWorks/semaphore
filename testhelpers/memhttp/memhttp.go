@@ -11,7 +11,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
+
+// maxBody bounds the request body that the network keeps for a test.
+const maxBody = 1 << 20
 
 // ErrNoHost is the error of a request to a host that has no handler.
 var ErrNoHost = errors.New("memhttp: no such host")
@@ -88,7 +93,7 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil {
 		var err error
 
-		body, err = io.ReadAll(req.Body)
+		body, err = boundedio.Read(req.Body, maxBody)
 		_ = req.Body.Close()
 
 		if err != nil {
