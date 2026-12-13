@@ -30,6 +30,9 @@ const (
 	// staleConnectionName is the connection of the segments in the bootstrap file of the rig.
 	staleConnectionName = "audiences"
 
+	// metaInterval is the interval of the read of the metadata of the segment writer (the relay's default).
+	metaInterval = 5 * time.Second
+
 	// failGet and failHmget are the reads that the store fails: the version key, and the metadata of the writer.
 	failGet   = "GET"
 	failHmget = "HMGET"
@@ -126,7 +129,9 @@ func TestMetadataParity_SegmentStale(t *testing.T) {
 
 			stub.FailCommand(tt.failCommand, masterDown)
 
-			awaitEval(t, rig, staleMember, isStale, "the held set keeps answering, with STALE")
+			// the read of the metadata of the writer runs every 5s: the failure shows at the next one, so the wait covers
+			// three intervals, not the usual eight seconds
+			awaitEvalWithin(t, rig, staleMember, isStale, "the held set keeps answering, with STALE", 3*metaInterval)
 
 			ends := newEndpoints(corehttp.NewAdapter(rig.source))
 			want := map[string]map[string]any{
