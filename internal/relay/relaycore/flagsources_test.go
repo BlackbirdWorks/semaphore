@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // flagStore is a store of flag set files and flag files for the flag sources.
@@ -40,7 +42,6 @@ type flagStore struct {
 }
 
 const (
-	unservedHook   = "http://127.0.0.1:1/hook"
 	setFileOne     = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
 	closedMongoURI = "mongodb://127.0.0.1:1"
 )
@@ -64,16 +65,21 @@ func brokenProblem() flagdata.Problem {
 	}
 }
 
-// flagTail is the part of a bootstrap file the flag sources shares: no jitter, an exporter and a notifier.
-func flagTail(sources, cacheDir string) string {
+// quietTail is the part of a bootstrap file the flag sources of the bubble tests share: no jitter and an exporter. It
+// has no notifier: a webhook dials a socket, and a socket is not part of a bubble.
+func quietTail(sources, cacheDir string) string {
 	plane := ""
 	if cacheDir != "" {
 		plane = "cacheDir: " + cacheDir + "\n"
 	}
 
-	return "flagSets:\n  jitter: 0\n  sources:\n" + sources + plane +
-		"exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +
-		hookEnv + "}}\n"
+	return "flagSets:\n  jitter: 0\n  sources:\n" + sources + plane + "exporters:\n  tracked: {kind: log}\n"
+}
+
+// flagTail is quietTail with a notifier, for the tests that run a webhook server.
+func flagTail(sources, cacheDir string) string {
+	return quietTail(sources, cacheDir) +
+		"notifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " + hookEnv + "}}\n"
 }
 
 // runFlags is the path of a user to a client through the relay core: files in a store, the core finding the flag
@@ -81,7 +87,7 @@ func flagTail(sources, cacheDir string) string {
 func runFlags(t *testing.T, store *flagStore) {
 	t.Helper()
 
-	store.env[hookEnv] = store.hookURL(t)
+	store.wireHook(t)
 	opts := secretOptions(store.env)
 
 	store.put("flags/a.yaml", flagsYAML(1))
@@ -89,7 +95,7 @@ func runFlags(t *testing.T, store *flagStore) {
 	store.put("flagsets/one.yaml", []byte(setFileOne))
 
 	cfg := parse(t, store.doc, opts)
-	rdeps, harness := newStoreDeps(t, opts, store)
+	rdeps, harness := newDepsIn(t, opts, store.bubble)
 
 	if store.tune != nil {
 		store.tune(rdeps)
@@ -101,7 +107,7 @@ func runFlags(t *testing.T, store *flagStore) {
 	// 1. a cold start serves the flag set, with no manifest anywhere
 	harness.awaitGeneration(t, 1)
 
-	got, route := harness.value("key-one")
+	got, route := harness.value(keyOne)
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
 	assert.EqualValues(t, 1, got)
 
@@ -119,7 +125,7 @@ func runFlags(t *testing.T, store *flagStore) {
 	harness.poll(t)
 	harness.awaitGeneration(t, 2)
 
-	got, _ = harness.value("key-one")
+	got, _ = harness.value(keyOne)
 	assert.EqualValues(t, 10, got)
 
 	// 3. a new flag set file with a new key and a flag file of its own, live after one poll
@@ -157,7 +163,7 @@ func runFlags(t *testing.T, store *flagStore) {
 	harness.poll(t)
 	harness.awaitGeneration(t, 4)
 
-	_, route = harness.value("key-one")
+	_, route = harness.value(keyOne)
 	assert.Equal(t, flagruntime.RouteUnknown, route)
 
 	got, _ = harness.value("key-two")
@@ -179,7 +185,7 @@ func TestE2E_FlagSourcesFiles(t *testing.T) {
 				require.NoError(t, os.Remove(filepath.Join(dir, key)))
 			},
 			doc: "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
-				flagTail("    - {connection: src, prefix: flagsets/}\n", ""),
+				quietTail("    - {connection: src, prefix: flagsets/}\n", ""),
 			bubble: true,
 		})
 	})
@@ -196,7 +202,7 @@ type flagsRestart struct {
 func runFlagsRestart(t *testing.T, scenario *flagsRestart) {
 	t.Helper()
 
-	scenario.store.env[hookEnv] = scenario.store.hookURL(t)
+	scenario.store.wireHook(t)
 	opts := secretOptions(scenario.store.env)
 
 	scenario.store.put("flags/a.yaml", flagsYAML(1))
@@ -221,7 +227,7 @@ func runFlagsRestart(t *testing.T, scenario *flagsRestart) {
 	second := startFlags(t, doc, opts, scenario.store)
 	second.awaitGeneration(t, 1)
 
-	got, route := second.value("key-one")
+	got, route := second.value(keyOne)
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
 	assert.EqualValues(t, 1, got)
 
@@ -231,35 +237,25 @@ func runFlagsRestart(t *testing.T, scenario *flagsRestart) {
 	second.poll(t)
 	second.awaitGeneration(t, 2)
 
-	got, _ = second.value("key-one")
+	got, _ = second.value(keyOne)
 	assert.EqualValues(t, 5, got)
 }
 
-// hookURL is the address of the webhook notifier: a server of the test, or inside a bubble an address that nobody
-// serves (a socket that waits for a call is not blocked for good, and the flag sources of these tests send none).
-func (s *flagStore) hookURL(t *testing.T) string {
+// wireHook points the webhook notifier at a server of the test; a bubble test has no notifier (see [quietTail]).
+func (s *flagStore) wireHook(t *testing.T) {
 	t.Helper()
 
-	if s.bubble {
-		return unservedHook
+	if !s.bubble {
+		url, _ := hookServer(t)
+		s.env[hookEnv] = url
 	}
-
-	url, _ := hookServer(t)
-
-	return url
-}
-
-func newStoreDeps(t *testing.T, opts bootstrap.LoadOptions, store *flagStore) (*relaycore.Deps, *rig) {
-	t.Helper()
-
-	return newDepsIn(t, opts, store.bubble)
 }
 
 func startFlags(t *testing.T, doc string, opts bootstrap.LoadOptions, store *flagStore) *rig {
 	t.Helper()
 
 	cfg := parse(t, doc, opts)
-	deps, harness := newStoreDeps(t, opts, store)
+	deps, harness := newDepsIn(t, opts, store.bubble)
 
 	if store.tune != nil {
 		store.tune(deps)
@@ -287,10 +283,10 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 				_, _ = list.WriteString("    - {connection: src, prefix: " + prefix + "}\n")
 			}
 
-			return conns + flagTail(list.String(), "")
+			return conns + quietTail(list.String(), "")
 		}
 
-		opts := secretOptions(map[string]string{hookEnv: unservedHook})
+		opts := secretOptions(nil)
 
 		put("flags/a.yaml", flagsYAML(1))
 		put("flags/b.yaml", flagsYAML(2))
@@ -311,7 +307,7 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 			{
 				name: "a connection the process does not have", wantErr: polling.ErrUnknownConnection,
 				doc: conns + "  late: {type: file, path: " + dir + "}\n" +
-					flagTail("    - {connection: late}\n", ""),
+					quietTail("    - {connection: late}\n", ""),
 			},
 			{
 				name: "no flagSets section", wantErr: relaycore.ErrNoFlagSets,
@@ -338,7 +334,7 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 		harness.poll(t)
 		harness.awaitGeneration(t, 3)
 
-		_, route = harness.value("key-one")
+		_, route = harness.value(keyOne)
 		assert.Equal(t, flagruntime.RouteUnknown, route)
 		assert.Empty(t, harness.core.Status().Source.Runtime.PendingRestart)
 
@@ -359,54 +355,52 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 
 // The connections of the other store kinds (http, Google Cloud Storage, Azure Blob Storage) are built with the others:
 // the code of the stores is kept so that they can become flag sources. They can not list yet, so a flag source on
-// one is
-// refused by the bootstrap file, and a file source next to them runs.
+// one is refused by the bootstrap file, and a file source next to them runs. It stays out of a bubble: the mongodb and
+// kubernetesConfigMap connections dial their address from background goroutines of their own.
 func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		put := filePut(t, dir)
+	dir := t.TempDir()
+	put := filePut(t, dir)
 
-		put("flags/a.yaml", flagsYAML(1))
-		put("flagsets/one.yaml", []byte(setFileOne))
+	put("flags/a.yaml", flagsYAML(1))
+	put("flagsets/one.yaml", []byte(setFileOne))
 
-		opts := secretOptions(
-			map[string]string{
-				hookEnv:     unservedHook,
-				"AZ_KEY":    base64Key(),
-				mongoURIEnv: closedMongoURI,
-				"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
-			},
-		)
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(
+		map[string]string{
+			hookEnv:     hookURL,
+			"AZ_KEY":    base64Key(),
+			mongoURIEnv: closedMongoURI,
+			"PG_URI":    "postgres://u:" + testsecret.Decode("cA==") + "@127.0.0.1:1/db",
+		},
+	)
 
-		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
-			"  mdb: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}\n" +
-			"  pg: {type: postgresql, uri: {fromEnv: PG_URI}}\n" +
-			"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
-			"  kin: {type: kinesis, region: us-east-1}\n" +
-			"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
-			"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
-			" accountKey: {fromEnv: AZ_KEY}}\n" +
-			"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"http://127.0.0.1:1\"}\n"
+	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+		"  mdb: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}\n" +
+		"  pg: {type: postgresql, uri: {fromEnv: PG_URI}}\n" +
+		"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
+		"  kin: {type: kinesis, region: us-east-1}\n" +
+		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
+		"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
+		" accountKey: {fromEnv: AZ_KEY}}\n" +
+		"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"http://127.0.0.1:1\"}\n"
 
-		doc := conns + flagTail("    - {connection: src, prefix: flagsets/}\n", "")
-		harness := startFlags(t, doc, opts, &flagStore{bubble: true})
-		harness.awaitGeneration(t, 1)
+	harness := startFlags(t, conns+flagTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
+	harness.awaitGeneration(t, 1)
 
-		got, _ := harness.value("key-one")
-		assert.EqualValues(t, 1, got)
+	got, _ := harness.value(keyOne)
+	assert.EqualValues(t, 1, got)
 
-		// the status of the core holds the work of the relay besides serving
-		status := harness.core.Status()
-		assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
-		assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
+	// the status of the core holds the work of the relay besides serving
+	status := harness.core.Status()
+	assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
+	assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
 
-		// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
-		_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: kin}\n", "")), nil, opts)
-		require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
-		require.ErrorContains(t, err, "flagSets.sources[0].connection")
-	})
+	// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
+	_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: kin}\n", "")), nil, opts)
+	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
+	require.ErrorContains(t, err, "flagSets.sources[0].connection")
 }
 
 // The relay registers the series of the flag sources, and the limits of the bootstrap file reach the flag data: a file
@@ -421,10 +415,10 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 		put("flags/a.yaml", flagsYAML(1))
 		put("flagsets/one.yaml", []byte(setFileOne))
 
-		opts := secretOptions(map[string]string{hookEnv: unservedHook})
+		opts := secretOptions(nil)
 		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
 		doc := conns + strings.Replace(
-			flagTail("    - {connection: src, prefix: flagsets/}\n", filepath.Join(t.TempDir(), "cache")),
+			quietTail("    - {connection: src, prefix: flagsets/}\n", filepath.Join(t.TempDir(), "cache")),
 			"flagSets:\n", "flagSets:\n  maxObjects: 3\n", 1,
 		)
 
@@ -465,7 +459,7 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 		assert.Contains(t, status.Source.LastError, "flag set files, the limit is 3")
 
 		// a build step that fails names the setting
-		_, newErr := relaycore.New(t.Context(), parse(t, conns+flagTail("    - {connection: src}\n", ""), opts),
+		_, newErr := relaycore.New(t.Context(), parse(t, conns+quietTail("    - {connection: src}\n", ""), opts),
 			&relaycore.Deps{Registerer: registry, Secrets: opts})
 		require.Error(t, newErr, "the series are registered already")
 		assert.Contains(t, newErr.Error(), "observability.metrics")
@@ -488,7 +482,7 @@ func TestCore_Reload_FlagsSection(t *testing.T) {
 		put("flags/a.yaml", flagsYAML(1))
 		put("more/b.yaml", []byte("g:\n  variations: {v: 9}\n  defaultRule: {variation: v}\n"))
 
-		opts := secretOptions(map[string]string{hookEnv: unservedHook})
+		opts := secretOptions(nil)
 		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
 		doc := func(entries string) string {
 			return conns + "flags:\n  sources:\n" + entries + "flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
@@ -524,15 +518,85 @@ func TestCore_Reload_FlagsSection(t *testing.T) {
 	})
 }
 
-// directDir is a directory of flag set files for the flag sources, with a bootstrap file that reads it.
-type directDir struct {
-	put      func(string, []byte)
-	opts     bootstrap.LoadOptions
-	dir      string
-	cacheDir string
+// A run that is cancelled at the start of a pass, or while a round builds a changed file, ends cleanly: the listing is
+// interrupted or the round rejected, the pass is not a failure, and what the relay served stays served.
+func TestCore_Run_CancelledInAPass(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		// arm makes fire run at the point of the pass that the row names
+		arm  func(deps *relaycore.Deps, fire func())
+		name string
+	}{
+		{
+			// the pass reads the time as it begins: the run ends there, before its first listing
+			name: "before the first listing",
+			arm: func(deps *relaycore.Deps, fire func()) {
+				tune := deps.TunePolling
+				deps.TunePolling = func(cfg *polling.Config) {
+					tune(cfg)
+
+					cfg.Now = func() time.Time {
+						fire()
+
+						return clock.Now()
+					}
+				}
+			},
+		},
+		{
+			// the engine parses the changed file: the run ends there, in the middle of the build
+			name: "while a changed file is built",
+			arm: func(deps *relaycore.Deps, fire func()) {
+				deps.Hooks.OnParse = func(flagruntime.ParseEvent) { fire() }
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				dir, put := seedDirect(t)
+
+				var (
+					armed  atomic.Bool
+					cancel context.CancelFunc
+				)
+
+				store := &flagStore{bubble: true, tune: func(deps *relaycore.Deps) {
+					tt.arm(deps, func() {
+						if armed.CompareAndSwap(true, false) {
+							cancel()
+						}
+					})
+				}}
+
+				harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), store)
+				harness.awaitGeneration(t, 1)
+
+				put("flags/a.yaml", flagsYAML(5))
+
+				cancel = harness.cancel
+
+				armed.Store(true)
+				harness.poll(t)
+
+				require.NoError(t, <-harness.runDone)
+				assert.False(t, armed.Load(), "the run was cancelled at the point of the row")
+
+				got, route := harness.value(keyOne)
+				assert.Equal(t, flagruntime.RouteFlagSet, route)
+				assert.EqualValues(t, 1, got)
+				assert.Zero(t, harness.core.Status().FlagSources.Source.Failures)
+			})
+		})
+	}
 }
 
-func newDirectDir(t *testing.T, cacheDir string) *directDir {
+// seedDirect is a directory of flag set files and its writer: one flag set file with a flag file.
+func seedDirect(t *testing.T) (string, func(string, []byte)) {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -541,14 +605,7 @@ func newDirectDir(t *testing.T, cacheDir string) *directDir {
 	put("flags/a.yaml", flagsYAML(1))
 	put("flagsets/one.yaml", []byte(setFileOne))
 
-	return &directDir{
-		dir: dir, cacheDir: cacheDir, put: put, opts: secretOptions(map[string]string{hookEnv: unservedHook}),
-	}
-}
-
-func (d *directDir) doc() string {
-	return "version: 2\nconnections:\n  src: {type: file, path: " + d.dir + "}\n" +
-		flagTail("    - {connection: src, prefix: flagsets/}\n", d.cacheDir)
+	return dir, put
 }
 
 // stop ends a core and waits for its cache directory to be written.
@@ -568,49 +625,30 @@ func stop(t *testing.T, harness *rig) {
 func (r *rig) awaitValue(t *testing.T, key string, want int) {
 	t.Helper()
 
-	if r.bubble {
-		synctest.Wait()
+	synctest.Wait()
 
-		got, _ := r.value(key)
-		require.EqualValues(t, want, got, "the flag set of %s serves the value", key)
-
-		return
-	}
-
-	timeout := time.After(waitBound)
-
-	for {
-		got, _ := r.value(key)
-		if got == want {
-			return
-		}
-
-		select {
-		case <-r.rounds:
-		case <-timeout:
-			require.FailNow(t, "the value did not come", "key %s want %d got %v", key, want, got)
-		}
-	}
+	got, _ := r.value(key)
+	require.EqualValues(t, want, got, "the flag set of %s serves the value", key)
 }
 
 // Without a cache directory the flag sources writes no file at all: not in the working directory, not in the temporary
 // directory, however many rounds ran. It runs alone: the working directory and TMPDIR belong to the process.
 func TestE2E_FlagSourcesWithoutCacheDirCreatesNoFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		data := newDirectDir(t, "")
+		dir, put := seedDirect(t)
 		work, tmp := t.TempDir(), t.TempDir()
 
 		t.Chdir(work)
 		t.Setenv("TMPDIR", tmp)
 
-		harness := startFlags(t, data.doc(), data.opts, &flagStore{bubble: true})
+		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), &flagStore{bubble: true})
 		harness.awaitGeneration(t, 1)
 
-		data.put("flags/a.yaml", flagsYAML(4))
+		put("flags/a.yaml", flagsYAML(4))
 		harness.poll(t)
 		harness.awaitGeneration(t, 2)
 
-		got, _ := harness.value("key-one")
+		got, _ := harness.value(keyOne)
 		assert.EqualValues(t, 4, got)
 
 		stop(t, harness)
@@ -631,14 +669,26 @@ func TestE2E_FlagSourcesWithoutCacheDirCreatesNoFile(t *testing.T) {
 func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 	t.Parallel()
 
+	// cacheOutcome is what the state of the cache directory of the second core says.
+	type cacheOutcome struct {
+		Restore        string
+		DisabledReason string
+		LastSaveError  string
+	}
+
+	// an administrator ignores the mode of a directory: its write is not refused
+	deniedWrite := "denied"
+	if os.Geteuid() == 0 {
+		deniedWrite = ""
+	}
+
 	tests := []struct {
 		// damage runs between the first run (which wrote the cache) and the second start
 		damage func(t *testing.T, cacheDir string)
 		// wipe runs while the first core runs
 		wipe func(t *testing.T, cacheDir string)
-		// check tells what the state of the second core must say
-		check func(t *testing.T, state *cachestate.StateStatus, disabled string)
-		name  string
+		name string
+		want cacheOutcome
 	}{
 		{
 			name: "the directory is wiped while running",
@@ -648,8 +698,10 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 				// the directory leaves its place in one step: removing it file by file would race with the write
 				require.NoError(t, os.Rename(cacheDir, cacheDir+".gone"))
 			},
+			want: cacheOutcome{Restore: cachestate.RestoreEmpty},
 		},
 		{
+			// a file the relay did not write is refused: the relay runs without a cache directory and says why
 			name: "a cached file is corrupt at the start",
 			damage: func(t *testing.T, cacheDir string) {
 				t.Helper()
@@ -667,16 +719,10 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 				}))
 				require.Positive(t, corrupted)
 			},
-			check: func(t *testing.T, state *cachestate.StateStatus, disabled string) {
-				t.Helper()
-
-				// a file the relay did not write is refused: the relay runs without a cache directory and says why
-				assert.NotEqual(t, cachestate.RestoreRestored, state.Restore)
-				assert.NotEmpty(t, disabled)
-				assert.Equal(t, disabled, state.DisabledReason)
-			},
+			want: cacheOutcome{Restore: cachestate.RestoreDisabled, DisabledReason: "foreign-version"},
 		},
 		{
+			// the restore reads, the write is refused and counted
 			name: "the directory is read-only",
 			damage: func(t *testing.T, cacheDir string) {
 				t.Helper()
@@ -684,18 +730,7 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 				require.NoError(t, os.Chmod(cacheDir, 0o500))
 				t.Cleanup(func() { _ = os.Chmod(cacheDir, 0o700) })
 			},
-			check: func(t *testing.T, state *cachestate.StateStatus, _ string) {
-				t.Helper()
-
-				// the restore reads, the write is refused and counted; an administrator ignores the mode
-				if os.Geteuid() == 0 {
-					return
-				}
-
-				assert.Equal(t, cachestate.RestoreRestored, state.Restore)
-				assert.Positive(t, state.SaveErrors)
-				assert.NotEmpty(t, state.LastSaveError)
-			},
+			want: cacheOutcome{Restore: cachestate.RestoreRestored, LastSaveError: deniedWrite},
 		},
 	}
 	for _, tt := range tests {
@@ -704,20 +739,22 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				cacheDir := filepath.Join(t.TempDir(), "cache")
-				data := newDirectDir(t, cacheDir)
+				dir, put := seedDirect(t)
+				doc := fileDocQuiet(dir, cacheDir)
+				opts := secretOptions(nil)
 
-				first := startFlags(t, data.doc(), data.opts, &flagStore{bubble: true})
+				first := startFlags(t, doc, opts, &flagStore{bubble: true})
 				first.awaitGeneration(t, 1)
 
 				if tt.wipe != nil {
 					tt.wipe(t, cacheDir)
 				}
 
-				data.put("flags/a.yaml", flagsYAML(3))
+				put("flags/a.yaml", flagsYAML(3))
 				first.poll(t)
 				first.awaitGeneration(t, 2)
 
-				got, _ := first.value("key-one")
+				got, _ := first.value(keyOne)
 				assert.EqualValues(t, 3, got, "a wiped directory does not change what is served")
 
 				stop(t, first)
@@ -727,24 +764,22 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 				}
 
 				// the store is reachable: the second run serves its content, whatever the directory holds
-				data.put("flags/a.yaml", flagsYAML(5))
+				put("flags/a.yaml", flagsYAML(5))
 
-				second := startFlags(t, data.doc(), data.opts, &flagStore{bubble: true})
-				second.awaitValue(t, "key-one", 5)
+				second := startFlags(t, doc, opts, &flagStore{bubble: true})
+				second.awaitValue(t, keyOne, 5)
 
-				got, _ = second.value("key-one")
+				got, _ = second.value(keyOne)
 				assert.EqualValues(t, 5, got)
 
 				// a change after the start is written to the directory when the relay stops
-				data.put("flags/a.yaml", flagsYAML(6))
+				put("flags/a.yaml", flagsYAML(6))
 				second.poll(t)
-				second.awaitValue(t, "key-one", 6)
+				second.awaitValue(t, keyOne, 6)
 				stop(t, second)
 
-				if tt.check != nil {
-					status := second.core.Status()
-					tt.check(t, &status.Source.State, status.CacheDirDisabled)
-				}
+				state := second.core.Status().Source.State
+				assert.Equal(t, tt.want, cacheOutcome{state.Restore, state.DisabledReason, state.LastSaveError})
 			})
 		})
 	}

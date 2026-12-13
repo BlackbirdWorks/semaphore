@@ -210,10 +210,17 @@ func flagsYAML(value int) []byte {
 func filePut(t *testing.T, dir string) func(string, []byte) {
 	t.Helper()
 
+	var writes atomic.Int64
+
 	return func(key string, data []byte) {
 		path := filepath.Join(dir, key)
 		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o750))
 		require.NoError(t, os.WriteFile(path, data, 0o600))
+
+		// the file store marks a version by its size and its modification time: two writes that the kernel stamps in the
+		// same clock tick, of the same size, would be one version. Every write gets a time of its own.
+		stamp := time.Unix(1_700_000_000+writes.Add(1), 0)
+		require.NoError(t, os.Chtimes(path, stamp, stamp))
 	}
 }
 
@@ -225,6 +232,12 @@ func fileDoc(dir, cacheDir string) string {
 	)
 
 	return doc
+}
+
+// fileDocQuiet is fileDoc without the notifier, for the tests in a bubble.
+func fileDocQuiet(dir, cacheDir string) string {
+	return "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
+		quietTail("    - {connection: "+connName+", prefix: flagsets/}\n", cacheDir)
 }
 
 func controlDoc(conn, cacheDir string) string {
