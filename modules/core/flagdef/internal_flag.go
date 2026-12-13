@@ -488,14 +488,13 @@ func (f *InternalFlag) selectVariation(
 				return variationSelection{}, err
 			}
 
-			matchedIndex := ruleIndex
 			reason := selectEvaluationReason(hasRule, true, target.IsDynamic(), false)
 
 			return variationSelection{
 				name:          variationName,
 				reason:        reason,
-				ruleIndex:     &matchedIndex,
-				ruleName:      f.GetRules()[matchedIndex].Name,
+				ruleIndex:     f.ruleIndexPtr(ruleIndex),
+				ruleName:      f.GetRules()[ruleIndex].Name,
 				segmentStatus: queryCtx.segmentStatus,
 				cacheable: f.isCacheable() && target.ProgressiveRollout == nil &&
 					queryCtx.segmentStatus == segment.StatusNone,

@@ -21,6 +21,9 @@ type OutcomeMetadata struct {
 	// of the rule; the metadata of the flag when the rule has no name). It is nil when the flag is over
 	// [maxSharedOutcomeEntries]: only the rules without a name share then (base), read from the flag at the answer.
 	rules []map[string]any
+	// indexes holds the number of each rule at the position of the rule: an answer that a rule gave points into it
+	// instead of allocating an integer of its own. Like the maps above it is SHARED and READ-ONLY.
+	indexes []int
 	// nested is true when the metadata holds an object or a list: nothing is shared then.
 	nested bool
 }
@@ -32,6 +35,11 @@ func (f *InternalFlag) buildOutcomeMetadata() {
 	base := f.GetMetadata()
 	out := &OutcomeMetadata{base: base}
 	f.outcomes = out
+
+	out.indexes = make([]int, len(f.GetRules()))
+	for i := range out.indexes {
+		out.indexes[i] = i
+	}
 
 	if holdsContainers(base) {
 		out.nested = true
@@ -61,6 +69,19 @@ func (f *InternalFlag) buildOutcomeMetadata() {
 			out.rules[i] = base
 		}
 	}
+}
+
+// ruleIndexPtr returns the pointer that an answer of the rule at index carries as its rule index: the shared, read-only
+// one that was built with the flag when there is one (no allocation for the answer), else a new one.
+func (f *InternalFlag) ruleIndexPtr(index int) *int {
+	if out := f.outcomes; out != nil && index >= 0 && index < len(out.indexes) {
+		return &out.indexes[index]
+	}
+
+	// a flag that was not validated: the integer is allocated here, on this path only
+	own := index
+
+	return &own
 }
 
 // hasRuleName is true for a rule that names its answers.
