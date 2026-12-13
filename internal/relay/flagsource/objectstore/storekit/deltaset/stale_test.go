@@ -259,7 +259,13 @@ func removedRows(newA, itemB, itemC deltaset.Item) []staleRow {
 			name: "a tombstone holds the removal in tombstone mode and an older late item is refused",
 			mode: deltaset.TombstoneMode,
 			passes: []pass{
-				full(newA, itemB, itemC), {read: read(tomb("b", 40*minute)), delta: true}, {read: read(itemB), delta: true},
+				full(
+					newA,
+					itemB,
+					itemC,
+				),
+				{read: read(tomb("b", 40*minute)), delta: true},
+				{read: read(itemB), delta: true},
 			},
 			want: held{live: noB, mark: 40 * minute},
 		},
