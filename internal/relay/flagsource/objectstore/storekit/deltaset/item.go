@@ -39,15 +39,19 @@ func (i Item) clone() Item {
 // reuses a version); the same bytes are no change.
 func (i Item) beats(cur Item) bool {
 	switch {
-	case i.Updated != cur.Updated:
-		return i.Updated > cur.Updated
-	case i.Rev != cur.Rev:
-		return i.Rev > cur.Rev
+	case i.Updated != cur.Updated || i.Rev != cur.Rev:
+		return i.newerThan(cur.Updated, cur.Rev)
 	case i.Deleted != cur.Deleted:
 		return i.Deleted
 	default:
 		return !i.Deleted && !bytes.Equal(i.Definition, cur.Definition)
 	}
+}
+
+// newerThan tells whether the version of i (the update time, then the revision) is higher than the given one: the one
+// version order of every item, in the apply rule and in the memory of removed items.
+func (i Item) newerThan(updated, rev int64) bool {
+	return i.Updated > updated || i.Updated == updated && i.Rev > rev
 }
 
 // bound is the latest update time that is not in the future: the store time plus the overlap, when the adapter

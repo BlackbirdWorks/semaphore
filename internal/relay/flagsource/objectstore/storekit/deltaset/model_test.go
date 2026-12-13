@@ -152,7 +152,7 @@ func (m *model) pass() bool {
 
 	if full {
 		m.set.Full(deltaset.Read{Items: m.store.read(-1, m.fullTombs), Count: len(m.store.live()),
-			HasCount: m.mode == deltaset.CountMode})
+			HasCount: m.mode == deltaset.CountMode, Authority: deltaset.Primary})
 	}
 
 	return full

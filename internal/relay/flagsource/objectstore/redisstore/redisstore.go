@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -56,6 +57,8 @@ type Store struct {
 	virtual map[string]string
 	reader  *keysync.Reader
 	timeout time.Duration
+	// noRole is set when the server refused ROLE (an ACL): the probe goes without it and every read may lag.
+	noRole atomic.Bool
 }
 
 var (

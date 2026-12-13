@@ -916,6 +916,11 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 	c.lastIncomplete = sig.String()
 
 	for _, inc := range c.unread {
+		if c.boundIsOver() {
+			// the line of the bound follows and names this source with this cause: one error for one cause
+			break
+		}
+
 		c.log.LogAttrs(
 			ctx,
 			slog.LevelError,
@@ -931,6 +936,14 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a source could not be listed, its flag sets stay as they are",
 			slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
 	}
+}
+
+// boundIsOver tells that the start deadline has passed and the bound has not been handled yet: the first read of a
+// source is cut at that very instant, so its pass can reach the consumer just before the timer of the bound does, and
+// [Consumer.noteTimeout] is the line that tells the unread sources then. It reads the wall clock, like the timer of
+// [Consumer.Run] that the same deadline arms.
+func (c *Consumer) boundIsOver() bool {
+	return !c.timedOut && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline)
 }
 
 // incompleteOf is the status of the places that a pass could not list.

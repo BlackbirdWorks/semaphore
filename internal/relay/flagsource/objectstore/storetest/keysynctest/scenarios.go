@@ -462,15 +462,15 @@ func scenarioProbe(t *testing.T, factory Factory) {
 
 	for _, args := range env.Stub.Commands() {
 		switch name := strings.ToLower(args[0]); name {
-		case "multi", "zcard", "zrangebyscore", "time", "exec":
+		case "multi", "zcard", "zrangebyscore", "time", "role", "exec":
 			got = append(got, name)
 		}
 	}
 
-	one := []string{"multi", "zcard", "zrangebyscore", "time", "exec"}
+	one := []string{"multi", "zcard", "zrangebyscore", "time", "role", "exec"}
 	assert.Equal(t, slices.Concat(one, one), got,
-		"the count, the members and the time of the server are one transaction; a full read takes it before the keys "+
-			"and after them")
+		"the count, the members, the time and the role of the server are one transaction; "+
+			"a full read takes it before the keys and after them")
 }
 
 func scenarioRetain(t *testing.T, factory Factory) {

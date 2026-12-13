@@ -246,7 +246,8 @@ func TestRunDeltaContract_WithoutStoreNow(t *testing.T) {
 }
 
 func (a *deltaAdapter) rd(items []deltaset.Item) deltaset.Read {
-	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow}
+	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow,
+		Authority: deltaset.Primary}
 	if a.mode == deltaset.CountMode {
 		r.Count, r.HasCount = a.store.count(), true
 	}

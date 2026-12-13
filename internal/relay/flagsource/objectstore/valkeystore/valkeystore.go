@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -52,7 +53,9 @@ type Store struct {
 	reader  *keysync.Reader
 	timeout time.Duration
 	mu      sync.Mutex
-	closed  bool
+	// noRole is set when the server refused ROLE (an ACL): the probe goes without it and every read may lag.
+	noRole atomic.Bool
+	closed bool
 }
 
 var (

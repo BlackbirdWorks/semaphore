@@ -55,6 +55,8 @@ type fakeSource struct {
 	scans     int
 	storeNow  int64
 	mu        sync.Mutex
+	// replica makes the probe say that the node is not a primary.
+	replica bool
 }
 
 func (f *fakeSource) Probe(ctx context.Context, _ string, since int64) (keysync.Snapshot, error) {
@@ -77,7 +79,7 @@ func (f *fakeSource) Probe(ctx context.Context, _ string, since int64) (keysync.
 		return keysync.Snapshot{}, f.probeErr
 	}
 
-	snap := keysync.Snapshot{Count: len(f.scores) + len(f.outside), StoreNow: f.storeNow}
+	snap := keysync.Snapshot{Count: len(f.scores) + len(f.outside), StoreNow: f.storeNow, Primary: !f.replica}
 
 	for key, score := range f.outside {
 		snap.Members = append(snap.Members, keysync.Member{Key: key, Score: score})
@@ -985,6 +987,78 @@ func TestReader_LaggingReplicaCatchesUp(t *testing.T) {
 			second, err := get(t, reader, first.ETag, 1<<20)
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantBody, string(second.Bytes), "the next poll after the catch-up serves every flag")
+		})
+	}
+}
+
+// The role of the node that answers the probe tells the reader whether a full read may be older than what it holds: a
+// read of a primary that lacks the newest flag is a deletion and applies at once; the same read of a replica is held
+// back (the flag may not have arrived), and a read of a primary ends that.
+func TestReader_Get_RoleOfTheNode(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		wantBody string
+		replica  bool
+	}
+
+	tests := []struct {
+		name        string
+		steps       []step
+		wantStale   int
+		wantLagging bool
+	}{
+		{
+			name:  "the newest flag deleted on a primary is gone at the next pass",
+			steps: []step{{wantBody: bodyAB}, {wantBody: bodyA}},
+		},
+		{
+			name:      "the same read from a replica is held back",
+			steps:     []step{{wantBody: bodyAB}, {replica: true, wantBody: bodyAB}},
+			wantStale: 1, wantLagging: true,
+		},
+		{
+			name:      "then a primary applies the deletion and ends the episode",
+			steps:     []step{{wantBody: bodyAB}, {replica: true, wantBody: bodyAB}, {wantBody: bodyA}},
+			wantStale: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			src.scores[keyB] = 2000
+
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			etag := ""
+
+			for i, one := range tt.steps {
+				if i > 0 {
+					src.mu.Lock()
+					src.replica = one.replica
+					delete(src.values, keyB)
+					delete(src.scores, keyB)
+					src.mu.Unlock()
+				}
+
+				got, getErr := get(t, reader, etag, 1<<20)
+				if i == 0 || one.wantBody != tt.steps[i-1].wantBody {
+					require.NoError(t, getErr)
+					assert.JSONEq(t, one.wantBody, string(got.Bytes))
+
+					etag = got.ETag
+				} else {
+					require.ErrorIs(t, getErr, objectstore.ErrNotModified)
+				}
+			}
+
+			stats := reader.Stats()[0].Stats
+			assert.Equal(t, tt.wantStale, stats.StaleFullReads)
+			assert.Equal(t, tt.wantLagging, stats.Lagging)
 		})
 	}
 }
