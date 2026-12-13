@@ -241,6 +241,7 @@ func TestProvider_Lookups_FailAtTheTimeoutWhenTheServerIsSilent(t *testing.T) {
 	for range callers {
 		wg.Go(func() {
 			begun := time.Now()
+
 			err := prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
 			outcomes <- outcome{err: err, elapsed: time.Since(begun)}
 		})

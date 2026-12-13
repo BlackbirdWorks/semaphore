@@ -96,11 +96,66 @@ func lateCall(prov *valkeysegment.Provider, worker, round int, out *lateOutcome)
 	}
 }
 
-// Under always a call that is cancelled while its reply is on the way
-// leaves the command in the pipeline of the client; under auto with a deadline the timeout closes the connection. Either way: the reply
-// that comes later is read for that command and thrown away, and the call after it gets its own reply. Every lookup
-// that completes answers for its own member, with one connection shared by all goroutines, replies that arrive late,
-// and calls cancelled before and after the write.
+// runLateReply runs the stress of the late replies against a real server in one mode and one transaction setting.
+func runLateReply(t *testing.T, mode valkeysegment.Pipelining, atomicOn bool) {
+	t.Helper()
+
+	srv := startServerImage(t, valkeyImage)
+	opt := srv.option(plainDial)
+	opt.DialCtxFn = func(ctx context.Context, addr string, dialer *net.Dialer, _ *tls.Config) (net.Conn, error) {
+		conn, err := plainDial(ctx, addr, dialer)
+		if err != nil {
+			return nil, err
+		}
+
+		return &slowReadConn{Conn: conn}, nil
+	}
+
+	members := make([]string, 0, lateMembers/2+1)
+
+	for n := 0; n < lateMembers; n += 2 {
+		members = append(members, fmt.Sprintf("m%d", n))
+	}
+
+	load(t, seed(t, opt), keyBeta, members...)
+
+	prov := e2eProvider(t, opt, &valkeysegment.Options{
+		MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Atomic: &atomicOn,
+		Pipelining: mode,
+		Segments:   map[string]valkeysegment.SegmentOptions{segBeta: {Key: keyBeta}},
+	})
+	require.NoError(t, prov.Init(context.Background()))
+
+	var (
+		out lateOutcome
+		wg  sync.WaitGroup
+	)
+
+	for worker := range lateGoroutines {
+		wg.Go(func() {
+			for round := range lateCalls / lateGoroutines {
+				lateCall(prov, worker, round, &out)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	assert.Zero(t, out.wrong.Load(), "a completed lookup answered for another member")
+	assert.Positive(t, out.completed.Load(), "some calls completed")
+	assert.Positive(t, out.cancelled.Load(), "some calls were cancelled in flight")
+
+	// the pipeline is in step after all of it: a fresh call answers for itself
+	lookups := []segment.Lookup{lk(segBeta, "m2"), lk(segBeta, "m3")}
+	require.NoError(t, prov.Contains(context.Background(), lookups))
+	assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, states(lookups))
+}
+
+// Under always a call that is cancelled while its reply is on the way leaves the command in the pipeline of the
+// client; under auto the timeout of a call with a deadline closes the connection. Either way the reply that comes
+// later is read for that command and thrown away, and the call after it gets its own reply. Every lookup that
+// completes answers for its own member, with one connection shared by all goroutines, replies that arrive late, and
+// calls cancelled before and after the write.
 func TestE2E_ALateReplyOfACancelledCallIsNotTheAnswerOfAnother(t *testing.T) {
 	t.Parallel()
 
@@ -109,55 +164,7 @@ func TestE2E_ALateReplyOfACancelledCallIsNotTheAnswerOfAnother(t *testing.T) {
 			t.Run(fmt.Sprintf("%s/atomic=%t", mode, atomicOn), func(t *testing.T) {
 				t.Parallel()
 
-				srv := startServerImage(t, valkeyImage)
-				opt := srv.option(plainDial)
-				opt.DialCtxFn = func(ctx context.Context, addr string, dialer *net.Dialer, _ *tls.Config) (net.Conn, error) {
-					conn, err := plainDial(ctx, addr, dialer)
-					if err != nil {
-						return nil, err
-					}
-
-					return &slowReadConn{Conn: conn}, nil
-				}
-
-				members := make([]string, 0, lateMembers/2+1)
-
-				for n := 0; n < lateMembers; n += 2 {
-					members = append(members, fmt.Sprintf("m%d", n))
-				}
-
-				load(t, seed(t, opt), keyBeta, members...)
-
-				prov := e2eProvider(t, opt, &valkeysegment.Options{
-					MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Atomic: &atomicOn,
-					Pipelining: mode,
-					Segments:   map[string]valkeysegment.SegmentOptions{segBeta: {Key: keyBeta}},
-				})
-				require.NoError(t, prov.Init(context.Background()))
-
-				var (
-					out lateOutcome
-					wg  sync.WaitGroup
-				)
-
-				for worker := range lateGoroutines {
-					wg.Go(func() {
-						for round := range lateCalls / lateGoroutines {
-							lateCall(prov, worker, round, &out)
-						}
-					})
-				}
-
-				wg.Wait()
-
-				assert.Zero(t, out.wrong.Load(), "a completed lookup answered for another member")
-				assert.Positive(t, out.completed.Load(), "some calls completed")
-				assert.Positive(t, out.cancelled.Load(), "some calls were cancelled in flight")
-
-				// the pipeline is in step after all of it: a fresh call answers for itself
-				lookups := []segment.Lookup{lk(segBeta, "m2"), lk(segBeta, "m3")}
-				require.NoError(t, prov.Contains(context.Background(), lookups))
-				assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, states(lookups))
+				runLateReply(t, mode, atomicOn)
 			})
 		}
 	}

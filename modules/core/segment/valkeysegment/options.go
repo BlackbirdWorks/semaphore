@@ -32,9 +32,9 @@ type Pipelining string
 const (
 	// PipeliningAlways (default) pipelines in the background even for a call that is alone on a connection. A
 	// connection that fails inside a batch keeps the replies already read (the others are Unknown), and a cancel of
-	// the caller ends the call at once. The commands of calls that ended at their timeout or cancel stay queued until the store
-	// answers or the connection closes (about 1.5 times ConnWriteTimeout): against a store that never answers the
-	// ring of 1024 commands fills and later calls wait beyond their timeout (measured: 6 s with ConnWriteTimeout 4 s).
+	// the caller ends the call at once. The commands of calls that ended at their timeout or cancel stay queued until
+	// the store answers or the connection closes (about 1.5 times ConnWriteTimeout): against a store that never answers
+	// the ring of 1024 commands fills and later calls wait beyond their timeout (measured: 6 s with ConnWriteTimeout 4 s).
 	// Exposed to the unsolicited-reply panic of valkey-go (see the package doc).
 	PipeliningAlways Pipelining = "always"
 	// PipeliningAuto is the default of valkey-go: a call that is alone on a connection is written and read
