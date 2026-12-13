@@ -104,30 +104,42 @@ func (c *closeCounter) Close() error {
 	return nil
 }
 
+// A context that ends before the handler answers ends the call with the context error, for a handler of both kinds.
 func TestNet_RoundTrip_contextEnds(t *testing.T) {
 	t.Parallel()
 
-	network := memhttp.New()
-	release := make(chan struct{})
-
-	network.Handle("slow.test", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-	t.Cleanup(func() { close(release) })
-
-	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://slow.test/", http.NoBody)
-	require.NoError(t, err)
-
-	go func() {
-		<-network.Reached(1)
-		cancel()
-	}()
-
-	resp, err := (&http.Client{Transport: network}).Do(req)
-	if err == nil {
-		_ = resp.Body.Close()
+	tests := map[string]func(*memhttp.Net, string, http.Handler){
+		"a plain handler":     (*memhttp.Net).Handle,
+		"a streaming handler": (*memhttp.Net).HandleStream,
 	}
 
-	require.ErrorIs(t, err, context.Canceled)
+	for name, register := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			network := memhttp.New()
+			release := make(chan struct{})
+
+			register(network, "slow.test", http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+			t.Cleanup(func() { close(release) })
+
+			ctx, cancel := context.WithCancel(t.Context())
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://slow.test/", http.NoBody)
+			require.NoError(t, err)
+
+			go func() {
+				<-network.Reached(1)
+				cancel()
+			}()
+
+			resp, err := (&http.Client{Transport: network}).Do(req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+
+			require.ErrorIs(t, err, context.Canceled)
+		})
+	}
 }
 
 // An answer carries a Date, as a real server sends one: the one that the handler set stays.
@@ -219,36 +231,6 @@ func TestNet_HandleStream_FlushedChunks(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "two\n", string(rest))
 	require.NoError(t, resp.Body.Close())
-}
-
-// Cancelling the context before the handler flushes the headers returns the context error.
-func TestNet_HandleStream_CancelBeforeHeaders(t *testing.T) {
-	t.Parallel()
-
-	// cancelling the context before headers are flushed returns the context error
-	cancelNetwork := memhttp.New()
-	release := make(chan struct{})
-
-	cancelNetwork.HandleStream("hang.test", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		<-release
-	}))
-	t.Cleanup(func() { close(release) })
-
-	cctx, ccancel := context.WithCancel(t.Context())
-	creq, err := http.NewRequestWithContext(cctx, http.MethodGet, "https://hang.test/", http.NoBody)
-	require.NoError(t, err)
-
-	go func() {
-		<-cancelNetwork.Reached(1)
-		ccancel()
-	}()
-
-	cresp, err := (&http.Client{Transport: cancelNetwork}).Do(creq)
-	if err == nil {
-		_ = cresp.Body.Close()
-	}
-
-	require.ErrorIs(t, err, context.Canceled)
 }
 
 // Closing the response body early makes a later Write of the handler fail with an error.
