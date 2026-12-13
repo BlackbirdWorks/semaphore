@@ -105,11 +105,16 @@ func (s *Set) Full(r Read) Result {
 	r, unreadable := r.readable()
 	got := merge(nil, r.Items, bound{})
 	s.keepHeld(got.next, unreadable)
+	known := s.bad
 	s.bad = unreadableKeys(unreadable)
 
 	top, future := s.scan(all)
 	before := s.state()
 	next, tombstones, lag := s.resolve(r, got, top)
+
+	if lag {
+		s.keepUnreadable(known, all.Items, next)
+	}
 
 	differs := 0
 
@@ -416,6 +421,29 @@ func (s *Set) trackUnreadable(items []Item) {
 			s.bad[item.Key] = struct{}{}
 		} else {
 			delete(s.bad, item.Key)
+		}
+	}
+}
+
+// keepUnreadable keeps the unreadable mark of a key that a read that is older does not mention and whose held item
+// that read keeps: nothing was learned about it, so the repair is not seen yet.
+func (s *Set) keepUnreadable(known map[string]struct{}, read []Item, next map[string]Item) {
+	if len(known) == 0 {
+		return
+	}
+
+	seen := make(map[string]struct{}, len(read))
+
+	for _, item := range read {
+		seen[item.Key] = struct{}{}
+	}
+
+	for key := range known {
+		_, mentioned := seen[key]
+		_, held := next[key]
+
+		if !mentioned && held {
+			s.bad[key] = struct{}{}
 		}
 	}
 }

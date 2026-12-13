@@ -391,3 +391,38 @@ func TestSet_FullReadOlderThanHeld_Flapping(t *testing.T) {
 		})
 	}
 }
+
+// A read that is older and does not mention an unreadable key keeps the held item of the key, and its mark: nothing
+// was learned about the key, so it is not reported as repaired.
+func TestSet_FullReadOlderThanHeld_KeepsUnreadable(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		items []deltaset.Item
+		want  int
+	}{
+		{name: "the key is not mentioned", items: []deltaset.Item{item("c", 3*minute, 0, "{}")}, want: 1},
+		{
+			name:  "the key reads well again",
+			items: []deltaset.Item{item("c", 3*minute, 0, "{}"), item("a", 2*minute, 0, "{}")}, want: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set, _ := newSet(t, deltaset.TombstoneMode)
+			set.Full(read(item("a", minute, 0, "{}"), item("b", 10*minute, 0, "{}")))
+			set.Delta(read(deltaset.Item{Key: "a", Updated: 2 * minute, Unreadable: true}))
+			assert.Equal(t, 1, set.Stats().UnreadableItems)
+
+			set.Full(deltaset.Read{Items: tt.items, Authority: deltaset.MayLag})
+
+			stats := set.Stats()
+			assert.Equal(t, 1, stats.StaleFullReads, "the read was older")
+			assert.Equal(t, tt.want, stats.UnreadableItems)
+		})
+	}
+}
