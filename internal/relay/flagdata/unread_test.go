@@ -119,8 +119,8 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 		},
 		{
 			name:     "a cache file of a connection that is not expected counts for nothing",
-			restored: cached, expected: []flagsource.Scope{{Connection: "other", Prefix: dirSets}},
-			wantFailed: []string{"other/" + dirSets},
+			restored: cached, expected: []flagsource.Scope{{Connection: connOther, Prefix: dirSets}},
+			wantFailed: []string{connOther + "/" + dirSets},
 		},
 		{
 			name: "a garbage cache file counts for nothing",
@@ -203,15 +203,15 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 			wantCauses: []string{srcPlace().String() + ": refused: " + textDenied}, wantErrLines: 1,
 		},
 		{
-			name:     "nested places: the outer one listed first, the inner one next: ready",
-			expected: []flagsource.Scope{srcPlace(), innerPlace()},
-			events:   []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{innerPlace()}), pass()},
+			name:      "nested places: the outer one listed first, the inner one next: ready",
+			expected:  []flagsource.Scope{srcPlace(), innerPlace()},
+			events:    []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{innerPlace()}), pass()},
 			wantReady: true,
 		},
 		{
-			name:     "nested places: the inner one listed first, the outer one next: ready",
-			expected: []flagsource.Scope{srcPlace(), innerPlace()},
-			events:   []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{srcPlace()}), pass()},
+			name:      "nested places: the inner one listed first, the outer one next: ready",
+			expected:  []flagsource.Scope{srcPlace(), innerPlace()},
+			events:    []flagsource.Event{endOfPass(nil, nil, []flagsource.Scope{srcPlace()}), pass()},
 			wantReady: true,
 		},
 		{
@@ -225,11 +225,15 @@ func TestConsumer_Run_UnreadSources(t *testing.T) {
 			wantReady: true,
 		},
 		{
-			name:       "the same prefix on two connections: the failure of one does not hold the other",
-			expected:   []flagsource.Scope{srcPlace(), {Connection: "other", Prefix: dirSets}},
-			events:     []flagsource.Event{endOfPass(nil, []flagsource.Scope{{Connection: "other", Prefix: dirSets}}, nil)},
-			wantUnread: []string{"other/" + dirSets}, wantFailed: []string{"other/" + dirSets},
-			wantCauses: []string{textDenied}, wantErrLines: 1,
+			name:     "the same prefix on two connections: the failure of one does not hold the other",
+			expected: []flagsource.Scope{srcPlace(), {Connection: connOther, Prefix: dirSets}},
+			events: []flagsource.Event{
+				endOfPass(nil, []flagsource.Scope{{Connection: connOther, Prefix: dirSets}}, nil),
+			},
+			wantUnread:   []string{connOther + "/" + dirSets},
+			wantFailed:   []string{connOther + "/" + dirSets},
+			wantCauses:   []string{textDenied},
+			wantErrLines: 1,
 		},
 		{
 			name:     "a failed place written without the closing slash is the place of its source",

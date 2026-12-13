@@ -52,7 +52,12 @@ func TestConsumer_Run_BoundWithEventsWaiting(t *testing.T) {
 		{
 			name: "two incomplete passes wait",
 			events: []flagsource.Event{
-				endOfPass(nil, []flagsource.Scope{srcPlace()}, nil), endOfPass(nil, nil, []flagsource.Scope{srcPlace()}),
+				endOfPass(
+					nil,
+					[]flagsource.Scope{srcPlace()},
+					nil,
+				),
+				endOfPass(nil, nil, []flagsource.Scope{srcPlace()}),
 			},
 			wantFailed: true,
 		},
