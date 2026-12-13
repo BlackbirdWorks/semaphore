@@ -66,7 +66,7 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 				gopherstack.SecretKey,
 				"",
 			),
-			HTTPClient:       &http.Client{Transport: spy},
+			HTTPClient: &http.Client{Transport: spy},
 		}),
 	}
 

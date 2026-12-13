@@ -3,14 +3,13 @@
 package corehttp_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 	"testing"
-
-	jsonv2 "encoding/json/v2"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,16 +28,17 @@ const (
 	daxWindowTick  = 250 * time.Millisecond
 )
 
-// A connection with a daxEndpoint serves the member lookups of the keys and the set layout through the DAX data plane of
-// the emulator (the real DAX client of the relay, with the projection of the request): the flags are evaluated through
-// the HTTP API, /info shows the accelerator as ok with its requests counted, and the DAX series are in the metrics.
+// A connection with a daxEndpoint serves the member lookups of the keys and the set layout through the DAX data plane
+// of the emulator (the real DAX client of the relay, with the projection of the request): the flags are evaluated
+// through the HTTP API, /info shows the accelerator as ok with its requests counted, and the DAX series are in the
+// metrics.
 func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 	t.Parallel()
 
 	tbl := newDDBTableOn(t, gopherstack.StartDAX)
 	require.NotEmpty(t, tbl.daxEndpoint)
 
-	tbl.putFlag(t, "f-keys", ddbKeysSeg)
+	tbl.putFlag(t, ddbFlagKeys, ddbKeysSeg)
 	tbl.putFlag(t, ddbFlagSet, ddbSetSeg)
 	tbl.addMember(t, ddbKeysSeg, ddbMemberA)
 	tbl.updateSet(t, "ADD", ddbSetSeg, ddbMemberA)
@@ -51,7 +51,8 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
-			tbl.endpoint + "\n    daxEndpoint: dax://" + tbl.daxEndpoint + "\n    daxItemTtl: 1s\n    table: " + tbl.name + "\n" +
+			tbl.endpoint + "\n    daxEndpoint: dax://" + tbl.daxEndpoint + "\n    daxItemTtl: 1s\n" +
+			"    table: " + tbl.name + "\n" +
 			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
 		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
@@ -69,7 +70,7 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 	rig.publish(t)
 	rig.poll(t)
 
-	for _, flag := range []string{"f-keys", ddbFlagSet} {
+	for _, flag := range []string{ddbFlagKeys, ddbFlagSet} {
 		for key, want := range map[string]bool{ddbMemberA: true, ddbMemberB: false} {
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
 				got, err := tryEval(rig, flag, key)
@@ -83,6 +84,30 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 		}
 	}
 
+	acc := awaitAccelerator(t, rig)
+
+	assert.Equal(t, "ok", acc.State)
+	assert.Empty(t, acc.Failures)
+
+	families, err := rig.metrics.Registry.Gather()
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(families))
+	for _, fam := range families {
+		names = append(names, fam.GetName())
+	}
+
+	for _, name := range []string{
+		segmentobs.MetricDAXRequests, segmentobs.MetricDAXWindowReads,
+	} {
+		assert.Contains(t, strings.Join(names, " "), name)
+	}
+}
+
+// awaitAccelerator asks until /info shows lookups that went through DAX and returns the state it showed.
+func awaitAccelerator(t *testing.T, rig *v2) *model.SegmentAcceleratorInfo {
+	t.Helper()
+
 	// After a start the lookups read the table for a window (the longer of the item TTL and the metadata interval, plus
 	// one interval): then they go through DAX. Each round asks for a key nobody asked for, so no cache answers it.
 	var acc *model.SegmentAcceleratorInfo
@@ -92,7 +117,7 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		round++
 
-		got, evalErr := tryEval(rig, "f-keys", "nobody"+strconv.Itoa(round))
+		got, evalErr := tryEval(rig, ddbFlagKeys, "nobody"+strconv.Itoa(round))
 		if assert.NoError(collect, evalErr) {
 			assert.False(collect, isMember(got), "%+v", got)
 		}
@@ -127,19 +152,5 @@ func TestE2E_DynamoDBLookupsThroughDAX(t *testing.T) {
 		}
 	}, daxWindowBound, daxWindowTick, "lookups go through DAX after the window")
 
-	assert.Empty(t, acc.Failures)
-
-	families, err := rig.metrics.Registry.Gather()
-	require.NoError(t, err)
-
-	names := make([]string, 0, len(families))
-	for _, fam := range families {
-		names = append(names, fam.GetName())
-	}
-
-	for _, name := range []string{
-		segmentobs.MetricDAXRequests, segmentobs.MetricDAXWindowReads,
-	} {
-		assert.Contains(t, strings.Join(names, " "), name)
-	}
+	return acc
 }
