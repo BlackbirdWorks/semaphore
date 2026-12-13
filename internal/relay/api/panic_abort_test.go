@@ -1,15 +1,15 @@
 package api_test
 
 import (
-	"errors"
-	"strconv"
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,7 +29,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
-const userAgentGo = "Go-http-client/1.1"
+const (
+	userAgentGo    = "Go-http-client/1.1"
+	successMessage = "Success"
+)
 
 // serveAborting serves handler on a real server, which is what lets a test see what the client sees when the
 // connection is aborted. The returned channel receives once for every request that the handler (panic included) has
@@ -157,17 +160,27 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 		started        bool
 	}{
 		{
-			name: "after the response started", started: true, wantSize: 7, wantStatus: http.StatusOK, wantBody: "partial",
-			wantReadErr: io.ErrUnexpectedEOF, wantCounted: map[string]float64{"200": 1},
-			wantAccessLvl: slog.LevelDebug, wantAccessText: "Success",
+			name:           "after the response started",
+			started:        true,
+			wantSize:       7,
+			wantStatus:     http.StatusOK,
+			wantBody:       "partial",
+			wantReadErr:    io.ErrUnexpectedEOF,
+			wantCounted:    map[string]float64{"200": 1},
+			wantAccessLvl:  slog.LevelDebug,
+			wantAccessText: successMessage,
 			wantAccess: map[string]any{
 				"error": wantError, "flagset": "default", "request": "GET " + streamV1Sse, "request_id": longID[:256],
 				"size": int64(7), "status": int64(http.StatusOK), "user_agent": userAgentGo,
 			},
 		},
 		{
-			name: "before anything was sent", wantSize: 36, wantStatus: http.StatusInternalServerError,
-			wantAccessLvl: slog.LevelError, wantCounted: map[string]float64{"500": 1}, wantAccessText: "Server error",
+			name:           "before anything was sent",
+			wantSize:       36,
+			wantStatus:     http.StatusInternalServerError,
+			wantAccessLvl:  slog.LevelError,
+			wantCounted:    map[string]float64{"500": 1},
+			wantAccessText: serverError,
 			wantAccess: map[string]any{
 				"error": wantError, "flagset": "default", "request": "GET " + streamV1Sse, "request_id": longID[:256],
 				"size": int64(36), "status": int64(http.StatusInternalServerError), "user_agent": userAgentGo,
@@ -221,8 +234,12 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 				assert.EqualValues(t, 1, histogramOf(t, metrics.Registry, name).count, "%s: observed once", name)
 			}
 
-			assert.Equal(t, observed{count: 1, sum: tt.wantSize}, histogramOf(t, metrics.Registry, "semaphore_response_size_bytes"),
-				"the size is what was sent")
+			assert.Equal(
+				t,
+				observed{count: 1, sum: tt.wantSize},
+				histogramOf(t, metrics.Registry, "semaphore_response_size_bytes"),
+				"the size is what was sent",
+			)
 
 			panics := logs.FilterMessage(panicRecoveredMessage).All()
 			require.Len(t, panics, 1, "the panic is logged once")
@@ -468,13 +485,13 @@ func TestServer_RequestEndings(t *testing.T) {
 	}
 
 	tests := []struct {
-		serve      func(entered chan struct{}) *service.Services
-		name       string
-		wantClient string
-		wantCount  map[string]float64
-		wantAccess access
-		wantPanics float64
-		leaveEarly bool
+		serve           func(entered chan struct{}) *service.Services
+		name            string
+		wantClient      string
+		wantCount       map[string]float64
+		wantAccess      access
+		wantPanics      float64
+		leaveEarly      bool
 		leaveAfterFirst bool
 	}{
 		{
@@ -485,7 +502,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "200 ok", wantCount: map[string]float64{"200": 1},
-			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
 			name: "handler panics before it sent anything",
@@ -495,7 +512,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "500", wantCount: map[string]float64{"500": 1}, wantPanics: 1,
-			wantAccess: access{message: "Server error", status: 500, level: slog.LevelError},
+			wantAccess: access{message: serverError, status: 500, level: slog.LevelError},
 		},
 		{
 			name: "handler panics after it sent a part",
@@ -506,7 +523,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "200 cut", wantCount: map[string]float64{"200": 1}, wantPanics: 1,
-			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
 			name: "handler aborts the connection itself before it sent anything",
@@ -516,7 +533,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: none, wantCount: map[string]float64{},
-			wantAccess: access{message: "Server error", status: 0, level: slog.LevelError},
+			wantAccess: access{message: serverError, status: 0, level: slog.LevelError},
 		},
 		{
 			name: "stream ended by the client",
@@ -527,7 +544,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "200 left", leaveAfterFirst: true, wantCount: map[string]float64{"200": 1},
-			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
 			name: "stream ended by the server",
@@ -537,7 +554,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "200 first", wantCount: map[string]float64{"200": 1},
-			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 		{
 			name: "client gone before anything was sent",
@@ -548,7 +565,7 @@ func TestServer_RequestEndings(t *testing.T) {
 				}}}
 			},
 			wantClient: "gone", wantCount: map[string]float64{"200": 1}, leaveEarly: true,
-			wantAccess: access{message: "Success", status: 200, level: slog.LevelDebug},
+			wantAccess: access{message: successMessage, status: 200, level: slog.LevelDebug},
 		},
 	}
 
