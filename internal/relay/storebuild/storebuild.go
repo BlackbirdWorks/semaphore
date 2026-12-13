@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"net/http"
 	"log/slog"
 	"maps"
 	"slices"
@@ -116,10 +117,23 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 	return minVersion, pem, nil
 }
 
+// Option changes the setting of the store of a connection after it was made from the bootstrap file.
+type Option func(*httpstore.Config)
+
+// WithRoundTripper makes the stores of the http, github, gitlab and bitbucket connections send their requests through
+// rt instead of their own transport (tests). The tracing wrapper stays around it. A nil rt changes nothing.
+func WithRoundTripper(rt http.RoundTripper) Option {
+	return func(cfg *httpstore.Config) {
+		if rt != nil {
+			cfg.RoundTripper = rt
+		}
+	}
+}
+
 // HTTP builds the store of an http connection. With the providers enabled its requests are traced (see
 // [httpstore.Config.Tracing]).
 func HTTP(
-	conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions, providers tracing.Providers, over ...Option,
 ) (*httpstore.Store, error) {
 	cfg, err := HTTPConfig(conn, opts)
 	if err != nil {
@@ -127,6 +141,10 @@ func HTTP(
 	}
 
 	cfg.Tracing = providers
+
+	for _, apply := range over {
+		apply(cfg)
+	}
 
 	store, err := httpstore.New(cfg)
 	if err != nil {
@@ -185,13 +203,17 @@ func apiLogin(
 // openAPIStore is the store of the settings of an API kind with the client section of its connection; kind names it in
 // an error.
 func openAPIStore(
-	kind string, settings *httpstore.Config, client map[string]any, err error,
+	kind string, settings *httpstore.Config, client map[string]any, err error, over []Option,
 ) (*httpstore.Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s store: %w", kind, err)
 	}
 
 	settings.Client = client
+
+	for _, apply := range over {
+		apply(settings)
+	}
 
 	store, err := httpstore.New(settings)
 	if err != nil {
@@ -204,21 +226,23 @@ func openAPIStore(
 // Repository builds the store of a github, gitlab or bitbucket connection (see [GitHub], [GitLab] and [Bitbucket]).
 func Repository(
 	conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+	over ...Option,
 ) (*httpstore.Store, error) {
 	switch {
 	case conn.GitLab != nil:
-		return GitLab(conn.GitLab, opts, providers, now)
+		return GitLab(conn.GitLab, opts, providers, now, over...)
 	case conn.Bitbucket != nil:
-		return Bitbucket(conn.Bitbucket, opts, providers, now)
+		return Bitbucket(conn.Bitbucket, opts, providers, now, over...)
 	}
 
-	return GitHub(conn.GitHub, opts, providers, now)
+	return GitHub(conn.GitHub, opts, providers, now, over...)
 }
 
 // GitHub builds the store of a github connection. With the providers enabled its requests are traced. now is the clock
 // of the wait after a rate limit answer; nil means the clock of the module.
 func GitHub(
 	conn *bootstrap.GitHubConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+	over ...Option,
 ) (*httpstore.Store, error) {
 	token, err := resolveCredential(conn.GithubToken, opts)
 	if err != nil {
@@ -242,13 +266,14 @@ func GitHub(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("github", settings, conn.Client, err)
+	return openAPIStore("github", settings, conn.Client, err, over)
 }
 
 // GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
 // of the wait after a rate limit answer; nil means the clock of the module.
 func GitLab(
 	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+	over ...Option,
 ) (*httpstore.Store, error) {
 	token, set, err := apiLogin("gitlabToken", conn.GitlabToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
@@ -261,13 +286,14 @@ func GitLab(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("gitlab", settings, conn.Client, err)
+	return openAPIStore("gitlab", settings, conn.Client, err, over)
 }
 
 // Bitbucket builds the store of a bitbucket connection. With the providers enabled its requests are traced. now is the
 // clock of the wait after a rate limit answer; nil means the clock of the module.
 func Bitbucket(
 	conn *bootstrap.BitbucketConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+	over ...Option,
 ) (*httpstore.Store, error) {
 	token, set, err := apiLogin("bitbucketToken", conn.BitbucketToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
@@ -280,7 +306,7 @@ func Bitbucket(
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("bitbucket", settings, conn.Client, err)
+	return openAPIStore("bitbucket", settings, conn.Client, err, over)
 }
 
 // resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would

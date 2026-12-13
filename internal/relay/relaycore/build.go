@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/http"
 	"slices"
 	"time"
 
@@ -69,7 +70,7 @@ type builtStores struct {
 // first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-	providers tracing.Providers, now func() time.Time,
+	providers tracing.Providers, now func() time.Time, trip http.RoundTripper,
 ) (*builtStores, error) {
 	built := &builtStores{
 		stores:  make(map[string]objectstore.ObjectStore),
@@ -82,7 +83,7 @@ func objectStores(
 		mongoWatched: make(map[string]*mongostore.Store),
 		incremental:  make(map[string]incrementalStore),
 	}
-	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built}
+	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built, trip: trip}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
@@ -99,7 +100,7 @@ func objectStores(
 
 			built.stores[name], built.listers[name] = store, store
 		case conn.HTTP != nil:
-			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
+			store, err := storebuild.HTTP(conn.HTTP, opts, providers, storebuild.WithRoundTripper(trip))
 			if err != nil {
 				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
@@ -137,6 +138,7 @@ type storeSetting struct {
 	factory   *connection.Factory
 	providers tracing.Providers
 	now       func() time.Time
+	trip      http.RoundTripper
 	built     *builtStores
 	opts      bootstrap.LoadOptions
 }
@@ -151,7 +153,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 	switch {
 	case conn.Repository():
-		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now)
+		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now, storebuild.WithRoundTripper(set.trip))
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}

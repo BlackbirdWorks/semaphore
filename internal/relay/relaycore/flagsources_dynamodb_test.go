@@ -126,6 +126,9 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 	// startFlags waits for the end of the first round
 	harness := startFlags(t, doc, opts, &flagStore{})
 
+	// the 200 ms deadline can end the round before the server has seen the request: wait for it, then count
+	<-srv.Reached(1)
+
 	assert.Equal(t, 0, harness.core.Status().FlagSources.Data.Flags)
 	assert.Len(t, srv.Requests(), 1)
 }

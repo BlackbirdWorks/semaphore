@@ -8,6 +8,7 @@ import (
 	"hash"
 	"hash/fnv"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
@@ -46,6 +47,9 @@ type Builder struct {
 	MongoReader func() (MongoReaderClient, error)
 	// Secrets reads the secrets of the entries (environment and files).
 	Secrets bootstrap.LoadOptions
+	// RoundTripper is the transport under the HTTP client of the webhook kinds; nil is the default transport. The
+	// tracing wrapper stays around it. A test serves the calls from memory with it.
+	RoundTripper http.RoundTripper
 }
 
 // identity is the running hash that gives the identity of an entry: the spec, the resolved secrets and the
