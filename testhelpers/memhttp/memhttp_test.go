@@ -19,6 +19,7 @@ func TestNet_RoundTrip(t *testing.T) {
 	network := memhttp.New()
 	network.Handle("api.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
+
 		w.WriteHeader(http.StatusAccepted)
 		_, _ = w.Write([]byte(r.Method + " " + r.RequestURI + " " + string(body)))
 	}))
@@ -26,7 +27,14 @@ func TestNet_RoundTrip(t *testing.T) {
 	client := &http.Client{Transport: network}
 	reached := network.Reached(1)
 
-	resp, err := client.Post("https://api.test/x?y=1", "text/plain", strings.NewReader("hi"))
+	req, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPost, "https://api.test/x?y=1", strings.NewReader("hi"),
+	)
+	require.NoError(t, err)
+
+	req.Header.Set("Content-Type", "text/plain")
+
+	resp, err := client.Do(req)
 	require.NoError(t, err)
 
 	got, err := io.ReadAll(resp.Body)
@@ -49,7 +57,11 @@ func TestNet_RoundTrip_unknownHost(t *testing.T) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "https://nowhere.test/", http.NoBody)
 	require.NoError(t, err)
 
-	_, err = (&http.Client{Transport: memhttp.New()}).Do(req)
+	resp, err := (&http.Client{Transport: memhttp.New()}).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
 }
 
@@ -71,6 +83,10 @@ func TestNet_RoundTrip_contextEnds(t *testing.T) {
 		cancel()
 	}()
 
-	_, err = (&http.Client{Transport: network}).Do(req)
+	resp, err := (&http.Client{Transport: network}).Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+
 	require.ErrorIs(t, err, context.Canceled)
 }

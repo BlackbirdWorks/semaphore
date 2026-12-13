@@ -35,9 +35,18 @@ func ghostFlag(value int, names ...string) []byte {
 `, flagName, value, strings.Join(terms, " or "))
 }
 
+// pair is the relay of [hungPair] with what a test drives and reads.
+type pair struct {
+	*rig
+
+	fast    *httpfake.Server
+	logs    *syncBuffer
+	release func()
+}
+
 // hungPair is a relay on two http sources over memory: the fast one answers, the slow one holds its answer until
 // release is called. The fast flag set is served and the first pull is still open when it returns.
-func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) (harness *rig, fast *httpfake.Server, logs *syncBuffer, release func()) {
+func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) *pair {
 	t.Helper()
 
 	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
@@ -49,7 +58,7 @@ func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) (harness *rig, fast
 		slow.Put("sets/two.yaml", []byte(setTwo))
 	}
 
-	release = slow.Hang()
+	release := slow.Hang()
 
 	network := memhttp.New()
 	network.Handle("fast.test", fast)
@@ -58,7 +67,7 @@ func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) (harness *rig, fast
 	opts := secretOptions(map[string]string{httpTokenEnv: httpToken()})
 	deps, harness := newBubbleDeps(t, opts)
 	deps.HTTPTransport = network
-	logs = &syncBuffer{}
+	logs := &syncBuffer{}
 	deps.Logger = slog.New(slog.NewJSONHandler(logs, nil))
 
 	doc := "version: 2\nstartTimeout: 1m\nconnections:\n  fast:\n" + httpConn("https://fast.test", "") + "  slow:\n" +
@@ -71,7 +80,7 @@ func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) (harness *rig, fast
 	// the fast source is served while the other has not answered (the ghost segment matches nothing: the default)
 	harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 0)
 
-	return harness, fast, logs, release
+	return &pair{rig: harness, fast: fast, logs: logs, release: release}
 }
 
 // Segment names that no segments object defines are told once the first pull is complete, not while another source
@@ -79,7 +88,8 @@ func hungPair(t *testing.T, fastFlag []byte, slowFiles bool) (harness *rig, fast
 func TestUnresolvedSegments_AreToldOnceAfterTheFirstPull(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		harness, fast, logs, release := hungPair(t, ghostFlag(1, "ghost"), true)
+		run := hungPair(t, ghostFlag(1, "ghost"), true)
+		harness, fast, logs, release := run.rig, run.fast, run.logs, run.release
 
 		assert.False(t, harness.core.Status().FlagSources.Data.Ready, "the first pull is open")
 		assert.Zero(t, strings.Count(logs.String(), unresolvedMsg), "nothing is told against a partial read")
@@ -126,7 +136,9 @@ func TestLogs_TheEndOfTheFirstPullTellsWhatTheLastRoundHeld(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		// the slow source has nothing: its first look ends and the content does not change
-		harness, fast, logs, release := hungPair(t, append(ghostFlag(1, "ghost"), []byte("  bogusField: 1\n")...), false)
+		bogus := append(ghostFlag(1, "ghost"), []byte("  bogusField: 1\n")...)
+		run := hungPair(t, bogus, false)
+		harness, fast, logs, release := run.rig, run.fast, run.logs, run.release
 
 		assert.Zero(t, strings.Count(logs.String(), unresolvedMsg), "nothing is told against a partial read")
 		assert.Zero(t, strings.Count(logs.String(), unknownMsg), "nothing is told against a partial read")

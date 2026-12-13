@@ -153,7 +153,9 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 	switch {
 	case conn.Repository():
-		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now, storebuild.WithRoundTripper(set.trip))
+		store, err := storebuild.Repository(
+			conn, set.opts, set.providers, set.now, storebuild.WithRoundTripper(set.trip),
+		)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}

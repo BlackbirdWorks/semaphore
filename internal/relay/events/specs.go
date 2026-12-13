@@ -45,11 +45,11 @@ type Builder struct {
 	// MongoReader makes the client that the usage reader of a mongodb exporter reads through; nil makes a client on
 	// the connection of the entry. A test hands the reader a fake driver with it.
 	MongoReader func() (MongoReaderClient, error)
-	// Secrets reads the secrets of the entries (environment and files).
-	Secrets bootstrap.LoadOptions
 	// RoundTripper is the transport under the HTTP client of the webhook kinds; nil is the default transport. The
 	// tracing wrapper stays around it. A test serves the calls from memory with it.
 	RoundTripper http.RoundTripper
+	// Secrets reads the secrets of the entries (environment and files).
+	Secrets bootstrap.LoadOptions
 }
 
 // identity is the running hash that gives the identity of an entry: the spec, the resolved secrets and the
