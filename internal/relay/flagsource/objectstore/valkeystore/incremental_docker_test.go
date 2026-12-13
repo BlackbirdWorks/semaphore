@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // writerScript is the script of the package doc of keysync, verbatim.
@@ -140,10 +141,16 @@ const (
 	raceFlags  = 10
 	racePasses = 150
 	raceValues = 1000
+	// raceBurst is how many writes run while one pass reads. A write spoils at most one attempt of the read of a
+	// batch, and the store reads a batch maxAttempts (5) times, so a burst of four can never use up the attempts:
+	// every pass must succeed. A writer with no pause is ErrChanged by design (a hot key, read again at the next
+	// poll), which a test must not require to be absent.
+	raceBurst = 4
 )
 
-// A writer that adds, rewrites and deletes flags with the script while the store reads: after the writer stops, the
-// file equals the keys within two passes, and the race left no offset, no suppressed mismatch and no difference.
+// A writer that adds, rewrites and deletes flags with the script while the store reads: every pass succeeds with whole
+// values, and after the writer stops, the file equals the keys within two passes, and the race left no offset, no
+// suppressed mismatch and no difference.
 func TestDocker_ValkeyStore_IncrementalWriterRace(t *testing.T) {
 	t.Parallel()
 
@@ -159,11 +166,14 @@ func TestDocker_ValkeyStore_IncrementalWriterRace(t *testing.T) {
 	})
 }
 
-// writer changes random flags with the script until it is stopped; stop returns the flags it left. The writer owns its
-// map until stop has joined it.
-func startWriter(admin *admin) func() (map[string]string, error) {
+// writer changes random flags with the script, raceBurst at a time, each time that burst is called; stop returns the
+// flags it left. The writer owns its map until stop has joined it. burst returns at once when the writer has ended
+// with an error (stop returns it).
+func startWriter(admin *admin) (func(), func() (map[string]string, error)) {
 	held := map[string]string{}
+	bursts := make(chan struct{})
 	quit := make(chan struct{})
+	dead := make(chan struct{})
 
 	var (
 		wg       sync.WaitGroup
@@ -171,36 +181,34 @@ func startWriter(admin *admin) func() (map[string]string, error) {
 	)
 
 	wg.Go(func() {
+		defer close(dead)
+
 		rng := rand.New(rand.NewPCG(1, 2))
 
 		for {
 			select {
 			case <-quit:
 				return
-			default:
+			case <-bursts:
 			}
 
-			name := "f" + strconv.Itoa(rng.IntN(raceFlags))
-			value := fmt.Sprintf(`{"v":%d}`, rng.IntN(raceValues))
-
-			if _, ok := held[name]; ok && rng.IntN(3) == 0 {
-				value = ""
-			}
-
-			writeErr = scriptWrite(context.Background(), admin, prefixGOFF, name, value)
-			if writeErr != nil {
-				return
-			}
-
-			if value == "" {
-				delete(held, name)
-			} else {
-				held[name] = value
+			for range raceBurst {
+				writeErr = writeOne(admin, rng, held)
+				if writeErr != nil {
+					return
+				}
 			}
 		}
 	})
 
-	return func() (map[string]string, error) {
+	burst := func() {
+		select {
+		case bursts <- struct{}{}:
+		case <-dead:
+		}
+	}
+
+	return burst, func() (map[string]string, error) {
 		close(quit)
 		wg.Wait()
 
@@ -208,15 +216,47 @@ func startWriter(admin *admin) func() (map[string]string, error) {
 	}
 }
 
-// runWriterRace reads while the writer works, then checks the file against the keys the writer left.
+// writeOne changes one random flag with the script (a delete one time in three for a flag that is there) and records
+// it in held.
+func writeOne(admin *admin, rng *rand.Rand, held map[string]string) error {
+	name := "f" + strconv.Itoa(rng.IntN(raceFlags))
+	value := fmt.Sprintf(`{"v":%d}`, rng.IntN(raceValues))
+
+	if _, ok := held[name]; ok && rng.IntN(3) == 0 {
+		value = ""
+	}
+
+	err := scriptWrite(context.Background(), admin, prefixGOFF, name, value)
+	if err != nil {
+		return err
+	}
+
+	if value == "" {
+		delete(held, name)
+	} else {
+		held[name] = value
+	}
+
+	return nil
+}
+
+// runWriterRace reads while the writer works in bursts that cannot use up the attempts of a read: every pass succeeds
+// and holds only whole values (no torn read). When the writer has stopped, two more passes equal the keys it left.
 func runWriterRace(t *testing.T, admin *admin, store *valkeystore.Store) {
 	t.Helper()
 
-	stop := startWriter(admin)
+	burst, stop := startWriter(admin)
 
 	for range racePasses {
-		_, err := read(t.Context(), store, goffKey, "")
+		burst()
+
+		got, err := read(t.Context(), store, goffKey, "")
 		require.NoError(t, err)
+
+		// a torn value (a prefix of a longer one) is no whole value of the writer
+		require.NoError(t, jsonkit.Unmarshal(got.Bytes, &map[string]struct {
+			V int `json:"v"`
+		}{}))
 	}
 
 	held, err := stop()

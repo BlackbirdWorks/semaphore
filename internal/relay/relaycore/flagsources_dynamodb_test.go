@@ -93,7 +93,7 @@ func TestCore_FlagsSection_DynamoDBFailureHoldsNothing(t *testing.T) {
 	got, _ = harness.value("")
 	assert.EqualValues(t, 2, got, "the file does not wait for the table")
 
-	other, served := sect.eval("other", "user")
+	other, served := sect.flag("", "other")
 	assert.True(t, served, "the table keeps its last good flags")
 	assert.EqualValues(t, 7, other)
 
