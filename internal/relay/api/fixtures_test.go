@@ -1045,6 +1045,9 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 		{method: http.MethodGet, path: v1Allflags},
 		{method: http.MethodDelete, path: healthPath},
 		{method: http.MethodGet, path: v1FlagChange},
+		{method: http.MethodHead, path: healthPath},
+		// a preflight is answered by the CORS middleware, before any route: it is counted as an unmatched request
+		{method: http.MethodOptions, path: v1Allflags, headers: preflightHeaders()},
 	}
 	for _, r := range requests {
 		_ = recordFixture(t, conf.serverURL(baseURL, r.path), &r)
@@ -1081,4 +1084,9 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 	got := strings.Join(lines, "\n") + "\n"
 
 	fixture.Assert(t, fixturesFS, path.Join(metricsName, "http_series.txt"), got)
+}
+
+// preflightHeaders are the headers of a CORS preflight request of a browser.
+func preflightHeaders() map[string]string {
+	return map[string]string{"Origin": "https://app.example", "Access-Control-Request-Method": http.MethodPost}
 }

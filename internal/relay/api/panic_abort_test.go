@@ -389,7 +389,10 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 
 	assert.Equal(t, 0, broker.Connections(), "the broker removed the client")
 	assert.Equal(t, map[string]float64{nameAPI: 1, nameOps: 0}, panicSeries(t, metrics.Registry))
-	assert.Equal(t, map[string]float64{"500": 1}, requestsByCode(t, metrics.Registry))
+	// no status was sent on the hijacked connection (a 500 would be a lie: the connection does not carry HTTP any
+	// more), so the request is not counted (huma-middleware v0.5.0, note on a panic after a hijack) and its access
+	// record has the status 0
+	assert.Equal(t, map[string]float64{}, requestsByCode(t, metrics.Registry))
 
 	var statuses []any
 
@@ -399,7 +402,7 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 		}
 	}
 
-	assert.Equal(t, []any{int64(http.StatusInternalServerError)}, statuses, "the one access record")
+	assert.Equal(t, []any{int64(0)}, statuses, "the one access record")
 
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)

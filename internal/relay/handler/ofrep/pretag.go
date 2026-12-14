@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -13,7 +14,7 @@ import (
 
 // Answering a bulk evaluation without evaluating it.
 //
-// The tag of a bulk answer is the one of [middleware.BodyTag]: the length and the SHA-1 of the body. It is known only
+// The tag of a bulk answer is the one of [etag.BodyTag]: the length and the SHA-1 of the body. It is known only
 // once the body exists, so a request that holds it used to be answered 304 after the evaluation of every flag. A bulk
 // answer is a function of: the flag set (its flags, its segments, its enrichment), the evaluation context of the
 // request, the list of flags and, when the relay advertises its event stream, the API key that the URL of the entry
@@ -91,7 +92,7 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request,
 	}
 
 	tag, found := h.memo.get(key)
-	if !found || !middleware.ETagMatchesAny(held, tag) {
+	if !found || !etag.MatchesAny(held, tag) {
 		return false
 	}
 
@@ -120,7 +121,7 @@ func (h *EvaluateCtrl) writeTagged(
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
 
-	tag := middleware.BodyTag(body)
+	tag := etag.BodyTag(body)
 	if remember {
 		h.memo.put(key, tag)
 	}
@@ -128,7 +129,7 @@ func (h *EvaluateCtrl) writeTagged(
 	header := w.Header()
 	header.Set("ETag", tag)
 
-	if middleware.ETagMatchesAny(r.Header.Values("If-None-Match"), tag) {
+	if etag.MatchesAny(r.Header.Values("If-None-Match"), tag) {
 		w.WriteHeader(http.StatusNotModified)
 
 		return nil

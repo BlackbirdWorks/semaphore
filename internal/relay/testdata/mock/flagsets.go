@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
@@ -172,7 +172,7 @@ func (e Engine) FlagChangeTag() (string, error) {
 		return "", fmt.Errorf("encoding the flag change: %w", err)
 	}
 
-	return middleware.BodyTag(append(body, '\n')), nil
+	return etag.BodyTag(append(body, '\n')), nil
 }
 
 // ConfigTag is a tag of the encoding of the listed flags: the test double stands for the hash that the flag set of the

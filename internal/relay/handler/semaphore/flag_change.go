@@ -6,7 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -71,7 +72,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	// the tag of the body is known for the flag set: a request that holds it is answered with no body built
 	if tagger := caps.ChangeTags; tagger != nil {
 		tag, tagErr := tagger.FlagChangeTag()
-		if tagErr == nil && middleware.Revalidate(ctx, tag) {
+		if tagErr == nil && etag.Revalidate(ctx, tag) {
 			return &FlagChangeOutput{
 				Body:   FlagChangeResponse{Flags: nil, Hash: 0, stored: nil},
 				Status: http.StatusNotModified,

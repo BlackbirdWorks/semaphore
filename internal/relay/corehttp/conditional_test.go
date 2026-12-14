@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -99,7 +99,7 @@ func TestE2E_FlagChangeConditional(t *testing.T) {
 
 			first, _ := conditionalGet(t, rig, http.MethodGet, pathChange, "", tenantKey, "")
 			require.Equal(t, http.StatusOK, first.status)
-			assert.Equal(t, middleware.BodyTag([]byte(first.body)), first.tag, "the tag of the bytes that are sent")
+			assert.Equal(t, etag.BodyTag([]byte(first.body)), first.tag, "the tag of the bytes that are sent")
 
 			again, _ := conditionalGet(t, rig, http.MethodGet, pathChange, "", tenantKey, first.tag)
 			assert.Equal(t, http.StatusNotModified, again.status)
@@ -126,7 +126,7 @@ func TestE2E_FlagChangeConditional(t *testing.T) {
 			}
 
 			assert.NotEqual(t, first.tag, after.tag, "a body that changed has another tag")
-			assert.Equal(t, middleware.BodyTag([]byte(after.body)), after.tag, "the tag of the bytes that are sent")
+			assert.Equal(t, etag.BodyTag([]byte(after.body)), after.tag, "the tag of the bytes that are sent")
 
 			// the new tag is the one of the new body
 			revalidated, _ := conditionalGet(t, rig, http.MethodGet, pathChange, "", key, after.tag)

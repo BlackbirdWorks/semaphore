@@ -229,10 +229,11 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
 
 `semaphore_requests_total`, `semaphore_request_duration_seconds`, `semaphore_request_size_bytes` and `semaphore_response_size_bytes` carry the labels `code`, `method`, `host` and `url`.
 
-- `url` is the route pattern (`/ofrep/v1/evaluate/flags/:flagKey`). A path that no route serves has no pattern.
-- The label values are bounded: `method` is a standard method or `other`, and `host` and the `url` of an unrouted path
-  keep at most 64 values each. Only a served request (status below 400) takes a new value, so a flood of refused
-  requests cannot fill them; a refused request with an unknown value shows as `other`.
+- `url` is the route pattern (`/ofrep/v1/evaluate/flags/:flagKey`). A request that no route serves (a path that does not exist, a CORS preflight, a `CONNECT`) has the one value `unmatched`, whatever its path, so a client cannot make new series by choosing paths.
+- The label values are bounded: `method` is one of the nine standard methods or `other`, and `code` is a status from 100 to 999 (any other number is `other`).
+- `host` is folded before it is counted (lower case, one trailing dot dropped, the port kept: `Example.COM.` and `example.com` are one host). The first 64 distinct hosts of served requests (status below 400) each take a value, and any other host shows as `other`; a host over 256 bytes is `other` at once. On a relay that is open to the internet, a client can fill the 64 values before your real host names arrive, so read the host label as a hint, not as a list of your names.
+- A request that ends with a panic after its answer had started is counted with the status that was sent. A panic after a websocket upgrade is not counted (no status was sent), and its access record has the status `0`.
+- The response size is the bytes of the body that were sent: `0` for a `HEAD` request, a `204` and a `304`.
 - A wrong API key is logged at `debug` only.
   - Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`.
   - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](security.md#wrong-keys-and-floods)).
