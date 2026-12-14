@@ -62,9 +62,13 @@ func NewEventAccelerator(
 		deletes: prom.NewDesc(name("delete_errors_total"),
 			"Deletes of messages from the event accelerator queue that failed; the messages come back after the "+
 				"visibility timeout and the polling of the flag set files is not affected.", nil, constLabels),
-		restarts: prom.NewDesc(name("restarts_total"),
+		restarts: prom.NewDesc(
+			name("restarts_total"),
 			"Times the event accelerator started again after a failure inside it (a panic); the polling of the flag set "+
-				"files is not affected.", nil, constLabels),
+				"files is not affected.",
+			nil,
+			constLabels,
+		),
 		up: prom.NewDesc(
 			name("up"),
 			"1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the relay is ready either way.",

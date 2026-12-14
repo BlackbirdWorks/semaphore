@@ -157,14 +157,14 @@ type Accelerator struct {
 	cfg           Config
 	messages      [3]atomic.Uint64
 	polls         [2]atomic.Uint64
-	window        int
 	receiveErrors atomic.Uint64
+	window        int
 	restarts      atomic.Uint64
-	progress      atomic.Bool
 	deleteErrors  atomic.Uint64
 	lastMessage   atomic.Int64
 	lastDelete    atomic.Int64
 	mu            sync.Mutex
+	progress      atomic.Bool
 	started       atomic.Bool
 }
 

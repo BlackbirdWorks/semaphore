@@ -45,7 +45,7 @@ func (q *scriptQueue) Receive(ctx context.Context) ([]eventaccel.Message, error)
 	q.receives = append(q.receives, time.Since(q.start))
 
 	var (
-		current action
+		current  action
 		scripted bool
 	)
 
@@ -97,8 +97,8 @@ func (q *scriptQueue) receiveTimes() []time.Duration {
 // sourceModel is a change source as the accelerator sees it: Nudge reads the current version of the store, the way
 // the polling source reads the object, and serves it. It carries no version of the event.
 type sourceModel struct {
-	served  []string
 	current atomic.Value
+	served  []string
 	panics  atomic.Int64
 	mu      sync.Mutex
 }
@@ -130,7 +130,12 @@ func (s *sourceModel) servedVersions() []string {
 	return append([]string(nil), s.served...)
 }
 
-func newRestartAccelerator(t *testing.T, queue eventaccel.Queue, poller eventaccel.Poller, logs *lockedBuffer) *eventaccel.Accelerator {
+func newRestartAccelerator(
+	t *testing.T,
+	queue eventaccel.Queue,
+	poller eventaccel.Poller,
+	logs *lockedBuffer,
+) *eventaccel.Accelerator {
 	t.Helper()
 
 	acc, err := eventaccel.New(&eventaccel.Config{
@@ -181,7 +186,16 @@ func TestAccelerator_RestartsAfterAPanic(t *testing.T) {
 			name:   "a panic at every receive: the pause doubles up to the bound and stays there",
 			script: panics(9),
 			wantReceives: []time.Duration{
-				0, 500 * milli, 1500 * milli, 3500 * milli, 7500 * milli, 15500 * milli, 31500 * milli, 61500 * milli, 91500 * milli, 121500 * milli,
+				0,
+				500 * milli,
+				1500 * milli,
+				3500 * milli,
+				7500 * milli,
+				15500 * milli,
+				31500 * milli,
+				61500 * milli,
+				91500 * milli,
+				121500 * milli,
 			},
 			wantRestarts: 9,
 		},
@@ -261,11 +275,13 @@ func TestAccelerator_StateWhileRestarting(t *testing.T) {
 
 		// the queue is asked again and answers nothing yet
 		queue.live <- nil
+
 		synctest.Wait()
 
 		assert.Equal(t, eventaccel.StateListening, acc.Status().State)
 
 		queue.live <- []string{event()}
+
 		time.Sleep(eventaccel.MinMinInterval)
 		synctest.Wait()
 
@@ -284,10 +300,9 @@ func TestAccelerator_NoEventIsAppliedOld(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		// redelivered is whether the queue delivers the old notification after the restart.
-		redelivered bool
+		name        string
 		wantServed  []string
+		redelivered bool
 	}{
 		{name: "the next poll serves the change of the down window", redelivered: false, wantServed: []string{"v2"}},
 		{
@@ -328,6 +343,7 @@ func TestAccelerator_NoEventIsAppliedOld(t *testing.T) {
 
 				if tt.redelivered {
 					queue.live <- []string{event()}
+
 					time.Sleep(eventaccel.MinMinInterval)
 					synctest.Wait()
 				}
@@ -414,7 +430,9 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 
 		// the source answers again and the next event is served fast
 		source.current.Store("v9")
+
 		queue.live <- []string{event()}
+
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 

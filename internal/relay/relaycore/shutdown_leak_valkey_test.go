@@ -24,17 +24,18 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 	const segmentsKey = "segments" + "/s.yaml"
 
 	const segmentsFile = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n" +
-		"  - {name: beta, connection: audiences, mode: lookup, key: seg:beta, version: {key: seg:beta:version, interval: 1s}}\n" +
-		"  - {name: snap, connection: audiences, mode: snapshot, key: seg:snap, version: {key: seg:snap:version, interval: 1s}}\n"
+		"  - {name: beta, connection: audiences, mode: lookup, key: seg:beta,\n" +
+		"     version: {key: seg:beta:version, interval: 1s}}\n" +
+		"  - {name: snap, connection: audiences, mode: snapshot, key: seg:snap,\n" +
+		"     version: {key: seg:snap:version, interval: 1s}}\n"
 
 	const targetingFlag = flagName + ":\n  variations: {on: 1, off: 0}\n  targeting:\n" +
 		"    - {name: m, query: 'targetingKey in segment(\"beta\") or targetingKey in segment(\"snap\")', variation: on}\n" +
 		"  defaultRule: {variation: off}\n  trackEvents: true\n"
 
 	tests := []struct {
-		name string
-		// start puts the files and returns the bootstrap document and the changes to the dependencies.
 		start func(t *testing.T) (doc string, tune func(*relaycore.Deps))
+		name  string
 	}{
 		{
 			name: "valkey flag source",
@@ -46,7 +47,10 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 				stub.Put("flagsets/one.yaml", setFileOne)
 
 				return "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + stub.Address() + "\"]\n" +
-					"    maxRequestsPerSecond: 1000\n" + quietTail("    - {connection: src, prefix: flagsets/}\n", ""), nil
+					"    maxRequestsPerSecond: 1000\n" + quietTail(
+					"    - {connection: src, prefix: flagsets/}\n",
+					"",
+				), nil
 			},
 		},
 		{
@@ -62,8 +66,9 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 
 				for name, content := range map[string]string{
 					"flags/a.yaml":      targetingFlag,
-					segmentsKey:   segmentsFile,
-					"flagsets/one.yaml": "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: " + segmentsKey + "}\n",
+					segmentsKey:         segmentsFile,
+					"flagsets/one.yaml": "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n" +
+						"segments:\n  - {key: " + segmentsKey + "}\n",
 				} {
 					server.CreateObject(fakestorage.Object{
 						BucketName: gcsFlagBucket, Name: name, Content: []byte(content),
