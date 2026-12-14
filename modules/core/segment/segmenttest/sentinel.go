@@ -263,14 +263,39 @@ func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
 	return client
 }
 
-// AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment.
-func (*Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
+// AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment: the
+// replica acknowledged the writes (WAIT) AND its own link is up and it holds as many keys as the master. The WAIT alone
+// is not enough: a replica can acknowledge while its main thread has not yet loaded the data it downloaded, and a
+// replica frozen then (as [Sentinel.FreezeReplica] does) and promoted later serves an empty data set.
+func (s *Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
 	tb.Helper()
+
+	replica := redis.NewClient(&redis.Options{
+		Addr: net.JoinHostPort("127.0.0.1", s.ReplicaPort), Password: s.opts.DataPassword, MaxRetries: -1,
+		DialTimeout: time.Second, ReadTimeout: time.Second, DisableIdentity: true,
+	})
+
+	tb.Cleanup(func() { _ = replica.Close() })
 
 	require.Eventually(tb, func() bool {
 		acked, err := admin.Do(context.Background(), "WAIT", 1, replicaWaitMs).Int()
+		if err != nil || acked < 1 {
+			return false
+		}
 
-		return err == nil && acked >= 1
+		want, err := admin.DBSize(context.Background()).Result()
+		if err != nil {
+			return false
+		}
+
+		got, err := replica.DBSize(context.Background()).Result()
+		if err != nil || got != want {
+			return false
+		}
+
+		info, err := replica.Info(context.Background(), "replication").Result()
+
+		return err == nil && strings.Contains(info, "master_link_status:up")
 	}, sentinelReadyWithin, sentinelPoll, "the replica did not get the writes")
 }
 
