@@ -334,6 +334,13 @@ func (w *walker) failNotMapping(path string, node *yaml.Node, t reflect.Type) {
 		return
 	}
 
+	if isStoreRetry(t) {
+		w.failf(path, node.Line, ErrSyntax,
+			"expected a mapping: write retry: {} or retry: {attempts: 3, backoff: 50ms}, or leave retry out")
+
+		return
+	}
+
 	w.failf(path, node.Line, ErrSyntax, "expected a mapping")
 }
 

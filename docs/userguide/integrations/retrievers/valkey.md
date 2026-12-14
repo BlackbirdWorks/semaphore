@@ -52,7 +52,7 @@ new-checkout:
 | `timeouts.io` | duration | `1s` | Read and write timeout, `1s` to `1m` |
 | `pipelining` | string | `auto` | `auto` or `always` |
 | `forceSingleClient` | boolean | `false` | One address only; skips the cluster probe |
-| `retry` | block | absent | A block that is present, even `retry: {}`, lets the client send a failed read again after a network error, for the flags and the segments of the connection; `retry: true` and `retry: false` are refused. The two keys below set the re-read of the flag keys only; `attempts: 0` turns both off |
+| `retry` | block | absent | A block that is present, even `retry: {}`, lets the client send a failed read again after a network error, for every use of the connection; `retry: true` and `retry: false` are refused. The two keys below set the re-read of the flag keys only; `attempts: 0` turns both off |
 | `flagFiles[].key`, `flagFiles[].prefix` | string | none | One flag for each key |
 | `retry.attempts` | integer | `3` | Times a read of the keys is repeated after the first try when a value grew while it was read; `0` to `10`; `0` also turns off the client's retry of a failed read |
 | `retry.backoff` | duration | none | Pause between two tries, up to `10s`; the pause ends when the pass is cancelled or out of time |
@@ -78,7 +78,17 @@ The pause comes before each new try of a batch of up to 1000 keys, so the most i
 A pause ends at once when the pass is cancelled or runs out of time, and no new try starts after that; a read that is
 already running ends with the pass as well. Segments do not read this way and ignore `attempts` and `backoff`.
 
-A `retry` block that is present also turns on the client's own retry of a failed read after a network error, for every use of the connection (flags and segments); without the block it is off. valkey-go takes no count and no pause for that retry, so `attempts` and `backoff` govern the re-read above only, and `attempts: 0` turns both off. The old `retry: true` and `retry: false` are refused: write a block, or leave it out for `false`.
+The `retry` block has three states:
+
+| You write | Client retry after a network error | Re-read of changed values |
+| --- | --- | --- |
+| no `retry` (or `retry:` with no value) | off | 3 tries, no pause |
+| `retry: {}` or any block with `attempts` above 0 | on | `attempts` tries (default 3), `backoff` between them |
+| `retry: {attempts: 0}` | off | none |
+
+The client retry covers every use of the connection: flags, segments and exporters. valkey-go takes no count and no
+pause for it, so `attempts` and `backoff` govern the re-read above only. `retry: true` and `retry: false` are refused:
+write a block, or leave it out.
 
 ## Credentials and permissions
 

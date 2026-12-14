@@ -191,6 +191,35 @@ func TestConnection_Retry(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration,
 		},
 		{name: nameUnknownKey, doc: valkey + "    retry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
+		{name: "null is absent", doc: valkey + "    retry: null\n"},
+		{name: "tilde is absent", doc: valkey + "    retry: ~\n"},
+		{name: "nothing written is absent", doc: valkey + "    retry:\n"},
+		{name: "redis, null is absent", doc: redis + "    retry: null\n"},
+		{
+			name: "JSON null is absent", wantRetry: nil,
+			doc: `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["a:6379"], "retry": null}}}`,
+		},
+		{
+			name: "a list", doc: valkey + "    retry: []\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+		},
+		{
+			name: "text", doc: valkey + "    retry: \"yes\"\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+		},
+		{
+			name: "a number", doc: valkey + "    retry: 3\n",
+			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+		},
+		{
+			name: "attempts as quoted text", doc: valkey + "    retry: {attempts: \"3\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
+		},
+		{
+			name: "backoff as the number 0", doc: valkey + "    retry: {backoff: 0}\n",
+			wantErr: bootstrap.ErrInvalidDuration,
+		},
+		{name: "an unknown key", doc: valkey + "    retry: {unknown: 1}\n", wantErr: bootstrap.ErrUnknownKey},
 		{
 			name: "the old boolean true", doc: valkey + "    retry: true\n", wantErr: bootstrap.ErrInvalidValue,
 			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
