@@ -2,13 +2,13 @@ package events
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // notifierName is the notifier name: the counters that survive the reloads, and its latest instance.
@@ -145,19 +145,21 @@ func (r *notifierRun) deliver(ctx context.Context, change flagruntime.Change) {
 	}
 }
 
-// call runs the notifier for one change: an error is counted and logged, a panic is recovered.
+// call runs the notifier for one change: an error is counted and logged, a panic is recovered by the guard (logged once
+// with its type and stack, never its value) and counted.
 func (r *notifierRun) call(ctx context.Context, change flagruntime.Change) {
-	defer func() {
-		if rec := recover(); rec != nil {
-			r.name.panics.Add(1)
-			r.name.last.set(ErrorPanic)
-			// the value of a panic can carry a secret: only its type is logged
-			r.logger.LogAttrs(ctx, slog.LevelError, "the notifier panicked",
-				slog.String("flagSet", change.FlagSet), slog.String("type", fmt.Sprintf("%T", rec)))
-		}
-	}()
+	var err error
 
-	err := r.def.Notifier.Unseal().Notify(ctx, change.Diff)
+	panicErr := panicguard.Call(ctx, "notifier "+r.def.Name, func() {
+		err = r.def.Notifier.Unseal().Notify(ctx, change.Diff)
+	})
+	if panicErr != nil {
+		r.name.panics.Add(1)
+		r.name.last.set(ErrorPanic)
+
+		return
+	}
+
 	if err != nil {
 		r.name.errors.Add(1)
 		r.name.last.set(classify(err))

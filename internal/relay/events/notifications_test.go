@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // errRemoteDown is the cause of a failing notifier.
@@ -189,14 +190,15 @@ func TestNotifications_PanicIsRecoveredLoggedOnceAndCounted(t *testing.T) {
 	var panics []string
 
 	for _, line := range lines() {
-		if strings.Contains(line, "panicked") {
+		if strings.Contains(line, panicguard.Message) {
 			panics = append(panics, line)
 		}
 	}
 
 	require.Len(t, panics, 1, "logged once")
 	assert.Contains(t, panics[0], "notifier=p")
-	assert.Contains(t, panics[0], "type=string", "the type of the panic value is logged")
+	assert.Contains(t, panics[0], "panicType=string", "the type of the panic value is logged")
+	assert.Contains(t, panics[0], "stack=", "the stack of the panic is logged")
 	assert.NotContains(t, panics[0], "boom", "the value of a panic can carry a secret")
 }
 
@@ -253,14 +255,14 @@ func TestNotifications_BroadcastHook(t *testing.T) {
 			hook: func(got chan<- flagruntime.Change) func(flagruntime.Change) {
 				return func(c flagruntime.Change) {
 					if c.FlagSet == "boom" {
-						panic("hook")
+						panic("marker-of-the-hook-value")
 					}
 
 					got <- c
 				}
 			},
 			wantFlags:  []string{"b"},
-			wantLogged: "the broadcast hook panicked",
+			wantLogged: panicguard.Message,
 		},
 	}
 
@@ -291,6 +293,9 @@ func TestNotifications_BroadcastHook(t *testing.T) {
 			if tt.wantLogged != "" {
 				assert.Contains(t, strings.Join(lines(), "\n"), tt.wantLogged)
 			}
+
+			assert.NotContains(t, strings.Join(lines(), "\n"), "marker-of-the-hook-value",
+				"the value of a panic is not logged")
 		})
 	}
 }
