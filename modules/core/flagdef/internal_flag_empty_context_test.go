@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -142,7 +142,7 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 								fixtures.VariationDisabled: 50,
 							},
 						},
-						Date: utctime.Ptr(fixedNow().Add(-5 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
 					},
 				},
 			},
@@ -165,16 +165,16 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 								Initial: &flagdef.ProgressiveRolloutStep{
 									Variation:  new(fixtures.VariationDisabled),
 									Percentage: new(float64(0)),
-									Date:       utctime.Ptr(fixedNow()),
+									Date:       flagspec.UTCPtr(fixedNow()),
 								},
 								End: &flagdef.ProgressiveRolloutStep{
 									Variation:  new(fixtures.VariationEnabled),
 									Percentage: new(float64(100)),
-									Date:       utctime.Ptr(fixedNow().Add(time.Hour)),
+									Date:       flagspec.UTCPtr(fixedNow().Add(time.Hour)),
 								},
 							},
 						},
-						Date: utctime.Ptr(fixedNow()),
+						Date: flagspec.UTCPtr(fixedNow()),
 					},
 				},
 			},
@@ -201,7 +201,7 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 								},
 							},
 						},
-						Date: utctime.Ptr(fixedNow()),
+						Date: flagspec.UTCPtr(fixedNow()),
 					},
 				},
 			},
@@ -222,7 +222,7 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 						DefaultRule: &flagdef.Rule{
 							VariationResult: new(fixtures.VariationEnabled),
 						},
-						Date: utctime.Ptr(fixedNow()),
+						Date: flagspec.UTCPtr(fixedNow()),
 					},
 				},
 			},

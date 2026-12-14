@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/microsoftteamsnotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 func TestNotifier_Notify(t *testing.T) {
@@ -105,8 +105,8 @@ func TestNotifier_Notify(t *testing.T) {
 							},
 							Metadata: &map[string]any{notifier.UpdatedByMetadataKey: "john"},
 							Experimentation: &flagdef.ExperimentationRollout{
-								Start: utctime.Ptr(time.Unix(1095379400, 0).UTC()),
-								End:   utctime.Ptr(time.Unix(1095371000, 0).UTC()),
+								Start: flagspec.UTCPtr(time.Unix(1095379400, 0).UTC()),
+								End:   flagspec.UTCPtr(time.Unix(1095371000, 0).UTC()),
 							},
 						},
 						After: &flagdef.InternalFlag{

@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 func serviceTestFlag() *flagdef.InternalFlag {
@@ -125,7 +125,7 @@ func TestInternalFlag_Value_EvaluationDateOnlyMattersForDynamicFlags(t *testing.
 	late := early.AddDate(10, 0, 0)
 	experiment := func() *flagdef.InternalFlag {
 		f := serviceTestFlag()
-		f.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(early.Add(time.Hour))}
+		f.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(early.Add(time.Hour))}
 
 		return f
 	}
@@ -281,7 +281,7 @@ func TestService_LegacyAttributeIsReportedOncePerService(t *testing.T) {
 			flg := &flagdef.InternalFlag{
 				Variations:      &map[string]*any{"on": new(any(true))},
 				DefaultRule:     &flagdef.Rule{VariationResult: new("on")},
-				Experimentation: &flagdef.ExperimentationRollout{Start: utctime.Ptr(clocktest.Instant().Add(-time.Hour))},
+				Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour))},
 			}
 			ctx := ffcontext.NewEvaluationContext(fixtures.ContextKindUser)
 			ctx.AddCustomAttribute(
@@ -366,10 +366,10 @@ func TestService_ProgressiveRolloutReportsTheLegacyAttributeOnce(t *testing.T) {
 				Variations: &map[string]*any{"a": new(any(true)), "b": new(any(false))},
 				DefaultRule: &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
-						Variation: new("a"), Percentage: new(float64(0)), Date: utctime.Ptr(start),
+						Variation: new("a"), Percentage: new(float64(0)), Date: flagspec.UTCPtr(start),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
-						Variation: new("b"), Percentage: new(float64(100)), Date: utctime.Ptr(end),
+						Variation: new("b"), Percentage: new(float64(100)), Date: flagspec.UTCPtr(end),
 					},
 				}},
 			}

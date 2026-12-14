@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -135,7 +135,7 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 	boolean := func(b bool) *bool { return &b }
 	date := time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC)
 	build := func() *flagdef.InternalFlag {
-		step := &flagdef.ProgressiveRolloutStep{Variation: str("A"), Percentage: flt(1), Date: utctime.Ptr(date)}
+		step := &flagdef.ProgressiveRolloutStep{Variation: str("A"), Percentage: flt(1), Date: flagspec.UTCPtr(date)}
 		dateVal := date
 
 		return &flagdef.InternalFlag{
@@ -146,10 +146,10 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: step, End: step},
 			}},
 			DefaultRule:     &flagdef.Rule{Percentages: &map[string]float64{"A": 1}},
-			Experimentation: &flagdef.ExperimentationRollout{Start: utctime.Ptr(dateVal), End: utctime.Ptr(dateVal)},
+			Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(dateVal), End: flagspec.UTCPtr(dateVal)},
 			Scheduled: &[]flagdef.ScheduledStep{{
 				Version: str("2"), Metadata: &map[string]any{"a": []any{"b"}},
-				Date: utctime.Ptr(dateVal),
+				Date: flagspec.UTCPtr(dateVal),
 			}},
 		}
 	}
@@ -162,8 +162,8 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 	*(*copied.Rules)[0].Name = changedName
 	(*(*copied.Rules)[0].Percentages)["A"] = 9
 	*copied.DefaultRule.Percentages = map[string]float64{}
-	*copied.Experimentation.Start = utctime.Of(time.Time{})
-	*(*copied.Scheduled)[0].Date = utctime.Of(time.Time{})
+	*copied.Experimentation.Start = flagspec.UTCOf(time.Time{})
+	*(*copied.Scheduled)[0].Date = flagspec.UTCOf(time.Time{})
 	aVal, ok := (*(*copied.Scheduled)[0].Metadata)["a"].([]any)
 	require.True(t, ok)
 
@@ -363,7 +363,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 				return &flagdef.InternalFlag{
 					Variations:      variations(),
 					DefaultRule:     &flagdef.Rule{VariationResult: new("on")},
-					Experimentation: &flagdef.ExperimentationRollout{End: utctime.Ptr(clocktest.Instant().Add(-time.Hour))},
+					Experimentation: &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour))},
 					Metadata:        new(ownedMetadata()),
 				}
 			},
@@ -379,7 +379,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 					DefaultRule: &flagdef.Rule{VariationResult: new("off")},
 					Scheduled: &[]flagdef.ScheduledStep{
 						{
-							Date:        utctime.Ptr(clocktest.Instant().Add(-time.Hour)),
+							Date:        flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)),
 							DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 						},
 					},

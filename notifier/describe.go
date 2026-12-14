@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -475,7 +475,7 @@ func (d *describer) defaultRule(before, after *flagdef.Rule) {
 func (d *describer) experimentation(before, after *flagdef.ExperimentationRollout) {
 	if d.inStep {
 		// Steps set the start and the end separately, keeping the flag's other date.
-		var oldStart, oldEnd, newStart, newEnd *utctime.Time
+		var oldStart, oldEnd, newStart, newEnd *flagspec.UTCTime
 		if before != nil {
 			oldStart, oldEnd = before.Start, before.End
 		}
@@ -502,7 +502,7 @@ func (d *describer) experimentation(before, after *flagdef.ExperimentationRollou
 	}
 }
 
-func (d *describer) stepDate(label string, before, after *utctime.Time) {
+func (d *describer) stepDate(label string, before, after *flagspec.UTCTime) {
 	switch {
 	case before == nil && after == nil:
 	case before == nil:

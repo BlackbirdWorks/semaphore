@@ -11,13 +11,22 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/zonetest"
 )
 
+const (
+
+	instantZulu   = "2026-01-02T03:04:05Z"
+	instantOffset = "2026-01-02T01:04:05Z"
+	instantDay    = "2026-01-02T00:00:00Z"
+	literalQuoted = `"2026-01-02T03:04:05"`
+	errGarbage    = `not a date: "garbage"`
+)
+
 // flagWithDate is a flag file with one scheduled step whose date is written as literal, in the given format.
 func flagWithDate(format, literal string) string {
 	switch format {
-	case "yaml":
+	case formatYAML:
 		return "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n    - date: " +
 			literal + "\n      defaultRule: {variation: b}\n"
-	case "json":
+	case formatJSON:
 		return `{"f":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"},"scheduledRollout":` +
 			`[{"date":` + literal + `,"defaultRule":{"variation":"b"}}]}}`
 	default:
@@ -30,8 +39,10 @@ func flagWithDate(format, literal string) string {
 // with a zone is that instant, and what is no date is an error that names the flag, the field and the text. It runs in
 // processes of several local time zones: the instant never depends on the zone of the machine.
 func TestConvertToFlagStruct_Dates(t *testing.T) {
+	t.Parallel()
+
 	zonetest.Each(t, func(t *testing.T) {
-		t.Parallel()
+		t.Helper()
 
 		tests := []struct {
 			name    string
@@ -40,42 +51,42 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			want    string // the instant, RFC 3339 in UTC
 			wantErr string // text the error holds
 		}{
-			{name: "yaml zulu", format: "yaml", literal: "2026-01-02T03:04:05Z", want: "2026-01-02T03:04:05Z"},
-			{name: "yaml offset", format: "yaml", literal: "2026-01-02T03:04:05+02:00", want: "2026-01-02T01:04:05Z"},
-			{name: "yaml no zone", format: "yaml", literal: "2026-01-02T03:04:05", want: "2026-01-02T03:04:05Z"},
-			{name: "yaml no zone fraction", format: "yaml", literal: "2026-01-02T03:04:05.5", want: "2026-01-02T03:04:05.5Z"},
-			{name: "yaml space", format: "yaml", literal: "2026-01-02 03:04:05", want: "2026-01-02T03:04:05Z"},
-			{name: "yaml date", format: "yaml", literal: "2026-01-02", want: "2026-01-02T00:00:00Z"},
-			{name: "yaml quoted no zone", format: "yaml", literal: `"2026-01-02T03:04:05"`, want: "2026-01-02T03:04:05Z"},
-			{name: "yaml quoted date", format: "yaml", literal: `'2026-01-02'`, want: "2026-01-02T00:00:00Z"},
-			{name: "yaml number", format: "yaml", literal: "1767323045", wantErr: "cannot read this value as a date"},
-			{name: "yaml text", format: "yaml", literal: "garbage", wantErr: `not a date: "garbage"`},
-			{name: "json zulu", format: "json", literal: `"2026-01-02T03:04:05Z"`, want: "2026-01-02T03:04:05Z"},
-			{name: "json offset", format: "json", literal: `"2026-01-02T03:04:05+02:00"`, want: "2026-01-02T01:04:05Z"},
-			{name: "json no zone", format: "json", literal: `"2026-01-02T03:04:05"`, want: "2026-01-02T03:04:05Z"},
-			{name: "json space", format: "json", literal: `"2026-01-02 03:04:05"`, want: "2026-01-02T03:04:05Z"},
-			{name: "json date", format: "json", literal: `"2026-01-02"`, want: "2026-01-02T00:00:00Z"},
-			{name: "json number", format: "json", literal: "1767323045", wantErr: "not a date"},
-			{name: "json text", format: "json", literal: `"garbage"`, wantErr: `not a date: "garbage"`},
-			{name: "toml zulu", format: "toml", literal: "2026-01-02T03:04:05Z", want: "2026-01-02T03:04:05Z"},
-			{name: "toml offset", format: "toml", literal: "2026-01-02T03:04:05+02:00", want: "2026-01-02T01:04:05Z"},
-			{name: "toml no zone", format: "toml", literal: "2026-01-02T03:04:05", want: "2026-01-02T03:04:05Z"},
-			{name: "toml space", format: "toml", literal: "2026-01-02 03:04:05", want: "2026-01-02T03:04:05Z"},
-			{name: "toml date", format: "toml", literal: "2026-01-02", want: "2026-01-02T00:00:00Z"},
-			{name: "toml quoted no zone", format: "toml", literal: `"2026-01-02T03:04:05"`, want: "2026-01-02T03:04:05Z"},
-			{name: "toml quoted offset", format: "toml", literal: `"2026-01-02T03:04:05+02:00"`, want: "2026-01-02T01:04:05Z"},
+			{name: "yaml zulu", format: formatYAML, literal: instantZulu, want: instantZulu},
+			{name: "yaml offset", format: formatYAML, literal: "2026-01-02T03:04:05+02:00", want: instantOffset},
+			{name: "yaml no zone", format: formatYAML, literal: "2026-01-02T03:04:05", want: instantZulu},
+			{name: "yaml no zone fraction", format: formatYAML, literal: "2026-01-02T03:04:05.5", want: "2026-01-02T03:04:05.5Z"},
+			{name: "yaml space", format: formatYAML, literal: "2026-01-02 03:04:05", want: instantZulu},
+			{name: "yaml date", format: formatYAML, literal: "2026-01-02", want: instantDay},
+			{name: "yaml quoted no zone", format: formatYAML, literal: literalQuoted, want: instantZulu},
+			{name: "yaml quoted date", format: formatYAML, literal: `'2026-01-02'`, want: instantDay},
+			{name: "yaml number", format: formatYAML, literal: "1767323045", wantErr: "cannot read this value as a date"},
+			{name: "yaml text", format: formatYAML, literal: "garbage", wantErr: errGarbage},
+			{name: "json zulu", format: formatJSON, literal: `"2026-01-02T03:04:05Z"`, want: instantZulu},
+			{name: "json offset", format: formatJSON, literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
+			{name: "json no zone", format: formatJSON, literal: literalQuoted, want: instantZulu},
+			{name: "json space", format: formatJSON, literal: `"2026-01-02 03:04:05"`, want: instantZulu},
+			{name: "json date", format: formatJSON, literal: `"2026-01-02"`, want: instantDay},
+			{name: "json number", format: formatJSON, literal: "1767323045", wantErr: "not a date"},
+			{name: "json text", format: formatJSON, literal: `"garbage"`, wantErr: errGarbage},
+			{name: "toml zulu", format: "toml", literal: instantZulu, want: instantZulu},
+			{name: "toml offset", format: "toml", literal: "2026-01-02T03:04:05+02:00", want: instantOffset},
+			{name: "toml no zone", format: "toml", literal: "2026-01-02T03:04:05", want: instantZulu},
+			{name: "toml space", format: "toml", literal: "2026-01-02 03:04:05", want: instantZulu},
+			{name: "toml date", format: "toml", literal: "2026-01-02", want: instantDay},
+			{name: "toml quoted no zone", format: "toml", literal: literalQuoted, want: instantZulu},
+			{name: "toml quoted offset", format: "toml", literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
 			{name: "toml number", format: "toml", literal: "1767323045", wantErr: "1767323045"},
-			{name: "toml text", format: "toml", literal: `"garbage"`, wantErr: `not a date: "garbage"`},
+			{name: "toml text", format: "toml", literal: `"garbage"`, wantErr: errGarbage},
 		}
 
-		for _, tc := range tests {
-			t.Run(tc.name, func(t *testing.T) {
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				flags, err := dto.ConvertToFlagStruct([]byte(flagWithDate(tc.format, tc.literal)), tc.format)
-				if tc.wantErr != "" {
+				flags, err := dto.ConvertToFlagStruct([]byte(flagWithDate(tt.format, tt.literal)), tt.format)
+				if tt.wantErr != "" {
 					require.Error(t, err)
-					assert.Contains(t, err.Error(), tc.wantErr)
+					assert.Contains(t, err.Error(), tt.wantErr)
 
 					return
 				}
@@ -84,7 +95,7 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 
 				got := (*flags["f"].Scheduled)[0].Date
 				require.NotNil(t, got)
-				assert.Equal(t, tc.want, got.Time.Format(time.RFC3339Nano))
+				assert.Equal(t, tt.want, got.Time.Format(time.RFC3339Nano))
 				assert.Equal(t, time.UTC, got.Location())
 			})
 		}

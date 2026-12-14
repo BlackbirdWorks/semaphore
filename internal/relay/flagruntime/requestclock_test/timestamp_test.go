@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -50,7 +50,7 @@ func flagSet() *flagruntime.FlagSet {
 		Variations:  &map[string]*any{"A": new(any("a")), "B": new(any("b"))},
 		DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 		Scheduled: &[]flagdef.ScheduledStep{{
-			Date:        utctime.Ptr(clock.Now().AddDate(10, 0, 0)),
+			Date:        flagspec.UTCPtr(clock.Now().AddDate(10, 0, 0)),
 			DefaultRule: &flagdef.Rule{VariationResult: new("B")},
 		}},
 	}

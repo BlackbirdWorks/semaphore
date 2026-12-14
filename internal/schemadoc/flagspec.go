@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const modulePath = "github.com/blackbirdworks/semaphore"
@@ -29,17 +28,17 @@ const (
 // (that one changes when a package moves).
 const schemaBase = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/"
 
-// DateSchema describes a utctime.Time as the string it is written as: a date, or a date and time, with a zone or
+// DateSchema describes a flagspec.UTCTime as the string it is written as: a date, or a date and time, with a zone or
 // without (UTC). It has no "date-time" format, which would make an editor refuse a date without a zone. It is the
 // mapper of every schema of a file with dates.
 func DateSchema(typ reflect.Type) *jsonschema.Schema {
-	if typ != reflect.TypeFor[utctime.Time]() {
+	if typ != reflect.TypeFor[flagspec.UTCTime]() {
 		return nil
 	}
 
 	return &jsonschema.Schema{
 		Type:        "string",
-		Pattern:     utctime.Pattern,
+		Pattern:     flagspec.DatePattern,
 		Description: "A date or date-time in RFC 3339 form. Without a time zone it is UTC.",
 		Examples:    []any{"2030-01-01T12:00:00Z", "2030-01-01T12:00:00", "2030-01-01"},
 	}

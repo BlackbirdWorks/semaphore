@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -86,7 +86,7 @@ func TestInternalFlag_Value_StepBoundary(t *testing.T) {
 		{
 			name: "experimentation that has not started", step: flagdef.ScheduledStep{
 				InternalFlag: flagdef.InternalFlag{
-					Experimentation: &flagdef.ExperimentationRollout{Start: utctime.Ptr(step.Add(time.Hour))},
+					Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(step.Add(time.Hour))},
 				},
 			},
 			wantBefore: valueOld, wantAfter: sdkDefault, wantReason: flagdef.ReasonDisabled,
@@ -98,7 +98,7 @@ func TestInternalFlag_Value_StepBoundary(t *testing.T) {
 			t.Parallel()
 
 			flg := boundaryFlag()
-			tt.step.Date = utctime.Ptr(step)
+			tt.step.Date = flagspec.UTCPtr(step)
 			flg.Scheduled = &[]flagdef.ScheduledStep{tt.step}
 
 			svc := flagdef.NewService()
@@ -131,7 +131,7 @@ func TestInternalFlag_Value_StepsOutOfOrder(t *testing.T) {
 	base := clocktest.Instant()
 	stepTo := func(date time.Time, variation string) flagdef.ScheduledStep {
 		return flagdef.ScheduledStep{
-			Date:        utctime.Ptr(date),
+			Date:        flagspec.UTCPtr(date),
 			DefaultRule: &flagdef.Rule{Name: new("default"), VariationResult: new(variation)},
 		}
 	}
@@ -200,7 +200,7 @@ func TestInternalFlag_Value_ExperimentationBoundary(t *testing.T) {
 	}{
 		{
 			name:   "start and end",
-			window: flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)},
+			window: flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)},
 			probes: []struct {
 				at     time.Time
 				wantOn bool
@@ -215,7 +215,7 @@ func TestInternalFlag_Value_ExperimentationBoundary(t *testing.T) {
 		},
 		{
 			name:   "start only",
-			window: flagdef.ExperimentationRollout{Start: utctime.Ptr(start)},
+			window: flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start)},
 			probes: []struct {
 				at     time.Time
 				wantOn bool
@@ -225,7 +225,7 @@ func TestInternalFlag_Value_ExperimentationBoundary(t *testing.T) {
 		},
 		{
 			name:   "end only",
-			window: flagdef.ExperimentationRollout{End: utctime.Ptr(end)},
+			window: flagdef.ExperimentationRollout{End: flagspec.UTCPtr(end)},
 			probes: []struct {
 				at     time.Time
 				wantOn bool
@@ -235,7 +235,7 @@ func TestInternalFlag_Value_ExperimentationBoundary(t *testing.T) {
 		},
 		{
 			name:   "start equal to end is one instant",
-			window: flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(start)},
+			window: flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(start)},
 			probes: []struct {
 				at     time.Time
 				wantOn bool
@@ -245,7 +245,7 @@ func TestInternalFlag_Value_ExperimentationBoundary(t *testing.T) {
 		},
 		{
 			name:   "end before start: never on",
-			window: flagdef.ExperimentationRollout{Start: utctime.Ptr(end), End: utctime.Ptr(start)},
+			window: flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(end), End: flagspec.UTCPtr(start)},
 			probes: []struct {
 				at     time.Time
 				wantOn bool
@@ -289,8 +289,8 @@ func rampFlag(start, end time.Time) *flagdef.InternalFlag {
 	flg.DefaultRule = &flagdef.Rule{
 		Name: new("ramp"),
 		ProgressiveRollout: &flagdef.ProgressiveRollout{
-			Initial: &flagdef.ProgressiveRolloutStep{Variation: new("A"), Percentage: new(0.0), Date: utctime.Ptr(start)},
-			End:     &flagdef.ProgressiveRolloutStep{Variation: new("B"), Percentage: new(100.0), Date: utctime.Ptr(end)},
+			Initial: &flagdef.ProgressiveRolloutStep{Variation: new("A"), Percentage: new(0.0), Date: flagspec.UTCPtr(start)},
+			End:     &flagdef.ProgressiveRolloutStep{Variation: new("B"), Percentage: new(100.0), Date: flagspec.UTCPtr(end)},
 		},
 	}
 
@@ -363,8 +363,8 @@ func TestInternalFlag_Value_LateEarlyLate(t *testing.T) {
 	base := clocktest.Instant()
 	flg := boundaryFlag()
 	flg.Scheduled = &[]flagdef.ScheduledStep{
-		{Date: utctime.Ptr(base.Add(time.Hour)), DefaultRule: &flagdef.Rule{Name: new("default"), VariationResult: new("B")}},
-		{Date: utctime.Ptr(base.Add(2 * time.Hour)), Disable: new(true)},
+		{Date: flagspec.UTCPtr(base.Add(time.Hour)), DefaultRule: &flagdef.Rule{Name: new("default"), VariationResult: new("B")}},
+		{Date: flagspec.UTCPtr(base.Add(2 * time.Hour)), Disable: new(true)},
 	}
 	svc := flagdef.NewService()
 
@@ -406,33 +406,33 @@ func TestInternalFlag_Warnings_ExperimentationEndsBeforeItStarts(t *testing.T) {
 		wantWhere    string
 		wantWarnings int
 	}{
-		{name: "a window in order", experiment: &flagdef.ExperimentationRollout{Start: utctime.Ptr(end), End: utctime.Ptr(start)}},
-		{name: "one end only", experiment: &flagdef.ExperimentationRollout{End: utctime.Ptr(end)}},
-		{name: "the same instant", experiment: &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(start)}},
+		{name: "a window in order", experiment: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(end), End: flagspec.UTCPtr(start)}},
+		{name: "one end only", experiment: &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(end)}},
+		{name: "the same instant", experiment: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(start)}},
 		{
-			name: "end before start", experiment: &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)},
+			name: "end before start", experiment: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)},
 			wantWarnings: 1, wantWhere: "experimentation: ",
 		},
 		{
 			name:         "a step sets a start after the end it inherits",
-			experiment:   &flagdef.ExperimentationRollout{Start: utctime.Ptr(end), End: utctime.Ptr(start)},
-			step:         &flagdef.ExperimentationRollout{Start: utctime.Ptr(start.Add(time.Hour))},
+			experiment:   &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(end), End: flagspec.UTCPtr(start)},
+			step:         &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start.Add(time.Hour))},
 			wantWarnings: 1, wantWhere: "scheduledRollout[0].experimentation: ",
 		},
 		{
 			name:         "a step sets an end that orders the window it inherits",
-			experiment:   &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)},
-			step:         &flagdef.ExperimentationRollout{End: utctime.Ptr(start.Add(time.Hour))},
+			experiment:   &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)},
+			step:         &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(start.Add(time.Hour))},
 			wantWarnings: 1, wantWhere: "experimentation: ",
 		},
 		{
 			name:       "two steps at one instant: the second repairs the first",
-			experiment: &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(start.Add(time.Hour))},
-			step:       &flagdef.ExperimentationRollout{End: utctime.Ptr(end)},
-			repair:     &flagdef.ExperimentationRollout{End: utctime.Ptr(start.Add(2 * time.Hour))},
+			experiment: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(start.Add(time.Hour))},
+			step:       &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(end)},
+			repair:     &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(start.Add(2 * time.Hour))},
 		},
 		{
-			name: "end before start in a step", step: &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)},
+			name: "end before start in a step", step: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)},
 			wantWarnings: 1, wantWhere: "scheduledRollout[0].experimentation: ",
 		},
 	}
@@ -449,12 +449,12 @@ func TestInternalFlag_Warnings_ExperimentationEndsBeforeItStarts(t *testing.T) {
 
 			if tt.step != nil {
 				flg.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Experimentation: tt.step},
+					{Date: flagspec.UTCPtr(start), Experimentation: tt.step},
 				}
 
 				if tt.repair != nil {
 					*flg.Scheduled = append(*flg.Scheduled,
-						flagdef.ScheduledStep{Date: utctime.Ptr(start), Experimentation: tt.repair})
+						flagdef.ScheduledStep{Date: flagspec.UTCPtr(start), Experimentation: tt.repair})
 				}
 			}
 
@@ -502,7 +502,7 @@ func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
 	t.Parallel()
 
 	start := clocktest.Instant()
-	rollout := func(initial, end *utctime.Time) *flagdef.ProgressiveRollout {
+	rollout := func(initial, end *flagspec.UTCTime) *flagdef.ProgressiveRollout {
 		return &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{Variation: new("A"), Percentage: new(0.0), Date: initial},
 			End:     &flagdef.ProgressiveRolloutStep{Variation: new("B"), Percentage: new(100.0), Date: end},
@@ -516,27 +516,27 @@ func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
 		wantWarnings []string
 	}{
 		{name: "dates in order", build: func(flg *flagdef.InternalFlag) {
-			flg.DefaultRule.ProgressiveRollout = rollout(utctime.Ptr(start), utctime.Ptr(later))
+			flg.DefaultRule.ProgressiveRollout = rollout(flagspec.UTCPtr(start), flagspec.UTCPtr(later))
 		}},
 		{name: "a date left out is not judged", build: func(flg *flagdef.InternalFlag) {
-			flg.DefaultRule.ProgressiveRollout = rollout(utctime.Ptr(start), nil)
+			flg.DefaultRule.ProgressiveRollout = rollout(flagspec.UTCPtr(start), nil)
 		}},
 		{
 			name: "default rule with reversed dates", build: func(flg *flagdef.InternalFlag) {
-				flg.DefaultRule.ProgressiveRollout = rollout(utctime.Ptr(later), utctime.Ptr(start))
+				flg.DefaultRule.ProgressiveRollout = rollout(flagspec.UTCPtr(later), flagspec.UTCPtr(start))
 			},
 			wantWarnings: []string{"defaultRule.progressiveRollout: " + reversedRollout},
 		},
 		{
 			name: "default rule with equal dates", build: func(flg *flagdef.InternalFlag) {
-				flg.DefaultRule.ProgressiveRollout = rollout(utctime.Ptr(start), utctime.Ptr(start))
+				flg.DefaultRule.ProgressiveRollout = rollout(flagspec.UTCPtr(start), flagspec.UTCPtr(start))
 			},
 			wantWarnings: []string{"defaultRule.progressiveRollout: " + reversedRollout},
 		},
 		{
 			name: "targeting rule with reversed dates", build: func(flg *flagdef.InternalFlag) {
 				flg.Rules = &[]flagdef.Rule{
-					{Name: new(vipRule), Query: new(`tier eq "vip"`), ProgressiveRollout: rollout(utctime.Ptr(later), utctime.Ptr(start))},
+					{Name: new(vipRule), Query: new(`tier eq "vip"`), ProgressiveRollout: rollout(flagspec.UTCPtr(later), flagspec.UTCPtr(start))},
 				}
 			},
 			wantWarnings: []string{"targeting[0].progressiveRollout: " + reversedRollout},
@@ -544,8 +544,8 @@ func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
 		{
 			name: "rule of a scheduled step with reversed dates", build: func(flg *flagdef.InternalFlag) {
 				flg.Scheduled = &[]flagdef.ScheduledStep{{
-					Date:        utctime.Ptr(start),
-					DefaultRule: &flagdef.Rule{ProgressiveRollout: rollout(utctime.Ptr(later), utctime.Ptr(start))},
+					Date:        flagspec.UTCPtr(start),
+					DefaultRule: &flagdef.Rule{ProgressiveRollout: rollout(flagspec.UTCPtr(later), flagspec.UTCPtr(start))},
 				}}
 			},
 			wantWarnings: []string{"scheduledRollout[0].defaultRule.progressiveRollout: " + reversedRollout},

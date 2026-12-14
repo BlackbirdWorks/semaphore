@@ -114,6 +114,7 @@ func notConfiguration() []string {
 		"FieldError", "ValidationError", "LRUProblem", // the errors of validation
 		"FlagsTree", "FlagEntry", "FlagCheck", // the result of the check of a tree of flag files
 		"DecodeInfo", // what a decode reports besides the document
+		"UTCTime", "TOMLDateError", // the date type: it reads its text, and the error of a TOML date
 	}
 }
 
@@ -242,7 +243,6 @@ func TestDependencyClosure(t *testing.T) {
 	got := strings.Fields(string(out))
 	assert.ElementsMatch(t, []string{
 		"github.com/blackbirdworks/semaphore/flagspec",
-		"github.com/blackbirdworks/semaphore/pkgs/utctime",
 		"gopkg.in/yaml.v3",
 	}, got)
 }

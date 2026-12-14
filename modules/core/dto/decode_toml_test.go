@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -37,7 +37,7 @@ const (
 // dateSite is a place of a flag file that holds a date: the file that has the literal there, and the date as decoded.
 type dateSite struct {
 	doc  func(literal string) string
-	get  func(dto.DTO) *utctime.Time
+	get  func(dto.DTO) *flagspec.UTCTime
 	name string
 }
 
@@ -50,29 +50,29 @@ func dateSites() []dateSite {
 		{
 			name: "scheduled step",
 			doc:  func(literal string) string { return "[[f.scheduledRollout]]\ndate = " + literal + "\n" },
-			get:  func(flag dto.DTO) *utctime.Time { return (*flag.Scheduled)[0].Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Scheduled)[0].Date },
 		},
 		{
 			name: "experimentation start",
 			doc:  func(literal string) string { return "[f.experimentation]\nstart = " + literal + "\n" },
-			get:  func(flag dto.DTO) *utctime.Time { return flag.Experimentation.Start },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.Experimentation.Start },
 		},
 		{
 			name: "experimentation end",
 			doc:  func(literal string) string { return "[f.experimentation]\nend = " + literal + "\n" },
-			get:  func(flag dto.DTO) *utctime.Time { return flag.Experimentation.End },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.Experimentation.End },
 		},
 		{
 			name: "progressive rollout initial",
 			doc:  progressive("defaultRule.progressiveRollout.initial"),
-			get:  func(flag dto.DTO) *utctime.Time { return flag.DefaultRule.ProgressiveRollout.Initial.Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.DefaultRule.ProgressiveRollout.Initial.Date },
 		},
 		{
 			name: "progressive rollout end of a targeting rule",
 			doc: func(literal string) string {
 				return "[[f.targeting]]\n[f.targeting.progressiveRollout.end]\ndate = " + literal + "\n"
 			},
-			get: func(flag dto.DTO) *utctime.Time { return (*flag.Rules)[0].ProgressiveRollout.End.Date },
+			get: func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Rules)[0].ProgressiveRollout.End.Date },
 		},
 		{
 			name: "progressive rollout inside a scheduled step",
@@ -80,14 +80,14 @@ func dateSites() []dateSite {
 				return "[[f.scheduledRollout]]\ndate = 2031-01-01\n" +
 					"[f.scheduledRollout.defaultRule.progressiveRollout.end]\ndate = " + literal + "\n"
 			},
-			get: func(flag dto.DTO) *utctime.Time {
+			get: func(flag dto.DTO) *flagspec.UTCTime {
 				return (*flag.Scheduled)[0].DefaultRule.ProgressiveRollout.End.Date
 			},
 		},
 		{
 			name: "inline tables and arrays",
 			doc:  func(literal string) string { return "f = {scheduledRollout = [{date = " + literal + "}]}\n" },
-			get:  func(flag dto.DTO) *utctime.Time { return (*flag.Scheduled)[0].Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Scheduled)[0].Date },
 		},
 	}
 }
@@ -120,7 +120,7 @@ func dateRows() []dateRow {
 }
 
 // render is the date as the helper process reports it: its instant in UTC.
-func render(date *utctime.Time) string {
+func render(date *flagspec.UTCTime) string {
 	if date == nil {
 		return "nil"
 	}

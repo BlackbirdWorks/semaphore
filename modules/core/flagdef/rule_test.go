@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -344,12 +344,12 @@ func TestRuleEvaluate(t *testing.T) {
 						// Far-future dates so evaluation always lands before the
 						// ramp and deterministically serves the initial variation
 						// (avoids a timing race on loaded CI runners).
-						Date: utctime.Ptr(fixedNow().Add(1 * time.Hour)),
+						Date: flagspec.UTCPtr(fixedNow().Add(1 * time.Hour)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(2 * time.Hour)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Hour)),
 					},
 				},
 			},
@@ -374,12 +374,12 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 				},
 			},
@@ -397,12 +397,12 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(-6 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(-6 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(-3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(-3 * time.Second)),
 					},
 				},
 			},
@@ -420,12 +420,12 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 				},
 			},
@@ -443,12 +443,12 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(-3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(-3 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -465,11 +465,11 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date:      utctime.Ptr(fixedNow().Add(-3 * time.Second)),
+						Date:      flagspec.UTCPtr(fixedNow().Add(-3 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date:      utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:      flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -494,12 +494,12 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -514,7 +514,7 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -529,7 +529,7 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 				},
 			},
@@ -543,12 +543,12 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -563,11 +563,11 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(3 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(3 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -586,7 +586,7 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 				},
 			},
@@ -601,7 +601,7 @@ func TestRuleEvaluate_ProgressiveRolloutErrors(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationB),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationC),
@@ -857,13 +857,13 @@ func TestRule_MergeRules(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 3, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -875,13 +875,13 @@ func TestRule_MergeRules(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 3, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -896,13 +896,13 @@ func TestRule_MergeRules(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 3, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -913,7 +913,7 @@ func TestRule_MergeRules(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationD),
 						Percentage: new(float64(40)),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -926,13 +926,13 @@ func TestRule_MergeRules(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(variationD),
 						Percentage: new(float64(40)),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 3, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -947,13 +947,13 @@ func TestRule_MergeRules(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 3, 10, 10, 10, 10, time.UTC),
 						),
 					},
@@ -962,7 +962,7 @@ func TestRule_MergeRules(t *testing.T) {
 			updatedRule: flagdef.Rule{
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					End: &flagdef.ProgressiveRolloutStep{
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 12, 10, 10, 10, 10, time.UTC),
 						),
 						Percentage: new(float64(100)),
@@ -975,13 +975,13 @@ func TestRule_MergeRules(t *testing.T) {
 				ProgressiveRollout: &flagdef.ProgressiveRollout{
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationB),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 1, 10, 10, 10, 10, time.UTC),
 						),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation: new(variationC),
-						Date: utctime.Ptr(
+						Date: flagspec.UTCPtr(
 							time.Date(2021, time.February, 12, 10, 10, 10, 10, time.UTC),
 						),
 						Percentage: new(float64(100)),
@@ -1039,12 +1039,12 @@ func TestRule_RequiresBucketing(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(fixtures.VariationDisabled),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow()),
+						Date:       flagspec.UTCPtr(fixedNow()),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(fixtures.VariationEnabled),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(time.Hour)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(time.Hour)),
 					},
 				},
 			},
@@ -1118,12 +1118,12 @@ func TestRule_Evaluate_EmptyKey(t *testing.T) {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(fixtures.VariationDisabled),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(fixedNow().Add(-time.Hour)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(-time.Hour)),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(fixtures.VariationEnabled),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(fixedNow().Add(time.Hour)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(time.Hour)),
 					},
 				},
 			},
@@ -1205,12 +1205,12 @@ func TestRule_EvaluateProgressiveRollout(t *testing.T) {
 			Initial: &flagdef.ProgressiveRolloutStep{
 				Variation:  new("A"),
 				Percentage: new(float64(0)),
-				Date:       utctime.Ptr(now.Add(-1 * time.Second)),
+				Date:       flagspec.UTCPtr(now.Add(-1 * time.Second)),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
 				Variation:  new("B"),
 				Percentage: new(float64(25)),
-				Date:       utctime.Ptr(now.Add(1 * time.Second)),
+				Date:       flagspec.UTCPtr(now.Add(1 * time.Second)),
 			},
 		},
 	}

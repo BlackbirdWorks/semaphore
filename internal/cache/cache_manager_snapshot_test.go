@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -216,7 +216,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 			name:            "experimentation",
 			wantLiveChanged: false,
 			mutate: func(_ *testing.T, f *flagdef.InternalFlag) {
-				*f.Experimentation.Start = utctime.Of(f.Experimentation.End.Add(1))
+				*f.Experimentation.Start = flagspec.UTCOf(f.Experimentation.End.Add(1))
 			},
 		},
 		{name: "scheduled rollout", wantLiveChanged: false, mutate: func(t *testing.T, f *flagdef.InternalFlag) {
@@ -230,7 +230,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 
 			team[0] = hacked
 			(*step.Variations)["A"] = nil
-			*step.Date = utctime.Of(step.Date.Add(1))
+			*step.Date = flagspec.UTCOf(step.Date.Add(1))
 		}},
 	}
 	for _, tt := range tests {

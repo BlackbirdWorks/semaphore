@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -189,12 +189,12 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 					Initial: &flagdef.ProgressiveRolloutStep{
 						Variation:  new(fixtures.VariationOff),
 						Percentage: new(float64(0)),
-						Date:       utctime.Ptr(start),
+						Date:       flagspec.UTCPtr(start),
 					},
 					End: &flagdef.ProgressiveRolloutStep{
 						Variation:  new("on"),
 						Percentage: new(float64(100)),
-						Date:       utctime.Ptr(end),
+						Date:       flagspec.UTCPtr(end),
 					},
 				}}
 			},
@@ -206,7 +206,7 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 		{
 			name: "should describe a new experimentation window",
 			update: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)}
+				f.Experimentation = &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)}
 			},
 			want: []string{"Experimentation scheduled from 2026-10-05 09:00 UTC to 2026-10-12 09:00 UTC"},
 		},
@@ -228,8 +228,8 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 			name: "should describe a new scheduled rollout",
 			update: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(false)},
-					{Date: utctime.Ptr(end), Disable: new(true)},
+					{Date: flagspec.UTCPtr(start), Disable: new(false)},
+					{Date: flagspec.UTCPtr(end), Disable: new(true)},
 				}
 			},
 			want: []string{
@@ -241,17 +241,17 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 			name: "should describe a moved scheduled step",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(true)},
+					{Date: flagspec.UTCPtr(start), Disable: new(true)},
 				}
 			},
-			update: func(f *flagdef.InternalFlag) { (*f.Scheduled)[0].Date = utctime.Ptr(end) },
+			update: func(f *flagdef.InternalFlag) { (*f.Scheduled)[0].Date = flagspec.UTCPtr(end) },
 			want:   []string{"Scheduled step moved from 2026-10-05 09:00 UTC to 2026-10-12 09:00 UTC"},
 		},
 		{
 			name: "should describe what an edited scheduled step sets",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(true)},
+					{Date: flagspec.UTCPtr(start), Disable: new(true)},
 				}
 			},
 			update: func(f *flagdef.InternalFlag) {
@@ -270,8 +270,8 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 			name: "should describe a removed scheduled step",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(true)},
-					{Date: utctime.Ptr(end), Disable: new(false)},
+					{Date: flagspec.UTCPtr(start), Disable: new(true)},
+					{Date: flagspec.UTCPtr(end), Disable: new(false)},
 				}
 			},
 			update: func(f *flagdef.InternalFlag) { *f.Scheduled = (*f.Scheduled)[:1] },
@@ -353,10 +353,10 @@ func describeChangesRuleAndDefaultCases(start, end time.Time) []describeChangesC
 			name: "should show seconds so close dates do not read the same",
 			update: func(f *flagdef.InternalFlag) {
 				f.Version = new("1.1")
-				f.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(start.Add(50 * time.Second))}
+				f.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(start.Add(50 * time.Second))}
 			},
 			setup: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(start.Add(10 * time.Second))}
+				f.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(start.Add(10 * time.Second))}
 			},
 			want: []string{
 				"Version changed from `1.0` to `1.1`",
@@ -393,7 +393,7 @@ func describeChangesRuleAndDefaultCases(start, end time.Time) []describeChangesC
 			name: "should describe a scheduled step as a partial update",
 			update: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
-					Date: utctime.Ptr(start),
+					Date: flagspec.UTCPtr(start),
 					Rules: &[]flagdef.Rule{{
 						Name:  new(beta),
 						Query: new(`beta eq true and plan eq "pro"`),
@@ -413,7 +413,7 @@ func describeChangesRuleAndDefaultCases(start, end time.Time) []describeChangesC
 			name: "should describe a step that stops updating a rule",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
-					Date:  utctime.Ptr(start),
+					Date:  flagspec.UTCPtr(start),
 					Rules: &[]flagdef.Rule{{Name: new(beta), VariationResult: new(fixtures.VariationOff)}},
 				}}
 			},
@@ -442,8 +442,8 @@ func describeChangesRuleAndDefaultCases(start, end time.Time) []describeChangesC
 			name: "should describe a step that sets only the experimentation end",
 			update: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
-					Date:            utctime.Ptr(start),
-					Experimentation: &flagdef.ExperimentationRollout{End: utctime.Ptr(end)},
+					Date:            flagspec.UTCPtr(start),
+					Experimentation: &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(end)},
 				}}
 			},
 			want: []string{
@@ -522,7 +522,7 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 		{
 			name: "should describe experimentation windows with one date or none",
 			setup: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{Start: utctime.Ptr(start)}
+				f.Experimentation = &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start)}
 			},
 			update: func(f *flagdef.InternalFlag) { f.Experimentation = &flagdef.ExperimentationRollout{} },
 			want:   []string{"Experimentation now runs with no dates (was from 2026-10-05 09:00 UTC)"},
@@ -531,14 +531,14 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 			name: "should describe a step that changes rules, the default rule and variations",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
-					Date:        utctime.Ptr(start),
+					Date:        flagspec.UTCPtr(start),
 					Version:     new("2.0"),
 					Variations:  &map[string]*any{"legacy": new(any("x"))},
 					Rules:       &[]flagdef.Rule{{Name: new(beta), VariationResult: new("on")}},
 					DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 					Experimentation: &flagdef.ExperimentationRollout{
-						Start: utctime.Ptr(start),
-						End:   utctime.Ptr(end),
+						Start: flagspec.UTCPtr(start),
+						End:   flagspec.UTCPtr(end),
 					},
 				}}
 			},
@@ -550,7 +550,7 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 					{Name: new(beta), VariationResult: new(fixtures.VariationOff), Disable: new(false)},
 				}
 				step.DefaultRule = nil
-				step.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(end.Add(time.Hour))}
+				step.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(end.Add(time.Hour))}
 			},
 			want: []string{
 				"Scheduled step on 2026-10-05 09:00 UTC: Version no longer set",
@@ -567,7 +567,7 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 		{
 			name: "should describe a step that starts updating the default rule",
 			setup: func(f *flagdef.InternalFlag) {
-				f.Scheduled = &[]flagdef.ScheduledStep{{Date: utctime.Ptr(start), DefaultRule: &flagdef.Rule{}}}
+				f.Scheduled = &[]flagdef.ScheduledStep{{Date: flagspec.UTCPtr(start), DefaultRule: &flagdef.Rule{}}}
 			},
 			update: func(f *flagdef.InternalFlag) {
 				(*f.Scheduled)[0].DefaultRule = &flagdef.Rule{
@@ -587,7 +587,7 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 			update: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
 					DefaultRule: &flagdef.Rule{},
-					Scheduled:   &[]flagdef.ScheduledStep{{Date: utctime.Ptr(end)}},
+					Scheduled:   &[]flagdef.ScheduledStep{{Date: flagspec.UTCPtr(end)}},
 				}}
 			},
 			want: []string{
@@ -604,12 +604,12 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 			name: "should pair scheduled steps by date when one is inserted before the others",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(end), Disable: new(true)},
+					{Date: flagspec.UTCPtr(end), Disable: new(true)},
 				}
 			},
 			update: func(f *flagdef.InternalFlag) {
 				*f.Scheduled = append([]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(false)},
+					{Date: flagspec.UTCPtr(start), Disable: new(false)},
 				}, *f.Scheduled...)
 			},
 			want: []string{"Scheduled step on 2026-10-05 09:00 UTC added: Flag enabled"},
@@ -618,8 +618,8 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 			name: "should pair reordered scheduled steps by date",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{
-					{Date: utctime.Ptr(start), Disable: new(false)},
-					{Date: utctime.Ptr(end), Disable: new(true)},
+					{Date: flagspec.UTCPtr(start), Disable: new(false)},
+					{Date: flagspec.UTCPtr(end), Disable: new(true)},
 				}
 			},
 			update: func(f *flagdef.InternalFlag) {
@@ -649,7 +649,7 @@ func describeChangesScheduleAndMetaCases(start, end time.Time) []describeChanges
 			name: "should describe rules reordered in a scheduled step",
 			setup: func(f *flagdef.InternalFlag) {
 				f.Scheduled = &[]flagdef.ScheduledStep{{
-					Date: utctime.Ptr(start),
+					Date: flagspec.UTCPtr(start),
 					Rules: &[]flagdef.Rule{
 						{Name: new("a"), Query: new(aEqOne), VariationResult: new("on")},
 						{Name: new("b"), Query: new(bEqOne), VariationResult: new(fixtures.VariationOff)},

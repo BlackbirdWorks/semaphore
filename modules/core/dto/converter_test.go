@@ -9,7 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -34,12 +34,12 @@ func allRules() *[]flagdef.Rule {
 				Initial: &flagdef.ProgressiveRolloutStep{
 					Variation:  new(fixtures.VarOne),
 					Percentage: new(float64(30)),
-					Date:       utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+					Date:       flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
 				},
 				End: &flagdef.ProgressiveRolloutStep{
 					Variation:  new(fixtures.VarTwo),
 					Percentage: new(float64(70)),
-					Date:       utctime.Ptr(time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)),
+					Date:       flagspec.UTCPtr(time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)),
 				},
 			},
 		},
@@ -55,7 +55,7 @@ func allRules() *[]flagdef.Rule {
 func scheduledSteps() *[]flagdef.ScheduledStep {
 	return &[]flagdef.ScheduledStep{
 		{
-			Date: utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+			Date: flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
 			DefaultRule: &flagdef.Rule{
 				VariationResult: new(fixtures.VarTwo),
 			},
@@ -86,8 +86,8 @@ func TestConvertV1DtoToInternalFlag(t *testing.T) {
 				},
 				Scheduled: scheduledSteps(),
 				Experimentation: &dto.ExperimentationDto{
-					Start: utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
-					End:   utctime.Ptr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
+					Start: flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+					End:   flagspec.UTCPtr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
 				},
 				Metadata:       &map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
 				TrackEvents:    new(true),
@@ -110,8 +110,8 @@ func TestConvertV1DtoToInternalFlag(t *testing.T) {
 				Version:     new("v1"),
 				Scheduled:   scheduledSteps(),
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
-					End:   utctime.Ptr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
+					Start: flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+					End:   flagspec.UTCPtr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
 				},
 				Metadata: &map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
 			},
@@ -167,8 +167,8 @@ func TestConvertInternalFlagToDto(t *testing.T) {
 				},
 				Scheduled: scheduledSteps(),
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
-					End:   utctime.Ptr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
+					Start: flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+					End:   flagspec.UTCPtr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
 				},
 				Metadata:    &map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
 				TrackEvents: new(true),
@@ -188,8 +188,8 @@ func TestConvertInternalFlagToDto(t *testing.T) {
 				},
 				Scheduled: scheduledSteps(),
 				Experimentation: &dto.ExperimentationDto{
-					Start: utctime.Ptr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
-					End:   utctime.Ptr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
+					Start: flagspec.UTCPtr(time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)),
+					End:   flagspec.UTCPtr(time.Date(2022, 1, 2, 0, 0, 0, 0, time.UTC)),
 				},
 				Metadata:       &map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
 				TrackEvents:    new(true),

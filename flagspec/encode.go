@@ -12,7 +12,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -49,7 +48,7 @@ func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
 			return scalarNode(tagTimestamp, when.UTC().Format(time.RFC3339Nano), 0), nil
 		}
 
-		if when, ok := reflect.TypeAssert[utctime.Time](value); ok {
+		if when, ok := reflect.TypeAssert[UTCTime](value); ok {
 			return scalarNode(tagTimestamp, when.UTC().Format(time.RFC3339Nano), 0), nil
 		}
 

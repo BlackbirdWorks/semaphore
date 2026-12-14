@@ -1,7 +1,6 @@
 package flagcheck_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -10,7 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -25,7 +24,9 @@ const (
 	dateNoZone  = "2030-01-01T12:00:00"
 	dateSpace   = "2030-01-01 12:00:00"
 	dateOnly    = "2030-01-01"
-	checkPrefix = "flagcheck: invalid flag file: decoding the flags: "
+	dateDay     = "2030-01-01T00:00:00Z"
+	dateShort   = "2030-1-1T12:00:00Z"
+	dateLower   = "2030-01-01t12:00:00z"
 )
 
 func quoted(text string) string { return `"` + text + `"` }
@@ -66,39 +67,39 @@ func TestCheck_Dates(t *testing.T) {
 		wantText    string
 		wantRefused bool
 	}{
-		{format: formatYAML, name: "zulu", literal: dateZulu, wantUTC: dateZulu},
-		{format: formatYAML, name: "offset", literal: dateOffset, wantUTC: dateTen},
+		{format: formatYAML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
+		{format: formatYAML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
 		{format: formatYAML, name: "nanoseconds", literal: dateNanos, wantUTC: dateNanos},
 		{format: formatYAML, name: "no zone", literal: dateNoZone, wantUTC: dateZulu},
 		{format: formatYAML, name: "space", literal: dateSpace, wantUTC: dateZulu},
 		{format: formatYAML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantUTC: dateZulu},
-		{format: formatYAML, name: "date only", literal: dateOnly, wantUTC: "2030-01-01T00:00:00Z"},
-		{format: formatYAML, name: "short month and day", literal: "2030-1-1T12:00:00Z", wantUTC: dateZulu},
+		{format: formatYAML, name: "date only", literal: dateOnly, wantUTC: dateDay},
+		{format: formatYAML, name: "short month and day", literal: dateShort, wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted space", literal: quoted(dateSpace), wantUTC: dateZulu},
-		{format: formatYAML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: "2030-01-01T00:00:00Z"},
-		{format: formatYAML, name: "lower case t and z", literal: "2030-01-01t12:00:00z", wantRefused: true, wantText: "2030-01-01t12:00:00z"},
+		{format: formatYAML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: dateDay},
+		{format: formatYAML, name: "lower case t and z", literal: dateLower, wantRefused: true, wantText: dateLower},
 		{format: formatYAML, name: "no seconds", literal: "2030-01-01T12:00Z", wantRefused: true, wantText: "2030-01-01T12:00Z"},
 		{format: formatYAML, name: "unix seconds", literal: "1893499200", wantRefused: true, wantText: ""},
-		{format: formatJSON, name: "zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
-		{format: formatJSON, name: "offset", literal: quoted(dateOffset), wantUTC: dateTen},
+		{format: formatJSON, name: nameZulu, literal: quoted(dateZulu), wantUTC: dateZulu},
+		{format: formatJSON, name: nameOffset, literal: quoted(dateOffset), wantUTC: dateTen},
 		{format: formatJSON, name: "nanoseconds", literal: quoted(dateNanos), wantUTC: dateNanos},
 		{format: formatJSON, name: "no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
 		{format: formatJSON, name: "space", literal: quoted(dateSpace), wantUTC: dateZulu},
-		{format: formatJSON, name: "date only", literal: quoted(dateOnly), wantUTC: "2030-01-01T00:00:00Z"},
-		{format: formatJSON, name: "lower case t and z", literal: `"2030-01-01t12:00:00z"`, wantRefused: true, wantText: "2030-01-01t12:00:00z"},
+		{format: formatJSON, name: "date only", literal: quoted(dateOnly), wantUTC: dateDay},
+		{format: formatJSON, name: "lower case t and z", literal: quoted(dateLower), wantRefused: true, wantText: dateLower},
 		{format: formatJSON, name: "number", literal: "1893499200", wantRefused: true, wantText: ""},
-		{format: formatTOML, name: "zulu", literal: dateZulu, wantUTC: dateZulu},
-		{format: formatTOML, name: "offset", literal: dateOffset, wantUTC: dateTen},
+		{format: formatTOML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
+		{format: formatTOML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
 		{format: formatTOML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantUTC: dateZulu},
 		{format: formatTOML, name: "local date time", literal: dateNoZone, wantUTC: dateZulu},
 		{format: formatTOML, name: "local space", literal: dateSpace, wantUTC: dateZulu},
-		{format: formatTOML, name: "local date", literal: dateOnly, wantUTC: "2030-01-01T00:00:00Z"},
+		{format: formatTOML, name: "local date", literal: dateOnly, wantUTC: dateDay},
 		{format: formatTOML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
 		{format: formatTOML, name: "quoted no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
-		{format: formatTOML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: "2030-01-01T00:00:00Z"},
-		{format: formatTOML, name: "short month", literal: "2030-1-1T12:00:00Z", wantRefused: true, wantText: "2030-1-1T12:00:00Z"},
+		{format: formatTOML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: dateDay},
+		{format: formatTOML, name: "short month", literal: dateShort, wantRefused: true, wantText: dateShort},
 	}
 
 	for _, tt := range tests {
@@ -121,7 +122,7 @@ func TestCheck_Dates(t *testing.T) {
 				}
 
 				require.Error(t, decodeErr)
-				require.ErrorContains(t, decodeErr, utctime.ErrNotADate.Error())
+				require.ErrorContains(t, decodeErr, flagspec.ErrNotADate.Error())
 
 				if tt.wantText != "" {
 					assert.Contains(t, checkErr.Error(), tt.wantText)
@@ -155,8 +156,3 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
 }
 
-// normalizeVerb is the text of the error with the verb "cannot" in place of the "unable to" that encoding/json/v2
-// chooses at random for each process.
-func normalizeVerb(err error) string {
-	return strings.ReplaceAll(err.Error(), "json: unable to ", "json: cannot ")
-}

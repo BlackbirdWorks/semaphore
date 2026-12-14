@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -282,8 +282,8 @@ func TestInternalFlag_Value(t *testing.T) {
 			name: "Should return sdk default value when experimentation rollout not started",
 			flag: flagdef.InternalFlag{
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(fixedNow().Add(1 * time.Second)),
-					End:   utctime.Ptr(fixedNow().Add(5 * time.Second)),
+					Start: flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
+					End:   flagspec.UTCPtr(fixedNow().Add(5 * time.Second)),
 				},
 				Metadata: &map[string]any{
 					fixtures.DescriptionField: thisIsAFlag,
@@ -312,8 +312,8 @@ func TestInternalFlag_Value(t *testing.T) {
 			name: "Should return sdk default value when experimentation rollout is now, but context date override",
 			flag: flagdef.InternalFlag{
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(fixedNow().Add(-5 * time.Second)),
-					End:   utctime.Ptr(fixedNow().Add(5 * time.Second)),
+					Start: flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
+					End:   flagspec.UTCPtr(fixedNow().Add(5 * time.Second)),
 				},
 				Metadata: &map[string]any{
 					fixtures.DescriptionField: thisIsAFlag,
@@ -346,8 +346,8 @@ func TestInternalFlag_Value(t *testing.T) {
 			name: "Should return sdk default value when experimentation rollout ended",
 			flag: flagdef.InternalFlag{
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(fixedNow().Add(-15 * time.Second)),
-					End:   utctime.Ptr(fixedNow().Add(-5 * time.Second)),
+					Start: flagspec.UTCPtr(fixedNow().Add(-15 * time.Second)),
+					End:   flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
 				},
 				Metadata: &map[string]any{
 					fixtures.DescriptionField: thisIsAFlag,
@@ -795,13 +795,13 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						DefaultRule: &flagdef.Rule{
 							VariationResult: new(variationB),
 						},
-						Date: utctime.Ptr(fixedNow().Add(1 * time.Hour)),
+						Date: flagspec.UTCPtr(fixedNow().Add(1 * time.Hour)),
 					},
 					{
 						Variations: &map[string]*any{
 							variationA: new(any(valueQWERTY)),
 						},
-						Date: utctime.Ptr(fixedNow().Add(2 * time.Hour)),
+						Date: flagspec.UTCPtr(fixedNow().Add(2 * time.Hour)),
 					},
 				},
 			},
@@ -841,13 +841,13 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						DefaultRule: &flagdef.Rule{
 							VariationResult: new(variationB),
 						},
-						Date: utctime.Ptr(fixedNow().Add(1 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 					},
 					{
 						Variations: &map[string]*any{
 							variationA: new(any(valueQWERTY)),
 						},
-						Date: utctime.Ptr(fixedNow().Add(2 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 					},
 				},
 			},
@@ -891,13 +891,13 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						DefaultRule: &flagdef.Rule{
 							VariationResult: new(variationB),
 						},
-						Date: utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 					},
 					{
 						Variations: &map[string]*any{
 							variationB: new(any(valueQWERTY)),
 						},
-						Date: utctime.Ptr(fixedNow().Add(2 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 					},
 				},
 			},
@@ -937,13 +937,13 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 						DefaultRule: &flagdef.Rule{
 							VariationResult: new(variationB),
 						},
-						Date: utctime.Ptr(time.Date(2022, 1, 1, 12, 12, 12, 12, time.UTC)),
+						Date: flagspec.UTCPtr(time.Date(2022, 1, 1, 12, 12, 12, 12, time.UTC)),
 					},
 					{
 						Variations: &map[string]*any{
 							variationB: new(any(valueQWERTY)),
 						},
-						Date: utctime.Ptr(fixedNow().Add(2 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 					},
 				},
 			},
@@ -1013,7 +1013,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 								VariationResult: new(variationFalseName),
 							},
 						},
-						Date: utctime.Ptr(time.Date(2026, 6, 11, 9, 50, 0, 0, time.UTC)),
+						Date: flagspec.UTCPtr(time.Date(2026, 6, 11, 9, 50, 0, 0, time.UTC)),
 					},
 					{ // oldest date, listed second
 						Rules: &[]flagdef.Rule{
@@ -1025,7 +1025,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 								VariationResult: new(variationTrueName),
 							},
 						},
-						Date: utctime.Ptr(time.Date(2026, 6, 11, 9, 49, 0, 0, time.UTC)),
+						Date: flagspec.UTCPtr(time.Date(2026, 6, 11, 9, 49, 0, 0, time.UTC)),
 					},
 				},
 			},
@@ -1082,7 +1082,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 								VariationResult: new(variationB),
 							},
 						},
-						Date: utctime.Ptr(time.Date(2026, 6, 11, 9, 49, 0, 0, time.UTC)),
+						Date: flagspec.UTCPtr(time.Date(2026, 6, 11, 9, 49, 0, 0, time.UTC)),
 					},
 					{ // newer step adds a different rule-b
 						Rules: &[]flagdef.Rule{
@@ -1092,7 +1092,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 								VariationResult: new(variationC),
 							},
 						},
-						Date: utctime.Ptr(time.Date(2026, 6, 11, 9, 50, 0, 0, time.UTC)),
+						Date: flagspec.UTCPtr(time.Date(2026, 6, 11, 9, 50, 0, 0, time.UTC)),
 					},
 				},
 			},
@@ -1193,7 +1193,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 				},
 				Scheduled: &[]flagdef.ScheduledStep{
 					{
-						Date: utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 						Variations: &map[string]*any{
 							variationC: new(any(valueC)),
 						},
@@ -1243,7 +1243,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 				},
 				Scheduled: &[]flagdef.ScheduledStep{
 					{
-						Date: utctime.Ptr(fixedNow().Add(-2 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
 						DefaultRule: &flagdef.Rule{
 							Percentages: &map[string]float64{
 								variationB: 30,
@@ -1293,7 +1293,7 @@ func TestInternalFlag_Value_ScheduledMutations(t *testing.T) {
 				},
 				Scheduled: &[]flagdef.ScheduledStep{
 					{
-						Date: utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 						Variations: &map[string]*any{
 							variationC: new(any(valueC)),
 						},
@@ -1354,7 +1354,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 						Disable:     new(true),
 						TrackEvents: new(false),
 						Version:     new(fixtures.VersionOneZeroZero),
-						Date:        utctime.Ptr(fixedNow().Add(-2 * time.Second)),
+						Date:        flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
 					},
 				},
 			},
@@ -1392,10 +1392,10 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 				Scheduled: &[]flagdef.ScheduledStep{
 					{
 						Experimentation: &flagdef.ExperimentationRollout{
-							Start: utctime.Ptr(fixedNow().Add(-2 * time.Second)),
-							End:   utctime.Ptr(fixedNow().Add(2 * time.Second)),
+							Start: flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
+							End:   flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 						},
-						Date: utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 					},
 				},
 			},
@@ -1441,10 +1441,10 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 								Variations: &map[string]*any{
 									variationA: new(any("value_ABC")),
 								},
-								Date: utctime.Ptr(fixedNow().Add(-3 * time.Second)),
+								Date: flagspec.UTCPtr(fixedNow().Add(-3 * time.Second)),
 							},
 						},
-						Date: utctime.Ptr(fixedNow().Add(-2 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
 					},
 				},
 			},
@@ -1484,12 +1484,12 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 						Initial: &flagdef.ProgressiveRolloutStep{
 							Variation:  new(variationA),
 							Percentage: new(float64(0)),
-							Date:       utctime.Ptr(fixedNow().Add(-10 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(-10 * time.Second)),
 						},
 						End: &flagdef.ProgressiveRolloutStep{
 							Variation:  new(variationB),
 							Percentage: new(float64(5)),
-							Date:       utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 						},
 					},
 				},
@@ -1620,12 +1620,12 @@ func TestInternalFlag_Value_RolloutAndTargetingReasons(t *testing.T) {
 							Initial: &flagdef.ProgressiveRolloutStep{
 								Variation:  new(variationA),
 								Percentage: new(float64(0)),
-								Date:       utctime.Ptr(fixedNow()),
+								Date:       flagspec.UTCPtr(fixedNow()),
 							},
 							End: &flagdef.ProgressiveRolloutStep{
 								Variation:  new(variationB),
 								Percentage: new(float64(100)),
-								Date:       utctime.Ptr(fixedNow().Add(1 * time.Minute)),
+								Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Minute)),
 							},
 						},
 					},
@@ -1949,8 +1949,8 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			name: "Should return sdk default value when we have an error in the deep copy",
 			flag: flagdef.InternalFlag{
 				Experimentation: &flagdef.ExperimentationRollout{
-					Start: utctime.Ptr(fixedNow().Add(-15 * time.Second)),
-					End:   utctime.Ptr(fixedNow().Add(-5 * time.Second)),
+					Start: flagspec.UTCPtr(fixedNow().Add(-15 * time.Second)),
+					End:   flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
 				},
 				Metadata: &map[string]any{
 					fixtures.DescriptionField: make(chan int),
@@ -1958,10 +1958,10 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 				},
 				Scheduled: &[]flagdef.ScheduledStep{
 					{
-						Date: utctime.Ptr(fixedNow().Add(-10 * time.Second)),
+						Date: flagspec.UTCPtr(fixedNow().Add(-10 * time.Second)),
 						Experimentation: &flagdef.ExperimentationRollout{
-							Start: utctime.Ptr(fixedNow().Add(-5 * time.Second)),
-							End:   utctime.Ptr(fixedNow().Add(5 * time.Second)),
+							Start: flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
+							End:   flagspec.UTCPtr(fixedNow().Add(5 * time.Second)),
 						},
 					},
 				},
@@ -2313,12 +2313,12 @@ func TestFlag_ProgressiveRollout(t *testing.T) {
 				Initial: &flagdef.ProgressiveRolloutStep{
 					Variation:  new(variationA),
 					Percentage: new(float64(0)),
-					Date:       utctime.Ptr(clocktest.Instant().Add(1 * time.Second)),
+					Date:       flagspec.UTCPtr(clocktest.Instant().Add(1 * time.Second)),
 				},
 				End: &flagdef.ProgressiveRolloutStep{
 					Variation:  new(variationB),
 					Percentage: new(float64(100)),
-					Date:       utctime.Ptr(clocktest.Instant().Add(2 * time.Second)),
+					Date:       flagspec.UTCPtr(clocktest.Instant().Add(2 * time.Second)),
 				},
 			},
 		},
@@ -2789,12 +2789,12 @@ func TestInternalFlag_IsValid_TargetingRules(t *testing.T) {
 						Initial: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("A"),
 							Percentage: new(float64(30)),
-							Date:       utctime.Ptr(fixedNow().Add(-2 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
 						},
 						End: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("A"),
 							Percentage: new(float64(20)),
-							Date:       utctime.Ptr(fixedNow().Add(2 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 						},
 					},
 				},
@@ -2883,12 +2883,12 @@ func TestInternalFlag_IsValid_RolloutAndQueryErrors(t *testing.T) {
 						Initial: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("A"),
 							Percentage: new(float64(0)),
-							Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 						},
 						End: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("C"),
 							Percentage: new(float64(100)),
-							Date:       utctime.Ptr(fixedNow().Add(2 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 						},
 					},
 				},
@@ -2908,12 +2908,12 @@ func TestInternalFlag_IsValid_RolloutAndQueryErrors(t *testing.T) {
 						Initial: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("C"),
 							Percentage: new(float64(0)),
-							Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 						},
 						End: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("A"),
 							Percentage: new(float64(100)),
-							Date:       utctime.Ptr(fixedNow().Add(2 * time.Second)),
+							Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 						},
 					},
 				},
@@ -2979,12 +2979,12 @@ func TestInternalFlag_IsValid_RolloutAndQueryErrors(t *testing.T) {
 							Initial: &flagdef.ProgressiveRolloutStep{
 								Variation:  new("C"),
 								Percentage: new(float64(0)),
-								Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+								Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 							},
 							End: &flagdef.ProgressiveRolloutStep{
 								Variation:  new("A"),
 								Percentage: new(float64(100)),
-								Date:       utctime.Ptr(fixedNow().Add(2 * time.Second)),
+								Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 							},
 						},
 					},
@@ -3010,12 +3010,12 @@ func TestInternalFlag_IsValid_RolloutAndQueryErrors(t *testing.T) {
 							Initial: &flagdef.ProgressiveRolloutStep{
 								Variation:  new("A"),
 								Percentage: new(float64(0)),
-								Date:       utctime.Ptr(fixedNow().Add(1 * time.Second)),
+								Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Second)),
 							},
 							End: &flagdef.ProgressiveRolloutStep{
 								Variation:  new("C"),
 								Percentage: new(float64(100)),
-								Date:       utctime.Ptr(fixedNow().Add(2 * time.Second)),
+								Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Second)),
 							},
 						},
 					},
@@ -3072,13 +3072,13 @@ func TestInternalFlag_ApplySheduledRollout(t *testing.T) {
 				DefaultRule: &flagdef.Rule{
 					VariationResult: new(variationB),
 				},
-				Date: utctime.Ptr(clocktest.Instant().Add(-2 * time.Second)),
+				Date: flagspec.UTCPtr(clocktest.Instant().Add(-2 * time.Second)),
 			},
 			{
 				Variations: &map[string]*any{
 					variationB: new(any(valueQWERTY)),
 				},
-				Date: utctime.Ptr(clocktest.Instant().Add(-1 * time.Second)),
+				Date: flagspec.UTCPtr(clocktest.Instant().Add(-1 * time.Second)),
 			},
 		},
 	}
@@ -3219,13 +3219,13 @@ func scheduledAllInThePastCase(name string) internalFlagValueCase {
 					DefaultRule: &flagdef.Rule{
 						VariationResult: new(variationB),
 					},
-					Date: utctime.Ptr(fixedNow().Add(-2 * time.Second)),
+					Date: flagspec.UTCPtr(fixedNow().Add(-2 * time.Second)),
 				},
 				{
 					Variations: &map[string]*any{
 						variationB: new(any(valueQWERTY)),
 					},
-					Date: utctime.Ptr(fixedNow().Add(-1 * time.Second)),
+					Date: flagspec.UTCPtr(fixedNow().Add(-1 * time.Second)),
 				},
 			},
 		},

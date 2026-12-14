@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // ChangedBetween says whether a flag is served differently at two dates, and CrossesBoundary whether a date of the flag
@@ -19,7 +19,7 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 	noon := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
 	before, after := noon.Add(-time.Hour), noon.Add(time.Hour)
 	step := func(variation string) flagdef.ScheduledStep {
-		return flagdef.ScheduledStep{Date: utctime.Ptr(noon), DefaultRule: &flagdef.Rule{VariationResult: &variation}}
+		return flagdef.ScheduledStep{Date: flagspec.UTCPtr(noon), DefaultRule: &flagdef.Rule{VariationResult: &variation}}
 	}
 
 	tests := []struct {
@@ -65,25 +65,25 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 		{
 			name: "the experimentation window opens", from: before, to: after, wantDated: true, wantCrossing: true,
 			wantChanged: true, build: func(flg *flagdef.InternalFlag) {
-				flg.Experimentation = &flagdef.ExperimentationRollout{Start: utctime.Ptr(noon)}
+				flg.Experimentation = &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(noon)}
 			},
 		},
 		{
 			name: "the window ends exactly at the start of the interval: it closes just after", from: noon, to: after,
 			wantDated: true, wantCrossing: true, wantChanged: true, build: func(flg *flagdef.InternalFlag) {
-				flg.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(noon)}
+				flg.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(noon)}
 			},
 		},
 		{
 			name: "the window ends exactly at the end of the interval: still open", from: before, to: noon,
 			wantDated: true, wantCrossing: true, build: func(flg *flagdef.InternalFlag) {
-				flg.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(noon)}
+				flg.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(noon)}
 			},
 		},
 		{
 			name: "the experimentation window closes", from: before, to: after, wantDated: true, wantCrossing: true,
 			wantChanged: true, build: func(flg *flagdef.InternalFlag) {
-				flg.Experimentation = &flagdef.ExperimentationRollout{End: utctime.Ptr(noon)}
+				flg.Experimentation = &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(noon)}
 			},
 		},
 	}

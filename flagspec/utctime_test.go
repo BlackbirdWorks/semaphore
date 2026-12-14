@@ -1,4 +1,4 @@
-package utctime_test
+package flagspec_test
 
 import (
 	"testing"
@@ -9,7 +9,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 func TestParse(t *testing.T) {
@@ -34,20 +34,20 @@ func TestParse(t *testing.T) {
 		{name: "month 13", text: "2026-13-02", wantErr: `not a date: "2026-13-02"`},
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := utctime.Parse(tc.text)
-			if tc.wantErr != "" {
-				require.ErrorIs(t, err, utctime.ErrNotADate)
-				assert.Contains(t, err.Error(), tc.wantErr)
+			got, err := flagspec.ParseUTC(tt.text)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, flagspec.ErrNotADate)
+				assert.Contains(t, err.Error(), tt.wantErr)
 
 				return
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, got.Format(time.RFC3339Nano))
+			assert.Equal(t, tt.want, got.Format(time.RFC3339Nano))
 			assert.Equal(t, time.UTC, got.Location())
 		})
 	}
@@ -58,10 +58,10 @@ func TestTime_RoundTrip(t *testing.T) {
 	t.Parallel()
 
 	type doc struct {
-		When *utctime.Time `json:"when" yaml:"when"`
+		When *flagspec.UTCTime `json:"when" yaml:"when"`
 	}
 
-	want := utctime.Of(time.Date(2026, 1, 2, 3, 4, 5, 6, time.FixedZone("x", 7200)))
+	want := flagspec.UTCOf(time.Date(2026, 1, 2, 3, 4, 5, 6, time.FixedZone("x", 7200)))
 
 	t.Run("json", func(t *testing.T) {
 		t.Parallel()
@@ -99,7 +99,7 @@ func FuzzParse(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, text string) {
-		got, err := utctime.Parse(text)
+		got, err := flagspec.ParseUTC(text)
 		if err != nil {
 			return
 		}
@@ -110,7 +110,7 @@ func FuzzParse(f *testing.F) {
 		out, err := got.MarshalText()
 		require.NoError(t, err)
 
-		again, err := utctime.Parse(string(out))
+		again, err := flagspec.ParseUTC(string(out))
 		require.NoError(t, err)
 		assert.True(t, got.Equal(again.Time))
 

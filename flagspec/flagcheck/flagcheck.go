@@ -32,7 +32,6 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -214,9 +213,9 @@ func (d *decodeError) Error() string {
 }
 
 // isDateError tells a date that the decoder does not read from any other failure: every format reports it with the
-// text of [utctime.ErrNotADate] (a YAML decode keeps only the text of the error).
+// text of [flagspec.ErrNotADate] (a YAML decode keeps only the text of the error).
 func (d *decodeError) isDateError() bool {
-	return strings.Contains(d.err.Error(), utctime.ErrNotADate.Error())
+	return strings.Contains(d.err.Error(), flagspec.ErrNotADate.Error())
 }
 
 // maxPath is the longest field path, in characters, that a message repeats.
@@ -234,7 +233,7 @@ func (d *decodeError) dateFacts() string {
 			row, column := decodeErr.Position()
 
 			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
-				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), utctime.Forms)
+				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), flagspec.DateForms)
 		}
 
 		// a TOML date that the file reader converted: its error names the flag, the field and the text
@@ -253,7 +252,7 @@ func (d *decodeError) dateFacts() string {
 		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
 	}
 
-	return decodeFacts(d.format, d.err) + ": " + utctime.Forms
+	return decodeFacts(d.format, d.err) + ": " + flagspec.DateForms
 }
 
 var (

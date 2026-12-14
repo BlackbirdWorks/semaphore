@@ -21,7 +21,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const vectors = "testdata/v1"
@@ -601,12 +600,12 @@ func wantFlagsV1() flagspec.Flags {
 						Initial: &flagspec.ProgressiveRolloutStep{
 							Variation:  new(frozenOff),
 							Percentage: new(0.0),
-							Date:       utctime.Ptr(*frozenTime(1)),
+							Date:       flagspec.UTCPtr(*frozenTime(1)),
 						},
 						End: &flagspec.ProgressiveRolloutStep{
 							Variation:  new("on"),
 							Percentage: new(100.0),
-							Date:       utctime.Ptr(*frozenTime(2)),
+							Date:       flagspec.UTCPtr(*frozenTime(2)),
 						},
 					},
 				},
@@ -614,11 +613,11 @@ func wantFlagsV1() flagspec.Flags {
 			BucketingKey: new("targetingKey"),
 			DefaultRule:  &flagspec.Rule{Variation: new(frozenOff)},
 			ScheduledRollout: []flagspec.ScheduledStep{{
-				Date:        utctime.Ptr(*frozenTime(3)),
+				Date:        flagspec.UTCPtr(*frozenTime(3)),
 				DefaultRule: &flagspec.Rule{Variation: new("on")},
 				Metadata:    map[string]any{"step": "full"},
 			}},
-			Experimentation: &flagspec.Experimentation{Start: utctime.Ptr(*frozenTime(4)), End: utctime.Ptr(*frozenTime(5))},
+			Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*frozenTime(4)), End: flagspec.UTCPtr(*frozenTime(5))},
 			Metadata:        map[string]any{"owner": "payments", "ratio": 1.5, "tags": []any{"yes", "007"}},
 		},
 		"banner": {
@@ -760,26 +759,26 @@ func TestEngineEquivalence(t *testing.T) {
 						Initial: &flagspec.ProgressiveRolloutStep{
 							Variation:  new("a"),
 							Percentage: new(0.0),
-							Date:       utctime.Ptr(*at(1)),
+							Date:       flagspec.UTCPtr(*at(1)),
 						},
 						End: &flagspec.ProgressiveRolloutStep{
 							Variation:  new("b"),
 							Percentage: new(100.0),
-							Date:       utctime.Ptr(*at(2)),
+							Date:       flagspec.UTCPtr(*at(2)),
 						},
 					}},
 				},
 				DefaultRule: &flagspec.Rule{Variation: new("a")},
 				ScheduledRollout: []flagspec.ScheduledStep{{
-					Date: utctime.Ptr(*at(3)), Disable: new(true), Version: new("v3"), BucketingKey: new("k"),
+					Date: flagspec.UTCPtr(*at(3)), Disable: new(true), Version: new("v3"), BucketingKey: new("k"),
 					Variations:      map[string]any{"a": 1},
 					Targeting:       []flagspec.Rule{{Name: new("r"), Variation: new("a")}},
 					DefaultRule:     &flagspec.Rule{Variation: new("b")},
-					Experimentation: &flagspec.Experimentation{Start: utctime.Ptr(*at(4))},
+					Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*at(4))},
 					Metadata:        map[string]any{"m": 1},
 					TrackEvents:     new(true),
 				}},
-				Experimentation: &flagspec.Experimentation{Start: utctime.Ptr(*at(5)), End: utctime.Ptr(*at(6))},
+				Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*at(5)), End: flagspec.UTCPtr(*at(6))},
 			}},
 			want: map[string]dto.DTO{"h": {
 				Variations: &map[string]*any{"a": anyPtr("a"), "b": anyPtr("b")},
@@ -788,18 +787,18 @@ func TestEngineEquivalence(t *testing.T) {
 						Initial: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("a"),
 							Percentage: new(0.0),
-							Date:       utctime.Ptr(*at(1)),
+							Date:       flagspec.UTCPtr(*at(1)),
 						},
 						End: &flagdef.ProgressiveRolloutStep{
 							Variation:  new("b"),
 							Percentage: new(100.0),
-							Date:       utctime.Ptr(*at(2)),
+							Date:       flagspec.UTCPtr(*at(2)),
 						},
 					}},
 				},
 				DefaultRule:     &flagdef.Rule{VariationResult: new("a")},
 				Scheduled:       &[]flagdef.ScheduledStep{wantScheduledStep()},
-				Experimentation: &dto.ExperimentationDto{Start: utctime.Ptr(*at(5)), End: utctime.Ptr(*at(6))},
+				Experimentation: &dto.ExperimentationDto{Start: flagspec.UTCPtr(*at(5)), End: flagspec.UTCPtr(*at(6))},
 				TrackEvents:     nil,
 				Disable:         nil,
 				Version:         nil,
@@ -1073,7 +1072,7 @@ func TestEngineFieldParity(t *testing.T) {
 func wantScheduledStep() flagdef.ScheduledStep {
 	var step flagdef.ScheduledStep
 
-	step.Date = utctime.Ptr(*at(3))
+	step.Date = flagspec.UTCPtr(*at(3))
 	step.Disable = new(true)
 	step.Version = new("v3")
 	step.BucketingKey = new("k")
@@ -1081,7 +1080,7 @@ func wantScheduledStep() flagdef.ScheduledStep {
 	step.Variations = &map[string]*any{"a": anyPtr(1)}
 	step.Rules = &[]flagdef.Rule{{Name: new("r"), VariationResult: new("a")}}
 	step.DefaultRule = &flagdef.Rule{VariationResult: new("b")}
-	step.Experimentation = &flagdef.ExperimentationRollout{Start: utctime.Ptr(*at(4))}
+	step.Experimentation = &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(*at(4))}
 	step.Metadata = &map[string]any{"m": 1}
 
 	return step

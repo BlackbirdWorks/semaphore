@@ -5,17 +5,17 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // ExperimentationRollout is the time window (Start and End) during which the experimentation of the flag runs.
 // Outside this window the flag serves its default value.
 type ExperimentationRollout struct {
 	// Start is the starting time of the experimentation
-	Start *utctime.Time `json:"start,omitempty" toml:"start,omitempty" yaml:"start,omitempty"`
+	Start *flagspec.UTCTime `json:"start,omitempty" toml:"start,omitempty" yaml:"start,omitempty"`
 
 	// End is the ending time of the experimentation
-	End *utctime.Time `json:"end,omitempty" toml:"end,omitempty" yaml:"end,omitempty"`
+	End *flagspec.UTCTime `json:"end,omitempty" toml:"end,omitempty" yaml:"end,omitempty"`
 }
 
 // endsBeforeItStarts reports a window that no instant is inside of: the end is before the start. GO Feature Flag

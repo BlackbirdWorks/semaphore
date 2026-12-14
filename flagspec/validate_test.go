@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 func validDocument() *flagspec.Document {
@@ -579,12 +578,12 @@ func TestValidateFlagsRollouts(t *testing.T) {
 						{Query: new(queryXEq1), ProgressiveRollout: &flagspec.ProgressiveRollout{
 							Initial: &flagspec.ProgressiveRolloutStep{
 								Variation:  new("a"),
-								Date:       utctime.Ptr(*fixtureTime(2)),
+								Date:       flagspec.UTCPtr(*fixtureTime(2)),
 								Percentage: new(50.0),
 							},
 							End: &flagspec.ProgressiveRolloutStep{
 								Variation:  new("q"),
-								Date:       utctime.Ptr(*fixtureTime(1)),
+								Date:       flagspec.UTCPtr(*fixtureTime(1)),
 								Percentage: new(10.0),
 							},
 						}},
@@ -610,12 +609,12 @@ func TestValidateFlagsRollouts(t *testing.T) {
 						{Query: new(queryXEq1), ProgressiveRollout: &flagspec.ProgressiveRollout{
 							Initial: &flagspec.ProgressiveRolloutStep{
 								Variation:  new("a"),
-								Date:       utctime.Ptr(*fixtureTime(2)),
+								Date:       flagspec.UTCPtr(*fixtureTime(2)),
 								Percentage: new(10.0),
 							},
 							End: &flagspec.ProgressiveRolloutStep{
 								Variation:  new("b"),
-								Date:       utctime.Ptr(*fixtureTime(1)),
+								Date:       flagspec.UTCPtr(*fixtureTime(1)),
 								Percentage: new(50.0),
 							},
 						}},
@@ -639,7 +638,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 			mutate: func(flags flagspec.Flags) {
 				edit(flags, func(x *flagspec.Flag) {
 					x.ScheduledRollout = []flagspec.ScheduledStep{
-						{Date: utctime.Ptr(*fixtureTime(1)), DefaultRule: &flagspec.Rule{Variation: new("q")}},
+						{Date: flagspec.UTCPtr(*fixtureTime(1)), DefaultRule: &flagspec.Rule{Variation: new("q")}},
 					}
 				})
 			},
@@ -652,7 +651,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 			mutate: func(flags flagspec.Flags) {
 				edit(flags, func(x *flagspec.Flag) {
 					x.ScheduledRollout = []flagspec.ScheduledStep{{
-						Date:      utctime.Ptr(*fixtureTime(1)),
+						Date:      flagspec.UTCPtr(*fixtureTime(1)),
 						Targeting: []flagspec.Rule{{Name: new("beta"), Percentage: map[string]float64{"a": 1}}},
 					}}
 				})
@@ -663,7 +662,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 			mutate: func(flags flagspec.Flags) {
 				edit(flags, func(x *flagspec.Flag) {
 					x.ScheduledRollout = []flagspec.ScheduledStep{{
-						Date:        utctime.Ptr(*fixtureTime(1)),
+						Date:        flagspec.UTCPtr(*fixtureTime(1)),
 						Variations:  map[string]any{"q": 1, "r": setTwo},
 						DefaultRule: &flagspec.Rule{Variation: new("q")},
 					}}
