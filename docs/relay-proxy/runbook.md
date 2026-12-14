@@ -150,7 +150,7 @@ the [outage policy](../configure-flags/segments-dynamic.md#what-happens-when-the
 |---|---|
 | Lookups answer `STORE_ERROR`, a loaded snapshot answers `STALE` | `semaphore_segment_dynamic{status="store_error"}` and `semaphore_segment_store_state`. `/info`: `config.segmentStores[].state`. Log: `"a segment store fails"` once, `"a segment store works again"` once |
 | Lookups are short-circuited without a call to the store | `semaphore_segment_breaker_state{state="open"}` is above 0 and `semaphore_segment_lookups_total{result="short_circuited"}` grows. The breaker closes by itself after its cooldown when the store is back |
-| The store accepts connections and never answers | Every evaluation still ends at its lookup timeout. `semaphore_segment_unknown_total{reason="store"}` grows. Snapshots turn `STALE` after three poll intervals |
+| The store accepts connections and never answers | Every evaluation still ends at its lookup timeout (`lookupTimeout` of the connection, or `segments.resolver.callTimeout` when that is shorter). `semaphore_segment_unknown_total{reason="timeout"}` grows. Snapshots turn `STALE` after three poll intervals |
 | A slow store | Below the timeout the answers are right and `semaphore_segment_lookup_duration_seconds` shifts; above it the lookups are `STORE_ERROR`. Raise `lookupTimeout` only if the store is slow by design |
 | The first requests after a start answer `STORE_ERROR` | `config.segmentStores[].state` is `connecting` or `error`: the store cannot be reached from this relay |
 | One snapshot is `STALE` or empty, the others are fine | `semaphore_segment_snapshot_sets{state="stale"}` or `{state="missing"}`. A set that was deleted is "nobody"; a key of the wrong type keeps the last good set (`STALE`) |

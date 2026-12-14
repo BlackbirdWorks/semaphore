@@ -109,6 +109,8 @@ func (o *Observers) Stats() resolver.Stats {
 		out.Invalid += total.Invalid
 		out.Unknown += total.Unknown
 		out.Failed += total.Failed
+		out.StoreCalls += total.StoreCalls
+		out.StoreFailed += total.StoreFailed
 		out.Duration += total.Duration
 		out.BreakerOpened += total.BreakerOpened
 		out.BreakerHalfOpened += total.BreakerHalfOpened

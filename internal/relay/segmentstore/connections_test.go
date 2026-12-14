@@ -155,6 +155,44 @@ func TestConnectionsBind(t *testing.T) {
 	}
 }
 
+// The binding of a connection carries its lookupTimeout as the bound of a lookup (the resolver ends its wait there),
+// for Valkey and Redis alike; a connection that sets none carries the default.
+func TestConnectionsBindCarriesTheLookupBound(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse([]byte(`version: 2
+connections:
+  vset: {type: valkey, addresses: ["127.0.0.1:1"], lookupTimeout: 25ms}
+  vdefault: {type: valkey, addresses: ["127.0.0.1:1"]}
+  rset: {type: redis, addresses: ["127.0.0.1:1"], lookupTimeout: 10ms}
+  rdefault: {type: redis, addresses: ["127.0.0.1:1"]}
+`), nil, bootstrap.LoadOptions{LookupEnv: secretEnv})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name      string
+		conn      string
+		wantBound time.Duration
+	}{
+		{name: "valkey with a lookupTimeout", conn: "vset", wantBound: 25 * time.Millisecond},
+		{name: "valkey without", conn: "vdefault", wantBound: bootstrap.DefaultLookupTimeout},
+		{name: "redis with a lookupTimeout", conn: "rset", wantBound: 10 * time.Millisecond},
+		{name: "redis without", conn: "rdefault", wantBound: bootstrap.DefaultLookupTimeout},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(t)})
+			binding, bindErr := conns.Bind(tt.conn, segment.MissingNotMember, nil)
+
+			require.NoError(t, bindErr)
+			assert.Equal(t, tt.wantBound, binding.LookupBound)
+		})
+	}
+}
+
 // A connection that is needed is dialled by the loop, never by Bind: the lookups are Unknown with ErrNotConnected
 // until it is up, a failing dial is retried and logged once, the lookups work when it succeeds, and Shutdown closes
 // the client and stops the loop with the context.

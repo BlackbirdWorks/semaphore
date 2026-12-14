@@ -52,9 +52,12 @@ func NewSegmentCollector(src StatusSource) *SegmentCollector {
 	desc := func(name, help string, labels ...string) *prom.Desc { return prom.NewDesc(name, help, labels, nil) }
 
 	return &SegmentCollector{
-		src:     src,
-		calls:   desc(metricSegmentCalls, "Calls of the resolvers to the stores."),
-		failed:  desc(metricSegmentFailed, "Calls of the resolvers to the stores that failed."),
+		src: src,
+		calls: desc(
+			metricSegmentCalls,
+			"Calls of the resolvers to the stores: a lookup that the cache answers makes none.",
+		),
+		failed:  desc(metricSegmentFailed, "Calls of the resolvers to the stores whose caller got an error."),
 		breaker: desc(metricSegmentBreaker, "Transitions of the circuit breakers of the segments.", "to"),
 		stores:  desc(metricSegmentStore, "1 for the state of each segment store connection.", "connection", "state"),
 		dynamic: desc(metricSegmentDynamic, "Served dynamic segments by status.", "status"),
@@ -107,8 +110,8 @@ func (c *SegmentCollector) Collect(out chan<- prom.Metric) {
 		out <- prom.MustNewConstMetric(d, prom.CounterValue, float64(v), labels...)
 	}
 
-	counter(c.calls, stats.Calls)
-	counter(c.failed, stats.Failed)
+	counter(c.calls, stats.StoreCalls)
+	counter(c.failed, stats.StoreFailed)
 	counter(c.breaker, stats.BreakerOpened, transitionOpen)
 	counter(c.breaker, stats.BreakerHalfOpened, transitionHalfOpen)
 	counter(c.breaker, stats.BreakerClosed, transitionClosed)

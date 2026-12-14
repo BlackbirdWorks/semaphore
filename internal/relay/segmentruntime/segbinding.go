@@ -588,6 +588,14 @@ func (b *segBinding) openResolver(
 	opts := env.options(key.connection)
 	opts.Segments = segs
 
+	// the wait for a lookup ends at the lookupTimeout of the connection even when the client library does not honour
+	// its context; the existence check keeps the call timeout of the resolver
+	if bound := binding.LookupBound; bound > 0 {
+		callTimeout := cmp.Or(opts.CallTimeout, resolver.DefaultCallTimeout)
+		opts.ExistsTimeout = cmp.Or(opts.ExistsTimeout, callTimeout)
+		opts.CallTimeout = min(callTimeout, bound)
+	}
+
 	res, err := resolver.New(binding.Provider, opts)
 	if err != nil {
 		b.refuseLookups(key, err)

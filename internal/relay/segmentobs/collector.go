@@ -42,7 +42,7 @@ func newDescs() descs {
 			[]string{labelConnection}, nil),
 		unknown: prom.NewDesc(MetricUnknown,
 			"Lookups that stayed unknown by connection and reason (store, circuit_open, waiting, not_loaded, "+
-				"oversized, invalid, unanswered, overdue).", []string{labelConnection, "reason"}, nil),
+				"oversized, invalid, unanswered, overdue, timeout).", []string{labelConnection, "reason"}, nil),
 		named: prom.NewDesc(MetricNamed,
 			"Segment lookups by segment name (opt-in, capped; names beyond the cap are in segment=\"other\").",
 			[]string{"segment", "result"}, nil),

@@ -260,6 +260,8 @@ func TestBreakerThroughTheResolver(t *testing.T) {
 				ShortCircuited: 1,
 				Unknown:        3,
 				Failed:         3,
+				StoreCalls:     2,
+				StoreFailed:    2,
 				BreakerOpened:  1,
 			},
 		},
@@ -294,6 +296,8 @@ func TestBreakerThroughTheResolver(t *testing.T) {
 				ShortCircuited: 1,
 				Unknown:        2,
 				Failed:         2,
+				StoreCalls:     2,
+				StoreFailed:    1,
 				BreakerOpened:  1,
 			},
 		},
@@ -310,7 +314,15 @@ func TestBreakerThroughTheResolver(t *testing.T) {
 			},
 			wantCalls:    [][]string{{callAlice}, {callAlice}, {callAlice}},
 			wantBreakers: map[string]resolver.BreakerState{segBeta: resolver.BreakerClosed},
-			wantStats:    resolver.Stats{Calls: 3, Lookups: 3, Misses: 3, Unknown: 3, Failed: 3},
+			wantStats: resolver.Stats{
+				Calls:       3,
+				Lookups:     3,
+				Misses:      3,
+				Unknown:     3,
+				Failed:      3,
+				StoreCalls:  3,
+				StoreFailed: 3,
+			},
 		},
 		{
 			name:  "an unanswered lookup is neither a failure nor a success, and says nothing about the segment",
@@ -322,7 +334,7 @@ func TestBreakerThroughTheResolver(t *testing.T) {
 			},
 			wantCalls:    [][]string{{callAlice}, {callAlice}},
 			wantBreakers: map[string]resolver.BreakerState{segBeta: resolver.BreakerClosed},
-			wantStats:    resolver.Stats{Calls: 2, Lookups: 2, Misses: 2, Unknown: 2},
+			wantStats:    resolver.Stats{Calls: 2, Lookups: 2, Misses: 2, Unknown: 2, StoreCalls: 2},
 		},
 		{
 			name:  "a segment that the store says is not loaded is neither a failure nor a success, and is not asked again",
@@ -334,7 +346,7 @@ func TestBreakerThroughTheResolver(t *testing.T) {
 			},
 			wantCalls:    [][]string{{callAlice}},
 			wantBreakers: map[string]resolver.BreakerState{segBeta: resolver.BreakerClosed},
-			wantStats:    resolver.Stats{Calls: 2, Lookups: 2, Misses: 1, NotLoaded: 1, Unknown: 2},
+			wantStats:    resolver.Stats{Calls: 2, Lookups: 2, Misses: 1, NotLoaded: 1, Unknown: 2, StoreCalls: 1},
 		},
 	}
 
@@ -897,7 +909,7 @@ func TestCountersAndObserver(t *testing.T) {
 	stats := counters.Snapshot()
 
 	assert.Equal(t, resolver.Stats{
-		Calls: 2, Lookups: 4, Hits: 1, Misses: 3, Unknown: 1,
+		Calls: 2, Lookups: 4, Hits: 1, Misses: 3, Unknown: 1, StoreCalls: 2,
 		Duration: stats.Duration,
 	}, stats)
 	assert.GreaterOrEqual(t, stats.Duration, time.Duration(0))
