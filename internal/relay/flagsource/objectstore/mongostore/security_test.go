@@ -3,8 +3,10 @@ package mongostore_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
-	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -42,50 +43,51 @@ func TestMongoStore_Security(t *testing.T) {
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				logger, logs := capturedLogger()
 
-			logger, logs := capturedLogger()
+				srv := mongofake.NewInMemory(t)
+				srv.Require(plantedUser, plantedPassword())
+				srv.Set(database, collection, flagDoc(1, "a"), bson.D{{Key: fieldID, Value: 2}})
 
-			srv := mongofake.New(t)
-			srv.Require(plantedUser, plantedPassword())
-			srv.Set(database, collection, flagDoc(1, "a"), bson.D{{Key: fieldID, Value: 2}})
+				password := plantedPassword()
+				if tcase.login != "" {
+					password = tcase.login
+				}
 
-			password := plantedPassword()
-			if tcase.login != "" {
-				password = tcase.login
-			}
+				uri := plainURI(srv.Host(), plantedUser, password) + "&directConnection=true"
+				cfg := &mongostore.Config{
+					URI: storekit.NewSecret(uri), Database: database, Logger: logger, DialContext: srv.DialContext,
+				}
 
-			uri := plainURI(srv.Host(), plantedUser, password)
-			cfg := &mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
-			}
+				store, err := mongostore.New(cfg)
+				require.NoError(t, err)
 
-			store, err := mongostore.New(cfg)
-			require.NoError(t, err)
+				srv.Inject(tcase.fault)
 
-			srv.Inject(tcase.fault)
+				var out strings.Builder
 
-			var out strings.Builder
+				for range 2 {
+					_, err = read(t.Context(), store, keyFlags, "")
+					fmt.Fprintf(&out, "%v\n%+v\n%#v\n", err, err, err)
+				}
 
-			for range 2 {
-				_, err = read(t.Context(), store, keyFlags, "")
-				fmt.Fprintf(&out, "%v\n%+v\n%#v\n", err, err, err)
-			}
+				require.NoError(t, store.Close(context.Background()))
 
-			require.NoError(t, store.Close(context.Background()))
+				for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+					fmt.Fprintf(&out, verb+"\n", store)
+					fmt.Fprintf(&out, verb+"\n", cfg)
+					fmt.Fprintf(&out, verb+"\n", cfg.URI)
+				}
 
-			for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
-				fmt.Fprintf(&out, verb+"\n", store)
-				fmt.Fprintf(&out, verb+"\n", cfg)
-				fmt.Fprintf(&out, verb+"\n", cfg.URI)
-			}
+				out.WriteString(logs.String())
 
-			out.WriteString(logs.String())
+				text := out.String()
 
-			text := out.String()
-
-			for _, planted := range []string{plantedPassword(), plantedUser, "Pa55", srv.Host(), "authMechanism"} {
-				assert.NotContains(t, text, planted)
-			}
+				for _, planted := range []string{plantedPassword(), plantedUser, "Pa55", srv.Host(), "authMechanism"} {
+					assert.NotContains(t, text, planted)
+				}
+			})
 		})
 	}
 
@@ -105,21 +107,25 @@ func TestMongoStore_Security(t *testing.T) {
 
 	t.Run("a server that is not there", func(t *testing.T) {
 		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			const host = "198.51.100.1:27017"
 
-		host := cutoff.Address(t)
+			store := storeOn(
+				t,
+				"mongodb://"+urlUser(plantedUser, plantedPassword())+"@"+host+"/?directConnection=true",
+				func(cfg *mongostore.Config) {
+					cfg.RequestTimeout = failFast
+					cfg.DialContext = func(context.Context, string, string) (net.Conn, error) {
+						return nil, fmt.Errorf("dial %s: %w", host, net.ErrClosed)
+					}
+				},
+			)
 
-		store := storeOn(
-			t,
-			"mongodb://"+urlUser(plantedUser, plantedPassword())+"@"+host,
-			func(cfg *mongostore.Config) {
-				cfg.RequestTimeout = failFast
-			},
-		)
-
-		_, err := read(t.Context(), store, keyFlags, "")
-		require.Error(t, err)
-		assert.NotContains(t, err.Error(), plantedPassword())
-		assert.NotContains(t, err.Error(), host)
+			_, err := read(t.Context(), store, keyFlags, "")
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), plantedPassword())
+			assert.NotContains(t, err.Error(), host)
+		})
 	})
 }
 

@@ -31,6 +31,9 @@ type Config struct {
 	// (the library takes the HTTP client of the store, and with it no tracing of its own). The zero value instruments
 	// nothing.
 	Tracing tracing.Providers
+	// RoundTripper replaces the HTTP transport of the store for tests (zero-socket in-memory transports); nil keeps
+	// the transport built from Endpoint and Client. The tracing wrapper and credential transport stay around it.
+	RoundTripper http.RoundTripper
 	// Bucket is the bucket of the objects.
 	Bucket string
 	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
@@ -129,13 +132,12 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		auth = append(auth, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(cfg.CredentialsJSON.Reveal())))
 	}
 
-	// the address of the endpoint is not in the options of the transport: it takes the credentials only
-	base, err := storekit.NewCloudTransportWith(cfg.Endpoint, cfg.Client)
+	base, next, err := transportOf(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
-	trip := storekit.WholeObjectsOnly(base)
+	trip := storekit.WholeObjectsOnly(next)
 
 	if len(auth) > 0 || cfg.Endpoint == "" {
 		// the ambient credentials of the environment, or the key file; none with an endpoint and no key
@@ -145,7 +147,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 			append(auth, option.WithScopes(storage.ScopeReadOnly), option.WithTelemetryDisabled())...,
 		)
 		if authErr != nil {
-			base.CloseIdleConnections()
+			closeIdle(base)
 
 			// the cause is dropped: it may quote the key file
 			return nil, fmt.Errorf("%w: the Google Cloud Storage client cannot be built", objectstore.ErrInvalidConfig)
@@ -174,7 +176,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	client, err := storage.NewClient(context.WithoutCancel(ctx), opts...)
 	if err != nil {
-		base.CloseIdleConnections()
+		closeIdle(base)
 
 		// the cause is dropped: it may quote the key file
 		return nil, fmt.Errorf("%w: the Google Cloud Storage client cannot be built", objectstore.ErrInvalidConfig)
@@ -257,9 +259,31 @@ func loopbackHost(host string) bool {
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
 
+// transportOf returns cfg.RoundTripper when supplied, or builds a new transport from Endpoint and Client.
+func transportOf(cfg *Config) (*http.Transport, http.RoundTripper, error) {
+	if cfg.RoundTripper != nil {
+		return nil, cfg.RoundTripper, nil
+	}
+
+	// the address of the endpoint is not in the options of the transport: it takes the credentials only
+	base, err := storekit.NewCloudTransportWith(cfg.Endpoint, cfg.Client)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w", err)
+	}
+
+	return base, base, nil
+}
+
+// closeIdle releases idle connections when t is a non-nil [http.Transport].
+func closeIdle(t *http.Transport) {
+	if t != nil {
+		t.CloseIdleConnections()
+	}
+}
+
 // Close releases the client and closes the idle connections of its transport.
 func (s *Store) Close(context.Context) error {
-	s.transport.CloseIdleConnections()
+	closeIdle(s.transport)
 
 	err := s.client.Close()
 	if err != nil {

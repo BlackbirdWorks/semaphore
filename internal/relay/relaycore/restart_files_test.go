@@ -43,13 +43,11 @@ func restartSection(t *testing.T, dir, cacheDir string, flagKeys, segmentKeys []
 	}
 }
 
-// wantWell polls the source until the status lists no problem of a file.
+// wantWell asserts that the status lists no problem of a file.
 func wantWell(t *testing.T, harness *rig) {
 	t.Helper()
 
-	harness.pollUntil(t, "no problem is listed", func() bool {
-		return len(harness.core.Status().FlagSources.Data.Invalid) == 0
-	})
+	assert.Empty(t, harness.invalid())
 }
 
 // invalid is the problems of the files that the status lists once the round is over.
@@ -96,6 +94,15 @@ func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
 
 		run := restartSection(t, dir, cacheDir, keys, nil)
 		run.put(sectB, namedFlagDoc("fb", 7))
+
+		for range missingSkip + 1 {
+			if got, _ := run.flag("", "fb"); fmt.Sprint(got) == "7" {
+				break
+			}
+
+			run.poll(t)
+		}
+
 		run.wantServed(t, map[string]string{"fa": "1", "fb": "7"})
 	})
 }
@@ -115,11 +122,7 @@ func restartBothFiles(t *testing.T, after string) string {
 
 	doc := fileDocQuiet(dir, filepath.Join(t.TempDir(), "cache"))
 	first := startFlags(t, doc, secretOptions(nil), &flagStore{bubble: true})
-	first.pollUntil(t, "both flags are served", func() bool {
-		_, ok := first.flag(keyOne, "fb")
-
-		return ok
-	})
+	first.awaitGeneration(t, 1)
 	require.Equal(t, map[string]string{"fa": "1", "fb": "2"}, first.answers(keyOne, "fa", "fb"))
 	stop(t, first)
 
@@ -222,7 +225,15 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 		assert.Equal(t, tt.wantInvalid, run.invalid())
 
 		run.put(segmentsFile, []byte(segmentsA))
-		run.poll(t)
+
+		for range missingSkip + 1 {
+			if len(run.invalid()) == 0 {
+				break
+			}
+
+			run.poll(t)
+		}
+
 		wantWell(t, run.rig)
 	})
 }
@@ -297,11 +308,17 @@ func TestCore_SegmentsFileColdStartRefuses(t *testing.T) {
 		assert.Equal(t, tt.wantInvalid, harness.invalid())
 
 		put(tt.fixKey, []byte(segmentsA))
-		harness.pollUntil(t, "the flag set is served", func() bool {
-			_, route = harness.core.Holder().Load().Route(tt.apiKey)
 
-			return route == flagruntime.RouteFlagSet
-		})
+		for range missingSkip + 1 {
+			if _, r := harness.core.Holder().Load().Route(tt.apiKey); r == flagruntime.RouteFlagSet {
+				break
+			}
+
+			harness.poll(t)
+		}
+
+		_, route = harness.core.Holder().Load().Route(tt.apiKey)
+		require.Equal(t, flagruntime.RouteFlagSet, route)
 		assert.Equal(t, map[string]string{"f": "1"}, harness.answers(tt.apiKey, "f"))
 		wantWell(t, harness)
 	})

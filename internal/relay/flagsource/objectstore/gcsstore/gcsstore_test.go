@@ -1183,6 +1183,93 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 	}
 }
 
+type headerRecorder struct {
+	next        http.RoundTripper
+	traceparent string
+	calls       int
+	mu          sync.Mutex
+}
+
+func (r *headerRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	r.mu.Lock()
+	r.calls++
+	r.traceparent = req.Header.Get("Traceparent")
+	r.mu.Unlock()
+
+	resp, err := r.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return resp, nil
+}
+
+// TestNew_RoundTripper checks that Config.RoundTripper routes GCS requests through memory, keeps the tracing wrapper
+// around it, and a nil transport leaves the store using its own transport.
+func TestNew_RoundTripper(t *testing.T) {
+	t.Parallel()
+
+	const gcsTestEndpoint = "https://gcs.test/storage/v1/"
+
+	server, err := fakestorage.NewServerWithOptions(fakestorage.Options{NoListener: true})
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
+
+	server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: gcsBucket})
+	server.CreateObject(fakestorage.Object{
+		BucketName: gcsBucket, Name: keyYAML, Content: []byte("from gcs memory"),
+	})
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	wire := &headerRecorder{next: server.HTTPClient().Transport}
+
+	store, err := gcsstore.New(t.Context(), &gcsstore.Config{
+		Bucket:       gcsBucket,
+		Endpoint:     gcsTestEndpoint,
+		Tracing:      tracing.New(provider, nil, nil),
+		RoundTripper: wire,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
+
+	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "from gcs memory", string(got.Bytes))
+
+	wire.mu.Lock()
+	calls, traceparent := wire.calls, wire.traceparent
+	wire.mu.Unlock()
+
+	assert.Equal(t, 1, calls)
+	assert.NotEmpty(t, traceparent, "the request carries the trace context")
+	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
+
+	plain, err := gcsstore.New(t.Context(), &gcsstore.Config{
+		Bucket:   gcsBucket,
+		Endpoint: gcsTestEndpoint,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, plain.Close(context.Background())) })
+
+	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
+	require.Error(t, err, "its own transport cannot reach gcs.test")
+
+	wire.mu.Lock()
+	assert.Equal(t, 1, wire.calls, "the nil transport did not reach the recorded transport")
+	wire.mu.Unlock()
+
+	_, err = gcsstore.New(t.Context(), &gcsstore.Config{
+		Bucket:   gcsBucket,
+		Endpoint: gcsTestEndpoint,
+		Client:   map[string]any{"proxy": "x"},
+	})
+	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+}
+
 func cloudSecret() string {
 	return testsecret.Decode("UzNDUjNULVZBTFVFLTAxMjM0NTY3ODk=")
 }

@@ -3,7 +3,6 @@ package relaycore_test
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,10 +17,6 @@ import (
 )
 
 const (
-	// sectionPolls bounds the passes a test waits for a state that must come (a missing file is asked for again after
-	// at most eight passes); it is a failure bound, never a pause.
-	sectionPolls = 12
-
 	sectA      = "a.yaml"
 	sectB      = "b.yaml"
 	sectC      = "c.yaml"
@@ -123,36 +118,15 @@ func (r *rig) answers(apiKey string, names ...string) map[string]string {
 	return got
 }
 
-// pollUntil makes rounds until the condition holds; a missing file is asked for again after at most eight passes, so
-// the bound is a failure bound, never a pause.
-func (r *rig) pollUntil(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-
-	for range sectionPolls {
-		if ok() {
-			return
-		}
-
-		r.poll(t)
-	}
-
-	require.True(t, ok(), what)
-}
-
-// wantValue polls the file source until the flag of the default flag set evaluates to the value (nil: not served).
+// wantValue asserts that the flag of the default flag set evaluates to want now.
 func (s *sectionRig) wantValue(t *testing.T, name string, want any) {
 	t.Helper()
 
-	wantText := fmt.Sprint(want)
-
-	s.pollUntil(t, "flag "+name+" serves "+wantText, func() bool {
-		got, _ := s.flag("", name)
-
-		return fmt.Sprint(got) == wantText
-	})
+	got, _ := s.flag("", name)
+	assert.Equal(t, fmt.Sprint(want), fmt.Sprint(got))
 }
 
-// wantServed polls the file source until the default flag set answers as wanted for each flag of it.
+// wantServed asserts that the default flag set answers as wanted for each flag of it.
 func (s *sectionRig) wantServed(t *testing.T, want map[string]string) {
 	t.Helper()
 
@@ -161,7 +135,6 @@ func (s *sectionRig) wantServed(t *testing.T, want map[string]string) {
 		names = append(names, name)
 	}
 
-	s.pollUntil(t, "the flags are served", func() bool { return maps.Equal(want, s.answers("", names...)) })
 	assert.Equal(t, want, s.answers("", names...))
 }
 
@@ -193,6 +166,16 @@ func TestCore_FlagsSection_ColdStartFailingFile(t *testing.T) {
 		assert.Equal(t, 2, data.Flags)
 
 		sect.put(tt.key, namedFlagDoc("fl", 5))
+
+		// a file that was missing is skipped for up to missingSkip passes before being asked for again
+		for range missingSkip + 1 {
+			if _, ok := sect.flag("", "fl"); ok {
+				break
+			}
+
+			sect.poll(t)
+		}
+
 		sect.wantServed(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"})
 	})
 }
@@ -225,7 +208,7 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 
 		tt.fail(t, sect)
 		sect.put(sectA, namedFlagDoc("fa", 10))
-
+		sect.poll(t)
 		sect.wantServed(t, map[string]string{"fa": "10", "fb": "2", "fc": "3"})
 
 		// the failed file recovers with new content
@@ -235,6 +218,15 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 		}
 
 		sect.put(sectB, namedFlagDoc("fb", 20))
+
+		for range missingSkip + 1 {
+			if got, _ := sect.flag("", "fb"); fmt.Sprint(got) == "20" {
+				break
+			}
+
+			sect.poll(t)
+		}
+
 		sect.wantServed(t, map[string]string{"fa": "10", "fb": "20", "fc": "3"})
 	})
 }
@@ -261,6 +253,15 @@ func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing
 		sect.wantValue(t, "dup", 2)
 
 		sect.put(sectB, namedFlagDoc("dup", 3))
+
+		for range missingSkip + 1 {
+			if got, _ := sect.flag("", "dup"); fmt.Sprint(got) == "3" {
+				break
+			}
+
+			sect.poll(t)
+		}
+
 		sect.wantValue(t, "dup", 3)
 	})
 }
@@ -278,6 +279,7 @@ func TestCore_FlagsSection_SegmentsFileFailureKeepsLastGood(t *testing.T) {
 
 		sect.put("s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"))
 		sect.put(sectA, fmt.Appendf(nil, query, 2))
+		sect.poll(t)
 		sect.wantValue(t, "f", 2)
 
 		// the segments of the failed file are the last good ones: the user is still a member (the variation of the flag
@@ -308,7 +310,7 @@ func TestCore_FlagsSection_RemovedFileIsDropped(t *testing.T) {
 		doc := "version: 2\nconnections:\n  src: {type: file, path: " + sect.dir + "}\nflags:\n  sources:\n" +
 			"    - {connection: src, key: a.yaml}\nflagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
 		require.NoError(t, sect.core.Reload(parse(t, doc, opts)))
-
+		sect.poll(t)
 		sect.wantServed(t, map[string]string{"fa": "1", "fb": notServed})
 		_, route := sect.core.Holder().Load().Route("")
 		assert.Equal(t, flagruntime.RouteFlagSet, route)
@@ -328,18 +330,21 @@ func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
 			"  - {key: flags/late.yaml}\n  - {key: flags/c.yaml}\n"))
 
 		harness := startFlags(t, fileDocQuiet(dir, ""), secretOptions(nil), &flagStore{bubble: true})
-		harness.pollUntil(t, "the readable files are served", func() bool {
-			return harness.answers(keyOne, "fa")["fa"] != notServed
-		})
+		harness.awaitGeneration(t, 1)
 
 		want := map[string]string{"fa": "1", "fc": "3", "fl": notServed}
 		assert.Equal(t, want, harness.answers(keyOne, "fa", "fc", "fl"))
 		assert.True(t, harness.core.Status().FlagSources.Data.Ready)
 
 		put("flags/late.yaml", namedFlagDoc("fl", 5))
-		harness.pollUntil(t, "the late file joins", func() bool {
-			return harness.answers(keyOne, "fl")["fl"] != notServed
-		})
+
+		for range missingSkip + 1 {
+			if harness.answers(keyOne, "fl")["fl"] != notServed {
+				break
+			}
+
+			harness.poll(t)
+		}
 
 		assert.Equal(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"}, harness.answers(keyOne, "fa", "fc", "fl"))
 	})

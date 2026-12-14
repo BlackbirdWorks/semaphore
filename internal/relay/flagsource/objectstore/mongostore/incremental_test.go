@@ -45,6 +45,7 @@ func (e *deltaEnv) loggedStore(t *testing.T) (*mongostore.Store, *lockedBuffer) 
 	return storeOn(t, e.srv.URI(), func(cfg *mongostore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: e.now}
 		cfg.Logger = logger
+		cfg.DialContext = e.srv.DialContext
 	}), out
 }
 

@@ -39,7 +39,8 @@ type deltaEnv struct {
 func newDeltaEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
-	srv := mongofake.New(t)
+	srv := mongofake.NewInMemory(t)
+	srv.SetClock(serverNow)
 	srv.Set(database, contractFile)
 	srv.Set(database, contractOther)
 	srv.AllowSnapshot(true)
@@ -70,6 +71,7 @@ func (e *deltaEnv) storeOn(t *testing.T) *mongostore.Store {
 
 	return storeOn(t, e.srv.URI(), func(cfg *mongostore.Config) {
 		cfg.Timing = deltaset.Config{Elapsed: e.now}
+		cfg.DialContext = e.srv.DialContext
 	})
 }
 
@@ -221,5 +223,6 @@ func TestStore_DeltaContract(t *testing.T) {
 		env := newDeltaEnv(t)
 
 		return fixtureOf(&contractAdapter{env: env, t: t, store: env.storeOn(t), file: contractFile})
-	}, storetest.WithEarlyFullRead("the statement counts a document without a Date updatedAt: no delta is applied"))
+	}, storetest.WithEarlyFullRead("the statement counts a document without a Date updatedAt: no delta is applied"),
+		storetest.WithSynctest())
 }
