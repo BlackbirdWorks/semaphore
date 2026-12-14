@@ -258,6 +258,32 @@ func (a *Accelerator) Run(ctx context.Context) error {
 	return nil
 }
 
+// Status returns the state and the counts. It never blocks.
+func (a *Accelerator) Status() Status {
+	state, _ := a.state.Load().(string)
+
+	status := Status{
+		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
+		Restarts:     a.restarts.Load(),
+		DeleteErrors: a.deleteErrors.Load(),
+		Messages: map[string]uint64{
+			ResultMatched: a.messages[outcomeMatched].Load(), ResultSkipped: a.messages[outcomeSkipped].Load(),
+			ResultMalformed: a.messages[outcomeMalformed].Load(),
+		},
+		Polls: map[string]uint64{PollRequested: a.polls[0].Load(), PollUnneeded: a.polls[1].Load()},
+	}
+
+	if last := a.lastMessage.Load(); last != 0 {
+		status.LastMessage = time.Unix(0, last).UTC()
+	}
+
+	if last := a.lastDelete.Load(); last != 0 {
+		status.LastDeleteError = time.Unix(0, last).UTC()
+	}
+
+	return status
+}
+
 // runLoops runs the two loops until ctx ends or one of them panics, and tells whether a panic ended them.
 func (a *Accelerator) runLoops(ctx context.Context) bool {
 	var (
@@ -286,32 +312,6 @@ func (a *Accelerator) runLoops(ctx context.Context) bool {
 	requester.Wait()
 
 	return panicked.Load() && ctx.Err() == nil
-}
-
-// Status returns the state and the counts. It never blocks.
-func (a *Accelerator) Status() Status {
-	state, _ := a.state.Load().(string)
-
-	status := Status{
-		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
-		Restarts:     a.restarts.Load(),
-		DeleteErrors: a.deleteErrors.Load(),
-		Messages: map[string]uint64{
-			ResultMatched: a.messages[outcomeMatched].Load(), ResultSkipped: a.messages[outcomeSkipped].Load(),
-			ResultMalformed: a.messages[outcomeMalformed].Load(),
-		},
-		Polls: map[string]uint64{PollRequested: a.polls[0].Load(), PollUnneeded: a.polls[1].Load()},
-	}
-
-	if last := a.lastMessage.Load(); last != 0 {
-		status.LastMessage = time.Unix(0, last).UTC()
-	}
-
-	if last := a.lastDelete.Load(); last != 0 {
-		status.LastDeleteError = time.Unix(0, last).UTC()
-	}
-
-	return status
 }
 
 // safely runs a loop of the accelerator and keeps a panic inside it from reaching the process: the guard logs it with

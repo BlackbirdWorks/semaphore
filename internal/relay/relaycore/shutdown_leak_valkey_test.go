@@ -21,6 +21,8 @@ import (
 func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 	t.Parallel()
 
+	const segmentsKey = "segments" + "/s.yaml"
+
 	const segmentsFile = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n" +
 		"  - {name: beta, connection: audiences, mode: lookup, key: seg:beta, version: {key: seg:beta:version, interval: 1s}}\n" +
 		"  - {name: snap, connection: audiences, mode: snapshot, key: seg:snap, version: {key: seg:snap:version, interval: 1s}}\n"
@@ -60,8 +62,8 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 
 				for name, content := range map[string]string{
 					"flags/a.yaml":      targetingFlag,
-					"segments/s.yaml":   segmentsFile,
-					"flagsets/one.yaml": "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: segments/s.yaml}\n",
+					segmentsKey:   segmentsFile,
+					"flagsets/one.yaml": "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\nsegments:\n  - {key: " + segmentsKey + "}\n",
 				} {
 					server.CreateObject(fakestorage.Object{
 						BucketName: gcsFlagBucket, Name: name, Content: []byte(content),

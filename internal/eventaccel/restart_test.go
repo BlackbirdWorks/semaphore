@@ -147,7 +147,7 @@ func newRestartAccelerator(t *testing.T, queue eventaccel.Queue, poller eventacc
 	return acc
 }
 
-var event = s3Event("ObjectCreated:Put", key, etagABC)
+func event() string { return s3Event("ObjectCreated:Put", key, etagABC) }
 
 // TestAccelerator_RestartsAfterAPanic: a panic in a loop is logged once with its type and stack, never its value, and
 // the accelerator starts again after a pause that grows, is bounded, and is short again after progress.
@@ -163,7 +163,7 @@ func TestAccelerator_RestartsAfterAPanic(t *testing.T) {
 		return out
 	}
 
-	ms := time.Millisecond
+	milli := time.Millisecond
 
 	tests := []struct {
 		name         string
@@ -174,22 +174,22 @@ func TestAccelerator_RestartsAfterAPanic(t *testing.T) {
 		{
 			name:         "one panic: running again after the first pause",
 			script:       panics(1),
-			wantReceives: []time.Duration{0, 500 * ms},
+			wantReceives: []time.Duration{0, 500 * milli},
 			wantRestarts: 1,
 		},
 		{
 			name:   "a panic at every receive: the pause doubles up to the bound and stays there",
 			script: panics(9),
 			wantReceives: []time.Duration{
-				0, 500 * ms, 1500 * ms, 3500 * ms, 7500 * ms, 15500 * ms, 31500 * ms, 61500 * ms, 91500 * ms, 121500 * ms,
+				0, 500 * milli, 1500 * milli, 3500 * milli, 7500 * milli, 15500 * milli, 31500 * milli, 61500 * milli, 91500 * milli, 121500 * milli,
 			},
 			wantRestarts: 9,
 		},
 		{
 			name:   "a batch that was deleted makes the next pause short again",
-			script: []action{{panics: true}, {messages: []string{event}}, {panics: true}, {panics: true}},
+			script: []action{{panics: true}, {messages: []string{event()}}, {panics: true}, {panics: true}},
 			// the batch at 500ms is progress: the panic that follows waits 500ms, not 1s; the one after waits 1s
-			wantReceives: []time.Duration{0, 500 * ms, 500 * ms, 1000 * ms, 2000 * ms},
+			wantReceives: []time.Duration{0, 500 * milli, 500 * milli, 1000 * milli, 2000 * milli},
 			wantRestarts: 3,
 		},
 	}
@@ -265,7 +265,7 @@ func TestAccelerator_StateWhileRestarting(t *testing.T) {
 
 		assert.Equal(t, eventaccel.StateListening, acc.Status().State)
 
-		queue.live <- []string{event}
+		queue.live <- []string{event()}
 		time.Sleep(eventaccel.MinMinInterval)
 		synctest.Wait()
 
@@ -327,7 +327,7 @@ func TestAccelerator_NoEventIsAppliedOld(t *testing.T) {
 				source.poll()
 
 				if tt.redelivered {
-					queue.live <- []string{event}
+					queue.live <- []string{event()}
 					time.Sleep(eventaccel.MinMinInterval)
 					synctest.Wait()
 				}
@@ -396,9 +396,9 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 			synctest.Wait()
 
 			select {
-			case queue.live <- []string{event}:
+			case queue.live <- []string{event()}:
 			case <-time.After(time.Minute):
-				t.Fatal("the accelerator did not read the queue again")
+				require.FailNow(t, "the accelerator did not read the queue again")
 			}
 
 			time.Sleep(10 * time.Second)
@@ -414,7 +414,7 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 
 		// the source answers again and the next event is served fast
 		source.current.Store("v9")
-		queue.live <- []string{event}
+		queue.live <- []string{event()}
 		time.Sleep(10 * time.Second)
 		synctest.Wait()
 
