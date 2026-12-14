@@ -456,7 +456,11 @@ func (q *panicQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) 
 	now := q.active.Add(1)
 	defer q.active.Add(-1)
 
-	for peak := q.most.Load(); now > peak && !q.most.CompareAndSwap(peak, now); peak = q.most.Load() {
+	for {
+		peak := q.most.Load()
+		if now <= peak || q.most.CompareAndSwap(peak, now) {
+			break
+		}
 	}
 
 	if q.calls.Add(1) <= q.limit {
@@ -468,7 +472,7 @@ func (q *panicQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) 
 	return nil, fmt.Errorf("receive: %w", ctx.Err())
 }
 
-func (q *panicQueue) Delete(context.Context, []eventaccel.Message) error { return nil }
+func (*panicQueue) Delete(context.Context, []eventaccel.Message) error { return nil }
 
 // TestAccelerator_OneReceiverAfterManyRestarts: a loop that fails ends the other one with it, so that 20 restarts leave
 // one receiver of the queue and no more, and none after Run returned.

@@ -41,8 +41,8 @@ func TestProbes_SourcePanicsBeforeAGoodRead(t *testing.T) {
 	noPanicValue(t, rig, "before the first good read")
 }
 
-// A flag source that panics at every read, after a good read: the relay stays ready, says degraded, serves the last good
-// flags and shows the source failing, with no panic value in any answer; a good pass makes it serving again.
+// A flag source that panics at every read, after a good read: the relay stays ready, says degraded, serves the last
+// good flags and shows the source failing, with no panic value in any answer; good passes make it serving again.
 func TestProbes_SourcePanicsAfterAGoodRead(t *testing.T) {
 	t.Parallel()
 

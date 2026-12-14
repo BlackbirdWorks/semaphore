@@ -429,6 +429,8 @@ type v2Options struct {
 	// tracer, when set, is the tracer provider of the relay: the core builds its clients with it and the server traces
 	// the requests with it, as the startup wiring does with the provider of the OpenTelemetry service.
 	tracer *sdktrace.TracerProvider
+	// listPanics, when set, makes the listing of every store that can list panic with panicMarker while it holds true.
+	listPanics *atomic.Bool
 	// usage adds an exporter of event type usage to the file, and drives its windows: nil adds none.
 	usage *usageOptions
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
@@ -461,8 +463,6 @@ type v2Options struct {
 	raw bool
 	// bulkNames makes the metric of the bulk evaluations count by flag name.
 	bulkNames bool
-	// listPanics, when set, makes the listing of every store that can list panic with panicMarker while it holds true.
-	listPanics *atomic.Bool
 }
 
 // usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
@@ -720,9 +720,9 @@ func (p *panicLister) List(ctx context.Context, req objectstore.ListRequest) (ob
 	return got, nil
 }
 
-// panicWhileSet makes the stores that can list panic while on is true; nil changes nothing.
-func panicWhileSet(cfg *polling.Config, on *atomic.Bool) {
-	if on == nil {
+// panicWhileSet makes the stores that can list panic while active is true; nil changes nothing.
+func panicWhileSet(cfg *polling.Config, active *atomic.Bool) {
+	if active == nil {
 		return
 	}
 
@@ -731,7 +731,7 @@ func panicWhileSet(cfg *polling.Config, on *atomic.Bool) {
 			continue
 		}
 
-		backend.Lister = &panicLister{Lister: backend.Lister, on: on}
+		backend.Lister = &panicLister{Lister: backend.Lister, on: active}
 		cfg.Backends[name] = backend
 	}
 }
