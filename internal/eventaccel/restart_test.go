@@ -442,3 +442,80 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 		require.NoError(t, <-done)
 	})
 }
+
+// panicQueue panics at each of its first limit receives, then waits for the end of the
+// context; it counts the receives that are in flight, so that a receiver that outlived a restart shows.
+type panicQueue struct {
+	limit  int64
+	calls  atomic.Int64
+	active atomic.Int64
+	most   atomic.Int64
+}
+
+func (q *panicQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
+	now := q.active.Add(1)
+	defer q.active.Add(-1)
+
+	for peak := q.most.Load(); now > peak && !q.most.CompareAndSwap(peak, now); peak = q.most.Load() {
+	}
+
+	if q.calls.Add(1) <= q.limit {
+		panic(panicText)
+	}
+
+	<-ctx.Done()
+
+	return nil, fmt.Errorf("receive: %w", ctx.Err())
+}
+
+func (q *panicQueue) Delete(context.Context, []eventaccel.Message) error { return nil }
+
+// TestAccelerator_OneReceiverAfterManyRestarts: a loop that fails ends the other one with it, so that 20 restarts leave
+// one receiver of the queue and no more, and none after Run returned.
+func TestAccelerator_OneReceiverAfterManyRestarts(t *testing.T) {
+	t.Parallel()
+
+	const restarts = 20
+
+	synctest.Test(t, func(t *testing.T) {
+		queue := &panicQueue{limit: restarts}
+
+		var logs lockedBuffer
+
+		acc := newRestartAccelerator(t, queue, &sourceModel{}, &logs)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+
+		go func() { done <- acc.Run(ctx) }()
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+
+		assert.Equal(t, uint64(restarts), acc.Status().Restarts)
+		assert.Equal(t, int64(1), queue.active.Load(), "one receiver while running")
+		assert.Equal(t, int64(1), queue.most.Load(), "never two at once")
+
+		cancel()
+		require.NoError(t, <-done)
+		assert.Equal(t, int64(0), queue.active.Load(), "none after Run returned")
+	})
+}
+
+// TestAccelerator_RunWithEndedContext: a context that ended before Run starts reads nothing and returns nil.
+func TestAccelerator_RunWithEndedContext(t *testing.T) {
+	t.Parallel()
+
+	queue := newScriptQueue(nil)
+
+	var logs lockedBuffer
+
+	acc := newRestartAccelerator(t, queue, &sourceModel{}, &logs)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.NoError(t, acc.Run(ctx))
+	assert.Empty(t, queue.receiveTimes())
+	assert.Equal(t, eventaccel.StateStopped, acc.Status().State)
+}

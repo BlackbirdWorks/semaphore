@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -460,6 +461,8 @@ type v2Options struct {
 	raw bool
 	// bulkNames makes the metric of the bulk evaluations count by flag name.
 	bulkNames bool
+	// listPanics, when set, makes the listing of every store that can list panic with panicMarker while it holds true.
+	listPanics *atomic.Bool
 }
 
 // usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
@@ -620,6 +623,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			cfg.Concurrency = 1
 
 			holdFirstLook(cfg, firstLook)
+			panicWhileSet(cfg, opts.listPanics)
 		},
 	}
 
@@ -688,6 +692,46 @@ func holdFirstLook(cfg *polling.Config, open <-chan struct{}) {
 		}
 
 		backend.Lister = &heldLister{Lister: backend.Lister, open: open}
+		cfg.Backends[name] = backend
+	}
+}
+
+// panicMarker is the value of the panic of a [panicLister]; no answer of the relay may carry it.
+const panicMarker = "marker-of-the-panic-value"
+
+// panicLister is a lister that panics while on is true.
+type panicLister struct {
+	objectstore.Lister
+
+	on *atomic.Bool
+}
+
+// List panics while on is true, else lists.
+func (p *panicLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	if p.on.Load() {
+		panic(panicMarker)
+	}
+
+	got, err := p.Lister.List(ctx, req)
+	if err != nil {
+		return got, fmt.Errorf("list: %w", err)
+	}
+
+	return got, nil
+}
+
+// panicWhileSet makes the stores that can list panic while on is true; nil changes nothing.
+func panicWhileSet(cfg *polling.Config, on *atomic.Bool) {
+	if on == nil {
+		return
+	}
+
+	for name, backend := range cfg.Backends {
+		if backend.Lister == nil {
+			continue
+		}
+
+		backend.Lister = &panicLister{Lister: backend.Lister, on: on}
 		cfg.Backends[name] = backend
 	}
 }
@@ -793,6 +837,8 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 	tb.Helper()
 
 	switch {
+	case opts.listPanics != nil && opts.listPanics.Load():
+		// the first pass panics: there is no generation to wait for
 	case opts.raw:
 		ctx, cancel := context.WithCancel(tb.Context())
 		defer cancel()

@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // schedule is the hand-off of the changes that time makes: a flag whose scheduled step took effect, or whose
@@ -193,38 +195,18 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 // the loop of the engine, and at the start of the queuing of a swap, so that a step that fell in the window of a round
 // is merged with the change of the swap and not lost. A change computed on a flag set that a swap replaced is computed
 // again on the new flag set for the same window; one for a flag set that is gone is dropped.
-func (e *Engine) takeScheduled() {
+func (e *Engine) takeScheduled(ctx context.Context) {
 	e.sched.mu.Lock()
 	pending := e.sched.pending
 	e.sched.pending = nil
 	e.sched.mu.Unlock()
 
-	// the list is detached before the work, so a panic (the guard of the caller recovers it) must not take the rest of
-	// it along: the items after the one that failed go back in front of the list and the loop is woken for them. The one
-	// that failed is dropped: taken again it would fail again at every wake. The next change of its flag set computes
-	// it anew.
-	next, finished := 0, false
-
-	defer func() {
-		if finished || next+1 >= len(pending) {
-			return
-		}
-
-		e.sched.mu.Lock()
-		e.sched.pending = append(pending[next+1:len(pending):len(pending)], e.sched.pending...)
-		e.sched.mu.Unlock()
-
-		select {
-		case e.sched.wake <- struct{}{}:
-		default:
-		}
-	}()
-
-	for next = range pending {
-		e.takeOne(&pending[next])
+	// each item runs under its own guard: a panic on one (logged by the guard, never its value) drops that item, taken
+	// again it would fail again at every wake, and the items after it are queued as usual. The next change of its flag
+	// set computes it anew.
+	for idx := range pending {
+		_ = panicguard.Call(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) })
 	}
-
-	finished = true
 }
 
 // takeOne queues one change that a tick left (see [Engine.takeScheduled]).
