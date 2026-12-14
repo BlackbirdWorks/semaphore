@@ -69,8 +69,10 @@ type Provider struct {
 	// again.
 	metaCheck recheck
 	txCheck   recheck
+
 	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
 	revive reconnectState
+
 	txTries   atomic.Uint64
 	timeout   time.Duration
 	maxID     int
@@ -750,7 +752,8 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	p.admitMu.Lock()
 	p.closed.Store(true)
 	p.admitMu.Unlock()
-	p.revive.stopOnce.Do(func() { close(p.revive.stop) }) // a reconnect in flight ends now: Shutdown does not wait for it
+	// a reconnect in flight ends now: Shutdown does not wait for it
+	p.revive.stopOnce.Do(func() { close(p.revive.stop) })
 
 	var waitErr error
 
