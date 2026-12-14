@@ -14,7 +14,8 @@ import (
 const (
 	nonFiniteText = "NaN or infinity"
 	badKeyText    = "map key that JSON cannot carry"
-	// unencodableText is the reason of a value that is not one of the kinds that the readers give: the encoder refuses it
+	// unencodableText is the reason of a value that is not one of the kinds that the readers give: the encoder refuses
+	// it.
 	unencodableText = "JSON cannot carry"
 )
 
@@ -47,7 +48,11 @@ func TestInternalFlag_IsValid_UnservableValues(t *testing.T) {
 		{name: "a NaN under an integer key", value: map[any]any{1: math.NaN()}, wantErr: nonFiniteText},
 		{name: "a typed list with a NaN", value: []float64{1, math.NaN()}, wantErr: unencodableText},
 		{name: "a typed map with an infinity", value: map[string]float64{"a": math.Inf(1)}, wantErr: unencodableText},
-		{name: "a list of typed maps with a NaN", value: []any{map[string]float64{"a": math.NaN()}}, wantErr: unencodableText},
+		{
+			name:    "a list of typed maps with a NaN",
+			value:   []any{map[string]float64{"a": math.NaN()}},
+			wantErr: unencodableText,
+		},
 		{name: "a typed map with a boolean key", value: map[bool]any{true: 1}, wantErr: unencodableText},
 		{name: "a NaN behind a pointer", value: new(math.NaN()), wantErr: unencodableText},
 		{name: "a date out of the range of JSON", value: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), wantErr: unencodableText},

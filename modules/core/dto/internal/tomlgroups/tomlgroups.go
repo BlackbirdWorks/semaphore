@@ -1,5 +1,5 @@
-// Package tomlgroups cuts a TOML flag file into groups of flags, so that the decoder of the library, which looks a table
-// up among its siblings by a scan, reads n flags in n times the size of a group and not in n squared steps. It is for
+// Package tomlgroups cuts a TOML flag file into groups of flags, so that the decoder of the library, which looks a
+// table up among its siblings by a scan, reads n flags in n times the size of a group and not in n squared steps. It is for
 // the loader of the flag files only: its rules (a flag is a top-level table, one run per flag) are those of a flag
 // file, and the cuts of a file may change with the library that reads it.
 package tomlgroups

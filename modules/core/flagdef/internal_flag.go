@@ -276,7 +276,8 @@ func unservable(value any) error {
 }
 
 // unencodable is the error of a value of a kind that no reader gives (a date, a typed list or map, a pointer: a value
-// built in code, or a date that the readers keep as it is) that the encoder of the answers refuses, nil when it writes it.
+// built in code, or a date that the readers keep as it is) that the encoder of the answers refuses, and nil when the
+// encoder writes it.
 func unencodable(value any) error {
 	_, err := jsonkit.Marshal(value)
 	if err != nil {
