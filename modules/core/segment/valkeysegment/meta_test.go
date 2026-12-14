@@ -265,7 +265,9 @@ func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
 		"lookup":  {Key: "seg:{lookup}"},
 	}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
+	prov, err := valkeysegment.Dial(
+		srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout},
+	)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
@@ -430,6 +432,7 @@ func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
 
 	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
 		Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+		Timeout:  callTimeout,
 	})
 	require.NoError(t, err)
 

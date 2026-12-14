@@ -37,7 +37,9 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 	segs["keyed"] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:"}
 	segs["nover"] = valkeysegment.SegmentOptions{}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss})
+	prov, err := valkeysegment.Dial(
+		srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss, Timeout: callTimeout},
+	)
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
@@ -381,7 +383,9 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 				snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
 			}
 
-			prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs})
+			prov, err := valkeysegment.Dial(
+				srv.clientOption(), &valkeysegment.Options{Segments: segs, Timeout: callTimeout},
+			)
 			require.NoError(t, err)
 
 			t.Cleanup(func() {
@@ -463,7 +467,7 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(
 				srv.clientOption(),
-				&valkeysegment.Options{Segments: tt.segs, Atomic: new(false)},
+				&valkeysegment.Options{Segments: tt.segs, Atomic: new(false), Timeout: callTimeout},
 			)
 			require.NoError(t, err)
 
