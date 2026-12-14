@@ -3,6 +3,7 @@ package flagdef
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"math"
 	"slices"
@@ -28,6 +29,8 @@ var (
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
 	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
+	errNonStringKey            = errors.New("a map key that JSON cannot carry (only a string or an integer can be one)")
+	errUnencodable             = errors.New("a value that JSON cannot carry")
 )
 
 const (
@@ -226,8 +229,9 @@ func validateVariationTypes(variations map[string]*any) error {
 			return fmt.Errorf("%w: %s", errNilValueForVariation, name)
 		}
 
-		if nonFinite(*value) {
-			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		err := unservable(*value)
+		if err != nil {
+			return fmt.Errorf("variation %s: %w", name, err)
 		}
 
 		currentType := evalcore.JSONTypeExtractor(*value)
@@ -246,32 +250,85 @@ func validateVariationTypes(variations map[string]*any) error {
 	return nil
 }
 
-// nonFinite is whether value is, or holds in a list or a map, a NaN or an infinity. A YAML flag file spells them (.nan,
-// .inf) and a TOML one (nan, inf); an answer that carries one cannot be encoded, and one such flag would make the
-// answers that hold every flag of its set fail.
-func nonFinite(value any) bool {
+// unservable is why value cannot be put in an answer, or nil when it can: a NaN or an infinity (a YAML flag file spells
+// them .nan, .inf; a TOML one nan, inf), or a map in a list or a map with a key that JSON cannot write as the name of a
+// member (YAML reads {~: a}, {true: a} and {1.5: a} as such a map; an integer key is written as its digits). An answer
+// that carries one cannot be encoded, and one such flag would make the answers that hold every flag of its set fail.
+// One walk finds both.
+func unservable(value any) error {
 	switch typed := value.(type) {
 	case float64:
-		return math.IsNaN(typed) || math.IsInf(typed, 0)
+		return finiteOrErr(typed)
 	case float32:
-		return math.IsNaN(float64(typed)) || math.IsInf(float64(typed), 0)
+		return finiteOrErr(float64(typed))
 	case []any:
-		return slices.ContainsFunc(typed, nonFinite)
+		return anyUnservable(slices.Values(typed))
 	case map[string]any:
-		for _, item := range typed {
-			if nonFinite(item) {
-				return true
+		return anyUnservable(maps.Values(typed))
+	case map[any]any:
+		// YAML gives a map with only string keys as map[string]any: this one has a key of another kind
+		return anyKeysUnservable(typed)
+	case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return nil
+	}
+
+	return unencodable(value)
+}
+
+// unencodable is the error of a value of a kind that no reader gives (a date, a typed list or map, a pointer: a value
+// built in code, or a date that the readers keep as it is) that the encoder of the answers refuses, and nil when the
+// encoder writes it.
+func unencodable(value any) error {
+	_, err := jsonkit.Marshal(value)
+	if err != nil {
+		return errUnencodable
+	}
+
+	return nil
+}
+
+// anyKeysUnservable is why a map with keys of any kind cannot be put in an answer: a key that the encoder cannot write
+// as the name of a member (the encoder writes an integer as its digits and a timestamp, which YAML reads from an
+// unquoted date, as its text; a null, a boolean and a float are not written; the encoder decides for a kind of key that
+// is not an integer or a string), or a value in it that cannot be.
+func anyKeysUnservable(items map[any]any) error {
+	for key, item := range items {
+		switch key.(type) {
+		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		default:
+			if unencodable(map[any]any{key: nil}) != nil {
+				return errNonStringKey
 			}
 		}
-	case map[any]any:
-		for _, item := range typed {
-			if nonFinite(item) {
-				return true
-			}
+
+		err := unservable(item)
+		if err != nil {
+			return err
 		}
 	}
 
-	return false
+	return nil
+}
+
+// finiteOrErr is the error of a NaN or an infinity, nil for any other number.
+func finiteOrErr(number float64) error {
+	if math.IsNaN(number) || math.IsInf(number, 0) {
+		return errNonFiniteNumber
+	}
+
+	return nil
+}
+
+// anyUnservable is the first reason that one of the items cannot be put in an answer.
+func anyUnservable(items iter.Seq[any]) error {
+	for item := range items {
+		err := unservable(item)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // IsValid is checking if the current flag is valid.
@@ -869,14 +926,15 @@ func cloneVariationValue(val any) any {
 	}
 }
 
-// checkFinite refuses a number that JSON cannot carry (NaN, infinity) in the metadata of the flag and in every
-// scheduled step: the variations and the metadata a step changes, and the percentages of its rules. A step is read
-// as late as the flag is answered, so a number in it would only fail then.
+// checkFinite refuses a value that JSON cannot carry (a NaN, an infinity, a map key that is not a string) in the
+// metadata of the flag and in every scheduled step: the variations and the metadata a step changes, and the
+// percentages of its rules. A step is read as late as the flag is answered, so a number in it would only fail then.
 func (f *InternalFlag) checkFinite() error {
 	if f.Metadata != nil {
 		for _, item := range *f.Metadata {
-			if nonFinite(item) {
-				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			err := unservable(item)
+			if err != nil {
+				return fmt.Errorf("metadata: %w", err)
 			}
 		}
 	}
@@ -905,15 +963,21 @@ func (f *InternalFlag) checkFinite() error {
 func stepFinite(step *ScheduledStep) error {
 	if step.Metadata != nil {
 		for _, item := range *step.Metadata {
-			if nonFinite(item) {
-				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			err := unservable(item)
+			if err != nil {
+				return fmt.Errorf("metadata: %w", err)
 			}
 		}
 	}
 
 	for name, value := range step.GetVariations() {
-		if value != nil && nonFinite(*value) {
-			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		if value == nil {
+			continue
+		}
+
+		err := unservable(*value)
+		if err != nil {
+			return fmt.Errorf("variation %s: %w", name, err)
 		}
 	}
 
@@ -923,25 +987,41 @@ func stepFinite(step *ScheduledStep) error {
 // rulesFinite refuses a percentage of a rule or of the default rule that is NaN or infinite, in the rule or in its
 // progressive rollout.
 func rulesFinite(rules []Rule, defaultRule *Rule) error {
-	if defaultRule != nil {
-		rules = append(slices.Clone(rules), *defaultRule)
+	for i := range rules {
+		err := ruleFinite(&rules[i])
+		if err != nil {
+			return err
+		}
 	}
 
-	for i := range rules {
-		for _, percentage := range rules[i].GetPercentages() {
-			if nonFinite(percentage) {
-				return fmt.Errorf("a percentage: %w", errNonFiniteNumber)
-			}
-		}
+	if defaultRule == nil {
+		return nil
+	}
 
-		if rules[i].ProgressiveRollout == nil {
+	return ruleFinite(defaultRule)
+}
+
+// ruleFinite is rulesFinite for one rule.
+func ruleFinite(rule *Rule) error {
+	for _, percentage := range rule.GetPercentages() {
+		err := unservable(percentage)
+		if err != nil {
+			return fmt.Errorf("a percentage: %w", err)
+		}
+	}
+
+	if rule.ProgressiveRollout == nil {
+		return nil
+	}
+
+	for _, end := range []*ProgressiveRolloutStep{rule.ProgressiveRollout.Initial, rule.ProgressiveRollout.End} {
+		if end == nil || end.Percentage == nil {
 			continue
 		}
 
-		for _, end := range []*ProgressiveRolloutStep{rules[i].ProgressiveRollout.Initial, rules[i].ProgressiveRollout.End} {
-			if end != nil && end.Percentage != nil && nonFinite(*end.Percentage) {
-				return fmt.Errorf("a progressive rollout percentage: %w", errNonFiniteNumber)
-			}
+		err := unservable(*end.Percentage)
+		if err != nil {
+			return fmt.Errorf("a progressive rollout percentage: %w", err)
 		}
 	}
 

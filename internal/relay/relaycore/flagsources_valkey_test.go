@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
@@ -149,6 +150,89 @@ func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
 			require.True(t, ok)
 			assert.Equal(t, "connections.other", buildErr.Path)
 			assert.Contains(t, err.Error(), "client.")
+		})
+	}
+}
+
+// A flag that holds a NaN, read from a valkey key as TOML text, is refused by its name and the other flags of the file
+// serve; a flag set file has no metadata: one that has it is refused whole, as a file with an unknown field, and its
+// NaN is never read.
+func TestFlagSourcesValkey_NonFiniteNumber(t *testing.T) {
+	const goodTOML = "[f.variations]\nv = 1\n[f.defaultRule]\nvariation = \"v\"\n"
+
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		set  string
+		flag string
+		// refused is the flags that the flag set must not hold
+		refused []string
+		// setRefused is a flag set file that is not read: it has no metadata field
+		setRefused bool
+	}{
+		{
+			name:    "a flag with a NaN in a variation, in TOML text",
+			set:     setFileOne,
+			flag:    goodTOML + "[bad.variations]\nv = nan\n[bad.defaultRule]\nvariation = \"v\"\n",
+			refused: []string{"bad"},
+		},
+		{
+			name: "a flag with an infinity in its metadata, in TOML text",
+			set:  setFileOne,
+			flag: goodTOML + "[bad.variations]\nv = 1\n[bad.defaultRule]\nvariation = \"v\"\n" +
+				"[bad.metadata]\nm = -inf\n",
+			refused: []string{"bad"},
+		},
+		{
+			name:       "a NaN in the metadata of the flag set file",
+			setRefused: true,
+			set:        "name: one\napiKeys: [key-one]\nmetadata: {m: .nan}\nflags:\n  - {key: flags/a.toml}\n",
+			flag:       goodTOML,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			stub.Put("flags/a.toml", tt.flag)
+			stub.Put("flagsets/one.yaml", strings.ReplaceAll(tt.set, "flags/a.yaml", "flags/a.toml"))
+
+			store := &flagStore{
+				env:    map[string]string{},
+				put:    func(key string, data []byte) { stub.Put(key, string(data)) },
+				remove: stub.Delete,
+				doc: "version: 2\nconnections:\n  src:\n    type: valkey\n    addresses: [\"" + stub.Address() + "\"]\n" +
+					quietTail(
+						"    - {connection: src, prefix: flagsets/}\n",
+						"",
+					),
+			}
+
+			harness := startFlags(t, store.doc, secretOptions(store.env), store)
+			harness.awaitGeneration(t, 1)
+
+			if tt.setRefused {
+				invalid := harness.core.Status().FlagSources.Data.Invalid
+				require.Len(t, invalid, 1)
+				assert.Equal(t, "not a flag set file: line 3: unknown field", invalid[0].Reason)
+				harness.wantServes(t, keyOne, flagruntime.RouteUnknown, nil)
+
+				return
+			}
+
+			harness.wantServes(t, keyOne, flagruntime.RouteFlagSet, 1)
+
+			set := harness.core.Holder().Load().FlagSets["one"]
+			require.NotNil(t, set)
+
+			for _, name := range tt.refused {
+				assert.NotContains(t, set.Flags, name)
+			}
+
+			assert.Contains(t, set.Flags, flagName)
 		})
 	}
 }
