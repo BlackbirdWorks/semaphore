@@ -12,7 +12,7 @@ import (
 )
 
 // DateForms is what a reader says when a date is not read.
-const DateForms = "expected a date: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, " +
+const DateForms = "expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, " +
 	"or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01"
 
 // ErrNotADate is the class of the error of a text that is not a date.

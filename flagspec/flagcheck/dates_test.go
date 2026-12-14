@@ -137,7 +137,8 @@ func TestCheck_Dates(t *testing.T) {
 				require.ErrorContains(t, decodeErr, flagspec.ErrNotADate.Error())
 
 				if tt.wantText != "" {
-					assert.Contains(t, checkErr.Error(), tt.wantText)
+					// the loader shows the text; the linter and the relay status name the place and never repeat it
+					assert.NotContains(t, checkErr.Error(), tt.wantText)
 					assert.Contains(t, decodeErr.Error(), tt.wantText)
 				}
 

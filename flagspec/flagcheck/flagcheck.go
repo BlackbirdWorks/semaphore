@@ -229,8 +229,10 @@ const maxMessage = 400
 // indexes: never a value); TOML has no such reader, so the decoder's own key and position are given.
 func (d *decodeError) dateFacts() string {
 	if d.format == "toml" {
-		// a TOML date that the file reader converted: its error names the flag, the field and the text
-		return stringsx.TruncateRunes(safeText(errors.Unwrap(d.err).Error()), maxMessage)
+		// the flag, as the loader names it, and the forms: the text of the date is not repeated here
+		flag := tomlFlagLabel.FindString(errors.Unwrap(d.err).Error())
+
+		return stringsx.TruncateRunes(safeText(flag), maxMessage) + ": " + flagspec.DateForms
 	}
 
 	_, _, err := flagspec.UnmarshalFlags(d.body, d.format)
@@ -249,10 +251,11 @@ func (d *decodeError) dateFacts() string {
 }
 
 var (
-	yamlLine   = regexp.MustCompile(`^line (\d+):`)
-	yamlSyntax = regexp.MustCompile(`yaml: line (\d+):`)
-	yamlTypeOf = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
-	goTypeName = regexp.MustCompile(`^[\w.*\[\]]+$`)
+	tomlFlagLabel = regexp.MustCompile(`^flag "(?:[^"\\]|\\.)*": `)
+	yamlLine      = regexp.MustCompile(`^line (\d+):`)
+	yamlSyntax    = regexp.MustCompile(`yaml: line (\d+):`)
+	yamlTypeOf    = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
+	goTypeName    = regexp.MustCompile(`^[\w.*\[\]]+$`)
 )
 
 // jsonKindName names the kind of the JSON value that a decoder could not read.

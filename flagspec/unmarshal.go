@@ -486,7 +486,7 @@ func (w *walker) walkDate(path *pathElem, node *yaml.Node) error {
 
 	_, err := ParseUTC(node.Value)
 	if err != nil {
-		return w.fail(path, node, DateForms+": "+strconv.Quote(node.Value))
+		return w.fail(path, node, DateForms) // the path and the line say where; the text of a date is not repeated
 	}
 
 	return nil
