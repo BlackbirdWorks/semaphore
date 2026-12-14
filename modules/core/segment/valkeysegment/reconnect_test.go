@@ -25,6 +25,9 @@ type reconnectRig struct {
 	clientOpt *valkey.ClientOption
 	slow      atomic.Bool
 	dials     atomic.Int64
+	// refuse is the number of dials, while slow, that fail at once; connected is the number of dials that went through.
+	refuse    atomic.Int64
+	connected atomic.Int64
 }
 
 func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
@@ -43,6 +46,10 @@ func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
 		rig.dials.Add(1)
 
 		if rig.slow.Load() {
+			if rig.refuse.Add(-1) >= 0 {
+				return nil, fmt.Errorf("dial: %w", net.ErrClosed)
+			}
+
 			select {
 			case <-time.After(handshake):
 			case <-ctx.Done():
@@ -50,7 +57,12 @@ func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
 			}
 		}
 
-		return dial(ctx, addr, dialer, cfg)
+		conn, err := dial(ctx, addr, dialer, cfg)
+		if err == nil {
+			rig.connected.Add(1)
+		}
+
+		return conn, err
 	}
 
 	return rig
@@ -272,6 +284,44 @@ func TestProvider_Contains_ACallerThatLeavesDuringAReconnectEndsAsCancelled(t *t
 
 		require.ErrorAs(t, prov.Contains(caller, lookups), &lookupErr)
 		assert.Equal(t, valkeysegment.ClassCanceled, lookupErr.Class)
+
+		require.NoError(t, prov.Shutdown(context.Background()))
+	})
+}
+
+// A reconnect that fails is made again until it connects or its time is up: a lookup that started the dial that the
+// reconnect joins can end it with its own, shorter deadline, and when the lookups have stopped (an open breaker holds
+// them back) nobody else would make the next try.
+func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReconnectRig(t, 3*time.Millisecond)
+		opts := baseOptions(nil)
+		opts.Timeout = 10 * time.Millisecond
+		opts.ConnectTimeout = time.Minute
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		lookups := []segment.Lookup{lk(segBeta, idAlice)}
+		require.NoError(t, prov.Contains(t.Context(), lookups))
+
+		rig.srv.Fail()
+
+		_ = prov.Contains(t.Context(), lookups)
+
+		rig.srv.Heal()
+		rig.slow.Store(true)
+		rig.refuse.Store(3) // the dial of each of the two lookups, and the first dial of the reconnect, fail at once
+
+		before := rig.connected.Load()
+
+		_ = prov.Contains(t.Context(), lookups)
+		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+
+		time.Sleep(10 * time.Second) // no lookup after this: the reconnect alone must connect
+
+		assert.Greater(t, rig.connected.Load(), before, "the reconnect repeated itself until the store accepted it")
 
 		require.NoError(t, prov.Shutdown(context.Background()))
 	})

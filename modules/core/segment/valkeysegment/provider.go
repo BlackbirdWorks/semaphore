@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -1499,7 +1500,35 @@ func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
 		}
 	}()
 
-	if steps := p.plan(lookups, &Observation{}); len(steps) > 0 {
-		p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
+	steps := p.plan(lookups, &Observation{})
+	if len(steps) == 0 {
+		return
 	}
+
+	for {
+		replies, _ := p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
+		if !connectionFailed(replies) {
+			return
+		}
+
+		// the call joined a dial that a lookup had started and that ended at the shorter deadline of that lookup, or
+		// the store refused: try again after the gap, until the connect timeout ends the reconnect
+		if poller.Wait(reconnectCtx, reviveGap, nil) != nil {
+			return
+		}
+	}
+}
+
+// connectionFailed reports whether a reply is an error of the connection, not an answer of the store: the connection
+// is not open yet.
+func connectionFailed(replies []reply) bool {
+	return slices.ContainsFunc(replies, func(rep reply) bool {
+		if rep.err == nil {
+			return false
+		}
+
+		_, answered := valkey.IsValkeyErr(rep.err)
+
+		return !answered
+	})
 }
