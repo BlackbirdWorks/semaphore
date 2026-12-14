@@ -159,7 +159,8 @@ func TestCore_FlagSourceMetrics_Rereads(t *testing.T) {
 
 			harness.start(t, parse(t, doc, opts), deps)
 			harness.settle(t)
-			harness.awaitGeneration(t, 1)
+			// the connections are independent: the first generation may hold only one of the flag sets
+			harness.awaitFirstPull(t)
 
 			// both series are exported at 0 before any event
 			text := scrape(t, registry)
