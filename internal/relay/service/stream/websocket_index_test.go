@@ -413,3 +413,88 @@ func TestWebsocketCloseEmptiesEveryFlagSet(t *testing.T) {
 	assert.Zero(t, stats.Writers)
 	assert.Zero(t, stats.Pending)
 }
+
+// A flag set that lost most of its clients keeps serving the rest and takes new ones: the index is rebuilt in a
+// smaller slice, and a client that leaves afterwards still finds its place in it.
+func TestWebsocketFlagSetShrinks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		peak      int
+		keepEvery int
+		newcomers int
+		leaving   int
+		wantAlive int
+	}{
+		{name: "most clients leave", peak: 400, keepEvery: 40, newcomers: 0, leaving: 0, wantAlive: 10},
+		{name: "new clients join after the shrink", peak: 400, keepEvery: 40, newcomers: 5, leaving: 0, wantAlive: 15},
+		{name: "clients leave after the shrink", peak: 400, keepEvery: 40, newcomers: 5, leaving: 7, wantAlive: 8},
+		{name: "a small flag set", peak: 20, keepEvery: 5, newcomers: 1, leaving: 1, wantAlive: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewWebsocketBroker()
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+			alive := registerPeak(t, svc, tt.peak, tt.keepEvery)
+
+			for i := range tt.newcomers {
+				conn := newMockConn()
+				registerActive(t, svc, conn, "a", "key-new-"+strconv.Itoa(i))
+
+				alive = append(alive, conn)
+			}
+
+			for _, conn := range alive[:tt.leaving] {
+				svc.Deregister(conn)
+			}
+
+			alive = alive[tt.leaving:]
+
+			svc.BroadcastChange("a", 1, genDiff(1))
+			waitIdle(t, svc)
+
+			assert.Len(t, alive, tt.wantAlive)
+
+			for i, conn := range alive {
+				assert.Equal(t, int64(1), conn.writes.Load(), "client %d", i)
+			}
+
+			stats := svc.Stats()
+
+			assert.Equal(t, uint64(tt.wantAlive), stats.Visited)
+			assert.GreaterOrEqual(t, stats.IndexSlots, tt.wantAlive)
+			assert.LessOrEqual(t, stats.IndexSlots, 4*max(tt.wantAlive, 16))
+		})
+	}
+}
+
+// registerPeak registers peak clients of the flag set "a" at once, then lets all leave but every keepEvery-th: the
+// ones that stay.
+func registerPeak(t *testing.T, svc *stream.WebsocketBroker, peak, keepEvery int) []*mockConn {
+	t.Helper()
+
+	var alive, gone []*mockConn
+
+	for i := range peak {
+		conn := newMockConn()
+		registerActive(t, svc, conn, "a", "key-a-"+strconv.Itoa(i))
+
+		if i%keepEvery == 0 {
+			alive = append(alive, conn)
+		} else {
+			gone = append(gone, conn)
+		}
+	}
+
+	for _, conn := range gone {
+		svc.Deregister(conn)
+	}
+
+	return alive
+}

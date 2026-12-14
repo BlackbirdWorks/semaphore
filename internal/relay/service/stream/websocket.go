@@ -70,6 +70,10 @@ type WebsocketStats struct {
 	// FlagSets is the number of flag sets that have a client: a flag set without one is not kept. It is read apart
 	// from the other fields, so under churn it may differ from [WebsocketService.Connections] for an instant.
 	FlagSets int
+	// IndexSlots is the room that the flag sets have for clients: the sum of the capacities of their slices. It is
+	// read with FlagSets. A flag set that lost most of its clients gives its room back: the room of a flag set stays
+	// within four times its clients, or within 64 slots when it has fewer than sixteen.
+	IndexSlots int
 	// Visited are the clients that broadcasts looked at: a broadcast looks at the clients of its own flag set only, so a
 	// broadcast to a flag set of n clients adds n, whatever the other flag sets hold.
 	Visited uint64
@@ -390,6 +394,8 @@ func (w *WebsocketBroker) WaitIdle(ctx context.Context) error {
 
 // Stats returns the counters of the broadcast.
 func (w *WebsocketBroker) Stats() WebsocketStats {
+	flagSets, slots := w.indexSize()
+
 	return WebsocketStats{
 		Writes:        w.writes.Load(),
 		WriteTimeouts: w.timeouts.Load(),
@@ -399,7 +405,8 @@ func (w *WebsocketBroker) Stats() WebsocketStats {
 		QueueFull:     w.queueFull.Load(),
 		Pending:       w.pending.Load(),
 		Writers:       w.liveWriters(),
-		FlagSets:      w.flagSets(),
+		FlagSets:      flagSets,
+		IndexSlots:    slots,
 		Visited:       w.visited.Load(),
 	}
 }
@@ -688,11 +695,18 @@ func (w *WebsocketBroker) WaitForCleanup(ctx context.Context) error {
 	}
 }
 
-func (w *WebsocketBroker) flagSets() int {
+// indexSize is the number of flag sets that have a client, and the room that their slices have for clients.
+func (w *WebsocketBroker) indexSize() (int, int) {
+	slots := 0
+
 	w.indexMu.RLock()
 	defer w.indexMu.RUnlock()
 
-	return len(w.index)
+	for _, set := range w.index {
+		slots += cap(set)
+	}
+
+	return len(w.index), slots
 }
 
 // hasClients tells whether a flag set has a client: the index holds no empty set.
@@ -740,6 +754,13 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 	w.dropIndexedLocked(client)
 }
 
+const (
+	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
+	shrinkFactor = 4
+	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
+	shrinkFloor = 16
+)
+
 // dropIndexedLocked is unindexLocked for a caller that holds indexMu.
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 	set := w.index[client.flagset]
@@ -758,7 +779,15 @@ func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 		return
 	}
 
-	w.index[client.flagset] = set[:last]
+	set = set[:last]
+
+	// a flag set that lost most of its clients does not keep the room of its peak: the slice is copied to one of
+	// its own length when it is more than four times as long as the clients it holds (the slots do not change)
+	if cap(set) > shrinkFactor*max(len(set), shrinkFloor) {
+		set = slices.Clone(set)
+	}
+
+	w.index[client.flagset] = set
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It

@@ -98,6 +98,9 @@ at, and never of an older one. A late event of an older state is not sent.
 - `semaphore_streams_websocket_pending_messages` is the number of messages queued for clients, and
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
 - `semaphore_streams_websocket_flagsets` is the number of flag sets that have a connected WebSocket client.
+- `semaphore_streams_websocket_index_slots` is the room that those flag sets have for clients, the memory of the client
+  index. It follows the connected clients: it is at most four times them (64 slots for a flag set of fewer than sixteen
+  clients), also after most clients of a flag set left.
 - `semaphore_streams_websocket_broadcast_visited_total` counts the WebSocket clients that flag change broadcasts looked
   at. A broadcast looks at the clients of its own flag set only, so the rate follows the clients of the flag sets that
   change, not all the clients of the relay.
