@@ -327,6 +327,19 @@ func (s *Sentinel) FreezeReplica(tb testing.TB) {
 // TILT mode, under load) is not a candidate for good. Thawed after the sentinels count the master down, the replica's
 // time cut off is always shorter than that. The first election is then over (it aborts with no good replica while
 // the replica is frozen) and the next one, after twice the failover timeout, finds the replica.
+//
+// Why no schedule makes the replica stale: a frozen replica cannot see the master's connection close, so its own
+// cut-off clock (master_link_down_since_seconds) starts when it runs again, at the thaw, never at the stop, and the
+// time it spent frozen before the stop is not counted. At the thaw every sentinel has had the master down for some time
+// d > 0, so the replica's cut-off time is at most the time since the thaw, which is below down-after-milliseconds*10 + d
+// (10 s + d here) at every later moment: the margin is the 10 s, whatever the length of the freeze, and the host's load
+// moves both clocks alike.
+//
+// The limit that remains is the host itself: a host that stops for minutes puts every sentinel in TILT (no election
+// runs for 30 s after each stall, the sentinels do not act) and the election can then miss the bound of
+// [Sentinel.AwaitNewMaster]. That is an environment limit, not a product failure; the dump of a failed wait shows it
+// (sentinel_tilt in INFO sentinel, master-link-down-time against down-after-milliseconds*10 plus the master's
+// s-down-time). The test does not retry.
 func (s *Sentinel) ThawReplica(tb testing.TB) {
 	tb.Helper()
 
