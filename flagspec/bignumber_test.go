@@ -11,32 +11,47 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// TestNumbersBeyondInt64 holds the numbers that a variation can carry past 64 bits: an author's file that spells one as
-// digits, as 1e20 or as 1.5e+20 reads as a float64 (as GO Feature Flag reads it), and what the JSON encoder writes for
-// it (digits, up to 1e21) reads back to the same value, so the cache of a flag set never holds a file the relay refuses.
+// TestNumbersBeyondInt64 holds the numbers that a variation can carry past 64 bits: an author's file that spells one
+// as digits, as 1e20 or as 1.5e+20 reads as a float64 (as GO Feature Flag reads it), and what the JSON encoder writes
+// for it (digits, up to 1e21) reads back to the same value.
 func TestNumbersBeyondInt64(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		want   any
 		name   string
 		format string
 		number string
-		want   any
 	}{
-		{"yaml digits", flagspec.FormatYAML, "150000000000000000000", 1.5e20},
-		{"yaml exponent", flagspec.FormatYAML, "1e20", 1e20},
-		{"yaml signed exponent", flagspec.FormatYAML, "1.5e+20", 1.5e20},
-		{"json digits", flagspec.FormatJSON, "150000000000000000000", 1.5e20},
-		{"json negative digits", flagspec.FormatJSON, "-150000000000000000000", -1.5e20},
-		{"json exponent", flagspec.FormatJSON, "1e20", 1e20},
-		{"json signed exponent", flagspec.FormatJSON, "1.5e+20", 1.5e20},
-		{"json 2^64 as a float writes it", flagspec.FormatJSON, "18446744073709552000", 18446744073709551616.0},
-		{"json largest float", flagspec.FormatJSON, "1.7976931348623157e308", math.MaxFloat64},
-		{"json smallest float", flagspec.FormatJSON, "5e-324", math.SmallestNonzeroFloat64},
-		{"json subnormal", flagspec.FormatJSON, "1e-320", 1e-320},
-		{"json 2^63", flagspec.FormatJSON, "9223372036854775808", uint64(1 << 63)},
-		{"json 2^64-1", flagspec.FormatJSON, "18446744073709551615", uint64(math.MaxUint64)},
-		{"json 2^53+1", flagspec.FormatJSON, "9007199254740993", 9007199254740993},
+		{name: "yaml digits", format: flagspec.FormatYAML, number: "150000000000000000000", want: 1.5e20},
+		{name: "yaml exponent", format: flagspec.FormatYAML, number: "1e20", want: 1e20},
+		{name: "yaml signed exponent", format: flagspec.FormatYAML, number: "1.5e+20", want: 1.5e20},
+		{name: "json digits", format: flagspec.FormatJSON, number: "150000000000000000000", want: 1.5e20},
+		{name: "json negative digits", format: flagspec.FormatJSON, number: "-150000000000000000000", want: -1.5e20},
+		{name: "json exponent", format: flagspec.FormatJSON, number: "1e20", want: 1e20},
+		{name: "json signed exponent", format: flagspec.FormatJSON, number: "1.5e+20", want: 1.5e20},
+		{
+			name:   "json 2^64 as a float writes it",
+			format: flagspec.FormatJSON,
+			number: "18446744073709552000",
+			want:   18446744073709551616.0,
+		},
+		{
+			name:   "json largest float",
+			format: flagspec.FormatJSON,
+			number: "1.7976931348623157e308",
+			want:   math.MaxFloat64,
+		},
+		{name: "json smallest float", format: flagspec.FormatJSON, number: "5e-324", want: math.SmallestNonzeroFloat64},
+		{name: "json subnormal", format: flagspec.FormatJSON, number: "1e-320", want: 1e-320},
+		{name: "json 2^63", format: flagspec.FormatJSON, number: "9223372036854775808", want: uint64(1 << 63)},
+		{
+			name:   "json 2^64-1",
+			format: flagspec.FormatJSON,
+			number: "18446744073709551615",
+			want:   uint64(math.MaxUint64),
+		},
+		{name: "json 2^53+1", format: flagspec.FormatJSON, number: "9007199254740993", want: 9007199254740993},
 	}
 
 	for _, test := range tests {
@@ -66,21 +81,23 @@ func TestNumbersBeyondInt64(t *testing.T) {
 func TestNumbersOutOfRange(t *testing.T) {
 	t.Parallel()
 
+	const head, tail = `{"a":{"variations":{"v":`, `},"defaultRule":{"variation":"v"}}}`
+
 	tests := []struct {
-		name string
-		text string
-		want string
+		name   string
+		number string
+		want   string
 	}{
-		{"digits a float rounds", `{"a":{"variations":{"v":123456789012345678901234567890},"defaultRule":{"variation":"v"}}}`, "integer out of range"},
-		{"digits beyond float64", `{"a":{"variations":{"v":1` + zeros(400) + `},"defaultRule":{"variation":"v"}}}`, "integer out of range"},
-		{"exponent beyond float64", `{"a":{"variations":{"v":1e999},"defaultRule":{"variation":"v"}}}`, "number out of range"},
+		{name: "digits a float rounds", number: "123456789012345678901234567890", want: "integer out of range"},
+		{name: "digits beyond float64", number: "1" + zeros(400), want: "integer out of range"},
+		{name: "exponent beyond float64", number: "1e999", want: "number out of range"},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, err := flagspec.UnmarshalFlags([]byte(test.text), flagspec.FormatJSON)
+			_, _, err := flagspec.UnmarshalFlags([]byte(head+test.number+tail), flagspec.FormatJSON)
 			require.Error(t, err)
 			assert.ErrorContains(t, err, test.want)
 		})

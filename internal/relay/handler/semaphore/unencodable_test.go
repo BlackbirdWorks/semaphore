@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -26,7 +27,10 @@ type nanStates struct{ service.FlagSet }
 
 func (nanStates) AllFlagsState(context.Context, ffcontext.Context) flagstate.AllFlags {
 	all := flagstate.NewAllFlags()
-	all.AddFlag("f", &flagstate.FlagState{Value: math.NaN(), VariationType: "on"})
+	all.AddFlag("f", &flagstate.FlagState{
+		Value: math.NaN(), VariationType: "on", Timestamp: 0, TrackEvents: false, Failed: false, ErrorCode: "",
+		ErrorDetails: "", Reason: flagdef.ReasonStatic, Metadata: nil, SegmentStatus: segment.Status(0),
+	})
 
 	return all
 }

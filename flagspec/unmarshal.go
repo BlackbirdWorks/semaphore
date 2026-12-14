@@ -840,10 +840,10 @@ func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 	return nil
 }
 
-// exactFloat reports whether the digits of an integer beyond 64 bits are the shortest digits of a finite float64, as the
-// JSON encoder writes a float such as 1.5e+20 (150000000000000000000): that number is read as the float64 (as GO Feature
-// Flag reads it) and what the encoder wrote reads back. An integer that a float64 would round (an id of 30 digits) stays
-// refused, so that no digit is lost without a word.
+// exactFloat reports whether the digits of an integer beyond 64 bits are the shortest digits of a finite float64, as
+// the JSON encoder writes a float such as 1.5e+20 (150000000000000000000): that number is read as the float64 (as GO
+// Feature Flag reads it) and what the encoder wrote reads back. An integer that a float64 would round (an id of 30
+// digits) stays refused, so that no digit is lost without a word.
 func exactFloat(text string) bool {
 	text = strings.ReplaceAll(text, "_", "")
 	text = strings.TrimPrefix(text, "+")
