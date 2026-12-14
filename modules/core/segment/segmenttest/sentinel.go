@@ -320,9 +320,30 @@ func (s *Sentinel) FreezeReplica(tb testing.TB) {
 	}
 }
 
-// ThawReplica lets the replica run again (SIGCONT), so that the sentinels can promote it.
+// ThawReplica lets the replica run again (SIGCONT), so that the sentinels can promote it. It first waits until every
+// sentinel counts the master down (s_down) and agrees on it (o_down): a sentinel skips a replica that has been cut off
+// from its master for longer than ten times down-after-milliseconds plus the time the master has been down in its own
+// view, so a replica that notices the loss of the master before the sentinels do (a sentinel that is stalled, or in
+// TILT mode, under load) is not a candidate for good. Thawed after the sentinels count the master down, the replica's
+// time cut off is always shorter than that. The first election is then over (it aborts with no good replica while
+// the replica is frozen) and the next one, after twice the failover timeout, finds the replica.
 func (s *Sentinel) ThawReplica(tb testing.TB) {
 	tb.Helper()
+
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+
+		tb.Cleanup(func() { _ = client.Close() })
+
+		require.Eventually(tb, func() bool {
+			master, err := client.Master(context.Background(), s.MasterName).Result()
+			if err != nil {
+				return false
+			}
+
+			return strings.Contains(master["flags"], "s_down") && strings.Contains(master["flags"], "o_down")
+		}, sentinelFailoverWithin, sentinelPoll, "the sentinel %s did not count the stopped master down", addr)
+	}
 
 	s.signalReplica(tb, "CONT")
 }
