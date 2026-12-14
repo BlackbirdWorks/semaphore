@@ -1,7 +1,6 @@
 package ofrepctx
 
 import (
-	"bytes"
 	"strconv"
 	"unicode/utf8"
 )
@@ -50,7 +49,7 @@ func Parse(data []byte) (map[string]any, bool) {
 	}
 
 	// the separators of the body count the entries of the context at most: a map of that size does not grow
-	ctx, pos, ok := object(data, pos, presize(data), 1)
+	ctx, pos, ok := object(data, pos, presize(data, pos), 1)
 	if !ok {
 		return nil, false
 	}
@@ -67,8 +66,46 @@ func Parse(data []byte) (map[string]any, bool) {
 	return ctx, true
 }
 
-func presize(data []byte) int {
-	return min(bytes.Count(data, []byte{','})+1, maxPresize)
+// presize counts the members of the context object that starts at data[pos] ('{') by the commas that are neither in
+// a string nor in a nested object or list, and stops at maxPresize. The count is a hint for the capacity of the map,
+// so a malformed body only gives a wrong hint, and the scan reads each byte once.
+func presize(data []byte, pos int) int {
+	members, depth := 1, 0
+
+	for i := pos + 1; i < len(data) && members < maxPresize; i++ {
+		switch data[i] {
+		case '"':
+			i = endOfString(data, i)
+		case '{', '[':
+			depth++
+		case '}', ']':
+			if depth == 0 {
+				return members
+			}
+
+			depth--
+		case ',':
+			if depth == 0 {
+				members++
+			}
+		}
+	}
+
+	return members
+}
+
+// endOfString is the index of the quote that closes the string whose opening quote is data[open], or len(data).
+func endOfString(data []byte, open int) int {
+	for i := open + 1; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			i++
+		case '"':
+			return i
+		}
+	}
+
+	return len(data)
 }
 
 // object reads the object that starts at data[pos] ('{').

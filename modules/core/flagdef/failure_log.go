@@ -2,7 +2,7 @@ package flagdef
 
 import (
 	"log/slog"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -13,29 +13,37 @@ import (
 // first line of the next second says how many were left out.
 const failureLogBudget = 5
 
-// failureBudget admits the first failureLogBudget failures of each second and counts the others.
+// failureBudget admits the first failureLogBudget failures of each second and counts the others. It is touched only
+// by a failing evaluation, never by a successful one; the lock keeps the count of a second exact when goroutines
+// meet at the turn of the second, and a clock that steps back stays in the second it has reached.
 type failureBudget struct {
-	second  atomic.Int64
-	used    atomic.Int64
-	dropped atomic.Int64
+	mu      sync.Mutex
+	second  int64
+	used    int64
+	dropped int64
 }
 
 // admit reports whether the failure at now may be logged, and how many failures the second before left out.
 func (b *failureBudget) admit(now time.Time) (bool, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
 	var left int64
 
-	sec := now.Unix()
-	if seen := b.second.Load(); seen != sec && b.second.CompareAndSwap(seen, sec) {
-		b.used.Store(0)
-
-		left = b.dropped.Swap(0)
+	if sec := now.Unix(); sec > b.second {
+		b.second = sec
+		b.used = 0
+		left = b.dropped
+		b.dropped = 0
 	}
 
-	if b.used.Add(1) > failureLogBudget {
-		b.dropped.Add(1)
+	if b.used >= failureLogBudget {
+		b.dropped++
 
 		return false, 0
 	}
+
+	b.used++
 
 	return true, left
 }

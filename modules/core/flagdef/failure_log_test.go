@@ -2,7 +2,9 @@ package flagdef_test
 
 import (
 	"log/slog"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,5 +73,38 @@ func TestRule_Evaluate_SaysHowManyFailuresWereLeftOut(t *testing.T) {
 		lines := failures(svc, logs, 1)
 		require.Len(t, lines, 6)
 		assert.Contains(t, lines[5], `"suppressed":3`)
+	})
+}
+
+// Goroutines that fail together log the budget and not one line more, and the next second counts every one left out.
+func TestRule_Evaluate_BoundsTheLogOfFailuresFromManyGoroutines(t *testing.T) {
+	t.Parallel()
+
+	const (
+		goroutines = 32
+		each       = 50
+	)
+
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
+		logs := &lockedLog{}
+		svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+
+		var wg sync.WaitGroup
+
+		for range goroutines {
+			wg.Go(func() { _ = failures(svc, logs, each) })
+		}
+
+		wg.Wait()
+
+		require.Len(t, strings.Split(strings.TrimSpace(logs.String()), "\n"), 5)
+
+		control.StepWall(time.Second)
+
+		lines := failures(svc, logs, 1)
+		require.Len(t, lines, 6)
+		assert.Contains(t, lines[5], `"suppressed":`+strconv.Itoa(goroutines*each-5))
 	})
 }

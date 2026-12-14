@@ -201,5 +201,7 @@ func FuzzFlatOFREPContext(f *testing.F) {
 		want, err := reference(data)
 		require.NoError(t, err, "Parse answered for a body that the standard decoder rejects: %q", data)
 		assert.Equal(t, want, got, "body: %q", data)
+		// the printed form tells -0 from 0 and one number type from another, which Equal does not
+		assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", got), "body: %q", data)
 	})
 }
