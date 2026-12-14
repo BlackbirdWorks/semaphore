@@ -1,4 +1,4 @@
-package dto_test
+package tomlgroups_test
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/dto/internal/tomlgroups"
 )
 
 const (
@@ -44,7 +45,7 @@ func wholeTOML(data []byte) (map[string]dto.DTO, error) {
 // groupedTOML is what the loader does with a file when it cuts it into groups of size flags: the flags of its groups
 // put together. It is false when the loader decodes the file whole (no cut, or a group that does not decode).
 func groupedTOML(data []byte, size int) (map[string]dto.DTO, bool) {
-	groups := dto.TOMLGroups(data, size)
+	groups := tomlgroups.Cut(data, size)
 	if len(groups) < 2 {
 		return nil, false
 	}
@@ -482,7 +483,7 @@ func TestTOMLGroupsCuts(t *testing.T) {
 
 			var got []string
 
-			for _, group := range dto.TOMLGroups([]byte(tt.doc), tt.size) {
+			for _, group := range tomlgroups.Cut([]byte(tt.doc), tt.size) {
 				got = append(got, string(group))
 			}
 
