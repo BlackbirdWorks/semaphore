@@ -216,11 +216,19 @@ func (s *stubServer) cutNow() bool {
 	return false
 }
 
-func (s *stubServer) addr() string { return s.ln.Addr().String() }
+func (s *stubServer) addr() string {
+	if s.ln == nil {
+		return "127.0.0.1:6379"
+	}
+
+	return s.ln.Addr().String()
+}
 
 func (s *stubServer) stop() {
 	s.stopOnce.Do(func() {
-		_ = s.ln.Close()
+		if s.ln != nil {
+			_ = s.ln.Close()
+		}
 
 		s.mu.Lock()
 
@@ -596,6 +604,10 @@ func (s *stubServer) clientOption() *valkey.ClientOption {
 		// one connection: the setup writes of the lazily opened connections of a multiplex would count as calls
 		PipelineMultiplex: -1,
 		DialCtxFn: func(ctx context.Context, addr string, dialer *net.Dialer, _ *tls.Config) (net.Conn, error) {
+			if s.ln == nil {
+				return s.dialInMemory(ctx)
+			}
+
 			conn, err := dialer.DialContext(ctx, "tcp", addr)
 			if err != nil {
 				return nil, fmt.Errorf("dial context: %w", err)
@@ -604,6 +616,33 @@ func (s *stubServer) clientOption() *valkey.ClientOption {
 			return &countingConn{Conn: conn, writes: &s.writes}, nil
 		},
 	}
+}
+
+func (s *stubServer) dialInMemory(ctx context.Context) (net.Conn, error) {
+	err := ctx.Err()
+	if err != nil {
+		return nil, fmt.Errorf("dial context: %w", err)
+	}
+
+	clientConn, serverConn := net.Pipe()
+
+	s.mu.Lock()
+	if s.stopping {
+		s.mu.Unlock()
+
+		_ = clientConn.Close()
+		_ = serverConn.Close()
+
+		return nil, io.EOF
+	}
+
+	s.conns[serverConn] = struct{}{}
+	s.wg.Add(1)
+	s.mu.Unlock()
+
+	go s.serve(serverConn)
+
+	return &countingConn{Conn: clientConn, writes: &s.writes}, nil
 }
 
 // get answers GET from the string keys: a bulk string, or nil for a missing key.
@@ -737,12 +776,8 @@ func (s *stubServer) transact(queued [][]string, garbage, only string) string {
 	return out.String()
 }
 
-func newStubServer(tb testing.TB) *stubServer {
+func initStubServer(tb testing.TB, ln net.Listener) *stubServer {
 	tb.Helper()
-
-	lc := net.ListenConfig{}
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	require.NoError(tb, err)
 
 	srv := &stubServer{
 		ln:      ln,
@@ -756,13 +791,32 @@ func newStubServer(tb testing.TB) *stubServer {
 		conns:   map[net.Conn]struct{}{},
 	}
 
+	tb.Cleanup(srv.stop)
+
+	return srv
+}
+
+func newStubServer(tb testing.TB) *stubServer {
+	tb.Helper()
+
+	lc := net.ListenConfig{}
+	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(tb, err)
+
+	srv := initStubServer(tb, ln)
 	srv.wg.Add(1)
 
 	go srv.accept()
 
-	tb.Cleanup(srv.stop)
-
 	return srv
+}
+
+// newInMemoryStubServer starts a stub without a TCP listener for tests that dial through [net.Pipe], avoiding OS
+// sockets so callers can run inside a [testing/synctest] bubble.
+func newInMemoryStubServer(tb testing.TB) *stubServer {
+	tb.Helper()
+
+	return initStubServer(tb, nil)
 }
 
 // addMember adds one member to a set.

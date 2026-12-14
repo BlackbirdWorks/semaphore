@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -109,6 +110,7 @@ type deltaConfig struct {
 	earlyFullReason  string
 	noStoreNowReason string
 	requireStoreNow  bool
+	synctest         bool
 }
 
 // WithoutStoreNow is the explicit opt-out of the rule that an adapter supplies the time of its store
@@ -127,6 +129,12 @@ func WithoutStoreNow(reason string) DeltaOption {
 // is required. The row then asserts the full read, not a mismatch.
 func WithEarlyFullRead(reason string) DeltaOption {
 	return func(c *deltaConfig) { c.earlyFullReason = reason }
+}
+
+// WithSynctest runs each contract row inside a [testing/synctest.Test] bubble, for fixtures backed by an in-memory
+// transport with no real sockets.
+func WithSynctest() DeltaOption {
+	return func(c *deltaConfig) { c.synctest = true }
 }
 
 const (
@@ -171,8 +179,31 @@ func RunDeltaContract(t *testing.T, factory DeltaFactory, opts ...DeltaOption) {
 		t.Run(row.name, func(t *testing.T) {
 			t.Parallel()
 
-			fixture := factory(t)
-			row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter, config: &config})
+			run := func(t *testing.T) {
+				t.Helper()
+
+				fixture := factory(t)
+				row.run(deltaCase{t: t, store: fixture.Store, adapter: fixture.Adapter, config: &config})
+			}
+
+			if config.synctest {
+				// a skip inside the bubble ends the bubble's own T only: the row would show as passed
+				var skipped bool
+
+				synctest.Test(t, func(bt *testing.T) {
+					defer func() { skipped = bt.Skipped() }()
+
+					run(bt)
+				})
+
+				if skipped {
+					t.SkipNow()
+				}
+
+				return
+			}
+
+			run(t)
 		})
 	}
 }

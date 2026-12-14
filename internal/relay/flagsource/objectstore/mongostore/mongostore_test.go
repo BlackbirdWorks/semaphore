@@ -344,31 +344,34 @@ func TestMongoStore_Get_Faults(t *testing.T) {
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv := mongofake.NewInMemory(t)
+				srv.Set(database, collection, goffDocs()...)
 
-			srv, store := fakeStore(t, nil)
-			srv.Set(database, collection, goffDocs()...)
+				store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) { cfg.DialContext = srv.DialContext })
 
-			held, err := read(t.Context(), store, keyFlags, "")
-			require.NoError(t, err)
+				held, err := read(t.Context(), store, keyFlags, "")
+				require.NoError(t, err)
 
-			srv.Inject(tcase.fault)
+				srv.Inject(tcase.fault)
 
-			// unconditional and conditional reads fail the same way and return no object
-			for _, etag := range []string{"", held.ETag} {
-				obj, readErr := read(t.Context(), store, keyFlags, etag)
-				fetch, ok := errors.AsType[*objectstore.FetchError](readErr)
-				require.True(t, ok, "want a FetchError, got %T %v", readErr, readErr)
-				assert.Equal(t, tcase.wantReason, fetch.Reason)
-				assert.Equal(t, tcase.wantRetryable, fetch.Retryable)
-				assert.False(t, fetch.Throttled)
-				assert.Equal(t, objectstore.Object{}, obj)
-			}
+				// unconditional and conditional reads fail the same way and return no object
+				for _, etag := range []string{"", held.ETag} {
+					obj, readErr := read(t.Context(), store, keyFlags, etag)
+					fetch, ok := errors.AsType[*objectstore.FetchError](readErr)
+					require.True(t, ok, "want a FetchError, got %T %v", readErr, readErr)
+					assert.Equal(t, tcase.wantReason, fetch.Reason)
+					assert.Equal(t, tcase.wantRetryable, fetch.Retryable)
+					assert.False(t, fetch.Throttled)
+					assert.Equal(t, objectstore.Object{}, obj)
+				}
 
-			// the fault ends: the ETag that was held is still current
-			srv.Inject(mongofake.FaultNone)
+				// the fault ends: the ETag that was held is still current
+				srv.Inject(mongofake.FaultNone)
 
-			_, err = read(t.Context(), store, keyFlags, held.ETag)
-			require.ErrorIs(t, err, objectstore.ErrNotModified)
+				_, err = read(t.Context(), store, keyFlags, held.ETag)
+				require.ErrorIs(t, err, objectstore.ErrNotModified)
+			})
 		})
 	}
 }
@@ -464,21 +467,34 @@ func TestMongoStore_Get_Login(t *testing.T) {
 		fault      mongofake.Fault
 		wantDenied bool
 	}{
-		{name: "the right password", uri: func(host string) string { return plainURI(host, "reader", password) }},
 		{
-			name:       "a wrong password",
-			uri:        func(host string) string { return plainURI(host, "reader", loginWrongPassword()) },
+			name: "the right password",
+			uri:  func(host string) string { return plainURI(host, "reader", password) + "&directConnection=true" },
+		},
+		{
+			name: "a wrong password",
+			uri: func(host string) string {
+				return plainURI(host, "reader", loginWrongPassword()) + "&directConnection=true"
+			},
 			wantDenied: true,
 		},
 		{
-			name:       "a user that does not exist",
-			uri:        func(host string) string { return plainURI(host, "nobody", password) },
+			name: "a user that does not exist",
+			uri: func(host string) string {
+				return plainURI(host, "nobody", password) + "&directConnection=true"
+			},
 			wantDenied: true,
 		},
-		{name: "no login at all", uri: func(host string) string { return "mongodb://" + host }, wantDenied: true},
 		{
-			name:       "a wrong password and the server closes after the answer",
-			uri:        func(host string) string { return plainURI(host, "reader", loginWrongPassword()) },
+			name:       "no login at all",
+			uri:        func(host string) string { return "mongodb://" + host + "/?directConnection=true" },
+			wantDenied: true,
+		},
+		{
+			name: "a wrong password and the server closes after the answer",
+			uri: func(host string) string {
+				return plainURI(host, "reader", loginWrongPassword()) + "&directConnection=true"
+			},
 			fault:      mongofake.FaultDropAfterAnswer,
 			wantDenied: true,
 		},
@@ -487,26 +503,31 @@ func TestMongoStore_Get_Login(t *testing.T) {
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv := mongofake.NewInMemory(t)
+				srv.Require("reader", password)
+				srv.InjectOn("saslStart", tcase.fault)
+				srv.Set(database, collection, goffDocs()...)
 
-			srv := mongofake.New(t)
-			srv.Require("reader", password)
-			srv.InjectOn("saslStart", tcase.fault)
-			srv.Set(database, collection, goffDocs()...)
+				store := storeOn(
+					t,
+					tcase.uri(srv.Host()),
+					func(cfg *mongostore.Config) { cfg.DialContext = srv.DialContext },
+				)
 
-			store := storeOn(t, tcase.uri(srv.Host()), nil)
+				obj, err := read(t.Context(), store, keyFlags, "")
+				if !tcase.wantDenied {
+					require.NoError(t, err)
+					assert.JSONEq(t, goffWant, string(obj.Bytes))
 
-			obj, err := read(t.Context(), store, keyFlags, "")
-			if !tcase.wantDenied {
-				require.NoError(t, err)
-				assert.JSONEq(t, goffWant, string(obj.Bytes))
+					return
+				}
 
-				return
-			}
-
-			fetch, ok := errors.AsType[*objectstore.FetchError](err)
-			require.True(t, ok, "%v", err)
-			assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
-			assert.False(t, fetch.Retryable)
+				fetch, ok := errors.AsType[*objectstore.FetchError](err)
+				require.True(t, ok, "%v", err)
+				assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
+				assert.False(t, fetch.Retryable)
+			})
 		})
 	}
 }
@@ -515,20 +536,25 @@ func TestMongoStore_Get_Login(t *testing.T) {
 // error the driver reports first (the login itself or the pool that the failed login cleared).
 func TestMongoStore_Get_LoginWithoutAnswer(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Require("reader", loginPassword())
+		srv.InjectOn("saslStart", mongofake.FaultDrop)
+		srv.Set(database, collection, goffDocs()...)
 
-	srv := mongofake.New(t)
-	srv.Require("reader", loginPassword())
-	srv.InjectOn("saslStart", mongofake.FaultDrop)
-	srv.Set(database, collection, goffDocs()...)
+		store := storeOn(
+			t,
+			plainURI(srv.Host(), "reader", loginWrongPassword())+"&directConnection=true",
+			func(cfg *mongostore.Config) { cfg.DialContext = srv.DialContext },
+		)
 
-	store := storeOn(t, plainURI(srv.Host(), "reader", loginWrongPassword()), nil)
+		_, err := read(t.Context(), store, keyFlags, "")
 
-	_, err := read(t.Context(), store, keyFlags, "")
-
-	fetch, ok := errors.AsType[*objectstore.FetchError](err)
-	require.True(t, ok, "%v", err)
-	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
-	assert.True(t, fetch.Retryable)
+		fetch, ok := errors.AsType[*objectstore.FetchError](err)
+		require.True(t, ok, "%v", err)
+		assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+		assert.True(t, fetch.Retryable)
+	})
 }
 
 // loginPassword is the password of the user of the login tests; it is stored encoded, so that no password stands in

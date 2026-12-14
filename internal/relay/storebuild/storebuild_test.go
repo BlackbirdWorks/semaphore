@@ -1,12 +1,16 @@
 package storebuild_test
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -371,4 +375,62 @@ func TestConfigMap_WithRoundTripper(t *testing.T) {
 	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
 	require.Error(t, err, "its own transport has no host kube.test")
 	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
+}
+
+type countingRT struct {
+	next  http.RoundTripper
+	calls atomic.Int32
+}
+
+func (c *countingRT) RoundTrip(req *http.Request) (*http.Response, error) {
+	c.calls.Add(1)
+
+	resp, err := c.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return resp, nil
+}
+
+// WithRoundTripper routes GCS requests through the given transport, and a nil transport leaves the store with its own.
+func TestGCS_WithRoundTripper(t *testing.T) {
+	t.Parallel()
+
+	server, err := fakestorage.NewServerWithOptions(fakestorage.Options{NoListener: true})
+	require.NoError(t, err)
+	t.Cleanup(server.Stop)
+
+	server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: "flags"})
+	server.CreateObject(fakestorage.Object{
+		BucketName: "flags", Name: flagFileKey, Content: []byte("name: a\n"),
+	})
+
+	wire := &countingRT{next: server.HTTPClient().Transport}
+	opts := options(envMap{}, nil)
+	doc := "version: 2\nconnections:\n  g:\n    type: googleStorage\n" +
+		"    bucket: flags\n    endpoint: https://gcs.test/storage/v1/\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.GCS(
+		t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, storebuild.WithRoundTripper(wire),
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+	assert.Equal(t, int32(1), wire.calls.Load())
+
+	// nil WithRoundTripper falls back to the store's own transport builder (which validates Client without dialing)
+	cfg.Connections["g"].Cloud.Google.Client = map[string]any{"proxy": "x"}
+
+	_, err = storebuild.GCS(
+		t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+	)
+	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+	assert.Equal(t, int32(1), wire.calls.Load())
 }

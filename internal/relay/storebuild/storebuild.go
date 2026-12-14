@@ -121,9 +121,10 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 // Option changes the setting of the store of a connection after it was made from the bootstrap file.
 type Option func(*httpstore.Config)
 
-// WithRoundTripper makes the stores of the http, github, gitlab, bitbucket, azureBlobStorage and kubernetesConfigMap
-// connections send their requests through rt instead of their own transport. It is for tests: the TLS, client and dial
-// settings of the connection do not apply to rt. The tracing wrapper stays around it. A nil rt changes nothing.
+// WithRoundTripper makes the stores of the http, github, gitlab, bitbucket, googleStorage, azureBlobStorage and
+// kubernetesConfigMap connections send their requests through rt instead of their own transport. It is for tests: the
+// TLS, client and dial settings of the connection do not apply to rt. The tracing wrapper stays around it. A nil rt
+// changes nothing.
 func WithRoundTripper(rt http.RoundTripper) Option {
 	return func(cfg *httpstore.Config) {
 		if rt != nil {
@@ -336,15 +337,22 @@ func GCS(
 	conn *bootstrap.GoogleStorageConnection,
 	opts bootstrap.LoadOptions,
 	providers tracing.Providers,
+	over ...Option,
 ) (*gcsstore.Store, error) {
 	creds, err := resolveCredential(conn.CredentialsJSON, opts)
 	if err != nil {
 		return nil, fmt.Errorf("credentialsJson: %w", err)
 	}
 
+	var httpCfg httpstore.Config
+	for _, apply := range over {
+		apply(&httpCfg)
+	}
+
 	store, err := gcsstore.New(ctx, &gcsstore.Config{
 		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
+		RoundTripper: httpCfg.RoundTripper,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("googleStorage store: %w", err)

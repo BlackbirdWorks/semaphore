@@ -83,11 +83,12 @@ type Deps struct {
 	Tracing tracing.Providers
 	// Connection options for the factory (an HTTP client or round tripper, an observer).
 	Connection []connection.Option
-	// HTTPTransport is the transport under the requests of the http, github, gitlab, bitbucket, azureBlobStorage and
-	// kubernetesConfigMap flag sources and of the webhook notifier and exporter. It is for tests (they serve the calls
-	// from memory): no setting of the bootstrap file reaches it, and it replaces the transport of each client with its
-	// TLS, proxy, dial and pool settings, so the operator settings of those connections do not apply while it is set.
-	// The tracing wrapper stays around it. Nil, the production value, is the transport of each client, as it was.
+	// HTTPTransport is the transport under the requests of the http, github, gitlab, bitbucket, googleStorage,
+	// azureBlobStorage and kubernetesConfigMap flag sources and of the webhook notifier and exporter. It is for tests
+	// (they serve the calls from memory): no setting of the bootstrap file reaches it, and it replaces the transport of
+	// each client with its TLS, proxy, dial and pool settings, so the operator settings of those connections do not apply
+	// while it is set. The tracing wrapper stays around it. Nil, the production value, is the transport of each client,
+	// as it was.
 	HTTPTransport http.RoundTripper
 	// MongoDialer opens connections for the mongodb flag source. It is for tests (they connect over an in-memory pipe
 	// inside a synctest bubble). Nil, the production value, uses the default dialer of the MongoDB driver.

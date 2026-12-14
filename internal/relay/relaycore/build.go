@@ -167,7 +167,9 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.built.stores[name] = store
 	case conn.GoogleStorage() != nil:
-		store, err := storebuild.GCS(ctx, conn.Google, set.opts, set.providers)
+		store, err := storebuild.GCS(
+			ctx, conn.Google, set.opts, set.providers, storebuild.WithRoundTripper(set.trip),
+		)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}

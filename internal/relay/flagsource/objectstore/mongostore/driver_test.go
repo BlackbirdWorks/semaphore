@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -78,53 +79,67 @@ func TestMongoStore_Get_LimitCountsAReplacedDocumentOnce(t *testing.T) {
 
 func TestMongoStore_Get_NoRetryByTheDriver(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Set(database, collection, goffDocs()...)
+		srv.InjectOn("find", mongofake.FaultShutdown) // a failure that the driver would retry if its retries were on
 
-	srv, store := fakeStore(t, nil)
-	srv.Set(database, collection, goffDocs()...)
-	srv.InjectOn("find", mongofake.FaultShutdown) // a failure that the driver would retry if its retries were on
+		store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) { cfg.DialContext = srv.DialContext })
 
-	_, err := read(t.Context(), store, keyFlags, "")
-	require.Error(t, err)
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.Error(t, err)
 
-	var finds int
+		var finds int
 
-	for _, command := range srv.Commands() {
-		if command == "find flags.flags" {
-			finds++
+		for _, command := range srv.Commands() {
+			if command == "find flags.flags" {
+				finds++
+			}
 		}
-	}
 
-	assert.Equal(t, 1, finds, "one Get is one find: the reader owns the retries")
+		assert.Equal(t, 1, finds, "one Get is one find: the reader owns the retries")
+	})
 }
 
 func TestMongoStore_Get_TimerOfTheDriver(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv := mongofake.NewInMemory(t)
+		srv.Set(database, collection, goffDocs()...)
 
-	srv := mongofake.New(t)
-	srv.Set(database, collection, goffDocs()...)
+		// driver v2 has no socket timeout (the URI option is read and never applied): the timer that ends a held read
+		// is the deadline of the request
+		store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) {
+			cfg.RequestTimeout = time.Second
+			cfg.DialContext = srv.DialContext
+		})
 
-	// driver v2 has no socket timeout (the URI option is read and never applied): the timer that ends a held read is
-	// the deadline of the request
-	store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) { cfg.RequestTimeout = time.Second })
+		// a first read connects, so that the deadline of the second ends a read that the server holds, not the
+		// connecting
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err)
 
-	// a first read connects, so that the deadline of the second ends a read that the server holds, not the connecting
-	_, err := read(t.Context(), store, keyFlags, "")
-	require.NoError(t, err)
+		release := make(chan struct{})
+		defer close(release)
 
-	srv.Hold(func(ctx context.Context) error {
-		<-ctx.Done()
+		srv.Hold(func(ctx context.Context) error {
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("held: %w", ctx.Err())
+			case <-release:
+				return context.Canceled
+			}
+		})
 
-		return fmt.Errorf("held: %w", ctx.Err())
+		ctx := t.Context()
+
+		_, err = read(ctx, store, keyFlags, "")
+		require.NoError(t, ctx.Err())
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+
+		fetch, ok := errors.AsType[*objectstore.FetchError](err)
+		require.True(t, ok)
+		assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+		assert.True(t, fetch.Retryable)
 	})
-
-	ctx := t.Context()
-
-	_, err = read(ctx, store, keyFlags, "")
-	require.NoError(t, ctx.Err())
-	require.ErrorIs(t, err, context.DeadlineExceeded)
-
-	fetch, ok := errors.AsType[*objectstore.FetchError](err)
-	require.True(t, ok)
-	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
-	assert.True(t, fetch.Retryable)
 }
