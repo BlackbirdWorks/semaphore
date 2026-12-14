@@ -18,6 +18,9 @@ import (
 const (
 	cancelBound  = time.Second
 	cancelRemote = 30 * time.Second
+	// shortCallTimeout is the call timeout of the rows that wait for it. The provider is initialised under the same
+	// timeout, and a loaded runner with the race detector can take longer than a few tens of milliseconds for that.
+	shortCallTimeout = 300 * time.Millisecond
 	// autoCancelTimeout is the call timeout of the rows where a cancel waits for it (pipelining auto).
 	autoCancelTimeout = 300 * time.Millisecond
 	// returnBound is the upper bound for a lookup to return: far below cancelRemote and far above every timer here.
@@ -124,7 +127,7 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 			wantClass: valkeysegment.ClassCanceled, wantErr: context.Canceled,
 		},
 		{
-			name: "timeout, no cancel", timeout: 50 * time.Millisecond,
+			name: "timeout, no cancel", timeout: shortCallTimeout,
 			wantClass: valkeysegment.ClassTimeout, wantErr: context.DeadlineExceeded,
 		},
 		{
@@ -140,7 +143,7 @@ func TestProvider_Lookup_CancelPerPipeliningMode(t *testing.T) {
 			wantClass: valkeysegment.ClassTimeout, wantErr: context.DeadlineExceeded,
 		},
 		{
-			name: "timeout before the deadline of the caller", timeout: 50 * time.Millisecond, withDeadline: true,
+			name: "timeout before the deadline of the caller", timeout: shortCallTimeout, withDeadline: true,
 			wantClass: valkeysegment.ClassTimeout, wantErr: context.DeadlineExceeded,
 		},
 	}
