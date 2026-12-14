@@ -172,8 +172,12 @@ func TestConnection_Retry(t *testing.T) {
 			name: "redis, attempts past the bound", doc: redis + "    retry: {attempts: 11}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
-		{name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n", wantErr: bootstrap.ErrInvalidDuration},
-		{name: "zero backoff written", doc: valkey + "    retry: {backoff: 0s}\n", wantErr: bootstrap.ErrInvalidDuration},
+		{
+			name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n", wantErr: bootstrap.ErrInvalidDuration,
+		},
+		{
+			name: "zero backoff written", doc: valkey + "    retry: {backoff: 0s}\n", wantErr: bootstrap.ErrInvalidDuration,
+		},
 		{
 			name: "too long a backoff", doc: valkey + "    retry: {backoff: 11s}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.retry.backoff",
