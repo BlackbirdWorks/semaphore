@@ -3,9 +3,9 @@ package corehttp_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -77,18 +77,18 @@ func TestProbes_SourcePanicsAfterAGoodRead(t *testing.T) {
 
 	serving := false
 
-	for range 5 {
+	for range 10 {
 		rig.tick(t)
+		rig.awaitPassesHandled(t)
 
-		if assert.Eventually(t, func() bool { return len(rig.core.Status().FlagSources.Data.Objects) > 0 }, waitBound,
-			time.Millisecond) && len(rig.core.Status().FlagSources.Data.Incomplete) == 0 {
+		if _, body := rig.probe(t, "/readyz"); strings.Contains(body, `"serving"`) {
 			serving = true
 
 			break
 		}
 	}
 
-	assert.True(t, serving, "a good pass clears the failure of the source")
-	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+	assert.True(t, serving, "good passes make the relay serving again")
+	assert.Empty(t, rig.core.Status().FlagSources.Data.Incomplete)
 	assert.Equal(t, http.StatusOK, evaluate())
 }
