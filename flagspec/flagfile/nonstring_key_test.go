@@ -73,10 +73,10 @@ func TestValidateFlags_NonStringMapKey(t *testing.T) {
 		})
 	}
 
-	t.Run("string and integer keys are served", func(t *testing.T) {
+	t.Run("string, integer and date keys are served", func(t *testing.T) {
 		t.Parallel()
 
-		file := flag("    a: {\"1\": x, 2: y, b: {c: [1]}}\n", "  metadata:\n    m: {3: z, \"4\": y}\n")
+		file := flag("    a: {\"1\": x, 2: y, 2026-01-01: w, b: {c: [1]}}\n", "  metadata:\n    m: {3: z, \"4\": y}\n")
 
 		flags, err := flagfile.ParseConfig([]byte(file), fileYAML)
 		require.NoError(t, err)

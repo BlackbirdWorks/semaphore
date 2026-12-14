@@ -3,6 +3,7 @@ package flagdef_test
 import (
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -35,6 +36,7 @@ func TestInternalFlag_IsValid_UnservableValues(t *testing.T) {
 			wantErr: nonFiniteText,
 		},
 		{name: "integer keys", value: map[any]any{1: "a", int8(2): "b", uint16(3): "c", int64(4): "d", uint(5): "e"}},
+		{name: "a timestamp key", value: map[any]any{time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC): "x"}},
 		{name: "a string key of a map of any keys", value: map[any]any{"a": 1}},
 		{name: "a null key", value: map[any]any{nil: "a"}, wantErr: badKeyText},
 		{name: "a boolean key", value: map[any]any{true: "a"}, wantErr: badKeyText},

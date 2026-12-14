@@ -273,12 +273,12 @@ func unservable(value any) error {
 }
 
 // anyKeysUnservable is why a map with keys of any kind cannot be put in an answer: a key that the encoder cannot write
-// as the name of a member (an integer is written as its digits, as the encoder does; a null, a boolean and a float
-// are not), or a value in it that cannot be.
+// as the name of a member (the encoder writes an integer as its digits and a timestamp, which YAML reads from an
+// unquoted date, as its text; a null, a boolean and a float are not written), or a value in it that cannot be.
 func anyKeysUnservable(items map[any]any) error {
 	for key, item := range items {
 		switch key.(type) {
-		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, time.Time:
 		default:
 			return errNonStringKey
 		}
