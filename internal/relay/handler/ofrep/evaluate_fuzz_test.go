@@ -108,6 +108,11 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 	f.Add(numberFlag, `{"context":{"a":123456789012345678}}`, true)
 	f.Add(numberFlag, `{"context":{"a":1},"context":{"a":2}}`, false)
 	f.Add(numberFlag, `{"context":{"a":tru}}`, false)
+	f.Add(numberFlag, `{"context":{"targetingKey":"a","tags":["x",{"k":[1,2.5,-0,null]}],`+
+		`"o":{"anonymous":true}}}`, false)
+	f.Add(numberFlag, `{"context":{"targetingKey":"a","l":[[[[1]]]],"o":{"p":{"q":{}}},`+
+		`"d":{"x":1,"x":2}}}`, true)
+	f.Add(numberFlag, `{"context":{"targetingKey":[1,2],"key":{"a":[]}}}`, false)
 	f.Add(numberFlag, strings.Repeat(`{"context":`, 64)+`{}`+strings.Repeat(`}`, 64), false)
 
 	cfg := mock.FileConfig(configFlagsLocation)

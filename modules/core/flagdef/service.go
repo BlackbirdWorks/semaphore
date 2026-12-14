@@ -46,6 +46,8 @@ type Service struct {
 	queries queryregistry.Registry[ResolvedQuery]
 	// compilations counts the compiled query texts, see [Stats].
 	compilations atomic.Uint64
+	// failures bounds the log lines of the queries that fail, see logFailure.
+	failures failureBudget
 }
 
 // ServiceOption customizes the Service that NewService creates.

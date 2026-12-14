@@ -1,0 +1,66 @@
+package flagdef
+
+import (
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// failureLogBudget is how many failed queries a Service logs in one second. A context can make a rule fail at will, so
+// a line for every failing evaluation would let a caller fill the log; the rest of the second is counted, and the
+// first line of the next second says how many were left out.
+const failureLogBudget = 5
+
+// failureBudget admits the first failureLogBudget failures of each second and counts the others. It is touched only
+// by a failing evaluation, never by a successful one; the lock keeps the count of a second exact when goroutines
+// meet at the turn of the second, and a clock that steps back stays in the second it has reached.
+type failureBudget struct {
+	mu      sync.Mutex
+	second  int64
+	used    int64
+	dropped int64
+}
+
+// admit reports whether the failure at now may be logged, and how many failures the second before left out.
+func (b *failureBudget) admit(now time.Time) (bool, int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	var left int64
+
+	if sec := now.Unix(); sec > b.second {
+		b.second = sec
+		b.used = 0
+		left = b.dropped
+		b.dropped = 0
+	}
+
+	if b.used >= failureLogBudget {
+		b.dropped++
+
+		return false, 0
+	}
+
+	b.used++
+
+	return true, left
+}
+
+// failureAttrs is the attributes of the log line of a query that could not be evaluated, with attrs first, or false
+// when the Service has used its budget of the second. The line names the flag, the rule and the size of the query,
+// never the query or the context: both are content, see queryAttr.
+func (q *queryContext) failureAttrs(query string, attrs ...any) ([]any, bool) {
+	admitted, left := q.svc.failures.admit(clock.Now())
+	if !admitted {
+		return nil, false
+	}
+
+	attrs = append(attrs, q.queryAttr(query))
+	if left > 0 {
+		attrs = append(attrs, slog.Int64("suppressed", left))
+	}
+
+	return attrs, true
+}
