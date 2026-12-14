@@ -167,14 +167,9 @@ func TestCore_FlagsSection_ColdStartFailingFile(t *testing.T) {
 
 		sect.put(tt.key, namedFlagDoc("fl", 5))
 
-		// a file that was missing is skipped for up to missingSkip passes before being asked for again
-		for range missingSkip + 1 {
-			if _, ok := sect.flag("", "fl"); ok {
-				break
-			}
-
-			sect.poll(t)
-		}
+		// a file that was missing on pass 1 is skipped on pass 2 and asked for again on pass 3 (firstMissSkip = 2)
+		sect.poll(t)
+		sect.poll(t)
 
 		sect.wantServed(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"})
 	})
@@ -219,13 +214,9 @@ func TestCore_FlagsSection_LaterFailureKeepsLastGood(t *testing.T) {
 
 		sect.put(sectB, namedFlagDoc("fb", 20))
 
-		for range missingSkip + 1 {
-			if got, _ := sect.flag("", "fb"); fmt.Sprint(got) == "20" {
-				break
-			}
-
-			sect.poll(t)
-		}
+		// missing/unreadable/broken on pass 2: pass 3 skips (or re-reads for broken/unreadable), pass 4 asks again
+		sect.poll(t)
+		sect.poll(t)
 
 		sect.wantServed(t, map[string]string{"fa": "10", "fb": "20", "fc": "3"})
 	})
@@ -254,13 +245,8 @@ func TestCore_FlagsSection_DuplicateKeepsPrecedenceWhenTheWinnerFails(t *testing
 
 		sect.put(sectB, namedFlagDoc("dup", 3))
 
-		for range missingSkip + 1 {
-			if got, _ := sect.flag("", "dup"); fmt.Sprint(got) == "3" {
-				break
-			}
-
-			sect.poll(t)
-		}
+		// missing on pass 4 (retryAt = 6) and already skipped on pass 5: pass 6 asks again
+		sect.poll(t)
 
 		sect.wantValue(t, "dup", 3)
 	})
@@ -338,13 +324,9 @@ func TestCore_FlagSetFile_MissingFileDoesNotHoldTheOthers(t *testing.T) {
 
 		put("flags/late.yaml", namedFlagDoc("fl", 5))
 
-		for range missingSkip + 1 {
-			if harness.answers(keyOne, "fl")["fl"] != notServed {
-				break
-			}
-
-			harness.poll(t)
-		}
+		// missing on pass 1: pass 2 skips, pass 3 asks again
+		harness.poll(t)
+		harness.poll(t)
 
 		assert.Equal(t, map[string]string{"fa": "1", "fc": "3", "fl": "5"}, harness.answers(keyOne, "fa", "fc", "fl"))
 	})

@@ -95,13 +95,9 @@ func TestCore_Restart_FlagsSectionKeepsFailingFile(t *testing.T) {
 		run := restartSection(t, dir, cacheDir, keys, nil)
 		run.put(sectB, namedFlagDoc("fb", 7))
 
-		for range missingSkip + 1 {
-			if got, _ := run.flag("", "fb"); fmt.Sprint(got) == "7" {
-				break
-			}
-
-			run.poll(t)
-		}
+		// missing on pass 1 after restart: pass 2 skips, pass 3 asks again
+		run.poll(t)
+		run.poll(t)
 
 		run.wantServed(t, map[string]string{"fa": "1", "fb": "7"})
 	})
@@ -226,13 +222,8 @@ func TestCore_Restart_SegmentsFileKeepsLastGood(t *testing.T) {
 
 		run.put(segmentsFile, []byte(segmentsA))
 
-		for range missingSkip + 1 {
-			if len(run.invalid()) == 0 {
-				break
-			}
-
-			run.poll(t)
-		}
+		// missing on pass 1 (retryAt = 3) and already skipped on pass 2: pass 3 asks again
+		run.poll(t)
 
 		wantWell(t, run.rig)
 	})
@@ -309,13 +300,8 @@ func TestCore_SegmentsFileColdStartRefuses(t *testing.T) {
 
 		put(tt.fixKey, []byte(segmentsA))
 
-		for range missingSkip + 1 {
-			if _, r := harness.core.Holder().Load().Route(tt.apiKey); r == flagruntime.RouteFlagSet {
-				break
-			}
-
-			harness.poll(t)
-		}
+		// cold start missed on pass 1 (retryAt = 3) and already polled pass 2 at line 303: pass 3 asks again
+		harness.poll(t)
 
 		_, route = harness.core.Holder().Load().Route(tt.apiKey)
 		require.Equal(t, flagruntime.RouteFlagSet, route)

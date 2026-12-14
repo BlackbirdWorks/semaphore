@@ -24,8 +24,6 @@ const (
 	fieldID      = "_id"
 	fieldVersion = "version"
 	segBeta      = "beta"
-	// missingSkip is the most passes that the reader skips a flag file that was missing.
-	missingSkip  = 8
 	watchOffLine = "    watch: false\n"
 )
 
@@ -162,21 +160,14 @@ func TestE2E_FlagSourcesMongoDBDroppedCollection(t *testing.T) {
 		}}, harness.invalid())
 
 		// the collection is back with a new value: served, and the problem is gone. With the watch the event does it
-		// alone; without it the reader is ticked (a flag file that was missing is not asked for in every pass: up to
-		// eight passes are skipped).
+		// alone; without it the drop pass recorded the first miss (retryAt = r + 2), so the second pass asks again.
 		srv.Set(mongoDB, mongoCollection, flagDoc(5))
 
 		if tt.watch {
 			synctest.Wait()
 		} else {
-			for range missingSkip + 1 {
-				got, _ := harness.value("")
-				if assert.ObjectsAreEqualValues(5, got) {
-					break
-				}
-
-				harness.poll(t)
-			}
+			harness.poll(t)
+			harness.poll(t)
 		}
 
 		harness.wantServes(t, "", flagruntime.RouteFlagSet, 5)

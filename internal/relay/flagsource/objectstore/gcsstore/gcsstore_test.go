@@ -1248,20 +1248,7 @@ func TestNew_RoundTripper(t *testing.T) {
 	assert.NotEmpty(t, traceparent, "the request carries the trace context")
 	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
 
-	plain, err := gcsstore.New(t.Context(), &gcsstore.Config{
-		Bucket:   gcsBucket,
-		Endpoint: gcsTestEndpoint,
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, plain.Close(context.Background())) })
-
-	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 1 << 20})
-	require.Error(t, err, "its own transport cannot reach gcs.test")
-
-	wire.mu.Lock()
-	assert.Equal(t, 1, wire.calls, "the nil transport did not reach the recorded transport")
-	wire.mu.Unlock()
-
+	// nil RoundTripper keeps using storekit.NewCloudTransportWith (which checks Client) without dialing the network
 	_, err = gcsstore.New(t.Context(), &gcsstore.Config{
 		Bucket:   gcsBucket,
 		Endpoint: gcsTestEndpoint,

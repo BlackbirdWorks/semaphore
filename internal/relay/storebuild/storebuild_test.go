@@ -425,13 +425,12 @@ func TestGCS_WithRoundTripper(t *testing.T) {
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 	assert.Equal(t, int32(1), wire.calls.Load())
 
-	plain, err := storebuild.GCS(
+	// nil WithRoundTripper falls back to the store's own transport builder (which validates Client without dialing)
+	cfg.Connections["g"].Cloud.Google.Client = map[string]any{"proxy": "x"}
+
+	_, err = storebuild.GCS(
 		t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
 	)
-	require.NoError(t, err)
-	t.Cleanup(func() { assert.NoError(t, plain.Close(context.Background())) })
-
-	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
-	require.Error(t, err, "its own transport has no host gcs.test")
-	assert.Equal(t, int32(1), wire.calls.Load(), "the nil transport did not reach the recorded transport")
+	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+	assert.Equal(t, int32(1), wire.calls.Load())
 }

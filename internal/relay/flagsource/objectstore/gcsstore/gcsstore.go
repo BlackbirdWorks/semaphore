@@ -32,7 +32,8 @@ type Config struct {
 	// nothing.
 	Tracing tracing.Providers
 	// RoundTripper replaces the HTTP transport of the store for tests (zero-socket in-memory transports); nil keeps
-	// the transport built from Endpoint and Client. The tracing wrapper and credential transport stay around it.
+	// the transport built from Endpoint and Client. When set, Client transport settings are neither applied nor
+	// validated; the tracing wrapper and credential transport still stay around it.
 	RoundTripper http.RoundTripper
 	// Bucket is the bucket of the objects.
 	Bucket string
