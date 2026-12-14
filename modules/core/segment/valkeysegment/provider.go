@@ -71,20 +71,13 @@ type Provider struct {
 	txCheck   recheck
 	txTries   atomic.Uint64
 	timeout   time.Duration
-	// redialBound is the time that a redial of the owned client may take (its connect timeout); zero for a client that
-	// the provider does not own: it is not redialled.
-	redialBound time.Duration
-	maxID       int
-	closeOnce   sync.Once
-	metaMu      sync.Mutex
-	admitMu     sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
-	lastFail    atomic.Uint32
-	ready       atomic.Bool
-	closed      atomic.Bool
-	// redialing is true while a redial runs, see redial.
-	redialing atomic.Bool
-	// failStreak is the number of lookups in a row that failed with a timeout or an unreachable store.
-	failStreak atomic.Uint32
+	maxID     int
+	closeOnce sync.Once
+	metaMu    sync.Mutex
+	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
+	lastFail  atomic.Uint32
+	ready     atomic.Bool
+	closed    atomic.Bool
 	// tx is true while the commands of a call run in MULTI/EXEC (for each slot of a cluster), see Options.Atomic.
 	// Init turns it off when the store denies the transaction commands and Atomic was not set.
 	tx atomic.Bool
@@ -250,8 +243,6 @@ func Dial(clientOpt *valkey.ClientOption, opts *Options) (*Provider, error) {
 		return nil, err
 	}
 
-	prov.redialBound = cmpDuration(owned.Dialer.Timeout, valkey.DefaultDialTimeout)
-
 	return prov, nil
 }
 
@@ -373,8 +364,6 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	if p.observer != nil {
 		p.observer.Observe(obs)
 	}
-
-	p.redialAfter(ctx, obs.Failure)
 
 	return err
 }
@@ -1338,69 +1327,4 @@ func (p *Provider) record(failure Class) {
 	if failure == ClassNone {
 		p.ready.Store(true)
 	}
-}
-
-// cmpDuration returns val, or def when val is not positive.
-func cmpDuration(val, def time.Duration) time.Duration {
-	if val <= 0 {
-		return def
-	}
-
-	return val
-}
-
-// redialAfterFailures is the number of lookups in a row that fail for a store that does not answer, before a redial.
-const redialAfterFailures = 2
-
-// redialAfter counts the lookups that failed one after the other for a store that did not answer in time or was
-// unreachable, and starts a redial at the second: one such failure is a store that was slow, two are a connection that
-// the calls cannot open again.
-func (p *Provider) redialAfter(ctx context.Context, failure Class) {
-	if failure == ClassNone {
-		p.failStreak.Store(0)
-
-		return
-	}
-
-	if failure != ClassTimeout && failure != ClassUnavailable {
-		return
-	}
-
-	if p.failStreak.Add(1) >= redialAfterFailures {
-		p.redial(ctx)
-	}
-}
-
-// redial makes the owned client open its connection again, under the connect timeout and not under the call timeout.
-// valkey-go opens a lost connection in the first call that needs it, and the handshake (dial, TLS, login) then runs
-// under the context of that call: with a lookup timeout of 10 ms a handshake of more than 10 ms never ends, every
-// lookup cancels it, and the store stays down for ever although it is up. One redial runs at a time, in the
-// background; the lookups that arrive meanwhile wait for the connection that it opens, as for any dial, and end at
-// their own timeout. It does nothing for a client that the provider does not own, and a connection that is up
-// answers the PING at once.
-func (p *Provider) redial(ctx context.Context) {
-	if p.redialBound <= 0 || !p.redialing.CompareAndSwap(false, true) {
-		return
-	}
-
-	p.inflight.Add() // the call that got here is admitted: Shutdown waits for the redial too
-
-	go func() {
-		defer p.inflight.Done()
-		defer p.redialing.Store(false)
-
-		redialCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.redialBound)
-		defer cancel()
-
-		stop := p.cancelOnShutdown(cancel)
-		defer stop()
-
-		p.client.DoMulti(redialCtx, p.client.B().Ping().Build())
-	}()
-}
-
-// cancelOnShutdown calls cancel when Shutdown gives up waiting for the calls in flight; the function that it returns
-// undoes it.
-func (p *Provider) cancelOnShutdown(cancel context.CancelFunc) func() bool {
-	return context.AfterFunc(p.stopCtx, cancel)
 }
