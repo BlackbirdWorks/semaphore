@@ -1,6 +1,7 @@
 package flagspec_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,9 +49,13 @@ func FuzzFlagsRoundTrip(f *testing.F) {
 		// the same JSON text is read under the YAML format, which reads JSON as YAML: no string changes. (The relay
 		// does not write flags with yaml.Marshal: it writes a string that starts with a tab or a newline as a block
 		// scalar that it reads back wrong.)
-		fromYAML, _, err := flagspec.UnmarshalFlags(asJSON, flagspec.FormatYAML)
-		require.NoError(t, err)
-		requireSameJSON(t, asJSON, fromYAML, "the same flags read differently from YAML and from JSON")
+		// (The JSON encoder leaves DEL, the C1 controls but NEL and the two last non-characters as they are, and the
+		// YAML reader refuses them: such a text is not read as YAML.)
+		if !strings.ContainsFunc(string(asJSON), unreadableInYAML) {
+			fromYAML, _, yamlErr := flagspec.UnmarshalFlags(asJSON, flagspec.FormatYAML)
+			require.NoError(t, yamlErr)
+			requireSameJSON(t, asJSON, fromYAML, "the same flags read differently from YAML and from JSON")
+		}
 
 		again, err := jsonkit.Marshal(fromJSON)
 		require.NoError(t, err)
@@ -67,4 +72,8 @@ func requireSameJSON(t *testing.T, want []byte, got flagspec.Flags, msg string) 
 	text, err := jsonkit.Marshal(got)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(want), string(text), msg)
+}
+
+func unreadableInYAML(char rune) bool {
+	return char == 0x7f || (char >= 0x80 && char <= 0x9f && char != 0x85) || char == 0xfffe || char == 0xffff
 }

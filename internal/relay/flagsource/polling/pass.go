@@ -1,6 +1,7 @@
 package polling
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -84,9 +85,11 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.misCount()
 
-	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
+	lists := &listCache{
+		memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
-		dead: map[string]struct{}{}}
+		dead: map[string]struct{}{},
+	}
 
 	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {
@@ -529,6 +532,8 @@ func (s *lane) defaultWant() ([]want, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
 	}
+
+	body = escapeUnreadable(body)
 
 	return []want{{
 		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(),
@@ -1031,4 +1036,22 @@ func (s *lane) noteTouched(lists ...[]want) {
 	s.mu.Lock()
 	s.touched = touched
 	s.mu.Unlock()
+}
+
+// escapeUnreadable writes the characters that the JSON encoder leaves as they are and the YAML reader refuses (DEL, the
+// C1 controls but NEL, and the two non-characters at the end of the plane) as \u escapes, which both read.
+func escapeUnreadable(body []byte) []byte {
+	var out bytes.Buffer
+
+	for _, char := range string(body) {
+		if char == 0x7f || (char >= 0x80 && char <= 0x9f && char != 0x85) || char == 0xfffe || char == 0xffff {
+			fmt.Fprintf(&out, `\u%04x`, char)
+
+			continue
+		}
+
+		fmt.Fprintf(&out, "%c", char)
+	}
+
+	return out.Bytes()
 }

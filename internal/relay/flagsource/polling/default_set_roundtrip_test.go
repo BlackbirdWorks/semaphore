@@ -17,7 +17,10 @@ import (
 func TestSource_Poll_DefaultFlagSetKeepsStrings(t *testing.T) {
 	t.Parallel()
 
-	for index, text := range []string{"\ta\nb", "\n\nx", " a\nb", "a\n\tb", "x\n", "\tkey", "k: v #c", "- a", " "} {
+	for index, text := range []string{
+		"\ta\nb", "\n\nx", " a\nb", "a\n\tb", "x\n", "\tkey", "k: v #c", "- a", " ",
+		"a\u0080b", "a\u009fb", "\x7f", "a\ufffeb", "a\uffffb",
+	} {
 		t.Run(fmt.Sprintf("string %d", index), func(t *testing.T) {
 			t.Parallel()
 
