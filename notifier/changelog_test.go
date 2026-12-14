@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -66,7 +67,10 @@ func TestFlagChanges(t *testing.T) {
 		{
 			name: "should show dates as RFC 3339",
 			update: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{Start: &start, End: &end}
+				f.Experimentation = &flagdef.ExperimentationRollout{
+					Start: flagspec.UTCPtr(start),
+					End:   flagspec.UTCPtr(end),
+				}
 			},
 			want: []notifier.FieldChange{{
 				Path: "Experimentation",

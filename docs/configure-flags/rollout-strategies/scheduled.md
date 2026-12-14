@@ -51,18 +51,38 @@ scheduled-flag:
 
 ## Date formats
 
-Write every date with a time zone, in RFC 3339 form: `2030-01-01T12:00:00Z` or `2030-01-01T12:00:00+02:00`. This holds for
-`scheduledRollout`, `experimentation` and `progressiveRollout` alike.
+A date is read the same way in YAML, JSON and TOML, in `scheduledRollout`, `experimentation` and `progressiveRollout`
+alike. **A date written without a time zone is UTC**, on every server. A date with a zone is that instant.
 
-| Where | Read as |
+| Written as | Read as (UTC) |
 |---|---|
-| JSON, or a quoted YAML or TOML value | RFC 3339 with a time zone. Nothing else is read. |
-| Unquoted YAML | RFC 3339, and also `2030-01-01 12:00:00` or `2030-01-01`, read as UTC. |
-| Unquoted TOML | A TOML date-time or date. Without an offset it is read as UTC, on every server (GO Feature Flag reads it in the time zone of the server). |
+| `2030-01-01T12:00:00Z` | 2030-01-01 12:00:00 |
+| `2030-01-01T12:00:00+02:00` | 2030-01-01 10:00:00 |
+| `2030-01-01T12:00:00` | 2030-01-01 12:00:00 |
+| `2030-01-01T12:00:00.5` | 2030-01-01 12:00:00.5 |
+| `2030-01-01 12:00:00` | 2030-01-01 12:00:00 |
+| `2030-01-01` | 2030-01-01 00:00:00 |
 
-- A date that is not read (for example `2030-01-01T12:00:00` in YAML or JSON, with no zone) makes the relay reject the whole flag set file.
-- Why: the date decoders are the ones of GO Feature Flag, so a date form that is read there is read here, with one difference: a TOML date without an offset is UTC here. A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
-- For a YAML file the rejection message of the relay gives the line of the problem. `semaphore-cli lint` shows the decoder error.
+```yaml
+my-flag:
+  variations: { off: false, on: true }
+  defaultRule: { variation: off }
+  scheduledRollout:
+    - date: 2030-01-01T12:00:00 # UTC, no zone written
+      defaultRule: { variation: on }
+```
+
+- In YAML the date may be quoted or not. In JSON it is a string. In TOML it is a TOML date-time or a string. A number
+  (an epoch time) is not a date.
+- A date that is not read makes the relay reject the whole flag set file. The loader error (the log of a source that
+  reads files, a folder) names the flag, the field or the line, and the text that was not read. The relay status and
+  `semaphore-cli lint` say where (the flag, the field path or the line) and which forms are read, and never repeat the
+  text of the value. A TOML failure names the flag only, and no flag when two flags write the same text.
+- Every date the relay shows or writes (`/info`, logs, exports, messages of the linter) is in UTC.
+- Difference from GO Feature Flag: it reads a zone-less date in YAML (`T` form) and in JSON as an error, and a bare zone-less
+  TOML date-time in the time zone of the server (a quoted TOML string is refused). Here all of them are UTC. A date that GO Feature Flag reads, with a zone, is
+  the same instant here.
+- A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
 
 ## When the change reaches your clients
 

@@ -1,7 +1,7 @@
 # Rollouts
 
 A rollout changes what users get over time or by share. Four kinds exist: percentage, progressive, scheduled and
-experimentation. Write every date with a time zone, for example `2030-01-01T12:00:00Z`.
+experimentation. A date with no time zone is UTC, for example `2030-01-01T12:00:00` means the same as `2030-01-01T12:00:00Z`.
 
 ## Percentage
 
@@ -118,15 +118,19 @@ experimentation-flag:
 
 ## Date formats
 
-| Where | Read as |
+A date is read the same way in YAML, JSON and TOML. Without a time zone it is UTC; with a zone it is that instant.
+
+| Written as | Read as (UTC) |
 |---|---|
-| JSON, quoted YAML or quoted TOML | RFC 3339 with a time zone |
-| Unquoted YAML | RFC 3339, or `2030-01-01 12:00:00` or `2030-01-01` as UTC |
-| Unquoted TOML | A TOML date or date-time. Without an offset it is read as UTC |
+| `2030-01-01T12:00:00Z` | 2030-01-01 12:00:00 |
+| `2030-01-01T12:00:00+02:00` | 2030-01-01 10:00:00 |
+| `2030-01-01T12:00:00` | 2030-01-01 12:00:00 |
+| `2030-01-01 12:00:00` | 2030-01-01 12:00:00 |
+| `2030-01-01` | 2030-01-01 00:00:00 |
 
 ## Limits
 
-- A date with no time zone in JSON or in quoted YAML text is refused, and the error names the flag that holds it.
+- A date that is not read (a number, or text that is no date) is refused, and the error says where it is. In the logs of the loader it names the flag, the field or the line, and the text. The relay status and `semaphore-cli lint` give the flag, the field path or the line and the forms that are read, never the text of the value. For TOML, only the flag is named (and none when two flags write the same text).
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
 - For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
   relay marks it cacheable (safe to reuse). See [caching in an SDK](../openfeature/client-caching.md).

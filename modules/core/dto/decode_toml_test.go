@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -36,7 +37,7 @@ const (
 // dateSite is a place of a flag file that holds a date: the file that has the literal there, and the date as decoded.
 type dateSite struct {
 	doc  func(literal string) string
-	get  func(dto.DTO) *time.Time
+	get  func(dto.DTO) *flagspec.UTCTime
 	name string
 }
 
@@ -49,29 +50,29 @@ func dateSites() []dateSite {
 		{
 			name: "scheduled step",
 			doc:  func(literal string) string { return "[[f.scheduledRollout]]\ndate = " + literal + "\n" },
-			get:  func(flag dto.DTO) *time.Time { return (*flag.Scheduled)[0].Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Scheduled)[0].Date },
 		},
 		{
 			name: "experimentation start",
 			doc:  func(literal string) string { return "[f.experimentation]\nstart = " + literal + "\n" },
-			get:  func(flag dto.DTO) *time.Time { return flag.Experimentation.Start },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.Experimentation.Start },
 		},
 		{
 			name: "experimentation end",
 			doc:  func(literal string) string { return "[f.experimentation]\nend = " + literal + "\n" },
-			get:  func(flag dto.DTO) *time.Time { return flag.Experimentation.End },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.Experimentation.End },
 		},
 		{
 			name: "progressive rollout initial",
 			doc:  progressive("defaultRule.progressiveRollout.initial"),
-			get:  func(flag dto.DTO) *time.Time { return flag.DefaultRule.ProgressiveRollout.Initial.Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return flag.DefaultRule.ProgressiveRollout.Initial.Date },
 		},
 		{
 			name: "progressive rollout end of a targeting rule",
 			doc: func(literal string) string {
 				return "[[f.targeting]]\n[f.targeting.progressiveRollout.end]\ndate = " + literal + "\n"
 			},
-			get: func(flag dto.DTO) *time.Time { return (*flag.Rules)[0].ProgressiveRollout.End.Date },
+			get: func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Rules)[0].ProgressiveRollout.End.Date },
 		},
 		{
 			name: "progressive rollout inside a scheduled step",
@@ -79,14 +80,14 @@ func dateSites() []dateSite {
 				return "[[f.scheduledRollout]]\ndate = 2031-01-01\n" +
 					"[f.scheduledRollout.defaultRule.progressiveRollout.end]\ndate = " + literal + "\n"
 			},
-			get: func(flag dto.DTO) *time.Time {
+			get: func(flag dto.DTO) *flagspec.UTCTime {
 				return (*flag.Scheduled)[0].DefaultRule.ProgressiveRollout.End.Date
 			},
 		},
 		{
 			name: "inline tables and arrays",
 			doc:  func(literal string) string { return "f = {scheduledRollout = [{date = " + literal + "}]}\n" },
-			get:  func(flag dto.DTO) *time.Time { return (*flag.Scheduled)[0].Date },
+			get:  func(flag dto.DTO) *flagspec.UTCTime { return (*flag.Scheduled)[0].Date },
 		},
 	}
 }
@@ -119,7 +120,7 @@ func dateRows() []dateRow {
 }
 
 // render is the date as the helper process reports it: its instant in UTC.
-func render(date *time.Time) string {
+func render(date *flagspec.UTCTime) string {
 	if date == nil {
 		return "nil"
 	}
@@ -147,20 +148,9 @@ type outcomeRow struct {
 func outcomeRows() []outcomeRow {
 	return []outcomeRow{
 		{
-			// valid for the decoder (the key is unknown), and a failure of the tree: never a date in the zone of the machine
-			name: "a value that the tree cannot hold",
-			body: "[f.experimentation]\nstart = 2030-01-01T12:00:00\nextra = 9223372036854775808\n",
-			want: wantError,
-		},
-		{
-			name: "the same file with a date only in an unknown key",
-			body: "[f.experimentation]\nextra = 2030-01-01T12:00:00\nbig = 9223372036854775808\n",
-			want: wantError,
-		},
-		{
-			name: "keys that differ in case, dates with no offset",
+			name: "keys that differ in case, dates with no offset: the last one wins",
 			body: "[f.experimentation]\nStart = 2030-01-01T12:00:00\nSTART = 2030-01-01T13:00:00\n",
-			want: wantError,
+			want: "2030-01-01T13:00:00Z;disable=" + wantNil,
 		},
 		{
 			name: "keys that differ in case, dates with an offset: the last one wins",
@@ -168,9 +158,9 @@ func outcomeRows() []outcomeRow {
 			want: "2030-01-01T13:00:00Z;disable=" + wantNil,
 		},
 		{
-			name: "keys that differ in case, a date elsewhere in the file",
+			name: "keys that differ in case, a date elsewhere in the file: the last one wins",
 			body: "[f]\ndisable = false\nDisable = true\n[f.metadata]\nwhen = 2030-01-01\n",
-			want: wantError,
+			want: wantNil + ";disable=true",
 		},
 		{
 			name: "keys that differ in case, no date in the file: the last one wins",
@@ -365,9 +355,8 @@ func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 	}
 }
 
-// A file that cannot be read with its dates as UTC is an error, never a decode in the zone of the machine, and the keys
-// that differ only in case do not let a date elsewhere in the file change an unrelated setting: the file is an error,
-// and the same file with no date gives what the plain decoder gives.
+// A date in a file never changes how the rest of it is read: the keys that differ only in case give what the plain
+// decoder gives (the last one wins), with a date in the file or not.
 func TestConvertToFlagStruct_TOMLOutcomes(t *testing.T) {
 	t.Parallel()
 

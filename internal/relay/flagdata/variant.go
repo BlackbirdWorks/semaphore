@@ -376,7 +376,7 @@ func redact(err error, read flagspec.Flags) error {
 	}
 
 	if errors.Is(err, flagcheck.ErrInvalid) {
-		if _, isTime := errors.AsType[*time.ParseError](err); isTime {
+		if errors.Is(err, flagspec.ErrNotADate) {
 			return problemf(
 				"the object is not valid: %s",
 				strings.TrimPrefix(err.Error(), flagcheck.ErrInvalid.Error()+": "),

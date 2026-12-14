@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -849,7 +850,7 @@ func BenchmarkInternalFlagValue_Scheduled(b *testing.B) {
 			Name:  new("rule-0"),
 			Query: new(keyEqUserOneAnd),
 		}},
-		Date: &past,
+		Date: flagspec.UTCPtr(past),
 	}}
 	require.NoError(b, flg.IsValid(svc))
 

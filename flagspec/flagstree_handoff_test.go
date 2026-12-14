@@ -49,9 +49,8 @@ func readAll(t *testing.T, tree *flagspec.FlagsTree) {
 	require.NoError(t, err)
 }
 
-// The strict read turns a quoted time into a timestamp node. Nobody puts it back: the builder decodes a [time.Time]
-// from either node (see TestBuilder_Build_HandedTree in the flagruntime package).
-func TestFlagsTree_ReadEntries_RewritesTimes(t *testing.T) {
+// The strict read leaves the date nodes as they are: the date type reads its text when the flag is decoded.
+func TestFlagsTree_ReadEntries_LeavesDates(t *testing.T) {
 	t.Parallel()
 
 	tree, err := flagspec.ParseFlagsTree([]byte(treeWithDates))
@@ -59,7 +58,7 @@ func TestFlagsTree_ReadEntries_RewritesTimes(t *testing.T) {
 
 	readAll(t, tree)
 
-	assert.NotEqual(t, freshText(t), decodedText(t, tree))
+	assert.Equal(t, freshText(t), decodedText(t, tree))
 }
 
 func TestFlagsTree_Entries_AfterChecks(t *testing.T) {

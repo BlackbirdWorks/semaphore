@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -215,7 +216,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 			name:            "experimentation",
 			wantLiveChanged: false,
 			mutate: func(_ *testing.T, f *flagdef.InternalFlag) {
-				*f.Experimentation.Start = f.Experimentation.End.Add(1)
+				*f.Experimentation.Start = flagspec.UTCOf(f.Experimentation.End.Add(1))
 			},
 		},
 		{name: "scheduled rollout", wantLiveChanged: false, mutate: func(t *testing.T, f *flagdef.InternalFlag) {
@@ -229,7 +230,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 
 			team[0] = hacked
 			(*step.Variations)["A"] = nil
-			*step.Date = step.Date.Add(1)
+			*step.Date = flagspec.UTCOf(step.Date.Add(1))
 		}},
 	}
 	for _, tt := range tests {

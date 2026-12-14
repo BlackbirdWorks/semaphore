@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
@@ -474,7 +475,7 @@ func (d *describer) defaultRule(before, after *flagdef.Rule) {
 func (d *describer) experimentation(before, after *flagdef.ExperimentationRollout) {
 	if d.inStep {
 		// Steps set the start and the end separately, keeping the flag's other date.
-		var oldStart, oldEnd, newStart, newEnd *time.Time
+		var oldStart, oldEnd, newStart, newEnd *flagspec.UTCTime
 		if before != nil {
 			oldStart, oldEnd = before.Start, before.End
 		}
@@ -501,15 +502,15 @@ func (d *describer) experimentation(before, after *flagdef.ExperimentationRollou
 	}
 }
 
-func (d *describer) stepDate(label string, before, after *time.Time) {
+func (d *describer) stepDate(label string, before, after *flagspec.UTCTime) {
 	switch {
 	case before == nil && after == nil:
 	case before == nil:
-		d.addf("%s set to %s", label, formatDate(*after))
+		d.addf("%s set to %s", label, formatDate(after.Time))
 	case after == nil:
 		d.addf("%s no longer set", label)
-	case formatDate(*before) != formatDate(*after):
-		d.addf("%s changed from %s to %s", label, formatDate(*before), formatDate(*after))
+	case formatDate(before.Time) != formatDate(after.Time):
+		d.addf("%s changed from %s to %s", label, formatDate(before.Time), formatDate(after.Time))
 	}
 }
 
@@ -702,7 +703,7 @@ func (d *describer) describeProgressive(rollout *flagdef.ProgressiveRollout) str
 		}
 
 		if rolloutStep.Date != nil {
-			parts = append(parts, "on "+formatDate(*rolloutStep.Date))
+			parts = append(parts, "on "+formatDate(rolloutStep.Date.Time))
 		}
 
 		if len(parts) == 0 {
@@ -722,11 +723,11 @@ func describeWindow(window *flagdef.ExperimentationRollout) string {
 
 	switch {
 	case window.Start != nil && window.End != nil:
-		return "from " + formatDate(*window.Start) + " to " + formatDate(*window.End)
+		return "from " + formatDate(window.Start.Time) + " to " + formatDate(window.End.Time)
 	case window.Start != nil:
-		return "from " + formatDate(*window.Start)
+		return "from " + formatDate(window.Start.Time)
 	case window.End != nil:
-		return "until " + formatDate(*window.End)
+		return "until " + formatDate(window.End.Time)
 	default:
 		return "with no dates"
 	}
@@ -746,7 +747,7 @@ func stepDate(step *flagdef.ScheduledStep, index int) string {
 		return "#" + strconv.Itoa(index+1)
 	}
 
-	return formatDate(*step.Date)
+	return formatDate(step.Date.Time)
 }
 
 // ruleKey identifies a rule by name, or by position when it has no name of its own.

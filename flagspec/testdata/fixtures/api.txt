@@ -95,6 +95,8 @@ const (
 
 	SegmentMissingUnknown	= "unknown"
 )
+const DateForms = "expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01"
+const DatePattern = "^\\d{4}-\\d{2}-\\d{2}((T| +)\\d{2}:\\d{2}:\\d{2}([.,]\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$"
 const DefaultMaxObjects = 20000
 const DefaultMaxSteps = 1000000
 const DurationPattern = "^\\+?(?=.*[1-9])(([0-9]+(\\.[0-9]*)?|\\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$"
@@ -110,6 +112,8 @@ func (d Duration) Std() "time".Duration
 func (e *DecodeError) Error() string
 func (e *FieldError) Error() string
 func (e *KindError) Error() string
+func (e *TOMLDateError) Error() string
+func (e *TOMLDateError) Unwrap() error
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
 func (l *LRUSettings) Problems() []LRUProblem
@@ -127,13 +131,20 @@ func (t *FlagsTree) Single() bool
 func (t *FlagsTree) StepsExceeded(steps int) bool
 func (t *FlagsTree) Take() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
+func (t *UTCTime) UnmarshalJSON(data []byte) error
+func (t *UTCTime) UnmarshalTOML(raw []byte) error
+func (t *UTCTime) UnmarshalText(text []byte) error
+func (t *UTCTime) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
 func ChecksumOf(data []byte) Checksum
 func EncodeJSONEntries(entries []FlagEntry) []byte
 func Marshal(m *Document) ([]byte, error)
 func MarshalFlagSet(d *FlagSetFile) ([]byte, error)
 func ParseFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error)
 func ParseJSONFlagsTree(data []byte, opts ...ReadOption) (*FlagsTree, error)
+func ParseUTC(text string) (UTCTime, error)
 func StepsExceeded(steps int, opts ...ReadOption) bool
+func UTCOf(t "time".Time) UTCTime
+func UTCPtr(t "time".Time) *UTCTime
 func Unmarshal(data []byte) (*Document, DecodeInfo, error)
 func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string, opts ...ReadOption) (Flags, DecodeInfo, error)
@@ -179,8 +190,8 @@ type Document struct {
 type Duration "time".Duration
 type EntryKind string
 type Experimentation struct {
-	Start	*"time".Time	`json:"start,omitempty" yaml:"start,omitempty"`
-	End	*"time".Time	`json:"end,omitempty"   yaml:"end,omitempty"`
+	Start	*UTCTime	`json:"start,omitempty" yaml:"start,omitempty"`
+	End	*UTCTime	`json:"end,omitempty"   yaml:"end,omitempty"`
 }
 type FieldError struct {
 	Path	string
@@ -288,7 +299,7 @@ type ProgressiveRollout struct {
 type ProgressiveRolloutStep struct {
 	Variation	*string		`json:"variation,omitzero"   yaml:"variation,omitempty"`
 	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
-	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
+	Date		*UTCTime	`json:"date,omitempty"       yaml:"date,omitempty"`
 }
 type ReadOption func(*readConfig)
 type Rule struct {
@@ -301,7 +312,7 @@ type Rule struct {
 	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
 }
 type ScheduledStep struct {
-	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
+	Date		*UTCTime		`json:"date,omitempty"           yaml:"date,omitempty"`
 	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
 	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
 	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
@@ -359,6 +370,11 @@ type SpanAttributes struct {
 
 	FlagMetadata	[]string	`json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
 }
+type TOMLDateError struct {
+	Err	error
+	Raw	string
+}
+type UTCTime struct{ "time".Time }
 type UnsupportedVersionError struct {
 	Got	string
 
@@ -388,6 +404,7 @@ var (
 	ErrDecode	= "errors".New("flagspec: decode")
 )
 var ErrInvalidDuration = "errors".New("expected a positive duration such as \"30s\"")
+var ErrNotADate = "errors".New("not a date")
 
 ## flagspec/flagcheck
 func (*CaseVariantKeyError) Is(target error) bool

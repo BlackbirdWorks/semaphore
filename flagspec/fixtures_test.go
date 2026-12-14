@@ -64,12 +64,12 @@ func fixtureFlags() flagspec.Flags {
 						Initial: &flagspec.ProgressiveRolloutStep{
 							Variation:  new(variationOff),
 							Percentage: new(0.0),
-							Date:       fixtureTime(1),
+							Date:       flagspec.UTCPtr(*fixtureTime(1)),
 						},
 						End: &flagspec.ProgressiveRolloutStep{
 							Variation:  new("on"),
 							Percentage: new(100.0),
-							Date:       fixtureTime(2),
+							Date:       flagspec.UTCPtr(*fixtureTime(2)),
 						},
 					},
 				},
@@ -77,12 +77,15 @@ func fixtureFlags() flagspec.Flags {
 			BucketingKey: new("targetingKey"),
 			DefaultRule:  &flagspec.Rule{Variation: new(variationOff)},
 			ScheduledRollout: []flagspec.ScheduledStep{{
-				Date:        fixtureTime(3),
+				Date:        flagspec.UTCPtr(*fixtureTime(3)),
 				DefaultRule: &flagspec.Rule{Variation: new("on")},
 				Metadata:    map[string]any{"step": "full"},
 			}},
-			Experimentation: &flagspec.Experimentation{Start: fixtureTime(4), End: fixtureTime(5)},
-			Metadata:        map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
+			Experimentation: &flagspec.Experimentation{
+				Start: flagspec.UTCPtr(*fixtureTime(4)),
+				End:   flagspec.UTCPtr(*fixtureTime(5)),
+			},
+			Metadata: map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
 		},
 		"banner": {
 			Variations:  map[string]any{"a": textYes, "b": "no", "c": 0.5, "d": textDate},

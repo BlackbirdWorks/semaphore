@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -49,7 +50,7 @@ func flagSet() *flagruntime.FlagSet {
 		Variations:  &map[string]*any{"A": new(any("a")), "B": new(any("b"))},
 		DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 		Scheduled: &[]flagdef.ScheduledStep{{
-			Date:        new(clock.Now().AddDate(10, 0, 0)),
+			Date:        flagspec.UTCPtr(clock.Now().AddDate(10, 0, 0)),
 			DefaultRule: &flagdef.Rule{VariationResult: new("B")},
 		}},
 	}

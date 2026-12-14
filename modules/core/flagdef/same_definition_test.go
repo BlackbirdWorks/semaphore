@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
@@ -18,16 +19,23 @@ func baseDefinition() *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
 		Variations:   &map[string]*any{"on": new(any(true)), "off": new(any(false))},
 		BucketingKey: new("user"),
-		Rules: &[]flagdef.Rule{{
-			Name: new("r"), Query: new(`plan eq "pro"`), VariationResult: new("on"),
-			Percentages:        &map[string]float64{"on": 100},
-			ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: &flagdef.ProgressiveRolloutStep{Date: &step}},
-			Disable:            new(false), OnError: new("skip"),
-		}},
+		Rules: &[]flagdef.Rule{
+			{
+				Name:            new("r"),
+				Query:           new(`plan eq "pro"`),
+				VariationResult: new("on"),
+				Percentages:     &map[string]float64{"on": 100},
+				ProgressiveRollout: &flagdef.ProgressiveRollout{
+					Initial: &flagdef.ProgressiveRolloutStep{Date: flagspec.UTCPtr(step)},
+				},
+				Disable: new(false),
+				OnError: new("skip"),
+			},
+		},
 		DefaultRule:     &flagdef.Rule{VariationResult: new("off")},
-		Experimentation: &flagdef.ExperimentationRollout{Start: &step},
+		Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(step)},
 		Scheduled: &[]flagdef.ScheduledStep{{
-			Date:    &step,
+			Date:    flagspec.UTCPtr(step),
 			Version: new("v2"),
 			Rules:   &[]flagdef.Rule{{Name: new("r")}},
 		}},

@@ -488,7 +488,7 @@ func datesWant() map[string][]string {
 		"toml-date-day":          {midnight},
 		"toml-date-frac":         {`"date":"2030-01-01T12:00:00.5Z"`},
 		"toml-date-local":        {noon},
-		"toml-date-plus2":        {`"date":"2030-01-01T12:00:00+02:00"`},
+		"toml-date-plus2":        {`"date":"2030-01-01T10:00:00Z"`},
 		"toml-date-string":       {noon},
 		"toml-exp-local":         {`"start":"2030-01-01T12:00:00Z"`, endDay},
 		"toml-progressive-local": {noon, `"date":"2030-01-03T00:00:00Z"`},

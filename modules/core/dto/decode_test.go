@@ -85,7 +85,7 @@ func TestConvertToFlagStruct(t *testing.T) {
 			name:    "json flag of the wrong type, written twice",
 			format:  formatJSON,
 			content: `{"f":{},"f":1}`,
-			wantErr: `flag "f"`,
+			wantErr: flagF,
 		},
 		{
 			name: "json flag written twice is the last one", format: formatJSON,

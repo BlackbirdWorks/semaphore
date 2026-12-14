@@ -66,7 +66,7 @@ generation=2 flagSets=1 flags=5 lastError=""
 object {"name":"f-c0f8f4547663-a3a22f04","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=5
-  flag "experiment" 4e7763ba03a5ba76
+  flag "experiment" a3919700839862c6
   flag "future" 6abc4f5629574f42
   flag "progressive" 0c92833f8206bb13
   flag "scheduled" 5e1cfb536856fe04
@@ -76,7 +76,7 @@ generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-ff44231d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=5
-  flag "experiment" 4e7763ba03a5ba76
+  flag "experiment" a3919700839862c6
   flag "future" 6abc4f5629574f42
   flag "progressive" 0c92833f8206bb13
   flag "scheduled" 5e1cfb536856fe04
@@ -86,7 +86,7 @@ generation=2 flagSets=1 flags=5 lastError=""
 object {"name":"f-e581b5cf82de-85fdeeda","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":5}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=5
-  flag "experiment" 4e7763ba03a5ba76
+  flag "experiment" a3919700839862c6
   flag "future" 6abc4f5629574f42
   flag "progressive" 0c92833f8206bb13
   flag "scheduled" 5e1cfb536856fe04
@@ -247,7 +247,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == json-date-bad
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01"
 object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -627,7 +627,7 @@ generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-eeba0703","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" 31135256c3dd7f50
+  flag "f" 80c29ee755ef77aa
 == toml-date-string
 generation=2 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-ea175e42","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -868,15 +868,14 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-anchored
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-b9902d18","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" fe9c9dffe41b3f19
 == yaml-date-bad
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -889,7 +888,7 @@ flagset diff flags=1
   flag "f" b5273b86c4242760
 == yaml-date-empty
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -899,11 +898,11 @@ generation=2 flagSets=1 flags=2 lastError=""
 object {"name":"f-e581b5cf82de-75be8534","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":2}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=2
-  flag "f" 2e6d1048903457c1
+  flag "f" b575ed1d65dd0989
   flag "g" 6b0fd2a9e67f6476
 == yaml-date-int
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -916,14 +915,14 @@ flagset diff flags=1
   flag "f" 7cb18eb249c5f71e
 == yaml-date-lower
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-date-month-13
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -935,15 +934,14 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" dcc136e61af2a581
 == yaml-date-no-zone
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-ecad7c66","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" fe9c9dffe41b3f19
 == yaml-date-not-leap-day
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -959,7 +957,7 @@ generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-5ce0639b","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" 31135256c3dd7f50
+  flag "f" 80c29ee755ef77aa
 == yaml-date-plain
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-fd450d8d","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -979,21 +977,20 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-quoted-no-zone
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-eb1742b6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" fe9c9dffe41b3f19
 == yaml-date-quoted-offset
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-d280ad70","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" befeeecc8604b970
+  flag "f" d65988da242e7931
 == yaml-date-rfc1123
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1012,7 +1009,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-space-offset
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1031,7 +1028,7 @@ flagset diff flags=1
   flag "f" fe9c9dffe41b3f19
 == yaml-date-unix
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC) at line 5"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: f.scheduledRollout[0].date: expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01 at line 5"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1

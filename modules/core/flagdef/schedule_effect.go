@@ -38,11 +38,11 @@ func (f *InternalFlag) Boundaries(add func(time.Time)) {
 		}
 
 		if window.Start != nil {
-			add(*window.Start)
+			add(window.Start.Time)
 		}
 
 		if window.End != nil {
-			add(*window.End)
+			add(window.End.Time)
 		}
 	}
 
@@ -55,7 +55,7 @@ func (f *InternalFlag) Boundaries(add func(time.Time)) {
 	for i := range *f.Scheduled {
 		step := &(*f.Scheduled)[i]
 		if step.Date != nil {
-			add(*step.Date)
+			add(step.Date.Time)
 		}
 
 		each(step.Experimentation)

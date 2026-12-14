@@ -90,7 +90,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return ErrEmptyLocation
 	}
 
-	reflected := jsonschema.Reflect(map[string]dto.DTO{})
+	reflected := (&jsonschema.Reflector{Mapper: schemadoc.DateSchema}).Reflect(map[string]dto.DTO{})
 	dropStepOnlyKeys(reflected)
 
 	jsonSchema, err := reflected.MarshalJSON()
