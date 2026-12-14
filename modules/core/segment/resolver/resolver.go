@@ -333,6 +333,9 @@ type segAccs struct {
 	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
 	// a failure of the store.
 	gone, storeFault bool
+	// ledFault is true when a flight that this call started was the one that failed: only that is a failed round trip of
+	// this call (a flight that it joined failed in the call of the caller that started it).
+	ledFault bool
 }
 
 func (a *segAccs) of(name string) *segAcc {
@@ -393,6 +396,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 				storeErrs = appendOnce(storeErrs, pnd.flt.err)
 			case pnd.flt.err != nil:
 				accs.storeFault = true
+				accs.ledFault = accs.ledFault || pnd.leader
 
 				if isTimeout(pnd.flt.err) {
 					accs.of(pnd.sst.name).mark(ReasonTimeout) // the store gave up at its own deadline
@@ -406,6 +410,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			}
 		case flightTimedOut:
 			accs.storeFault = true
+			accs.ledFault = accs.ledFault || pnd.leader
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
@@ -420,6 +425,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			// the caller is gone: what is already known of the others is kept, and so are the causes, whatever the order
 			if pnd.flt.call.ctx.Err() != nil {
 				accs.storeFault = true
+				accs.ledFault = accs.ledFault || pnd.leader
 
 				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
 			}
@@ -428,6 +434,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], storeErrs, waitErrs)
 			accs.storeFault = accs.storeFault || len(storeErrs) > 0 || len(waitErrs) > caused
+			accs.ledFault = accs.ledFault || ledFailed(pend[i+1:])
 
 			return joinCauses(storeErrs, waitErrs)
 		}
@@ -479,6 +486,23 @@ func keepAnswered(lookups []segment.Lookup, rest []pending, storeErrs, waitErrs 
 	}
 
 	return storeErrs, waitErrs
+}
+
+// ledFailed reports whether a flight that the call started, among rest, is already over with an error of the store or
+// is out of time with its call.
+func ledFailed(rest []pending) bool {
+	for i := range rest {
+		flt := rest[i].flt
+		if flt == nil || !rest[i].leader {
+			continue
+		}
+
+		if isDone(flt) && flt.err != nil && !errors.Is(flt.err, context.Canceled) || !isDone(flt) && flt.call.ctx.Err() != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // flightVerdict is how the wait for one flight ended.
@@ -1390,7 +1414,7 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
-	obs.StoreFailed = obs.StoreCalls > 0 && accs.storeFault
+	obs.StoreFailed = obs.StoreCalls > 0 && accs.ledFault
 	r.observer.ObserveCall(*obs)
 }
 
