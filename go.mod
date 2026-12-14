@@ -25,7 +25,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
 	github.com/aws/smithy-go v1.30.0
 	github.com/aws/smithy-go/tracing/smithyoteltracing v1.0.44
-	github.com/blackbirdworks/huma-middleware v0.4.0
+	github.com/blackbirdworks/huma-middleware v0.5.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/diegoholiveira/jsonlogic/v3 v3.12.1
