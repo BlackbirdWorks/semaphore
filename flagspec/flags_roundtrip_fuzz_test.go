@@ -1,8 +1,6 @@
 package flagspec_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -74,26 +72,14 @@ func FuzzFlagsRoundTrip(f *testing.F) {
 	})
 }
 
+// requireSameJSON compares the texts: the encoder writes map keys in a fixed order and numbers as their digits, so two
+// integers that differ past 2^53 stay different (a comparison that decodes numbers to float64 would miss that).
 func requireSameJSON(t *testing.T, want []byte, got flagspec.Flags, msg string) {
 	t.Helper()
 
 	text, err := jsonkit.Marshal(got)
 	require.NoError(t, err)
-	assert.Equal(t, numbersAsText(t, want), numbersAsText(t, text), msg)
-}
-
-// numbersAsText reads JSON with every number kept as its text: two integers that differ past 2^53 stay different.
-func numbersAsText(t *testing.T, data []byte) any {
-	t.Helper()
-
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.UseNumber()
-
-	var out any
-
-	require.NoError(t, decoder.Decode(&out))
-
-	return out
+	assert.Equal(t, string(want), string(text), msg)
 }
 
 func unreadableInYAML(char rune) bool {
