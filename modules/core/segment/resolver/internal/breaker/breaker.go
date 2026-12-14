@@ -64,6 +64,8 @@ type Breaker struct {
 	gen       uint64
 	state     State
 	probing   bool
+	// revived is true when an open breaker may probe before the cool-down has passed, see Revive.
+	revived bool
 }
 
 // New returns a closed breaker that opens after threshold consecutive failures and stays open for cooldown.
@@ -81,11 +83,11 @@ func (b *Breaker) Allow(now time.Time) (bool, uint64, Transition) {
 	case Closed:
 		return true, b.gen, Transition{}
 	case Open:
-		if now.Sub(b.openedAt) < b.cooldown {
+		if !b.revived && now.Sub(b.openedAt) < b.cooldown {
 			return false, b.gen, Transition{}
 		}
 
-		b.state, b.probing = HalfOpen, true
+		b.state, b.probing, b.revived = HalfOpen, true, false
 		b.gen++
 
 		return true, b.gen, Transition{From: Open, To: HalfOpen, Changed: true}
@@ -124,6 +126,18 @@ func (b *Breaker) Record(gen uint64, res Outcome, now time.Time) Transition {
 	return Transition{}
 }
 
+// Revive tells an open breaker that the store is known to answer again: its next Allow lets the probe through without
+// waiting for the cool-down. It changes nothing for a closed or half-open breaker, and it does not close the breaker:
+// only the result of the probe does.
+func (b *Breaker) Revive() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if b.state == Open {
+		b.revived = true
+	}
+}
+
 // Snapshot returns the state and the number of consecutive failures a closed breaker has counted.
 func (b *Breaker) Snapshot() (State, int) {
 	b.mu.Lock()
@@ -141,7 +155,7 @@ func (b *Breaker) recordClosed(res Outcome, now time.Time) Transition {
 	case Failure:
 		b.failures++
 		if b.failures >= b.threshold {
-			b.state, b.openedAt = Open, now
+			b.state, b.openedAt, b.revived = Open, now, false
 			b.gen++
 
 			return Transition{From: Closed, To: Open, Changed: true}
@@ -159,7 +173,7 @@ func (b *Breaker) recordProbe(res Outcome, now time.Time) Transition {
 
 		return Transition{From: HalfOpen, To: Closed, Changed: true}
 	case Failure:
-		b.state, b.openedAt, b.probing = Open, now, false
+		b.state, b.openedAt, b.probing, b.revived = Open, now, false, false
 		b.gen++
 
 		return Transition{From: HalfOpen, To: Open, Changed: true}

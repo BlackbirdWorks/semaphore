@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"time"
@@ -53,8 +54,12 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		bound = dialkit.Bound(cfg.Timeouts.Connect, bound)
 	}
 
+	// the counts belong to the connection, not to a generation of the segments: they only grow
+	reconnects := &valkeysegment.ReconnectStats{}
+
 	return segmentstore.Plan{
-		Dial:        dial(cfg, env.Secrets, env.Tracing),
+		Dial:        dial(cfg, env.Secrets, env.Tracing, reconnects, env.Logger),
+		Reconnects:  reconnects.Snapshot,
 		DialBound:   bound,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
 	}
@@ -64,9 +69,15 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 type valkeyHandle struct {
 	tracing tracing.Providers
 	client  valkey.Client
-	atomic  *bool
-	prefix  string
-	timeout time.Duration
+	// reconnects counts the background reconnects of every provider of the connection.
+	reconnects *valkeysegment.ReconnectStats
+	logger     *slog.Logger
+	atomic     *bool
+	prefix     string
+	timeout    time.Duration
+	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
+	// connection under their own, shorter timeout.
+	connect time.Duration
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -377,8 +388,18 @@ func sentinelOption(
 	return opt
 }
 
+// connectBound is timeouts.connect of the connection, [dialkit.DefaultDialBound] when unset.
+func connectBound(conn *bootstrap.ValkeyConnection) time.Duration {
+	if conn.Timeouts == nil {
+		return dialkit.DefaultDialBound
+	}
+
+	return dialkit.Bound(conn.Timeouts.Connect, dialkit.DefaultDialBound)
+}
+
 func dial(
 	conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+	reconnects *valkeysegment.ReconnectStats, logger *slog.Logger,
 ) segmentstore.Dialer {
 	return func(context.Context) (segmentstore.Handle, error) {
 		client, err := Dialer(conn, secrets, providers)()
@@ -388,7 +409,8 @@ func dial(
 
 		return &valkeyHandle{
 			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
-			atomic: conn.Atomic, tracing: providers,
+			atomic: conn.Atomic, tracing: providers, connect: connectBound(conn), reconnects: reconnects,
+			logger: logger,
 		}, nil
 	}
 }
@@ -476,7 +498,7 @@ func (h *valkeyHandle) Bind(
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
-		Atomic: h.atomic, Tracing: h.tracing,
+		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect, Reconnects: h.reconnects, Logger: h.logger,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

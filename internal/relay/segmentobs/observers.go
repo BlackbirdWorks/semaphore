@@ -30,9 +30,11 @@ type Options struct {
 type Observers struct {
 	// accelerators reads the state of the DAX clients by connection name; nil until the connections exist.
 	accelerators atomic.Pointer[func() map[string]segment.AcceleratorStatus]
-	named        *named
-	conns        map[string]*ConnObserver
-	mu           sync.Mutex
+	// reconnects reads the counts of the background reconnects by connection name; nil until the connections exist.
+	reconnects atomic.Pointer[func() map[string]segment.Reconnects]
+	named      *named
+	conns      map[string]*ConnObserver
+	mu         sync.Mutex
 }
 
 // New returns observers with the options.
@@ -85,6 +87,13 @@ func (o *Observers) For(connection string) *ConnObserver {
 // when they are collected.
 func (o *Observers) SetAccelerators(read func() map[string]segment.AcceleratorStatus) {
 	o.accelerators.Store(&read)
+}
+
+// SetReconnects gives the observers the source of the counts of the background reconnects, by connection name: only the
+// connections that reopen a lost connection themselves are in the map. The series of the reconnects use it when they
+// are collected.
+func (o *Observers) SetReconnects(read func() map[string]segment.Reconnects) {
+	o.reconnects.Store(&read)
 }
 
 // SetLive tells which segment names are live (defined by the segments objects that are served): only these, up to the
