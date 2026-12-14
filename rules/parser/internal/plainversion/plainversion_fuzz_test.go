@@ -12,7 +12,7 @@ import (
 
 // FuzzParse holds Parse to semver.Make: whatever the library accepts, Parse accepts with the same version (a prerelease
 // it cannot keep is Unsupported, never Invalid), and whatever the library rejects, Parse rejects or leaves to it.
-// The versions that Parse accepts order antisymmetrically and equal themselves.
+// The versions that Parse accepts order as the library orders them, antisymmetrically, and equal themselves.
 func FuzzParse(f *testing.F) {
 	for _, seed := range [][2]string{
 		{"1.2.3", "1.2.4"},
@@ -62,6 +62,14 @@ func FuzzParse(f *testing.F) {
 		if resultLeft != plainversion.Valid || resultRight != plainversion.Valid {
 			return
 		}
+
+		wantLeft, errLeft := semver.Make(left)
+		wantRight, errRight := semver.Make(right)
+
+		require.NoError(t, errLeft)
+		require.NoError(t, errRight)
+		assert.Equal(t, wantLeft.Compare(wantRight), gotLeft.Compare(gotRight),
+			"the order of %q and %q differs from the library's", left, right)
 
 		assert.Equal(t, -gotLeft.Compare(gotRight), gotRight.Compare(gotLeft), "compare is not antisymmetric")
 		same := gotLeft
