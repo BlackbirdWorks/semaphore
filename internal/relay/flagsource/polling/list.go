@@ -283,6 +283,7 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 		case errors.Is(err, objectstore.ErrNotFound):
 			s.confirmAbsent(ctx, lists, connection, memo, key)
 		default:
+			// the object is read next ([lane.locate] finds it not covered): that read counts it when it gives up
 			lists.refused[memo] = struct{}{}
 		}
 
@@ -381,6 +382,7 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 		if err != nil {
 			got.err = err
 
+			s.countExhausted(err)
 			s.keepPartial(memo, err, token, got.entries)
 
 			break

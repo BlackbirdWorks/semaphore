@@ -78,6 +78,8 @@ type offer struct {
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
 // other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
 func (s *lane) compute(ctx context.Context) (*passResult, error) {
+	// the stores count their repeated reads in the lists and heads of the pass as in its reads
+	ctx = objectstore.WithRereadCounter(ctx, &s.rereads)
 	stamp := s.seq.Load()
 	all, sources := s.places()
 

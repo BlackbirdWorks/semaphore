@@ -87,30 +87,34 @@ func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 		name         string
 		wantReason   string
 		wantAttempts int
-		changes      int32 // the attempts in which a writer sets a value between the EXISTS and the second GETRANGE
+		wantRereads  uint64 // the repeats of the read that the store reported, one for each attempt after the first
+		changes      int32  // the attempts in which a writer sets a value between the EXISTS and the second GETRANGE
 	}{
-		{name: "changes on every attempt", changes: 4, wantAttempts: 4, wantReason: objectstore.ReasonChanging},
 		{
-			name: "changes on more attempts than there are", changes: 50, wantAttempts: 4,
-			wantReason: objectstore.ReasonChanging,
-		},
-		{name: "steady on the last attempt", changes: 3, wantAttempts: 4},
-		{
-			name: "no retry, changes", retry: new(0), changes: 50, wantAttempts: 1,
-			wantReason: objectstore.ReasonChanging,
-		},
-		{name: "no retry, steady", retry: new(0), wantAttempts: 1},
-		{
-			name: "one retry, changes", retry: new(1), changes: 50, wantAttempts: 2,
-			wantReason: objectstore.ReasonChanging,
-		},
-		{name: "one retry, steady on the second", retry: new(1), changes: 1, wantAttempts: 2},
-		{
-			name: "three retries, changes", retry: new(3), changes: 50, wantAttempts: 4,
+			name: "changes on every attempt", changes: 4, wantAttempts: 4, wantRereads: 3,
 			wantReason: objectstore.ReasonChanging,
 		},
 		{
-			name: "ten retries, changes", retry: new(10), changes: 50, wantAttempts: 11,
+			name: "changes on more attempts than there are", changes: 50, wantAttempts: 4, wantRereads: 3,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "steady on the last attempt", changes: 3, wantAttempts: 4, wantRereads: 3},
+		{
+			name: "no retry, changes", retry: new(0), changes: 50, wantAttempts: 1, wantRereads: 0,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "no retry, steady", retry: new(0), wantAttempts: 1, wantRereads: 0},
+		{
+			name: "one retry, changes", retry: new(1), changes: 50, wantAttempts: 2, wantRereads: 1,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "one retry, steady on the second", retry: new(1), changes: 1, wantAttempts: 2, wantRereads: 1},
+		{
+			name: "three retries, changes", retry: new(3), changes: 50, wantAttempts: 4, wantRereads: 3,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{
+			name: "ten retries, changes", retry: new(10), changes: 50, wantAttempts: 11, wantRereads: 10,
 			wantReason: objectstore.ReasonChanging,
 		},
 	}
@@ -134,7 +138,9 @@ func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 
 			store := storeOn(t, stub.Address(), nil, func(cfg *valkeystore.Config) { cfg.Retry = tt.retry })
 
-			got, err := read(t.Context(), store, keyFlagsA, "")
+			var rereads atomic.Uint64
+
+			got, err := read(objectstore.WithRereadCounter(t.Context(), &rereads), store, keyFlagsA, "")
 
 			counted := func(name string) int {
 				return len(slices.DeleteFunc(stub.Commands(), func(args []string) bool {
@@ -144,6 +150,7 @@ func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 
 			assert.Equal(t, tt.wantAttempts, counted("EXISTS"), "attempts, and no read after the last")
 			assert.Equal(t, tt.wantAttempts, counted("STRLEN"))
+			assert.Equal(t, tt.wantRereads, rereads.Load())
 
 			if tt.wantReason == "" {
 				require.NoError(t, err)
