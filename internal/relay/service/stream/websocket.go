@@ -740,6 +740,13 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 	w.dropIndexedLocked(client)
 }
 
+const (
+	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
+	shrinkFactor = 4
+	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
+	shrinkFloor = 16
+)
+
 // dropIndexedLocked is unindexLocked for a caller that holds indexMu.
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 	set := w.index[client.flagset]
@@ -758,7 +765,15 @@ func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
 		return
 	}
 
-	w.index[client.flagset] = set[:last]
+	set = set[:last]
+
+	// a flag set that lost most of its clients does not keep the room of its peak: the slice is copied to one of
+	// its own length when it is more than four times as long as the clients it holds (the slots do not change)
+	if cap(set) > shrinkFactor*max(len(set), shrinkFloor) {
+		set = slices.Clone(set)
+	}
+
+	w.index[client.flagset] = set
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
