@@ -309,16 +309,37 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", len(flags)))
 
+	answer := FlagConfigurationResponse{
+		EvaluationContextEnrichment: flagset.GetEvaluationContextEnrichment(),
+		Flags:                       flags,
+		ErrorCode:                   "",
+		ErrorDetails:                "",
+		stored:                      nil,
+	}
+
+	// the body is encoded before the status is chosen: a value that cannot be encoded is an error answer, not a failure
+	// inside the response writer
+	body, err := jsonkit.MarshalWireLine(answer)
+	if err != nil {
+		return &FlagConfigurationOutput{
+			Status:       http.StatusInternalServerError,
+			LastModified: "",
+			Body: FlagConfigurationResponse{
+				Flags:                       nil,
+				EvaluationContextEnrichment: nil,
+				ErrorCode:                   FlagConfigErrorRetrievingFlags,
+				ErrorDetails:                "impossible to encode the flag configuration",
+				stored:                      nil,
+			},
+		}, nil
+	}
+
+	answer.stored = body
+
 	return &FlagConfigurationOutput{
 		Status:       http.StatusOK,
 		LastModified: httpDate(flagset.GetCacheRefreshDate()),
-		Body: FlagConfigurationResponse{
-			EvaluationContextEnrichment: flagset.GetEvaluationContextEnrichment(),
-			Flags:                       flags,
-			ErrorCode:                   "",
-			ErrorDetails:                "",
-			stored:                      nil,
-		},
+		Body:         answer,
 	}, nil
 }
 
