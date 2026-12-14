@@ -67,6 +67,9 @@ type valkeyHandle struct {
 	atomic  *bool
 	prefix  string
 	timeout time.Duration
+	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
+	// connection under their own, shorter timeout.
+	connect time.Duration
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -377,6 +380,15 @@ func sentinelOption(
 	return opt
 }
 
+// connectBound is timeouts.connect of the connection, [dialkit.DefaultDialBound] when unset.
+func connectBound(conn *bootstrap.ValkeyConnection) time.Duration {
+	if conn.Timeouts == nil {
+		return dialkit.DefaultDialBound
+	}
+
+	return dialkit.Bound(conn.Timeouts.Connect, dialkit.DefaultDialBound)
+}
+
 func dial(
 	conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) segmentstore.Dialer {
@@ -388,7 +400,7 @@ func dial(
 
 		return &valkeyHandle{
 			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
-			atomic: conn.Atomic, tracing: providers,
+			atomic: conn.Atomic, tracing: providers, connect: connectBound(conn),
 		}, nil
 	}
 }
@@ -476,7 +488,7 @@ func (h *valkeyHandle) Bind(
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
-		Atomic: h.atomic, Tracing: h.tracing,
+		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

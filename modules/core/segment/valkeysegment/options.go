@@ -131,6 +131,12 @@ type Options struct {
 	// timeout does not. Zero keeps the ConnWriteTimeout of the client option, and when that is zero too uses
 	// DefaultConnWriteTimeout(Timeout). Otherwise it is from MinConnWriteTimeout to MaxConnWriteTimeout.
 	ConnWriteTimeout time.Duration
+	// ConnectTimeout bounds the reconnect that follows a lookup that failed for a store that did not answer or was not
+	// reachable: valkey-go opens a lost connection under the context of the lookup, which a lookup timeout shorter than
+	// the handshake would cancel for ever, so the provider repeats the lookup once in the background under this bound.
+	// [Dial] takes it from the client option (Dialer.Timeout) when zero; [New] cannot see its client and uses the
+	// default of valkey-go (DefaultDialTimeout), which the client bounds the handshake with anyway.
+	ConnectTimeout time.Duration
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.
 	Retry bool

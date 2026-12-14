@@ -71,7 +71,18 @@ type Provider struct {
 	txCheck   recheck
 	txTries   atomic.Uint64
 	timeout   time.Duration
-	maxID     int
+	// connectBound is the time that one reconnect may take, see reviveAfter; reviveStop is closed when Shutdown begins.
+	connectBound time.Duration
+	reviveStop   chan struct{}
+	stopRevive   sync.Once
+	// epoch is the zero of reviveEnd, the end of the last reconnect in nanoseconds since epoch (zero: none yet).
+	epoch     time.Time
+	reviveEnd atomic.Int64
+	// reviving is the reconnect that runs, nil when none does: one at a time.
+	reviving atomic.Pointer[revival]
+	// failStreak is the number of lookups in a row that failed for a store that did not answer.
+	failStreak atomic.Uint32
+	maxID    int
 	closeOnce sync.Once
 	metaMu    sync.Mutex
 	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
@@ -124,6 +135,9 @@ func New(client Client, opts *Options) (*Provider, error) {
 		maxID:    opts.MaxIDBytes,
 		now:      opts.Now,
 		tracing:  opts.Tracing,
+
+		connectBound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout),
+		reviveStop:   make(chan struct{}),
 	}
 
 	if prov.now == nil {
@@ -146,6 +160,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
+	prov.epoch = prov.now()
 
 	for name, segOpt := range opts.Segments {
 		cfg := &segmentConfig{
@@ -230,6 +245,12 @@ func Dial(clientOpt *valkey.ClientOption, opts *Options) (*Provider, error) {
 	opts = replicaDefault(clientOpt, opts)
 
 	owned := ClientOption(clientOpt, opts)
+
+	if opts.ConnectTimeout == 0 {
+		eff := *opts
+		eff.ConnectTimeout = owned.Dialer.Timeout // zero: New takes the default of valkey-go, as the client does
+		opts = &eff
+	}
 
 	client, err := valkey.NewClient(owned)
 	if err != nil {
@@ -351,7 +372,11 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 
 	started := clock.Start()
 	obs := Observation{Lookups: len(lookups)}
-	err := p.lookup(ctx, lookups, &obs)
+
+	bound, err := p.awaitReconnect(ctx, len(lookups), &obs)
+	if err == nil {
+		err = p.lookup(ctx, lookups, &obs, bound)
+	}
 
 	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
 		p.record(
@@ -360,6 +385,8 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	}
 
 	obs.Duration = clock.Since(started)
+
+	p.reviveAfter(ctx, lookups, obs.Failure)
 
 	if p.observer != nil {
 		p.observer.Observe(obs)
@@ -731,6 +758,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	p.admitMu.Lock()
 	p.closed.Store(true)
 	p.admitMu.Unlock()
+	p.stopRevive.Do(func() { close(p.reviveStop) }) // a reconnect in flight ends now: Shutdown does not wait for it
 
 	var waitErr error
 
@@ -1219,7 +1247,9 @@ func idsOf(lookups []segment.Lookup, idx []int) []string {
 }
 
 // lookup runs the call. A panic of the client is recovered: nothing it left is kept, and every lookup is Unknown.
-func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Observation) (err error) {
+func (p *Provider) lookup(
+	ctx context.Context, lookups []segment.Lookup, obs *Observation, bound time.Duration,
+) (err error) {
 	defer func() {
 		if recover() == nil {
 			return
@@ -1251,7 +1281,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 
 	cmds := p.commands(lookups, steps)
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel := p.callContextFor(ctx, bound)
 	defer cancel()
 
 	p.startRetryTx(ctx)
@@ -1306,7 +1336,12 @@ func (p *Provider) admit() bool {
 // callContext returns the context of one store call: the context of the caller under the timeout of the provider,
 // and ended too when Shutdown gives up waiting.
 func (p *Provider) callContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	callCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	return p.callContextFor(ctx, p.timeout)
+}
+
+// callContextFor is [Provider.callContext] with a bound of its own: what is left of the timeout of the provider.
+func (p *Provider) callContextFor(ctx context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
+	callCtx, cancel := context.WithTimeout(ctx, bound)
 	stop := context.AfterFunc(p.stopCtx, cancel)
 
 	return callCtx, func() {
@@ -1327,4 +1362,140 @@ func (p *Provider) record(failure Class) {
 	if failure == ClassNone {
 		p.ready.Store(true)
 	}
+}
+
+// cmpDuration returns val, or def when val is not positive.
+func cmpDuration(val, def time.Duration) time.Duration {
+	if val <= 0 {
+		return def
+	}
+
+	return val
+}
+
+// reviveGap is the least time between the end of one reconnect and the start of the next: a store that refuses the
+// connection at once is tried about four times a second, not once for each lookup that fails.
+const reviveGap = 250 * time.Millisecond
+
+// reviveAfterFailures is the number of lookups in a row that fail for a store that does not answer, before the first
+// reconnect: one is a slow answer or a cut that the next lookup opens again by itself, two are a connection that the
+// lookups cannot open (a reconnect also puts a second command on the connection, which makes valkey-go start its
+// background pipelining, so a store that merely timed out once gets none).
+const reviveAfterFailures = 2
+
+// reviveAfter makes the client open a lost connection under the connect timeout instead of the lookup timeout.
+// valkey-go opens a lost connection inside the first command that needs one and runs the whole handshake (dial, TLS,
+// login) under the context of that command. With a lookup timeout shorter than the handshake (10 ms against a TLS
+// login to a managed store) every lookup cancelled the handshake of the one before, and the store stayed down for ever
+// although it was up. A lookup that failed for a store that did not answer in time or was unreachable therefore starts
+// one reconnect in the background: the same lookups again, so that the same kind of connection is opened that the
+// lookups use (the shared one, or a pooled one for a transaction), under the connect timeout and on a context that
+// the caller cannot cancel. The next lookups find the connection or wait for the one that is opening, and end at their
+// own timeout. One reconnect runs at a time, at least reviveGap after the last one ended, and it ends with Shutdown.
+func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, failure Class) {
+	switch failure {
+	case ClassNone:
+		p.failStreak.Store(0)
+
+		return
+	case ClassTimeout, ClassUnavailable:
+	default:
+		return
+	}
+
+	if p.failStreak.Add(1) < reviveAfterFailures {
+		return
+	}
+
+	if last := p.reviveEnd.Load(); last != 0 && int64(p.now().Sub(p.epoch)) < last+int64(reviveGap) {
+		return
+	}
+
+	run := &revival{done: make(chan struct{})}
+	if !p.reviving.CompareAndSwap(nil, run) {
+		return
+	}
+
+	if !p.admit() {
+		p.endRevival(run)
+
+		return
+	}
+
+	again := slices.Clone(lookups) // the caller owns the slice once Contains returns
+	own := context.WithoutCancel(ctx)
+
+	panicguard.Go(own, "valkey segment reconnect", func() {
+		defer p.inflight.Done()
+		defer p.endRevival(run)
+
+		// background work: a root span of its own, never a child of the request that started it
+		spanCtx, span := p.tracing.Background(own, tracing.ComponentSegments, "reconnect")
+		defer span.End()
+
+		p.reconnect(spanCtx, again)
+	})
+}
+
+// revival is one reconnect in flight; done is closed when it has ended.
+type revival struct{ done chan struct{} }
+
+// endRevival ends the reconnect: the time of its end starts the gap, then the lookups that wait for it go on.
+func (p *Provider) endRevival(run *revival) {
+	p.reviveEnd.Store(int64(p.now().Sub(p.epoch)) + 1)
+	p.reviving.Store(nil)
+	close(run.done)
+}
+
+// awaitReconnect holds a lookup back while a reconnect runs, for at most the timeout of the provider, and returns what
+// is left of the timeout for the lookup. A lookup that went on would open the connection itself, under its own short
+// timeout, and win the race for it against the reconnect (valkey-go lets one dial at a time, and every other command
+// waits for it): the dial that the lookup starts ends at its timeout and the connection never opens. A lookup that
+// the wait cannot let go on in time ends as a timeout, as it would behind the dial, and starts no dial of its own.
+func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observation) (time.Duration, error) {
+	run := p.reviving.Load()
+	if run == nil {
+		return p.timeout, nil
+	}
+
+	started := clock.Start()
+	waitCtx, cancel := context.WithTimeout(ctx, p.timeout)
+
+	defer cancel()
+
+	select {
+	case <-run.done:
+		return max(p.timeout-clock.Since(started), time.Nanosecond), nil
+	case <-waitCtx.Done():
+	}
+
+	if ctx.Err() != nil {
+		return p.timeout, nil // the caller left: the lookup says so
+	}
+
+	obs.Unknown, obs.Failure = lookups, ClassTimeout
+
+	return 0, &LookupError{Class: ClassTimeout, Failed: lookups, Total: lookups}
+}
+
+// reconnect sends the commands of a call under the connect timeout, and drops the answers: the call is the means to
+// open the connection that a lookup of the same shape needs.
+func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
+	reconnectCtx, cancel := context.WithTimeout(ctx, p.connectBound)
+	defer cancel()
+
+	go func() {
+		select {
+		case <-p.reviveStop:
+			cancel()
+		case <-reconnectCtx.Done():
+		}
+	}()
+
+	steps := p.plan(lookups, &Observation{})
+	if len(steps) == 0 {
+		return
+	}
+
+	p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
 }
