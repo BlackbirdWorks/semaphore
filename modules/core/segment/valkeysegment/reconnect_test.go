@@ -37,7 +37,9 @@ func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
 	rig.clientOpt = rig.srv.clientOption()
 	dial := rig.clientOpt.DialCtxFn
 
-	rig.clientOpt.DialCtxFn = func(ctx context.Context, addr string, dialer *net.Dialer, cfg *tls.Config) (net.Conn, error) {
+	rig.clientOpt.DialCtxFn = func(
+		ctx context.Context, addr string, dialer *net.Dialer, cfg *tls.Config,
+	) (net.Conn, error) {
 		rig.dials.Add(1)
 
 		if rig.slow.Load() {
@@ -85,9 +87,15 @@ func TestProvider_Contains_AConnectionCutUnderTrafficComesBackUnderATightTimeout
 		want       want
 	}{
 		{name: "dial always", pipelining: valkeysegment.PipeliningAlways, owned: true, want: wantAll},
-		{name: "dial always atomic", pipelining: valkeysegment.PipeliningAlways, atomic: true, owned: true, want: wantAll},
+		{
+			name: "dial always atomic", pipelining: valkeysegment.PipeliningAlways, atomic: true, owned: true,
+			want: wantAll,
+		},
 		{name: "dial auto", pipelining: valkeysegment.PipeliningAuto, owned: true, want: wantAll},
-		{name: "dial auto atomic", pipelining: valkeysegment.PipeliningAuto, atomic: true, owned: true, want: wantAll},
+		{
+			name: "dial auto atomic", pipelining: valkeysegment.PipeliningAuto, atomic: true, owned: true,
+			want: wantAll,
+		},
 		{name: "dial default", owned: true, want: wantAll},
 		{name: "new always", pipelining: valkeysegment.PipeliningAlways, want: wantAll},
 		{name: "new always atomic", pipelining: valkeysegment.PipeliningAlways, atomic: true, want: wantAll},
@@ -213,7 +221,9 @@ func TestProvider_Shutdown_EndsTheReconnectInFlight(t *testing.T) {
 				require.NoError(t, prov.Contains(t.Context(), lookups))
 
 				rig.srv.Fail()
+
 				_ = prov.Contains(t.Context(), lookups)
+
 				rig.srv.Heal()
 				rig.slow.Store(true)
 

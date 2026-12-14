@@ -69,20 +69,11 @@ type Provider struct {
 	// again.
 	metaCheck recheck
 	txCheck   recheck
+	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
+	revive reconnectState
 	txTries   atomic.Uint64
 	timeout   time.Duration
-	// connectBound is the time that one reconnect may take, see reviveAfter; reviveStop is closed when Shutdown begins.
-	connectBound time.Duration
-	reviveStop   chan struct{}
-	stopRevive   sync.Once
-	// epoch is the zero of reviveEnd, the end of the last reconnect in nanoseconds since epoch (zero: none yet).
-	epoch     time.Time
-	reviveEnd atomic.Int64
-	// reviving is the reconnect that runs, nil when none does: one at a time.
-	reviving atomic.Pointer[revival]
-	// failStreak is the number of lookups in a row that failed for a store that did not answer.
-	failStreak atomic.Uint32
-	maxID    int
+	maxID     int
 	closeOnce sync.Once
 	metaMu    sync.Mutex
 	admitMu   sync.Mutex // orders the admission of a call (check closed, then Add) against Shutdown
@@ -136,8 +127,9 @@ func New(client Client, opts *Options) (*Provider, error) {
 		now:      opts.Now,
 		tracing:  opts.Tracing,
 
-		connectBound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout),
-		reviveStop:   make(chan struct{}),
+		revive: reconnectState{
+			bound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout), stop: make(chan struct{}),
+		},
 	}
 
 	if prov.now == nil {
@@ -160,7 +152,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
-	prov.epoch = prov.now()
+	prov.revive.epoch = prov.now()
 
 	for name, segOpt := range opts.Segments {
 		cfg := &segmentConfig{
@@ -758,7 +750,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 	p.admitMu.Lock()
 	p.closed.Store(true)
 	p.admitMu.Unlock()
-	p.stopRevive.Do(func() { close(p.reviveStop) }) // a reconnect in flight ends now: Shutdown does not wait for it
+	p.revive.stopOnce.Do(func() { close(p.revive.stop) }) // a reconnect in flight ends now: Shutdown does not wait for it
 
 	var waitErr error
 
@@ -1393,26 +1385,26 @@ const reviveAfterFailures = 2
 // the caller cannot cancel. The next lookups find the connection or wait for the one that is opening, and end at their
 // own timeout. One reconnect runs at a time, at least reviveGap after the last one ended, and it ends with Shutdown.
 func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, failure Class) {
-	switch failure {
-	case ClassNone:
-		p.failStreak.Store(0)
+	if failure == ClassNone {
+		p.revive.streak.Store(0)
 
-		return
-	case ClassTimeout, ClassUnavailable:
-	default:
 		return
 	}
 
-	if p.failStreak.Add(1) < reviveAfterFailures {
+	if failure != ClassTimeout && failure != ClassUnavailable {
 		return
 	}
 
-	if last := p.reviveEnd.Load(); last != 0 && int64(p.now().Sub(p.epoch)) < last+int64(reviveGap) {
+	if p.revive.streak.Add(1) < reviveAfterFailures {
+		return
+	}
+
+	if last := p.revive.end.Load(); last != 0 && int64(p.now().Sub(p.revive.epoch)) < last+int64(reviveGap) {
 		return
 	}
 
 	run := &revival{done: make(chan struct{})}
-	if !p.reviving.CompareAndSwap(nil, run) {
+	if !p.revive.run.CompareAndSwap(nil, run) {
 		return
 	}
 
@@ -1437,13 +1429,29 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 	})
 }
 
+// reconnectState is what the provider keeps for its reconnect, see reviveAfter.
+type reconnectState struct {
+	// stop is closed when Shutdown begins: a reconnect in flight ends then.
+	stop chan struct{}
+	// run is the reconnect that runs, nil when none does: one at a time.
+	run atomic.Pointer[revival]
+	// epoch is the zero of end; end is the end of the last reconnect in nanoseconds since epoch, zero for none yet.
+	epoch time.Time
+	end   atomic.Int64
+	// bound is the time that one reconnect may take (the connect timeout).
+	bound time.Duration
+	// streak is the number of lookups in a row that failed for a store that did not answer.
+	streak   atomic.Uint32
+	stopOnce sync.Once
+}
+
 // revival is one reconnect in flight; done is closed when it has ended.
 type revival struct{ done chan struct{} }
 
 // endRevival ends the reconnect: the time of its end starts the gap, then the lookups that wait for it go on.
 func (p *Provider) endRevival(run *revival) {
-	p.reviveEnd.Store(int64(p.now().Sub(p.epoch)) + 1)
-	p.reviving.Store(nil)
+	p.revive.end.Store(int64(p.now().Sub(p.revive.epoch)) + 1)
+	p.revive.run.Store(nil)
 	close(run.done)
 }
 
@@ -1453,7 +1461,7 @@ func (p *Provider) endRevival(run *revival) {
 // waits for it): the dial that the lookup starts ends at its timeout and the connection never opens. A lookup that
 // the wait cannot let go on in time ends as a timeout, as it would behind the dial, and starts no dial of its own.
 func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observation) (time.Duration, error) {
-	run := p.reviving.Load()
+	run := p.revive.run.Load()
 	if run == nil {
 		return p.timeout, nil
 	}
@@ -1481,12 +1489,12 @@ func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observa
 // reconnect sends the commands of a call under the connect timeout, and drops the answers: the call is the means to
 // open the connection that a lookup of the same shape needs.
 func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
-	reconnectCtx, cancel := context.WithTimeout(ctx, p.connectBound)
+	reconnectCtx, cancel := context.WithTimeout(ctx, p.revive.bound)
 	defer cancel()
 
 	go func() {
 		select {
-		case <-p.reviveStop:
+		case <-p.revive.stop:
 			cancel()
 		case <-reconnectCtx.Done():
 		}
