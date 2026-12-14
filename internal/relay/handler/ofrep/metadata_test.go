@@ -199,6 +199,9 @@ func (v *formattedValue) String() string {
 	return "formatted-value"
 }
 
+// MarshalJSON is the encoding of the value in the answer: a value that cannot be encoded is an error answer.
+func (*formattedValue) MarshalJSON() ([]byte, error) { return []byte(`"value"`), nil }
+
 // valueFlagSet answers every evaluation with the same value.
 type valueFlagSet struct {
 	service.FlagSet
