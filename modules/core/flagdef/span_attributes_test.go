@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -104,7 +105,7 @@ func TestInternalFlag_IsValid_StepSpanAttributes(t *testing.T) {
 
 	date := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	step := func(lists *spanattr.AttributeLists) flagdef.ScheduledStep {
-		return flagdef.ScheduledStep{SpanAttributes: lists, Date: &date}
+		return flagdef.ScheduledStep{SpanAttributes: lists, Date: utctime.Ptr(date)}
 	}
 
 	flag := spanFlag(nil)

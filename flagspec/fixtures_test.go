@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -64,12 +65,12 @@ func fixtureFlags() flagspec.Flags {
 						Initial: &flagspec.ProgressiveRolloutStep{
 							Variation:  new(variationOff),
 							Percentage: new(0.0),
-							Date:       fixtureTime(1),
+							Date:       utctime.Ptr(*fixtureTime(1)),
 						},
 						End: &flagspec.ProgressiveRolloutStep{
 							Variation:  new("on"),
 							Percentage: new(100.0),
-							Date:       fixtureTime(2),
+							Date:       utctime.Ptr(*fixtureTime(2)),
 						},
 					},
 				},
@@ -77,11 +78,11 @@ func fixtureFlags() flagspec.Flags {
 			BucketingKey: new("targetingKey"),
 			DefaultRule:  &flagspec.Rule{Variation: new(variationOff)},
 			ScheduledRollout: []flagspec.ScheduledStep{{
-				Date:        fixtureTime(3),
+				Date:        utctime.Ptr(*fixtureTime(3)),
 				DefaultRule: &flagspec.Rule{Variation: new("on")},
 				Metadata:    map[string]any{"step": "full"},
 			}},
-			Experimentation: &flagspec.Experimentation{Start: fixtureTime(4), End: fixtureTime(5)},
+			Experimentation: &flagspec.Experimentation{Start: utctime.Ptr(*fixtureTime(4)), End: utctime.Ptr(*fixtureTime(5))},
 			Metadata:        map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
 		},
 		"banner": {

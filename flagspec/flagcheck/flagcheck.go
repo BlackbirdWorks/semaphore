@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -33,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -213,23 +213,17 @@ func (d *decodeError) Error() string {
 	return "decoding the flags: " + decodeFacts(d.format, d.err)
 }
 
-// isDateError tells a date that the decoder does not read from any other failure. The TOML decoder reports its own
-// text for it, not a [time.ParseError].
+// isDateError tells a date that the decoder does not read from any other failure: every format reports it with the
+// text of [utctime.ErrNotADate] (a YAML decode keeps only the text of the error).
 func (d *decodeError) isDateError() bool {
-	if _, isTime := errors.AsType[*time.ParseError](d.err); isTime {
-		return true
-	}
-
-	// go-toml reports a bad date as a [toml.DecodeError] with a message and no kind, sentinel or wrapped error (the
-	// [time.ParseError] above is for the other formats), so the message is the only signal as of v2.4.
-	decodeErr, isToml := errors.AsType[*toml.DecodeError](d.err)
-
-	return isToml && (strings.Contains(decodeErr.Error(), "parsing time") ||
-		strings.Contains(decodeErr.Error(), "dates are expected to have the format"))
+	return strings.Contains(d.err.Error(), utctime.ErrNotADate.Error())
 }
 
 // maxPath is the longest field path, in characters, that a message repeats.
 const maxPath = 200
+
+// maxMessage is the longest message, in characters, that a TOML date failure repeats.
+const maxMessage = 400
 
 // dateFacts says which date of which flag is not read, and which forms are. The file is read again by the strict
 // reader of the flagspec package, which knows the path of the field (the key of the flag, then field names and
@@ -240,8 +234,11 @@ func (d *decodeError) dateFacts() string {
 			row, column := decodeErr.Position()
 
 			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
-				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), utctime.Forms)
 		}
+
+		// a TOML date that the file reader converted: its error names the flag, the field and the text
+		return stringsx.TruncateRunes(safeText(errors.Unwrap(d.err).Error()), maxMessage)
 	}
 
 	_, _, err := flagspec.UnmarshalFlags(d.body, d.format)
@@ -256,16 +253,8 @@ func (d *decodeError) dateFacts() string {
 		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
 	}
 
-	return decodeFacts(d.format, d.err) + ": " + jsonDateExpectation
+	return decodeFacts(d.format, d.err) + ": " + utctime.Forms
 }
-
-const jsonDateExpectation = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-	"2030-01-01T12:00:00+02:00"
-
-// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read as
-// UTC) or a local date (read as UTC); a quoted string is not read.
-const dateForms = "an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
-	"(a date-time without an offset is read as UTC)"
 
 var (
 	yamlLine   = regexp.MustCompile(`^line (\d+):`)

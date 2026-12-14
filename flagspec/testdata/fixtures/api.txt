@@ -179,8 +179,8 @@ type Document struct {
 type Duration "time".Duration
 type EntryKind string
 type Experimentation struct {
-	Start	*"time".Time	`json:"start,omitempty" yaml:"start,omitempty"`
-	End	*"time".Time	`json:"end,omitempty"   yaml:"end,omitempty"`
+	Start	*"github.com/blackbirdworks/semaphore/pkgs/utctime".Time	`json:"start,omitempty" yaml:"start,omitempty"`
+	End	*"github.com/blackbirdworks/semaphore/pkgs/utctime".Time	`json:"end,omitempty"   yaml:"end,omitempty"`
 }
 type FieldError struct {
 	Path	string
@@ -286,9 +286,9 @@ type ProgressiveRollout struct {
 	End	*ProgressiveRolloutStep	`json:"end,omitzero"     yaml:"end,omitempty"`
 }
 type ProgressiveRolloutStep struct {
-	Variation	*string		`json:"variation,omitzero"   yaml:"variation,omitempty"`
-	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
-	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
+	Variation	*string								`json:"variation,omitzero"   yaml:"variation,omitempty"`
+	Percentage	*float64							`json:"percentage,omitempty" yaml:"percentage,omitempty"`
+	Date		*"github.com/blackbirdworks/semaphore/pkgs/utctime".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
 }
 type ReadOption func(*readConfig)
 type Rule struct {
@@ -301,16 +301,16 @@ type Rule struct {
 	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
 }
 type ScheduledStep struct {
-	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
-	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
-	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
-	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
-	Variations	map[string]any		`json:"variations,omitempty"     yaml:"variations,omitempty"`
-	Targeting	[]Rule			`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
-	BucketingKey	*string			`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
-	DefaultRule	*Rule			`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
-	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
-	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
+	Date		*"github.com/blackbirdworks/semaphore/pkgs/utctime".Time	`json:"date,omitempty"           yaml:"date,omitempty"`
+	TrackEvents	*bool								`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
+	Disable		*bool								`json:"disable,omitempty"        yaml:"disable,omitempty"`
+	Version		*string								`json:"version,omitzero"         yaml:"version,omitempty"`
+	Variations	map[string]any							`json:"variations,omitempty"     yaml:"variations,omitempty"`
+	Targeting	[]Rule								`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
+	BucketingKey	*string								`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
+	DefaultRule	*Rule								`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
+	Experimentation	*Experimentation						`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
+	Metadata	map[string]any							`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
 }
 type SegmentDefinition struct {
 	Name	string	`json:"name" yaml:"name"`

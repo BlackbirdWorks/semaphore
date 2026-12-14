@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 func TestFlagChanges(t *testing.T) {
@@ -66,7 +67,7 @@ func TestFlagChanges(t *testing.T) {
 		{
 			name: "should show dates as RFC 3339",
 			update: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{Start: &start, End: &end}
+				f.Experimentation = &flagdef.ExperimentationRollout{Start: utctime.Ptr(start), End: utctime.Ptr(end)}
 			},
 			want: []notifier.FieldChange{{
 				Path: "Experimentation",

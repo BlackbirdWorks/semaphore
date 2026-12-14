@@ -1,6 +1,6 @@
 package flagspec
 
-import "time"
+import "github.com/blackbirdworks/semaphore/pkgs/utctime"
 
 // Rule is a targeting rule or the default rule.
 type Rule struct {
@@ -21,7 +21,7 @@ type ProgressiveRollout struct {
 
 // ProgressiveRolloutStep is one end of a progressive rollout.
 type ProgressiveRolloutStep struct {
-	Variation  *string    `json:"variation,omitzero"   yaml:"variation,omitempty"`
-	Percentage *float64   `json:"percentage,omitempty" yaml:"percentage,omitempty"`
-	Date       *time.Time `json:"date,omitempty"       yaml:"date,omitempty"`
+	Variation  *string       `json:"variation,omitzero"   yaml:"variation,omitempty"`
+	Percentage *float64      `json:"percentage,omitempty" yaml:"percentage,omitempty"`
+	Date       *utctime.Time `json:"date,omitempty"       yaml:"date,omitempty"`
 }

@@ -230,7 +230,8 @@ func TestExportedStructsAreAllFound(t *testing.T) {
 	}
 }
 
-// TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.
+// TestDependencyClosure asserts that the production files import only the standard library, yaml.v3 and the date
+// type of this module, which itself imports nothing else.
 func TestDependencyClosure(t *testing.T) {
 	t.Parallel()
 
@@ -241,6 +242,7 @@ func TestDependencyClosure(t *testing.T) {
 	got := strings.Fields(string(out))
 	assert.ElementsMatch(t, []string{
 		"github.com/blackbirdworks/semaphore/flagspec",
+		"github.com/blackbirdworks/semaphore/pkgs/utctime",
 		"gopkg.in/yaml.v3",
 	}, got)
 }

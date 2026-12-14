@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // DecodeInfo reports what a decoder noticed besides the document.
@@ -423,6 +425,10 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 		typ = typ.Elem()
 	}
 
+	if typ == reflect.TypeFor[utctime.Time]() {
+		return w.walkDate(path, node)
+	}
+
 	if typ.PkgPath() == "time" && typ.Name() == "Time" {
 		return w.walkTime(path, node)
 	}
@@ -458,6 +464,25 @@ func timestampReason(node *yaml.Node) string {
 	}
 
 	return reasonTimestamp
+}
+
+// walkDate checks a date of a flag: a scalar, quoted or not, in one of the forms of [utctime.Forms]. A date without a
+// zone is UTC. The node is left as it is: [utctime.Time] reads its text when the flag is decoded.
+func (w *walker) walkDate(path *pathElem, node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || (node.Tag != tagStr && node.Tag != tagTimestamp) {
+		return w.fail(path, node, utctime.Forms)
+	}
+
+	if node.Tag == tagTimestamp {
+		return nil // what the YAML library reads as a timestamp; utctime.Time reads it the same way
+	}
+
+	_, err := utctime.Parse(node.Value)
+	if err != nil {
+		return w.fail(path, node, utctime.Forms+": "+strconv.Quote(node.Value))
+	}
+
+	return nil
 }
 
 func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {

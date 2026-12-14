@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // baseDefinition is a flag that sets every field that a configuration can set.
@@ -21,13 +22,13 @@ func baseDefinition() *flagdef.InternalFlag {
 		Rules: &[]flagdef.Rule{{
 			Name: new("r"), Query: new(`plan eq "pro"`), VariationResult: new("on"),
 			Percentages:        &map[string]float64{"on": 100},
-			ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: &flagdef.ProgressiveRolloutStep{Date: &step}},
+			ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: &flagdef.ProgressiveRolloutStep{Date: utctime.Ptr(step)}},
 			Disable:            new(false), OnError: new("skip"),
 		}},
 		DefaultRule:     &flagdef.Rule{VariationResult: new("off")},
-		Experimentation: &flagdef.ExperimentationRollout{Start: &step},
+		Experimentation: &flagdef.ExperimentationRollout{Start: utctime.Ptr(step)},
 		Scheduled: &[]flagdef.ScheduledStep{{
-			Date:    &step,
+			Date:    utctime.Ptr(step),
 			Version: new("v2"),
 			Rules:   &[]flagdef.Rule{{Name: new("r")}},
 		}},

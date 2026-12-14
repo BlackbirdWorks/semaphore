@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -30,12 +31,12 @@ func progressiveFlag(endPercentage *float64) *flagdef.InternalFlag {
 				Initial: &flagdef.ProgressiveRolloutStep{
 					Variation:  new("B"),
 					Percentage: new(float64(0)),
-					Date:       new(clocktest.Instant().Add(-time.Hour)),
+					Date:       utctime.Ptr(clocktest.Instant().Add(-time.Hour)),
 				},
 				End: &flagdef.ProgressiveRolloutStep{
 					Variation:  new("A"),
 					Percentage: endPercentage,
-					Date:       new(clocktest.Instant().Add(time.Hour)),
+					Date:       utctime.Ptr(clocktest.Instant().Add(time.Hour)),
 				},
 			},
 		},

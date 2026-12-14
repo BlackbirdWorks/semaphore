@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -131,8 +132,8 @@ func TestNotifier_Notify(t *testing.T) {
 								},
 								Metadata: &map[string]any{notifier.UpdatedByMetadataKey: "john"},
 								Experimentation: &flagdef.ExperimentationRollout{
-									Start: new(time.Unix(1095379400, 0).UTC()),
-									End:   new(time.Unix(1095371000, 0).UTC()),
+									Start: utctime.Ptr(time.Unix(1095379400, 0).UTC()),
+									End:   utctime.Ptr(time.Unix(1095371000, 0).UTC()),
 								},
 							},
 							After: &flagdef.InternalFlag{

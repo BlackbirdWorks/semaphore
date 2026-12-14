@@ -88,15 +88,25 @@
             "properties": {
                 "start": {
                     "type": "string",
-                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
                     "title": "start",
-                    "description": "Time of the start of the experimentation."
+                    "description": "Time of the start of the experimentation.",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 },
                 "end": {
                     "type": "string",
-                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
                     "title": "start",
-                    "description": "Time of the end of the experimentation."
+                    "description": "Time of the end of the experimentation.",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 }
             },
             "additionalProperties": false,
@@ -110,11 +120,21 @@
             "properties": {
                 "start": {
                     "type": "string",
-                    "format": "date-time"
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 },
                 "end": {
                     "type": "string",
-                    "format": "date-time"
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 }
             },
             "additionalProperties": false,
@@ -150,9 +170,14 @@
                 },
                 "date": {
                     "type": "string",
-                    "format": "date-time",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
                     "title": "date",
-                    "description": "Date is the time it starts or ends."
+                    "description": "Date is the time it starts or ends.",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 }
             },
             "additionalProperties": false,
@@ -252,7 +277,12 @@
                 },
                 "date": {
                     "type": "string",
-                    "format": "date-time"
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?$",
+                    "examples": [
+                        "2030-01-01T12:00:00Z",
+                        "2030-01-01T12:00:00",
+                        "2030-01-01"
+                    ]
                 }
             },
             "additionalProperties": false,

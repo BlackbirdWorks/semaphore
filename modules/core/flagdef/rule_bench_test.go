@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -849,7 +850,7 @@ func BenchmarkInternalFlagValue_Scheduled(b *testing.B) {
 			Name:  new("rule-0"),
 			Query: new(keyEqUserOneAnd),
 		}},
-		Date: &past,
+		Date: utctime.Ptr(past),
 	}}
 	require.NoError(b, flg.IsValid(svc))
 

@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // the enrichment is merged in the attributes of the context and wins over them, so a targeting
@@ -107,7 +108,7 @@ func TestInternalFlag_Value_EnrichedCurrentDateTime(t *testing.T) {
 			Variations:  &map[string]*any{"A": new(any("a")), "B": new(any("b"))},
 			DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 			Scheduled: &[]flagdef.ScheduledStep{{
-				Date:        new(now.Add(24 * time.Hour)),
+				Date:        utctime.Ptr(now.Add(24 * time.Hour)),
 				DefaultRule: &flagdef.Rule{VariationResult: new("B")},
 			}},
 		}
@@ -116,7 +117,7 @@ func TestInternalFlag_Value_EnrichedCurrentDateTime(t *testing.T) {
 		return &flagdef.InternalFlag{
 			Variations:      &map[string]*any{"A": new(any("a"))},
 			DefaultRule:     &flagdef.Rule{VariationResult: new("A")},
-			Experimentation: &flagdef.ExperimentationRollout{End: new(now.Add(24 * time.Hour))},
+			Experimentation: &flagdef.ExperimentationRollout{End: utctime.Ptr(now.Add(24 * time.Hour))},
 		}
 	}
 

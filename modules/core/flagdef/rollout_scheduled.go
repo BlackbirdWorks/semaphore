@@ -1,12 +1,12 @@
 package flagdef
 
 import (
-	"time"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // ScheduledStep is one change of the flag.
 type ScheduledStep struct {
 	InternalFlag `yaml:",inline"`
 
-	Date *time.Time `json:"date,omitempty" toml:"date,omitempty" yaml:"date,omitempty"`
+	Date *utctime.Time `json:"date,omitempty" toml:"date,omitempty" yaml:"date,omitempty"`
 }

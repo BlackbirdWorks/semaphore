@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -176,7 +177,7 @@ func multilineFlag(query string, scheduled bool) *flagdef.InternalFlag {
 	}
 
 	if scheduled {
-		flg.Scheduled = &[]flagdef.ScheduledStep{{Rules: &[]flagdef.Rule{rule}, Date: new(fixedNow().Add(-time.Hour))}}
+		flg.Scheduled = &[]flagdef.ScheduledStep{{Rules: &[]flagdef.Rule{rule}, Date: utctime.Ptr(fixedNow().Add(-time.Hour))}}
 	} else {
 		flg.Rules = &[]flagdef.Rule{rule}
 	}

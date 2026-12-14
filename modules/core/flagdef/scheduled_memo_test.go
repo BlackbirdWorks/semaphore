@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -27,11 +28,11 @@ func scheduledFlag(base time.Time) *flagdef.InternalFlag {
 		DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 		Scheduled: &[]flagdef.ScheduledStep{
 			{
-				Date:        new(base.Add(2 * time.Hour)),
+				Date:        utctime.Ptr(base.Add(2 * time.Hour)),
 				DefaultRule: &flagdef.Rule{VariationResult: new("B")},
 			},
 			{
-				Date:       new(base.Add(time.Hour)),
+				Date:       utctime.Ptr(base.Add(time.Hour)),
 				Variations: &map[string]*any{"A": new(any("a2"))},
 			},
 		},
@@ -85,7 +86,7 @@ func stagedFlag(base time.Time, rule func(stage int) flagdef.Rule) *flagdef.Inte
 		staged := rule(stage)
 		staged.Name = new(stageRule)
 		steps = append(steps, flagdef.ScheduledStep{
-			Date:  new(base.Add(time.Duration(stage) * time.Hour)),
+			Date:  utctime.Ptr(base.Add(time.Duration(stage) * time.Hour)),
 			Rules: &[]flagdef.Rule{staged},
 		})
 	}
@@ -113,10 +114,10 @@ func TestInternalFlag_Value_ScheduledStagesDoNotShareRules(t *testing.T) {
 	progressive := func(stage int) flagdef.Rule {
 		return flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{
-				Variation: new("A"), Percentage: new(float64(0)), Date: new(base.Add(-2 * time.Hour)),
+				Variation: new("A"), Percentage: new(float64(0)), Date: utctime.Ptr(base.Add(-2 * time.Hour)),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
-				Variation: new("B"), Percentage: new([]float64{2, 20, 40}[stage-1]), Date: new(base.Add(-time.Hour)),
+				Variation: new("B"), Percentage: new([]float64{2, 20, 40}[stage-1]), Date: utctime.Ptr(base.Add(-time.Hour)),
 			},
 		}}
 	}
@@ -261,7 +262,7 @@ func TestInternalFlag_Value_ScheduledValueIsNotShared(t *testing.T) {
 				Variations:  &map[string]*any{"A": &val},
 				DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 				Scheduled: &[]flagdef.ScheduledStep{{
-					Date:    new(base.Add(-time.Hour)),
+					Date:    utctime.Ptr(base.Add(-time.Hour)),
 					Version: new("v2"),
 				}},
 			}

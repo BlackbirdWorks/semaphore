@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const shapeDisabled = "rule disabled"
@@ -38,29 +39,29 @@ func shapeFlag(shape, query string) *flagdef.InternalFlag {
 		rule.VariationResult = nil
 		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{
-				Variation: new(variantOff), Percentage: new(0.0), Date: new(now.Add(-time.Hour)),
+				Variation: new(variantOff), Percentage: new(0.0), Date: utctime.Ptr(now.Add(-time.Hour)),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
-				Variation: new(variantOn), Percentage: new(100.0), Date: new(now.Add(time.Hour)),
+				Variation: new(variantOn), Percentage: new(100.0), Date: utctime.Ptr(now.Add(time.Hour)),
 			},
 		}
 	case shapeDisabled:
 		rule.Disable = new(true)
 	case "scheduled":
 		patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r"), VariationResult: new(variantOff)}}}
-		step := flagdef.ScheduledStep{Date: new(now.Add(-time.Minute)), InternalFlag: patch}
+		step := flagdef.ScheduledStep{Date: utctime.Ptr(now.Add(-time.Minute)), InternalFlag: patch}
 		flag.Scheduled = &[]flagdef.ScheduledStep{step}
 	case "scheduled, not due":
 		patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r"), VariationResult: new(variantOff)}}}
-		step := flagdef.ScheduledStep{Date: new(now.Add(time.Hour)), InternalFlag: patch}
+		step := flagdef.ScheduledStep{Date: utctime.Ptr(now.Add(time.Hour)), InternalFlag: patch}
 		flag.Scheduled = &[]flagdef.ScheduledStep{step}
 	case "experimentation":
 		flag.Experimentation = &flagdef.ExperimentationRollout{
-			Start: new(now.Add(-time.Hour)), End: new(now.Add(time.Hour)),
+			Start: utctime.Ptr(now.Add(-time.Hour)), End: utctime.Ptr(now.Add(time.Hour)),
 		}
 	case "experimentation over":
 		flag.Experimentation = &flagdef.ExperimentationRollout{
-			Start: new(now.Add(-2 * time.Hour)), End: new(now.Add(-time.Hour)),
+			Start: utctime.Ptr(now.Add(-2 * time.Hour)), End: utctime.Ptr(now.Add(-time.Hour)),
 		}
 	}
 

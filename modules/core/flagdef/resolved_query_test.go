@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // resolvedCorpus are the queries of both formats, valid ones, ones that fail when they are evaluated, and ones that
@@ -179,7 +180,7 @@ func TestInternalFlag_Value_ScheduledStepReplacesQuery(t *testing.T) {
 			flg := boundaryFlag()
 			flg.Rules = &[]flagdef.Rule{{Name: new(vipRule), Query: new(`tier eq "vip"`), VariationResult: new("B")}}
 			flg.Scheduled = &[]flagdef.ScheduledStep{{
-				Date: new(step),
+				Date: utctime.Ptr(step),
 				Rules: &[]flagdef.Rule{
 					{Name: new(vipRule), Query: new(`tier eq "gold"`)},
 					{Name: new("added"), Query: new(`tier eq "silver"`), VariationResult: new("B")},
@@ -223,7 +224,7 @@ func TestInternalFlag_Value_ScheduledStepWithBadQuery(t *testing.T) {
 	step := clocktest.Instant().Add(time.Hour)
 	flg := boundaryFlag()
 	flg.Scheduled = &[]flagdef.ScheduledStep{{
-		Date: new(step),
+		Date: utctime.Ptr(step),
 		Rules: &[]flagdef.Rule{
 			{Name: new(vipRule), Query: new(`tier eq`), VariationResult: new("B")},
 		},

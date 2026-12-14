@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/rules/parser"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -75,7 +76,7 @@ func TestInternalFlag_Value_SegmentQueriesOfAValidatedFlag(t *testing.T) {
 
 			if tt.inStep {
 				patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r0"), Query: new(tt.query)}}}
-				flg.Scheduled = &[]flagdef.ScheduledStep{{Date: new(base), InternalFlag: patch}}
+				flg.Scheduled = &[]flagdef.ScheduledStep{{Date: utctime.Ptr(base), InternalFlag: patch}}
 			} else {
 				(*flg.Rules)[0].Query = new(tt.query)
 			}

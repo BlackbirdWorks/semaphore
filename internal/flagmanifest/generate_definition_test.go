@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const (
@@ -67,8 +68,8 @@ func boolFlagWithExperimentation(
 	internalFlag := boolFlag(defaultVariation, metadata)
 	s, e := experimentationStart, experimentationEnd
 	internalFlag.Experimentation = &flagdef.ExperimentationRollout{
-		Start: &s,
-		End:   &e,
+		Start: utctime.Ptr(s),
+		End:   utctime.Ptr(e),
 	}
 
 	return internalFlag

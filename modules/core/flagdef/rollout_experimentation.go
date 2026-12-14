@@ -4,23 +4,25 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 // ExperimentationRollout is the time window (Start and End) during which the experimentation of the flag runs.
 // Outside this window the flag serves its default value.
 type ExperimentationRollout struct {
 	// Start is the starting time of the experimentation
-	Start *time.Time `json:"start,omitempty" toml:"start,omitempty" yaml:"start,omitempty"`
+	Start *utctime.Time `json:"start,omitempty" toml:"start,omitempty" yaml:"start,omitempty"`
 
 	// End is the ending time of the experimentation
-	End *time.Time `json:"end,omitempty" toml:"end,omitempty" yaml:"end,omitempty"`
+	End *utctime.Time `json:"end,omitempty" toml:"end,omitempty" yaml:"end,omitempty"`
 }
 
 // endsBeforeItStarts reports a window that no instant is inside of: the end is before the start. GO Feature Flag
 // accepts such a window (it has no check of it) and never has the flag active inside it, so it is a warning, never a
 // refusal.
 func (e *ExperimentationRollout) endsBeforeItStarts() bool {
-	return e != nil && e.Start != nil && e.End != nil && e.End.Before(*e.Start)
+	return e != nil && e.Start != nil && e.End != nil && e.End.Before(e.Start.Time)
 }
 
 // Warnings lists what is wrong with the time settings of the flag, although it is accepted as GO Feature Flag accepts
@@ -63,11 +65,11 @@ func (f *InternalFlag) Warnings() []string {
 		order = append(order, i)
 	}
 
-	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(*steps[b].Date) })
+	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(steps[b].Date.Time) })
 
 	for start := 0; start < len(order); {
 		end := start + 1
-		for end < len(order) && steps[order[end]].Date.Equal(*steps[order[start]].Date) {
+		for end < len(order) && steps[order[end]].Date.Equal(steps[order[start]].Date.Time) {
 			end++
 		}
 

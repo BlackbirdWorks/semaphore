@@ -1,6 +1,6 @@
 package flagspec
 
-import "time"
+import "github.com/blackbirdworks/semaphore/pkgs/utctime"
 
 // Flags is a flag file: flag name to flag. It has no header.
 type Flags map[string]Flag
@@ -37,7 +37,7 @@ type SpanAttributes struct {
 // ScheduledStep updates fields of a flag at a date. The flag fields are the optional fields of Flag that the
 // engine allows in a step (a nested scheduledRollout is not part of the format).
 type ScheduledStep struct { //nolint:govet // fieldalignment: the field order is the wire order
-	Date            *time.Time       `json:"date,omitempty"           yaml:"date,omitempty"`
+	Date            *utctime.Time    `json:"date,omitempty"           yaml:"date,omitempty"`
 	TrackEvents     *bool            `json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
 	Disable         *bool            `json:"disable,omitempty"        yaml:"disable,omitempty"`
 	Version         *string          `json:"version,omitzero"         yaml:"version,omitempty"`
@@ -51,6 +51,6 @@ type ScheduledStep struct { //nolint:govet // fieldalignment: the field order is
 
 // Experimentation limits a flag to a time window.
 type Experimentation struct {
-	Start *time.Time `json:"start,omitempty" yaml:"start,omitempty"`
-	End   *time.Time `json:"end,omitempty"   yaml:"end,omitempty"`
+	Start *utctime.Time `json:"start,omitempty" yaml:"start,omitempty"`
+	End   *utctime.Time `json:"end,omitempty"   yaml:"end,omitempty"`
 }

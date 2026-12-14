@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/utctime"
 )
 
 const modulePath = "github.com/blackbirdworks/semaphore"
@@ -27,6 +28,22 @@ const (
 // schemaBase starts the stable $id of a schema: the published file, not the Go package path the generator would derive
 // (that one changes when a package moves).
 const schemaBase = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/"
+
+// DateSchema describes a utctime.Time as the string it is written as: a date, or a date and time, with a zone or
+// without (UTC). It has no "date-time" format, which would make an editor refuse a date without a zone. It is the
+// mapper of every schema of a file with dates.
+func DateSchema(typ reflect.Type) *jsonschema.Schema {
+	if typ != reflect.TypeFor[utctime.Time]() {
+		return nil
+	}
+
+	return &jsonschema.Schema{
+		Type:        "string",
+		Pattern:     utctime.Pattern,
+		Description: "A date or date-time in RFC 3339 form. Without a time zone it is UTC.",
+		Examples:    []any{"2030-01-01T12:00:00Z", "2030-01-01T12:00:00", "2030-01-01"},
+	}
+}
 
 // durationSchema describes a flagspec.Duration as the string it is written as.
 func durationSchema(typ reflect.Type) *jsonschema.Schema {
@@ -42,7 +59,13 @@ func durationSchema(typ reflect.Type) *jsonschema.Schema {
 // packages and the comments of their fields. root is the relative path from the working directory to the root of the
 // repository.
 func FlagspecSchemas(root string) (map[string][]byte, error) {
-	reflector := &jsonschema.Reflector{FieldNameTag: "json", Mapper: durationSchema}
+	reflector := &jsonschema.Reflector{FieldNameTag: "json", Mapper: func(typ reflect.Type) *jsonschema.Schema {
+		if schema := DateSchema(typ); schema != nil {
+			return schema
+		}
+
+		return durationSchema(typ)
+	}}
 	// The comment map is keyed by the import path joined with the directory as given, so the base climbs as many
 	// levels as the root does.
 	base := modulePath + strings.Repeat("/_", strings.Count(filepath.ToSlash(root), ".."))
