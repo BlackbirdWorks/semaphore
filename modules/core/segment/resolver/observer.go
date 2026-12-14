@@ -15,7 +15,7 @@ const (
 	ReasonStore
 	// ReasonCircuitOpen means the breaker of the segment dropped the lookups.
 	ReasonCircuitOpen
-	// ReasonWaiting means the context of the caller, or the shared call, ended while it waited.
+	// ReasonWaiting means the context of the caller ended while it waited (the caller left, or the relay is stopping).
 	ReasonWaiting
 	// ReasonNotLoaded means the store said recently that the segment is not loaded, so it was not asked again.
 	ReasonNotLoaded
@@ -27,6 +27,9 @@ const (
 	ReasonUnanswered
 	// ReasonOverdue means too many calls to the store were still running after their timeout.
 	ReasonOverdue
+	// ReasonTimeout means the store did not answer in time: the shared call passed its timeout, or the store returned
+	// its own deadline error. An operator alerts on it apart from ReasonStore (the store answered with an error).
+	ReasonTimeout
 )
 
 // String implements [fmt.Stringer].
@@ -50,6 +53,8 @@ func (r Reason) String() string {
 		return "overdue"
 	case ReasonUnanswered:
 		return "unanswered"
+	case ReasonTimeout:
+		return "timeout"
 	}
 
 	return "invalid_reason"
@@ -80,6 +85,12 @@ type CallObservation struct {
 	Unknown int
 	// Duration is the time of the call, read from the clock package.
 	Duration time.Duration
+	// StoreCalls is the number of calls to the store that this call started: one for all its misses, zero when the
+	// cache, a flight of another caller or a refusal answered every lookup. It is what the store saw of this call.
+	StoreCalls int
+	// StoreFailed is true when the call that this one started failed a lookup: the store returned an error, or did not
+	// answer in time. The refusal of the breaker of another segment of the call does not count.
+	StoreFailed bool
 	// Failed is true when the call returned an error.
 	Failed bool
 }
@@ -118,6 +129,9 @@ type Observer interface {
 type Stats struct {
 	// Calls .. Failed sum the fields of the observations of the same name.
 	Calls, Lookups, Hits, Misses, Coalesced, ShortCircuited, NotLoaded, Oversized, Invalid, Unknown, Failed uint64
+	// StoreCalls is the number of calls that the resolver made to the store (a lookup that the cache or the flight of
+	// another caller answered makes none), and StoreFailed the number of those whose caller got an error.
+	StoreCalls, StoreFailed uint64
 	// Duration is the sum of the durations.
 	Duration time.Duration
 	// BreakerOpened, BreakerHalfOpened and BreakerClosed count the transitions to each state.
@@ -127,6 +141,7 @@ type Stats struct {
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
 	calls, lookups, hits, misses, coalesced, shorted, notLoaded, oversized, invalid, unknown, failed atomic.Uint64
+	storeCalls, storeFailed                                                                          atomic.Uint64
 	opened, halfOpened, closed                                                                       atomic.Uint64
 	duration                                                                                         atomic.Int64
 	dist                                                                                             distribution
@@ -149,6 +164,14 @@ func (c *Counters) ObserveCall(obs CallObservation) {
 	c.duration.Add(int64(max(obs.Duration, 0)))
 	c.dist.buckets[durationBucket(max(obs.Duration, 0))].Add(1)
 
+	if obs.StoreCalls > 0 {
+		c.storeCalls.Add(uint64(obs.StoreCalls))
+
+		if obs.StoreFailed {
+			c.storeFailed.Add(1)
+		}
+	}
+
 	if obs.Failed {
 		c.failed.Add(1)
 	}
@@ -169,10 +192,22 @@ func (c *Counters) ObserveBreaker(ev BreakerEvent) {
 // Snapshot returns the current counts.
 func (c *Counters) Snapshot() Stats {
 	return Stats{
-		Calls: c.calls.Load(), Lookups: c.lookups.Load(), Hits: c.hits.Load(), Misses: c.misses.Load(),
-		Coalesced: c.coalesced.Load(), ShortCircuited: c.shorted.Load(), NotLoaded: c.notLoaded.Load(),
-		Oversized: c.oversized.Load(), Invalid: c.invalid.Load(), Unknown: c.unknown.Load(),
-		Failed: c.failed.Load(), Duration: time.Duration(c.duration.Load()),
-		BreakerOpened: c.opened.Load(), BreakerHalfOpened: c.halfOpened.Load(), BreakerClosed: c.closed.Load(),
+		Calls:             c.calls.Load(),
+		Lookups:           c.lookups.Load(),
+		Hits:              c.hits.Load(),
+		Misses:            c.misses.Load(),
+		Coalesced:         c.coalesced.Load(),
+		ShortCircuited:    c.shorted.Load(),
+		NotLoaded:         c.notLoaded.Load(),
+		Oversized:         c.oversized.Load(),
+		Invalid:           c.invalid.Load(),
+		Unknown:           c.unknown.Load(),
+		Failed:            c.failed.Load(),
+		StoreCalls:        c.storeCalls.Load(),
+		StoreFailed:       c.storeFailed.Load(),
+		Duration:          time.Duration(c.duration.Load()),
+		BreakerOpened:     c.opened.Load(),
+		BreakerHalfOpened: c.halfOpened.Load(),
+		BreakerClosed:     c.closed.Load(),
 	}
 }

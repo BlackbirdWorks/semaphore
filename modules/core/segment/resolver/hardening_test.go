@@ -439,7 +439,14 @@ func TestObservationsPerSegment(t *testing.T) {
 
 	require.Len(t, calls, 2)
 	assert.Equal(t, resolver.CallObservation{
-		Lookups: 5, Hits: 1, Misses: 2, Coalesced: 1, Oversized: 1, Unknown: 1, Duration: calls[1].Duration,
+		Lookups:    5,
+		Hits:       1,
+		Misses:     2,
+		Coalesced:  1,
+		Oversized:  1,
+		Unknown:    1,
+		StoreCalls: 1,
+		Duration:   calls[1].Duration,
 	}, calls[1])
 	assert.Equal(t, []resolver.SegmentObservation{
 		{Segment: segBeta, Lookups: 1, Hits: 0, Misses: 1},
@@ -459,6 +466,14 @@ func TestObserverSeesTheReasons(t *testing.T) {
 		wantReason resolver.Reason
 	}{
 		{name: "a failing store", store: &fakeStore{fail: errStore}, wantReason: resolver.ReasonStore},
+		{
+			name: "a store that returns its own deadline error", store: &fakeStore{fail: context.DeadlineExceeded},
+			wantReason: resolver.ReasonTimeout,
+		},
+		{
+			name: "a store that ignores its deadline", store: deafStore(t),
+			opts: &resolver.Options{CallTimeout: time.Nanosecond}, wantReason: resolver.ReasonTimeout,
+		},
 		{
 			name: "an open breaker", store: &fakeStore{fail: errStore},
 			opts: &resolver.Options{Default: resolver.SegmentOptions{BreakerFailures: 1}},
@@ -508,6 +523,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 	assert.Equal(t, "store", resolver.ReasonStore.String())
 	assert.Equal(t, "circuit_open", resolver.ReasonCircuitOpen.String())
 	assert.Equal(t, "waiting", resolver.ReasonWaiting.String())
+	assert.Equal(t, "timeout", resolver.ReasonTimeout.String())
 	assert.Equal(t, "not_loaded", resolver.ReasonNotLoaded.String())
 	assert.Equal(t, "oversized", resolver.ReasonOversized.String())
 	assert.Equal(t, "invalid", resolver.ReasonInvalid.String())

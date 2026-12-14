@@ -144,8 +144,8 @@ func (l *loadTarget) key(i int) (string, bool) {
 type phaseResult struct {
 	report      loadtest.PacedReport
 	cmdsPerEval float64
-	// callsPerEval is the resolver calls of a request (semaphore_segment_store_calls_total): one batch for the
-	// request, which the cache may answer without a command.
+	// callsPerEval is the calls to the store that a request made (semaphore_segment_store_calls_total): one batch for
+	// the request when the cache did not answer, none when it did.
 	callsPerEval float64
 	hitRatio     float64
 }
