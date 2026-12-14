@@ -393,12 +393,27 @@ const postgresClientText = "More options of the connection pool and of the sessi
 	"port, the database, the user, the password, TLS and every other session parameter are not settable here: they " +
 	"belong to the uri and the tls section."
 
+// defaultReread is how many times a flag read is tried again when the retry block does not say.
+const defaultReread = 3
+
 // describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
 // client section of a valkey and of a redis connection.
 func describeValkey(root *jsonschema.Schema) {
 	for _, def := range []string{defValkey, defRedis} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = clientText
+		}
+	}
+
+	if def, ok := root.Definitions["StoreRetry"]; ok {
+		if prop, found := def.Properties.Get("attempts"); found {
+			prop.Description = "How many times a read of the flag keys is tried again after the first try, when a value grew " +
+				"while it was read. Absent block: 3. 0 also turns the network retry of a valkey connection off."
+			prop.Default = defaultReread
+		}
+
+		if prop, found := def.Properties.Get("backoff"); found {
+			prop.Description = "The pause between two tries of that read. Absent: none. At most 10s."
 		}
 	}
 

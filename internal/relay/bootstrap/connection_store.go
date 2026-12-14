@@ -50,10 +50,10 @@ type RedisConnection struct {
 	PoolSize *int `json:"poolSize,omitempty" validate:"omitempty,min=1" yaml:"poolSize,omitempty"`
 	// LookupTimeout bounds one lookup call to the store. Unset means 100ms.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
-	// ReadRetry sets how the flag source reads a batch of keys again when a value grew while it was read: retry and
-	// backoff. It is a block of its own because retry already means the network retry of the valkey-go client. The
-	// segments do not read this way and ignore it.
-	ReadRetry *ReadRetry `json:"readRetry,omitzero" validate:"omitempty" yaml:"readRetry,omitempty"`
+	// Retry sets how the flag source reads a batch of keys again when a value grew while it was read: attempts and
+	// backoff. It is that re-read only and leaves the network retries of go-redis to `maxRetries`; the segments do not
+	// read this way and ignore it. Absent, the re-read is tried 3 times with no pause.
+	Retry *StoreRetry `json:"retry,omitzero" validate:"omitempty" yaml:"retry,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=redis" validate:"-" yaml:"type"`
 
@@ -101,9 +101,6 @@ type ValkeyConnection struct {
 	Atomic *bool `json:"atomic,omitempty" validate:"-" yaml:"atomic,omitempty"`
 	// LookupTimeout bounds one lookup call to the store. Unset means 100ms.
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" validate:"-" yaml:"lookupTimeout,omitempty"`
-	// ReadRetry sets how the flag source reads a batch of keys again when a value grew while it was read: retry and
-	// backoff. It has the same shape as on a valkey connection. The segments do not read this way and ignore it.
-	ReadRetry *ReadRetry `json:"readRetry,omitzero" validate:"omitempty" yaml:"readRetry,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=valkey" validate:"-" yaml:"type"`
 
@@ -130,7 +127,10 @@ type ValkeyConnection struct {
 	BlockingPipeline int `json:"blockingPipeline,omitzero" validate:"min=0" yaml:"blockingPipeline,omitempty"`
 	// ForceSingleClient keeps valkey-go from probing for a cluster when one address is given.
 	ForceSingleClient bool `json:"forceSingleClient,omitzero" validate:"-" yaml:"forceSingleClient,omitempty"`
-	// Retry lets valkey-go send a read again after a network error (and keep trying while a server is loading, until the
-	// deadline of the read). Default false.
-	Retry bool `json:"retry,omitzero" validate:"-" yaml:"retry,omitempty"`
+	// Retry, when present, lets valkey-go send a read again after a network error (and keep trying while a server is
+	// loading, until the deadline of the read), for every use of the connection's client, and sets how the flag source
+	// reads a batch of keys again when a value grew while it was read: attempts and backoff. valkey-go takes neither a
+	// count nor a pause for its own retry, so the two settings govern that re-read only. Absent, there is no network
+	// retry and the re-read is tried 3 times with no pause. Attempts 0 turns both off.
+	Retry *StoreRetry `json:"retry,omitzero" validate:"omitempty" yaml:"retry,omitempty"`
 }

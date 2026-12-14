@@ -319,8 +319,25 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
+		if isStoreRetry(info.typ) && valNode.Kind == yaml.ScalarNode && valNode.Tag == "!!bool" {
+			w.failf(child, valNode.Line, ErrInvalidValue,
+				"retry is a block now, not true or false: write retry: {attempts: 3, backoff: 50ms} to turn the retry on "+
+					"(a block that is present is on; attempts and backoff are optional)")
+
+			continue
+		}
+
 		w.walk(child, valNode, info.typ)
 	}
+}
+
+// isStoreRetry tells the type of the retry block of a valkey or redis connection, which used to be a boolean.
+func isStoreRetry(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	return t == reflect.TypeFor[StoreRetry]()
 }
 
 // checkAnyScalar accepts the scalars that JSON encodes as themselves: strings, integers, finite floats, booleans and

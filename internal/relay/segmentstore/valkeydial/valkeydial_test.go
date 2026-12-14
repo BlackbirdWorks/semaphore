@@ -119,7 +119,7 @@ func TestClientOption(t *testing.T) {
 		},
 		{
 			name: "credentials and settings",
-			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, forceSingleClient: true, retry: true, ` +
+			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, forceSingleClient: true, retry: {}, ` +
 				`pipelining: auto, blockingPipeline: 7, lookupTimeout: 50ms, timeouts: {connect: 1s, io: 2s}`,
 			wantUser:     "u",
 			wantPassword: dialtest.Password(),
@@ -128,6 +128,15 @@ func TestClientOption(t *testing.T) {
 			wantTimeout:  50 * time.Millisecond,
 			wantWrite:    2 * time.Second,
 			wantDial:     time.Second,
+		},
+		{
+			name: "retry attempts 0 retries nothing", body: `addresses: ["a:1"], retry: {attempts: 0}`,
+			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantBlocking: math.MaxInt,
+			wantRetryDisabled: true,
+		},
+		{
+			name: "retry with attempts and backoff", body: `addresses: ["a:1"], retry: {attempts: 5, backoff: 50ms}`,
+			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantBlocking: math.MaxInt,
 		},
 		{
 			name:                "pipelining always",

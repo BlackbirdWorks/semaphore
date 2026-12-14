@@ -30,7 +30,7 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 		{name: "a key", doc: valkeyDocHead + valkeySets + "    - {connection: v, key: flagsets/a.yaml}\n"},
 		{
 			name: "every setting for flags",
-			doc: valkeyDocHead + "    maxRequestsPerSecond: 4\n    retry: true\n    timeouts: {connect: 2s, io: 3s}\n" +
+			doc: valkeyDocHead + "    maxRequestsPerSecond: 4\n    retry: {}\n    timeouts: {connect: 2s, io: 3s}\n" +
 				"    flagFiles:\n      - {key: goff.json, prefix: \"goff:\"}\n" +
 				"flags:\n  sources:\n    - {connection: v, key: goff.json}\n    - {connection: v, prefix: flags/}\n",
 		},
@@ -45,7 +45,7 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 		},
 		{
 			name: "client settings with a flag source",
-			doc: valkeyDocHead + "    pipelining: auto\n    blockingPipeline: 4\n    retry: true\n" +
+			doc: valkeyDocHead + "    pipelining: auto\n    blockingPipeline: 4\n    retry: {attempts: 2}\n" +
 				valkeySets + "    - {connection: v, prefix: flagsets/}\n",
 		},
 		{
@@ -105,96 +105,104 @@ func TestConnection_MaxRequestsPerSecond_Valkey(t *testing.T) {
 	assert.Equal(t, bootstrap.TypeValkey, conn.Type())
 }
 
-// The readRetry block of a valkey or redis connection takes a retry count from 0 to 10 and a backoff up to 10s; it sits
-// next to the retry flag of the valkey client, which keeps its meaning. A value outside the bounds, of the wrong type
-// or a key that is not known is refused.
-func TestConnection_ReadRetry(t *testing.T) {
+// The retry block of a valkey or redis connection takes an attempts count from 0 to 10 and a backoff up to 10s. A value
+// outside the bounds, of the wrong type, the old boolean form, the old readRetry key or a key that is not known is
+// refused, and so is the block on a connection kind that has no use for it.
+func TestConnection_Retry(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pathReadRetry = "connections.c.readRetry.retry"
-		valkey        = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
-		redis         = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
-		asJSON        = `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["a:6379"], ` +
-			`"readRetry": {"retry": 4, "backoff": "2s"}}}}`
+		pathAttempts = "connections.c.retry.attempts"
+		valkey       = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
+		redis        = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
+		asJSON       = `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["a:6379"], ` +
+			`"retry": {"attempts": 4, "backoff": "2s"}}}}`
 	)
 
 	tests := []struct {
-		wantErr   error
-		wantRetry *int
-		name      string
-		doc       string
-		wantPath  string
-		wantPause bootstrap.Duration
+		wantErr     error
+		wantRetry   *bootstrap.StoreRetry
+		name        string
+		doc         string
+		wantPath    string
+		wantMessage string
+		wantNetwork bool
 	}{
+		{name: "valkey, absent", doc: valkey},
+		{name: "valkey, empty block", doc: valkey + "    retry: {}\n", wantRetry: &bootstrap.StoreRetry{}, wantNetwork: true},
 		{
-			name: "valkey, both", doc: valkey + "    readRetry: {retry: 5, backoff: 250ms}\n", wantRetry: new(5),
-			wantPause: 250e6,
-		},
-		{name: "valkey, no retry", doc: valkey + "    readRetry: {retry: 0}\n", wantRetry: new(0)},
-		{
-			name: "valkey, the bounds", doc: valkey + "    readRetry: {retry: 10, backoff: 10s}\n", wantRetry: new(10),
-			wantPause: 10e9,
+			name: "valkey, both", doc: valkey + "    retry: {attempts: 5, backoff: 250ms}\n",
+			wantRetry:   &bootstrap.StoreRetry{Attempts: new(5), Backoff: new(bootstrap.Duration(250e6))},
+			wantNetwork: true,
 		},
 		{
-			name:      "valkey, with its own retry flag",
-			doc:       valkey + "    retry: true\n    readRetry: {retry: 1}\n",
-			wantRetry: new(1),
+			name: "valkey, attempts 0 retries nothing", doc: valkey + "    retry: {attempts: 0}\n",
+			wantRetry: &bootstrap.StoreRetry{Attempts: new(0)},
 		},
 		{
-			name:      "redis, both",
-			doc:       redis + "    readRetry: {retry: 2, backoff: 1s}\n",
-			wantRetry: new(2),
-			wantPause: 1e9,
+			name: "valkey, attempts 1", doc: valkey + "    retry: {attempts: 1}\n",
+			wantRetry: &bootstrap.StoreRetry{Attempts: new(1)}, wantNetwork: true,
 		},
 		{
-			name: "negative retry", doc: valkey + "    readRetry: {retry: -1}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathReadRetry,
+			name: "valkey, the bounds", doc: valkey + "    retry: {attempts: 10, backoff: 10s}\n",
+			wantRetry:   &bootstrap.StoreRetry{Attempts: new(10), Backoff: new(bootstrap.Duration(10e9))},
+			wantNetwork: true,
 		},
 		{
-			name: "too many retries", doc: valkey + "    readRetry: {retry: 11}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: pathReadRetry,
+			name: "redis, both", doc: redis + "    retry: {attempts: 2, backoff: 1s}\n",
+			wantRetry: &bootstrap.StoreRetry{Attempts: new(2), Backoff: new(bootstrap.Duration(1e9))},
 		},
 		{
-			name: "negative backoff", doc: valkey + "    readRetry: {backoff: -1s}\n",
-			wantErr: bootstrap.ErrInvalidDuration,
+			name: "written as JSON", doc: asJSON,
+			wantRetry:   &bootstrap.StoreRetry{Attempts: new(4), Backoff: new(bootstrap.Duration(2e9))},
+			wantNetwork: true,
 		},
 		{
-			name: "zero backoff written", doc: valkey + "    readRetry: {backoff: 0s}\n",
-			wantErr: bootstrap.ErrInvalidDuration,
+			name: "negative attempts", doc: valkey + "    retry: {attempts: -1}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{
-			name: "too long a backoff", doc: valkey + "    readRetry: {backoff: 11s}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.readRetry.backoff",
+			name: "too many attempts", doc: valkey + "    retry: {attempts: 11}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{
-			name:     "redis, too many retries",
-			doc:      redis + "    readRetry: {retry: 11}\n",
-			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: pathReadRetry,
+			name: "redis, too many attempts", doc: redis + "    retry: {attempts: 11}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
-		{name: "retry as text", doc: valkey + "    readRetry: {retry: three}\n", wantErr: bootstrap.ErrInvalidValue},
+		{name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n", wantErr: bootstrap.ErrInvalidDuration},
+		{name: "zero backoff written", doc: valkey + "    retry: {backoff: 0s}\n", wantErr: bootstrap.ErrInvalidDuration},
 		{
-			name:    "backoff as a bare number",
-			doc:     valkey + "    readRetry: {backoff: 5}\n",
-			wantErr: bootstrap.ErrInvalidDuration,
+			name: "too long a backoff", doc: valkey + "    retry: {backoff: 11s}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.retry.backoff",
 		},
-		{name: nameUnknownKey, doc: valkey + "    readRetry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
+		{name: "attempts as text", doc: valkey + "    retry: {attempts: three}\n", wantErr: bootstrap.ErrInvalidValue},
 		{
-			name:    "a dynamodb connection refuses the block",
-			doc:     "version: 2\nconnections:\n  c: {type: dynamodb, region: us-east-1, readRetry: {retry: 1}}\n",
+			name: "backoff as a bare number", doc: valkey + "    retry: {backoff: 5}\n", wantErr: bootstrap.ErrInvalidDuration,
+		},
+		{name: nameUnknownKey, doc: valkey + "    retry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
+		{
+			name: "the old boolean true", doc: valkey + "    retry: true\n", wantErr: bootstrap.ErrInvalidValue,
+			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
+		},
+		{
+			name: "the old boolean false", doc: valkey + "    retry: false\n", wantErr: bootstrap.ErrInvalidValue,
+			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
+		},
+		{
+			name: "the old readRetry key", doc: valkey + "    readRetry: {retry: 1}\n", wantErr: bootstrap.ErrUnknownKey,
+		},
+		{
+			name: "the old readRetry key on redis", doc: redis + "    readRetry: {retry: 1}\n", wantErr: bootstrap.ErrUnknownKey,
+		},
+		{
+			name:    "a dynamodb connection keeps its own retry block",
+			doc:     "version: 2\nconnections:\n  c: {type: dynamodb, region: us-east-1, retry: {attempts: 1}}\n",
 			wantErr: bootstrap.ErrUnknownKey,
 		},
 		{
 			name:    "an s3 connection refuses the block",
-			doc:     "version: 2\nconnections:\n  c: {type: s3, region: us-east-1, readRetry: {retry: 1}}\n",
+			doc:     "version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {attempts: 1}}\n",
 			wantErr: bootstrap.ErrUnknownKey,
-		},
-		{
-			name:      "written as JSON",
-			doc:       asJSON,
-			wantRetry: new(4),
-			wantPause: 2e9,
 		},
 	}
 
@@ -214,39 +222,45 @@ func TestConnection_ReadRetry(t *testing.T) {
 					assert.Equal(t, tt.wantPath, perr.Path)
 				}
 
+				if tt.wantMessage != "" {
+					assert.Contains(t, err.Error(), tt.wantMessage)
+				}
+
 				return
 			}
 
 			require.NoError(t, err)
 
-			conn := cfg.Connections["c"]
+			got := retryOf(cfg.Connections["c"])
+			assert.Equal(t, tt.wantRetry, got)
 
-			read := readRetryOf(conn)
-
-			if tt.wantRetry == nil && tt.wantPause == 0 {
-				return
+			if conn := cfg.Connections["c"]; conn.Valkey != nil {
+				assert.Equal(t, tt.wantNetwork, got.NetworkRetry())
 			}
-
-			require.NotNil(t, read)
-			assert.Equal(t, tt.wantRetry, read.Retry)
-
-			if tt.wantPause == 0 {
-				assert.Nil(t, read.Backoff)
-
-				return
-			}
-
-			require.NotNil(t, read.Backoff)
-			assert.Equal(t, tt.wantPause, *read.Backoff)
 		})
 	}
 }
 
-// readRetryOf is the readRetry block of a valkey or redis connection.
-func readRetryOf(conn bootstrap.Connection) *bootstrap.ReadRetry {
+// The AWS retry block is a different one, and keeps its own keys.
+func TestConnection_AWSRetryUnchanged(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse(
+		[]byte("version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {maxAttempts: 4, maxBackoff: 5s}}\n"),
+		nil, bootstrap.LoadOptions{},
+	)
+	require.NoError(t, err)
+
+	got := cfg.Connections["c"].S3.Retry
+	require.NotNil(t, got)
+	assert.Equal(t, 4, *got.MaxAttempts)
+}
+
+// retryOf is the retry block of a valkey or redis connection.
+func retryOf(conn bootstrap.Connection) *bootstrap.StoreRetry {
 	if conn.Valkey != nil {
-		return conn.Valkey.ReadRetry
+		return conn.Valkey.Retry
 	}
 
-	return conn.Redis.ReadRetry
+	return conn.Redis.Retry
 }

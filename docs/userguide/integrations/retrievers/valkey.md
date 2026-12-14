@@ -52,32 +52,33 @@ new-checkout:
 | `timeouts.io` | duration | `1s` | Read and write timeout, `1s` to `1m` |
 | `pipelining` | string | `auto` | `auto` or `always` |
 | `forceSingleClient` | boolean | `false` | One address only; skips the cluster probe |
-| `retry` | boolean | `false` | Lets the client send a failed read again |
+| `retry` | block | absent | A block that is present, even `retry: {}`, lets the client send a failed read again after a network error, for the flags and the segments of the connection; `retry: true` and `retry: false` are refused. The two keys below set the re-read of the flag keys only; `attempts: 0` turns both off |
 | `flagFiles[].key`, `flagFiles[].prefix` | string | none | One flag for each key |
-| `readRetry.retry` | integer | `3` | Times a read of the keys is repeated after the first try when a value grew while it was read; `0` to `10` |
-| `readRetry.backoff` | duration | none | Pause between two tries, up to `10s`; the pause ends when the pass is cancelled or out of time |
+| `retry.attempts` | integer | `3` | Times a read of the keys is repeated after the first try when a value grew while it was read; `0` to `10`; `0` also turns off the client's retry of a failed read |
+| `retry.backoff` | duration | none | Pause between two tries, up to `10s`; the pause ends when the pass is cancelled or out of time |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
 ## When a value changes during a read
 
 The relay asks for the length of the values first and then reads them. A value that grew in between makes it read the
 keys again. By default it does that up to three more times, one after the other, and then the pass fails and the next poll
-tries again. `readRetry` changes this on the connection:
+tries again. The `retry` block changes this on the connection:
 
 ```yaml
 connections:
   cache:
     type: valkey
     addresses: ["cache.internal:6379"]
-    readRetry:
-      retry: 2        # tries after the first one; 0 turns them off
+    retry:
+      attempts: 2     # tries after the first one; 0 turns them off
       backoff: 50ms   # pause between two tries; leave it out for none
 ```
 
-The pause comes before each new try of a batch of up to 1000 keys, so the most it adds is the number of batches times `retry` times `backoff`.
+The pause comes before each new try of a batch of up to 1000 keys, so the most it adds is the number of batches times `attempts` times `backoff`.
 A pause ends at once when the pass is cancelled or runs out of time, and no new try starts after that; a read that is
-already running ends with the pass as well. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
-on a valkey connection already means the client's retry of a failed read.
+already running ends with the pass as well. Segments do not read this way and ignore `attempts` and `backoff`.
+
+A `retry` block that is present also turns on the client's own retry of a failed read after a network error, for every use of the connection (flags and segments); without the block it is off. valkey-go takes no count and no pause for that retry, so `attempts` and `backoff` govern the re-read above only, and `attempts: 0` turns both off. The old `retry: true` and `retry: false` are refused: write a block, or leave it out for `false`.
 
 ## Credentials and permissions
 
@@ -95,7 +96,7 @@ A single server needs nothing more. For a cluster, add `+cluster|slots` to the l
 
 The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterval`. A value is loaded again only when its content changed.
 
-A key that changes at every read of a poll (four by default, see `readRetry`) is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
+A key that changes at every read of a poll (four by default, see `retry.attempts`) is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
 
 ### The index: a sorted set `<prefix>:updated`
 

@@ -116,16 +116,24 @@ func TestDialer_LoadingServer(t *testing.T) {
 	}{
 		{
 			// half of the lookup timeout bounds the retries of a loading server: the answer comes back before the deadline
-			name: "loading for ever", settings: suiteSettings + ", retry: true, lookupTimeout: 100ms", loadingTimes: -1,
+			name: "loading for ever", settings: suiteSettings + ", retry: {}, lookupTimeout: 100ms", loadingTimes: -1,
 			wantLoading: true, wantMoreReads: 4,
 		},
 		{
-			name: "loading twice, then the value", settings: suiteSettings + ", retry: true", loadingTimes: 2,
+			name: "loading twice, then the value", settings: suiteSettings + ", retry: {}", loadingTimes: 2,
 			wantReads: 3,
 		},
 		{
 			name: "no retry: the answer at once", settings: suiteSettings, loadingTimes: -1,
 			wantLoading: true, wantReads: 1,
+		},
+		{
+			name: "attempts 0 retries nothing", settings: suiteSettings + ", retry: {attempts: 0}", loadingTimes: -1,
+			wantLoading: true, wantReads: 1,
+		},
+		{
+			name: "a block with attempts and backoff retries", settings: suiteSettings + ", retry: {attempts: 1, backoff: 1s}",
+			loadingTimes: 2, wantReads: 3,
 		},
 	}
 
@@ -212,7 +220,7 @@ func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
 			loading := client.Do(t.Context(), client.B().Get().Key("k").Build()).Error()
 			require.Error(t, loading)
 
-			body := "addresses: [\"x:1\"], " + suiteSettings + ", retry: true"
+			body := "addresses: [\"x:1\"], " + suiteSettings + ", retry: {}"
 			if tt.settings != "" {
 				body += ", " + tt.settings
 			}
