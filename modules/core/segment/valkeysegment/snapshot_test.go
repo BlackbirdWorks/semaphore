@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ const (
 func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *valkeysegment.Provider) {
 	tb.Helper()
 
-	srv := newStubServer(tb)
+	srv := newInMemoryStubServer(tb)
 	segs := map[string]valkeysegment.SegmentOptions{}
 
 	for _, name := range segmenttest.SnapshotSegments() {
@@ -37,9 +38,7 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 	segs["keyed"] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:"}
 	segs["nover"] = valkeysegment.SegmentOptions{}
 
-	prov, err := valkeysegment.Dial(
-		srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss, Timeout: callTimeout},
-	)
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss})
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
@@ -83,21 +82,22 @@ func TestVersionerSuite(t *testing.T) {
 
 func TestMembersArePagedWithSSCAN(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		srv.pageSize = 3
+		srv.seed(snapAlpha, []string{"a", "b", "c", "d", "e", "f", "g"})
 
-	srv, prov := snapServer(t, "")
-	srv.pageSize = 3
-	srv.seed(snapAlpha, []string{"a", "b", "c", "d", "e", "f", "g"})
+		var got []string
 
-	var got []string
+		for id, err := range prov.Members(context.Background(), snapAlpha) {
+			require.NoError(t, err)
 
-	for id, err := range prov.Members(context.Background(), snapAlpha) {
-		require.NoError(t, err)
+			got = append(got, id)
+		}
 
-		got = append(got, id)
-	}
-
-	assert.ElementsMatch(t, []string{"a", "b", "c", "d", "e", "f", "g"}, got)
-	assert.Equal(t, 3, srv.count("sscan"), "7 members in pages of 3 are 3 pages")
+		assert.ElementsMatch(t, []string{"a", "b", "c", "d", "e", "f", "g"}, got)
+		assert.Equal(t, 3, srv.count("sscan"), "7 members in pages of 3 are 3 pages")
+	})
 }
 
 func TestASegmentWithNoMemberIsMissingWhateverTheProviderPolicy(t *testing.T) {
@@ -106,18 +106,19 @@ func TestASegmentWithNoMemberIsMissingWhateverTheProviderPolicy(t *testing.T) {
 	for _, miss := range []valkeysegment.MissingKey{"", valkeysegment.MissingUnknown, valkeysegment.MissingNotMember} {
 		t.Run(string(miss), func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				_, prov := snapServer(t, miss)
 
-			_, prov := snapServer(t, miss)
+				var items []string
 
-			var items []string
+				for id, err := range prov.Members(context.Background(), snapAlpha) {
+					items = append(items, id)
 
-			for id, err := range prov.Members(context.Background(), snapAlpha) {
-				items = append(items, id)
+					require.ErrorIs(t, err, segment.ErrSegmentMissing)
+				}
 
-				require.ErrorIs(t, err, segment.ErrSegmentMissing)
-			}
-
-			assert.Equal(t, []string{""}, items, "one element, the error")
+				assert.Equal(t, []string{""}, items, "one element, the error")
+			})
 		})
 	}
 }
@@ -136,51 +137,53 @@ func firstError(seq func(func(string, error) bool)) error {
 
 func TestSnapshotRefusalsAndVersion(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		ctx := context.Background()
 
-	srv, prov := snapServer(t, "")
-	ctx := context.Background()
+		require.ErrorIs(t, firstError(prov.Members(ctx, "keyed")), valkeysegment.ErrSnapshotLayout)
+		require.ErrorIs(t, firstError(prov.Members(ctx, "ghost-set")), segment.ErrSegmentMissing)
 
-	require.ErrorIs(t, firstError(prov.Members(ctx, "keyed")), valkeysegment.ErrSnapshotLayout)
-	require.ErrorIs(t, firstError(prov.Members(ctx, "ghost-set")), segment.ErrSegmentMissing)
+		_, err := prov.Version(ctx, "nover")
+		require.ErrorIs(t, err, valkeysegment.ErrNoVersionKey)
 
-	_, err := prov.Version(ctx, "nover")
-	require.ErrorIs(t, err, valkeysegment.ErrNoVersionKey)
+		_, err = prov.Version(ctx, "ghost-set")
+		require.ErrorIs(t, err, segment.ErrSegmentMissing)
 
-	_, err = prov.Version(ctx, "ghost-set")
-	require.ErrorIs(t, err, segment.ErrSegmentMissing)
+		absent, err := prov.Version(ctx, snapAlpha)
+		require.NoError(t, err)
+		assert.Equal(t, segment.AbsentVersion, absent, "a missing version key is the absent token, not an error")
 
-	absent, err := prov.Version(ctx, snapAlpha)
-	require.NoError(t, err)
-	assert.Equal(t, segment.AbsentVersion, absent, "a missing version key is the absent token, not an error")
+		srv.mu.Lock()
+		srv.values[snapVerKey] = "v42"
+		srv.mu.Unlock()
 
-	srv.mu.Lock()
-	srv.values[snapVerKey] = "v42"
-	srv.mu.Unlock()
-
-	token, err := prov.Version(ctx, snapAlpha)
-	require.NoError(t, err)
-	assert.Equal(t, "v:v42", token)
+		token, err := prov.Version(ctx, snapAlpha)
+		require.NoError(t, err)
+		assert.Equal(t, "v:v42", token)
+	})
 }
 
 func TestSnapshotFailures(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		ctx := context.Background()
 
-	srv, prov := snapServer(t, "")
-	ctx := context.Background()
+		srv.answerOnly("GET", "$abc\r\n")
 
-	srv.answerOnly("GET", "$abc\r\n")
+		_, err := prov.Version(ctx, snapAlpha)
+		require.Error(t, err, "a reply that is not RESP fails the call")
 
-	_, err := prov.Version(ctx, snapAlpha)
-	require.Error(t, err, "a reply that is not RESP fails the call")
+		srv.answerOnly("SSCAN", "+nope\r\n")
+		require.Error(t, firstError(prov.Members(ctx, snapAlpha)), "a reply of the wrong shape fails the stream")
 
-	srv.answerOnly("SSCAN", "+nope\r\n")
-	require.Error(t, firstError(prov.Members(ctx, snapAlpha)), "a reply of the wrong shape fails the stream")
+		require.NoError(t, prov.Shutdown(ctx))
 
-	require.NoError(t, prov.Shutdown(ctx))
-
-	_, err = prov.Version(ctx, snapAlpha)
-	require.ErrorIs(t, err, valkeysegment.ErrClosed)
-	require.ErrorIs(t, firstError(prov.Members(ctx, snapAlpha)), valkeysegment.ErrClosed)
+		_, err = prov.Version(ctx, snapAlpha)
+		require.ErrorIs(t, err, valkeysegment.ErrClosed)
+		require.ErrorIs(t, firstError(prov.Members(ctx, snapAlpha)), valkeysegment.ErrClosed)
+	})
 }
 
 func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {
@@ -199,12 +202,13 @@ func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				_, prov := snapServer(t, tt.miss) // no set exists in the store
+				lookups := []segment.Lookup{{Segment: snapAlpha, ID: "a"}}
 
-			_, prov := snapServer(t, tt.miss) // no set exists in the store
-			lookups := []segment.Lookup{{Segment: snapAlpha, ID: "a"}}
-
-			require.NoError(t, prov.Contains(context.Background(), lookups))
-			assert.Equal(t, tt.wantState, lookups[0].State)
+				require.NoError(t, prov.Contains(context.Background(), lookups))
+				assert.Equal(t, tt.wantState, lookups[0].State)
+			})
 		})
 	}
 }
@@ -243,76 +247,79 @@ func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv, prov := snapServer(t, "")
+				srv.answerOnly(nameSScan, tt.raw)
 
-			srv, prov := snapServer(t, "")
-			srv.answerOnly(nameSScan, tt.raw)
+				streamErr := firstError(prov.Members(context.Background(), snapAlpha))
 
-			streamErr := firstError(prov.Members(context.Background(), snapAlpha))
-
-			require.ErrorIs(t, streamErr, valkeysegment.ErrProtocol)
-			require.ErrorContains(t, streamErr, tt.wantMsg)
-			assert.Equal(t, "protocol", prov.Health().Failure, "the health of the provider says so")
+				require.ErrorIs(t, streamErr, valkeysegment.ErrProtocol)
+				require.ErrorContains(t, streamErr, tt.wantMsg)
+				assert.Equal(t, "protocol", prov.Health().Failure, "the health of the provider says so")
+			})
 		})
 	}
 }
 
 func TestAMalformedPageKeepsTheLastKnownGood(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		srv.seed(snapAlpha, []string{"a", "b"})
 
-	srv, prov := snapServer(t, "")
-	srv.seed(snapAlpha, []string{"a", "b"})
+		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+		require.NoError(t, err)
+		require.NoError(t, holder.Refresh(context.Background()))
 
-	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
-	require.NoError(t, err)
-	require.NoError(t, holder.Refresh(context.Background()))
+		srv.seed(snapAlpha, []string{"c"}) // the version moved
+		srv.answerOnly(nameSScan, "*2\r\n$0\r\n\r\n*0\r\n")
 
-	srv.seed(snapAlpha, []string{"c"}) // the version moved
-	srv.answerOnly(nameSScan, "*2\r\n$0\r\n\r\n*0\r\n")
-
-	require.ErrorIs(t, holder.Refresh(context.Background()), valkeysegment.ErrProtocol)
-	assert.Equal(t, snapshot.ClassSet, holder.Status().LastError)
-	assert.Equal(t, segment.Member, holder.Lookup("a"), "the old set survives")
-	assert.Equal(t, segment.NotMember, holder.Lookup("c"))
+		require.ErrorIs(t, holder.Refresh(context.Background()), valkeysegment.ErrProtocol)
+		assert.Equal(t, snapshot.ClassSet, holder.Status().LastError)
+		assert.Equal(t, segment.Member, holder.Lookup("a"), "the old set survives")
+		assert.Equal(t, segment.NotMember, holder.Lookup("c"))
+	})
 }
 
 func TestAStoredAbsentIsNotTheAbsentToken(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		ctx := context.Background()
 
-	srv, prov := snapServer(t, "")
-	ctx := context.Background()
+		missing, err := prov.Version(ctx, snapAlpha)
+		require.NoError(t, err)
+		assert.Equal(t, segment.AbsentVersion, missing)
 
-	missing, err := prov.Version(ctx, snapAlpha)
-	require.NoError(t, err)
-	assert.Equal(t, segment.AbsentVersion, missing)
+		srv.mu.Lock()
+		srv.values[snapVerKey] = "absent"
+		srv.mu.Unlock()
 
-	srv.mu.Lock()
-	srv.values[snapVerKey] = "absent"
-	srv.mu.Unlock()
+		stored, err := prov.Version(ctx, snapAlpha)
+		require.NoError(t, err)
+		assert.NotEqual(t, segment.AbsentVersion, stored, "the writer stored the very word")
 
-	stored, err := prov.Version(ctx, snapAlpha)
-	require.NoError(t, err)
-	assert.NotEqual(t, segment.AbsentVersion, stored, "the writer stored the very word")
+		// the holder follows: the set exists under a missing version key, then the writer stores "absent" and replaces it
+		srv.setMembers(snapSetKey, "a")
 
-	// the holder follows: the set exists under a missing version key, then the writer stores "absent" and replaces it
-	srv.setMembers(snapSetKey, "a")
+		srv.mu.Lock()
+		delete(srv.values, snapVerKey)
+		srv.mu.Unlock()
 
-	srv.mu.Lock()
-	delete(srv.values, snapVerKey)
-	srv.mu.Unlock()
+		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+		require.NoError(t, err)
+		require.NoError(t, holder.Refresh(ctx))
+		assert.Equal(t, segment.Member, holder.Lookup("a"))
 
-	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
-	require.NoError(t, err)
-	require.NoError(t, holder.Refresh(ctx))
-	assert.Equal(t, segment.Member, holder.Lookup("a"))
+		srv.setMembers(snapSetKey, "b")
 
-	srv.setMembers(snapSetKey, "b")
+		srv.mu.Lock()
+		srv.values[snapVerKey] = "absent"
+		srv.mu.Unlock()
 
-	srv.mu.Lock()
-	srv.values[snapVerKey] = "absent"
-	srv.mu.Unlock()
-
-	require.NoError(t, holder.Refresh(ctx))
-	assert.Equal(t, segment.Member, holder.Lookup("b"), "the version moved: the set is pulled again")
+		require.NoError(t, holder.Refresh(ctx))
+		assert.Equal(t, segment.Member, holder.Lookup("b"), "the version moved: the set is pulled again")
+	})
 }
 
 func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
@@ -333,26 +340,27 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv, prov := snapServer(t, "")
+				if tt.onlyGet != "" {
+					srv.answerOnly(nameGet, tt.onlyGet)
+				}
 
-			srv, prov := snapServer(t, "")
-			if tt.onlyGet != "" {
-				srv.answerOnly(nameGet, tt.onlyGet)
-			}
+				ctx := context.Background()
 
-			ctx := context.Background()
+				if tt.cancelCall {
+					var cancel context.CancelFunc
 
-			if tt.cancelCall {
-				var cancel context.CancelFunc
+					ctx, cancel = context.WithCancel(ctx)
+					cancel()
+				}
 
-				ctx, cancel = context.WithCancel(ctx)
-				cancel()
-			}
+				_, _ = prov.Version(ctx, snapAlpha)
 
-			_, _ = prov.Version(ctx, snapAlpha)
-
-			health := prov.Health()
-			assert.Equal(t, tt.wantFail, health.Failure)
-			assert.Equal(t, tt.wantReady, health.Ready)
+				health := prov.Health()
+				assert.Equal(t, tt.wantFail, health.Failure)
+				assert.Equal(t, tt.wantReady, health.Ready)
+			})
 		})
 	}
 }
@@ -377,41 +385,40 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv := newInMemoryStubServer(t)
+				segs := map[string]valkeysegment.SegmentOptions{
+					snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
+				}
 
-			srv := newStubServer(t)
-			segs := map[string]valkeysegment.SegmentOptions{
-				snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
-			}
+				prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs})
+				require.NoError(t, err)
 
-			prov, err := valkeysegment.Dial(
-				srv.clientOption(), &valkeysegment.Options{Segments: segs, Timeout: callTimeout},
-			)
-			require.NoError(t, err)
+				t.Cleanup(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+					defer cancel()
 
-			t.Cleanup(func() {
-				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
-				defer cancel()
+					_ = prov.Shutdown(ctx)
+				})
 
-				_ = prov.Shutdown(ctx)
+				if tt.refuse != "" {
+					srv.refuse(tt.refuse)
+				}
+
+				err = prov.Init(context.Background())
+
+				if tt.wantErrText != "" {
+					require.ErrorIs(t, err, valkeysegment.ErrInit)
+					require.ErrorIs(t, err, valkeysegment.ErrServer)
+					require.ErrorContains(t, err, tt.wantErrText)
+
+					return
+				}
+
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantScans, srv.count("sscan"))
+				assert.Equal(t, tt.wantGets, srv.count("get"))
 			})
-
-			if tt.refuse != "" {
-				srv.refuse(tt.refuse)
-			}
-
-			err = prov.Init(context.Background())
-
-			if tt.wantErrText != "" {
-				require.ErrorIs(t, err, valkeysegment.ErrInit)
-				require.ErrorIs(t, err, valkeysegment.ErrServer)
-				require.ErrorContains(t, err, tt.wantErrText)
-
-				return
-			}
-
-			require.NoError(t, err)
-			assert.Equal(t, tt.wantScans, srv.count("sscan"))
-			assert.Equal(t, tt.wantGets, srv.count("get"))
 		})
 	}
 }
@@ -462,26 +469,27 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv := newInMemoryStubServer(t)
 
-			srv := newStubServer(t)
+				prov, err := valkeysegment.Dial(
+					srv.clientOption(),
+					&valkeysegment.Options{Segments: tt.segs, Atomic: new(false)},
+				)
+				require.NoError(t, err)
 
-			prov, err := valkeysegment.Dial(
-				srv.clientOption(),
-				&valkeysegment.Options{Segments: tt.segs, Atomic: new(false), Timeout: callTimeout},
-			)
-			require.NoError(t, err)
+				t.Cleanup(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+					defer cancel()
 
-			t.Cleanup(func() {
-				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
-				defer cancel()
+					_ = prov.Shutdown(ctx)
+				})
 
-				_ = prov.Shutdown(ctx)
+				require.NoError(t, prov.Init(context.Background()))
+				assert.Equal(t, tt.wantScans, srv.count("sscan"), "SSCAN probes")
+				assert.Equal(t, tt.wantGets, srv.count("get"), "GET probes")
+				assert.Equal(t, tt.wantLookups, srv.count("smismember"), "lookup probes")
 			})
-
-			require.NoError(t, prov.Init(context.Background()))
-			assert.Equal(t, tt.wantScans, srv.count("sscan"), "SSCAN probes")
-			assert.Equal(t, tt.wantGets, srv.count("get"), "GET probes")
-			assert.Equal(t, tt.wantLookups, srv.count("smismember"), "lookup probes")
 		})
 	}
 }
@@ -491,38 +499,39 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 // can reach the read before it sees the cancellation, and the read then returns its answer: that is not a failure.)
 func TestShutdownEndsASnapshotReadInFlight(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		srv, prov := snapServer(t, "")
+		entered := srv.Hang()
 
-	srv, prov := snapServer(t, "")
-	entered := srv.Hang()
+		t.Cleanup(srv.Release) // a failed test must not leave the read at the gate
 
-	t.Cleanup(srv.Release) // a failed test must not leave the read at the gate
+		ended := make(chan error, 1)
 
-	ended := make(chan error, 1)
+		go func() {
+			_, err := prov.Version(context.Background(), snapAlpha)
+			ended <- err
+		}()
 
-	go func() {
-		_, err := prov.Version(context.Background(), snapAlpha)
-		ended <- err
-	}()
+		<-entered // the command is at the server: the read is in flight
 
-	<-entered // the command is at the server: the read is in flight
+		expired, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.ErrorIs(
+			t,
+			prov.Shutdown(expired),
+			context.Canceled,
+			"the read in flight is waited for, bounded by the context",
+		)
 
-	expired, cancel := context.WithCancel(context.Background())
-	cancel()
-	require.ErrorIs(
-		t,
-		prov.Shutdown(expired),
-		context.Canceled,
-		"the read in flight is waited for, bounded by the context",
-	)
-
-	select {
-	case err := <-ended:
-		require.Error(t, err, "the answer is still held by the server: the read ended by the cancellation")
-		assert.True(t, errors.Is(err, context.Canceled) || errors.Is(err, valkey.ErrClosing),
-			"Shutdown ended the read with its cancellation or the closing of the client")
-	case <-time.After(shutdownBound):
-		require.FailNow(t, "Shutdown did not end the read in flight")
-	}
+		select {
+		case err := <-ended:
+			require.Error(t, err, "the answer is still held by the server: the read ended by the cancellation")
+			assert.True(t, errors.Is(err, context.Canceled) || errors.Is(err, valkey.ErrClosing),
+				"Shutdown ended the read with its cancellation or the closing of the client")
+		case <-time.After(shutdownBound):
+			require.FailNow(t, "Shutdown did not end the read in flight")
+		}
+	})
 }
 
 // lookupAndSnapshot is 16 segments of the lookup mode, each in its own namespace, and one segment of the snapshot mode.
@@ -560,16 +569,17 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				srv, prov := snapServer(t, "")
+				srv.seed(snapAlpha, []string{"a"})
+				srv.answerOnly(nameSScan, tt.reply)
 
-			srv, prov := snapServer(t, "")
-			srv.seed(snapAlpha, []string{"a"})
-			srv.answerOnly(nameSScan, tt.reply)
+				holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+				require.NoError(t, err)
 
-			holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
-			require.NoError(t, err)
-
-			require.Error(t, holder.Refresh(context.Background()))
-			assert.Equal(t, tt.wantClass, holder.Status().LastError)
+				require.Error(t, holder.Refresh(context.Background()))
+				assert.Equal(t, tt.wantClass, holder.Status().LastError)
+			})
 		})
 	}
 }
