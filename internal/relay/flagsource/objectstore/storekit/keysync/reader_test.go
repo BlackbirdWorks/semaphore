@@ -1062,3 +1062,119 @@ func TestReader_Get_RoleOfTheNode(t *testing.T) {
 		})
 	}
 }
+
+const (
+	keyGhost  = "p:ghost"
+	valGhost  = `{"v":7}`
+	bodyGhost = `{"a":{"v":1},"b":{"v":2},"ghost":{"v":7}}`
+	pendCap   = 256
+)
+
+// A member that a replicated store delivers before its key keeps its old score when the key lands later. The sync mark
+// has moved on by then (another flag changed), so the delta no longer lists the member; the reader follows the members
+// whose key was missing until they appear (before: until the next full read, 10 minutes by default).
+func TestReader_MemberWithAnOldScoreBeforeItsKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// idle is the number of passes (each moves the mark) before the key lands; -1 never.
+		idle int
+		// remove makes the writer remove the member while it waits.
+		remove    bool
+		wantGhost bool
+	}{
+		{name: "the key lands at the next pass", idle: 0, wantGhost: true},
+		{name: "the key lands after five passes", idle: 5, wantGhost: true},
+		{name: "the key never lands", idle: -1},
+		{name: "the member is removed while it waits", idle: 2, remove: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			src.scores[keyGhost] = 1000
+
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			pass := func(n int) {
+				// a flag changes far past the overlap of the ghost: the mark moves on
+				src.mu.Lock()
+				src.storeNow += 10_000_000
+				src.scores[keyA] = src.storeNow - 1000
+				src.values[keyA] = `{"v":` + strconv.Itoa(10+n) + `}`
+				src.mu.Unlock()
+
+				_, getErr := get(t, reader, "", 1<<20)
+				require.NoError(t, getErr)
+			}
+
+			for n := range max(tt.idle, 3) {
+				pass(n)
+			}
+
+			src.mu.Lock()
+			if tt.remove {
+				delete(src.scores, keyGhost)
+			}
+
+			if tt.idle >= 0 && !tt.remove {
+				src.values[keyGhost] = valGhost
+			}
+
+			src.mu.Unlock()
+
+			pass(99)
+
+			got, err := get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantGhost, strings.Contains(string(got.Bytes), `"ghost"`))
+		})
+	}
+}
+
+// A writer that lists keys it never writes fills the list of waiting members: it stops at its cap, and a delta reads
+// no more than the cap in extra keys.
+func TestReader_PendingMembersAreBounded(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	for i := range 2*pendCap + 5 {
+		src.scores["p:ghost"+strconv.Itoa(i)] = int64(1000 + i)
+	}
+
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+	require.NoError(t, err)
+
+	for range 2 {
+		// the first delta moves the sync mark past the ghosts, the second is the one that counts
+		src.mu.Lock()
+		src.asked = nil
+		src.storeNow += 10_000_000
+		src.scores[keyA] = src.storeNow - 1000
+		src.mu.Unlock()
+
+		_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+		require.NoError(t, err)
+	}
+
+	src.mu.Lock()
+	defer src.mu.Unlock()
+
+	assert.Len(t, src.asked, pendCap+1, "the cap of waiting members and the changed flag")
+	assert.Contains(t, logs.String(), "wait for a key")
+	assert.NotContains(t, logs.String(), "ghost")
+}

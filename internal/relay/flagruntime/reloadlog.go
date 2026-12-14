@@ -83,3 +83,11 @@ func (e *Engine) logRejected(ctx context.Context, res *Reload) {
 
 // roundDuration is the time since the round started, on the injected clock.
 func (e *Engine) roundDuration() time.Duration { return clock.Since(e.roundStart) }
+
+// logPendingRestart says, once for each change of the list, which settings of the file the relay did not apply because
+// they need a restart: the names of the settings, never their values.
+func (e *Engine) logPendingRestart(ctx context.Context, names []string) {
+	e.logger.LogAttrs(ctx, slog.LevelWarn,
+		"bootstrap settings changed that need a restart; the relay keeps running with the ones it started with",
+		slog.Any("settings", names))
+}
