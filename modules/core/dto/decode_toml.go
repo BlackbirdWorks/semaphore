@@ -15,15 +15,138 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
-// unmarshalTOML decodes a TOML flag file into out, a pointer. The date fields are [flagspec.UTCTime], which read their
-// own TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
+// unmarshalTOML decodes a TOML flag file into its flags. The date fields are [flagspec.UTCTime], which read their own
+// TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
 // library: a date with no offset is UTC, on every server, and the library never reads a date in the zone of the machine
 // for them. A time of day is not a date. A date elsewhere (a variation of type any) keeps the form the library gives.
-func unmarshalTOML(data []byte, out any) error {
+//
+// The library looks a table up among all the tables that it has read before, by a scan of the siblings: a file of n
+// flags, one table each, costs n squared steps. A file that is made of top-level tables, each flag in a run of its own,
+// is therefore decoded in groups of [tomlGroupTables] flags, which cost n times the size of a group. The flags of a
+// group are the same as those of the whole file, since no two groups share a name. A file that does not fit this
+// shape, or a group that does not decode, is decoded whole, so that every error is the one of the whole file, with its
+// own positions.
+func unmarshalTOML(data []byte) (map[string]DTO, error) {
+	groups := TOMLGroups(data, tomlGroupTables)
+	if len(groups) > 1 {
+		merged, ok := decodeTOMLGroups(groups)
+		if ok {
+			return merged, nil
+		}
+	}
+
+	flags, err := decodeTOML(data)
+
+	return flags, wrapTOML(data, err)
+}
+
+// decodeTOML decodes the text of a TOML flag file, or of a part of it, into its flags.
+func decodeTOML(data []byte) (map[string]DTO, error) {
+	var out map[string]DTO
+
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.EnableUnmarshalerInterface()
 
-	return wrapTOML(data, dec.Decode(out))
+	err := dec.Decode(&out)
+	if err != nil {
+		return out, fmt.Errorf("%w", err)
+	}
+
+	return out, nil
+}
+
+// decodeTOMLGroups decodes each group and puts their flags together. It reports false when a group does not decode.
+func decodeTOMLGroups(groups [][]byte) (map[string]DTO, bool) {
+	merged := make(map[string]DTO)
+
+	for _, group := range groups {
+		part, err := decodeTOML(group)
+		if err != nil {
+			return nil, false
+		}
+
+		maps.Copy(merged, part)
+	}
+
+	return merged, true
+}
+
+// tomlGroupTables is the number of flags that one group of the decoding of a TOML file holds.
+const tomlGroupTables = 64
+
+// TOMLGroups cuts a TOML file at the header of a table, every size flags (a flag is a top-level table, with its
+// sub-tables and its arrays of tables). The groups, put end to end, are the file. It gives nil, so that the file
+// is decoded whole, when the file has a key outside a table, when a flag is written in two places that do not touch,
+// or when the file does not parse (the decoder gives its error). The cuts are made at the start of the line of a header
+// that the parser of the library read, so a header in a string or a comment is never one.
+func TOMLGroups(data []byte, size int) [][]byte {
+	if size < 1 {
+		return nil
+	}
+
+	var parser unstable.Parser
+
+	cutter := tomlCutter{seen: map[string]struct{}{}, size: size, last: "", flags: 0, cuts: nil}
+
+	parser.Reset(data)
+
+	for parser.NextExpression() {
+		if !cutter.read(data, parser.Expression()) {
+			return nil
+		}
+	}
+
+	if parser.Error() != nil || len(cutter.cuts) == 0 {
+		return nil
+	}
+
+	groups := make([][]byte, 0, len(cutter.cuts)+1)
+	from := 0
+
+	for _, cut := range cutter.cuts {
+		groups = append(groups, data[from:cut])
+		from = cut
+	}
+
+	return append(groups, data[from:])
+}
+
+// tomlCutter notes the flags of a TOML file as the parser reads them, and where a group of them starts.
+type tomlCutter struct {
+	seen map[string]struct{}
+	last string
+	// cuts are the offsets of the starts of the groups after the first.
+	cuts  []int
+	size  int
+	flags int
+}
+
+// read notes an expression of the file. It reports false when the file cannot be cut.
+func (c *tomlCutter) read(data []byte, expr *unstable.Node) bool {
+	if expr.Kind != unstable.Table && expr.Kind != unstable.ArrayTable {
+		// a key before the first table is not in a flag
+		return len(c.seen) > 0
+	}
+
+	keys := expr.Key()
+	if !keys.Next() {
+		return false
+	}
+
+	name := string(keys.Node().Data)
+	if _, isSeen := c.seen[name]; isSeen {
+		// a flag is written in one run: its sub-tables follow it, and no other flag comes between
+		return name == c.last
+	}
+
+	c.seen[name], c.last = struct{}{}, name
+	c.flags++
+
+	if c.flags > 1 && c.flags%c.size == 1%c.size {
+		c.cuts = append(c.cuts, bytes.LastIndexByte(data[:keys.Node().Raw.Offset], '\n')+1)
+	}
+
+	return true
 }
 
 // wrapTOML is err, which the decoder of the library gave for data, with its message and its type kept (and the flag
