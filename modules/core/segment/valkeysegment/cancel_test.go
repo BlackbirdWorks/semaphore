@@ -18,9 +18,12 @@ import (
 const (
 	cancelBound  = time.Second
 	cancelRemote = 30 * time.Second
-	// shortCallTimeout is the call timeout of the rows that wait for it. The provider is initialised under the same
-	// timeout, and a loaded runner with the race detector can take longer than a few tens of milliseconds for that.
-	shortCallTimeout = 300 * time.Millisecond
+	// shortCallTimeout is the call timeout of the rows that measure it.
+	shortCallTimeout = 50 * time.Millisecond
+	// initFloor is the least call timeout under which a row initialises the provider: Init runs under the call timeout
+	// of the provider, so a row that measures a shorter one would measure the speed of its runner (init failed:
+	// timeout). The connection is open from Dial, and a provider needs no Init to serve a call.
+	initFloor = 200 * time.Millisecond
 	// autoCancelTimeout is the call timeout of the rows where a cancel waits for it (pipelining auto).
 	autoCancelTimeout = 300 * time.Millisecond
 	// returnBound is the upper bound for a lookup to return: far below cancelRemote and far above every timer here.
@@ -62,7 +65,9 @@ func runCancelRow(t *testing.T, mode valkeysegment.Pipelining, transaction bool,
 
 	prov := newProvider(t, srv, opts)
 
-	require.NoError(t, prov.Init(context.Background()))
+	if opts.Timeout >= initFloor {
+		require.NoError(t, prov.Init(context.Background()))
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
