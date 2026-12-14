@@ -169,3 +169,41 @@ func TestSource_Stats_RereadsOfAListing(t *testing.T) {
 		})
 	}
 }
+
+// headGivingUp is a lister whose single-key look at one key gives up on a changing value, as the Get of the same key
+// does in the test below.
+type headGivingUp struct {
+	*memStore
+
+	key string
+}
+
+func (h *headGivingUp) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	if key == h.key {
+		return objectstore.ListEntry{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonChanging, Retryable: true,
+		}
+	}
+
+	return h.memStore.Head(ctx, key)
+}
+
+// An object whose single-key look and whose read both give up on a changing value is one exhausted read of the pass:
+// the read follows the look, and the object is counted once.
+func TestSource_Stats_RereadsExhaustedOnceForTheLookAndTheRead(t *testing.T) {
+	t.Parallel()
+
+	inner := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	store := &repeating{inner: inner, key: fileA, exhausted: true}
+	lister := &headGivingUp{memStore: inner, key: fileA}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{connSrc: {Store: store, Lister: lister}},
+		Sources:  []polling.SourceSpec{sourceSpec()},
+	})
+	require.NoError(t, err)
+
+	_, _ = pass(t, src)
+
+	assert.Equal(t, uint64(1), src.Stats().RereadsExhausted)
+}
