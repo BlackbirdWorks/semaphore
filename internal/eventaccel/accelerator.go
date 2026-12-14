@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -263,19 +264,18 @@ func (a *Accelerator) Status() Status {
 // safely runs a loop of the accelerator and keeps a panic inside it from reaching the process: it is logged, and the
 // accelerator stops, while the reader polls as before.
 func (a *Accelerator) safely(ctx context.Context, name string, loop func(context.Context)) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			a.state.Store(StateStopped)
-			a.cfg.Logger.LogAttrs(
-				ctx,
-				slog.LevelError,
-				"event accelerator: a loop failed, the accelerator stopped, polling goes on",
-				slog.String("loop", name),
-			)
-		}
-	}()
-
-	loop(ctx)
+	// the guard logs the panic with its type and stack (never its value); the accelerator does not start again, and its
+	// state (the status, the metric) says so
+	err := panicguard.Call(logctx.With(ctx, a.cfg.Logger), "event accelerator "+name, func() { loop(ctx) })
+	if err != nil {
+		a.state.Store(StateStopped)
+		a.cfg.Logger.LogAttrs(
+			ctx,
+			slog.LevelError,
+			"event accelerator: a loop failed, the accelerator stopped, polling goes on",
+			slog.String("loop", name),
+		)
+	}
 }
 
 // consume reads the queue: long polls, one message after the other, until ctx ends.

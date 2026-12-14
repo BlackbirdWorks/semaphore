@@ -494,6 +494,9 @@ func (r *rig) value(key string) (any, flagruntime.Route) {
 	return res.Value, route
 }
 
+// labelKey is the key of the profiler label that the tests put on the goroutines of a core.
+const labelKey = "relaycore-test"
+
 // goroutinesLabelled counts the goroutines that carry the label.
 func goroutinesLabelled(key, value string) []string {
 	var profile bytes.Buffer
@@ -520,11 +523,11 @@ func goroutinesLabelled(key, value string) []string {
 }
 
 // settledGoroutines gives the goroutines of the label a bounded number of yields to end.
-func settledGoroutines(key, value string) []string {
+func settledGoroutines(value string) []string {
 	var left []string
 
 	for range 500 {
-		left = goroutinesLabelled(key, value)
+		left = goroutinesLabelled(labelKey, value)
 		if len(left) == 0 {
 			return nil
 		}

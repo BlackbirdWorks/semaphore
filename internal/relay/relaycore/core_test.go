@@ -236,7 +236,7 @@ func TestLifecycle(t *testing.T) {
 				require.NoError(t, <-done)
 			})
 
-			assert.Empty(t, settledGoroutines("relaycore-test", label))
+			assert.Empty(t, settledGoroutines(label))
 		},
 		"shutdown without run": func(t *testing.T) {
 			t.Helper()
@@ -254,7 +254,7 @@ func TestLifecycle(t *testing.T) {
 				require.ErrorIs(t, core.Reload(cfg), relaycore.ErrClosed)
 			})
 
-			assert.Empty(t, settledGoroutines("relaycore-test", label))
+			assert.Empty(t, settledGoroutines(label))
 		},
 		"double shutdown and double run": func(t *testing.T) {
 			t.Helper()
@@ -332,7 +332,7 @@ func TestLifecycle(t *testing.T) {
 
 			// the first result stands for every later call, which waits for the cleanup within its own context
 			require.ErrorIs(t, fix.core.Shutdown(t.Context()), relaycore.ErrNotDrained)
-			assert.Empty(t, settledGoroutines("relaycore-test", label), "the cleanup goroutine ended")
+			assert.Empty(t, settledGoroutines(label), "the cleanup goroutine ended")
 
 			// the cleanup ran: the registry takes a new collector, and the cache directory opens again
 			again, err := relaycore.New(t.Context(), parse(t, fileDoc(fix.dir, state), fix.opts), fix.deps)

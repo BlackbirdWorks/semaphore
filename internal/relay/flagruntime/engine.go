@@ -337,9 +337,9 @@ func (e *Engine) Run(ctx context.Context) {
 			takeLatest(e.content, &content)
 			e.guardedRound(ctx, content, cfg)
 		case out <- head:
-			e.delivered(front)
+			e.delivered(ctx, front)
 		case <-e.sched.wake:
-			e.takeScheduled()
+			_ = panicguard.Call(ctx, "take scheduled changes", e.takeScheduled)
 		}
 	}
 }
@@ -367,7 +367,7 @@ func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootst
 }
 
 // delivered takes a change that was handed to the consumer out of the queue.
-func (e *Engine) delivered(item *pendingChange) {
+func (e *Engine) delivered(ctx context.Context, item *pendingChange) {
 	e.queue.remove(item)
 
 	if item.change.Removed {
@@ -375,7 +375,8 @@ func (e *Engine) delivered(item *pendingChange) {
 	}
 
 	if e.hooks.OnEmit != nil {
-		e.hooks.OnEmit(item.change)
+		// the hook belongs to the caller: its panic is logged and the loop goes on with the next change
+		_ = panicguard.Call(ctx, "emit hook", func() { e.hooks.OnEmit(item.change) })
 	}
 }
 

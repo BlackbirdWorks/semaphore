@@ -2,7 +2,6 @@ package events
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -282,14 +282,9 @@ func (n *Notifications) dispatch(ctx context.Context, change flagruntime.Change)
 }
 
 func (n *Notifications) broadcast(ctx context.Context, change flagruntime.Change) {
-	defer func() {
-		if r := recover(); r != nil {
-			n.cfg.Logger.LogAttrs(ctx, slog.LevelError, "the broadcast hook panicked",
-				slog.String("flagSet", change.FlagSet), slog.String("type", fmt.Sprintf("%T", r)))
-		}
-	}()
+	guarded := logctx.With(ctx, n.cfg.Logger)
 
-	n.cfg.Broadcast(change)
+	_ = panicguard.Call(guarded, "notification broadcast hook", func() { n.cfg.Broadcast(change) })
 }
 
 // swapSet publishes the new set, closes the instances that left and makes the context that bounds their drain, all

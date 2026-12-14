@@ -494,6 +494,10 @@ func TestAccelerator_Run(t *testing.T) {
 				assert.Equal(t, tt.wantPolls, status.Polls)
 			}
 
+			// a panic is an error record with the type and the stack, never the value of the panic
+			assert.Equal(t, tt.pollerPanics, strings.Contains(logs.String(), `"panicType":"string"`))
+			assert.NotContains(t, logs.String(), "the poller failed")
+
 			assert.Equal(t, 10*time.Second, status.MinInterval)
 			assert.Equal(t, tt.wantMessages[eventaccel.ResultMatched] == 0, status.LastMessage.IsZero())
 			assert.Empty(t, poller.got, "no other request of a poll")
