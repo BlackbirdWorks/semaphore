@@ -77,8 +77,9 @@ connections:
 ```
 
 The pause comes before each new try of a batch of up to 1000 keys, so the most it adds is the number of batches times `retry` times `backoff`.
-The tries and the pauses all stay inside the deadline of the pass: a pass that is cancelled or runs out of time ends at
-once, even in a pause. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
+A pause ends at once when the pass is cancelled or runs out of time, and no new try starts after that. A read that is
+already running ends at the deadline of the pass; a cancellation alone does not interrupt it, only the connection read
+timeout does. Segments do not read this way and ignore `readRetry`. The block has its own name because `retry`
 on a valkey connection already means the client's retry of a failed read.
 
 ## Credentials and permissions
