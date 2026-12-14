@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -122,4 +123,74 @@ func TestResolver_Contains_AReconnectLetsTheOpenBreakerProbeAtOnce(t *testing.T)
 			})
 		})
 	}
+}
+
+// Two providers on one client (a set segment and a keys segment of the same connection) both recover after a cut,
+// and the connection is opened a few times, not once for each provider and lookup: the reconnects of the providers
+// are counted together when they share the stats, as the relay does for a connection.
+func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			lookupBound = 10 * time.Millisecond
+			handshake   = 3 * lookupBound
+			every       = 2 * time.Millisecond
+		)
+
+		rig := newReconnectRig(t, handshake)
+		stats := &valkeysegment.ReconnectStats{}
+
+		client, err := valkey.NewClient(valkeysegment.ClientOption(rig.clientOpt, baseOptions(nil)))
+		require.NoError(t, err)
+
+		defer client.Close()
+
+		provs := make([]*valkeysegment.Provider, 0, 2)
+		lookups := [][]segment.Lookup{{lk(segBeta, idAlice)}, {lk(segFlags, idAlice)}}
+
+		for range lookups {
+			opts := baseOptions(nil)
+			opts.Timeout = lookupBound
+			opts.Reconnects = stats
+
+			prov, err := valkeysegment.New(client, opts)
+			require.NoError(t, err)
+
+			provs = append(provs, prov)
+		}
+
+		for i, prov := range provs {
+			require.NoError(t, prov.Contains(t.Context(), lookups[i]), "the connection is warm")
+		}
+
+		rig.srv.Fail()
+
+		for i, prov := range provs {
+			_ = prov.Contains(t.Context(), lookups[i]) // the store drops the connection at this command
+		}
+
+		rig.srv.Heal()
+		rig.slow.Store(true)
+		before := rig.dials.Load()
+
+		answered := make([]bool, len(provs))
+
+		for begun := time.Now(); time.Since(begun) < 2*time.Second; time.Sleep(every) {
+			for i, prov := range provs {
+				_ = prov.Contains(t.Context(), lookups[i])
+				answered[i] = answered[i] || lookups[i][0].State == segment.Member
+			}
+		}
+
+		const maxDials = 8
+
+		assert.Equal(t, []bool{true, true}, answered, "both providers answer again")
+		assert.LessOrEqual(t, rig.dials.Load()-before, int64(maxDials), "the dials are few")
+		assert.LessOrEqual(t, stats.Snapshot().Started, uint64(len(provs)), "at most one reconnect for each provider")
+		assert.Positive(t, stats.Snapshot().Succeeded)
+
+		for _, prov := range provs {
+			require.NoError(t, prov.Shutdown(context.Background()))
+		}
+	})
 }
