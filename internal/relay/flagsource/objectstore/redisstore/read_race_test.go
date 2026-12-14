@@ -33,8 +33,10 @@ func TestRedisStore_Get_EmptyAnswerRace(t *testing.T) {
 		{name: "gone, written before the EXISTS", landing: new(written), wantBytes: written, wantFound: true},
 		{name: "gone and stays gone"},
 		{name: "empty and stays empty", start: new(""), wantFound: true},
-		{name: "empty, then written before the EXISTS", start: new(""), landing: new(written), wantBytes: written,
-			wantFound: true},
+		{
+			name: "empty, then written before the EXISTS", start: new(""), landing: new(written), wantBytes: written,
+			wantFound: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -74,23 +76,43 @@ func TestRedisStore_Get_EmptyAnswerRace(t *testing.T) {
 }
 
 // A key that changes on every attempt of the read ends the pass with the reason "changing", not a generic server error:
-// [ErrChanged] stays the cause, the read stops after five attempts (one STRLEN and one EXISTS each) and sends nothing
-// more, and a key that steadies on the last attempt is served.
+// [ErrChanged] stays the cause, the read stops after the attempts that the connection allows (four by default: the
+// first and three retries, one STRLEN and one EXISTS each) and sends nothing more, and a key that steadies on the last
+// attempt is served.
 func TestRedisStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		retry        *int // nil: the default, 3
 		name         string
 		wantReason   string
 		wantAttempts int
 		changes      int32 // the attempts in which a writer sets a value between the EXISTS and the second GETRANGE
 	}{
-		{name: "changes on every attempt", changes: 5, wantAttempts: 5, wantReason: objectstore.ReasonChanging},
+		{name: "changes on every attempt", changes: 4, wantAttempts: 4, wantReason: objectstore.ReasonChanging},
 		{
-			name: "changes on more attempts than there are", changes: 50, wantAttempts: 5,
+			name: "changes on more attempts than there are", changes: 50, wantAttempts: 4,
 			wantReason: objectstore.ReasonChanging,
 		},
-		{name: "steady on the last attempt", changes: 4, wantAttempts: 5},
+		{name: "steady on the last attempt", changes: 3, wantAttempts: 4},
+		{
+			name: "no retry, changes", retry: new(0), changes: 50, wantAttempts: 1,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "no retry, steady", retry: new(0), wantAttempts: 1},
+		{
+			name: "one retry, changes", retry: new(1), changes: 50, wantAttempts: 2,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{name: "one retry, steady on the second", retry: new(1), changes: 1, wantAttempts: 2},
+		{
+			name: "three retries, changes", retry: new(3), changes: 50, wantAttempts: 4,
+			wantReason: objectstore.ReasonChanging,
+		},
+		{
+			name: "ten retries, changes", retry: new(10), changes: 50, wantAttempts: 11,
+			wantReason: objectstore.ReasonChanging,
+		},
 	}
 
 	for _, tt := range tests {
@@ -110,7 +132,7 @@ func TestRedisStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 				}
 			})
 
-			store := storeOn(t, stub.Address(), nil, nil)
+			store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) { cfg.Retry = tt.retry })
 
 			got, err := read(t.Context(), store, keyFlagsA, "")
 

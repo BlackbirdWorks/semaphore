@@ -176,7 +176,7 @@ func tagMatches(t reflect.Type, node *yaml.Node) bool {
 
 	switch {
 	case t.Kind() == reflect.Bool:
-		return node.Tag == "!!bool"
+		return node.Tag == tagBool
 	case t.Kind() == reflect.Int || t.Kind() == reflect.Int64:
 		return node.Tag == tagInt
 	case t.Kind() == reflect.Float64:
@@ -261,7 +261,7 @@ func valueNode(node *yaml.Node, key string) *yaml.Node {
 
 func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 	if node.Kind != yaml.MappingNode {
-		w.failf(path, node.Line, ErrSyntax, "expected a mapping")
+		w.failNotMapping(path, node, t)
 
 		return
 	}
@@ -321,6 +321,36 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 
 		w.walk(child, valNode, info.typ)
 	}
+}
+
+// failNotMapping reports a scalar or a list where a mapping is expected. The old boolean form of the retry block of a
+// valkey connection says what to write instead.
+func (w *walker) failNotMapping(path string, node *yaml.Node, t reflect.Type) {
+	if isStoreRetry(t) && node.Kind == yaml.ScalarNode && node.Tag == tagBool {
+		w.failf(path, node.Line, ErrInvalidValue,
+			"retry is a block now, not true or false: write retry: {attempts: 3, backoff: 50ms} to turn the retry on "+
+				"(a block that is present is on; attempts and backoff are optional)")
+
+		return
+	}
+
+	if isStoreRetry(t) {
+		w.failf(path, node.Line, ErrSyntax,
+			"expected a mapping: write retry: {} or retry: {attempts: 3, backoff: 50ms}, or leave retry out")
+
+		return
+	}
+
+	w.failf(path, node.Line, ErrSyntax, "expected a mapping")
+}
+
+// isStoreRetry tells the type of the retry block of a valkey or redis connection, which used to be a boolean.
+func isStoreRetry(t reflect.Type) bool {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
+	return t == reflect.TypeFor[StoreRetry]()
 }
 
 // checkAnyScalar accepts the scalars that JSON encodes as themselves: strings, integers, finite floats, booleans and

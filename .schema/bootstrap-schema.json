@@ -3048,6 +3048,9 @@
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
                 },
+                "retry": {
+                    "$ref": "#/$defs/StoreRetry"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -3463,6 +3466,23 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "StoreRetry": {
+            "properties": {
+                "attempts": {
+                    "type": "integer",
+                    "maximum": 10,
+                    "minimum": 0,
+                    "description": "How many times a read of the flag keys is tried again after the first try, when a value grew while it was read. Absent block: 3. 0 also turns the network retry of a valkey connection off.",
+                    "default": 3
+                },
+                "backoff": {
+                    "$ref": "#/$defs/Duration",
+                    "description": "The pause between two tries of that read. Absent: none. At most 10s."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "StoreSentinel": {
             "properties": {
                 "addresses": {
@@ -3704,6 +3724,9 @@
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
                 },
+                "retry": {
+                    "$ref": "#/$defs/StoreRetry"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -3754,9 +3777,6 @@
                     "minimum": 0
                 },
                 "forceSingleClient": {
-                    "type": "boolean"
-                },
-                "retry": {
                     "type": "boolean"
                 }
             },

@@ -7,6 +7,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
 // batchSize is the most keys that one batch asks for.
@@ -14,10 +15,6 @@ const batchSize = 1000
 
 // notString marks the planned length of a key that holds no string.
 const notString = -1
-
-// maxAttempts is how many times a batch is read again when a value grew while it was read. Each attempt receives at
-// most the limit plus one byte for each key.
-const maxAttempts = 5
 
 // values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or
 // that holds no string, is left out. For each batch of keys (at most 1000, one DoMulti each) the lengths are asked
@@ -46,15 +43,21 @@ func (s *Store) values(
 
 		var taken int64
 
-		// a value that grew between its length and its read: ask for the lengths again, a few times
-		for range maxAttempts {
-			taken, err = readBatch(ctx, client, batch, limit-total, visit)
-			if !errors.Is(err, ErrChanged) {
-				break
-			}
-		}
+		// a value that grew between its length and its read: ask for the lengths again, as the connection allows (each
+		// attempt receives at most the limit plus one byte for each key)
+		err = storekit.Reread(ctx, s.retries, s.backoff, func(err error) bool { return errors.Is(err, ErrChanged) },
+			func() error {
+				var readErr error
 
+				taken, readErr = readBatch(ctx, client, batch, limit-total, visit)
+
+				return readErr
+			})
 		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+				return classify(ctx, err) // the pause between two attempts ended with the context
+			}
+
 			return exhausted(err)
 		}
 

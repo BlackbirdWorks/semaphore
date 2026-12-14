@@ -37,7 +37,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.requestChecksumCalculation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
 | `connections.<name>.responseChecksumValidation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
-| `connections.<name>.retry` | object or boolean |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.retry` | object |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.retry.maxAttempts` | integer |  | `3` | restart | at least 1; at most 20 |  |
 | `connections.<name>.retry.maxBackoff` | duration |  | `20s` | restart |  |  |
 | `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
@@ -86,6 +86,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
+| `connections.<name>.retry.attempts` | integer |  | `3` | restart | at least 0; at most 10 | How many times a read of the flag keys is tried again after the first try, when a value grew while it was read. Absent block: 3. 0 also turns the network retry of a valkey connection off. |
+| `connections.<name>.retry.backoff` | duration |  |  | restart |  |  |
 | `connections.<name>.script` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.sentinel` | object |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.sentinel.addresses` | list of string | yes |  | restart | at least items: 1 |  |
