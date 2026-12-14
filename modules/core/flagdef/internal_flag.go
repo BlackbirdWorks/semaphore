@@ -30,6 +30,7 @@ var (
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
 	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
 	errNonStringKey            = errors.New("a map key that JSON cannot carry (only a string or an integer can be one)")
+	errUnencodable             = errors.New("a value that JSON cannot carry")
 )
 
 const (
@@ -267,6 +268,19 @@ func unservable(value any) error {
 	case map[any]any:
 		// YAML gives a map with only string keys as map[string]any: this one has a key of another kind
 		return anyKeysUnservable(typed)
+	case nil, bool, string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return nil
+	}
+
+	return unencodable(value)
+}
+
+// unencodable is the error of a value of a kind that no reader gives (a date, a typed list or map, a pointer: a value
+// built in code, or a date that the readers keep as it is) that the encoder of the answers refuses, nil when it writes it.
+func unencodable(value any) error {
+	_, err := jsonkit.Marshal(value)
+	if err != nil {
+		return errUnencodable
 	}
 
 	return nil
@@ -274,13 +288,16 @@ func unservable(value any) error {
 
 // anyKeysUnservable is why a map with keys of any kind cannot be put in an answer: a key that the encoder cannot write
 // as the name of a member (the encoder writes an integer as its digits and a timestamp, which YAML reads from an
-// unquoted date, as its text; a null, a boolean and a float are not written), or a value in it that cannot be.
+// unquoted date, as its text; a null, a boolean and a float are not written; the encoder decides for a kind of key that
+// is not an integer or a string), or a value in it that cannot be.
 func anyKeysUnservable(items map[any]any) error {
 	for key, item := range items {
 		switch key.(type) {
-		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64, time.Time:
+		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		default:
-			return errNonStringKey
+			if unencodable(map[any]any{key: nil}) != nil {
+				return errNonStringKey
+			}
 		}
 
 		err := unservable(item)
