@@ -43,6 +43,7 @@ const (
 	rangeFileLimit         = 64
 	maxOutput              = 1 << 20
 	replicaPIDFile         = "/tmp/replica.pid"
+	diagnoseLimit          = 8 << 10
 )
 
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
@@ -333,6 +334,12 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 
 	var got string
 
+	tb.Cleanup(func() {
+		if tb.Failed() {
+			tb.Logf("what the sentinels and the replica report:\n%s", s.diagnose())
+		}
+	})
+
 	require.Eventually(tb, func() bool {
 		addr, err := s.MasterAddr(context.Background())
 		if err != nil || addr == old {
@@ -455,4 +462,52 @@ func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
 
 	body, _ := boundedio.Read(out, maxOutput)
 	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
+}
+
+// diagnose is what every sentinel and the replica report about the deployment, for the log of a failed wait: the
+// sentinels' view of the master, the replicas and the other sentinels, and the replication state of the replica. It is
+// bounded, and holds no password (the login is passed to the tool, not printed).
+func (s *Sentinel) diagnose() string {
+	cli := strings.Replace(s.opts.Server, "-server", "-cli", 1)
+
+	var out strings.Builder
+
+	run := func(port string, login []string, args ...string) {
+		cmd := append([]string{"timeout", "5", cli, "-p", port}, login...)
+		cmd = append(cmd, args...)
+		_, _ = fmt.Fprintf(&out, "--- %s:%s %s\n", "127.0.0.1", port, strings.Join(args, " "))
+
+		_, body, err := s.container.Exec(context.Background(), cmd)
+		if err != nil {
+			_, _ = fmt.Fprintf(&out, "exec: %v\n", err)
+
+			return
+		}
+
+		text, _ := boundedio.Read(body, diagnoseLimit)
+		_, _ = out.Write(text)
+	}
+
+	sentinelLogin := []string{"--no-auth-warning"}
+	if s.opts.SentinelPassword != "" {
+		sentinelLogin = append(sentinelLogin, "--user", s.opts.SentinelUser, "--pass", s.opts.SentinelPassword)
+	}
+
+	dataLogin := []string{"--no-auth-warning"}
+	if s.opts.DataPassword != "" {
+		dataLogin = append(dataLogin, "-a", s.opts.DataPassword)
+	}
+
+	for _, addr := range s.Addrs {
+		_, port, _ := net.SplitHostPort(addr)
+		run(port, sentinelLogin, "sentinel", "master", s.MasterName)
+		run(port, sentinelLogin, "sentinel", "replicas", s.MasterName)
+		run(port, sentinelLogin, "sentinel", "sentinels", s.MasterName)
+		run(port, sentinelLogin, "info", "sentinel")
+	}
+
+	run(s.ReplicaPort, dataLogin, "info", "replication")
+	run(s.ReplicaPort, dataLogin, "role")
+
+	return out.String()
 }
