@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -79,11 +80,11 @@ func (k KeyAuth) HTTP() Func {
 // Huma is the entry point for a huma operation, it only uses the huma.Context interface.
 func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(serveAuthenticated) }
 
-// HumaValidated is [KeyAuth.Huma] followed by [Validator], in one middleware: the context that the handler sees is
-// derived once from the one the authentication gave, with the validator in it, instead of once more by a second
-// middleware (every derived context of a huma operation copies the request).
-func (k KeyAuth) HumaValidated() func(huma.Context, func(huma.Context)) {
-	return k.chain(serveValidated)
+// HumaValidated is [KeyAuth.Huma] followed by the validator of [etag] under policy, in one middleware: the context that
+// the handler sees is derived once from the one the authentication gave, with the validator in it, instead of once more
+// by a second middleware (every derived context of a huma operation copies the request).
+func (k KeyAuth) HumaValidated(policy etag.Policy) func(huma.Context, func(huma.Context)) {
+	return k.chain(policy.Serve)
 }
 
 // serveAuthenticated gives the handler of an operation without a validator the request as it is, or with the context

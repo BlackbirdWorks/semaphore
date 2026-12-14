@@ -71,7 +71,7 @@ curl -s -X POST -H "Authorization: Bearer $ADMIN_KEY" http://localhost:1032/admi
 
 ### Conditional requests (ETag)
 
-Three endpoints send an `ETag` with a `200` and answer `304` with no body to a request whose `If-None-Match` holds it (one tag, a comma separated list of strong or weak tags, or `*`). A refused request, an error answer and a body that cannot be encoded carry no `ETag`, and a request that holds a tag never turns an error into a `304`. The tag is strong, in double quotes: treat it as opaque.
+Three endpoints send an `ETag` with a `200` and answer `304` with no body to a request whose `If-None-Match` holds it (one tag, a comma separated list of strong or weak tags, or `*`). A refused request, an error answer and a body that cannot be encoded carry no `ETag`, and a request that holds a tag never turns an error into a `304`. The tag is strong, in double quotes: treat it as opaque. Only `GET /v1/flag/change` and the two `POST` endpoints in the table can answer `304`, and only for the method in the table (the relay names `POST` for the configuration route alone, so no other route answers `304` to a `POST`).
 
 | Endpoint | The tag names | What the relay does for a request that holds it |
 | --- | --- | --- |

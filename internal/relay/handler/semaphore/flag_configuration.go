@@ -10,9 +10,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -251,7 +251,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	// the tag of the answer is known from what it is made of: a request that holds it is answered with nothing built
 	if tagger := flagset.Capabilities().ConfigTags; tagger != nil {
-		if tag, known := tagger.ConfigTag(reqBody.Flags); known && middleware.Revalidate(ctx, tag) {
+		if tag, known := tagger.ConfigTag(reqBody.Flags); known && etag.Revalidate(ctx, tag) {
 			return &FlagConfigurationOutput{
 				Status:       http.StatusNotModified,
 				LastModified: httpDate(flagset.GetCacheRefreshDate()),

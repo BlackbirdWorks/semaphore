@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -263,16 +264,23 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
 
+	// the flag change is a GET: the default of the library (GET and HEAD hold a tag) is the right one
 	register(
 		routes,
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
-		userAuth.HumaValidated(),
+		userAuth.HumaValidated(etag.Policy{}),
 	)
+
+	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
+	// POST for the validator, so no other route can answer 304 to a POST
+	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
+	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
+	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	controller.BodyOpts(configuration, s.readTimeout, 0)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated())
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
 		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
 

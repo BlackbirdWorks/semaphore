@@ -357,8 +357,8 @@ the times are only comparable with each other. 100 flags, the median of ten. The
   `encoding/json` does.
 - `collect_eval_data_reference_test.go` in `internal/relay/handler/semaphore` holds a copy of the old reading and compares
   the two for recorded bodies and under fuzzing (a body for which the old reading disagrees with itself is skipped).
-- The chain around every request sets its constant headers from one slice each, takes the recorder of the metrics from a
-  pool, builds the label of a route once, and builds the access log record only for a line that is written.
+- The chain around every request sets its constant headers from one slice each, takes the metrics (the `metrics` package of huma-middleware) with a recorder
+  of its own, builds the label of a route once, and builds the access log record only for a line that is written.
 
 | Path | before | after | allocs before | allocs after |
 |---|---|---|---|---|
