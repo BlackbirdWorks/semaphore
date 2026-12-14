@@ -3,6 +3,7 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -325,4 +326,104 @@ func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testi
 
 		require.NoError(t, prov.Shutdown(context.Background()))
 	})
+}
+
+// Every call of the provider that sends a command stays off the connection that a reconnect is opening, not only the
+// lookups: valkey-go lets one dial run at a time and a command that needs the connection waits for that dial, whatever
+// its own context says, so a snapshot read or a probe that went on would hold its caller for as long as the reconnect
+// takes (up to the connect timeout) or, as the first caller, end the dial at its own deadline. Each call ends within
+// its bound as a timeout and starts no dial.
+func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
+	t.Parallel()
+
+	const bound = 10 * time.Millisecond
+
+	type want struct {
+		timeout bool
+		within  bool
+		dials   int64
+	}
+
+	wantHeld := want{timeout: true, within: true}
+
+	tests := []struct {
+		name string
+		call func(ctx context.Context, prov *valkeysegment.Provider) error
+		want want
+	}{
+		{name: "size", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			_, err := prov.Size(ctx, segBeta)
+
+			return err
+		}, want: wantHeld},
+		{name: "version", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			_, err := prov.Version(ctx, segBeta)
+
+			return err
+		}, want: wantHeld},
+		{name: "members", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			for _, err := range prov.Members(ctx, segBeta) {
+				if err != nil {
+					return err
+				}
+			}
+
+			return nil
+		}, want: wantHeld},
+		{name: "init", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			return prov.Init(ctx)
+		}, want: wantHeld},
+		{name: "contains", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			return prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+		}, want: wantHeld},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReconnectRig(t, time.Hour)
+				opts := baseOptions(nil)
+				opts.Timeout = bound
+				opts.ConnectTimeout = time.Hour
+				opts.Segments[segBeta] = valkeysegment.SegmentOptions{
+					Key: keyBeta, Snapshot: true, VersionKey: "ver:beta",
+				}
+
+				prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+				require.NoError(t, err)
+
+				lookups := []segment.Lookup{lk(segBeta, idAlice)}
+				require.NoError(t, prov.Contains(t.Context(), lookups))
+
+				rig.srv.Fail()
+
+				_ = prov.Contains(t.Context(), lookups)
+
+				rig.srv.Heal()
+				rig.slow.Store(true)
+
+				_ = prov.Contains(t.Context(), lookups)
+				_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+
+				synctest.Wait() // the reconnect is in its dial, which takes an hour
+
+				before := rig.dials.Load()
+				started := time.Now()
+				callErr := tt.call(t.Context(), prov)
+
+				var lookupErr *valkeysegment.LookupError
+
+				got := want{
+					timeout: errors.Is(callErr, context.DeadlineExceeded) ||
+						errors.As(callErr, &lookupErr) && lookupErr.Class == valkeysegment.ClassTimeout,
+					within: time.Since(started) <= bound,
+					dials:  rig.dials.Load() - before,
+				}
+				assert.Equal(t, tt.want, got)
+
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
 }
