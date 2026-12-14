@@ -341,7 +341,12 @@ func TestObservers_Reconnects(t *testing.T) {
 	t.Parallel()
 
 	obs := segmentobs.New(segmentobs.Options{})
-	assert.NotContains(t, gather(t, obs), "semaphore_segment_reconnects_total{connection=vk,result=started}", "none set yet")
+	assert.NotContains(
+		t,
+		gather(t, obs),
+		"semaphore_segment_reconnects_total{connection=vk,result=started}",
+		"none set yet",
+	)
 
 	obs.SetReconnects(func() map[string]segment.Reconnects {
 		return map[string]segment.Reconnects{"vk": {Started: 5, Succeeded: 3, Failed: 2}, "idle": {}}

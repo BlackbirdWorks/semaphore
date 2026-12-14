@@ -69,15 +69,15 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 type valkeyHandle struct {
 	tracing tracing.Providers
 	client  valkey.Client
-	atomic  *bool
-	prefix  string
-	timeout time.Duration
-	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
-	// connection under their own, shorter timeout.
-	connect time.Duration
 	// reconnects counts the background reconnects of every provider of the connection.
 	reconnects *valkeysegment.ReconnectStats
 	logger     *slog.Logger
+	atomic     *bool
+	prefix     string
+	timeout    time.Duration
+	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
+	// connection under their own, shorter timeout.
+	connect time.Duration
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and

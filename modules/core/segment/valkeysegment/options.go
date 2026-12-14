@@ -110,6 +110,9 @@ type Options struct {
 	// transaction) is tried again, see Status. It is an elapsed-time reading, which a step of the system clock does not
 	// move. Nil means [clock.Mono].
 	Now func() time.Time
+	// Reconnects (optional) counts the background reconnects of the provider. Providers that share one client can share
+	// it, so that the counts are those of the connection. Nil means a count of its own: see [Provider.Reconnects].
+	Reconnects *ReconnectStats
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
 	// MissingKey is what a missing set key means. Empty means MissingNotMember.
@@ -138,9 +141,6 @@ type Options struct {
 	// [Dial] takes it from the client option (Dialer.Timeout) when zero; [New] cannot see its client and uses the
 	// default of valkey-go (DefaultDialTimeout), which the client bounds the handshake with anyway.
 	ConnectTimeout time.Duration
-	// Reconnects (optional) counts the background reconnects of the provider. Providers that share one client can share
-	// it, so that the counts are those of the connection. Nil means a count of its own: see [Provider.Reconnects].
-	Reconnects *ReconnectStats
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.
 	Retry bool

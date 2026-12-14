@@ -134,7 +134,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		now:      opts.Now,
 		tracing:  opts.Tracing,
 
-		reconnects: opts.Reconnects,
+		reconnects: cmp2(opts.Reconnects, &ReconnectStats{}),
 		logger:     opts.Logger,
 		revive: reconnectState{
 			bound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout), stop: make(chan struct{}),
@@ -143,10 +143,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	if prov.now == nil {
 		prov.now = clock.Mono
-	}
-
-	if prov.reconnects == nil {
-		prov.reconnects = &ReconnectStats{}
 	}
 
 	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)
@@ -737,6 +733,9 @@ func (p *Provider) Status() Status {
 func (p *Provider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Initializer: p, Shutdowner: p, Existencer: p, Health: p, Atomic: p, Reconnect: p}
 }
+
+// Reconnects implements [segment.ReconnectReporter].
+func (p *Provider) Reconnects() segment.Reconnects { return p.reconnects.Snapshot() }
 
 // Health implements [segment.HealthReporter].
 func (p *Provider) Health() segment.Health {
@@ -1370,6 +1369,15 @@ func (p *Provider) record(failure Class) {
 	}
 }
 
+// cmp2 returns val, or def when val is nil.
+func cmp2[T any](val, def *T) *T {
+	if val == nil {
+		return def
+	}
+
+	return val
+}
+
 // cmpDuration returns val, or def when val is not positive.
 func cmpDuration(val, def time.Duration) time.Duration {
 	if val <= 0 {
@@ -1562,9 +1570,6 @@ type ReconnectStats struct {
 func (s *ReconnectStats) Snapshot() segment.Reconnects {
 	return segment.Reconnects{Started: s.started.Load(), Succeeded: s.succeeded.Load(), Failed: s.failed.Load()}
 }
-
-// Reconnects implements [segment.ReconnectReporter].
-func (p *Provider) Reconnects() segment.Reconnects { return p.reconnects.Snapshot() }
 
 // connectionFailed reports whether a reply is an error of the connection, not an answer of the store: the connection
 // is not open yet.

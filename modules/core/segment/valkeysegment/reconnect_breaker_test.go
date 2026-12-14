@@ -68,12 +68,7 @@ func TestResolver_Contains_AReconnectLetsTheOpenBreakerProbeAtOnce(t *testing.T)
 				})
 				require.NoError(t, err)
 
-				ask := func() segment.State {
-					lookups := []segment.Lookup{lk(segBeta, idAlice)}
-					_ = res.Contains(context.Background(), lookups)
-
-					return lookups[0].State
-				}
+				ask := func() segment.State { return askOnce(res) }
 
 				require.Equal(t, segment.Member, ask(), "the connection is warm")
 
@@ -83,30 +78,10 @@ func TestResolver_Contains_AReconnectLetsTheOpenBreakerProbeAtOnce(t *testing.T)
 				rig.slow.Store(true)
 				rig.refuse.Store(tt.refuse)
 
-				var (
-					answered    time.Duration
-					halfOpenAt  time.Duration
-					reconnected uint64
-				)
-
-				begun := time.Now()
-
-				for time.Since(begun) < window && answered == 0 {
-					if ask() == segment.Member {
-						answered = time.Since(begun)
-					}
-
-					if halfOpenAt == 0 && counters.Snapshot().BreakerHalfOpened > 0 {
-						halfOpenAt = time.Since(begun)
-					}
-
-					time.Sleep(every)
-				}
-
-				reconnected = prov.Reconnects().Succeeded
+				answered, halfOpenAt := askUntilAnswered(res, counters, window, every)
 
 				got := want{
-					reconnected: reconnected > 0,
+					reconnected: prov.Reconnects().Succeeded > 0,
 					probedEarly: halfOpenAt > 0 && halfOpenAt < resolver.DefaultBreakerCooldown,
 				}
 				if answered > 0 && answered <= tt.want.answeredWithin {
@@ -116,7 +91,11 @@ func TestResolver_Contains_AReconnectLetsTheOpenBreakerProbeAtOnce(t *testing.T)
 				assert.Equal(t, tt.want, got)
 
 				if tt.want.answeredWithin == 0 {
-					assert.Positive(t, counters.Snapshot().ShortCircuited, "the open breaker kept the lookups from the store")
+					assert.Positive(
+						t,
+						counters.Snapshot().ShortCircuited,
+						"the open breaker kept the lookups from the store",
+					)
 				}
 
 				require.NoError(t, res.Shutdown(context.Background()))
@@ -153,8 +132,8 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 			opts.Timeout = lookupBound
 			opts.Reconnects = stats
 
-			prov, err := valkeysegment.New(client, opts)
-			require.NoError(t, err)
+			prov, newErr := valkeysegment.New(client, opts)
+			require.NoError(t, newErr)
 
 			provs = append(provs, prov)
 		}
@@ -193,4 +172,36 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 			require.NoError(t, prov.Shutdown(context.Background()))
 		}
 	})
+}
+
+// askOnce looks alice up in the set segment through the resolver.
+func askOnce(res *resolver.Resolver) segment.State {
+	lookups := []segment.Lookup{lk(segBeta, idAlice)}
+	_ = res.Contains(context.Background(), lookups)
+
+	return lookups[0].State
+}
+
+// askUntilAnswered asks every `every` until the first member answer or the end of the window, and returns the time of
+// that answer and the time at which the breaker went half-open (zero for none).
+func askUntilAnswered(
+	res *resolver.Resolver, counters *resolver.Counters, window, every time.Duration,
+) (time.Duration, time.Duration) {
+	var answered, halfOpenAt time.Duration
+
+	begun := time.Now()
+
+	for time.Since(begun) < window && answered == 0 {
+		if askOnce(res) == segment.Member {
+			answered = time.Since(begun)
+		}
+
+		if halfOpenAt == 0 && counters.Snapshot().BreakerHalfOpened > 0 {
+			halfOpenAt = time.Since(begun)
+		}
+
+		time.Sleep(every)
+	}
+
+	return answered, halfOpenAt
 }

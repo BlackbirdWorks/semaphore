@@ -25,7 +25,10 @@ const (
 	MetricDAXWindowReads = "semaphore_segment_dax_bypassed_lookups_total"
 )
 
-const labelConnection = "connection"
+const (
+	labelConnection = "connection"
+	labelResult     = "result"
+)
 
 var _ prom.Collector = (*Observers)(nil)
 
@@ -39,7 +42,7 @@ func newDescs() descs {
 	return descs{
 		lookups: prom.NewDesc(MetricLookups,
 			"Segment membership lookups by connection and how the resolver answered them (hit, miss and coalesced "+
-				"are the cache outcomes).", []string{labelConnection, "result"}, nil),
+				"are the cache outcomes).", []string{labelConnection, labelResult}, nil),
 		duration: prom.NewDesc(MetricDuration,
 			"Duration of the calls of the resolvers of a connection (one call is one batch of lookups).",
 			[]string{labelConnection}, nil),
@@ -57,7 +60,7 @@ func newDescs() descs {
 		reconnects: prom.NewDesc(MetricReconnects,
 			"Background reconnects of a connection to its store by result (started, succeeded, failed): a connection "+
 				"that was lost and that the lookups could not open under their own timeout is opened again off the "+
-				"request path.", []string{labelConnection, "result"}, nil),
+				"request path.", []string{labelConnection, labelResult}, nil),
 		daxRequests: prom.NewDesc(MetricDAXRequests,
 			"Requests sent to the DAX cluster of a DynamoDB connection.", []string{labelConnection}, nil),
 		daxFailures: prom.NewDesc(MetricDAXFailures,
