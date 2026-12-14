@@ -112,7 +112,9 @@ func TestConnection_Retry(t *testing.T) {
 	t.Parallel()
 
 	const (
-		pathAttempts = "connections.c.retry.attempts"
+		pathRetry    = "connections.c.retry"
+		pathAttempts = pathRetry + ".attempts"
+		blockForm    = "write retry: {}"
 		valkey       = "version: 2\nconnections:\n  c:\n    type: valkey\n    addresses: [\"cache.example.com:6379\"]\n"
 		redis        = "version: 2\nconnections:\n  c:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
 		asJSON       = `{"version": 2, "connections": {"c": {"type": "valkey", "addresses": ["a:6379"], ` +
@@ -201,15 +203,15 @@ func TestConnection_Retry(t *testing.T) {
 		},
 		{
 			name: "a list", doc: valkey + "    retry: []\n",
-			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+			wantErr: bootstrap.ErrSyntax, wantPath: pathRetry, wantMessage: blockForm,
 		},
 		{
 			name: "text", doc: valkey + "    retry: \"yes\"\n",
-			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+			wantErr: bootstrap.ErrSyntax, wantPath: pathRetry, wantMessage: blockForm,
 		},
 		{
 			name: "a number", doc: valkey + "    retry: 3\n",
-			wantErr: bootstrap.ErrSyntax, wantPath: "connections.c.retry", wantMessage: "attempts",
+			wantErr: bootstrap.ErrSyntax, wantPath: pathRetry, wantMessage: blockForm,
 		},
 		{
 			name: "attempts as quoted text", doc: valkey + "    retry: {attempts: \"3\"}\n",
@@ -219,14 +221,14 @@ func TestConnection_Retry(t *testing.T) {
 			name: "backoff as the number 0", doc: valkey + "    retry: {backoff: 0}\n",
 			wantErr: bootstrap.ErrInvalidDuration,
 		},
-		{name: "an unknown key", doc: valkey + "    retry: {unknown: 1}\n", wantErr: bootstrap.ErrUnknownKey},
+		{name: "a key of no kind", doc: valkey + "    retry: {unknown: 1}\n", wantErr: bootstrap.ErrUnknownKey},
 		{
 			name: "the old boolean true", doc: valkey + "    retry: true\n", wantErr: bootstrap.ErrInvalidValue,
-			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
+			wantPath: pathRetry, wantMessage: "retry is a block now",
 		},
 		{
 			name: "the old boolean false", doc: valkey + "    retry: false\n", wantErr: bootstrap.ErrInvalidValue,
-			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
+			wantPath: pathRetry, wantMessage: "retry is a block now",
 		},
 		{
 			name:    "the old readRetry key",
