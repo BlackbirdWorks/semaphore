@@ -30,6 +30,8 @@ const (
 	sentinelReadyWithin    = 60 * time.Second
 	sentinelFailoverWithin = 60 * time.Second
 	sentinelPoll           = 100 * time.Millisecond
+	sentinelChargeCap      = time.Second
+	sentinelHostLimit      = 10 * time.Minute
 	sentinelCount          = 3
 	dataNodes              = 2
 	replicaWaitMs          = 200
@@ -272,7 +274,9 @@ func (*Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
 	}, sentinelReadyWithin, sentinelPoll, "the replica did not get the writes")
 }
 
-// StopMaster shuts the master down without saving: its port stops answering at once, as a crashed node's does.
+// StopMaster shuts the master down without saving and without waiting for a lagging replica (NOW; a frozen replica lags
+// for ever, and a plain SHUTDOWN holds the master for shutdown-timeout, 10 s): its port stops answering
+// at once, as a crashed node's does.
 func (s *Sentinel) StopMaster(tb testing.TB) {
 	tb.Helper()
 
@@ -283,7 +287,7 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 		cmd = append(cmd, "-a", s.opts.DataPassword, "--no-auth-warning")
 	}
 
-	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave"))
+	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave", "now"))
 	require.NoError(tb, err)
 
 	body, _ := boundedio.Read(out, maxOutput)
@@ -335,11 +339,12 @@ func (s *Sentinel) FreezeReplica(tb testing.TB) {
 // down-after-milliseconds*10 + d (10 s + d here) at every later moment: the margin is the 10 s, whatever the length of
 // the freeze, and the load of the host moves both clocks alike.
 //
-// The limit that remains is the host itself: a host that stops for minutes puts every sentinel in TILT (no election
-// runs for 30 s after each stall, the sentinels do not act) and the election can then miss the bound of
-// [Sentinel.AwaitNewMaster]. That is an environment limit, not a product failure; the dump of a failed wait shows it
-// (sentinel_tilt in INFO sentinel, master-link-down-time against down-after-milliseconds*10 plus the master's
-// s-down-time). The test does not retry.
+// The limit that remains is the host itself: a host that stalls puts every sentinel in TILT mode, and no sentinel takes
+// a decision for 30 s after each stall. The waits of this helper therefore do not count the polls in which a sentinel
+// reports TILT (see awaitHealthy), so a stalled host lengthens the test and never fails it; a host that never stops
+// stalling ends the wait after ten minutes, and the dump of the failed wait (sentinel_tilt in INFO sentinel,
+// master-link-down-time against down-after-milliseconds*10 plus the master's s-down-time) says whether it was that. No
+// wait is retried.
 func (s *Sentinel) ThawReplica(tb testing.TB) {
 	tb.Helper()
 
@@ -348,14 +353,14 @@ func (s *Sentinel) ThawReplica(tb testing.TB) {
 
 		tb.Cleanup(func() { _ = client.Close() })
 
-		require.Eventually(tb, func() bool {
+		s.awaitHealthy(tb, func() bool {
 			master, err := client.Master(context.Background(), s.MasterName).Result()
 			if err != nil {
 				return false
 			}
 
 			return strings.Contains(master["flags"], "s_down") && strings.Contains(master["flags"], "o_down")
-		}, sentinelFailoverWithin, sentinelPoll, "the sentinel %s did not count the stopped master down", addr)
+		}, "the sentinel "+addr+" did not count the stopped master down")
 	}
 
 	s.signalReplica(tb, "CONT")
@@ -374,7 +379,7 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 		}
 	})
 
-	require.Eventually(tb, func() bool {
+	s.awaitHealthy(tb, func() bool {
 		addr, err := s.MasterAddr(context.Background())
 		if err != nil || addr == old {
 			return false
@@ -383,9 +388,57 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 		got = addr
 
 		return true
-	}, sentinelFailoverWithin, sentinelPoll, "the sentinels did not promote a new master")
+	}, "the sentinels did not promote a new master")
 
 	return got
+}
+
+// awaitHealthy polls cond until it holds. It fails the test when sentinelFailoverWithin of healthy time has passed: a
+// poll counts toward it only when no sentinel reports TILT mode at its start and end, and at most sentinelChargeCap per
+// poll. A sentinel in TILT takes no decision for 30 s after each stall of its host (a timer that runs more than 2 s
+// late), so the time of a stalled host is not time in which a failover could have happened; the sentinels' own report
+// tells it, not a longer clock. sentinelHostLimit ends the wait of a host that never stops stalling.
+func (s *Sentinel) awaitHealthy(tb testing.TB, cond func() bool, msg string) {
+	tb.Helper()
+
+	var spent time.Duration
+
+	begin := time.Now()
+
+	for spent < sentinelFailoverWithin && time.Since(begin) < sentinelHostLimit {
+		tiltBefore := s.inTilt()
+		tick := time.Now()
+
+		if cond() {
+			return
+		}
+
+		_ = ctxwait.Sleep(context.Background(), sentinelPoll)
+
+		if !tiltBefore && !s.inTilt() {
+			spent += min(time.Since(tick), sentinelChargeCap)
+		}
+	}
+
+	require.FailNow(tb, "condition never satisfied", "%s (healthy time %s, wall time %s)", msg, spent,
+		time.Since(begin))
+}
+
+// inTilt tells whether any sentinel reports TILT mode (INFO sentinel: sentinel_tilt:1).
+func (s *Sentinel) inTilt() bool {
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+		cmd := redis.NewStringCmd(context.Background(), "info", "sentinel")
+		err := client.Process(context.Background(), cmd)
+
+		_ = client.Close()
+
+		if err == nil && strings.Contains(cmd.Val(), "sentinel_tilt:1") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // script is the shell script that starts the five processes.
