@@ -40,12 +40,13 @@ func (b *failureBudget) admit(now time.Time) (bool, int64) {
 	return true, left
 }
 
-// logFailure logs a query that could not be evaluated, within the budget of the Service. The line names the flag, the
-// rule and the size of the query, never the query or the context: both are content, see queryAttr.
-func (q *queryContext) logFailure(msg, query string, attrs ...any) {
+// failureAttrs is the attributes of the log line of a query that could not be evaluated, with attrs first, or false
+// when the Service has used its budget of the second. The line names the flag, the rule and the size of the query,
+// never the query or the context: both are content, see queryAttr.
+func (q *queryContext) failureAttrs(query string, attrs ...any) ([]any, bool) {
 	admitted, left := q.svc.failures.admit(clock.Now())
 	if !admitted {
-		return
+		return nil, false
 	}
 
 	attrs = append(attrs, q.queryAttr(query))
@@ -53,5 +54,5 @@ func (q *queryContext) logFailure(msg, query string, attrs ...any) {
 		attrs = append(attrs, slog.Int64("suppressed", left))
 	}
 
-	q.svc.logger.ErrorContext(q.logContext(), msg, attrs...)
+	return attrs, true
 }

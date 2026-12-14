@@ -14,10 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// failures evaluates a rule whose query does not parse count times and returns the lines logged so far.
-func failures(t *testing.T, svc *flagdef.Service, logs *lockedLog, count int) []string {
-	t.Helper()
-
+// failures evaluates a rule whose query does not parse count times, and returns the lines logged so far.
+func failures(svc *flagdef.Service, logs *lockedLog, count int) []string {
 	rule := flagdef.Rule{Name: new("r"), Query: new("tier eq ("), VariationResult: new("on")}
 	user := ffcontext.NewEvaluationContextBuilder("u").AddCustom("tier", "gold").Build()
 
@@ -28,7 +26,7 @@ func failures(t *testing.T, svc *flagdef.Service, logs *lockedLog, count int) []
 	return strings.Split(strings.TrimSpace(logs.String()), "\n")
 }
 
-// A caller can make a rule fail with every request: the Service logs the first failures of each second, not all of them.
+// A caller can make a rule fail with every request: the Service logs the first failures of each second, not all.
 func TestRule_Evaluate_BoundsTheLogOfFailingQueries(t *testing.T) {
 	t.Parallel()
 
@@ -48,7 +46,7 @@ func TestRule_Evaluate_BoundsTheLogOfFailingQueries(t *testing.T) {
 			logs := &lockedLog{}
 			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
 
-			lines := failures(t, svc, logs, tt.failures)
+			lines := failures(svc, logs, tt.failures)
 
 			assert.Len(t, lines, tt.want)
 			assert.NotContains(t, logs.String(), "gold", "the value of an attribute is not logged")
@@ -58,15 +56,19 @@ func TestRule_Evaluate_BoundsTheLogOfFailingQueries(t *testing.T) {
 
 // The line after a quiet second says how many failures the second before left out.
 func TestRule_Evaluate_SaysHowManyFailuresWereLeftOut(t *testing.T) {
+	t.Parallel()
+
 	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
 		logs := &lockedLog{}
 		svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
 
-		require.Len(t, failures(t, svc, logs, 8), 5)
+		require.Len(t, failures(svc, logs, 8), 5)
 
 		control.StepWall(time.Second)
 
-		lines := failures(t, svc, logs, 1)
+		lines := failures(svc, logs, 1)
 		require.Len(t, lines, 6)
 		assert.Contains(t, lines[5], `"suppressed":3`)
 	})

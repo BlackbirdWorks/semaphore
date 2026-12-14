@@ -14,57 +14,60 @@ import (
 )
 
 // seeds are the bodies of the tests and of the fuzz target: the shapes that the standard decoder reads in its own way.
-var seeds = []string{
-	`{"context":{"targetingKey":"u1","tier":"vip","n":5,"rate":1.5,"ok":true,"off":false,"opt":null}}`,
-	`{"context":{"targetingKey":"u1","device":{"os":"ios","tags":["a","b"],"deep":{"x":[1,[2,{}]]}},"groups":["a","b"],"none":[],"zero":{}}}`,
-	`{"context":{}}`,
-	` {  "context" :  { "a" : 1 , "b" : [ 1 , 2 ] }  } `,
-	"{\"context\":{\"a\":\r\n\t1}}",
-	`{"context":{"a":1,"a":2}}`,
-	`{"context":{"a":{"b":1,"b":2}}}`,
-	`{"context":{"a":"x","a":1}}`,
-	`{"context":{"a\u0062":1}}`,
-	`{"context":{"a":"\ud83d\ude00"}}`,
-	`{"context":{"a":"\ud83d"}}`,
-	"{\"context\":{\"a\":\"\xff\"}}",
-	"{\"context\":{\"\xff\":1}}",
-	`{"context":{"a":"é"}}`,
-	`{"context":{"":1}}`,
-	`{"context":{"a":1e3,"b":1E-2,"c":123456789012345678901234567890}}`,
-	`{"context":{"a":123456789012345,"b":1234567890123456,"c":-0,"d":-0.0,"e":0.5}}`,
-	`{"context":{"a":01}}`,
-	`{"context":{"a":-}}`,
-	`{"context":{"a":1.}}`,
-	`{"context":{"a":.5}}`,
-	`{"context":{"a":+1}}`,
-	`{"context":{"a":tru}}`,
-	`{"context":{"a":nul}}`,
-	`{"context":{"a":[1,]}}`,
-	`{"context":{"a":[,1]}}`,
-	`{"context":{"a":{"b":}}}`,
-	`{"context":{"a":1,}}`,
-	`{"context":{,"a":1}}`,
-	`{"context":null}`,
-	`{"context":[]}`,
-	`{"context":"x"}`,
-	`{"Context":{"a":1}}`,
-	`{"context":{"a":1},"extra":2}`,
-	`{"extra":2,"context":{"a":1}}`,
-	`{"context":{"a":1}} x`,
-	`{"context":{"a":1}}{}`,
-	`{"context":{"a":1}`,
-	`{"context":{"a":"unterminated}}`,
-	"{\"context\":{\"a\":\"\x01\"}}",
-	`{"context":{"a":"tab	inside"}}`,
-	`{"context":{"a":"a\/b"}}`,
-	`{}`,
-	``,
-	`[]`,
-	`null`,
-	`{"context":{"a":` + strings.Repeat(`[`, 40) + strings.Repeat(`]`, 40) + `}}`,
-	`{"context":{"a":` + strings.Repeat(`[`, 20) + strings.Repeat(`]`, 20) + `}}`,
-	`{"context":{"a":` + strings.Repeat(`{"b":`, 33) + `1` + strings.Repeat(`}`, 33) + `}}`,
-	`{"context":{"a":` + strings.Repeat(`{"b":`, 20) + `1` + strings.Repeat(`}`, 20) + `}}`,
+func seeds() []string {
+	return []string{
+		`{"context":{"targetingKey":"u1","tier":"vip","n":5,"rate":1.5,"ok":true,"off":false,"opt":null}}`,
+		`{"context":{"targetingKey":"u1","device":{"os":"ios","tags":["a","b"],"deep":{"x":[1,[2,{}]]}},` +
+			`"groups":["a","b"],"none":[],"zero":{}}}`,
+		`{"context":{}}`,
+		` {  "context" :  { "a" : 1 , "b" : [ 1 , 2 ] }  } `,
+		"{\"context\":{\"a\":\r\n\t1}}",
+		`{"context":{"a":1,"a":2}}`,
+		`{"context":{"a":{"b":1,"b":2}}}`,
+		`{"context":{"a":"x","a":1}}`,
+		`{"context":{"a\u0062":1}}`,
+		`{"context":{"a":"\ud83d\ude00"}}`,
+		`{"context":{"a":"\ud83d"}}`,
+		"{\"context\":{\"a\":\"\xff\"}}",
+		"{\"context\":{\"\xff\":1}}",
+		`{"context":{"a":"é"}}`,
+		`{"context":{"":1}}`,
+		`{"context":{"a":1e3,"b":1E-2,"c":123456789012345678901234567890}}`,
+		`{"context":{"a":123456789012345,"b":1234567890123456,"c":-0,"d":-0.0,"e":0.5}}`,
+		`{"context":{"a":01}}`,
+		`{"context":{"a":-}}`,
+		`{"context":{"a":1.}}`,
+		`{"context":{"a":.5}}`,
+		`{"context":{"a":+1}}`,
+		`{"context":{"a":tru}}`,
+		`{"context":{"a":nul}}`,
+		`{"context":{"a":[1,]}}`,
+		`{"context":{"a":[,1]}}`,
+		`{"context":{"a":{"b":}}}`,
+		`{"context":{"a":1,}}`,
+		`{"context":{,"a":1}}`,
+		`{"context":null}`,
+		`{"context":[]}`,
+		`{"context":"x"}`,
+		`{"Context":{"a":1}}`,
+		`{"context":{"a":1},"extra":2}`,
+		`{"extra":2,"context":{"a":1}}`,
+		`{"context":{"a":1}} x`,
+		`{"context":{"a":1}}{}`,
+		`{"context":{"a":1}`,
+		`{"context":{"a":"unterminated}}`,
+		"{\"context\":{\"a\":\"\x01\"}}",
+		`{"context":{"a":"tab	inside"}}`,
+		`{"context":{"a":"a\/b"}}`,
+		`{}`,
+		``,
+		`[]`,
+		`null`,
+		`{"context":{"a":` + strings.Repeat(`[`, 40) + strings.Repeat(`]`, 40) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`[`, 20) + strings.Repeat(`]`, 20) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 33) + `1` + strings.Repeat(`}`, 33) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 20) + `1` + strings.Repeat(`}`, 20) + `}}`,
+	}
 }
 
 // reference is what the relay decodes a body with when Parse does not answer for it.
@@ -82,7 +85,7 @@ func reference(data []byte) (map[string]any, error) {
 func TestParse_AgreesWithStandardDecoder(t *testing.T) {
 	t.Parallel()
 
-	for _, body := range seeds {
+	for _, body := range seeds() {
 		t.Run(body[:min(len(body), 40)], func(t *testing.T) {
 			t.Parallel()
 
@@ -102,9 +105,9 @@ func TestParse_Answers(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		want map[string]any
 		name string
 		body string
-		want map[string]any
 	}{
 		{name: "empty", body: `{"context":{}}`, want: map[string]any{}},
 		{
@@ -183,7 +186,7 @@ func TestParse_LeavesToTheStandardDecoder(t *testing.T) {
 // FuzzFlatOFREPContext holds [ofrepctx.Parse] to the standard decoder: whenever Parse answers, the standard decoder
 // accepts the body and reads the same context, key for key and value for value, with the same kinds of value.
 func FuzzFlatOFREPContext(f *testing.F) {
-	for _, body := range seeds {
+	for _, body := range seeds() {
 		f.Add([]byte(body))
 	}
 

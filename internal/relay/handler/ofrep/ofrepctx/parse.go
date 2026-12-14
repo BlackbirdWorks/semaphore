@@ -85,31 +85,19 @@ func object(data []byte, pos, size, depth int) (map[string]any, int, bool) {
 	}
 
 	for {
-		key, afterKey, ok := plainString(data, pos)
-		if !ok {
-			return nil, 0, false
-		}
-
-		pos = skipSpace(data, afterKey)
-		if pos >= len(data) || data[pos] != ':' {
-			return nil, 0, false
-		}
-
-		var val any
-
-		val, pos, ok = value(data, skipSpace(data, pos+1), depth)
+		member, next, ok := entry(data, pos, depth)
 		if !ok {
 			return nil, 0, false
 		}
 
 		// a duplicate name is the standard decoder's to read
-		if _, dup := out[key]; dup {
+		if _, dup := out[member.key]; dup {
 			return nil, 0, false
 		}
 
-		out[key] = val
+		out[member.key] = member.val
 
-		pos = skipSpace(data, pos)
+		pos = skipSpace(data, next)
 		if pos >= len(data) {
 			return nil, 0, false
 		}
@@ -123,6 +111,32 @@ func object(data []byte, pos, size, depth int) (map[string]any, int, bool) {
 			return nil, 0, false
 		}
 	}
+}
+
+// member is a name and a value of an object.
+type member struct {
+	val any
+	key string
+}
+
+// entry reads the name, the colon and the value of one member of an object.
+func entry(data []byte, pos, depth int) (member, int, bool) {
+	key, afterKey, ok := plainString(data, pos)
+	if !ok {
+		return member{}, 0, false
+	}
+
+	pos = skipSpace(data, afterKey)
+	if pos >= len(data) || data[pos] != ':' {
+		return member{}, 0, false
+	}
+
+	val, next, ok := value(data, skipSpace(data, pos+1), depth)
+	if !ok {
+		return member{}, 0, false
+	}
+
+	return member{key: key, val: val}, next, true
 }
 
 // list reads the array that starts at data[pos] ('[').

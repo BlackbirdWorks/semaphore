@@ -74,8 +74,8 @@ func BenchmarkSingleEvaluationRows(b *testing.B) {
 
 // singleRowsRealisticBody is a context as an SDK sends it: a targeting key, seven flat attributes, one nested object
 // and one list.
-const singleRowsRealisticBody = `{"context":{"targetingKey":"user-1234","tier":"vip","version":"2.3.1","country":"fr",` +
-	`"plan":"enterprise","beta":true,"age":42,"score":0.75,` +
+const singleRowsRealisticBody = `{"context":{"targetingKey":"user-1234","tier":"vip","version":"2.3.1",` +
+	`"country":"fr","plan":"enterprise","beta":true,"age":42,"score":0.75,` +
 	`"device":{"os":"ios","model":"iphone"},"groups":["staff","early","qa"]}}`
 
 // BenchmarkSingleEvaluationRealistic is [BenchmarkSingleEvaluationRows] for the flag with five rules and a context of
@@ -91,6 +91,7 @@ func BenchmarkSingleEvaluationRealistic(b *testing.B) {
 	rig.poll(b)
 
 	bodies := map[string]string{"nested": singleRowsRealisticBody, "flat": singleRowsBody}
+
 	for _, name := range []string{"nested", "flat"} {
 		b.Run(name, func(b *testing.B) {
 			lean := newLeanRequest(b, http.MethodPost, "/ofrep/v1/evaluate/flags/row-rules", bodies[name], "")
