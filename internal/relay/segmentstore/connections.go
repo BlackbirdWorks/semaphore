@@ -245,6 +245,7 @@ func (c *Connections) Bind(
 	}
 
 	binding.MetaForUncached = conn.metaForUncached
+	binding.LookupBound = conn.wait
 
 	return binding, nil
 }
