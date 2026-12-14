@@ -62,11 +62,21 @@ func TestProvider_Lookups_RecoverWhenTheSilentServerAnswersAgain(t *testing.T) {
 
 			var last error
 
+			attempts := 0
+
 			for time.Now().Before(deadline) {
 				lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "nobody")}
 
+				attempts++
+
 				last = prov.Contains(t.Context(), lookups)
 				if last == nil {
+					if mode == valkeysegment.PipeliningAuto {
+						// no head-of-line blocking: the timeouts closed the connection, so the first lookup after the
+						// store answers again is answered on a new one, and none waits for a stuck command
+						assert.Equal(t, 1, attempts, "lookups that failed after the store answered again")
+					}
+
 					assert.Equal(t, []segment.State{segment.Member, segment.NotMember}, states(lookups))
 					t.Logf("%s: answered again %s after the server was released", mode, time.Since(begun))
 
@@ -166,4 +176,131 @@ func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
 			require.Fail(t, "goroutines did not return to the baseline", "%d now, %d before", now, baseline)
 		}
 	}
+}
+
+// One command that the store never answers, on a store that is otherwise healthy, is the case the connection timeout
+// is for. The first lookup ends at its call timeout in both modes. What the second does depends on the mode, and this
+// is what an evaluation sees right after: with auto the timeout closed the connection, so the second lookup is answered
+// on a new one (no outage beyond the one call); with always the stuck command still holds the ring of the connection,
+// so the second lookup is queued behind it and ends at its own timeout too, until the connection closes about 1.5 times
+// ConnWriteTimeout after the command was written. The wait for the connection to close is a bounded loop, not a sleep.
+func TestProvider_Lookups_AfterOneStalledCommand(t *testing.T) {
+	t.Parallel()
+
+	const (
+		connWrite = time.Second
+		bound     = 30 * time.Second // far above 1.5 x connWrite: only a connection that never closes reaches it
+	)
+
+	tests := []struct {
+		name             string
+		mode             valkeysegment.Pipelining
+		wantSecondQueued bool
+	}{
+		{name: "auto", mode: valkeysegment.PipeliningAuto, wantSecondQueued: false},
+		{name: "always", mode: valkeysegment.PipeliningAlways, wantSecondQueued: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := loaded(t)
+			opts := baseOptions(nil)
+			opts.Pipelining = tt.mode
+			opts.Timeout = 100 * time.Millisecond
+			opts.ConnWriteTimeout = connWrite
+			prov := newProvider(t, srv, opts)
+
+			require.NoError(t, prov.Init(context.Background()))
+
+			entered := srv.HangOne()
+			t.Cleanup(srv.Release)
+
+			first := []segment.Lookup{lk(segBeta, idAlice)}
+			err := prov.Contains(t.Context(), first)
+
+			var lookupErr *valkeysegment.LookupError
+
+			require.ErrorAs(t, err, &lookupErr)
+			assert.Equal(t, valkeysegment.ClassTimeout, lookupErr.Class)
+			require.Len(t, entered, 1, "the store held exactly the first command")
+
+			begun := time.Now()
+			attempts := 0
+
+			var last error
+
+			for time.Now().Before(begun.Add(bound)) {
+				second := []segment.Lookup{lk(segBeta, idAlice)}
+
+				attempts++
+
+				last = prov.Contains(t.Context(), second)
+				if last == nil {
+					assert.Equal(t, []segment.State{segment.Member}, states(second))
+
+					break
+				}
+
+				require.ErrorAs(t, last, &lookupErr, "a typed failure while the stuck command holds the connection")
+				assert.Equal(t, valkeysegment.ClassTimeout, lookupErr.Class)
+			}
+
+			require.NoError(t, last, "the connection closed and the lookups were answered again")
+			assert.Equal(t, tt.wantSecondQueued, attempts > 1, "lookups that failed behind the stuck command")
+			t.Logf("%s: answered again after %d lookups, %s after the stuck command",
+				tt.name, attempts, time.Since(begun))
+		})
+	}
+}
+
+// A store that is slow to accept the first connection does not make the first lookup time out: the provider connects
+// when it is made (Dial returns once the handshake is done, bounded by the connection timeout of the client), so the
+// call timeout starts after the connection is warm. The handshake is held until the test releases it, however long that
+// takes: Dial has not returned while the store holds it, and the first lookup after it is answered.
+func TestDial_SlowHandshake_DoesNotCostTheFirstLookup(t *testing.T) {
+	t.Parallel()
+
+	srv := loaded(t)
+	entered := srv.HangHandshake()
+	t.Cleanup(srv.ReleaseHandshake)
+
+	opts := baseOptions(nil)
+
+	type dialed struct {
+		prov *valkeysegment.Provider
+		err  error
+	}
+
+	done := make(chan dialed, 1)
+
+	go func() {
+		prov, err := valkeysegment.Dial(srv.clientOption(), opts)
+		done <- dialed{prov: prov, err: err}
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(cancelBound):
+		require.Fail(t, "the store never saw the handshake")
+	}
+
+	select {
+	case <-done:
+		require.Fail(t, "Dial returned while the store held the handshake")
+	default:
+	}
+
+	srv.ReleaseHandshake()
+
+	res := <-done
+	require.NoError(t, res.err)
+	t.Cleanup(func() { assert.NoError(t, res.prov.Shutdown(context.Background())) })
+
+	require.NoError(t, res.prov.Init(t.Context()))
+
+	lookups := []segment.Lookup{lk(segBeta, idAlice)}
+	require.NoError(t, res.prov.Contains(t.Context(), lookups))
+	assert.Equal(t, []segment.State{segment.Member}, states(lookups))
 }
