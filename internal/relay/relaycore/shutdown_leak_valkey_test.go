@@ -65,8 +65,8 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 				server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: gcsFlagBucket})
 
 				for name, content := range map[string]string{
-					"flags/a.yaml":      targetingFlag,
-					segmentsKey:         segmentsFile,
+					"flags/a.yaml": targetingFlag,
+					segmentsKey:    segmentsFile,
 					"flagsets/one.yaml": "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n" +
 						"segments:\n  - {key: " + segmentsKey + "}\n",
 				} {
