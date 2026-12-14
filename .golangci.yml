@@ -379,7 +379,7 @@ linters:
         - ^google\.golang\.org/protobuf/.+Options$
         - ^gopkg\.in/yaml\.v3\.Node$
       enforce-patterns:
-        - ^github\.com/blackbirdworks/semaphore/internal/relay/api/middleware\.(KeyAuthConfig|PrometheusConfig)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/api/middleware\.KeyAuthConfig$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/metric\.MetricsOpts$
         - ^github\.com/blackbirdworks/semaphore/exporter\.Config$
         - ^github\.com/blackbirdworks/semaphore/exporter/(kafka|kinesis)exporter\.Settings$

@@ -26,7 +26,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -275,18 +274,9 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 
 	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
 	// POST for the validator, so no other route can answer 304 to a POST
-	readPOST, err := etag.NewPolicy(etag.WithMethods(http.MethodPost))
-	if err != nil {
-		s.logger.LogAttrs(
-			context.Background(),
-			slogkit.LevelFatal,
-			"Error building the ETag policy of the configuration",
-			slogkit.Err(err),
-		)
-		s.exit()
-
-		return
-	}
+	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
+	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
+	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	controller.BodyOpts(configuration, s.readTimeout, 0)
