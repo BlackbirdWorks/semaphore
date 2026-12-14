@@ -522,10 +522,9 @@ flagset diff flags=1
   flag "f" e97303ad2699a437
 == toml-float-special
 generation=1 flagSets=1 flags=0 lastError=""
-object {"name":"f-b8b7fb4fb9e2-b902591e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"f-b8b7fb4fb9e2-b902591e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[{"flag":"f","reason":"variation a: a number that JSON cannot carry (NaN or infinity)","kept":false}],"flags":0}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
-flagset diff flags=1
-  flag "f" ce7b7fd5bce27b90
+flagset diff flags=0
 == toml-good
 generation=1 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-92f1cf15","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
