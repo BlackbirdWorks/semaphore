@@ -167,3 +167,34 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
 }
+
+// A flag file read once into a tree decodes its dates as the file does: the same instant, zone-less or not.
+func TestDecodeTree_Dates(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []string{formatYAML, formatJSON} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := flagspec.ParseFlagsTree([]byte(dateDocument(format, quoted(dateNoZone))))
+			require.NoError(t, err)
+
+			entries, _ := tree.Entries()
+
+			decoded, err := flagcheck.DecodeTree(tree, entries)
+			require.NoError(t, err)
+			require.NoError(t, decoded.Check())
+
+			got := (*decoded.Flags()["f"].Scheduled)[0].Date
+			require.NotNil(t, got)
+			assert.Equal(t, dateZulu, got.Format(time.RFC3339Nano))
+		})
+	}
+
+	empty, err := flagspec.ParseFlagsTree([]byte(`{}`))
+	require.NoError(t, err)
+
+	decoded, err := flagcheck.DecodeTree(empty, nil)
+	require.NoError(t, err)
+	assert.Empty(t, decoded.Flags())
+}

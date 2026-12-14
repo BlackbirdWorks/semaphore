@@ -39,7 +39,7 @@ func NameYAMLFlags(doc *yaml.Node, err error) error {
 
 	typeErr, isType := errors.AsType[*yaml.TypeError](err)
 	if !isType {
-		return nameByDecode(top, err)
+		return err // every reader of a value gives a type error with its line, the date type too
 	}
 
 	owners := newFlagOwners(top)
@@ -126,27 +126,6 @@ func (o *flagOwners) of(msg string) int {
 	}
 
 	return index
-}
-
-// nameByDecode names the flag of a failure that has no line (a time that does not parse, say): the first flag in the
-// order of the file that fails alone with the very same message. A failure that no flag gives alone is err as it is.
-func nameByDecode(top *yaml.Node, err error) error {
-	for i := 0; i+1 < len(top.Content); i += 2 {
-		if top.Content[i].Tag == "!!merge" {
-			return err
-		}
-	}
-
-	for i := 0; i+1 < len(top.Content); i += 2 {
-		var flag DTO
-
-		one := top.Content[i+1].Decode(&flag)
-		if one != nil && one.Error() == err.Error() {
-			return NamedFlagError(top.Content[i].Value, err)
-		}
-	}
-
-	return err
 }
 
 // messageLine splits "line N: text" of a YAML library message.

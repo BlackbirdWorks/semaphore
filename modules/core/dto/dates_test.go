@@ -91,6 +91,7 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			},
 			{name: "toml number", format: formatTOML, literal: "1767323045", wantErr: "1767323045"},
 			{name: "toml text", format: formatTOML, literal: `"garbage"`, wantErr: errGarbage},
+			{name: "toml time of day", format: formatTOML, literal: "12:00:30", want: "0000-01-01T12:00:30Z"},
 		}
 
 		for _, tt := range tests {
@@ -114,4 +115,15 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			})
 		}
 	})
+}
+
+// A TOML date that is no date inside an inline table: the file is refused with the text, though no line names the flag.
+func TestConvertToFlagStruct_TOMLInlineDate(t *testing.T) {
+	t.Parallel()
+
+	_, err := dto.ConvertToFlagStruct(
+		[]byte("f = {variations = {a = 1}, scheduledRollout = [{date = \"yesterday\"}]}\n"), formatTOML,
+	)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `not a date: "yesterday"`)
 }
