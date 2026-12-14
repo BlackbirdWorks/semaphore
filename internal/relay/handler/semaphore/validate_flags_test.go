@@ -424,13 +424,14 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			},
 		},
 		{
-			name: "yaml map key that is not a string in a variation", contentType: applicationYaml,
-			body:       "f:\n  variations: {a: {1: x}, b: {2: y}}\n  defaultRule: {variation: a}\n",
+			name: "yaml map key that JSON cannot carry in a variation", contentType: applicationYaml,
+			body:       "f:\n  variations: {a: {~: x}, b: {2.5: y}}\n  defaultRule: {variation: a}\n",
 			wantStatus: http.StatusUnprocessableEntity,
 			wantErrors: []controller.FlagValidationError{
 				{
-					Flag:    "f",
-					Message: "validating the flag: variation a: a map key that is not a string (JSON object keys are strings)",
+					Flag: "f",
+					Message: "validating the flag: variation a: a map key that JSON cannot carry " +
+						"(only a string or an integer can be one)",
 				},
 			},
 		},

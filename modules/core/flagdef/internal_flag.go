@@ -29,7 +29,7 @@ var (
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
 	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
-	errNonStringKey            = errors.New("a map key that is not a string (JSON object keys are strings)")
+	errNonStringKey            = errors.New("a map key that JSON cannot carry (only a string or an integer can be one)")
 )
 
 const (
@@ -250,9 +250,10 @@ func validateVariationTypes(variations map[string]*any) error {
 }
 
 // unservable is why value cannot be put in an answer, or nil when it can: a NaN or an infinity (a YAML flag file spells
-// them .nan, .inf; a TOML one nan, inf), or a map in a list or a map whose key is not a string (YAML reads {1: a},
-// {~: a} and {true: a} as such a map; JSON has object keys that are strings only). An answer that carries one cannot be
-// encoded, and one such flag would make the answers that hold every flag of its set fail. One walk finds both.
+// them .nan, .inf; a TOML one nan, inf), or a map in a list or a map with a key that JSON cannot write as the name of a
+// member (YAML reads {~: a}, {true: a} and {1.5: a} as such a map; an integer key is written as its digits). An answer
+// that carries one cannot be encoded, and one such flag would make the answers that hold every flag of its set fail.
+// One walk finds both.
 func unservable(value any) error {
 	switch typed := value.(type) {
 	case float64:
@@ -265,7 +266,27 @@ func unservable(value any) error {
 		return anyUnservable(maps.Values(typed))
 	case map[any]any:
 		// YAML gives a map with only string keys as map[string]any: this one has a key of another kind
-		return errNonStringKey
+		return anyKeysUnservable(typed)
+	}
+
+	return nil
+}
+
+// anyKeysUnservable is why a map with keys of any kind cannot be put in an answer: a key that the encoder cannot write
+// as the name of a member (an integer is written as its digits, as the encoder does; a null, a boolean and a float
+// are not), or a value in it that cannot be.
+func anyKeysUnservable(items map[any]any) error {
+	for key, item := range items {
+		switch key.(type) {
+		case string, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		default:
+			return errNonStringKey
+		}
+
+		err := unservable(item)
+		if err != nil {
+			return err
+		}
 	}
 
 	return nil

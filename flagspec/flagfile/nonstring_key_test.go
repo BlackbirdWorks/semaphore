@@ -10,13 +10,14 @@ import (
 )
 
 const (
-	notString    = "a map key that is not a string"
+	notString    = "a map key that JSON cannot carry"
 	variationKey = "variation a: " + notString
 )
 
-// A map whose key is not a string, in a variation or in the metadata of a flag, cannot be put in an answer: JSON has
-// object keys that are strings. YAML reads {1: a}, {~: a} and {true: a} as such a map. The flag is refused by its name,
-// with the variation or the metadata that holds it, and the other flags stay; a key that is a string is served.
+// A map with a null, a boolean or a float key, in a variation or in the metadata of a flag, cannot be put in an answer:
+// JSON has object keys that are strings, and the encoder writes an integer as its digits. YAML reads {~: a}, {true: a}
+// and {1.5: a} as such a map. The flag is refused by its name, with the variation or the metadata that holds it, and
+// the other flags stay; a key that is a string or an integer is served.
 func TestValidateFlags_NonStringMapKey(t *testing.T) {
 	t.Parallel()
 
@@ -30,12 +31,11 @@ func TestValidateFlags_NonStringMapKey(t *testing.T) {
 		file string
 		want string
 	}{
-		{"integer key in a variation", flag("    a: {1: x}\n", ""), variationKey},
 		{"null key in a variation", flag("    a: {~: x}\n", ""), variationKey},
 		{"boolean key in a variation", flag("    a: {true: x}\n", ""), variationKey},
 		{"float key in a variation", flag("    a: {1.5: x}\n", ""), variationKey},
-		{"key deep in a list", flag("    a: [1, {b: [{2: x}]}]\n", ""), variationKey},
-		{"integer key in the metadata", flag("    a: 1\n", "  metadata:\n    m: {1: x}\n"), "metadata: " + notString},
+		{"key deep in a list", flag("    a: [1, {b: [{2.5: x}]}]\n", ""), variationKey},
+		{"float key in the metadata", flag("    a: 1\n", "  metadata:\n    m: {1.5: x}\n"), "metadata: " + notString},
 		{
 			"null key in the metadata",
 			flag("    a: 1\n", "  metadata:\n    m: [{~: x}]\n"),
@@ -45,7 +45,7 @@ func TestValidateFlags_NonStringMapKey(t *testing.T) {
 			"key in a scheduled step variation",
 			flag(
 				"    a: 1\n",
-				"  scheduledRollout:\n    - date: 2031-01-01T00:00:00Z\n      variations:\n        c: {1: x}\n",
+				"  scheduledRollout:\n    - date: 2031-01-01T00:00:00Z\n      variations:\n        c: {true: x}\n",
 			),
 			"scheduled step 0: variation c: " + notString,
 		},
@@ -53,7 +53,7 @@ func TestValidateFlags_NonStringMapKey(t *testing.T) {
 			"key in a scheduled step metadata",
 			flag(
 				"    a: 1\n",
-				"  scheduledRollout:\n    - date: 2031-01-01T00:00:00Z\n      metadata:\n        m: {true: x}\n",
+				"  scheduledRollout:\n    - date: 2031-01-01T00:00:00Z\n      metadata:\n        m: {~: x}\n",
 			),
 			"scheduled step 0: metadata: " + notString,
 		},
@@ -73,10 +73,10 @@ func TestValidateFlags_NonStringMapKey(t *testing.T) {
 		})
 	}
 
-	t.Run("string keys are served", func(t *testing.T) {
+	t.Run("string and integer keys are served", func(t *testing.T) {
 		t.Parallel()
 
-		file := flag("    a: {\"1\": x, b: {c: [1]}}\n", "  metadata:\n    m: {\"2\": y}\n")
+		file := flag("    a: {\"1\": x, 2: y, b: {c: [1]}}\n", "  metadata:\n    m: {3: z, \"4\": y}\n")
 
 		flags, err := flagfile.ParseConfig([]byte(file), fileYAML)
 		require.NoError(t, err)
