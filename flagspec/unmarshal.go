@@ -821,7 +821,8 @@ func (w *walker) walkInteger(path *pathElem, node *yaml.Node, typ reflect.Type, 
 	return nil
 }
 
-// checkNumber rejects NaN, infinity and an integer too large for any integer type.
+// checkNumber rejects NaN and infinity, and an integer beyond 64 bits that a float64 does not hold exactly (see
+// [exactFloat]).
 func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 	if node.Tag != tagFloat {
 		return nil
@@ -832,11 +833,27 @@ func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 		return w.fail(path, node, "NaN and infinity are not allowed")
 	}
 
-	if isDigits(node.Value) {
+	if isDigits(node.Value) && !exactFloat(node.Value) {
 		return w.fail(path, node, "integer out of range")
 	}
 
 	return nil
+}
+
+// exactFloat reports whether the digits of an integer beyond 64 bits are the shortest digits of a finite float64, as the
+// JSON encoder writes a float such as 1.5e+20 (150000000000000000000): that number is read as the float64 (as GO Feature
+// Flag reads it) and what the encoder wrote reads back. An integer that a float64 would round (an id of 30 digits) stays
+// refused, so that no digit is lost without a word.
+func exactFloat(text string) bool {
+	text = strings.ReplaceAll(text, "_", "")
+	text = strings.TrimPrefix(text, "+")
+
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil || number-number != 0 {
+		return false
+	}
+
+	return strconv.FormatFloat(number, 'f', -1, 64) == text
 }
 
 // isDigits reports whether a number is spelled as an integer (no fraction, no exponent).
@@ -1028,12 +1045,21 @@ func jsonNumber(text string) (*yaml.Node, error) {
 		_, uintErr := strconv.ParseUint(text, 10, 64)
 
 		if intErr != nil && uintErr != nil {
-			return nil, &DecodeError{Reason: "integer out of range"}
+			if !exactFloat(text) {
+				return nil, &DecodeError{Reason: "integer out of range"}
+			}
+
+			return floatNode(text)
 		}
 
 		return scalarNode(tagInt, text, 0), nil
 	}
 
+	return floatNode(text)
+}
+
+// floatNode is the node of a number that is read as a float64: it must be finite.
+func floatNode(text string) (*yaml.Node, error) {
 	number, err := strconv.ParseFloat(text, 64)
 	if err != nil || number-number != 0 {
 		return nil, &DecodeError{Reason: "number out of range"}
