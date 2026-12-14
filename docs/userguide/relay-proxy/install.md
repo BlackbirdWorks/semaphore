@@ -73,10 +73,11 @@ signing), and you check that identity. Install [cosign](https://docs.sigstore.de
 and the [GitHub CLI](https://cli.github.com/). In the commands below, `<version>` is the release without the leading
 `v` (for example `1.2.3`) and `<tag>` is the tag (`v1.2.3`).
 
-A release is published in steps. The images and the GitHub Release appear first; the signatures and the attestations
-are made by later jobs of the same workflow run, some minutes afterwards. In that window the commands below fail
-for the newest release. A release is complete only when its workflow run is green (the run ends with a job that
-checks every signature and attestation); wait for that before you rely on them.
+A release is published in steps. The container images appear first; the signatures and the attestations are made by
+later jobs of the same workflow run, some minutes afterwards, and in that window the commands below fail for the image
+of the newest release. The GitHub Release with the archives stays a draft, which only the maintainers see, until a job
+has checked the signature of the checksums and the signature and provenance of every image: a release that you can download is verified. If a check fails, the release
+is never published.
 
 What each release carries:
 

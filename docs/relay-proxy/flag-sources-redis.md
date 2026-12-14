@@ -148,7 +148,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
   Without the set the relay logs once that it scans the whole database.
 - Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
   under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.
-- The length of the values is asked first (`STRLEN`, one pipeline for 1000 keys) and added up: when the values of a read together pass the size limit of the relay, see [flag sources](flag-sources.md#limits), the read is refused before any value is asked for. A value is then read with `GETRANGE key 0 <its length plus its share of the room that is left>`, so the server never sends more than that, whatever happens to the value in between. A value that grew a little is read whole; one that grew past its share makes the relay ask the lengths again (up to five times) and then fail until the next poll. A read receives at most the size limit plus one byte for each key, and at most five times that when the values keep growing while it reads. The ETag of a refused value is not known, so an unchanged oversized value is refused again at each poll. `EXISTS` tells an empty value from a key that is gone, and is sent only for an empty answer.
+- The length of the values is asked first (`STRLEN`, one pipeline for 1000 keys) and added up: when the values of a read together pass the size limit of the relay, see [flag sources](flag-sources.md#limits), the read is refused before any value is asked for. A value is then read with `GETRANGE key 0 <its length plus its share of the room that is left>`, so the server never sends more than that, whatever happens to the value in between. A value that grew a little is read whole; one that grew past its share makes the relay ask the lengths again (the first try and three more by default; `retry.attempts` and `retry.backoff` on the connection change that, from 0 to 10 retries and a pause up to 10s) and then fail until the next poll. A read receives at most the size limit plus one byte for each key, and at most four times that (one more for each retry) when the values keep growing while it reads. The ETag of a refused value is not known, so an unchanged oversized value is refused again at each poll. `EXISTS` tells an empty value from a key that is gone, and is sent only for an empty answer.
 - Redis keeps no time for a key, so the relay has none for a flag set file (its modification time is left empty). Changes
   are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each pipeline goes to the node of
@@ -203,8 +203,8 @@ flagSets:
 - `keyPrefix` and `atomic` are settings of the segments: a flag source does not use them. `lookupTimeout` is the
   segments' lookup bound, but it also sets the default read and write timeout of the connection's client (ten lookup
   timeouts, at least 1s), which the flag source uses unless `timeouts.io` is set.
-- With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
-  finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
+- Without a `retry` block, a read that was cancelled while it waited can leave a connection that the next read
+  finds cut: that read fails once and the poll that follows reads again. A `retry` block (even `retry: {}`; `retry: {attempts: 0}` is off) lets valkey-go send it again, and
   also makes it try again while the server answers `LOADING`, on the backoff of the library (from a microsecond up to
   a second), for at most the smaller of one second and half of `timeouts.io` or `lookupTimeout` when the connection sets
   them. Then the answer of the server comes back and the poll fails with the class `error` (not a timeout), tried again
@@ -388,7 +388,7 @@ Read the log of the relay, in this order:
    - that the `prefix` is inside the key patterns of the user.
 2. `the store could not be read now (error)` at every poll: the relay got no answer (a timeout or a lost connection), or the server answered `READONLY` or `CLUSTERDOWN`. The log does not say which. Two causes have a line of their own, on `redis` and on `valkey`:
    - `the server is still loading its dataset`: the server answered `LOADING`; wait for it to finish.
-   - `the key kept changing while it was read`: a value changed at each of the five reads of one poll; the writer is faster than the read, and the next poll tries again.
+   - `the key kept changing while it was read`: a value changed at each read of one poll (four by default, `retry.attempts` on the connection); the writer is faster than the read, and the next poll tries again.
 
    Check that the `addresses` can be reached from the relay (`redis-cli -h <host> PING`), then that the server is up.
 3. For a flag file of `flagFiles`, `flags redis/goff-flags.json: the store could not be read now (error)`: the same

@@ -61,7 +61,6 @@ connections:
     timeouts: {connect: 2s, io: 1s}
     pipelining: auto
     blockingPipeline: 64
-    retry: false
     atomic: true
     keyPrefix: "acme:segment:"
     lookupTimeout: 150ms

@@ -750,6 +750,8 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | both | `tls.serverName` | string | none | needs `tls.enable: true` |
 | both | `keyPrefix` | string | `semaphore:segment:` | no white space |
 | both | `lookupTimeout` | duration | `100ms` | positive; bounds one lookup call |
+| both | `retry.attempts` | integer | `3` | 0 to 10; flag source only (the segments ignore it): how many times a batch of keys is read again, after the first try (not counting it, unlike `maxAttempts` of the AWS connections), when a value grew while it was read; `0` reads once. Written without a `retry` block the default holds too |
+| both | `retry.backoff` | duration | none | positive, at most `10s`; flag source only: the pause between two tries of a batch; it ends at once when the pass is cancelled or runs out of time |
 | `redis` | `cluster` | boolean | `false` | not with `sentinel`; a single address that is a cluster endpoint; several addresses are a cluster already |
 | both | `db` | integer | `0` | 0 or more; not with several addresses (a cluster); a single address that is a cluster fails at the first connection, so use `cluster: true` (`redis`) or leave `db` unset |
 | `redis` | `timeouts.connect` | duration | go-redis default (`5s`) | `1s` or more; the dial of one connection (TCP and the TLS handshake); one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
@@ -761,7 +763,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `redis` | `script` | boolean | `false` | makes the atomic check one Lua script for each set segment instead of `MULTI`/`EXEC`; no effect with `atomic: false` or with `missingKey: notMember`; before the `MULTI`/`EXEC` check, `atomic: true` meant this script |
 | `valkey` | `pipelining` | string | `auto` | `always`, `auto`; `auto` is the valkey-go default (a call that is alone on a connection is sent and read directly, the background pipeline starts under concurrent load); `always` reads in the background even for a lone call |
 | `valkey` | `blockingPipeline` | integer | `0` (never) | 0 or more |
-| `valkey` | `retry` | boolean | `false` | |
+| `valkey` | `retry` | object | absent | a block that is present (even `retry: {}`) lets valkey-go send a read again after a network error, for every use of the connection (flag source, segments, exporters); absent means no network retry (so does `retry:` with no value). valkey-go takes no count and no pause for that retry, so `retry.attempts` and `retry.backoff` above govern the flag source's re-read only. `attempts: 0` turns both off. `retry: true` and `retry: false` are refused: write a block, or leave it out for `false`. `redis` takes the same block for the re-read only; its client retries are `maxRetries` |
 | `valkey` | `flagFiles[].key`, `flagFiles[].prefix`, `maxRequestsPerSecond` | | none | as for `redis`; for [flag sources](flag-sources-redis.md#valkey) only. A flag source reads through the client that the other settings of the connection make |
 | `valkey` | `atomic` | boolean | `true` (unset) | all the lookups of a call in one `MULTI`/`EXEC` (needs `+multi +exec`); `false` sends them in one batch without it (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only, and not with `sentinel`; keeps valkey-go from probing for a cluster |
@@ -1019,7 +1021,6 @@ connections:
     timeouts: {connect: 2s, io: 1s}
     pipelining: auto
     blockingPipeline: 64
-    retry: false
     atomic: true
     keyPrefix: "acme:segment:"
     lookupTimeout: 150ms

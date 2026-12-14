@@ -27,6 +27,9 @@ type Config struct {
 	// the first read (and again at the next read after a failure), so that a server that is down at the start does not
 	// stop it. The store owns the client: Close closes it.
 	Dial func() (valkey.Client, error)
+	// Retry is how many times a batch is read again, after the first attempt, when a value grew while it was read.
+	// Nil means [storekit.DefaultRereads] (3), zero means no second attempt; the most is [storekit.MaxRereads].
+	Retry *int
 	// FlagFiles are the virtual flag files of the layout of GO Feature Flag.
 	FlagFiles []FlagFile
 	// Timing sets the overlap, the backstop interval and the elapsed source of the flag files that read only what
@@ -36,6 +39,9 @@ type Config struct {
 	// RequestTimeout bounds one Get or List, every command of it together. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
+	// Backoff is the pause between two attempts of a batch. Zero means none; the most is [storekit.MaxRereadBackoff].
+	// The pause ends at once when the read is cancelled or runs out of time.
+	Backoff time.Duration
 }
 
 // Store is an [objectstore.ObjectStore] and [objectstore.Lister] on the string keys of a Valkey server. The layout is
@@ -53,6 +59,8 @@ type Store struct {
 	virtual map[string]string
 	reader  *keysync.Reader
 	timeout time.Duration
+	backoff time.Duration
+	retries int
 	mu      sync.Mutex
 	// noRole is set when the server refused ROLE (an ACL): the probe goes without it and every read may lag.
 	noRole atomic.Bool
@@ -74,6 +82,11 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
 	}
 
+	retries, err := storekit.RereadLimits(cfg.Retry, cfg.Backoff)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
+	}
+
 	virtual, err := storekit.KeyFlagFiles(cfg.FlagFiles)
 	if err != nil {
 		return nil, fmt.Errorf("valkey store: %w", err)
@@ -84,7 +97,7 @@ func New(cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	store := &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout}
+	store := &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout, retries: retries, backoff: cfg.Backoff}
 
 	store.reader, err = keysync.NewReader("valkey", source{store: store}, cfg.Timing)
 	if err != nil {

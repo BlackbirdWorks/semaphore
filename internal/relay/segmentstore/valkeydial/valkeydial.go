@@ -231,7 +231,7 @@ func ClientOption(
 		ForceSingleClient: conn.ForceSingleClient,
 		// the lookups go through DoMulti, which is never cached: the resolver caches
 		DisableCache:     true,
-		DisableRetry:     !conn.Retry,
+		DisableRetry:     !conn.Retry.NetworkRetry(),
 		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
 		RetryDelay:       retryDelayFor(loadingBound(conn)),

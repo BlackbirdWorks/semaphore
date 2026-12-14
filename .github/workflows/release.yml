@@ -5,14 +5,16 @@ name: Release
 # tag, computes the next version, creates the annotated tag and publishes it, all in this one
 # run (a tag pushed with GITHUB_TOKEN does not start another workflow run, so the release job
 # is chained to the tag job here instead):
-#   - GitHub Release with the archives, checksums, SBOMs and the keyless cosign signature of the checksums (checksums.txt.sigstore.json),
+#   - GitHub Release with the archives, checksums, SBOMs and the keyless cosign signature of the checksums (checksums.txt.sigstore.json);
+#     it is created as a DRAFT and made public by the last job (`publish`) only after `verify` succeeded,
 #   - container images on ghcr.io/blackbirdworks/semaphore and ghcr.io/blackbirdworks/semaphore-cli, each with a buildx SBOM attestation,
 #   - a keyless cosign signature and a build provenance attestation (keyless, GitHub OIDC) of every distinct image digest (job `images`, once per digest),
 #   - build provenance attestations for every file listed in checksums.txt (the archives; not checksums.txt itself, which has the cosign signature),
 #   - a final check (job `verify`) that downloads the published signature of the checksums and verifies it, and verifies the signature
 #     and the provenance of every image digest: the run fails when any of them is missing.
-# The images and the GitHub Release are published by GoReleaser some minutes BEFORE the signatures and attestations exist
-# (jobs `images` and `verify` come after it): a release is complete only when the whole run is green.
+# The container images are pushed by GoReleaser some minutes BEFORE the signatures and attestations exist (jobs `images`
+# and `verify` come after it). The GitHub Release stays a draft until `verify` succeeded: a failed verification leaves a
+# draft and a red run. A release is complete only when the whole run is green.
 # Only the GITHUB_TOKEN is used: no other secret, no other registry, nothing is pushed to a
 # branch or to another repository.
 #
@@ -314,7 +316,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: read
+      contents: write # only a token with push access sees a DRAFT release: this job downloads the files of the draft
       packages: read # the images may still be private on the first release
       attestations: read # read the attestations (a private repository needs it)
     steps:
@@ -335,7 +337,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # The files come from the published GitHub Release: a bundle that was not uploaded fails here.
+          # The files come from the GitHub Release (still a draft here): a bundle that was not uploaded fails here.
           mkdir "$RUNNER_TEMP/release-files"
           gh release download "$TAG" --repo "$REPO" --dir "$RUNNER_TEMP/release-files" \
             --pattern checksums.txt --pattern checksums.txt.sigstore.json
@@ -363,6 +365,32 @@ jobs:
               --signer-workflow "$REPO/.github/workflows/release.yml" > /dev/null || { echo "::error::no valid provenance attestation for $ref"; failed=1; }
           done < <(jq -r '.[] | "\(.name)@\(.digest)"' <<< "$IMAGES")
           exit "$failed"
+
+  # Makes the GitHub Release public. It is a draft until every signature and attestation was verified; when `verify` (or
+  # anything before it) fails, this job is skipped, the release stays a draft and the run is red. The only job after
+  # `verify`, and the only one besides `release` that can write to the release.
+  publish:
+    name: publish the release
+    needs: [plan, release, verify]
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.verify.result == 'success' && needs.plan.outputs.dry-run == 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # publish the draft release
+    steps:
+      - name: Publish the draft release
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A stable release becomes the "latest" one (GitHub decides this when the draft is published, not when it was
+          # created); a pre-release (a tag with a hyphen) never does.
+          args=(--draft=false)
+          if [[ "$TAG" != *-* ]]; then args+=(--latest); fi
+          gh release edit "$TAG" --repo "$REPO" "${args[@]}"
+          gh release view "$TAG" --repo "$REPO" --json tagName,isDraft,isPrerelease,url --jq '.'
 
   # Build and publish the documentation site in parallel with the release artifacts for
   # stable releases (pre-releases keep the site pointing at the latest stable release).
