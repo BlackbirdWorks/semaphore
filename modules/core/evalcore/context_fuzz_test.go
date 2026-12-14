@@ -53,9 +53,11 @@ func FuzzContextFromRequest(f *testing.F) {
 }
 
 // checkNumbers holds the attributes of the built context to the request: a whole number is an int of the same value,
-// any other attribute is as it was.
+// any other attribute is as it was, and no attribute is added.
 func checkNumbers(t *testing.T, original, built map[string]any) {
 	t.Helper()
+
+	assert.Len(t, built, len(original), "the context holds attributes that the request did not carry")
 
 	for name, was := range original {
 		now, ok := built[name]
