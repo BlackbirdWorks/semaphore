@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
 // Entry is one line of the flags or segments list of a flag set file: one object (Key) or every object below a
@@ -61,13 +62,13 @@ func DecodeSetFile(body []byte) (*SetFile, error) {
 
 	var file SetFile
 
-	err := dec.Decode(&file)
+	err := yamlsafe.Decode(dec, &file)
 	if err != nil {
 		return nil, Problemf("not a flag set file: %s", yamlProblem(err))
 	}
 
 	var extra yaml.Node
-	if dec.Decode(&extra) == nil {
+	if yamlsafe.Decode(dec, &extra) == nil {
 		return nil, Problemf("not a flag set file: more than one document")
 	}
 

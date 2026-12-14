@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
 // maxDepth bounds the nesting the loader follows, so a hostile document cannot exhaust the stack.
@@ -478,7 +479,7 @@ func decodeStrict(data []byte) (*Config, positions, error) {
 
 	docs := yaml.NewDecoder(bytes.NewReader(data))
 
-	err := docs.Decode(&doc)
+	err := yamlsafe.Decode(docs, &doc)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, nil, &Error{Err: ErrSyntax, Detail: syntaxDetail(err)}
 	}
@@ -490,7 +491,7 @@ func decodeStrict(data []byte) (*Config, positions, error) {
 
 	var extra yaml.Node
 
-	err = docs.Decode(&extra)
+	err = yamlsafe.Decode(docs, &extra)
 	if !errors.Is(err, io.EOF) {
 		return nil, nil, &Error{Err: ErrSyntax, Line: extra.Line, Detail: "multiple documents: the file holds one"}
 	}
@@ -507,7 +508,7 @@ func decodeStrict(data []byte) (*Config, positions, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 
-	err = dec.Decode(&cfg)
+	err = yamlsafe.Decode(dec, &cfg)
 	if err != nil {
 		return nil, nil, &Error{Err: ErrSyntax, Detail: syntaxDetail(err)}
 	}

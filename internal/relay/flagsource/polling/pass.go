@@ -1,6 +1,7 @@
 package polling
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -13,12 +14,11 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -85,9 +85,11 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.misCount()
 
-	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
+	lists := &listCache{
+		memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
-		dead: map[string]struct{}{}}
+		dead: map[string]struct{}{},
+	}
 
 	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {
@@ -524,10 +526,14 @@ func (s *lane) defaultWant() ([]want, error) {
 
 	doc := map[string]any{"name": def.Name, "apiKeys": def.APIKeys, "flags": def.Flags, "segments": def.Segments}
 
-	body, err := yaml.Marshal(doc)
+	// JSON is YAML, and a string in it is always quoted: a YAML encoder writes a string that starts with a tab or a blank
+	// line as a block scalar that the reader refuses or changes
+	body, err := jsonkit.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
 	}
+
+	body = escapeUnreadable(body)
 
 	return []want{{
 		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(),
@@ -1030,4 +1036,23 @@ func (s *lane) noteTouched(lists ...[]want) {
 	s.mu.Lock()
 	s.touched = touched
 	s.mu.Unlock()
+}
+
+// escapeUnreadable writes the characters that the JSON encoder leaves as they are and the YAML reader refuses or
+// changes (DEL, the C1 controls, NEL is read as a space, and the two last non-characters) as \u escapes, which both
+// read.
+func escapeUnreadable(body []byte) []byte {
+	var out bytes.Buffer
+
+	for _, char := range string(body) {
+		if char == 0x7f || (char >= 0x80 && char <= 0x9f) || char == 0xfffe || char == 0xffff {
+			fmt.Fprintf(&out, `\u%04x`, char)
+
+			continue
+		}
+
+		fmt.Fprintf(&out, "%c", char)
+	}
+
+	return out.Bytes()
 }

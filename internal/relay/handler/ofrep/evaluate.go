@@ -257,8 +257,12 @@ const cacheableKeys = 2
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
-	w.Header()[protocol.HeaderContentType] = h.jsonType
-	w.WriteHeader(http.StatusOK)
+	// the body is complete before the status is sent: a value that cannot be encoded is an error answer, not a 200
+	// with an error body
+	var (
+		body []byte
+		err  error
+	)
 
 	metadata, relay, typed := h.singleMetadata(flagValue)
 	if typed {
@@ -268,27 +272,21 @@ func (h *EvaluateCtrl) writeSingle(
 			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
 		}
 
-		body, err := line.MarshalWireLine()
-		if err != nil {
-			return fmt.Errorf("writing the OFREP response: %w", err)
+		body, err = line.MarshalWireLine()
+	} else {
+		resp := model.OFREPEvaluateSuccessResponse{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
 		}
 
-		_, err = w.Write(body)
-		if err != nil {
-			return fmt.Errorf("writing the OFREP response: %w", err)
-		}
-
-		return nil
+		body, err = resp.MarshalWireLine()
 	}
 
-	resp := model.OFREPEvaluateSuccessResponse{
-		Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
-	}
-
-	body, err := resp.MarshalWireLine()
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: %w", err)
 	}
+
+	w.Header()[protocol.HeaderContentType] = h.jsonType
+	w.WriteHeader(http.StatusOK)
 
 	_, err = w.Write(body)
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
@@ -32,7 +33,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = nameYAMLFailure(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
+		err = nameYAMLFailure(loadedFlags, yamlsafe.Unmarshal(loadedFlags, &newFlags))
 	}
 
 	if err != nil {
@@ -148,13 +149,13 @@ func flagLabel(key string) string {
 // nameYAMLFailure names the flags of the failure err to decode data, see [NameYAMLFlags]. The file is read again into
 // a node tree, with no decode of any flag, and only when it failed.
 func nameYAMLFailure(data []byte, err error) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.Is(err, yamlsafe.ErrPanic) {
+		return err
 	}
 
 	var root yaml.Node
 
-	if yaml.Unmarshal(data, &root) != nil {
+	if yamlsafe.Unmarshal(data, &root) != nil {
 		return err
 	}
 
