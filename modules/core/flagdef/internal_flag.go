@@ -873,8 +873,12 @@ func cloneVariationValue(val any) any {
 // scheduled step: the variations and the metadata a step changes, and the percentages of its rules. A step is read
 // as late as the flag is answered, so a number in it would only fail then.
 func (f *InternalFlag) checkFinite() error {
-	if f.Metadata != nil && nonFinite(*f.Metadata) {
-		return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+	if f.Metadata != nil {
+		for _, item := range *f.Metadata {
+			if nonFinite(item) {
+				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			}
+		}
 	}
 
 	if f.Scheduled == nil {
@@ -882,25 +886,32 @@ func (f *InternalFlag) checkFinite() error {
 	}
 
 	for i := range *f.Scheduled {
-		step := &(*f.Scheduled)[i]
-
-		if step.Metadata != nil && nonFinite(*step.Metadata) {
-			return fmt.Errorf("scheduled step %d: metadata: %w", i, errNonFiniteNumber)
-		}
-
-		for name, value := range step.GetVariations() {
-			if value != nil && nonFinite(*value) {
-				return fmt.Errorf("scheduled step %d: variation %s: %w", i, name, errNonFiniteNumber)
-			}
-		}
-
-		err := stepRulesFinite(step)
+		err := stepFinite(&(*f.Scheduled)[i])
 		if err != nil {
 			return fmt.Errorf("scheduled step %d: %w", i, err)
 		}
 	}
 
 	return nil
+}
+
+// stepFinite refuses a NaN or an infinity in the metadata, the variations or the rule percentages of the step.
+func stepFinite(step *ScheduledStep) error {
+	if step.Metadata != nil {
+		for _, item := range *step.Metadata {
+			if nonFinite(item) {
+				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			}
+		}
+	}
+
+	for name, value := range step.GetVariations() {
+		if value != nil && nonFinite(*value) {
+			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		}
+	}
+
+	return stepRulesFinite(step)
 }
 
 // stepRulesFinite refuses a percentage of a rule of the step that is NaN or infinite.
