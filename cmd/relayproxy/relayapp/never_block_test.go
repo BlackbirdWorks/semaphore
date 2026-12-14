@@ -89,6 +89,15 @@ func TestE2E_RelayHungHTTPServerDoesNotHoldTheOtherFlagSets(t *testing.T) {
 		require.FailNow(t, "the loops of the change source did not wait for their next tick")
 	}
 
+	// the answer of the released request is the flag set at the time of the request: it is applied on its own, and the
+	// next change is made after that, so that the generation that the test waits for is the one of that change
+	rig.store.gen++
+	awaitApplied(t, rig, rig.store.gen)
+
+	status, value = rig.evaluate(cloudSecondKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 8, value, 0, "the flag set of the server that was hung follows when it answers")
+
 	rig.store.gen++
 
 	other.Put("flags/second.yaml", []byte(flagYAML(9)))
