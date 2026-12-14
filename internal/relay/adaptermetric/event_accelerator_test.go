@@ -23,6 +23,8 @@ const (
 		"is not affected."
 	acceleratorDeletesHelp = "Deletes of messages from the event accelerator queue that failed; the messages come " +
 		"back after the visibility timeout and the polling of the flag set files is not affected."
+	acceleratorRestartsHelp = "Times the event accelerator started again after a failure inside it (a panic); the " +
+		"polling of the flag set files is not affected."
 	acceleratorUpHelp = "1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the " +
 		"relay is ready either way."
 )
@@ -58,6 +60,9 @@ semaphore_flagsource_events_receive_errors_total{connection="control"} 0
 # HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
 # TYPE semaphore_flagsource_events_delete_errors_total counter
 semaphore_flagsource_events_delete_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_restarts_total ` + acceleratorRestartsHelp + `
+# TYPE semaphore_flagsource_events_restarts_total counter
+semaphore_flagsource_events_restarts_total{connection="control"} 0
 # HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
 # TYPE semaphore_flagsource_events_up gauge
 semaphore_flagsource_events_up{connection="control"} 1
@@ -84,6 +89,9 @@ semaphore_flagsource_events_receive_errors_total{connection="control"} 4
 # HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
 # TYPE semaphore_flagsource_events_delete_errors_total counter
 semaphore_flagsource_events_delete_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_restarts_total ` + acceleratorRestartsHelp + `
+# TYPE semaphore_flagsource_events_restarts_total counter
+semaphore_flagsource_events_restarts_total{connection="control"} 0
 # HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
 # TYPE semaphore_flagsource_events_up gauge
 semaphore_flagsource_events_up{connection="control"} 0
@@ -110,9 +118,41 @@ semaphore_flagsource_events_receive_errors_total{connection="control"} 0
 # HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
 # TYPE semaphore_flagsource_events_delete_errors_total counter
 semaphore_flagsource_events_delete_errors_total{connection="control"} 5
+# HELP semaphore_flagsource_events_restarts_total ` + acceleratorRestartsHelp + `
+# TYPE semaphore_flagsource_events_restarts_total counter
+semaphore_flagsource_events_restarts_total{connection="control"} 0
 # HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
 # TYPE semaphore_flagsource_events_up gauge
 semaphore_flagsource_events_up{connection="control"} 1
+`,
+		},
+		{
+			name: "an accelerator that restarts after a panic",
+			status: eventaccel.Status{
+				State: eventaccel.StateRestarting, Restarts: 2, MinInterval: 10 * time.Second,
+			},
+			want: `
+# HELP semaphore_flagsource_events_messages_total ` + acceleratorMessagesHelp + `
+# TYPE semaphore_flagsource_events_messages_total counter
+semaphore_flagsource_events_messages_total{connection="control",result="malformed"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="matched"} 0
+semaphore_flagsource_events_messages_total{connection="control",result="skipped"} 0
+# HELP semaphore_flagsource_events_polls_total ` + acceleratorPollsHelp + `
+# TYPE semaphore_flagsource_events_polls_total counter
+semaphore_flagsource_events_polls_total{connection="control",result="requested"} 0
+semaphore_flagsource_events_polls_total{connection="control",result="unneeded"} 0
+# HELP semaphore_flagsource_events_receive_errors_total ` + acceleratorErrorsHelp + `
+# TYPE semaphore_flagsource_events_receive_errors_total counter
+semaphore_flagsource_events_receive_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_delete_errors_total ` + acceleratorDeletesHelp + `
+# TYPE semaphore_flagsource_events_delete_errors_total counter
+semaphore_flagsource_events_delete_errors_total{connection="control"} 0
+# HELP semaphore_flagsource_events_restarts_total ` + acceleratorRestartsHelp + `
+# TYPE semaphore_flagsource_events_restarts_total counter
+semaphore_flagsource_events_restarts_total{connection="control"} 2
+# HELP semaphore_flagsource_events_up ` + acceleratorUpHelp + `
+# TYPE semaphore_flagsource_events_up gauge
+semaphore_flagsource_events_up{connection="control"} 0
 `,
 		},
 	}

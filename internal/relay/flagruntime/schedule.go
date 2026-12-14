@@ -199,46 +199,73 @@ func (e *Engine) takeScheduled() {
 	e.sched.pending = nil
 	e.sched.mu.Unlock()
 
-	for idx := range pending {
-		item := &pending[idx]
-		name := item.change.FlagSet
+	// the list is detached before the work, so a panic (the guard of the caller recovers it) must not take the rest of
+	// it along: the items after the one that failed go back in front of the list and the loop is woken for them. The one
+	// that failed is dropped: taken again it would fail again at every wake. The next change of its flag set computes
+	// it anew.
+	next, finished := 0, false
 
-		set, present := e.cur.FlagSets[name]
-		if !present {
-			continue
+	defer func() {
+		if finished || next+1 >= len(pending) {
+			return
 		}
 
-		change := item.change
-		change.Generation, change.Snapshot = e.cur.Generation, e.cur.Snapshot
+		e.sched.mu.Lock()
+		e.sched.pending = append(pending[next+1:len(pending):len(pending)], e.sched.pending...)
+		e.sched.mu.Unlock()
 
-		if set != item.set {
-			diff, changed := e.datedDiff(set, item.from, item.to)
-			if !changed {
-				continue
-			}
-
-			e.servedBefore(&diff, item.set, item.from)
-
-			change.Diff = diff
-			// the newer of the tick and the clock: a swap that is queued with the stamp of now must not be taken back
-			change.Config = &ConfigIdentity{
-				ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(laterOf(item.to, clock.Now())),
-			}
+		select {
+		case e.sched.wake <- struct{}{}:
+		default:
 		}
+	}()
 
-		_, known := e.announced[name]
-
-		queued := e.queue.byName[name]
-		if queued == nil {
-			e.queue.push(&pendingChange{change: change, fromNothing: !known})
-			e.announced[name] = struct{}{}
-
-			continue
-		}
-
-		compose(&queued.change, &change)
-		e.settle(queued)
+	for next = range pending {
+		e.takeOne(&pending[next])
 	}
+
+	finished = true
+}
+
+// takeOne queues one change that a tick left (see [Engine.takeScheduled]).
+func (e *Engine) takeOne(item *dated) {
+	name := item.change.FlagSet
+
+	set, present := e.cur.FlagSets[name]
+	if !present {
+		return
+	}
+
+	change := item.change
+	change.Generation, change.Snapshot = e.cur.Generation, e.cur.Snapshot
+
+	if set != item.set {
+		diff, changed := e.datedDiff(set, item.from, item.to)
+		if !changed {
+			return
+		}
+
+		e.servedBefore(&diff, item.set, item.from)
+
+		change.Diff = diff
+		// the newer of the tick and the clock: a swap that is queued with the stamp of now must not be taken back
+		change.Config = &ConfigIdentity{
+			ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(laterOf(item.to, clock.Now())),
+		}
+	}
+
+	_, known := e.announced[name]
+
+	queued := e.queue.byName[name]
+	if queued == nil {
+		e.queue.push(&pendingChange{change: change, fromNothing: !known})
+		e.announced[name] = struct{}{}
+
+		return
+	}
+
+	compose(&queued.change, &change)
+	e.settle(queued)
 }
 
 // laterOf is the later of two times.

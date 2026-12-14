@@ -62,6 +62,7 @@ flagSets:
 | The queue is down or denied | `unreachable` in the status, the receive is retried with a growing wait; polling is unchanged |
 | Messages can not be deleted (no `sqs:DeleteMessage`) | `degraded` in the status, `deleteErrors` counts the failures; the queue sends the messages again after its visibility timeout, which costs no request |
 | The queue is deleted | Same as down |
+| A failure inside the accelerator (a panic) | Logged once with its type and stack, never its value; `restarting` in the status, then it starts again after a pause of 1 second that doubles with each failure in a row up to 1 minute (spread, never below half); the pause is 1 second again once a batch of messages was handled and deleted. A notification that came while it was down is found by the next poll; polling is unchanged |
 | A message is not an S3 notification | Counted as `malformed` and deleted |
 
 The accelerator being down never makes the relay not ready.
@@ -73,8 +74,9 @@ The accelerator being down never makes the relay not ready.
   - `listening`: the queue answers.
   - `unreachable`: the receive fails.
   - `degraded`: the queue answers but deleting messages fails; `lastDeleteError` is the time of the last failure.
-  - `stopped`: the accelerator ended (the relay is stopping, or a failure inside it stopped it); polling goes on.
+  - `restarting`: a failure inside the accelerator stopped it, and it waits to start again; `restarts` counts these; polling goes on.
+  - `stopped`: the accelerator ended because the relay is stopping.
 - `semaphore_flagsource_events_messages_total{connection,result}` counts messages (`matched`, `skipped`, `malformed`).
 - `semaphore_flagsource_events_polls_total{connection,result}` counts the requests of a poll (`requested`, `unneeded`: the source was waiting after a failure).
-- `semaphore_flagsource_events_receive_errors_total{connection}`, `semaphore_flagsource_events_delete_errors_total{connection}` and `semaphore_flagsource_events_up{connection}` show the queue.
+- `semaphore_flagsource_events_receive_errors_total{connection}`, `semaphore_flagsource_events_delete_errors_total{connection}`, `semaphore_flagsource_events_restarts_total{connection}` (starts again after a failure inside the accelerator, exported at 0) and `semaphore_flagsource_events_up{connection}` show the queue.
 - With the setting absent none of these series exists and no request to a queue is made.
