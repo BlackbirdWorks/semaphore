@@ -335,6 +335,33 @@ func TestObservers_Accelerators(t *testing.T) {
 	}
 }
 
+// The series of the background reconnects: only the connections that reopen a lost connection, each result at its
+// count (and at zero before anything happened).
+func TestObservers_Reconnects(t *testing.T) {
+	t.Parallel()
+
+	obs := segmentobs.New(segmentobs.Options{})
+	assert.NotContains(t, gather(t, obs), "semaphore_segment_reconnects_total{connection=vk,result=started}", "none set yet")
+
+	obs.SetReconnects(func() map[string]segment.Reconnects {
+		return map[string]segment.Reconnects{"vk": {Started: 5, Succeeded: 3, Failed: 2}, "idle": {}}
+	})
+
+	got := gather(t, obs)
+
+	for key, want := range map[string]float64{
+		"semaphore_segment_reconnects_total{connection=vk,result=started}":     5,
+		"semaphore_segment_reconnects_total{connection=vk,result=succeeded}":   3,
+		"semaphore_segment_reconnects_total{connection=vk,result=failed}":      2,
+		"semaphore_segment_reconnects_total{connection=idle,result=started}":   0,
+		"semaphore_segment_reconnects_total{connection=idle,result=succeeded}": 0,
+		"semaphore_segment_reconnects_total{connection=idle,result=failed}":    0,
+	} {
+		require.Contains(t, got, key)
+		assert.InDelta(t, want, got[key], 0, key)
+	}
+}
+
 func TestObservers_Describe(t *testing.T) {
 	t.Parallel()
 
@@ -343,8 +370,8 @@ func TestObservers_Describe(t *testing.T) {
 		opts segmentobs.Options
 		want int
 	}{
-		{name: "default series", opts: segmentobs.Options{}, want: 6},
-		{name: "with per-segment series", opts: segmentobs.Options{PerSegment: true}, want: 9},
+		{name: "default series", opts: segmentobs.Options{}, want: 7},
+		{name: "with per-segment series", opts: segmentobs.Options{PerSegment: true}, want: 10},
 	}
 
 	for _, tt := range tests {

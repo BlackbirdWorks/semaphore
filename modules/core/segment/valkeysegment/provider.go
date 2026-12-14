@@ -71,6 +71,8 @@ type Provider struct {
 	metaCheck recheck
 	txCheck   recheck
 
+	// reconnects counts the reconnects, see reviveAfter.
+	reconnects *ReconnectStats
 	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
 	revive reconnectState
 
@@ -130,6 +132,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		now:      opts.Now,
 		tracing:  opts.Tracing,
 
+		reconnects: opts.Reconnects,
 		revive: reconnectState{
 			bound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout), stop: make(chan struct{}),
 		},
@@ -137,6 +140,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	if prov.now == nil {
 		prov.now = clock.Mono
+	}
+
+	if prov.reconnects == nil {
+		prov.reconnects = &ReconnectStats{}
 	}
 
 	prov.tx.Store(opts.Atomic == nil || *opts.Atomic)
@@ -725,7 +732,7 @@ func (p *Provider) Status() Status {
 // Capabilities implements [segment.Provider]: the provider starts, stops and reports on its store, and answers the
 // existence check of its segments.
 func (p *Provider) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: p, Shutdowner: p, Existencer: p, Health: p, Atomic: p}
+	return segment.Capabilities{Initializer: p, Shutdowner: p, Existencer: p, Health: p, Atomic: p, Reconnect: p}
 }
 
 // Health implements [segment.HealthReporter].
@@ -1487,8 +1494,32 @@ func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observa
 }
 
 // reconnect sends the commands of a call under the connect timeout, and drops the answers: the call is the means to
-// open the connection that a lookup of the same shape needs.
+// open the connection that a lookup of the same shape needs. It counts the reconnect and writes one line when it starts
+// and one when it ends: it runs one at a time and at least reviveGap apart, so a store that stays down writes about
+// four lines of each a second at most while it is down (see the metric of the reconnects for the rate).
 func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
+	log := logctx.From(ctx)
+	started := clock.Start()
+
+	p.reconnects.started.Add(1)
+	log.LogAttrs(ctx, slog.LevelInfo, "segment store: opening the lost connection again",
+		slog.Duration("bound", p.revive.bound))
+
+	if p.reconnectLoop(ctx, lookups) {
+		p.reconnects.succeeded.Add(1)
+		log.LogAttrs(ctx, slog.LevelInfo, "segment store: the connection is open again",
+			slog.Duration("took", clock.Since(started)))
+
+		return
+	}
+
+	p.reconnects.failed.Add(1)
+	log.LogAttrs(ctx, slog.LevelInfo, "segment store: the connection could not be opened again",
+		slog.Duration("took", clock.Since(started)))
+}
+
+// reconnectLoop sends the call until the store answers it or the connect timeout ends, and reports whether it answered.
+func (p *Provider) reconnectLoop(ctx context.Context, lookups []segment.Lookup) bool {
 	reconnectCtx, cancel := context.WithTimeout(ctx, p.revive.bound)
 	defer cancel()
 
@@ -1502,22 +1533,35 @@ func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
 
 	steps := p.plan(lookups, &Observation{})
 	if len(steps) == 0 {
-		return
+		return false
 	}
 
 	for {
 		replies, _ := p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
 		if !connectionFailed(replies) {
-			return
+			return true
 		}
 
 		// the call joined a dial that a lookup had started and that ended at the shorter deadline of that lookup, or
 		// the store refused: try again after the gap, until the connect timeout ends the reconnect
 		if poller.Wait(reconnectCtx, reviveGap, nil) != nil {
-			return
+			return false
 		}
 	}
 }
+
+// ReconnectStats counts the background reconnects of the providers that share it. The zero value is ready.
+type ReconnectStats struct {
+	started, succeeded, failed atomic.Uint64
+}
+
+// Snapshot returns the counts.
+func (s *ReconnectStats) Snapshot() segment.Reconnects {
+	return segment.Reconnects{Started: s.started.Load(), Succeeded: s.succeeded.Load(), Failed: s.failed.Load()}
+}
+
+// Reconnects implements [segment.ReconnectReporter].
+func (p *Provider) Reconnects() segment.Reconnects { return p.reconnects.Snapshot() }
 
 // connectionFailed reports whether a reply is an error of the connection, not an answer of the store: the connection
 // is not open yet.

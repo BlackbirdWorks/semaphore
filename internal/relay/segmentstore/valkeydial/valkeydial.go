@@ -53,8 +53,12 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		bound = dialkit.Bound(cfg.Timeouts.Connect, bound)
 	}
 
+	// the counts belong to the connection, not to a generation of the segments: they only grow
+	reconnects := &valkeysegment.ReconnectStats{}
+
 	return segmentstore.Plan{
-		Dial:        dial(cfg, env.Secrets, env.Tracing),
+		Dial:        dial(cfg, env.Secrets, env.Tracing, reconnects),
+		Reconnects:  reconnects.Snapshot,
 		DialBound:   bound,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
 	}
@@ -70,6 +74,8 @@ type valkeyHandle struct {
 	// connect is timeouts.connect: the bound of the reconnect that the provider starts when lookups cannot open a lost
 	// connection under their own, shorter timeout.
 	connect time.Duration
+	// reconnects counts the background reconnects of every provider of the connection.
+	reconnects *valkeysegment.ReconnectStats
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -391,6 +397,7 @@ func connectBound(conn *bootstrap.ValkeyConnection) time.Duration {
 
 func dial(
 	conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+	reconnects *valkeysegment.ReconnectStats,
 ) segmentstore.Dialer {
 	return func(context.Context) (segmentstore.Handle, error) {
 		client, err := Dialer(conn, secrets, providers)()
@@ -400,7 +407,7 @@ func dial(
 
 		return &valkeyHandle{
 			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
-			atomic: conn.Atomic, tracing: providers, connect: connectBound(conn),
+			atomic: conn.Atomic, tracing: providers, connect: connectBound(conn), reconnects: reconnects,
 		}, nil
 	}
 }
@@ -488,7 +495,7 @@ func (h *valkeyHandle) Bind(
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
-		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect,
+		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect, Reconnects: h.reconnects,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

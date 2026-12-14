@@ -18,6 +18,8 @@ const (
 	MetricNamedUnk = "semaphore_segment_named_unknown_total"
 	MetricOverflow = "semaphore_segment_named_overflow_total"
 
+	MetricReconnects = "semaphore_segment_reconnects_total"
+
 	MetricDAXRequests    = "semaphore_segment_dax_requests_total"
 	MetricDAXFailures    = "semaphore_segment_dax_failures_total"
 	MetricDAXWindowReads = "semaphore_segment_dax_bypassed_lookups_total"
@@ -30,6 +32,7 @@ var _ prom.Collector = (*Observers)(nil)
 type descs struct {
 	lookups, duration, unknown, named, namedUnk, overflow *prom.Desc
 	daxRequests, daxFailures, daxWindowReads              *prom.Desc
+	reconnects                                            *prom.Desc
 }
 
 func newDescs() descs {
@@ -51,6 +54,10 @@ func newDescs() descs {
 			[]string{"segment", "reason"}, nil),
 		overflow: prom.NewDesc(MetricOverflow,
 			"Observations of segments beyond the cap of names, counted in segment=\"other\".", nil, nil),
+		reconnects: prom.NewDesc(MetricReconnects,
+			"Background reconnects of a connection to its store by result (started, succeeded, failed): a connection "+
+				"that was lost and that the lookups could not open under their own timeout is opened again off the "+
+				"request path.", []string{labelConnection, "result"}, nil),
 		daxRequests: prom.NewDesc(MetricDAXRequests,
 			"Requests sent to the DAX cluster of a DynamoDB connection.", []string{labelConnection}, nil),
 		daxFailures: prom.NewDesc(MetricDAXFailures,
@@ -70,6 +77,8 @@ func (o *Observers) Describe(out chan<- *prom.Desc) {
 	out <- desc.duration
 
 	out <- desc.unknown
+
+	out <- desc.reconnects
 
 	out <- desc.daxRequests
 
@@ -108,6 +117,7 @@ func (o *Observers) Collect(out chan<- prom.Metric) {
 	}
 
 	o.collectAccelerators(out, &desc)
+	o.collectReconnects(out, &desc)
 
 	if o.named == nil {
 		return
@@ -164,5 +174,25 @@ func (o *Observers) collectAccelerators(out chan<- prom.Metric, desc *descs) {
 			out <- prom.MustNewConstMetric(
 				desc.daxFailures, prom.CounterValue, float64(status.Failures[class]), name, class)
 		}
+	}
+}
+
+// collectReconnects sends the counts of the background reconnects, for the connections that reopen a lost connection.
+func (o *Observers) collectReconnects(out chan<- prom.Metric, desc *descs) {
+	read := o.reconnects.Load()
+	if read == nil {
+		return
+	}
+
+	counts := (*read)()
+
+	for _, name := range slices.Sorted(maps.Keys(counts)) {
+		count := counts[name]
+
+		out <- prom.MustNewConstMetric(desc.reconnects, prom.CounterValue, float64(count.Started), name, "started")
+
+		out <- prom.MustNewConstMetric(desc.reconnects, prom.CounterValue, float64(count.Succeeded), name, "succeeded")
+
+		out <- prom.MustNewConstMetric(desc.reconnects, prom.CounterValue, float64(count.Failed), name, "failed")
 	}
 }

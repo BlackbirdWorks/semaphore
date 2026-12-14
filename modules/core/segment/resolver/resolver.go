@@ -91,6 +91,7 @@ type segState struct {
 	opts           SegmentOptions
 	mu             sync.Mutex
 	epoch          atomic.Uint64
+	recovered      atomic.Uint64 // the reconnects of the store that had succeeded when the breaker last looked while open
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
@@ -929,12 +930,35 @@ func (r *Resolver) allowed(sst *segState, decided *[]decision, now time.Time) (b
 		}
 	}
 
+	r.reviveBreaker(sst)
+
 	ok, gen, tr := sst.brk.Allow(now)
 	r.emit(sst, tr)
 
 	*decided = append(*decided, decision{sst: sst, ok: ok, gen: gen})
 
 	return ok, gen
+}
+
+// reviveBreaker lets an open breaker probe at once when the store has opened its lost connection again since the
+// breaker last looked while open: the reconnect succeeded on a real answer of the store, so waiting for the cool-down
+// would only keep clients from a store that answers. The breaker stays open until the probe succeeds; a store that is
+// down opens no connection, so a real outage changes nothing. A recovery that is older than the breaker lets one
+// probe through early, once: the probe is what the breaker sends at the end of the cool-down anyway.
+func (r *Resolver) reviveBreaker(sst *segState) {
+	if state, _ := sst.brk.Snapshot(); state != breaker.Open {
+		return
+	}
+
+	reporter := r.store().Capabilities().Reconnect
+	if reporter == nil {
+		return
+	}
+
+	done := reporter.Reconnects().Succeeded
+	if sst.recovered.Swap(done) != done {
+		sst.brk.Revive()
+	}
 }
 
 func (r *Resolver) emit(sst *segState, tr breaker.Transition) {

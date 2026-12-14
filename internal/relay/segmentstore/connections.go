@@ -72,6 +72,9 @@ type ConnectionState struct {
 	// configured, its state, its last failure and its counters. Nil for a kind that has no such cache. A failing
 	// accelerator never makes the relay unready: the flags still serve.
 	Accelerator *segment.AcceleratorStatus `json:"accelerator,omitempty"`
+	// Reconnects counts the background reconnects of the connection: nil for a kind that has none. It is on the metrics
+	// only, never on /info.
+	Reconnects *segment.Reconnects `json:"-"`
 	// Name is the name in the bootstrap file.
 	Name string `json:"name"`
 	// Kind is the type of the connection.
@@ -121,8 +124,10 @@ type connection struct {
 	callStart atomic.Pointer[time.Time]
 	// accelerator reads the state of the cache in front of the store, nil for none.
 	accelerator func() segment.AcceleratorStatus
-	name        string
-	kind        string
+	// reconnects reads the counts of the background reconnects, nil for none.
+	reconnects func() segment.Reconnects
+	name       string
+	kind       string
 	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
 	dialBound time.Duration
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
@@ -199,6 +204,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				wait:   orDuration(plan.LookupBound, bootstrap.DefaultLookupTimeout),
 
 				accelerator:     plan.Accelerator,
+				reconnects:      plan.Reconnects,
 				metaForUncached: plan.MetaForUncached,
 
 				dialBound: orDuration(plan.DialBound, dialkit.DefaultDialBound),
@@ -315,6 +321,11 @@ func (c *Connections) States() []ConnectionState {
 		if conn.accelerator != nil {
 			status := conn.accelerator()
 			entry.Accelerator = &status
+		}
+
+		if conn.reconnects != nil {
+			counts := conn.reconnects()
+			entry.Reconnects = &counts
 		}
 
 		out = append(out, entry)
