@@ -10,6 +10,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -25,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -263,16 +265,32 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
 
+	// the flag change is a GET: the default of the library (GET and HEAD hold a tag) is the right one
 	register(
 		routes,
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
-		userAuth.HumaValidated(),
+		userAuth.HumaValidated(etag.Policy{}),
 	)
+
+	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
+	// POST for the validator, so no other route can answer 304 to a POST
+	readPOST, err := etag.NewPolicy(etag.WithMethods(http.MethodPost))
+	if err != nil {
+		s.logger.LogAttrs(
+			context.Background(),
+			slogkit.LevelFatal,
+			"Error building the ETag policy of the configuration",
+			slogkit.Err(err),
+		)
+		s.exit()
+
+		return
+	}
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	controller.BodyOpts(configuration, s.readTimeout, 0)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated())
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
 		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
 

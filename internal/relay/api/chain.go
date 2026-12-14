@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/cleanpath"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
+	"github.com/blackbirdworks/huma-middleware/middleware/metrics"
 	"github.com/blackbirdworks/huma-middleware/middleware/tracing"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -288,10 +289,9 @@ func (s *Server) httpMetrics() middleware.Func {
 		return nil
 	}
 
-	prom, err := middleware.Prometheus(middleware.PrometheusConfig{
-		Subsystem:  metric.SubSystem,
-		Registerer: s.services.Metrics.Registry,
-		HistogramOptsFunc: func(opts prometheus.HistogramOpts) prometheus.HistogramOpts {
+	prom, err := metrics.Handler(s.services.Metrics.Registry,
+		metrics.WithSubsystem(metric.SubSystem),
+		metrics.WithHistogramOpts(func(opts prometheus.HistogramOpts) prometheus.HistogramOpts {
 			// Enable native histograms for all middleware histograms
 			// This provides higher-fidelity latency distributions while preserving
 			// classic histogram buckets for backward compatibility.
@@ -299,8 +299,8 @@ func (s *Server) httpMetrics() middleware.Func {
 			opts.NativeHistogramMaxBucketNumber = 160
 
 			return opts
-		},
-	})
+		}),
+	)
 	if err != nil {
 		s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the HTTP metrics",
 			slogkit.Err(err))

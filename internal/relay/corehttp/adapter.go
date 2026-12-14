@@ -11,9 +11,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
+
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -522,7 +523,7 @@ func (v *view) FlagChange() (map[string]uint32, uint32, error) {
 
 // FlagChangeTag is the ETag of the flag change body, made once for the flag set.
 func (v *view) FlagChangeTag() (string, error) {
-	tag, err := v.set.ChangeTag(middleware.BodyTag)
+	tag, err := v.set.ChangeTag(etag.BodyTag)
 	if err != nil {
 		return "", fmt.Errorf("tagging the flag change of %q: %w", v.set.Name, err)
 	}
