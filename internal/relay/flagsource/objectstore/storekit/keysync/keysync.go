@@ -30,8 +30,8 @@
 // write is ZADD (score from TIME) then SET, delete is ZREM then DEL. A writer that stops between the two leaves:
 //
 //   - write of a new flag, ZADD done: a member with no key. The flag is not served (the write did not happen); the
-//     count shows an offset of one (WARN once) and deltas go on; the SET is read as soon as it lands: the reader keeps the
-//     members whose key was missing (at most 256 for each file, the oldest dropped first, logged once) and reads
+//     count shows an offset of one (WARN once) and deltas go on; the SET is read as soon as it lands: the reader keeps
+//     the members whose key was missing (at most 256 for each file, the oldest dropped first, logged once) and reads
 //     their keys at every delta, however far the sync mark has moved, until the key appears or the member leaves the
 //     set; a dropped one is found by the next full read. The list is memory only.
 //   - rewrite, ZADD done: the score moved, the value is the old one, served. A SET that lands within the overlap (2

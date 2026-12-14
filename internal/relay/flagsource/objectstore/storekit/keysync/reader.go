@@ -73,7 +73,7 @@ type Reader struct {
 	// lasting is the difference between keys and members that the last full read of a file ended with.
 	lasting map[string]difference
 	// drift is what the last drift scan of a file found, see [driftScanEvery].
-	drift    map[string]driftState
+	drift map[string]driftState
 	// pending is the members of a file that wait for their key, see [pendingMembers].
 	pending  map[string]pendingMembers
 	elapsed  func() time.Duration
@@ -103,7 +103,7 @@ func NewReader(name string, src Source, timing deltaset.Config) (*Reader, error)
 		src: src, group: group, name: name, overlap: timing.Overlap, backstop: timing.BackstopEvery,
 		elapsed: timing.Elapsed, cache: map[string]assembled{},
 		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]int{},
-		drift:   map[string]driftState{}, pending: map[string]pendingMembers{},
+		drift: map[string]driftState{}, pending: map[string]pendingMembers{},
 		lasting: map[string]difference{},
 	}, nil
 }

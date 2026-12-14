@@ -457,9 +457,7 @@ func (e *Engine) round(ctx context.Context, content *Content, cfg *bootstrap.Con
 		return
 	}
 
-	if boot.apply && len(boot.pending) > 0 && !slices.Equal(boot.pending, was) {
-		e.logPendingRestart(ctx, boot.pending)
-	}
+	e.logPendingRestart(ctx, &boot, was)
 
 	e.adoptBaseline(&boot, cfg)
 

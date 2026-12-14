@@ -75,7 +75,7 @@ func (r *Reader) settlePending(
 		}
 	}
 
-	held.members = r.capPending(&held, next)
+	held.members = capPending(&held, next)
 	r.pending[file] = held
 }
 
@@ -102,12 +102,12 @@ func (r *Reader) replacePending(file, prefix string, snap Snapshot, items []delt
 	defer r.mu.Unlock()
 
 	held := r.pending[file]
-	held.members = r.capPending(&held, next)
+	held.members = capPending(&held, next)
 	r.pending[file] = held
 }
 
 // capPending drops the oldest members above [maxPending] and counts them.
-func (r *Reader) capPending(held *pendingMembers, members []Member) []Member {
+func capPending(held *pendingMembers, members []Member) []Member {
 	if over := len(members) - maxPending; over > 0 {
 		held.dropped += over
 		members = slices.Clone(members[over:])
