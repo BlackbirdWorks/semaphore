@@ -73,7 +73,9 @@ type Reader struct {
 	// lasting is the difference between keys and members that the last full read of a file ended with.
 	lasting map[string]difference
 	// drift is what the last drift scan of a file found, see [driftScanEvery].
-	drift    map[string]driftState
+	drift map[string]driftState
+	// pending is the members of a file that wait for their key, see [pendingMembers].
+	pending  map[string]pendingMembers
 	elapsed  func() time.Duration
 	name     string
 	overlap  time.Duration
@@ -101,7 +103,7 @@ func NewReader(name string, src Source, timing deltaset.Config) (*Reader, error)
 		src: src, group: group, name: name, overlap: timing.Overlap, backstop: timing.BackstopEvery,
 		elapsed: timing.Elapsed, cache: map[string]assembled{},
 		why: map[string]setState{}, denied: map[string]time.Duration{}, noMember: map[string]int{},
-		drift:   map[string]driftState{},
+		drift: map[string]driftState{}, pending: map[string]pendingMembers{},
 		lasting: map[string]difference{},
 	}, nil
 }
@@ -127,6 +129,7 @@ func (r *Reader) Retain(files []string) {
 	r.noMember = keepFiles(r.noMember, files)
 	r.lasting = keepFiles(r.lasting, files)
 	r.drift = keepFiles(r.drift, files)
+	r.pending = keepFiles(r.pending, files)
 }
 
 // keepFiles is the entries of held for the files given.
@@ -179,7 +182,7 @@ func (r *Reader) read(
 			// a set that is gone (or emptied) is no delta: while the full reads are spaced out a count that differs is
 			// tolerated, and the flags the writer removed would stay served; the full read below finds the keys
 		default:
-			items, readErr := r.deltaItems(ctx, set, prefix, snap, limit)
+			items, readErr := r.deltaItems(ctx, set, file, prefix, snap, limit)
 			if readErr != nil {
 				return deltaset.Result{}, readErr
 			}
@@ -189,6 +192,7 @@ func (r *Reader) read(
 				r.logState(ctx, file, res.Transitions)
 				r.reportUnreadable(ctx, file, set)
 				r.reportMembers(ctx, file, set, true)
+				r.reportPending(ctx, file)
 
 				return res, nil
 			}
@@ -201,9 +205,9 @@ func (r *Reader) read(
 // deltaItems reads the keys of the members that the delta wants. A member whose key is gone, or holds no string, is no
 // item: the keys are the truth, and the count says when they differ from the members.
 func (r *Reader) deltaItems(
-	ctx context.Context, set *deltaset.Set, prefix string, snap Snapshot, limit int64,
+	ctx context.Context, set *deltaset.Set, file, prefix string, snap Snapshot, limit int64,
 ) ([]deltaset.Item, error) {
-	want := snap.wanted(prefix, r.overlap, set.Held)
+	want := r.withPending(file, snap.wanted(prefix, r.overlap, set.Held))
 	keys := make([]string, 0, len(want))
 	scores := make(map[string]int64, len(want))
 
@@ -212,7 +216,14 @@ func (r *Reader) deltaItems(
 		scores[member.Key] = member.Score
 	}
 
-	return r.items(ctx, prefix, keys, limit, func(key string) int64 { return scores[key] })
+	items, err := r.items(ctx, prefix, keys, limit, func(key string) int64 { return scores[key] })
+	if err != nil {
+		return nil, err
+	}
+
+	r.settlePending(file, prefix, set, want, items)
+
+	return items, nil
 }
 
 // items reads the values of keys under prefix as items; updated gives the update time of a key. A value that is no
@@ -301,9 +312,14 @@ func (r *Reader) fullRead(
 		read.Authority = deltaset.Primary
 	}
 
+	if got.usable {
+		r.replacePending(file, prefix, got.snap, got.items)
+	}
+
 	res := set.Full(read)
 	r.logState(ctx, file, res.Transitions)
 	r.reportUnreadable(ctx, file, set)
+	r.reportPending(ctx, file)
 
 	if got.counted || !got.usable {
 		r.reportMembers(ctx, file, set, got.usable) // a read that a writer raced is no state of the store

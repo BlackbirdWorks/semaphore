@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -135,6 +136,50 @@ func TestDocker_ValkeyStore_IncrementalCluster(t *testing.T) {
 			assert.False(t, stats[0].Stats.Unreconciled)
 		})
 	}
+}
+
+// A member that a replicated store delivers before its key, with a score older than the sync mark by then (another
+// flag changed in between), on a real server: the key that lands later with no new score is served at the next pass,
+// not at the next full read.
+func TestDocker_ValkeyStore_IncrementalKeyLandsAfterItsMember(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, server *segmenttest.Server) {
+		t.Helper()
+
+		admin := adminOn(t, server)
+		require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "alpha", flagOne))
+
+		clock, err := admin.Do(t.Context(), admin.B().Time().Build()).AsIntSlice()
+		require.NoError(t, err)
+		require.Len(t, clock, 2)
+
+		// ten minutes old: far outside the overlap of the deltas that follow
+		old := float64(clock[0]*1000+clock[1]/1000) - float64((10 * time.Minute).Milliseconds())
+		require.NoError(t, admin.Do(t.Context(),
+			admin.B().Zadd().Key(keysync.SetKey(prefixGOFF)).ScoreMember().ScoreMember(old, prefixGOFF+"ghost").Build(),
+		).Error())
+
+		store := realStore(t, server, func(cfg *valkeystore.Config) {
+			cfg.FlagFiles = []valkeystore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}}
+		})
+
+		first, err := read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`}`, string(first.Bytes), "the member has no key yet")
+
+		require.NoError(t, plainWrite(t.Context(), admin, prefixGOFF, "alpha", flagTwo))
+
+		second, err := read(t.Context(), store, goffKey, first.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagTwo+`}`, string(second.Bytes))
+
+		set(t, admin, prefixGOFF+"ghost", flagOne)
+
+		third, err := read(t.Context(), store, goffKey, second.ETag)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagTwo+`,"ghost":`+flagOne+`}`, string(third.Bytes))
+	})
 }
 
 const (

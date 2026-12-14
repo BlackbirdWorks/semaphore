@@ -3,10 +3,12 @@ package flagruntime
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // reloadStats is what one applied round changed. It is computed once per applied round, off the request path.
@@ -83,3 +85,15 @@ func (e *Engine) logRejected(ctx context.Context, res *Reload) {
 
 // roundDuration is the time since the round started, on the injected clock.
 func (e *Engine) roundDuration() time.Duration { return clock.Since(e.roundStart) }
+
+// logPendingRestart says, once for each change of the list, which settings of the file the relay did not apply because
+// they need a restart: the names of the settings, never their values. was is the list the status held before the round.
+func logPendingRestart(ctx context.Context, boot *bootPlan, was []string) {
+	if !boot.apply || len(boot.pending) == 0 || slices.Equal(boot.pending, was) {
+		return
+	}
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"bootstrap settings changed that need a restart; the relay keeps running with the ones it started with",
+		slog.Any("settings", boot.pending))
+}

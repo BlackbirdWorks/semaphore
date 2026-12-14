@@ -6,6 +6,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // errRefused is what the veto hook of the tests returns.
@@ -1277,4 +1279,38 @@ func TestWithdrawnSetsEmitARemovedEventAndFreeTheirKeys(t *testing.T) {
 	owner, routed := routedSet(harness.holder.Load(), "key-a")
 	require.True(t, routed)
 	assert.Equal(t, "c", owner.Name, "the freed key goes to the new flag set")
+}
+
+// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
+const valueNeverLogged = "value-that-must-stay-out-of-the-log"
+
+// A change that needs a restart is logged once, by name, at warn level; the same change in the next reload, and a
+// change of the admin keys alone, say nothing more.
+func TestEngineBootstrapPendingRestartIsLogged(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	rig := newRigLogger(t, logger, flagruntime.Hooks{},
+		flagruntime.WithInitialBootstrap(bootstrapFromYAML(t, bootstrapBase)))
+	rig.start()
+	rig.feed(content(1, simpleObjs(t, 1)))
+
+	changed := bootstrapBase + "exporters: {e: {type: file, path: " + valueNeverLogged + "}}\n"
+
+	rig.reload(bootstrapFromYAML(t, changed))
+	rig.reload(bootstrapFromYAML(t, changed))
+
+	var got []map[string]any
+
+	for _, entry := range logs.All() {
+		if entry.Level == slog.LevelWarn && strings.Contains(entry.Message, "need a restart") {
+			got = append(got, entry.ContextMap())
+		}
+	}
+
+	assert.Equal(t, []map[string]any{{"component": "engine", "settings": []string{flagruntime.SettingExporters}}}, got)
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message+fmt.Sprint(entry.ContextMap()), valueNeverLogged, "a value is never logged")
+	}
 }
