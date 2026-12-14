@@ -239,3 +239,40 @@ func TestProvider_Shutdown_EndsTheReconnectInFlight(t *testing.T) {
 		})
 	}
 }
+
+// A caller that gives up while a reconnect runs is told so: the lookup ends as cancelled by the deadline of the caller,
+// not as a timeout of the store, and starts no dial of its own.
+func TestProvider_Contains_ACallerThatLeavesDuringAReconnectEndsAsCancelled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReconnectRig(t, time.Hour)
+		opts := baseOptions(nil)
+		opts.Timeout = 10 * time.Millisecond
+		opts.ConnectTimeout = time.Hour
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		lookups := []segment.Lookup{lk(segBeta, idAlice)}
+		require.NoError(t, prov.Contains(t.Context(), lookups))
+
+		rig.srv.Fail()
+
+		_ = prov.Contains(t.Context(), lookups)
+
+		rig.srv.Heal()
+		rig.slow.Store(true)
+
+		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+
+		caller, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+
+		var lookupErr *valkeysegment.LookupError
+
+		require.ErrorAs(t, prov.Contains(caller, lookups), &lookupErr)
+		assert.Equal(t, valkeysegment.ClassCanceled, lookupErr.Class)
+
+		require.NoError(t, prov.Shutdown(context.Background()))
+	})
+}

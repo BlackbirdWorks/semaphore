@@ -1411,11 +1411,7 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
-	if !p.admit() {
-		p.endRevival(run)
-
-		return
-	}
+	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
 	again := slices.Clone(lookups) // the caller owns the slice once Contains returns
 	own := context.WithoutCancel(ctx)
@@ -1503,10 +1499,7 @@ func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
 		}
 	}()
 
-	steps := p.plan(lookups, &Observation{})
-	if len(steps) == 0 {
-		return
+	if steps := p.plan(lookups, &Observation{}); len(steps) > 0 {
+		p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
 	}
-
-	p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
 }
