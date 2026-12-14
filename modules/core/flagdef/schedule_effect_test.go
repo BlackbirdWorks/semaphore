@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 // ChangedBetween says whether a flag is served differently at two dates, and CrossesBoundary whether a date of the flag
@@ -19,7 +19,10 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 	noon := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
 	before, after := noon.Add(-time.Hour), noon.Add(time.Hour)
 	step := func(variation string) flagdef.ScheduledStep {
-		return flagdef.ScheduledStep{Date: flagspec.UTCPtr(noon), DefaultRule: &flagdef.Rule{VariationResult: &variation}}
+		return flagdef.ScheduledStep{
+			Date:        flagspec.UTCPtr(noon),
+			DefaultRule: &flagdef.Rule{VariationResult: &variation},
+		}
 	}
 
 	tests := []struct {

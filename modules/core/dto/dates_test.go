@@ -12,7 +12,6 @@ import (
 )
 
 const (
-
 	instantZulu   = "2026-01-02T03:04:05Z"
 	instantOffset = "2026-01-02T01:04:05Z"
 	instantDay    = "2026-01-02T00:00:00Z"
@@ -54,12 +53,22 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			{name: "yaml zulu", format: formatYAML, literal: instantZulu, want: instantZulu},
 			{name: "yaml offset", format: formatYAML, literal: "2026-01-02T03:04:05+02:00", want: instantOffset},
 			{name: "yaml no zone", format: formatYAML, literal: "2026-01-02T03:04:05", want: instantZulu},
-			{name: "yaml no zone fraction", format: formatYAML, literal: "2026-01-02T03:04:05.5", want: "2026-01-02T03:04:05.5Z"},
+			{
+				name:    "yaml no zone fraction",
+				format:  formatYAML,
+				literal: "2026-01-02T03:04:05.5",
+				want:    "2026-01-02T03:04:05.5Z",
+			},
 			{name: "yaml space", format: formatYAML, literal: "2026-01-02 03:04:05", want: instantZulu},
 			{name: "yaml date", format: formatYAML, literal: "2026-01-02", want: instantDay},
 			{name: "yaml quoted no zone", format: formatYAML, literal: literalQuoted, want: instantZulu},
 			{name: "yaml quoted date", format: formatYAML, literal: `'2026-01-02'`, want: instantDay},
-			{name: "yaml number", format: formatYAML, literal: "1767323045", wantErr: "cannot read this value as a date"},
+			{
+				name:    "yaml number",
+				format:  formatYAML,
+				literal: "1767323045",
+				wantErr: "cannot read this value as a date",
+			},
 			{name: "yaml text", format: formatYAML, literal: "garbage", wantErr: errGarbage},
 			{name: "json zulu", format: formatJSON, literal: `"2026-01-02T03:04:05Z"`, want: instantZulu},
 			{name: "json offset", format: formatJSON, literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
@@ -68,15 +77,15 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			{name: "json date", format: formatJSON, literal: `"2026-01-02"`, want: instantDay},
 			{name: "json number", format: formatJSON, literal: "1767323045", wantErr: "not a date"},
 			{name: "json text", format: formatJSON, literal: `"garbage"`, wantErr: errGarbage},
-			{name: "toml zulu", format: "toml", literal: instantZulu, want: instantZulu},
-			{name: "toml offset", format: "toml", literal: "2026-01-02T03:04:05+02:00", want: instantOffset},
-			{name: "toml no zone", format: "toml", literal: "2026-01-02T03:04:05", want: instantZulu},
-			{name: "toml space", format: "toml", literal: "2026-01-02 03:04:05", want: instantZulu},
-			{name: "toml date", format: "toml", literal: "2026-01-02", want: instantDay},
-			{name: "toml quoted no zone", format: "toml", literal: literalQuoted, want: instantZulu},
-			{name: "toml quoted offset", format: "toml", literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
-			{name: "toml number", format: "toml", literal: "1767323045", wantErr: "1767323045"},
-			{name: "toml text", format: "toml", literal: `"garbage"`, wantErr: errGarbage},
+			{name: "toml zulu", format: formatTOML, literal: instantZulu, want: instantZulu},
+			{name: "toml offset", format: formatTOML, literal: "2026-01-02T03:04:05+02:00", want: instantOffset},
+			{name: "toml no zone", format: formatTOML, literal: "2026-01-02T03:04:05", want: instantZulu},
+			{name: "toml space", format: formatTOML, literal: "2026-01-02 03:04:05", want: instantZulu},
+			{name: "toml date", format: formatTOML, literal: "2026-01-02", want: instantDay},
+			{name: "toml quoted no zone", format: formatTOML, literal: literalQuoted, want: instantZulu},
+			{name: "toml quoted offset", format: formatTOML, literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
+			{name: "toml number", format: formatTOML, literal: "1767323045", wantErr: "1767323045"},
+			{name: "toml text", format: formatTOML, literal: `"garbage"`, wantErr: errGarbage},
 		}
 
 		for _, tt := range tests {

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -18,7 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 func serviceTestFlag() *flagdef.InternalFlag {
@@ -279,9 +279,11 @@ func TestService_LegacyAttributeIsReportedOncePerService(t *testing.T) {
 
 			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewTextHandler(&buf, nil))))
 			flg := &flagdef.InternalFlag{
-				Variations:      &map[string]*any{"on": new(any(true))},
-				DefaultRule:     &flagdef.Rule{VariationResult: new("on")},
-				Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour))},
+				Variations:  &map[string]*any{"on": new(any(true))},
+				DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+				Experimentation: &flagdef.ExperimentationRollout{
+					Start: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)),
+				},
 			}
 			ctx := ffcontext.NewEvaluationContext(fixtures.ContextKindUser)
 			ctx.AddCustomAttribute(

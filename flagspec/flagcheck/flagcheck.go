@@ -232,8 +232,13 @@ func (d *decodeError) dateFacts() string {
 		if decodeErr, ok := errors.AsType[*toml.DecodeError](d.err); ok {
 			row, column := decodeErr.Position()
 
-			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
-				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), flagspec.DateForms)
+			return fmt.Sprintf(
+				"invalid TOML at line %d, column %d: a date is not read in %s: %s",
+				row,
+				column,
+				stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath),
+				flagspec.DateForms,
+			)
 		}
 
 		// a TOML date that the file reader converted: its error names the flag, the field and the text

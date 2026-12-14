@@ -81,8 +81,11 @@ func fixtureFlags() flagspec.Flags {
 				DefaultRule: &flagspec.Rule{Variation: new("on")},
 				Metadata:    map[string]any{"step": "full"},
 			}},
-			Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*fixtureTime(4)), End: flagspec.UTCPtr(*fixtureTime(5))},
-			Metadata:        map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
+			Experimentation: &flagspec.Experimentation{
+				Start: flagspec.UTCPtr(*fixtureTime(4)),
+				End:   flagspec.UTCPtr(*fixtureTime(5)),
+			},
+			Metadata: map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
 		},
 		"banner": {
 			Variations:  map[string]any{"a": textYes, "b": "no", "c": 0.5, "d": textDate},

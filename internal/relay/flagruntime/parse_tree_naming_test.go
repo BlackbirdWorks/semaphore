@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
@@ -69,11 +70,10 @@ func TestBuilder_Build_NamesTheFlagsOfADecodeError(t *testing.T) {
 	}
 }
 
-// TestBuilder_Build_Dates reads flag files with dates through the builder, the way the relay does. A zone-less
-// date-time in YAML, quoted or not, refuses the file and names its flag: that pins what the code does today, which is
-// not the owner's rule (a date without a zone is UTC, as TOML reads it), so those rows change with the fix. An
-// unquoted date with a space is UTC, and a progressive rollout whose end is not after its start is accepted as GO
-// Feature Flag accepts it, with a warning that names the flag.
+// TestBuilder_Build_Dates reads flag files with dates through the builder, the way the relay does. A date without a
+// zone is UTC, quoted or not, with a "T", a space or alone; a text that is no date refuses the file and names its flag
+// and the text. A progressive rollout whose end is not after its start is accepted as GO Feature Flag accepts it, with
+// a warning that names the flag.
 func TestBuilder_Build_Dates(t *testing.T) {
 	t.Parallel()
 
@@ -83,8 +83,8 @@ func TestBuilder_Build_Dates(t *testing.T) {
 		progressive = "f:\n  variations: {a: 1, b: 2}\n  defaultRule:\n    progressiveRollout:\n" +
 			"      initial: {variation: a, percentage: 0, date: 2030-01-02T00:00:00Z}\n" +
 			"      end: {variation: b, percentage: 100, date: %s}\n"
-		zoneLess = "runtime: decode: decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00:00\" as " +
-			"\"2006-01-02T15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\""
+		notADate = "runtime: decode: decoding the flags: yaml: unmarshal errors:\n  flag \"f\": line 5: not a date: " +
+			"\"yesterday\": " + flagspec.DateForms
 	)
 
 	tests := []struct {
@@ -95,21 +95,30 @@ func TestBuilder_Build_Dates(t *testing.T) {
 		wantWarnings []flagruntime.FlagWarning
 	}{
 		{
-			name:       "a quoted zone-less date is refused and names the flag",
-			content:    fmt.Sprintf(scheduled, `"2030-01-01T12:00:00"`),
-			wantState:  flagruntime.ObjectInvalid,
-			wantReason: zoneLess,
+			name:      "a quoted zone-less date is UTC",
+			content:   fmt.Sprintf(scheduled, `"2030-01-01T12:00:00"`),
+			wantState: flagruntime.ObjectOK,
 		},
 		{
-			name:       "an unquoted zone-less date-time is refused and names the flag",
-			content:    fmt.Sprintf(scheduled, "2030-01-01T12:00:00"),
-			wantState:  flagruntime.ObjectInvalid,
-			wantReason: zoneLess,
+			name:      "an unquoted zone-less date-time is UTC",
+			content:   fmt.Sprintf(scheduled, "2030-01-01T12:00:00"),
+			wantState: flagruntime.ObjectOK,
 		},
 		{
 			name:      "an unquoted date with a space is UTC",
 			content:   fmt.Sprintf(scheduled, "2030-01-01 12:00:00"),
 			wantState: flagruntime.ObjectOK,
+		},
+		{
+			name:      "a date alone is midnight UTC",
+			content:   fmt.Sprintf(scheduled, "2030-01-01"),
+			wantState: flagruntime.ObjectOK,
+		},
+		{
+			name:       "a text that is no date is refused with the flag and the text",
+			content:    fmt.Sprintf(scheduled, "yesterday"),
+			wantState:  flagruntime.ObjectInvalid,
+			wantReason: notADate,
 		},
 		{
 			name:      "a progressive end before its start is accepted with a warning that names the flag",

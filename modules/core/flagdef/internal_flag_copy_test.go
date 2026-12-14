@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -139,14 +139,20 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 		dateVal := date
 
 		return &flagdef.InternalFlag{
-			BucketingKey: str("k"), TrackEvents: boolean(true), Disable: boolean(false), Version: str("1"),
+			BucketingKey: str("k"),
+			TrackEvents:  boolean(true),
+			Disable:      boolean(false),
+			Version:      str("1"),
 			Rules: &[]flagdef.Rule{{
 				Name: str("r"), Query: str("q"), VariationResult: str("A"), Disable: boolean(false),
 				Percentages:        &map[string]float64{"A": 1},
 				ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: step, End: step},
 			}},
-			DefaultRule:     &flagdef.Rule{Percentages: &map[string]float64{"A": 1}},
-			Experimentation: &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(dateVal), End: flagspec.UTCPtr(dateVal)},
+			DefaultRule: &flagdef.Rule{Percentages: &map[string]float64{"A": 1}},
+			Experimentation: &flagdef.ExperimentationRollout{
+				Start: flagspec.UTCPtr(dateVal),
+				End:   flagspec.UTCPtr(dateVal),
+			},
 			Scheduled: &[]flagdef.ScheduledStep{{
 				Version: str("2"), Metadata: &map[string]any{"a": []any{"b"}},
 				Date: flagspec.UTCPtr(dateVal),
@@ -361,10 +367,12 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 			userKey: ownedUserKey,
 			flag: func() *flagdef.InternalFlag {
 				return &flagdef.InternalFlag{
-					Variations:      variations(),
-					DefaultRule:     &flagdef.Rule{VariationResult: new("on")},
-					Experimentation: &flagdef.ExperimentationRollout{End: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour))},
-					Metadata:        new(ownedMetadata()),
+					Variations:  variations(),
+					DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+					Experimentation: &flagdef.ExperimentationRollout{
+						End: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)),
+					},
+					Metadata: new(ownedMetadata()),
 				}
 			},
 			wantReason:      flagdef.ReasonDisabled,

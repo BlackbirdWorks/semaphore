@@ -7,26 +7,26 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
-	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
 	formatTOML = "toml"
 
-	dateZulu    = "2030-01-01T12:00:00Z"
-	dateTen     = "2030-01-01T10:00:00Z"
-	dateNanos   = "2030-01-01T12:00:00.123456789Z"
-	nameZulu    = "zulu"
-	nameOffset  = "offset"
-	dateOffset  = "2030-01-01T12:00:00+02:00"
-	dateNoZone  = "2030-01-01T12:00:00"
-	dateSpace   = "2030-01-01 12:00:00"
-	dateOnly    = "2030-01-01"
-	dateDay     = "2030-01-01T00:00:00Z"
-	dateShort   = "2030-1-1T12:00:00Z"
-	dateLower   = "2030-01-01t12:00:00z"
+	dateZulu   = "2030-01-01T12:00:00Z"
+	dateTen    = "2030-01-01T10:00:00Z"
+	dateNanos  = "2030-01-01T12:00:00.123456789Z"
+	nameZulu   = "zulu"
+	nameOffset = "offset"
+	dateOffset = "2030-01-01T12:00:00+02:00"
+	dateNoZone = "2030-01-01T12:00:00"
+	dateSpace  = "2030-01-01 12:00:00"
+	dateOnly   = "2030-01-01"
+	dateDay    = "2030-01-01T00:00:00Z"
+	dateShort  = "2030-1-1T12:00:00Z"
+	dateLower  = "2030-01-01t12:00:00z"
 )
 
 func quoted(text string) string { return `"` + text + `"` }
@@ -80,7 +80,13 @@ func TestCheck_Dates(t *testing.T) {
 		{format: formatYAML, name: "quoted space", literal: quoted(dateSpace), wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: dateDay},
 		{format: formatYAML, name: "lower case t and z", literal: dateLower, wantRefused: true, wantText: dateLower},
-		{format: formatYAML, name: "no seconds", literal: "2030-01-01T12:00Z", wantRefused: true, wantText: "2030-01-01T12:00Z"},
+		{
+			format:      formatYAML,
+			name:        "no seconds",
+			literal:     "2030-01-01T12:00Z",
+			wantRefused: true,
+			wantText:    "2030-01-01T12:00Z",
+		},
 		{format: formatYAML, name: "unix seconds", literal: "1893499200", wantRefused: true, wantText: ""},
 		{format: formatJSON, name: nameZulu, literal: quoted(dateZulu), wantUTC: dateZulu},
 		{format: formatJSON, name: nameOffset, literal: quoted(dateOffset), wantUTC: dateTen},
@@ -88,7 +94,13 @@ func TestCheck_Dates(t *testing.T) {
 		{format: formatJSON, name: "no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
 		{format: formatJSON, name: "space", literal: quoted(dateSpace), wantUTC: dateZulu},
 		{format: formatJSON, name: "date only", literal: quoted(dateOnly), wantUTC: dateDay},
-		{format: formatJSON, name: "lower case t and z", literal: quoted(dateLower), wantRefused: true, wantText: dateLower},
+		{
+			format:      formatJSON,
+			name:        "lower case t and z",
+			literal:     quoted(dateLower),
+			wantRefused: true,
+			wantText:    dateLower,
+		},
 		{format: formatJSON, name: "number", literal: "1893499200", wantRefused: true, wantText: ""},
 		{format: formatTOML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
 		{format: formatTOML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
@@ -155,4 +167,3 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
 }
-

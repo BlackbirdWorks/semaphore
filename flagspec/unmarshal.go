@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
-
 )
 
 // DecodeInfo reports what a decoder noticed besides the document.

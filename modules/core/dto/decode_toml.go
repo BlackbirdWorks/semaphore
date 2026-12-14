@@ -11,12 +11,12 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 
-	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
-// unmarshalTOML decodes a TOML flag file into out, a pointer. The date fields are [flagspec.UTCTime], which read their own
-// TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
+// unmarshalTOML decodes a TOML flag file into out, a pointer. The date fields are [flagspec.UTCTime], which read their
+// own TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
 // library: a date with no offset is UTC, on every server, and the library never reads a date in the zone of the machine
 // for them. A time of day is not a date. A date elsewhere (a variation of type any) keeps the form the library gives.
 func unmarshalTOML(data []byte, out any) error {

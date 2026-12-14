@@ -8,9 +8,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+const utcZulu = "2026-01-02T03:04:05Z"
 
 func TestParse(t *testing.T) {
 	t.Parallel()
@@ -21,16 +23,16 @@ func TestParse(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "zulu", text: "2026-01-02T03:04:05Z", want: "2026-01-02T03:04:05Z"},
+		{name: "zulu", text: utcZulu, want: utcZulu},
 		{name: "offset", text: "2026-01-02T03:04:05+02:00", want: "2026-01-02T01:04:05Z"},
 		{name: "fraction and offset", text: "2026-01-02T03:04:05.25-05:30", want: "2026-01-02T08:34:05.25Z"},
-		{name: "no zone", text: "2026-01-02T03:04:05", want: "2026-01-02T03:04:05Z"},
+		{name: "no zone", text: "2026-01-02T03:04:05", want: utcZulu},
 		{name: "no zone fraction", text: "2026-01-02T03:04:05.123456789", want: "2026-01-02T03:04:05.123456789Z"},
-		{name: "space", text: "2026-01-02 03:04:05", want: "2026-01-02T03:04:05Z"},
+		{name: "space", text: "2026-01-02 03:04:05", want: utcZulu},
 		{name: "space and zone", text: "2026-01-02 03:04:05+01:00", want: "2026-01-02T02:04:05Z"},
 		{name: "date", text: "2026-01-02", want: "2026-01-02T00:00:00Z"},
 		{name: "epoch", text: "1767323045", wantErr: `not a date: "1767323045"`},
-		{name: "empty", text: "", wantErr: `not a date: ""`},
+		{name: "no text", text: "", wantErr: `not a date: ""`},
 		{name: "month 13", text: "2026-13-02", wantErr: `not a date: "2026-13-02"`},
 	}
 
@@ -81,7 +83,7 @@ func TestTime_RoundTrip(t *testing.T) {
 
 		out, err := yaml.Marshal(doc{When: &want})
 		require.NoError(t, err)
-		assert.Equal(t, "when: 2026-01-02T01:04:05.000000006Z\n", string(out))
+		assert.Equal(t, "when: \"2026-01-02T01:04:05.000000006Z\"\n", string(out))
 
 		var got doc
 
@@ -92,7 +94,7 @@ func TestTime_RoundTrip(t *testing.T) {
 
 func FuzzParse(f *testing.F) {
 	for _, seed := range []string{
-		"2026-01-02T03:04:05Z", "2026-01-02T03:04:05+02:00", "2026-01-02T03:04:05", "2026-01-02 03:04:05.5",
+		utcZulu, "2026-01-02T03:04:05+02:00", "2026-01-02T03:04:05", "2026-01-02 03:04:05.5",
 		"2026-01-02", "", "x", "2026-01-02T03:04:05.123456789-05:30",
 	} {
 		f.Add(seed)

@@ -1,6 +1,5 @@
 package flagspec
 
-
 // Rule is a targeting rule or the default rule.
 type Rule struct {
 	Name               *string             `json:"name,omitzero"               yaml:"name,omitempty"`
@@ -20,7 +19,7 @@ type ProgressiveRollout struct {
 
 // ProgressiveRolloutStep is one end of a progressive rollout.
 type ProgressiveRolloutStep struct {
-	Variation  *string       `json:"variation,omitzero"   yaml:"variation,omitempty"`
-	Percentage *float64      `json:"percentage,omitempty" yaml:"percentage,omitempty"`
+	Variation  *string  `json:"variation,omitzero"   yaml:"variation,omitempty"`
+	Percentage *float64 `json:"percentage,omitempty" yaml:"percentage,omitempty"`
 	Date       *UTCTime `json:"date,omitempty"       yaml:"date,omitempty"`
 }

@@ -7,11 +7,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -117,7 +117,11 @@ func TestInternalFlag_Value_ScheduledStagesDoNotShareRules(t *testing.T) {
 				Variation: new("A"), Percentage: new(float64(0)), Date: flagspec.UTCPtr(base.Add(-2 * time.Hour)),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
-				Variation: new("B"), Percentage: new([]float64{2, 20, 40}[stage-1]), Date: flagspec.UTCPtr(base.Add(-time.Hour)),
+				Variation: new(
+					"B",
+				),
+				Percentage: new([]float64{2, 20, 40}[stage-1]),
+				Date:       flagspec.UTCPtr(base.Add(-time.Hour)),
 			},
 		}}
 	}

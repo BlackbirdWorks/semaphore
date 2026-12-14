@@ -617,8 +617,11 @@ func wantFlagsV1() flagspec.Flags {
 				DefaultRule: &flagspec.Rule{Variation: new("on")},
 				Metadata:    map[string]any{"step": "full"},
 			}},
-			Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*frozenTime(4)), End: flagspec.UTCPtr(*frozenTime(5))},
-			Metadata:        map[string]any{"owner": "payments", "ratio": 1.5, "tags": []any{"yes", "007"}},
+			Experimentation: &flagspec.Experimentation{
+				Start: flagspec.UTCPtr(*frozenTime(4)),
+				End:   flagspec.UTCPtr(*frozenTime(5)),
+			},
+			Metadata: map[string]any{"owner": "payments", "ratio": 1.5, "tags": []any{"yes", "007"}},
 		},
 		"banner": {
 			Variations:  map[string]any{"a": "yes", "b": "no", "c": 0.5, "d": "2026-01-01"},
@@ -778,7 +781,10 @@ func TestEngineEquivalence(t *testing.T) {
 					Metadata:        map[string]any{"m": 1},
 					TrackEvents:     new(true),
 				}},
-				Experimentation: &flagspec.Experimentation{Start: flagspec.UTCPtr(*at(5)), End: flagspec.UTCPtr(*at(6))},
+				Experimentation: &flagspec.Experimentation{
+					Start: flagspec.UTCPtr(*at(5)),
+					End:   flagspec.UTCPtr(*at(6)),
+				},
 			}},
 			want: map[string]dto.DTO{"h": {
 				Variations: &map[string]*any{"a": anyPtr("a"), "b": anyPtr("b")},

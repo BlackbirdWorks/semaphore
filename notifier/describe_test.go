@@ -9,11 +9,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
-	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -206,7 +206,10 @@ func describeChangesCoreCases(start, end time.Time) []describeChangesCase {
 		{
 			name: "should describe a new experimentation window",
 			update: func(f *flagdef.InternalFlag) {
-				f.Experimentation = &flagdef.ExperimentationRollout{Start: flagspec.UTCPtr(start), End: flagspec.UTCPtr(end)}
+				f.Experimentation = &flagdef.ExperimentationRollout{
+					Start: flagspec.UTCPtr(start),
+					End:   flagspec.UTCPtr(end),
+				}
 			},
 			want: []string{"Experimentation scheduled from 2026-10-05 09:00 UTC to 2026-10-12 09:00 UTC"},
 		},
