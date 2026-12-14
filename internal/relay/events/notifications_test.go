@@ -255,7 +255,7 @@ func TestNotifications_BroadcastHook(t *testing.T) {
 			hook: func(got chan<- flagruntime.Change) func(flagruntime.Change) {
 				return func(c flagruntime.Change) {
 					if c.FlagSet == "boom" {
-						panic("hook")
+						panic("marker-of-the-hook-value")
 					}
 
 					got <- c
@@ -293,6 +293,9 @@ func TestNotifications_BroadcastHook(t *testing.T) {
 			if tt.wantLogged != "" {
 				assert.Contains(t, strings.Join(lines(), "\n"), tt.wantLogged)
 			}
+
+			assert.NotContains(t, strings.Join(lines(), "\n"), "marker-of-the-hook-value",
+				"the value of a panic is not logged")
 		})
 	}
 }

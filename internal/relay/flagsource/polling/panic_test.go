@@ -36,7 +36,12 @@ func TestSource_Run_AReadThatPanicsKeepsTheLastGoodContent(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), lanesBound)
 	defer cancel()
 
-	require.Error(t, rig.src.Refresh(ctx), "the pass with the panicking read fails")
+	// the loop is not dead: pass after pass the read fails, the failure shows in the stats, the healthy set is served
+	for range 5 {
+		require.Error(t, rig.src.Refresh(ctx), "the pass with the panicking read fails")
+		assert.NotEmpty(t, rig.src.Stats().LastError, "the failure is visible to an operator")
+	}
+
 	rig.awaitSet(t, refB, 3)
 
 	// the pass is over: whatever it sent is in the queue by now, and none of it is a new content of the set a
@@ -47,6 +52,7 @@ func TestSource_Run_AReadThatPanicsKeepsTheLastGoodContent(t *testing.T) {
 	storeA.panicOnBody("")
 	require.NoError(t, rig.src.Refresh(ctx))
 	rig.awaitSet(t, refA, 9)
+	assert.Empty(t, rig.src.Stats().LastError, "the first good pass clears the failure")
 }
 
 // queued returns the events that are queued now.

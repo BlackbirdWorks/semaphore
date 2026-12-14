@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"log/slog"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,30 +13,36 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 )
 
-// A panic of the hook that tells the consumer a change was handed over does not end the loop of the engine: the
-// guard logs it once, the change stays delivered and the next change reaches the consumer.
+// A hook that panics on every change does not end the loop of the engine, does not spin it and does not reorder it: the
+// guard logs one record per panic (with the stack, never the panic value), every change stays delivered and the later
+// changes reach the consumer in order.
 func TestEngine_PanicInTheEmitHookKeepsTheLoopRunning(t *testing.T) {
 	t.Parallel()
+
+	const (
+		panics = 3
+		marker = "secret-marker-of-the-hook"
+	)
 
 	var calls atomic.Int32
 
 	handler := newRecordingHandler()
 	rig := newRigLogger(t, slog.New(handler), flagruntime.Hooks{OnEmit: func(flagruntime.Change) {
-		if calls.Add(1) == 1 {
-			panic("the emit hook panics")
+		if calls.Add(1) <= panics {
+			panic(marker)
 		}
 	}})
 	rig.start()
 
-	require.Equal(t, flagruntime.OutcomeApplied, rig.feed(content(1, simpleObjs(t, 1))).Outcome)
+	generations := make([]uint64, 0, panics+2)
 
-	first := rig.nextChange()
+	for value := 1; value <= panics+2; value++ {
+		require.Equal(t, flagruntime.OutcomeApplied, rig.feed(content(uint64(value), simpleObjs(t, value))).Outcome)
 
-	require.Equal(t, flagruntime.OutcomeApplied, rig.feed(content(2, simpleObjs(t, 2))).Outcome)
+		generations = append(generations, rig.nextChange().Generation)
+	}
 
-	second := rig.nextChange()
-
-	assert.Equal(t, first.FlagSet, second.FlagSet, "the next change of the set reaches the consumer")
-	assert.Greater(t, second.Generation, first.Generation)
-	assert.Equal(t, 1, strings.Count(handler.text(), "emit hook"), "the panic is logged once")
+	assert.True(t, slices.IsSorted(generations), "the changes arrive in order: %v", generations)
+	assert.Equal(t, panics, strings.Count(handler.text(), "emit hook"), "one record per panic")
+	assert.NotContains(t, handler.text(), marker, "the value of the panic is never logged")
 }
