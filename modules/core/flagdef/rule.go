@@ -317,10 +317,12 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
-				slog.String("panic", valueType(r)),
-				queryCtx.queryAttr(query),
-			)
+			if attrs, admitted := queryCtx.failureAttrs(query, slog.String("panic", valueType(r))); admitted {
+				queryCtx.svc.logger.ErrorContext(
+					queryCtx.logContext(),
+					"panic recovered while evaluating query",
+					attrs...)
+			}
 
 			success = false
 		}
@@ -332,8 +334,12 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 func processNikunjy(queryCtx *queryContext, ev *parser.Evaluator, query string) bool {
 	ok, err := ev.ProcessSource(queryCtx.source())
 	if err != nil {
-		queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the nikunjy query",
-			queryCtx.queryAttr(query), errorClassAttr(err))
+		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+			queryCtx.svc.logger.ErrorContext(
+				queryCtx.logContext(),
+				"error while evaluating the nikunjy query",
+				attrs...)
+		}
 
 		return false
 	}
@@ -351,10 +357,12 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
-				slog.String("panic", valueType(r)),
-				queryCtx.queryAttr(query),
-			)
+			if attrs, admitted := queryCtx.failureAttrs(query, slog.String("panic", valueType(r))); admitted {
+				queryCtx.svc.logger.ErrorContext(
+					queryCtx.logContext(),
+					"panic recovered while evaluating query",
+					attrs...)
+			}
 
 			success = false
 		}
@@ -363,38 +371,52 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	// the map of the context is shared by every rule of the flag: a query engine must not modify it.
 	switch compiled.format {
 	case JSONLogicQueryFormat:
-		data, err := queryCtx.dataOnce()
-		if err != nil {
-			queryCtx.svc.logger.ErrorContext(
-				queryCtx.logContext(),
-				"error while marshalling the context for the jsonlogic query",
-				queryCtx.queryAttr(query),
-				errorClassAttr(err),
-			)
-
-			return false
-		}
-
-		result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
-		if err != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the jsonlogic query",
-				queryCtx.queryAttr(query), errorClassAttr(err))
-
-			return false
-		}
-
-		return isJSONLogicTruthy(result)
+		return evaluateJSONLogicQuery(compiled, queryCtx, query)
 	default:
 		evaluator, err := queryCtx.svc.nikunjy.Get(query)
 		if err != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while parsing the nikunjy query",
-				queryCtx.queryAttr(query), errorClassAttr(err))
+			if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+				queryCtx.svc.logger.ErrorContext(
+					queryCtx.logContext(),
+					"error while parsing the nikunjy query",
+					attrs...)
+			}
 
 			return false
 		}
 
 		return processNikunjy(queryCtx, evaluator, query)
 	}
+}
+
+// evaluateJSONLogicQuery applies a JsonLogic query to the context; a failure is logged within the budget of the
+// Service and the rule is false.
+func evaluateJSONLogicQuery(compiled *ResolvedQuery, queryCtx *queryContext, query string) bool {
+	data, err := queryCtx.dataOnce()
+	if err != nil {
+		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+			queryCtx.svc.logger.ErrorContext(
+				queryCtx.logContext(),
+				"error while marshalling the context for the jsonlogic query",
+				attrs...)
+		}
+
+		return false
+	}
+
+	result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
+	if err != nil {
+		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+			queryCtx.svc.logger.ErrorContext(
+				queryCtx.logContext(),
+				"error while evaluating the jsonlogic query",
+				attrs...)
+		}
+
+		return false
+	}
+
+	return isJSONLogicTruthy(result)
 }
 
 // EvaluateProgressiveRollout is evaluating the progressive rollout for the rule.
