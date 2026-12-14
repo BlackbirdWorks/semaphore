@@ -32,6 +32,8 @@ func FuzzDecodeSetFile(f *testing.F) {
 		"{\"name\": \"shop\", \"flags\": [{\"key\": \"f.json\"}]}",
 		"flags: [{key: f.yaml, key: g.yaml}]\n",
 		"flags: [" + marker + "\n",
+		"{<<,000,{}}",
+		"name: n\nflags: [{<<,000,{}}]\n",
 		"",
 	} {
 		f.Add([]byte(seed))

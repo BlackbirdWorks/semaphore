@@ -2,6 +2,9 @@ package flagfile_test
 
 import (
 	"errors"
+	"fmt"
+	"maps"
+	"strings"
 	"os"
 	"path/filepath"
 	"testing"
@@ -59,6 +62,10 @@ func FuzzParseConfig(f *testing.F) {
 		{"? [a]\n: 1\n", 0},
 		{"1: " + flag + "\n", 0},
 		{"a: {variations: {v: .inf}, defaultRule: {variation: v}}\n", 0},
+		{"a: {variations: {v: .nan, w: 1}, defaultRule: {variation: v}}\n", 0},
+		{"[a.variations]\nv = nan\n[a.defaultRule]\nvariation = 'v'\n", 2},
+		{"[a.variations]\nv = 1\n[a.defaultRule]\nvariation = 'v'\n[a.metadata]\nm = [inf]\n", 2},
+		{aliasBomb(), 0},
 	} {
 		f.Add([]byte(seed.text), seed.format)
 	}
@@ -83,39 +90,58 @@ func FuzzParseConfig(f *testing.F) {
 			return
 		}
 
-		checkBuilt(t, flags)
+		valid := checkBuilt(t, flags)
 
 		if format != "json" {
 			checkNoRepeat(t, data, format)
 		}
 
-		// YAML reads .inf and .nan as variation values (flagspec refuses them); JSON has no spelling for them
-		written, err := jsonkit.Marshal(flags)
-		if err != nil {
-			return
-		}
+		// a flag that validates is one every answer of the relay can carry: it is written as JSON, which has no
+		// spelling for NaN and infinity (YAML and TOML do)
+		written, err := jsonkit.Marshal(valid)
+		require.NoError(t, err, "a flag that validates cannot be written as JSON")
 
 		again, err := flagfile.ParseConfig(written, "json")
 		require.NoError(t, err, "flags that were read are written as JSON the reader refuses: %s", written)
-		assert.Len(t, again, len(flags))
+		assert.Len(t, again, len(valid))
 
-		for name := range flags {
+		for name := range valid {
 			assert.Contains(t, again, name)
 		}
 	})
 }
 
-// checkBuilt builds and validates the flags: no panic, and every error names a flag of the file.
-func checkBuilt(t *testing.T, flags map[string]dto.DTO) {
+// aliasBomb is a flag file of about 600 bytes whose metadata expands to 9^9 values when its aliases are followed. The
+// readers must refuse it, or read it small, within the time of the engine.
+func aliasBomb() string {
+	var text strings.Builder
+
+	_, _ = text.WriteString("f:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  metadata:\n")
+	_, _ = text.WriteString("    x0: &a0 [" + strings.Repeat(`"lol",`, 8) + `"lol"]` + "\n")
+
+	for level := 1; level < 9; level++ {
+		fmt.Fprintf(&text, "    x%d: &a%d [%s*a%d]\n", level, level,
+			strings.Repeat(fmt.Sprintf("*a%d,", level-1), 8), level-1)
+	}
+
+	return text.String()
+}
+
+// checkBuilt builds and validates the flags: no panic, and every error names a flag of the file. It gives the flags
+// that validate.
+func checkBuilt(t *testing.T, flags map[string]dto.DTO) map[string]dto.DTO {
 	t.Helper()
 
 	var problems []flagfile.FlagError
 
 	require.NotPanics(t, func() { problems = flagfile.ValidateFlags(flags) })
 
+	valid := maps.Clone(flags)
+
 	for _, problem := range problems {
 		require.Error(t, problem.Err)
 		assert.Contains(t, flags, problem.Flag, "an error names a flag that the file does not have")
+		delete(valid, problem.Flag)
 	}
 
 	for name := range flags {
@@ -123,6 +149,8 @@ func checkBuilt(t *testing.T, flags map[string]dto.DTO) {
 
 		assert.NotPanics(t, func() { _ = built.Convert() })
 	}
+
+	return valid
 }
 
 // checkNoRepeat holds a file that read to no flag name written twice at the top level.

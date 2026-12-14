@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -26,6 +27,7 @@ var (
 	errStepSpanAttributes      = errors.New("span attributes cannot change in a scheduled step")
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
+	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
 )
 
 const (
@@ -224,6 +226,10 @@ func validateVariationTypes(variations map[string]*any) error {
 			return fmt.Errorf("%w: %s", errNilValueForVariation, name)
 		}
 
+		if nonFinite(*value) {
+			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		}
+
 		currentType := evalcore.JSONTypeExtractor(*value)
 
 		if expectedVarType == "" {
@@ -240,6 +246,34 @@ func validateVariationTypes(variations map[string]*any) error {
 	return nil
 }
 
+// nonFinite is whether value is, or holds in a list or a map, a NaN or an infinity. A YAML flag file spells them (.nan,
+// .inf) and a TOML one (nan, inf); an answer that carries one cannot be encoded, and one such flag would make the
+// answers that hold every flag of its set fail.
+func nonFinite(value any) bool {
+	switch v := value.(type) {
+	case float64:
+		return math.IsNaN(v) || math.IsInf(v, 0)
+	case float32:
+		return math.IsNaN(float64(v)) || math.IsInf(float64(v), 0)
+	case []any:
+		return slices.ContainsFunc(v, nonFinite)
+	case map[string]any:
+		for _, item := range v {
+			if nonFinite(item) {
+				return true
+			}
+		}
+	case map[any]any:
+		for _, item := range v {
+			if nonFinite(item) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // IsValid is checking if the current flag is valid.
 // Validating a flag also keeps the cached parses of its nikunjy queries until its rules
 // are garbage collected, so validating the flags of a configuration load is what keeps
@@ -252,6 +286,10 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	err := validateVariationTypes(f.GetVariations())
 	if err != nil {
 		return err
+	}
+
+	if f.Metadata != nil && nonFinite(*f.Metadata) {
+		return fmt.Errorf("metadata: %w", errNonFiniteNumber)
 	}
 
 	// Validate that we have a default Rule

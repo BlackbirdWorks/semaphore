@@ -13,12 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -524,7 +523,9 @@ func (s *lane) defaultWant() ([]want, error) {
 
 	doc := map[string]any{"name": def.Name, "apiKeys": def.APIKeys, "flags": def.Flags, "segments": def.Segments}
 
-	body, err := yaml.Marshal(doc)
+	// JSON is YAML, and a string in it is always quoted: a YAML encoder writes a string that starts with a tab or a blank
+	// line as a block scalar that the reader refuses or changes
+	body, err := jsonkit.Marshal(doc)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the flags section of the bootstrap file: %w", ErrPass, err)
 	}

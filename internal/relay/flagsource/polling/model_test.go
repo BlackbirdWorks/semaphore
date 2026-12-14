@@ -278,7 +278,7 @@ type modelRun struct {
 	counter  int
 }
 
-var bootName = regexp.MustCompile(`name: (d\d+)`)
+var bootName = regexp.MustCompile(`"name":"(d\d+)"`)
 
 func (r *modelRun) failf(format string, args ...any) {
 	r.t.Helper()

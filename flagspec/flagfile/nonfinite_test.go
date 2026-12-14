@@ -1,0 +1,65 @@
+package flagfile_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
+)
+
+// A number that JSON cannot carry (NaN, infinity) in a flag file would make every answer that holds the flag fail to
+// encode: the bulk evaluation, all flags and the configuration endpoint answer 500 for every flag of the set. The
+// flag is refused at load, by its key, and the other flags of the file stay.
+func TestValidateFlags_NonFiniteNumber(t *testing.T) {
+	t.Parallel()
+
+	yamlFlag := func(variations, extra string) string {
+		return "good:\n  variations:\n    a: 1\n  defaultRule:\n    variation: a\n" +
+			"bad:\n  variations:\n" + variations + "  defaultRule:\n    variation: a\n" + extra
+	}
+	tomlFlag := func(variations, extra string) string {
+		return "[good.variations]\na = 1\n[good.defaultRule]\nvariation = \"a\"\n" +
+			"[bad.variations]\n" + variations + "[bad.defaultRule]\nvariation = \"a\"\n" + extra
+	}
+
+	tests := []struct {
+		name   string
+		format string
+		file   string
+	}{
+		{"yaml .nan variation", "yaml", yamlFlag("    a: .nan\n", "")},
+		{"yaml .inf variation", "yaml", yamlFlag("    a: .inf\n", "")},
+		{"yaml -.inf variation", "yaml", yamlFlag("    a: -.inf\n", "")},
+		{"yaml .Inf variation", "yaml", yamlFlag("    a: .Inf\n", "")},
+		{"yaml nested variation value", "yaml", yamlFlag("    a: {x: [1, .nan]}\n", "")},
+		{"yaml metadata", "yaml", yamlFlag("    a: 1\n", "  metadata:\n    m: .inf\n")},
+		{"yaml nested metadata", "yaml", yamlFlag("    a: 1\n", "  metadata:\n    m: {n: [-.inf]}\n")},
+		{"toml nan variation", "toml", tomlFlag("a = nan\n", "")},
+		{"toml inf variation", "toml", tomlFlag("a = inf\n", "")},
+		{"toml -inf variation", "toml", tomlFlag("a = -inf\n", "")},
+		{"toml +nan variation", "toml", tomlFlag("a = +nan\n", "")},
+		{"toml nested variation value", "toml", tomlFlag("a = {x = [1.0, nan]}\n", "")},
+		{"toml metadata", "toml", tomlFlag("a = 1\n", "[bad.metadata]\nm = inf\n")},
+		{"json 1e999 variation", "json", `{"good":{"variations":{"a":1},"defaultRule":{"variation":"a"}},` +
+			`"bad":{"variations":{"a":1e999},"defaultRule":{"variation":"a"}}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flags, err := flagfile.ParseConfig([]byte(tt.file), tt.format)
+			if err != nil {
+				// a reader that refuses the number itself is as good: the flag is not served
+				return
+			}
+
+			errs := flagfile.ValidateFlags(flags)
+			require.Len(t, errs, 1, "exactly the flag with the number is refused")
+			assert.Equal(t, "bad", errs[0].Flag)
+			assert.ErrorContains(t, errs[0], "NaN or infinity")
+		})
+	}
+}

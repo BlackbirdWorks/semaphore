@@ -20,6 +20,11 @@ func FuzzFlagsRoundTrip(f *testing.F) {
 	f.Add([]byte("a: {variations: {v: 1}, defaultRule: {percentage: {v: 100}}, metadata: {k: [a, {b: ~}]}}\n"))
 	f.Add([]byte("a: {variations: {v: \"\"}, defaultRule: {variation: v}, version: 007}\n"))
 
+	// strings that a YAML encoder writes as a block scalar that its own reader refuses or changes: every string
+	// variation reads back byte for byte
+	f.Add([]byte("a: {variations: {v: \"\\ta\\nb\", w: \"\\n\\nx\"}, defaultRule: {variation: v}}\n"))
+	f.Add([]byte("a: {variations: {v: \" a\\nb\", w: \"x\\n\"}, defaultRule: {variation: v}, metadata: {k: \"\\tz\"}}\n"))
+
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > fuzzMaxInput {
 			t.Skip()
@@ -39,9 +44,9 @@ func FuzzFlagsRoundTrip(f *testing.F) {
 		require.NoError(t, err, "flags that were read are written as JSON the reader refuses: %s", asJSON)
 		requireSameJSON(t, asJSON, fromJSON, "JSON round trip")
 
-		// YAML is not written by yaml.Marshal here: it writes a string that starts with a tab or a newline as a block
-		// scalar that it reads back wrong (recorded for the other adapters), so the same JSON text is read under the
-		// YAML format, which reads JSON as YAML
+		// the same JSON text is read under the YAML format, which reads JSON as YAML: no string changes. (The relay
+		// does not write flags with yaml.Marshal: it writes a string that starts with a tab or a newline as a block
+		// scalar that it reads back wrong.)
 		fromYAML, _, err := flagspec.UnmarshalFlags(asJSON, flagspec.FormatYAML)
 		require.NoError(t, err)
 		requireSameJSON(t, asJSON, fromYAML, "the same flags read differently from YAML and from JSON")
