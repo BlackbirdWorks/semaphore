@@ -83,7 +83,12 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			{name: "toml space", format: formatTOML, literal: "2026-01-02 03:04:05", want: instantZulu},
 			{name: "toml date", format: formatTOML, literal: "2026-01-02", want: instantDay},
 			{name: "toml quoted no zone", format: formatTOML, literal: literalQuoted, want: instantZulu},
-			{name: "toml quoted offset", format: formatTOML, literal: `"2026-01-02T03:04:05+02:00"`, want: instantOffset},
+			{
+				name:    "toml quoted offset",
+				format:  formatTOML,
+				literal: `"2026-01-02T03:04:05+02:00"`,
+				want:    instantOffset,
+			},
 			{name: "toml number", format: formatTOML, literal: "1767323045", wantErr: "1767323045"},
 			{name: "toml text", format: formatTOML, literal: `"garbage"`, wantErr: errGarbage},
 		}
