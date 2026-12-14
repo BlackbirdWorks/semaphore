@@ -457,7 +457,7 @@ func (e *Engine) round(ctx context.Context, content *Content, cfg *bootstrap.Con
 		return
 	}
 
-	e.logPendingRestart(ctx, &boot, was)
+	logPendingRestart(ctx, &boot, was)
 
 	e.adoptBaseline(&boot, cfg)
 

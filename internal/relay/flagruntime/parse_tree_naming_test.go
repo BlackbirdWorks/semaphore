@@ -69,10 +69,11 @@ func TestBuilder_Build_NamesTheFlagsOfADecodeError(t *testing.T) {
 	}
 }
 
-// TestBuilder_Build_Dates reads flag files with dates through the builder, the way the relay does: a date that is not
-// read (a zone-less date-time in YAML, quoted or not, as for GO Feature Flag, whose decoders are the same) refuses the
-// file and names its flag; a unquoted date with a space is UTC; and a progressive rollout whose end is not after its
-// start is accepted as GO Feature Flag accepts it, with a warning that names the flag.
+// TestBuilder_Build_Dates reads flag files with dates through the builder, the way the relay does. A zone-less
+// date-time in YAML, quoted or not, refuses the file and names its flag: that pins what the code does today, which is
+// not the owner's rule (a date without a zone is UTC, as TOML reads it), so those rows change with the fix. An
+// unquoted date with a space is UTC, and a progressive rollout whose end is not after its start is accepted as GO
+// Feature Flag accepts it, with a warning that names the flag.
 func TestBuilder_Build_Dates(t *testing.T) {
 	t.Parallel()
 

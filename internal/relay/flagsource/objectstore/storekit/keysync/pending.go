@@ -1,10 +1,12 @@
 package keysync
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -21,12 +23,22 @@ const msgPendingDropped = "flag file: more members wait for a key than the relay
 // pendingMembers is the members of a file whose key was missing when it was read, oldest first, with the score they
 // had. The score of a member that lands later does not move (a replicated store may deliver the member before the key
 // and an older score than the sync mark leaves it outside the delta), so every delta reads these keys until they
-// appear, the member leaves the set (the count differs and the next pass is a full read, which makes the list anew) or
-// the list is full. The list is memory only: the first pass after a start is a full read.
+// appear, the member leaves the set (the count differs and the next pass is a full read, which makes the list anew),
+// the member has waited for a backstop interval or the list is full. A member that waited that long is read again by
+// the next full read only, so that one bad writer run does not cost a read of its keys at every pass for ever. The
+// list is memory only: the first pass after a start is a full read.
 type pendingMembers struct {
-	members []Member
-	// dropped is how many members the cap pushed out since the last line about it.
-	dropped int
+	members []waiting
+	// overflow is how many members the list does not follow because it is full; told is the count the last line
+	// about it gave (a stuck backlog is told once, not at every pass).
+	overflow, told int
+}
+
+// waiting is a member without a key, and when (elapsed) it was first seen so.
+type waiting struct {
+	Member
+
+	since time.Duration
 }
 
 // withPending adds the pending members of a file that the delta does not want already.
@@ -34,14 +46,21 @@ func (r *Reader) withPending(file string, want []Member) []Member {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for _, member := range r.pending[file].members {
-		if !slices.ContainsFunc(want, func(m Member) bool { return m.Key == member.Key }) {
-			want = append(want, member)
+	now := r.elapsed()
+
+	for _, w := range r.pending[file].members {
+		if r.aged(now, w) || slices.ContainsFunc(want, func(m Member) bool { return m.Key == w.Key }) {
+			continue
 		}
+
+		want = append(want, w.Member)
 	}
 
 	return want
 }
+
+// aged tells that the member has waited for a backstop interval.
+func (r *Reader) aged(now time.Duration, w waiting) bool { return now-w.since >= r.backstop }
 
 // settlePending makes the list of a file after a delta read the members want: the ones whose key was not found and
 // that the set holds no item for are pending, the ones read are not.
@@ -56,12 +75,13 @@ func (r *Reader) settlePending(
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	now := r.elapsed()
 	held := r.pending[file]
 	next := held.members[:0:0]
 
-	for _, member := range held.members {
-		if _, ok := found[strings.TrimPrefix(member.Key, prefix)]; !ok {
-			next = append(next, member)
+	for _, w := range held.members {
+		if _, ok := found[strings.TrimPrefix(w.Key, prefix)]; !ok && !r.aged(now, w) {
+			next = append(next, w)
 		}
 	}
 
@@ -70,65 +90,79 @@ func (r *Reader) settlePending(
 		_, read := found[name]
 		_, known := set.Held(name)
 
-		if !read && !known && !slices.ContainsFunc(next, func(m Member) bool { return m.Key == member.Key }) {
-			next = append(next, member)
+		if !read && !known && !slices.ContainsFunc(next, func(w waiting) bool { return w.Key == member.Key }) {
+			next = append(next, waiting{Member: member, since: now})
 		}
 	}
 
-	held.members = capPending(&held, next)
+	over := max(len(next)-maxPending, 0)
+	held.members, held.overflow = capPending(next), held.overflow+over
 	r.pending[file] = held
 }
 
-// replacePending makes the list of a file after a full read: the members of the set that have no key.
+// replacePending makes the list of a file after a full read: the members of the set that have no key, with the time
+// they were first seen so when the list held them already (the list is replaced, not added to).
 func (r *Reader) replacePending(file, prefix string, snap Snapshot, items []deltaset.Item) {
 	found := make(map[string]struct{}, len(items))
 	for _, item := range items {
 		found[item.Key] = struct{}{}
 	}
 
-	var next []Member
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	now := r.elapsed()
+	held := r.pending[file]
+
+	var next []waiting
 
 	for _, member := range snap.Members {
 		name, ok := strings.CutPrefix(member.Key, prefix)
-		if _, read := found[name]; ok && !read {
-			next = append(next, member)
+		if _, read := found[name]; !ok || read {
+			continue
+		}
+
+		w := waiting{Member: member, since: now}
+		if i := slices.IndexFunc(held.members, func(h waiting) bool { return h.Key == member.Key }); i >= 0 {
+			w.since = held.members[i].since
+		}
+
+		if !r.aged(now, w) {
+			next = append(next, w)
 		}
 	}
 
 	// oldest first, so that the cap drops the oldest
-	slices.SortStableFunc(next, func(a, b Member) int { return int(a.Score - b.Score) })
+	slices.SortStableFunc(next, func(a, b waiting) int { return cmp.Compare(a.Score, b.Score) })
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	held := r.pending[file]
-	held.members = capPending(&held, next)
+	held.overflow = max(len(next)-maxPending, 0)
+	held.members = capPending(next)
 	r.pending[file] = held
 }
 
-// capPending drops the oldest members above [maxPending] and counts them.
-func capPending(held *pendingMembers, members []Member) []Member {
+// capPending drops the oldest members above [maxPending].
+func capPending(members []waiting) []waiting {
 	if over := len(members) - maxPending; over > 0 {
-		held.dropped += over
-		members = slices.Clone(members[over:])
+		return slices.Clone(members[over:])
 	}
 
 	return members
 }
 
-// reportPending logs, after a pass has read everything, that the cap dropped members: the count, never a key.
+// reportPending logs, after a pass has read everything, that the list is full: the count, never a key, and only when
+// the count is not the one the last line gave.
 func (r *Reader) reportPending(ctx context.Context, file string) {
 	r.mu.Lock()
 	held := r.pending[file]
-	dropped := held.dropped
-	held.dropped = 0
+	over, told := held.overflow, held.told
+	held.told = over
 	r.pending[file] = held
 	r.mu.Unlock()
 
-	if dropped == 0 {
+	if over == 0 || over == told {
 		return
 	}
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, msgPendingDropped,
-		slog.String("store", r.name), slog.String("file", file), slog.Int("dropped", dropped))
+		slog.String("store", r.name), slog.String("file", file), slog.Int("dropped", over))
 }

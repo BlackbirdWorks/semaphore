@@ -44,17 +44,18 @@ type fakeSource struct {
 	// onScan runs just before the keys are listed or read (a writer between the probe and the keys).
 	onScan func(f *fakeSource)
 	// onProbe runs after the probe with the number given (from 1) answered.
-	onProbe   func(n int)
-	probeErr  error
-	scanErr   error
-	valuesErr error
-	values    map[string]string
-	scores    map[string]int64
-	asked     []string
-	probes    int
-	scans     int
-	storeNow  int64
-	mu        sync.Mutex
+	onProbe    func(n int)
+	probeErr   error
+	scanErr    error
+	valuesErr  error
+	values     map[string]string
+	scores     map[string]int64
+	asked      []string
+	valueCalls int
+	probes     int
+	scans      int
+	storeNow   int64
+	mu         sync.Mutex
 	// replica makes the probe say that the node is not a primary.
 	replica bool
 }
@@ -133,6 +134,10 @@ func (f *fakeSource) Values(
 	}
 
 	f.asked = append(f.asked, keys...)
+
+	if len(keys) > 0 {
+		f.valueCalls++
+	}
 
 	for _, key := range keys {
 		value, ok := f.values[key]
@@ -1177,4 +1182,199 @@ func TestReader_PendingMembersAreBounded(t *testing.T) {
 	assert.Len(t, src.asked, pendCap+1, "the cap of waiting members and the changed flag")
 	assert.Contains(t, logs.String(), "wait for a key")
 	assert.NotContains(t, logs.String(), "ghost")
+}
+
+// move is a pass of the writer that changes one flag far past the overlap: the sync mark moves on, and the flag that
+// moved it is the one key that every delta reads (the delta reaches from the mark less the overlap).
+func move(src *fakeSource) {
+	src.mu.Lock()
+	defer src.mu.Unlock()
+
+	src.storeNow += 10_000_000
+	src.scores[keyA] = src.storeNow - 1000
+	src.asked, src.valueCalls = nil, 0
+}
+
+// What a pass costs while members wait for their key: their keys go in the one batch of the delta (no batch of their
+// own, so no round trip more than a delta without them), up to the cap, and the cost is the one of a delta without
+// waiting members as soon as the keys land.
+func TestReader_PendingMembersCostNoExtraBatch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		waiting  int
+		landed   bool
+		wantKeys int
+	}{
+		{name: "nothing waits", wantKeys: 1},
+		{name: "one waits", waiting: 1, wantKeys: 2},
+		{name: "the cap waits", waiting: pendCap, wantKeys: pendCap + 1},
+		{name: "more than the cap wait", waiting: pendCap + 44, wantKeys: pendCap + 1},
+		{name: "the keys landed", waiting: pendCap, landed: true, wantKeys: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := newFake()
+			for i := range tt.waiting {
+				src.scores["p:ghost"+strconv.Itoa(i)] = int64(1000 + i)
+			}
+
+			reader, err := keysync.NewReader("test", src, deltaset.Config{})
+			require.NoError(t, err)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			// the first delta moves the mark past the waiting members, the second is the one measured
+			move(src)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			if tt.landed {
+				src.mu.Lock()
+				for key := range src.scores {
+					src.values[key] = valGhost
+				}
+				src.mu.Unlock()
+
+				// the delta that reads them
+				move(src)
+
+				_, err = get(t, reader, "", 1<<20)
+				require.NoError(t, err)
+			}
+
+			move(src)
+
+			_, err = get(t, reader, "", 1<<20)
+			require.NoError(t, err)
+
+			src.mu.Lock()
+			defer src.mu.Unlock()
+
+			assert.Len(t, src.asked, tt.wantKeys)
+			assert.Equal(t, 1, src.valueCalls)
+		})
+	}
+}
+
+// A member whose key never lands is followed for a backstop interval, not for ever: after that the keys are read only
+// by the full reads, and a key that lands later is served by the next one.
+func TestReader_PendingMemberAgesOut(t *testing.T) {
+	t.Parallel()
+
+	var elapsed atomic.Int64
+
+	src := newFake()
+	src.scores[keyGhost] = 1000
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{
+		Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+	})
+	require.NoError(t, err)
+
+	_, err = get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+
+	pass := func(at time.Duration) {
+		elapsed.Store(int64(at))
+		move(src)
+
+		_, passErr := get(t, reader, "", 1<<20)
+		require.NoError(t, passErr)
+	}
+
+	pass(time.Minute)
+	assert.ElementsMatch(t, []string{keyA, keyGhost}, src.asked, "the waiting member is read with the changed flag")
+
+	// a full read is due: it lists the member again, and the list keeps when it was first seen
+	pass(11 * time.Minute)
+	pass(12 * time.Minute)
+	assert.Equal(t, []string{keyA}, src.asked, "the member waited for a backstop interval: no delta reads it")
+
+	src.mu.Lock()
+	src.values[keyGhost] = valGhost
+	src.mu.Unlock()
+
+	pass(13 * time.Minute)
+
+	got, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.NotContains(t, string(got.Bytes), `"ghost"`, "only the next full read finds it")
+
+	pass(22 * time.Minute)
+
+	got, err = get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyGhost, string(got.Bytes))
+}
+
+// A backlog that stays (a writer that lists keys it never writes) is told once for its count, not at every full read.
+func TestReader_PendingBacklogIsToldOnce(t *testing.T) {
+	t.Parallel()
+
+	var elapsed atomic.Int64
+
+	src := newFake()
+	for i := range pendCap + 44 {
+		src.scores["p:ghost"+strconv.Itoa(i)] = int64(1000 + i)
+	}
+
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{
+		Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+	})
+	require.NoError(t, err)
+
+	for n := range 5 {
+		// each pass is a full read: the backstop is due again
+		elapsed.Store(int64(time.Duration(n) * 11 * time.Minute))
+
+		_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, strings.Count(logs.String(), "wait for a key"))
+	assert.Contains(t, logs.String(), "dropped=44")
+}
+
+// A waiting member that gets a new score as its key lands is wanted by the delta and by the list in the same pass: the
+// flag is served once, and the next pass has no change to report (the streams hear one change, not two).
+func TestReader_WaitingMemberWithNewScoreIsOneChange(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	src.scores[keyGhost] = 1000
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	_, err = get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+
+	move(src)
+
+	moved, err := get(t, reader, "", 1<<20)
+	require.NoError(t, err)
+
+	src.mu.Lock()
+	src.storeNow += 10_000_000
+	src.scores[keyGhost] = src.storeNow - 1000
+	src.values[keyGhost] = valGhost
+	src.mu.Unlock()
+
+	landed, err := get(t, reader, moved.ETag, 1<<20)
+	require.NoError(t, err)
+	assert.JSONEq(t, bodyGhost, string(landed.Bytes))
+
+	_, err = get(t, reader, landed.ETag, 1<<20)
+	require.ErrorIs(t, err, objectstore.ErrNotModified)
 }

@@ -1281,6 +1281,9 @@ func TestWithdrawnSetsEmitARemovedEventAndFreeTheirKeys(t *testing.T) {
 	assert.Equal(t, "c", owner.Name, "the freed key goes to the new flag set")
 }
 
+// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
+const valueNeverLogged = "value-that-must-stay-out-of-the-log"
+
 // A change that needs a restart is logged once, by name, at warn level; the same change in the next reload, and a
 // change of the admin keys alone, say nothing more.
 func TestEngineBootstrapPendingRestartIsLogged(t *testing.T) {
@@ -1292,7 +1295,7 @@ func TestEngineBootstrapPendingRestartIsLogged(t *testing.T) {
 	rig.start()
 	rig.feed(content(1, simpleObjs(t, 1)))
 
-	changed := bootstrapBase + "exporters: {e: {type: file}}\n"
+	changed := bootstrapBase + "exporters: {e: {type: file, path: " + valueNeverLogged + "}}\n"
 
 	rig.reload(bootstrapFromYAML(t, changed))
 	rig.reload(bootstrapFromYAML(t, changed))
@@ -1306,4 +1309,8 @@ func TestEngineBootstrapPendingRestartIsLogged(t *testing.T) {
 	}
 
 	assert.Equal(t, []map[string]any{{"component": "engine", "settings": []string{flagruntime.SettingExporters}}}, got)
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message+fmt.Sprint(entry.ContextMap()), valueNeverLogged, "a value is never logged")
+	}
 }
