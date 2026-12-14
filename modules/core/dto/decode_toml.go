@@ -12,19 +12,68 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/dto/internal/tomlgroups"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
-// unmarshalTOML decodes a TOML flag file into out, a pointer. The date fields are [flagspec.UTCTime], which read their
-// own TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
+// unmarshalTOML decodes a TOML flag file into its flags. The date fields are [flagspec.UTCTime], which read their own
+// TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
 // library: a date with no offset is UTC, on every server, and the library never reads a date in the zone of the machine
 // for them. A time of day is not a date. A date elsewhere (a variation of type any) keeps the form the library gives.
-func unmarshalTOML(data []byte, out any) error {
+//
+// The library looks a table up among all the tables that it has read before, by a scan of the siblings: a file of n
+// flags, one table each, costs n squared steps. A file that is made of top-level tables, each flag in a run of its own,
+// is therefore decoded in groups of [tomlGroupTables] flags, which cost n times the size of a group. The flags of a
+// group are the same as those of the whole file, since no two groups share a name. A file that does not fit this
+// shape, or a group that does not decode, is decoded whole, so that every error is the one of the whole file, with its
+// own positions.
+func unmarshalTOML(data []byte) (map[string]DTO, error) {
+	groups := tomlgroups.Cut(data, tomlGroupTables)
+	if len(groups) > 1 {
+		merged, ok := decodeTOMLGroups(groups)
+		if ok {
+			return merged, nil
+		}
+	}
+
+	flags, err := decodeTOML(data)
+
+	return flags, wrapTOML(data, err)
+}
+
+// decodeTOML decodes the text of a TOML flag file, or of a part of it, into its flags.
+func decodeTOML(data []byte) (map[string]DTO, error) {
+	var out map[string]DTO
+
 	dec := toml.NewDecoder(bytes.NewReader(data))
 	dec.EnableUnmarshalerInterface()
 
-	return wrapTOML(data, dec.Decode(out))
+	err := dec.Decode(&out)
+	if err != nil {
+		return out, fmt.Errorf("%w", err)
+	}
+
+	return out, nil
 }
+
+// decodeTOMLGroups decodes each group and puts their flags together. It reports false when a group does not decode.
+func decodeTOMLGroups(groups [][]byte) (map[string]DTO, bool) {
+	merged := make(map[string]DTO)
+
+	for _, group := range groups {
+		part, err := decodeTOML(group)
+		if err != nil {
+			return nil, false
+		}
+
+		maps.Copy(merged, part)
+	}
+
+	return merged, true
+}
+
+// tomlGroupTables is the number of flags that one group of the decoding of a TOML file holds.
+const tomlGroupTables = 64
 
 // wrapTOML is err, which the decoder of the library gave for data, with its message and its type kept (and the flag
 // key).

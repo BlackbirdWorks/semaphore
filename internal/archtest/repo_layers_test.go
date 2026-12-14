@@ -142,6 +142,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/segment", Layer: layerDomain},
 		{Path: "modules/core/clock", Layer: layerDomain},
 		{Path: "modules/core/dto", Layer: layerDomain},
+		{Path: "modules/core/dto/internal/tomlgroups", Layer: layerDomain},
 		{Path: "modules/core/evalcore", Layer: layerDomain},
 		{Path: "modules/core/evaluation", Layer: layerDomain},
 		{Path: "modules/core/ffcontext", Layer: layerDomain},

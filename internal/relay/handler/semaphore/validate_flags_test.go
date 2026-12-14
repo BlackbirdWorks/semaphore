@@ -424,6 +424,18 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			},
 		},
 		{
+			name: "yaml map key that JSON cannot carry in a variation", contentType: applicationYaml,
+			body:       "f:\n  variations: {a: {~: x}, b: {2.5: y}}\n  defaultRule: {variation: a}\n",
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{
+					Flag: "f",
+					Message: "validating the flag: variation a: a map key that JSON cannot carry " +
+						"(only a string or an integer can be one)",
+				},
+			},
+		},
+		{
 			name: "yaml anchor and merge key are not duplicates", contentType: applicationYaml,
 			body:       "base: &b\n" + goodYAML + "f:\n  <<: *b\n  defaultRule: {variation: b}\n",
 			wantStatus: http.StatusOK,
