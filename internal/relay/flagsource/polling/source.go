@@ -55,7 +55,11 @@ type Source struct {
 	seq atomic.Uint64
 	// disagreed counts the objects whose read did not give the marker of the listing, once for each pass.
 	disagreed atomic.Uint64
-	shaped    uint64
+	// rereads counts the reads that the stores repeated because a value changed while it was read; rereadsExhausted the
+	// object reads that ended because it kept changing, once for each object and pass.
+	rereads          atomic.Uint64
+	rereadsExhausted atomic.Uint64
+	shaped           uint64
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev uint64
 	// emitMu orders what the lanes send: the events of a lane and the end of its pass go out together.
@@ -391,6 +395,8 @@ func (s *Source) Stats() flagsource.Stats {
 
 	out := s.stats
 	out.Disagreements = s.disagreed.Load()
+	out.Rereads = s.rereads.Load()
+	out.RereadsExhausted = s.rereadsExhausted.Load()
 	lanes := s.sortedLanes()
 
 	var failedAt time.Time

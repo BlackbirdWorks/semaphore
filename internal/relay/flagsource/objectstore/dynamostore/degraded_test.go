@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -336,28 +337,31 @@ func TestStore_Get_RequestTimeoutIsPerCall(t *testing.T) {
 	}
 }
 
-// A call that takes longer than the request timeout fails the read with the deadline, after calls that were fast.
+// A call that takes longer than the request timeout fails the read with the deadline, after calls that were fast. The
+// test runs in a `testing/synctest` bubble: the timeout is read from the clock of the bubble, which moves only when
+// every goroutine waits, so the fast calls take no time however busy the machine is.
 func TestStore_Get_CallOverTheTimeout(t *testing.T) {
 	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		env := newBubbleEnv()
+		env.srv.SetPageItems(1)
 
-	env := newDeltaEnv(t)
-	env.srv.SetPageItems(1)
+		for _, name := range []string{"a", "b", "c", "d"} {
+			env.put(t, flagItem(deltaFileKey, name, name, at(updBase), 0))
+		}
 
-	for _, name := range []string{"a", "b", "c", "d"} {
-		env.put(t, flagItem(deltaFileKey, name, name, at(updBase), 0))
-	}
+		env.srv.StallFrom(3)
 
-	env.srv.StallFrom(3)
+		got := getFile(t, env.storeOn(t, dynamostore.WithRequestTimeout(300*time.Millisecond)), "")
+		require.ErrorIs(t, got.err, context.DeadlineExceeded)
 
-	got := getFile(t, env.storeOn(t, dynamostore.WithRequestTimeout(300*time.Millisecond)), "")
-	require.ErrorIs(t, got.err, context.DeadlineExceeded)
+		var fetch *objectstore.FetchError
 
-	var fetch *objectstore.FetchError
-
-	require.ErrorAs(t, got.err, &fetch)
-	assert.True(t, fetch.Retryable)
-	assert.Len(t, env.srv.Requests(), 3, "the read stops at the call that was held")
-	assert.Equal(t, 1, env.spy.endedRequests(), "the held call ended by its own deadline")
+		require.ErrorAs(t, got.err, &fetch)
+		assert.True(t, fetch.Retryable)
+		assert.Len(t, env.srv.Requests(), 3, "the read stops at the call that was held")
+		assert.Equal(t, 1, env.spy.endedRequests(), "the held call ended by its own deadline")
+	})
 }
 
 // A table that never ends (pages with a cursor and no item) is read page after page: an empty page does not end the
