@@ -30,8 +30,10 @@ func TestProvider_Contains_AConnectionLostIsOpenedAgainWhateverTheCallTimeout(t 
 	tests := []struct {
 		name      string
 		handshake time.Duration
+		connect   time.Duration
 	}{
 		{name: "no handshake time"},
+		{name: "a connect timeout set", connect: time.Second, handshake: 3 * callBound},
 		{name: "a handshake under the call timeout", handshake: callBound / 2},
 		{name: "a handshake over the call timeout", handshake: 3 * callBound},
 	}
@@ -42,6 +44,7 @@ func TestProvider_Contains_AConnectionLostIsOpenedAgainWhateverTheCallTimeout(t 
 
 			srv := loaded(t)
 			clientOpt := srv.clientOption()
+			clientOpt.Dialer.Timeout = tt.connect
 			dial := clientOpt.DialCtxFn
 			lost := make(chan struct{})
 

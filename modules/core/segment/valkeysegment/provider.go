@@ -1383,11 +1383,7 @@ func (p *Provider) redial(ctx context.Context) {
 		return
 	}
 
-	if !p.admit() {
-		p.redialing.Store(false)
-
-		return
-	}
+	p.inflight.Add() // the call that got here is admitted: Shutdown waits for the redial too
 
 	go func() {
 		defer p.inflight.Done()
