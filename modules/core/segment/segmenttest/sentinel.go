@@ -30,6 +30,8 @@ const (
 	sentinelReadyWithin    = 60 * time.Second
 	sentinelFailoverWithin = 60 * time.Second
 	sentinelPoll           = 100 * time.Millisecond
+	sentinelChargeCap      = time.Second
+	sentinelHostLimit      = 10 * time.Minute
 	sentinelCount          = 3
 	dataNodes              = 2
 	replicaWaitMs          = 200
@@ -43,6 +45,8 @@ const (
 	rangeFileLimit         = 64
 	maxOutput              = 1 << 20
 	replicaPIDFile         = "/tmp/replica.pid"
+	diagnoseLimit          = 8 << 10
+	diagnoseWithin         = 10 * time.Second
 )
 
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
@@ -260,18 +264,45 @@ func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
 	return client
 }
 
-// AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment.
-func (*Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
+// AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment: the
+// replica acknowledged the writes (WAIT) AND its own link is up and it holds as many keys as the master. The WAIT alone
+// is not enough: a replica can acknowledge while its main thread has not yet loaded the data it downloaded, and a
+// replica frozen then (as [Sentinel.FreezeReplica] does) and promoted later serves an empty data set.
+func (s *Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
 	tb.Helper()
+
+	replica := redis.NewClient(&redis.Options{
+		Addr: net.JoinHostPort("127.0.0.1", s.ReplicaPort), Password: s.opts.DataPassword, MaxRetries: -1,
+		DialTimeout: time.Second, ReadTimeout: time.Second, DisableIdentity: true,
+	})
+
+	tb.Cleanup(func() { _ = replica.Close() })
 
 	require.Eventually(tb, func() bool {
 		acked, err := admin.Do(context.Background(), "WAIT", 1, replicaWaitMs).Int()
+		if err != nil || acked < 1 {
+			return false
+		}
 
-		return err == nil && acked >= 1
+		want, err := admin.DBSize(context.Background()).Result()
+		if err != nil {
+			return false
+		}
+
+		got, err := replica.DBSize(context.Background()).Result()
+		if err != nil || got != want {
+			return false
+		}
+
+		info, err := replica.Info(context.Background(), "replication").Result()
+
+		return err == nil && strings.Contains(info, "master_link_status:up")
 	}, sentinelReadyWithin, sentinelPoll, "the replica did not get the writes")
 }
 
-// StopMaster shuts the master down without saving: its port stops answering at once, as a crashed node's does.
+// StopMaster shuts the master down without saving and without waiting for a lagging replica (NOW; a frozen replica lags
+// for ever, and a plain SHUTDOWN holds the master for shutdown-timeout, 10 s): its port stops answering
+// at once, as a crashed node's does.
 func (s *Sentinel) StopMaster(tb testing.TB) {
 	tb.Helper()
 
@@ -282,7 +313,7 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 		cmd = append(cmd, "-a", s.opts.DataPassword, "--no-auth-warning")
 	}
 
-	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave"))
+	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave", "now"))
 	require.NoError(tb, err)
 
 	body, _ := boundedio.Read(out, maxOutput)
@@ -319,9 +350,44 @@ func (s *Sentinel) FreezeReplica(tb testing.TB) {
 	}
 }
 
-// ThawReplica lets the replica run again (SIGCONT), so that the sentinels can promote it.
+// ThawReplica lets the replica run again (SIGCONT), so that the sentinels can promote it. It first waits until every
+// sentinel counts the master down (s_down) and agrees on it (o_down): a sentinel skips a replica that has been cut off
+// from its master for longer than ten times down-after-milliseconds plus the time the master has been down in its own
+// view, so a replica that notices the loss of the master before the sentinels do (a sentinel that is stalled, or in
+// TILT mode, under load) is not a candidate for good. Thawed after the sentinels count the master down, the replica's
+// time cut off is always shorter than that. The first election is then over (it aborts with no good replica while
+// the replica is frozen) and the next one, after twice the failover timeout, finds the replica.
+//
+// Why no schedule makes the replica stale: a frozen replica cannot see the master's connection close, so its own
+// cut-off clock (master_link_down_since_seconds) starts when it runs again, at the thaw, never at the stop, and the
+// time it spent frozen before the stop is not counted. At the thaw every sentinel has had the master down for some
+// time d > 0, so the replica's cut-off time is at most the time since the thaw, which stays below
+// down-after-milliseconds*10 + d (10 s + d here) at every later moment: the margin is the 10 s, whatever the length of
+// the freeze, and the load of the host moves both clocks alike.
+//
+// The limit that remains is the host itself: a host that stalls puts every sentinel in TILT mode, and no sentinel takes
+// a decision for 30 s after each stall. The waits of this helper therefore do not count the polls in which a sentinel
+// reports TILT (see awaitHealthy), so a stalled host lengthens the test and never fails it; a host that never stops
+// stalling ends the wait after ten minutes, and the dump of the failed wait (sentinel_tilt in INFO sentinel,
+// master-link-down-time against down-after-milliseconds*10 plus the master's s-down-time) says whether it was that. No
+// wait is retried.
 func (s *Sentinel) ThawReplica(tb testing.TB) {
 	tb.Helper()
+
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+
+		tb.Cleanup(func() { _ = client.Close() })
+
+		s.awaitHealthy(tb, func() bool {
+			master, err := client.Master(context.Background(), s.MasterName).Result()
+			if err != nil {
+				return false
+			}
+
+			return strings.Contains(master["flags"], "s_down") && strings.Contains(master["flags"], "o_down")
+		}, "the sentinel "+addr+" did not count the stopped master down")
+	}
 
 	s.signalReplica(tb, "CONT")
 }
@@ -333,7 +399,13 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 
 	var got string
 
-	require.Eventually(tb, func() bool {
+	tb.Cleanup(func() {
+		if tb.Failed() {
+			tb.Logf("what the sentinels and the replica report:\n%s", s.diagnose())
+		}
+	})
+
+	s.awaitHealthy(tb, func() bool {
 		addr, err := s.MasterAddr(context.Background())
 		if err != nil || addr == old {
 			return false
@@ -342,9 +414,57 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 		got = addr
 
 		return true
-	}, sentinelFailoverWithin, sentinelPoll, "the sentinels did not promote a new master")
+	}, "the sentinels did not promote a new master")
 
 	return got
+}
+
+// awaitHealthy polls cond until it holds. It fails the test when sentinelFailoverWithin of healthy time has passed: a
+// poll counts toward it only when no sentinel reports TILT mode at its start and end, and at most sentinelChargeCap per
+// poll. A sentinel in TILT takes no decision for 30 s after each stall of its host (a timer that runs more than 2 s
+// late), so the time of a stalled host is not time in which a failover could have happened; the sentinels' own report
+// tells it, not a longer clock. sentinelHostLimit ends the wait of a host that never stops stalling.
+func (s *Sentinel) awaitHealthy(tb testing.TB, cond func() bool, msg string) {
+	tb.Helper()
+
+	var spent time.Duration
+
+	begin := time.Now()
+
+	for spent < sentinelFailoverWithin && time.Since(begin) < sentinelHostLimit {
+		tiltBefore := s.inTilt()
+		tick := time.Now()
+
+		if cond() {
+			return
+		}
+
+		_ = ctxwait.Sleep(context.Background(), sentinelPoll)
+
+		if !tiltBefore && !s.inTilt() {
+			spent += min(time.Since(tick), sentinelChargeCap)
+		}
+	}
+
+	require.FailNow(tb, "condition never satisfied", "%s (healthy time %s, wall time %s)", msg, spent,
+		time.Since(begin))
+}
+
+// inTilt tells whether any sentinel reports TILT mode (INFO sentinel: sentinel_tilt:1).
+func (s *Sentinel) inTilt() bool {
+	for _, addr := range s.Addrs {
+		client := s.SentinelClient(addr)
+		cmd := redis.NewStringCmd(context.Background(), "info", "sentinel")
+		err := client.Process(context.Background(), cmd)
+
+		_ = client.Close()
+
+		if err == nil && strings.Contains(cmd.Val(), "sentinel_tilt:1") {
+			return true
+		}
+	}
+
+	return false
 }
 
 // script is the shell script that starts the five processes.
@@ -455,4 +575,55 @@ func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
 
 	body, _ := boundedio.Read(out, maxOutput)
 	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
+}
+
+// diagnose is what every sentinel and the replica report about the deployment, for the log of a failed wait: the
+// sentinels' view of the master, the replicas and the other sentinels, and the replication state of the replica. It is
+// bounded, and holds no password (the login is passed to the tool, not printed).
+func (s *Sentinel) diagnose() string {
+	cli := strings.Replace(s.opts.Server, "-server", "-cli", 1)
+
+	var out strings.Builder
+
+	run := func(port string, login []string, args ...string) {
+		cmd := append([]string{"timeout", "5", cli, "-p", port}, login...)
+		cmd = append(cmd, args...)
+		_, _ = fmt.Fprintf(&out, "--- %s:%s %s\n", "127.0.0.1", port, strings.Join(args, " "))
+
+		ctx, cancel := context.WithTimeout(context.Background(), diagnoseWithin)
+		defer cancel()
+
+		_, body, err := s.container.Exec(ctx, cmd)
+		if err != nil {
+			_, _ = fmt.Fprintf(&out, "exec: %v\n", err)
+
+			return
+		}
+
+		text, _ := boundedio.Read(body, diagnoseLimit)
+		_, _ = out.Write(text)
+	}
+
+	sentinelLogin := []string{"--no-auth-warning"}
+	if s.opts.SentinelPassword != "" {
+		sentinelLogin = append(sentinelLogin, "--user", s.opts.SentinelUser, "--pass", s.opts.SentinelPassword)
+	}
+
+	dataLogin := []string{"--no-auth-warning"}
+	if s.opts.DataPassword != "" {
+		dataLogin = append(dataLogin, "-a", s.opts.DataPassword)
+	}
+
+	for _, addr := range s.Addrs {
+		_, port, _ := net.SplitHostPort(addr)
+		run(port, sentinelLogin, "sentinel", "master", s.MasterName)
+		run(port, sentinelLogin, "sentinel", "replicas", s.MasterName)
+		run(port, sentinelLogin, "sentinel", "sentinels", s.MasterName)
+		run(port, sentinelLogin, "info", "sentinel")
+	}
+
+	run(s.ReplicaPort, dataLogin, "info", "replication")
+	run(s.ReplicaPort, dataLogin, "role")
+
+	return out.String()
 }
