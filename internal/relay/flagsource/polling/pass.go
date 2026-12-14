@@ -1038,13 +1038,14 @@ func (s *lane) noteTouched(lists ...[]want) {
 	s.mu.Unlock()
 }
 
-// escapeUnreadable writes the characters that the JSON encoder leaves as they are and the YAML reader refuses (DEL, the
-// C1 controls but NEL, and the two non-characters at the end of the plane) as \u escapes, which both read.
+// escapeUnreadable writes the characters that the JSON encoder leaves as they are and the YAML reader refuses or
+// changes (DEL, the C1 controls, NEL is read as a space, and the two last non-characters) as \u escapes, which both
+// read.
 func escapeUnreadable(body []byte) []byte {
 	var out bytes.Buffer
 
 	for _, char := range string(body) {
-		if char == 0x7f || (char >= 0x80 && char <= 0x9f && char != 0x85) || char == 0xfffe || char == 0xffff {
+		if char == 0x7f || (char >= 0x80 && char <= 0x9f) || char == 0xfffe || char == 0xffff {
 			fmt.Fprintf(&out, `\u%04x`, char)
 
 			continue

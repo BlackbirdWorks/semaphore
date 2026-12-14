@@ -91,12 +91,17 @@ func checkReaders(t *testing.T, key string, request map[string]any, built *ffcon
 	copied := built.ToMap()
 	assert.Equal(t, key, copied["targetingKey"], "the copy does not carry the targeting key of the context")
 
-	copied["added-by-the-test"] = true
+	added := "added-by-the-test"
+	for _, present := copied[added]; present; _, present = copied[added] {
+		added += "_"
+	}
+
+	copied[added] = true
 
 	after, err := jsonkit.Marshal(built.GetCustom())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(before), string(after), "a reader changed the attributes of the context")
-	assert.NotContains(t, built.GetCustom(), "added-by-the-test", "ToMap is not a copy")
+	assert.NotContains(t, built.GetCustom(), added, "ToMap is not a copy")
 
 	_, legacy := request[ffcontext.LegacyReservedKey]
 	assert.Equal(t, legacy, protected.UsedLegacyKey, "the legacy reserved key is reported wrong")

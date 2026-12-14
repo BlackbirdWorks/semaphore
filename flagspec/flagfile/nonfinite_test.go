@@ -48,6 +48,14 @@ func TestValidateFlags_NonFiniteNumber(t *testing.T) {
 		{"toml +nan variation", fileTOML, tomlFlag("a = +nan\n", "")},
 		{"toml nested variation value", fileTOML, tomlFlag("a = {x = [1.0, nan]}\n", "")},
 		{"toml metadata", fileTOML, tomlFlag("a = 1\n", "[bad.metadata]\nm = inf\n")},
+		{"toml disabled rule percentage", fileTOML, tomlFlag("a = 1\nb = 2\n",
+			"[[bad.targeting]]\nname = \"r\"\nquery = 'key eq \"x\"'\ndisable = true\n"+
+				"[bad.targeting.percentage]\na = nan\nb = 100.0\n")},
+		{"toml default rule percentage", fileTOML, tomlFlag("a = 1\nb = 2\n",
+			"[bad.defaultRule.percentage]\na = inf\nb = 100.0\n")},
+		{"toml progressive rollout percentage", fileTOML, tomlFlag("a = 1\nb = 2\n",
+			"[bad.defaultRule.progressiveRollout.initial]\nvariation = \"a\"\npercentage = nan\n"+
+				"date = 2030-01-01T00:00:00Z\n")},
 		{"toml scheduled step variation", fileTOML, tomlFlag("a = 1\n",
 			"[[bad.scheduledRollout]]\ndate = 2031-01-01T00:00:00Z\n[bad.scheduledRollout.variations]\nc = nan\n")},
 		{"toml scheduled step metadata", fileTOML, tomlFlag("a = 1\n",

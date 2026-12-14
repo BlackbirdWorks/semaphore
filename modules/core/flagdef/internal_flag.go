@@ -881,14 +881,20 @@ func (f *InternalFlag) checkFinite() error {
 		}
 	}
 
+	// a disabled rule is skipped by the rule validation, and still reaches the answers
+	err := rulesFinite(f.GetRules(), f.DefaultRule)
+	if err != nil {
+		return err
+	}
+
 	if f.Scheduled == nil {
 		return nil
 	}
 
 	for i := range *f.Scheduled {
-		err := stepFinite(&(*f.Scheduled)[i])
-		if err != nil {
-			return fmt.Errorf("scheduled step %d: %w", i, err)
+		stepErr := stepFinite(&(*f.Scheduled)[i])
+		if stepErr != nil {
+			return fmt.Errorf("scheduled step %d: %w", i, stepErr)
 		}
 	}
 
@@ -911,14 +917,14 @@ func stepFinite(step *ScheduledStep) error {
 		}
 	}
 
-	return stepRulesFinite(step)
+	return rulesFinite(step.GetRules(), step.DefaultRule)
 }
 
-// stepRulesFinite refuses a percentage of a rule of the step that is NaN or infinite.
-func stepRulesFinite(step *ScheduledStep) error {
-	rules := step.GetRules()
-	if step.DefaultRule != nil {
-		rules = append(rules, *step.DefaultRule)
+// rulesFinite refuses a percentage of a rule or of the default rule that is NaN or infinite, in the rule or in its
+// progressive rollout.
+func rulesFinite(rules []Rule, defaultRule *Rule) error {
+	if defaultRule != nil {
+		rules = append(slices.Clone(rules), *defaultRule)
 	}
 
 	for i := range rules {

@@ -62,7 +62,7 @@ func FuzzDecodeSetFile(f *testing.F) {
 		written, err := jsonkit.Marshal(file)
 		require.NoError(t, err)
 
-		// the JSON encoder leaves DEL, the C1 controls (but NEL) and the two last non-characters as they are, and the
+		// the JSON encoder leaves DEL, the C1 controls and the two last non-characters as they are, and the
 		// YAML reader refuses them there: the bootstrap flag set escapes them (see the polling package)
 		if strings.ContainsFunc(string(written), unreadable) {
 			return
@@ -79,5 +79,5 @@ func FuzzDecodeSetFile(f *testing.F) {
 }
 
 func unreadable(char rune) bool {
-	return char == 0x7f || (char >= 0x80 && char <= 0x9f && char != 0x85) || char == 0xfffe || char == 0xffff
+	return char == 0x7f || (char >= 0x80 && char <= 0x9f) || char == 0xfffe || char == 0xffff
 }
