@@ -173,10 +173,12 @@ func TestConnection_Retry(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{
-			name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n", wantErr: bootstrap.ErrInvalidDuration,
+			name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n",
+			wantErr: bootstrap.ErrInvalidDuration,
 		},
 		{
-			name: "zero backoff written", doc: valkey + "    retry: {backoff: 0s}\n", wantErr: bootstrap.ErrInvalidDuration,
+			name: "zero backoff written", doc: valkey + "    retry: {backoff: 0s}\n",
+			wantErr: bootstrap.ErrInvalidDuration,
 		},
 		{
 			name: "too long a backoff", doc: valkey + "    retry: {backoff: 11s}\n",
