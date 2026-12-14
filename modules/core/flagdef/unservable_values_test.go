@@ -55,7 +55,11 @@ func TestInternalFlag_IsValid_UnservableValues(t *testing.T) {
 		},
 		{name: "a typed map with a boolean key", value: map[bool]any{true: 1}, wantErr: unencodableText},
 		{name: "a NaN behind a pointer", value: new(math.NaN()), wantErr: unencodableText},
-		{name: "a date out of the range of JSON", value: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), wantErr: unencodableText},
+		{
+			name:    "a date out of the range of JSON",
+			value:   time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC),
+			wantErr: unencodableText,
+		},
 		{name: "a nil pointer", value: (*float64)(nil)},
 		{name: "a typed list", value: []string{"a", "b"}},
 		{name: "a typed map of strings", value: map[string]string{"a": "b"}},
