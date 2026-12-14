@@ -1,6 +1,7 @@
 package segmentstore
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -26,6 +27,9 @@ type Kind interface {
 type Env struct {
 	// Connection is the name of the connection that the plan is for.
 	Connection string
+	// Logger (optional) is the logger of the relay: a kind that works off the request path (a reconnect) writes its
+	// lines to it. Nil means the default logger.
+	Logger *slog.Logger
 	// Tracing are the OpenTelemetry providers that the client is built with; the zero value is tracing off.
 	Tracing tracing.Providers
 	// Secrets reads the secrets and the files of the connection.

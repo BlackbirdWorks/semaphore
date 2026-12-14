@@ -99,7 +99,8 @@ type Options struct {
 	// one node, the primary, and only the calls without a transaction read from replicas. [New] cannot see the
 	// replica reads of its client: it defaults to on.
 	Atomic *bool
-	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
+	// Logger (optional) receives the INFO line of the replica default of Atomic and the lines of the background
+	// reconnects. Nil discards the first, and the second go to the logger of the context (the default logger).
 	Logger *slog.Logger
 	// Tracing (optional) is the tracer provider of the relay. The provider starts the work that it does for itself, off
 	// the evaluation that causes it (the try of the transaction), as the root span of a background pass, never as a

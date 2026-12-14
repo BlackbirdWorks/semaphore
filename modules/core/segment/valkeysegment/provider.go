@@ -71,6 +71,8 @@ type Provider struct {
 	metaCheck recheck
 	txCheck   recheck
 
+	// logger is Options.Logger: the lines of the work off the request path go to it. Nil means the logger of the context.
+	logger *slog.Logger
 	// reconnects counts the reconnects, see reviveAfter.
 	reconnects *ReconnectStats
 	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
@@ -133,6 +135,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		tracing:  opts.Tracing,
 
 		reconnects: opts.Reconnects,
+		logger:     opts.Logger,
 		revive: reconnectState{
 			bound: cmpDuration(opts.ConnectTimeout, valkey.DefaultDialTimeout), stop: make(chan struct{}),
 		},
@@ -1421,8 +1424,8 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 
 	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
-	again := slices.Clone(lookups) // the caller owns the slice once Contains returns
-	own := context.WithoutCancel(ctx)
+	again := slices.Clone(lookups)                           // the caller owns the slice once Contains returns
+	own := logctx.With(context.WithoutCancel(ctx), p.logger) // the logger of the relay when there is one
 
 	panicguard.Go(own, "valkey segment reconnect", func() {
 		defer p.inflight.Done()

@@ -175,7 +175,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 		out.retry = DefaultRetryInterval
 	}
 
-	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets}
+	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets, Logger: opts.Logger}
 
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
@@ -495,7 +495,22 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 // Init, which the relay runs once off the request path (see [lazyBinding.Init]). It does not stop the store: the
 // connection owns it.
 func (l *lazyBinding) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: l, Health: l}
+	return segment.Capabilities{Initializer: l, Health: l, Reconnect: l}
+}
+
+// Reconnects implements [segment.ReconnectReporter]: the counts of the store behind the binding, zero for a binding
+// that is not connected yet or whose store reopens no connection itself.
+func (l *lazyBinding) Reconnects() segment.Reconnects {
+	b := l.inner.Load()
+	if b == nil || b.Provider == nil {
+		return segment.Reconnects{}
+	}
+
+	if reporter := b.Provider.Capabilities().Reconnect; reporter != nil {
+		return reporter.Reconnects()
+	}
+
+	return segment.Reconnects{}
 }
 
 // Init implements [segment.Initializer]: it runs the Init of the store behind the binding when it has one (the
