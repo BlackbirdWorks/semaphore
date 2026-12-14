@@ -95,3 +95,77 @@ func TestSource_Stats_Rereads(t *testing.T) {
 		})
 	}
 }
+
+// repeatingList is a lister that reads again in a listing, as a store does that reads the content of the keys for
+// their markers: each listing repeats itself repeats times, and ends as the store gives up when exhausted is set.
+type repeatingList struct {
+	*memStore
+
+	repeats   int
+	exhausted bool
+}
+
+func (r *repeatingList) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	for range r.repeats {
+		objectstore.CountReread(ctx)
+	}
+
+	if r.exhausted {
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err: errDown, Reason: objectstore.ReasonChanging, Retryable: true,
+		}
+	}
+
+	page, err := r.memStore.List(ctx, req)
+	if err != nil {
+		return page, fmt.Errorf("list: %w", err)
+	}
+
+	return page, nil
+}
+
+// The repeated reads of a listing count as the ones of a read, and a listing that gives up is an exhausted read: once
+// for each pass and prefix.
+func TestSource_Stats_RereadsOfAListing(t *testing.T) {
+	t.Parallel()
+
+	type want struct {
+		rereads   uint64
+		exhausted uint64
+	}
+
+	tests := []struct {
+		name      string
+		repeats   int
+		passes    int
+		exhausted bool
+		want      want
+	}{
+		{name: "repeats that end steady", repeats: 2, passes: 1, want: want{rereads: 2}},
+		{name: "a listing that gives up", repeats: 3, passes: 1, exhausted: true, want: want{3, 1}},
+		{name: "each pass counts its own", repeats: 1, passes: 3, exhausted: true, want: want{3, 3}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			inner := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+			lister := &repeatingList{memStore: inner, repeats: tt.repeats, exhausted: tt.exhausted}
+
+			src, err := polling.New(&polling.Config{
+				Backends: map[string]polling.Backend{connSrc: {Store: inner, Lister: lister}},
+				Sources:  []polling.SourceSpec{sourceSpec()},
+			})
+			require.NoError(t, err)
+
+			for range tt.passes {
+				_, _ = pass(t, src)
+			}
+
+			stats := src.Stats()
+
+			assert.Equal(t, tt.want, want{rereads: stats.Rereads, exhausted: stats.RereadsExhausted})
+		})
+	}
+}

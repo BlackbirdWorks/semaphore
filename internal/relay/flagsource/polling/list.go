@@ -283,6 +283,8 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 		case errors.Is(err, objectstore.ErrNotFound):
 			s.confirmAbsent(ctx, lists, connection, memo, key)
 		default:
+			s.countExhausted(err)
+
 			lists.refused[memo] = struct{}{}
 		}
 
@@ -292,6 +294,8 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 	// the keys are sorted: the key itself, when it exists, comes before every other key that starts with it
 	page, err := backend.Lister.List(ctx, objectstore.ListRequest{Prefix: key, Limit: 1})
 	if err != nil {
+		s.countExhausted(err)
+
 		lists.refused[memo] = struct{}{}
 
 		return
@@ -381,6 +385,7 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 		if err != nil {
 			got.err = err
 
+			s.countExhausted(err)
 			s.keepPartial(memo, err, token, got.entries)
 
 			break
