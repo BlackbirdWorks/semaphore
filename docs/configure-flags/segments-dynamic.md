@@ -54,7 +54,8 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
   `a segment store fails` line, only when its lookups fail or every set that was tried fails because the store does.
 - **Cold start.** A lookup that arrives while the first connection to the store is being made waits for it, at most
   `connections.<name>.lookupTimeout` (default 100ms) and the call timeout of the resolver
-  (`segments.resolver.callTimeout`, default 2s). Then it answers as a store that is down does (not a member with
+  (`segments.resolver.callTimeout`, default 2s). The same two bound every lookup later: the evaluation waits, for each connection it
+  needs (the connections are asked one after the other), for the smaller of them, also when the store client blocks where its timeout does not reach (a Valkey that stalls). Then it answers as a store that is down does (not a member with
   `STORE_ERROR`). `/readyz` waits for the first dial of every store the served generation needs, unless
   `segments.waitForStores` is `false` (see [Probes](../relay-proxy/probes.md)). One dial attempt is bounded by
   `timeouts.connect` (plus `timeouts.read` for `redis`).

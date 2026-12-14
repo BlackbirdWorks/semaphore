@@ -61,6 +61,7 @@ func TestObservers_PerConnectionSeries(t *testing.T) {
 	audiences.ObserveSegment(resolver.SegmentObservation{
 		Segment: "secret-segment-name", Unknown: 2, Failure: resolver.ReasonCircuitOpen,
 	})
+	audiences.ObserveSegment(resolver.SegmentObservation{Segment: "x", Unknown: 3, Failure: resolver.ReasonTimeout})
 	other.ObserveCall(resolver.CallObservation{Lookups: 1, Hits: 1, Duration: 10 * time.Second})
 
 	got := gather(t, obs)
@@ -74,6 +75,8 @@ func TestObservers_PerConnectionSeries(t *testing.T) {
 		"semaphore_segment_lookups_total{connection=other-store,result=hit}":           1,
 		"semaphore_segment_unknown_total{connection=audiences,reason=circuit_open}":    2,
 		"semaphore_segment_unknown_total{connection=audiences,reason=store}":           0,
+		"semaphore_segment_unknown_total{connection=audiences,reason=timeout}":         3,
+		"semaphore_segment_unknown_total{connection=other-store,reason=timeout}":       0,
 		"semaphore_segment_lookup_duration_seconds{connection=audiences}":              1,
 		"semaphore_segment_lookup_duration_seconds{connection=other-store}":            1,
 	} {

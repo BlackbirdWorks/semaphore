@@ -403,7 +403,7 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 	// above the timeout: 400 ms in each direction
 	env.proxy.SetDelay(4 * delay * 2)
 
-	before, _ := env.metric(t, "semaphore_segment_unknown_total", map[string]string{"reason": "store"})
+	before, _ := env.metric(t, "semaphore_segment_unknown_total", map[string]string{"reason": "timeout"})
 
 	for range 5 {
 		got, took, err := env.timed(lookupFlag, env.key())
@@ -416,8 +416,8 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 		assert.LessOrEqual(t, took, evalBound, "%s", rowGoneUncached)
 	}
 
-	after, _ := env.metric(t, "semaphore_segment_unknown_total", map[string]string{"reason": "store"})
-	assert.GreaterOrEqual(t, after-before, 5.0, "each lookup that timed out is counted as unknown, reason store")
+	after, _ := env.metric(t, "semaphore_segment_unknown_total", map[string]string{"reason": "timeout"})
+	assert.GreaterOrEqual(t, after-before, 5.0, "each lookup that timed out is counted as unknown, reason timeout")
 
 	snap, err := env.eval(snapFlag, "alice")
 	require.NoError(t, err)

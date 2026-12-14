@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -392,7 +393,11 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			case pnd.flt.err != nil:
 				accs.storeFault = true
 
-				accs.of(pnd.sst.name).mark(ReasonStore)
+				if isTimeout(pnd.flt.err) {
+					accs.of(pnd.sst.name).mark(ReasonTimeout) // the store gave up at its own deadline
+				} else {
+					accs.of(pnd.sst.name).mark(ReasonStore)
+				}
 
 				storeErrs = appendOnce(storeErrs, pnd.flt.err)
 			case pnd.flt.state == segment.Unknown:
@@ -401,7 +406,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 		case flightTimedOut:
 			accs.storeFault = true
 
-			accs.of(pnd.sst.name).mark(ReasonWaiting)
+			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
 			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, cause))
 		case callerGone:
@@ -428,6 +433,11 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 	}
 
 	return joinCauses(storeErrs, waitErrs)
+}
+
+// isTimeout reports whether a store ended a call at a deadline: its own timeout or the one of the shared call.
+func isTimeout(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded)
 }
 
 // appendOnce adds an error unless the same one is there: the lookups of a call share its error.
@@ -1356,6 +1366,7 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
+	obs.StoreFailed = obs.StoreCalls > 0 && accs.storeFault
 	r.observer.ObserveCall(*obs)
 }
 
@@ -1428,6 +1439,8 @@ func (r *Resolver) prepare(
 
 	shared, refusal := r.register(ctx, pend, now, obs, accs)
 	if shared != nil {
+		obs.StoreCalls = 1 // the only call to the store that this caller makes: one batch for all its misses
+
 		r.start(shared, pend)
 	}
 
