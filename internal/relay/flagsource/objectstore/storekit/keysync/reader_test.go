@@ -1378,3 +1378,64 @@ func TestReader_WaitingMemberWithNewScoreIsOneChange(t *testing.T) {
 	_, err = get(t, reader, landed.ETag, 1<<20)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 }
+
+// A backlog that the deltas list again at every pass (the mark does not move) is told once and does not move the
+// members that the list follows.
+func TestReader_PendingBacklogOfDeltasIsToldOnce(t *testing.T) {
+	t.Parallel()
+
+	src := newFake()
+	for i := range pendCap + 44 {
+		src.scores["p:ghost"+strconv.Itoa(i)] = int64(1000 + i)
+	}
+
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{})
+	require.NoError(t, err)
+
+	for range 6 {
+		_, err = reader.Get(ctx, objectstore.GetRequest{Key: fileJSON, Limit: 1 << 20}, "p:")
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, strings.Count(logs.String(), "wait for a key"))
+	assert.Contains(t, logs.String(), "dropped=44")
+}
+
+// A member that waited for a backstop interval is not followed again by the full reads that list it: its time is kept.
+func TestReader_PendingMemberStaysAgedAcrossFullReads(t *testing.T) {
+	t.Parallel()
+
+	var elapsed atomic.Int64
+
+	src := newFake()
+	src.scores[keyGhost] = 1000
+
+	reader, err := keysync.NewReader("test", src, deltaset.Config{
+		Elapsed: func() time.Duration { return time.Duration(elapsed.Load()) },
+	})
+	require.NoError(t, err)
+
+	pass := func(at time.Duration) {
+		elapsed.Store(int64(at))
+		move(src)
+
+		_, passErr := get(t, reader, "", 1<<20)
+		require.NoError(t, passErr)
+	}
+
+	pass(0)
+	// full reads at 11 and 22 minutes, deltas after each
+	pass(11 * time.Minute)
+	pass(12 * time.Minute)
+	pass(22 * time.Minute)
+	pass(23 * time.Minute)
+
+	src.mu.Lock()
+	defer src.mu.Unlock()
+
+	assert.Equal(t, []string{keyA}, src.asked, "the aged member is not read by the delta after the second full read")
+}

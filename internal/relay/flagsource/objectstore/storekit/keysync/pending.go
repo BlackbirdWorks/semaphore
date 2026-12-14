@@ -24,8 +24,9 @@ const msgPendingDropped = "flag file: more members wait for a key than the relay
 // had. The score of a member that lands later does not move (a replicated store may deliver the member before the key
 // and an older score than the sync mark leaves it outside the delta), so every delta reads these keys until they
 // appear, the member leaves the set (the count differs and the next pass is a full read, which makes the list anew),
-// the member has waited for a backstop interval or the list is full. A member that waited that long is read again by
-// the next full read only, so that one bad writer run does not cost a read of its keys at every pass for ever. The
+// the member has waited for a backstop interval or the list is full. A member that waited that long stays in the list
+// (so that a full read does not start its time again) but is read by the full reads only, so that one bad writer run
+// does not cost a read of its keys at every pass for ever. The
 // list is memory only: the first pass after a start is a full read.
 type pendingMembers struct {
 	members []waiting
@@ -47,13 +48,16 @@ func (r *Reader) withPending(file string, want []Member) []Member {
 	defer r.mu.Unlock()
 
 	now := r.elapsed()
+	wanted := make(map[string]struct{}, len(want))
+
+	for _, member := range want {
+		wanted[member.Key] = struct{}{}
+	}
 
 	for _, w := range r.pending[file].members {
-		if r.aged(now, w) || slices.ContainsFunc(want, func(m Member) bool { return m.Key == w.Key }) {
-			continue
+		if _, already := wanted[w.Key]; !already && !r.aged(now, w) {
+			want = append(want, w.Member)
 		}
-
-		want = append(want, w.Member)
 	}
 
 	return want
@@ -78,25 +82,36 @@ func (r *Reader) settlePending(
 	now := r.elapsed()
 	held := r.pending[file]
 	next := held.members[:0:0]
+	listed := make(map[string]struct{}, len(held.members))
 
 	for _, w := range held.members {
-		if _, ok := found[strings.TrimPrefix(w.Key, prefix)]; !ok && !r.aged(now, w) {
+		if _, ok := found[strings.TrimPrefix(w.Key, prefix)]; !ok {
 			next = append(next, w)
+			listed[w.Key] = struct{}{}
 		}
 	}
+
+	// a full list keeps the members it follows: the ones the delta lists again and again (a mark that does not move)
+	// must not push them out, nor be counted again at every pass
+	refused := 0
 
 	for _, member := range want {
 		name := strings.TrimPrefix(member.Key, prefix)
 		_, read := found[name]
 		_, known := set.Held(name)
+		_, kept := listed[member.Key]
 
-		if !read && !known && !slices.ContainsFunc(next, func(w waiting) bool { return w.Key == member.Key }) {
+		switch {
+		case read || known || kept:
+		case len(next) >= maxPending:
+			refused++
+		default:
 			next = append(next, waiting{Member: member, since: now})
+			listed[member.Key] = struct{}{}
 		}
 	}
 
-	over := max(len(next)-maxPending, 0)
-	held.members, held.overflow = capPending(next), held.overflow+over
+	held.members, held.overflow = next, max(held.overflow, refused)
 	r.pending[file] = held
 }
 
@@ -127,9 +142,7 @@ func (r *Reader) replacePending(file, prefix string, snap Snapshot, items []delt
 			w.since = held.members[i].since
 		}
 
-		if !r.aged(now, w) {
-			next = append(next, w)
-		}
+		next = append(next, w)
 	}
 
 	// oldest first, so that the cap drops the oldest
