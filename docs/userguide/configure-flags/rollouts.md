@@ -130,7 +130,7 @@ A date is read the same way in YAML, JSON and TOML. Without a time zone it is UT
 
 ## Limits
 
-- A date that is not read (a number, or text that is no date) is refused, and the error names the flag, the field and the text.
+- A date that is not read (a number, or text that is no date) is refused, and the error says where it is. In the logs of the loader it names the flag, the field or the line, and the text. The relay status and `semaphore-cli lint` give the flag, the field path or the line and the forms that are read, never the text of the value. For TOML, only the flag is named (and none when two flags write the same text).
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context.
 - For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the
   relay marks it cacheable (safe to reuse). See [caching in an SDK](../openfeature/client-caching.md).

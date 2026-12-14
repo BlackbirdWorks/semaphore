@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -48,13 +49,24 @@ func ParseUTC(text string) (UTCTime, error) {
 		"2006-01-02",                          // 2026-01-02, midnight
 	} {
 		parsed, err := time.Parse(layout, text)
-		if err == nil {
+		if err == nil && inRange(parsed.UTC()) {
 			return UTCTime{parsed.UTC()}, nil
 		}
 	}
 
 	return UTCTime{}, fmt.Errorf("%w: %q: %s", ErrNotADate, text, DateForms)
 }
+
+// inRange tells that when, in UTC, has a year that the text forms can write (0000 to 9999): a date at the edge with an
+// offset moves out of it, and could not be written back.
+func inRange(when time.Time) bool {
+	year := when.Year()
+
+	return year >= 0 && year <= maxYear
+}
+
+// maxYear is the last year that the text forms of a date write.
+const maxYear = 9999
 
 // UnmarshalText implements [encoding.TextUnmarshaler] (a JSON or TOML string).
 func (t *UTCTime) UnmarshalText(text []byte) error {
@@ -96,6 +108,12 @@ func (t *UTCTime) UnmarshalYAML(node *yaml.Node) error {
 			return &yaml.TypeError{Errors: []string{fmt.Sprintf("line %d: %s", node.Line, err)}}
 		}
 
+		if !inRange(when.UTC()) {
+			return &yaml.TypeError{Errors: []string{
+				fmt.Sprintf("line %d: %s: %s", node.Line, ErrNotADate, DateForms),
+			}}
+		}
+
 		*t = UTCOf(when)
 
 		return nil
@@ -128,18 +146,50 @@ func (e *TOMLDateError) Error() string { return e.Err.Error() }
 // Unwrap gives [ErrNotADate].
 func (e *TOMLDateError) Unwrap() error { return e.Err }
 
-// unquoteTOML is the text of a TOML basic string ("...") or literal string ('...') written on one line.
+// unquoteTOML is the text of a TOML string: basic ("..."), literal ('...') or either one written with three quotes.
 func unquoteTOML(raw string) (string, error) {
+	for _, quote := range [...]string{`"""`, `'''`} {
+		if len(raw) >= 2*len(quote) && strings.HasPrefix(raw, quote) && strings.HasSuffix(raw, quote) {
+			inner := strings.TrimPrefix(strings.TrimPrefix(raw[len(quote):len(raw)-len(quote)], "\r"), "\n")
+			if quote[0] == '\'' {
+				return inner, nil
+			}
+
+			return unquoteBasic(inner)
+		}
+	}
+
 	if len(raw) >= 2 && raw[0] == '\'' && raw[len(raw)-1] == '\'' {
 		return raw[1 : len(raw)-1], nil
 	}
 
-	text, err := strconv.Unquote(raw)
+	return unquoteBasic(strings.TrimSuffix(strings.TrimPrefix(raw, `"`), `"`))
+}
+
+// unquoteBasic is the text of the inside of a TOML basic string.
+func unquoteBasic(inner string) (string, error) {
+	text, err := strconv.Unquote(`"` + inner + `"`)
 	if err != nil {
 		return "", fmt.Errorf("unquote: %w", err)
 	}
 
 	return text, nil
+}
+
+// bareTOML is the text of a TOML date-time that is not a string, with the upper case that RFC 3339 and the forms of
+// [DateForms] have: TOML allows a "t" and a "z".
+func bareTOML(text string) string {
+	const separator = 10 // the length of the date, 2006-01-02
+
+	if len(text) > separator && text[separator] == 't' {
+		text = text[:separator] + "T" + text[separator+1:]
+	}
+
+	if before, found := strings.CutSuffix(text, "z"); found {
+		return before + "Z"
+	}
+
+	return text
 }
 
 // parseTOML is [ParseUTC], and a TOML time of day (12:00:00) too: it is UTC on 0000-01-01.
@@ -165,6 +215,10 @@ func (t *UTCTime) UnmarshalTOML(raw []byte) error {
 		}
 
 		text = unquoted
+	}
+
+	if !strings.HasPrefix(string(raw), `"`) && !strings.HasPrefix(string(raw), "'") {
+		text = bareTOML(text)
 	}
 
 	parsed, err := parseTOML(text)

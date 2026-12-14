@@ -212,10 +212,15 @@ func (d *decodeError) Error() string {
 	return "decoding the flags: " + decodeFacts(d.format, d.err)
 }
 
-// isDateError tells a date that the decoder does not read from any other failure: every format reports it with the
-// text of [flagspec.ErrNotADate] (a YAML decode keeps only the text of the error).
+// isDateError tells a date that the decoder does not read from any other failure. TOML and JSON keep the error, so
+// its kind is tested; a YAML decode keeps only the text of each failure, which starts with the line and the text of
+// [flagspec.ErrNotADate] for a date (the flag label and the text of a value never count).
 func (d *decodeError) isDateError() bool {
-	return strings.Contains(d.err.Error(), flagspec.ErrNotADate.Error())
+	if errors.Is(d.err, flagspec.ErrNotADate) {
+		return true
+	}
+
+	return yamlDateFailure.MatchString(d.err.Error())
 }
 
 // maxPath is the longest field path, in characters, that a message repeats.
@@ -251,6 +256,9 @@ func (d *decodeError) dateFacts() string {
 }
 
 var (
+	yamlDateFailure = regexp.MustCompile(
+		`(?m)^\s*(?:flag "(?:[^"\\]|\\.)*": )?line \d+: ` + regexp.QuoteMeta(flagspec.ErrNotADate.Error()),
+	)
 	tomlFlagLabel = regexp.MustCompile(`^flag "(?:[^"\\]|\\.)*": `)
 	yamlLine      = regexp.MustCompile(`^line (\d+):`)
 	yamlSyntax    = regexp.MustCompile(`yaml: line (\d+):`)

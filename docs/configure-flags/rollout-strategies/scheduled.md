@@ -74,11 +74,13 @@ my-flag:
 
 - In YAML the date may be quoted or not. In JSON it is a string. In TOML it is a TOML date-time or a string. A number
   (an epoch time) is not a date.
-- A date that is not read makes the relay reject the whole flag set file. The error names the flag, the field and the
-  text that was not read. `semaphore-cli lint` says the same.
+- A date that is not read makes the relay reject the whole flag set file. The loader error (the log of a source that
+  reads files, a folder) names the flag, the field or the line, and the text that was not read. The relay status and
+  `semaphore-cli lint` say where (the flag, the field path or the line) and which forms are read, and never repeat the
+  text of the value. A TOML failure names the flag only, and no flag when two flags write the same text.
 - Every date the relay shows or writes (`/info`, logs, exports, messages of the linter) is in UTC.
-- Difference from GO Feature Flag: it reads a zone-less date in YAML (`T` form) and in JSON as an error, and a zone-less
-  TOML date in the time zone of the server. Here all of them are UTC. A date that GO Feature Flag reads, with a zone, is
+- Difference from GO Feature Flag: it reads a zone-less date in YAML (`T` form) and in JSON as an error, and a bare zone-less
+  TOML date-time in the time zone of the server (a quoted TOML string is refused). Here all of them are UTC. A date that GO Feature Flag reads, with a zone, is
   the same instant here.
 - A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
 

@@ -127,3 +127,47 @@ func TestConvertToFlagStruct_TOMLInlineDate(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `not a date: "yesterday"`)
 }
+
+const flagF = `flag "f"`
+
+// TestConvertToFlagStruct_TOMLDateFlag is the flag that a TOML date failure names: the one that holds the text, and
+// none when two flags write the same text.
+func TestConvertToFlagStruct_TOMLDateFlag(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{
+			name: "an inline table of the flag",
+			body: "f = {variations = {a = 1}, scheduledRollout = [{date = \"yesterday\"}]}\n",
+			want: flagF,
+		},
+		{
+			name: "a table of the flag",
+			body: "[f]\nversion = \"1\"\n[[f.scheduledRollout]]\ndate = \"yesterday\"\n",
+			want: flagF,
+		},
+		{
+			name: "the same text in two flags names none",
+			body: "[a]\nversion = \"yesterday\"\n[[b.scheduledRollout]]\ndate = \"yesterday\"\n",
+			want: `not a date: "yesterday"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := dto.ConvertToFlagStruct([]byte(tt.body), formatTOML)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+
+			if tt.name == "the same text in two flags names none" {
+				assert.NotContains(t, err.Error(), `flag "`)
+			}
+		})
+	}
+}

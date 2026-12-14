@@ -199,3 +199,24 @@ func TestDecodeTree_Dates(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, decoded.Flags())
 }
+
+// A flag or a value that is called "not a date" does not make another failure a date failure.
+func TestCheck_DateNamedFlagIsNoDateFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		formatTOML: "[\"not a date\"]\ndisable = \"wrong\"\n",
+		formatYAML: "\"not a date\":\n  disable: \"not a date\"\n",
+		formatJSON: `{"not a date":{"disable":"not a date"}}`,
+	}
+
+	for format, body := range tests {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagcheck.Check([]byte(body), format)
+			require.ErrorIs(t, err, flagcheck.ErrInvalid)
+			assert.NotContains(t, err.Error(), flagspec.DateForms)
+		})
+	}
+}

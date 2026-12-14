@@ -39,6 +39,9 @@ func TestParse(t *testing.T) {
 		{name: "epoch", text: "1767323045", wantErr: `not a date: "1767323045"`},
 		{name: "no text", text: "", wantErr: `not a date: ""`},
 		{name: "month 13", text: "2026-13-02", wantErr: `not a date: "2026-13-02"`},
+		{name: "first year", text: "0000-01-01T00:00:00Z", want: "0000-01-01T00:00:00Z"},
+		{name: "before the first year", text: "0000-01-01T00:00:00+01:00", wantErr: "not a date"},
+		{name: "after the last year", text: "9999-12-31T23:00:00-02:00", wantErr: "not a date"},
 	}
 
 	for _, tt := range tests {
@@ -145,6 +148,10 @@ func TestUTCTime_UnmarshalTOML(t *testing.T) {
 		{name: "local date", raw: utcDay, want: "2026-01-02T00:00:00Z"},
 		{name: "time of day", raw: "12:00:30.5", want: "0000-01-01T12:00:30.5Z"},
 		{name: "basic string", raw: `"2026-01-02 03:04:05"`, want: utcZulu},
+		{name: "lower case t and z", raw: "2026-01-02t03:04:05z", want: utcZulu},
+		{name: "triple basic string", raw: `"""2026-01-02T03:04:05Z"""`, want: utcZulu},
+		{name: "triple basic string on a new line", raw: "\"\"\"\n2026-01-02T03:04:05Z\"\"\"", want: utcZulu},
+		{name: "triple literal string", raw: `'''2026-01-02T03:04:05'''`, want: utcZulu},
 		{name: "literal string", raw: `'2026-01-02T03:04:05'`, want: utcZulu},
 		{name: "number", raw: "1767323045", wantErr: `not a date: "1767323045"`},
 		{name: "text", raw: `"yesterday"`, wantErr: `not a date: "yesterday"`},
@@ -191,11 +198,12 @@ func TestUTCTime_UnmarshalErrors(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"a number":   "when: 1767323045",
-		"a sequence": "when: [2026-01-02]",
-		"a boolean":  "when: true",
-		"bad text":   "when: yesterday",
-		"bad nested": "when: \"2026-13-45\"",
+		"a number":       "when: 1767323045",
+		"a sequence":     "when: [2026-01-02]",
+		"a boolean":      "when: true",
+		"bad text":       "when: yesterday",
+		"bad nested":     "when: \"2026-13-45\"",
+		"past year 9999": "when: 9999-12-31T23:00:00-02:00",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

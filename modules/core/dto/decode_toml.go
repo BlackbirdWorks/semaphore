@@ -38,10 +38,8 @@ func wrapTOML(data []byte, err error) error {
 
 	dateErr, isDate := errors.AsType[*flagspec.TOMLDateError](err)
 	if isDate {
-		if row, found := tomlValueRow(data, dateErr.Raw); found {
-			if flag, ok := tomlFlagAt(data, row); ok {
-				return NamedFlagError(flag, err)
-			}
+		if flag, ok := tomlDateFlag(data, dateErr.Raw); ok {
+			return NamedFlagError(flag, err)
 		}
 
 		return fmt.Errorf("%w", err)
@@ -59,20 +57,36 @@ func wrapTOML(data []byte, err error) error {
 	return fmt.Errorf("%w", err)
 }
 
-// tomlValueRow is the line of the first key-value of the file whose value is written as raw.
-func tomlValueRow(data []byte, raw string) (int, bool) {
-	var parser unstable.Parser
+// tomlDateFlag is the flag that holds the value that is written as raw, when one flag does: the library gives no
+// position for the value, so the text is looked for in the file (in tables, inline tables and arrays alike). Two flags
+// that write the same text make the place unknown, and no flag is named rather than a wrong one.
+func tomlDateFlag(data []byte, raw string) (string, bool) {
+	var flags []string
 
-	parser.Reset(data)
+	for from := 0; from < len(data); {
+		found := bytes.Index(data[from:], []byte(raw))
+		if found < 0 {
+			break
+		}
 
-	for parser.NextExpression() {
-		value := parser.Expression().Value()
-		if value != nil && string(parser.Raw(value.Raw)) == raw {
-			return parser.Shape(value.Raw).Start.Line, true
+		start := from + found
+		from = start + len(raw)
+
+		flag, ok := tomlFlagAt(data, bytes.Count(data[:start], []byte("\n"))+1)
+		if !ok {
+			return "", false
+		}
+
+		if !slices.Contains(flags, flag) {
+			flags = append(flags, flag)
 		}
 	}
 
-	return 0, false
+	if len(flags) != 1 {
+		return "", false
+	}
+
+	return flags[0], true
 }
 
 // tomlFlagAt is the key of the flag that holds the line of a TOML file: the first part of the table that the line is
