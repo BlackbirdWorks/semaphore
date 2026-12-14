@@ -3724,6 +3724,9 @@
                 "lookupTimeout": {
                     "$ref": "#/$defs/Duration"
                 },
+                "retry": {
+                    "$ref": "#/$defs/StoreRetry"
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -3775,9 +3778,6 @@
                 },
                 "forceSingleClient": {
                     "type": "boolean"
-                },
-                "retry": {
-                    "$ref": "#/$defs/StoreRetry"
                 }
             },
             "additionalProperties": false,

@@ -176,7 +176,7 @@ func tagMatches(t reflect.Type, node *yaml.Node) bool {
 
 	switch {
 	case t.Kind() == reflect.Bool:
-		return node.Tag == "!!bool"
+		return node.Tag == tagBool
 	case t.Kind() == reflect.Int || t.Kind() == reflect.Int64:
 		return node.Tag == tagInt
 	case t.Kind() == reflect.Float64:
@@ -319,16 +319,25 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
-		if isStoreRetry(info.typ) && valNode.Kind == yaml.ScalarNode && valNode.Tag == "!!bool" {
-			w.failf(child, valNode.Line, ErrInvalidValue,
-				"retry is a block now, not true or false: write retry: {attempts: 3, backoff: 50ms} to turn the retry on "+
-					"(a block that is present is on; attempts and backoff are optional)")
-
+		if w.refuseRetryBool(child, info.typ, valNode) {
 			continue
 		}
 
 		w.walk(child, valNode, info.typ)
 	}
+}
+
+// refuseRetryBool refuses the old boolean form of the retry block of a valkey connection, and says what to write.
+func (w *walker) refuseRetryBool(path string, t reflect.Type, node *yaml.Node) bool {
+	if !isStoreRetry(t) || node.Kind != yaml.ScalarNode || node.Tag != tagBool {
+		return false
+	}
+
+	w.failf(path, node.Line, ErrInvalidValue,
+		"retry is a block now, not true or false: write retry: {attempts: 3, backoff: 50ms} to turn the retry on "+
+			"(a block that is present is on; attempts and backoff are optional)")
+
+	return true
 }
 
 // isStoreRetry tells the type of the retry block of a valkey or redis connection, which used to be a boolean.

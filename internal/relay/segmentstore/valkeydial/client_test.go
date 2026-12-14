@@ -132,7 +132,8 @@ func TestDialer_LoadingServer(t *testing.T) {
 			wantLoading: true, wantReads: 1,
 		},
 		{
-			name: "a block with attempts and backoff retries", settings: suiteSettings + ", retry: {attempts: 1, backoff: 1s}",
+			name:         "a block with attempts and backoff retries",
+			settings:     suiteSettings + ", retry: {attempts: 1, backoff: 1s}",
 			loadingTimes: 2, wantReads: 3,
 		},
 	}

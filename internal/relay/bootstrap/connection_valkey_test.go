@@ -129,7 +129,10 @@ func TestConnection_Retry(t *testing.T) {
 		wantNetwork bool
 	}{
 		{name: "valkey, absent", doc: valkey},
-		{name: "valkey, empty block", doc: valkey + "    retry: {}\n", wantRetry: &bootstrap.StoreRetry{}, wantNetwork: true},
+		{
+			name: "valkey, empty block", doc: valkey + "    retry: {}\n",
+			wantRetry: &bootstrap.StoreRetry{}, wantNetwork: true,
+		},
 		{
 			name: "valkey, both", doc: valkey + "    retry: {attempts: 5, backoff: 250ms}\n",
 			wantRetry:   &bootstrap.StoreRetry{Attempts: new(5), Backoff: new(bootstrap.Duration(250e6))},
@@ -162,11 +165,11 @@ func TestConnection_Retry(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{
-			name: "too many attempts", doc: valkey + "    retry: {attempts: 11}\n",
+			name: "attempts past the bound", doc: valkey + "    retry: {attempts: 11}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{
-			name: "redis, too many attempts", doc: redis + "    retry: {attempts: 11}\n",
+			name: "redis, attempts past the bound", doc: redis + "    retry: {attempts: 11}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathAttempts,
 		},
 		{name: "negative backoff", doc: valkey + "    retry: {backoff: -1s}\n", wantErr: bootstrap.ErrInvalidDuration},

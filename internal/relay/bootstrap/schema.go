@@ -396,15 +396,8 @@ const postgresClientText = "More options of the connection pool and of the sessi
 // defaultReread is how many times a flag read is tried again when the retry block does not say.
 const defaultReread = 3
 
-// describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
-// client section of a valkey and of a redis connection.
-func describeValkey(root *jsonschema.Schema) {
-	for _, def := range []string{defValkey, defRedis} {
-		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
-			prop.Description = clientText
-		}
-	}
-
+// describeStoreRetry describes the attempts and the backoff of the retry block of a valkey or redis connection.
+func describeStoreRetry(root *jsonschema.Schema) {
 	if def, ok := root.Definitions["StoreRetry"]; ok {
 		if prop, found := def.Properties.Get("attempts"); found {
 			prop.Description = "How many times a read of the flag keys is tried again after the first try, when a value grew " +
@@ -416,6 +409,18 @@ func describeValkey(root *jsonschema.Schema) {
 			prop.Description = "The pause between two tries of that read. Absent: none. At most 10s."
 		}
 	}
+}
+
+// describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
+// client section of a valkey and of a redis connection.
+func describeValkey(root *jsonschema.Schema) {
+	for _, def := range []string{defValkey, defRedis} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = clientText
+		}
+	}
+
+	describeStoreRetry(root)
 
 	awsKinds := []string{defS3Connection, "KinesisConnection", "SQSConnection", "RedshiftConnection", defDynamoDB}
 
