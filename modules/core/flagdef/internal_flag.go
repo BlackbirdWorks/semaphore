@@ -288,12 +288,9 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	if f.Metadata != nil {
-		for _, item := range *f.Metadata {
-			if nonFinite(item) {
-				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
-			}
-		}
+	err = f.checkFinite()
+	if err != nil {
+		return err
 	}
 
 	// Validate that we have a default Rule
@@ -870,4 +867,66 @@ func cloneVariationValue(val any) any {
 	default:
 		return val
 	}
+}
+
+// checkFinite refuses a number that JSON cannot carry (NaN, infinity) in the metadata of the flag and in every
+// scheduled step: the variations and the metadata a step changes, and the percentages of its rules. A step is read
+// as late as the flag is answered, so a number in it would only fail then.
+func (f *InternalFlag) checkFinite() error {
+	if f.Metadata != nil && nonFinite(*f.Metadata) {
+		return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+	}
+
+	if f.Scheduled == nil {
+		return nil
+	}
+
+	for i := range *f.Scheduled {
+		step := &(*f.Scheduled)[i]
+
+		if step.Metadata != nil && nonFinite(*step.Metadata) {
+			return fmt.Errorf("scheduled step %d: metadata: %w", i, errNonFiniteNumber)
+		}
+
+		for name, value := range step.GetVariations() {
+			if value != nil && nonFinite(*value) {
+				return fmt.Errorf("scheduled step %d: variation %s: %w", i, name, errNonFiniteNumber)
+			}
+		}
+
+		err := stepRulesFinite(step)
+		if err != nil {
+			return fmt.Errorf("scheduled step %d: %w", i, err)
+		}
+	}
+
+	return nil
+}
+
+// stepRulesFinite refuses a percentage of a rule of the step that is NaN or infinite.
+func stepRulesFinite(step *ScheduledStep) error {
+	rules := step.GetRules()
+	if step.DefaultRule != nil {
+		rules = append(rules, *step.DefaultRule)
+	}
+
+	for i := range rules {
+		for _, percentage := range rules[i].GetPercentages() {
+			if nonFinite(percentage) {
+				return fmt.Errorf("a percentage: %w", errNonFiniteNumber)
+			}
+		}
+
+		if rules[i].ProgressiveRollout == nil {
+			continue
+		}
+
+		for _, end := range []*ProgressiveRolloutStep{rules[i].ProgressiveRollout.Initial, rules[i].ProgressiveRollout.End} {
+			if end != nil && end.Percentage != nil && nonFinite(*end.Percentage) {
+				return fmt.Errorf("a progressive rollout percentage: %w", errNonFiniteNumber)
+			}
+		}
+	}
+
+	return nil
 }

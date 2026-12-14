@@ -3,6 +3,7 @@ package ofrep_test
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -192,4 +193,28 @@ func runReloadingReaders(
 	wg.Wait()
 
 	return swaps.Load()
+}
+
+// A value that cannot be encoded as JSON (NaN, here) is an error answer: the status is not sent before the body is
+// built, so the client never reads a 200 whose body is an error.
+func TestEvaluate_SingleUnencodableValueIsNotAnOKAnswer(t *testing.T) {
+	t.Parallel()
+
+	set := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+		r.VariationType, r.Value, r.Cacheable = "on", math.NaN(), true
+	})}
+	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}}}
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/"+goldenFlagKey,
+		strings.NewReader(goldenBody))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	req.SetPathValue("flagKey", goldenFlagKey)
+
+	rec := httptest.NewRecorder()
+	err := ctrl.Evaluate(rec, req)
+
+	require.Error(t, err)
+	assert.Empty(t, rec.Header().Get(protocol.HeaderContentType), "no status or type was sent")
+	assert.Empty(t, rec.Body.String())
 }

@@ -27,6 +27,14 @@ a = 1.5
 b = -inf
 [inf-flag.defaultRule]
 variation = "b"
+[step-flag.variations]
+a = 1.5
+[step-flag.defaultRule]
+variation = "a"
+[[step-flag.scheduledRollout]]
+date = 2031-01-01T00:00:00Z
+[step-flag.scheduledRollout.variations]
+a = nan
 `
 
 func TestNonFiniteVariationIsRefusedPerFlag(t *testing.T) {
@@ -49,6 +57,7 @@ func TestNonFiniteVariationIsRefusedPerFlag(t *testing.T) {
 	assert.Contains(t, body, `"key":"good-flag"`)
 	assert.NotContains(t, body, "nan-flag")
 	assert.NotContains(t, body, "inf-flag")
+	assert.NotContains(t, body, "step-flag")
 
 	status, body = doRequest(t, http.MethodPost, rig.url+pathAllFlags, `{"evaluationContext":{"key":"u1"}}`, headers)
 	require.Equal(t, http.StatusOK, status, body)
@@ -58,6 +67,7 @@ func TestNonFiniteVariationIsRefusedPerFlag(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, body)
 	assert.Contains(t, body, "good-flag")
 	assert.NotContains(t, body, "nan-flag")
+	assert.NotContains(t, body, "step-flag")
 
 	status, _ = doRequest(t, http.MethodPost, rig.url+pathBulk+"/nan-flag", ctx, headers)
 	assert.Equal(t, http.StatusNotFound, status)

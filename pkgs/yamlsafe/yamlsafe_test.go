@@ -2,6 +2,8 @@ package yamlsafe_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"testing"
 
@@ -55,4 +57,29 @@ func TestDecodeKeepsEOF(t *testing.T) {
 	var out map[string]any
 
 	require.ErrorIs(t, yamlsafe.Decode(yaml.NewDecoder(bytes.NewReader(nil)), &out), io.EOF)
+}
+
+// A panic of our own code inside an UnmarshalYAML method is not hidden as a bad file: the error names the type of the
+// panic and its place, and holds nothing of the document.
+func TestUnmarshalNamesThePanicOfOurOwnCode(t *testing.T) {
+	t.Parallel()
+
+	var out struct {
+		Field panicsOnDecode `yaml:"field"`
+	}
+
+	err := yamlsafe.Unmarshal([]byte("field: secret-looking-text\n"), &out)
+
+	require.ErrorIs(t, err, yamlsafe.ErrPanic)
+	require.ErrorContains(t, err, "runtime.boundsError")
+	require.ErrorContains(t, err, "UnmarshalYAML")
+	require.NotContains(t, err.Error(), "secret-looking-text")
+}
+
+var errPanicOnPurpose = errors.New("never reached")
+
+type panicsOnDecode struct{}
+
+func (*panicsOnDecode) UnmarshalYAML(node *yaml.Node) error {
+	return fmt.Errorf("%w: %c", errPanicOnPurpose, node.Value[len(node.Value)+1])
 }

@@ -48,6 +48,18 @@ func TestValidateFlags_NonFiniteNumber(t *testing.T) {
 		{"toml +nan variation", fileTOML, tomlFlag("a = +nan\n", "")},
 		{"toml nested variation value", fileTOML, tomlFlag("a = {x = [1.0, nan]}\n", "")},
 		{"toml metadata", fileTOML, tomlFlag("a = 1\n", "[bad.metadata]\nm = inf\n")},
+		{"toml scheduled step variation", fileTOML, tomlFlag("a = 1\n",
+			"[[bad.scheduledRollout]]\ndate = 2031-01-01T00:00:00Z\n[bad.scheduledRollout.variations]\nc = nan\n")},
+		{"toml scheduled step metadata", fileTOML, tomlFlag("a = 1\n",
+			"[[bad.scheduledRollout]]\ndate = 2031-01-01T00:00:00Z\n[bad.scheduledRollout.metadata]\nm = [inf]\n")},
+		{"toml scheduled step default rule percentage", fileTOML, tomlFlag("a = 1\n",
+			"[[bad.scheduledRollout]]\ndate = 2031-01-01T00:00:00Z\n"+
+				"[bad.scheduledRollout.defaultRule.percentage]\na = nan\nb = 1.0\n")},
+		{"toml scheduled step rule percentage", fileTOML, tomlFlag("a = 1\n",
+			"[[bad.scheduledRollout]]\ndate = 2031-01-01T00:00:00Z\n[[bad.scheduledRollout.targeting]]\nname = \"r\"\n"+
+				"query = 'key eq \"x\"'\n[bad.scheduledRollout.targeting.percentage]\na = nan\nb = 1.0\n")},
+		{"yaml scheduled step variation", fileYAML, yamlFlag("    a: 1\n",
+			"  scheduledRollout:\n    - date: 2031-01-01T00:00:00Z\n      variations:\n        c: .nan\n")},
 		{"json 1e999 variation", fileJSON, `{"good":{"variations":{"a":1},"defaultRule":{"variation":"a"}},` +
 			`"bad":{"variations":{"a":1e999},"defaultRule":{"variation":"a"}}}`},
 	}
@@ -57,10 +69,14 @@ func TestValidateFlags_NonFiniteNumber(t *testing.T) {
 			t.Parallel()
 
 			flags, err := flagfile.ParseConfig([]byte(tt.file), tt.format)
-			if err != nil {
-				// a reader that refuses the number itself is as good: the flag is not served
+			if tt.format == fileJSON {
+				// the JSON reader refuses the number itself
+				require.Error(t, err)
+
 				return
 			}
+
+			require.NoError(t, err)
 
 			errs := flagfile.ValidateFlags(flags)
 			require.Len(t, errs, 1, "exactly the flag with the number is refused")
