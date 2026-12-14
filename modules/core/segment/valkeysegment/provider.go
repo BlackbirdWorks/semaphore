@@ -374,7 +374,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	started := clock.Start()
 	obs := Observation{Lookups: len(lookups)}
 
-	bound, err := p.awaitReconnect(ctx, len(lookups), &obs)
+	bound, err := p.awaitReconnect(ctx, lookups, &obs)
 	if err == nil {
 		err = p.lookup(ctx, lookups, &obs, bound)
 	}
@@ -1421,12 +1421,16 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
-	if last := p.revive.end.Load(); last != 0 && int64(p.now().Sub(p.revive.epoch)) < last+int64(reviveGap) {
+	run := &revival{done: make(chan struct{})}
+	if !p.revive.run.CompareAndSwap(nil, run) {
 		return
 	}
 
-	run := &revival{done: make(chan struct{})}
-	if !p.revive.run.CompareAndSwap(nil, run) {
+	// a reconnect that ended between the check of the gap and the claim: the gap has not passed, give the claim back
+	if last := p.revive.end.Load(); last != 0 && int64(p.now().Sub(p.revive.epoch)) < last+int64(reviveGap) {
+		p.revive.run.Store(nil)
+		close(run.done)
+
 		return
 	}
 
@@ -1478,9 +1482,18 @@ func (p *Provider) endRevival(run *revival) {
 // timeout, and win the race for it against the reconnect (valkey-go lets one dial at a time, and every other command
 // waits for it): the dial that the lookup starts ends at its timeout and the connection never opens. A lookup that
 // the wait cannot let go on in time ends as a timeout, as it would behind the dial, and starts no dial of its own.
-func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observation) (time.Duration, error) {
+func (p *Provider) awaitReconnect(
+	ctx context.Context,
+	lookups []segment.Lookup,
+	obs *Observation,
+) (time.Duration, error) {
 	run := p.revive.run.Load()
 	if run == nil {
+		return p.timeout, nil
+	}
+
+	// a call that needs no store operation (an unknown segment, an id that is too long or empty) has nothing to wait for
+	if len(p.plan(lookups, &Observation{})) == 0 {
 		return p.timeout, nil
 	}
 
@@ -1495,13 +1508,15 @@ func (p *Provider) awaitReconnect(ctx context.Context, lookups int, obs *Observa
 	case <-waitCtx.Done():
 	}
 
-	if ctx.Err() != nil {
-		return p.timeout, nil // the caller left: the lookup says so
+	// the caller left: the lookup says so. The end of the budget of the relay is no caller: it is a timeout.
+	ctxErr := ctx.Err()
+	if ctxErr != nil && (!segment.IsBudget(ctx) || !redisproto.CallerDeadline(ctxErr)) {
+		return p.timeout, nil
 	}
 
-	obs.Unknown, obs.Failure = lookups, ClassTimeout
+	obs.Unknown, obs.Failure = len(lookups), ClassTimeout
 
-	return 0, &LookupError{Class: ClassTimeout, Failed: lookups, Total: lookups}
+	return 0, &LookupError{Class: ClassTimeout, Failed: len(lookups), Total: len(lookups)}
 }
 
 // reconnect sends the commands of a call under the connect timeout, and drops the answers: the call is the means to

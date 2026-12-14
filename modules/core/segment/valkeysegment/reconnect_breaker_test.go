@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -204,4 +205,92 @@ func askUntilAnswered(
 	}
 
 	return answered, halfOpenAt
+}
+
+// A lookup that arrives while a reconnect runs waits only when it needs the store: a call with no store operation (a
+// segment that is not defined) is answered at once as before, and a call whose budget of the relay ends during the
+// wait is a timeout, not a caller that left.
+func TestProvider_Contains_AWaitForTheReconnectIsForCallsThatNeedTheStore(t *testing.T) {
+	t.Parallel()
+
+	const lookupBound = 10 * time.Millisecond
+
+	type want struct {
+		err      error
+		states   []segment.State
+		class    valkeysegment.Class
+		answered bool
+	}
+
+	tests := []struct {
+		name    string
+		lookups []segment.Lookup
+		want    want
+		budget  time.Duration
+	}{
+		{
+			name:    "no store operation",
+			lookups: []segment.Lookup{lk(segNope, idAlice)},
+			want:    want{states: []segment.State{segment.Unknown}, answered: true},
+		},
+		{
+			name:    "the budget of the relay ends in the wait",
+			lookups: []segment.Lookup{lk(segBeta, idAlice)},
+			budget:  lookupBound / 2,
+			want: want{
+				states: []segment.State{segment.Unknown}, class: valkeysegment.ClassTimeout, answered: true,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReconnectRig(t, time.Hour)
+				opts := baseOptions(nil)
+				opts.Timeout = lookupBound
+
+				prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+				require.NoError(t, err)
+
+				warm := []segment.Lookup{lk(segBeta, idAlice)}
+				require.NoError(t, prov.Contains(t.Context(), warm))
+
+				rig.srv.Fail()
+
+				_ = prov.Contains(t.Context(), warm)
+
+				rig.srv.Heal()
+				rig.slow.Store(true)
+
+				_ = prov.Contains(t.Context(), warm)
+				_ = prov.Contains(t.Context(), warm) // the second failure in a row starts the reconnect
+
+				ctx := t.Context()
+
+				if tt.budget > 0 {
+					var cancel context.CancelFunc
+
+					ctx, cancel = segment.WithBudget(ctx, tt.budget)
+					defer cancel()
+				}
+
+				callErr := prov.Contains(ctx, tt.lookups)
+
+				got := want{states: states(tt.lookups), answered: true}
+
+				lookupErr, isLookupErr := errors.AsType[*valkeysegment.LookupError](callErr)
+				if isLookupErr {
+					got.class = lookupErr.Class
+				} else {
+					got.err = callErr
+				}
+
+				assert.Equal(t, tt.want, got)
+
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
 }
