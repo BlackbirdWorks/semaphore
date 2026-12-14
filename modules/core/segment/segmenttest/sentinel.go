@@ -46,6 +46,7 @@ const (
 	maxOutput              = 1 << 20
 	replicaPIDFile         = "/tmp/replica.pid"
 	diagnoseLimit          = 8 << 10
+	diagnoseWithin         = 10 * time.Second
 )
 
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
@@ -589,7 +590,10 @@ func (s *Sentinel) diagnose() string {
 		cmd = append(cmd, args...)
 		_, _ = fmt.Fprintf(&out, "--- %s:%s %s\n", "127.0.0.1", port, strings.Join(args, " "))
 
-		_, body, err := s.container.Exec(context.Background(), cmd)
+		ctx, cancel := context.WithTimeout(context.Background(), diagnoseWithin)
+		defer cancel()
+
+		_, body, err := s.container.Exec(ctx, cmd)
 		if err != nil {
 			_, _ = fmt.Fprintf(&out, "exec: %v\n", err)
 
