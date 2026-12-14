@@ -49,7 +49,7 @@ func TestFlagSource_Collect(t *testing.T) {
 	t.Parallel()
 
 	status := metric.FlagSourceStatus{
-		Passes: 5, PassFailures: 2, FlagSets: 3, Flags: 7, Generation: 4, Invalid: 1,
+		Passes: 5, PassFailures: 2, Rereads: 9, RereadsExhausted: 4, FlagSets: 3, Flags: 7, Generation: 4, Invalid: 1,
 		IncompleteSources: 1,
 		LastPass:          time.Unix(1700000000, 0),
 	}
@@ -57,6 +57,8 @@ func TestFlagSource_Collect(t *testing.T) {
 	assert.Equal(t, map[string][]float64{
 		"semaphore_flagsource_passes_total":                {5},
 		"semaphore_flagsource_pass_failures_total":         {2},
+		"semaphore_flagsource_rereads_total":               {9},
+		"semaphore_flagsource_rereads_exhausted_total":     {4},
 		"semaphore_flagsource_invalid_files":               {1},
 		"semaphore_flagsource_incomplete_sources":          {1},
 		"semaphore_flagsource_flag_sets":                   {3},

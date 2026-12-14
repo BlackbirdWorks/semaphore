@@ -18,6 +18,10 @@ type FlagSourceStatus struct {
 	// Passes and PassFailures count the passes of the change source that ended and the ones that failed.
 	Passes       uint64
 	PassFailures uint64
+	// Rereads counts the reads that a store repeated because a value changed while it was read; RereadsExhausted the
+	// object reads that ended because it kept changing, with the previous flags kept.
+	Rereads          uint64
+	RereadsExhausted uint64
 	// Generation is the generation of the flag data.
 	Generation uint64
 	// Invalid, FlagSets and Flags count the flag set files that cannot be served, the flag sets and the flags that the
@@ -40,6 +44,8 @@ type flagSourceDescs struct {
 	generation   *prom.Desc
 	passes       *prom.Desc
 	passFailures *prom.Desc
+	rereads      *prom.Desc
+	exhausted    *prom.Desc
 	invalid      *prom.Desc
 	incomplete   *prom.Desc
 	flagSets     *prom.Desc
@@ -79,6 +85,12 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 				"Passes of the change source: one list per source and the reads of the changed objects."),
 			passFailures: desc("pass_failures_total",
 				"Passes that failed as a whole (a list or a read failed): the previous generation stays."),
+			rereads: desc("rereads_total",
+				"Reads of one object that a store repeated because its value changed while it was read (Valkey and "+
+					"Redis). A rising value means writers change a flag set faster than the relay reads it."),
+			exhausted: desc("rereads_exhausted_total",
+				"Object reads that ended because the value kept changing through every repeat (reason changing): "+
+					"the previous flags stay served. Once for each object and pass."),
 			invalid: desc("invalid_files",
 				"Flag set files that cannot be served as they are now; the files and reasons are in /info."),
 			incomplete: desc(
@@ -111,7 +123,7 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 // Describe implements [prom.Collector].
 func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
-		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.invalid, m.desc.incomplete,
+		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.rereads, m.desc.exhausted, m.desc.invalid, m.desc.incomplete,
 		m.desc.flagSets, m.desc.flags,
 		m.desc.lastPass, m.desc.saves, m.desc.restore,
 	} {
@@ -138,6 +150,8 @@ func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
 	gauge(m.desc.generation, float64(status.Generation))
 	counter(m.desc.passes, float64(status.Passes))
 	counter(m.desc.passFailures, float64(status.PassFailures))
+	counter(m.desc.rereads, float64(status.Rereads))
+	counter(m.desc.exhausted, float64(status.RereadsExhausted))
 	gauge(m.desc.invalid, float64(status.Invalid))
 	gauge(m.desc.incomplete, float64(status.IncompleteSources))
 	gauge(m.desc.flagSets, float64(status.FlagSets))

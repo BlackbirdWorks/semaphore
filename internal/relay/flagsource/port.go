@@ -50,6 +50,12 @@ type Stats struct {
 	// further read at the next pass; a count that keeps rising with no writes says that the store never agrees with
 	// its listing.
 	Disagreements uint64 `json:"disagreements"`
+	// Rereads counts the reads of one object that a store repeated because its value changed while it was read: the
+	// early signal of a writer that changes a flag set faster than the relay reads it.
+	Rereads uint64 `json:"rereads"`
+	// RereadsExhausted counts the object reads that ended as the store gave up on a value that kept changing: the
+	// previous flags stay. Once for each object and pass.
+	RereadsExhausted uint64 `json:"rereadsExhausted"`
 	// Running is the number of passes in progress now: at most one for each place, zero when the source is stopped.
 	Running int `json:"running"`
 	// SlowReads is the number of reads that the passes stopped waiting for (they reached their time bound) and that

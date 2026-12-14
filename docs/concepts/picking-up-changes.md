@@ -73,6 +73,7 @@ content at once, even while the bucket is down. See [flag sets from your buckets
 | `semaphore_flagsource_generation` | Generation of the computed flag data |
 | `semaphore_flagsource_passes_total` | Looks at the sources |
 | `semaphore_flagsource_pass_failures_total` | Looks that failed, as a whole or for one source |
+| `semaphore_flagsource_rereads_total`, `semaphore_flagsource_rereads_exhausted_total` | Reads that a Valkey or Redis store repeated because the value changed while it was read, and the reads that gave up after the last try |
 | `semaphore_flagsource_invalid_files` | Flag set files that cannot be served as they are |
 | `semaphore_flagsource_incomplete_sources` | Sources that the last look could not list: their flag sets stay as they were |
 | `semaphore_flagsource_flag_sets`, `semaphore_flagsource_flags` | Flag sets and flags served |

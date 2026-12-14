@@ -703,6 +703,7 @@ func (s *lane) fetch(
 	ctx, endRequest := s.request(ctx)
 	defer endRequest()
 
+	ctx = objectstore.WithRereadCounter(ctx, &s.rereads)
 	disagreed := false
 
 	obj, err := backend.Store.Get(ctx, req)
@@ -739,7 +740,16 @@ func (s *lane) fetch(
 		return objectstore.Object{}, unavailable("the store answered with an older version than its listing named"), nil
 	}
 
+	s.countExhausted(err)
+
 	return obj, nil, wrapGet(err)
+}
+
+// countExhausted counts a read that ended because the store gave up on a value that kept changing.
+func (s *lane) countExhausted(err error) {
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok && fetch.Reason == objectstore.ReasonChanging {
+		s.rereadsExhausted.Add(1)
+	}
 }
 
 // staleRead tells that a read is not the object the listing named (the second result) and that it is provably older

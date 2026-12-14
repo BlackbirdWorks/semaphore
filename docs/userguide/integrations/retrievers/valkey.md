@@ -78,6 +78,8 @@ The pause comes before each new try of a batch of up to 1000 keys, so the most i
 A pause ends at once when the pass is cancelled or runs out of time, and no new try starts after that; a read that is
 already running ends with the pass as well. Segments do not read this way and ignore `attempts` and `backoff`.
 
+Two counters show it: `semaphore_flagsource_rereads_total` counts the reads that were repeated, and `semaphore_flagsource_rereads_exhausted_total` counts the reads that gave up after the last try (the log line above). A rising `semaphore_flagsource_rereads_total` means writers change the flag set faster than the relay reads it: raise `attempts` or add `backoff`.
+
 The `retry` block has three states:
 
 | You write | Client retry after a network error | Re-read of changed values |

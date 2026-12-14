@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
@@ -44,7 +45,8 @@ func RereadLimits(retry *int, backoff time.Duration) (int, error) {
 // Reread calls read, and again when again says its error is worth it, up to retries more times (one attempt when
 // retries is zero or less). Between two attempts it waits backoff, or not at all when that is zero; the wait ends at
 // once when ctx ends, and its error (wrapping the cause of ctx) is returned, so the attempts never outlast the
-// deadline of ctx. It returns the error of the last attempt.
+// deadline of ctx. Each attempt after the first is counted with [objectstore.CountReread]. It returns the error of the
+// last attempt.
 func Reread(ctx context.Context, retries int, backoff time.Duration, again func(error) bool, read func() error) error {
 	for attempt := 0; ; attempt++ {
 		err := read()
@@ -58,5 +60,7 @@ func Reread(ctx context.Context, retries int, backoff time.Duration, again func(
 				return fmt.Errorf("pause before the next read: %w", waitErr)
 			}
 		}
+
+		objectstore.CountReread(ctx)
 	}
 }

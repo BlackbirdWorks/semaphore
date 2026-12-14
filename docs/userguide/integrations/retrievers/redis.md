@@ -81,6 +81,8 @@ A pause ends at once when the pass is cancelled or runs out of time, and no new 
 already running ends at the deadline of the pass; a cancellation alone does not interrupt it, only the connection read
 timeout does. Segments do not read this way and ignore `attempts` and `backoff`. The block is that re-read only: the retries of the client after a network error are `maxRetries`, a separate setting.
 
+Two counters show it: `semaphore_flagsource_rereads_total` counts the reads that were repeated, and `semaphore_flagsource_rereads_exhausted_total` counts the reads that gave up after the last try (the log line above). A rising `semaphore_flagsource_rereads_total` means writers change the flag set faster than the relay reads it: raise `attempts` or add `backoff`.
+
 ## Credentials and permissions
 
 The relay only reads, with `SCAN`, `STRLEN`, `GETRANGE` and `EXISTS`, and for a `flagFiles` entry also with `MULTI`, `EXEC`, `ZCARD`, `ZRANGEBYSCORE`, `TIME` and `ROLE` (it reads the sorted set `<prefix>:updated`, which the key pattern must cover):
