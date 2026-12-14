@@ -74,7 +74,7 @@ The accelerator being down never makes the relay not ready.
   - `listening`: the queue answers.
   - `unreachable`: the receive fails.
   - `degraded`: the queue answers but deleting messages fails; `lastDeleteError` is the time of the last failure.
-  - `restarting`: a failure inside the accelerator stopped it, and it waits to start again; `restarts` counts these; polling goes on.
+  - `restarting`: a failure inside the accelerator stopped it, and it waits to start again; the metric `restarts_total` counts these; polling goes on.
   - `stopped`: the accelerator ended because the relay is stopping.
 - `semaphore_flagsource_events_messages_total{connection,result}` counts messages (`matched`, `skipped`, `malformed`).
 - `semaphore_flagsource_events_polls_total{connection,result}` counts the requests of a poll (`requested`, `unneeded`: the source was waiting after a failure).

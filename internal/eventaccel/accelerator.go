@@ -155,6 +155,7 @@ type Accelerator struct {
 	state         atomic.Value
 	signal        chan struct{}
 	cfg           Config
+	carried       consumer
 	messages      [3]atomic.Uint64
 	polls         [2]atomic.Uint64
 	receiveErrors atomic.Uint64
@@ -322,10 +323,12 @@ func (a *Accelerator) safely(ctx context.Context, name string, loop func(context
 
 // consume reads the queue: long polls, one message after the other, until ctx ends.
 func (a *Accelerator) consume(ctx context.Context) {
-	state := consumer{}
+	// the state of the deletes outlives a restart: the loops of a restart run one after the other (Run waits for both)
+	state := &a.carried
+	state.failures = 0
 
 	for ctx.Err() == nil {
-		if !a.receiveOnce(ctx, &state) {
+		if !a.receiveOnce(ctx, state) {
 			return
 		}
 	}

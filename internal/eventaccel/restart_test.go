@@ -2,6 +2,7 @@ package eventaccel_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
+
+var errDelete = errors.New("the queue refused the delete")
 
 const panicText = "the queue failed with a secret value"
 
@@ -33,6 +36,8 @@ type scriptQueue struct {
 	script   []action
 	receives []time.Duration
 	deleted  int
+	// failDeletes makes every delete fail
+	failDeletes bool
 	mu       sync.Mutex
 }
 
@@ -81,6 +86,10 @@ func (q *scriptQueue) Receive(ctx context.Context) ([]eventaccel.Message, error)
 func (q *scriptQueue) Delete(_ context.Context, messages []eventaccel.Message) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+
+	if q.failDeletes {
+		return errDelete
+	}
 
 	q.deleted += len(messages)
 
@@ -522,4 +531,35 @@ func TestAccelerator_RunWithEndedContext(t *testing.T) {
 	require.NoError(t, acc.Run(ctx))
 	assert.Empty(t, queue.receiveTimes())
 	assert.Equal(t, eventaccel.StateStopped, acc.Status().State)
+}
+
+// TestAccelerator_DeleteFailureSurvivesARestart: a queue whose deletes fail stays degraded when a panic restarts the
+// accelerator and the first receive after it brings nothing.
+func TestAccelerator_DeleteFailureSurvivesARestart(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		queue := newScriptQueue([]action{{messages: []string{event()}}, {panics: true}, {}})
+		queue.failDeletes = true
+
+		var logs lockedBuffer
+
+		acc := newRestartAccelerator(t, queue, &sourceModel{}, &logs)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+
+		go func() { done <- acc.Run(ctx) }()
+
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+
+		status := acc.Status()
+		assert.Equal(t, eventaccel.StateDegraded, status.State)
+		assert.Equal(t, uint64(1), status.Restarts)
+		assert.Equal(t, uint64(1), status.DeleteErrors)
+
+		cancel()
+		require.NoError(t, <-done)
+	})
 }
