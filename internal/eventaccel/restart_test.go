@@ -36,9 +36,9 @@ type scriptQueue struct {
 	script   []action
 	receives []time.Duration
 	deleted  int
-	// failDeletes makes every delete fail
-	failDeletes bool
 	mu       sync.Mutex
+	// failDeletes makes every delete fail.
+	failDeletes bool
 }
 
 func newScriptQueue(script []action) *scriptQueue {
