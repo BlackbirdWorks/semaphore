@@ -123,7 +123,8 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 // Describe implements [prom.Collector].
 func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
-		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.rereads, m.desc.exhausted, m.desc.invalid, m.desc.incomplete,
+		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.rereads, m.desc.exhausted,
+		m.desc.invalid, m.desc.incomplete,
 		m.desc.flagSets, m.desc.flags,
 		m.desc.lastPass, m.desc.saves, m.desc.restore,
 	} {

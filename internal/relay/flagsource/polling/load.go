@@ -747,7 +747,8 @@ func (s *lane) fetch(
 
 // countExhausted counts a read that ended because the store gave up on a value that kept changing.
 func (s *lane) countExhausted(err error) {
-	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok && fetch.Reason == objectstore.ReasonChanging {
+	fetch, ok := errors.AsType[*objectstore.FetchError](err)
+	if ok && fetch.Reason == objectstore.ReasonChanging {
 		s.rereadsExhausted.Add(1)
 	}
 }

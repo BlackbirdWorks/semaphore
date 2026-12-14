@@ -445,8 +445,8 @@ func newBareEnv(t *testing.T) *deltaEnv {
 }
 
 // newBubbleEnv is a fake with the table of the tests and no listener: the SDK reaches it through the in-memory
-// network, so the env runs inside a `testing/synctest` bubble, where a deadline is read from the clock of the bubble and
-// not from the machine. Its stalled calls (see [dynamofake.Server.StallFrom]) hold the answer after its headers.
+// network, so the env runs inside a `testing/synctest` bubble, where a deadline is read from the clock of the bubble
+// and not from the machine. Its stalled calls (see [dynamofake.Server.StallFrom]) hold the answer after its headers.
 func newBubbleEnv() *deltaEnv {
 	srv := dynamofake.NewHandler()
 	network := memhttp.New()

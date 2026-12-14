@@ -90,7 +90,10 @@ func TestValkeyStore_Get_ChangesOnEveryAttempt(t *testing.T) {
 		wantRereads  uint64 // the repeats of the read that the store reported, one for each attempt after the first
 		changes      int32  // the attempts in which a writer sets a value between the EXISTS and the second GETRANGE
 	}{
-		{name: "changes on every attempt", changes: 4, wantAttempts: 4, wantRereads: 3, wantReason: objectstore.ReasonChanging},
+		{
+			name: "changes on every attempt", changes: 4, wantAttempts: 4, wantRereads: 3,
+			wantReason: objectstore.ReasonChanging,
+		},
 		{
 			name: "changes on more attempts than there are", changes: 50, wantAttempts: 4, wantRereads: 3,
 			wantReason: objectstore.ReasonChanging,

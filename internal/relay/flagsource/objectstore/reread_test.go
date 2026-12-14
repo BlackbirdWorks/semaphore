@@ -15,8 +15,8 @@ func TestCountReread(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		ctx   func(counter *atomic.Uint64) context.Context
+		name  string
 		calls int
 		want  uint64
 	}{
