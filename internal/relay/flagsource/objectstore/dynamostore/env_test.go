@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
 const (
@@ -439,14 +440,33 @@ func newBareEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
 	srv := dynamofake.New(t)
-	spy := &spyTransport{next: dynamofake.Transport(t)}
+
+	return newEnvOn(srv, srv.URL(), dynamofake.Transport(t))
+}
+
+// newBubbleEnv is a fake with the table of the tests and no listener: the SDK reaches it through the in-memory
+// network, so the env runs inside a `testing/synctest` bubble, where a deadline is read from the clock of the bubble and
+// not from the machine. Its stalled calls (see [dynamofake.Server.StallFrom]) hold the answer after its headers.
+func newBubbleEnv() *deltaEnv {
+	srv := dynamofake.NewHandler()
+	network := memhttp.New()
+	network.HandleStream(bubbleHost, srv)
+	srv.CreateTable(deltaTable, singleTable())
+
+	return newEnvOn(srv, "http://"+bubbleHost, network)
+}
+
+const bubbleHost = "dynamodb.test"
+
+func newEnvOn(srv *dynamofake.Server, endpoint string, next http.RoundTripper) *deltaEnv {
+	spy := &spyTransport{next: next}
 
 	return &deltaEnv{
 		srv: srv,
 		spy: spy,
 		client: dynamodb.New(dynamodb.Options{
 			Region:       testRegion,
-			BaseEndpoint: aws.String(srv.URL()),
+			BaseEndpoint: aws.String(endpoint),
 			Credentials: credentials.NewStaticCredentialsProvider(
 				testsecret.Decode("QUtJQVRFU1Q="),
 				"secret",
