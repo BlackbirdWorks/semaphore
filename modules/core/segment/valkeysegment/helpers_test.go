@@ -40,6 +40,8 @@ type stubServer struct {
 	hmgetErr map[string]string // raw error reply of HMGET for the keys that contain the text
 	conns    map[net.Conn]struct{}
 	gate     chan struct{}
+	hello    chan struct{}     // see HangHandshake
+	held     chan struct{}     // the gate of the one command that HangOne holds
 	between  func(name string) // see OnCommand
 	entered  chan struct{}
 	only     string   // when set, garbage applies to this command only
@@ -56,6 +58,7 @@ type stubServer struct {
 	allow    int          // data commands still answered before the connection is cut, when cutting
 	stopOnce sync.Once
 	failed   bool
+	oneOnly  bool // see HangOne
 	cutting  bool // see CutAfter
 	stopping bool // stop has run: a connection accepted after it is closed at once
 }
@@ -109,10 +112,50 @@ func (s *stubServer) Hang() <-chan struct{} {
 	return s.entered
 }
 
+// HangOne holds the first data command that arrives until Release and answers every other command at once: one
+// command that the store never answers, on a store that is otherwise healthy. The channel gets a value when it is held.
+func (s *stubServer) HangOne() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.gate, s.entered, s.oneOnly = make(chan struct{}), make(chan struct{}, maxEntered), true
+
+	return s.entered
+}
+
+// HangHandshake holds the HELLO of every connection until ReleaseHandshake: a store that is slow to accept a login.
+// The channel gets a value for each HELLO that waits.
+func (s *stubServer) HangHandshake() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.hello, s.entered = make(chan struct{}), make(chan struct{}, maxEntered)
+
+	return s.entered
+}
+
+// ReleaseHandshake lets the held HELLO commands go on and stops holding.
+func (s *stubServer) ReleaseHandshake() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.hello != nil {
+		close(s.hello)
+
+		s.hello = nil
+	}
+}
+
 // Release lets the held commands go on and stops holding.
 func (s *stubServer) Release() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.held != nil {
+		close(s.held)
+
+		s.held = nil
+	}
 
 	if s.gate != nil {
 		close(s.gate)
@@ -128,6 +171,17 @@ func (s *stubServer) Heal() {
 
 	s.failed = false
 	s.failSeg = map[string]bool{}
+}
+
+// takeOne is the gate that a command waits at: after HangOne only the first command gets one. s.mu is held.
+func (s *stubServer) takeOne(gate chan struct{}) chan struct{} {
+	if !s.oneOnly || gate == nil {
+		return gate
+	}
+
+	s.held, s.gate, s.oneOnly = gate, nil, false
+
+	return gate
 }
 
 // failHMGet makes HMGET answer the raw error reply for the keys that contain the text, and works for the others.
@@ -238,6 +292,18 @@ func (s *stubServer) stop() {
 			close(s.gate)
 
 			s.gate = nil
+		}
+
+		if s.held != nil {
+			close(s.held)
+
+			s.held = nil
+		}
+
+		if s.hello != nil {
+			close(s.hello)
+
+			s.hello = nil
 		}
 
 		for conn := range s.conns {
@@ -384,6 +450,14 @@ func hold(entered chan<- struct{}, gate <-chan struct{}) {
 func (s *stubServer) handshake(name string, args []string) (string, bool) {
 	switch name {
 	case "HELLO":
+		s.mu.Lock()
+		gate, entered := s.hello, s.entered
+		s.mu.Unlock()
+
+		if gate != nil {
+			hold(entered, gate)
+		}
+
 		return "%1\r\n+server\r\n+valkey\r\n", true
 	case "CLIENT", "SELECT":
 		if name == "CLIENT" && len(args) > 1 {
@@ -438,6 +512,8 @@ func (s *stubServer) handle(conn net.Conn, block *txState, args []string) (strin
 	if len(s.seq) > 0 {
 		next, s.seq = s.seq[0], s.seq[1:]
 	}
+
+	gate = s.takeOne(gate)
 	s.mu.Unlock()
 
 	hold(entered, gate)
