@@ -1,12 +1,12 @@
 package flagdef
 
 import (
-	"time"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // ScheduledStep is one change of the flag.
 type ScheduledStep struct {
 	InternalFlag `yaml:",inline"`
 
-	Date *time.Time `json:"date,omitempty" toml:"date,omitempty" yaml:"date,omitempty"`
+	Date *flagspec.UTCTime `json:"date,omitempty" toml:"date,omitempty" yaml:"date,omitempty"`
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
@@ -176,7 +177,9 @@ func multilineFlag(query string, scheduled bool) *flagdef.InternalFlag {
 	}
 
 	if scheduled {
-		flg.Scheduled = &[]flagdef.ScheduledStep{{Rules: &[]flagdef.Rule{rule}, Date: new(fixedNow().Add(-time.Hour))}}
+		flg.Scheduled = &[]flagdef.ScheduledStep{
+			{Rules: &[]flagdef.Rule{rule}, Date: flagspec.UTCPtr(fixedNow().Add(-time.Hour))},
+		}
 	} else {
 		flg.Rules = &[]flagdef.Rule{rule}
 	}

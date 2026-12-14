@@ -578,11 +578,11 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 	// The sort is stable so that steps sharing the exact same date keep their
 	// declaration order (the last one declared is applied last, and wins).
 	slices.SortStableFunc(dueSteps, func(a, b ScheduledStep) int {
-		if a.Date.Before(*b.Date) {
+		if a.Date.Before(b.Date.Time) {
 			return -1
 		}
 
-		if b.Date.Before(*a.Date) {
+		if b.Date.Before(a.Date.Time) {
 			return 1
 		}
 
@@ -681,8 +681,8 @@ func (f *InternalFlag) applyScheduledStep(steps *ScheduledStep) {
 // isExperimentationOver checks if we are in an experimentation or not.
 func (f *InternalFlag) isExperimentationOver(evaluationDate time.Time) bool {
 	return f.Experimentation != nil &&
-		((f.Experimentation.Start != nil && evaluationDate.Before(*f.Experimentation.Start)) ||
-			(f.Experimentation.End != nil && evaluationDate.After(*f.Experimentation.End)))
+		((f.Experimentation.Start != nil && evaluationDate.Before(f.Experimentation.Start.Time)) ||
+			(f.Experimentation.End != nil && evaluationDate.After(f.Experimentation.End.Time)))
 }
 
 // validateRules validates the rules (not the default one) and returns the evaluator of their nikunjy

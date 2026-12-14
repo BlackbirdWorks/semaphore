@@ -101,8 +101,18 @@ field with the path `<flag>.spanAttributes.<key>` (`unknownFieldPaths` of the fi
 
 ## Dates
 
-Write every date with a time zone, for example `2030-01-01T12:00:00Z`. A TOML date or time without an offset is read as
-UTC.
+A date without a time zone is UTC, in YAML, JSON and TOML. `2030-01-01T12:00:00`, `2030-01-01 12:00:00` and
+`2030-01-01T12:00:00Z` are the same instant, and `2030-01-01` is midnight UTC. A date with a zone, such as
+`2030-01-01T12:00:00+02:00`, is that instant. See [rollouts](rollouts.md).
+
+```yaml
+my-flag:
+  variations: { off: false, on: true }
+  defaultRule: { variation: off }
+  scheduledRollout:
+    - date: 2030-01-01T12:00:00
+      defaultRule: { variation: on }
+```
 
 ## Limits
 

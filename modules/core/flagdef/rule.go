@@ -752,7 +752,7 @@ func (r *Rule) getVariationFromProgressiveRollout(
 		return "", errErrorInTheProgressive
 	}
 
-	if evaluationDate.Before(*r.ProgressiveRollout.Initial.Date) {
+	if evaluationDate.Before(r.ProgressiveRollout.Initial.Date.Time) {
 		return *r.ProgressiveRollout.Initial.Variation, nil
 	}
 
@@ -772,7 +772,7 @@ func (r *Rule) getVariationFromProgressiveRollout(
 
 	var currentPercentage float64
 	// Cap the percentage at endPercentage if evaluation date is at or after end date
-	if !evaluationDate.Before(*r.ProgressiveRollout.End.Date) {
+	if !evaluationDate.Before(r.ProgressiveRollout.End.Date.Time) {
 		currentPercentage = endPercentage
 	} else {
 		c := evaluationDate.Unix() - r.ProgressiveRollout.Initial.Date.Unix()
@@ -799,7 +799,7 @@ func (p *ProgressiveRollout) isValid() bool {
 		p.End != nil &&
 		p.End.Date != nil &&
 		p.End.Variation != nil &&
-		p.End.Date.After(*p.Initial.Date)
+		p.End.Date.After(p.Initial.Date.Time)
 }
 
 // MergeSetOfRules is taking a collection of rules and merge it with the updates

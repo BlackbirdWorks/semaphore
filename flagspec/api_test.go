@@ -113,7 +113,8 @@ func notConfiguration() []string {
 		decodeError, "UnsupportedVersionError", "KindError", // the errors of decoding
 		"FieldError", "ValidationError", "LRUProblem", // the errors of validation
 		"FlagsTree", "FlagEntry", "FlagCheck", // the result of the check of a tree of flag files
-		"DecodeInfo", // what a decode reports besides the document
+		"DecodeInfo",               // what a decode reports besides the document
+		"UTCTime", "TOMLDateError", // the date type: it reads its text, and the error of a TOML date
 	}
 }
 
@@ -230,7 +231,8 @@ func TestExportedStructsAreAllFound(t *testing.T) {
 	}
 }
 
-// TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.
+// TestDependencyClosure asserts that the production files import only the standard library, yaml.v3 and the date
+// type of this module, which itself imports nothing else.
 func TestDependencyClosure(t *testing.T) {
 	t.Parallel()
 

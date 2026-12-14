@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -104,8 +105,8 @@ func TestNotifier_Notify(t *testing.T) {
 							},
 							Metadata: &map[string]any{notifier.UpdatedByMetadataKey: "john"},
 							Experimentation: &flagdef.ExperimentationRollout{
-								Start: new(time.Unix(1095379400, 0).UTC()),
-								End:   new(time.Unix(1095371000, 0).UTC()),
+								Start: flagspec.UTCPtr(time.Unix(1095379400, 0).UTC()),
+								End:   flagspec.UTCPtr(time.Unix(1095371000, 0).UTC()),
 							},
 						},
 						After: &flagdef.InternalFlag{

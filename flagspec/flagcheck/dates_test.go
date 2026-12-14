@@ -1,13 +1,13 @@
 package flagcheck_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
@@ -15,28 +15,19 @@ import (
 const (
 	formatTOML = "toml"
 
-	dateZulu     = "2030-01-01T12:00:00Z"
-	dateTen      = "2030-01-01T10:00:00Z"
-	dateNanos    = "2030-01-01T12:00:00.123456789Z"
-	nameZulu     = "zulu"
-	nameOffset   = "offset"
-	dateOffset   = "2030-01-01T12:00:00+02:00"
-	dateNoZone   = "2030-01-01T12:00:00"
-	dateSpace    = "2030-01-01 12:00:00"
-	dateOnly     = "2030-01-01"
-	checkPrefix  = "flagcheck: invalid flag file: decoding the flags: "
-	timestampMsg = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-		"2030-01-01T12:00:00+02:00"
-	// Only an unquoted YAML value gets the hint: JSON and quoted values never are unquoted.
-	timestampMsgYAML = timestampMsg + " (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
-
-	// What Check says of a date that is not read, by format.
-	checkYAML       = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsgYAML + " (line 5)"
-	checkYAMLQuoted = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg + " (line 5)"
-	checkJSON       = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg
-	checkTOML       = checkPrefix + "invalid TOML at line 8, column 8: a date is not read in f.scheduledRollout.date: " +
-		"an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
-		"(a date-time without an offset is read as UTC)"
+	dateZulu      = "2030-01-01T12:00:00Z"
+	dateTen       = "2030-01-01T10:00:00Z"
+	dateNanos     = "2030-01-01T12:00:00.123456789Z"
+	nameZulu      = "zulu"
+	nameOffset    = "offset"
+	dateOffset    = "2030-01-01T12:00:00+02:00"
+	dateNoZone    = "2030-01-01T12:00:00"
+	dateSpaceZone = "2030-01-01 12:00:00Z"
+	dateSpace     = "2030-01-01 12:00:00"
+	dateOnly      = "2030-01-01"
+	dateDay       = "2030-01-01T00:00:00Z"
+	dateShort     = "2030-1-1T12:00:00Z"
+	dateLower     = "2030-01-01t12:00:00z"
 )
 
 func quoted(text string) string { return `"` + text + `"` }
@@ -69,215 +60,70 @@ func TestCheck_Dates(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		format     string
-		name       string
-		literal    string
-		wantUTC    string
-		wantCheck  string
-		wantDecode string
+		format  string
+		name    string
+		literal string
+		wantUTC string
+		// wantText is the text of the date that the refusal shows; wantRefused says that the date is refused
+		wantText    string
+		wantRefused bool
 	}{
+		{format: formatYAML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
+		{format: formatYAML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
+		{format: formatYAML, name: "nanoseconds", literal: dateNanos, wantUTC: dateNanos},
+		{format: formatYAML, name: "no zone", literal: dateNoZone, wantUTC: dateZulu},
+		{format: formatYAML, name: "space", literal: dateSpace, wantUTC: dateZulu},
 		{
-			format: formatYAML, name: nameZulu,
-			literal: dateZulu,
-			wantUTC: dateZulu,
+			format: formatYAML, name: "space and zone", literal: dateSpaceZone, wantRefused: true,
+			wantText: dateSpaceZone,
 		},
+		{format: formatTOML, name: "no seconds", literal: "2030-01-01T12:00", wantUTC: "2030-01-01T12:00:00Z"},
 		{
-			format: formatYAML, name: nameOffset,
-			literal: dateOffset,
-			wantUTC: dateTen,
+			format:      formatTOML,
+			name:        "quoted time of day",
+			literal:     `"13:14:15"`,
+			wantRefused: true,
+			wantText:    "13:14:15",
 		},
+		{format: formatYAML, name: "date only", literal: dateOnly, wantUTC: dateDay},
+		{format: formatYAML, name: "short month and day", literal: dateShort, wantUTC: dateZulu},
+		{format: formatYAML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
+		{format: formatYAML, name: "quoted no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
+		{format: formatYAML, name: "quoted space", literal: quoted(dateSpace), wantUTC: dateZulu},
+		{format: formatYAML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: dateDay},
+		{format: formatYAML, name: "lower case t and z", literal: dateLower, wantRefused: true, wantText: dateLower},
 		{
-			format: formatYAML, name: "nanoseconds",
-			literal: dateNanos,
-			wantUTC: dateNanos,
+			format:      formatYAML,
+			name:        "no seconds",
+			literal:     "2030-01-01T12:00Z",
+			wantRefused: true,
+			wantText:    "2030-01-01T12:00Z",
 		},
+		{format: formatYAML, name: "unix seconds", literal: "1893499200", wantRefused: true, wantText: ""},
+		{format: formatJSON, name: nameZulu, literal: quoted(dateZulu), wantUTC: dateZulu},
+		{format: formatJSON, name: nameOffset, literal: quoted(dateOffset), wantUTC: dateTen},
+		{format: formatJSON, name: "nanoseconds", literal: quoted(dateNanos), wantUTC: dateNanos},
+		{format: formatJSON, name: "no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
+		{format: formatJSON, name: "space", literal: quoted(dateSpace), wantUTC: dateZulu},
+		{format: formatJSON, name: "date only", literal: quoted(dateOnly), wantUTC: dateDay},
 		{
-			format: formatYAML, name: "no zone",
-			literal:   dateNoZone,
-			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
-				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
+			format:      formatJSON,
+			name:        "lower case t and z",
+			literal:     quoted(dateLower),
+			wantRefused: true,
+			wantText:    dateLower,
 		},
-		{
-			format: formatYAML, name: "space",
-			literal: dateSpace,
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatYAML, name: "space and zone",
-			literal:   "2030-01-01 12:00:00Z",
-			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01 12:00:00Z\" as \"2006-01-02" +
-				"T15:04:05Z07:00\": cannot parse \" 12:00:00Z\" as \"T\"",
-		},
-		{
-			format: formatYAML, name: "date only",
-			literal: dateOnly,
-			wantUTC: "2030-01-01T00:00:00Z",
-		},
-		{
-			format: formatYAML, name: "short month and day",
-			literal: "2030-1-1T12:00:00Z",
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatYAML, name: "lower case t and z",
-			literal:   "2030-01-01t12:00:00z",
-			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
-				"T15:04:05Z07:00\": cannot parse \"t12:00:00z\" as \"T\"",
-		},
-		{
-			format: formatYAML, name: "no seconds",
-			literal:   "2030-01-01T12:00Z",
-			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00Z\" as \"2006-01-02T15" +
-				":04:05Z07:00\": cannot parse \"Z\" as \":\"",
-		},
-		{
-			format: formatYAML, name: "unix seconds",
-			literal:   "1893499200",
-			wantCheck: checkYAML,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"1893499200\" as \"2006-01-02T15:04:05Z" +
-				"07:00\": cannot parse \"499200\" as \"-\"",
-		},
-		{
-			format: formatYAML, name: "quoted zulu",
-			literal: quoted(dateZulu),
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatYAML, name: "quoted no zone",
-			literal:   quoted(dateNoZone),
-			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
-				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
-		},
-		{
-			format: formatYAML, name: "quoted space",
-			literal:   quoted(dateSpace),
-			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
-				"15:04:05Z07:00\": cannot parse \" 12:00:00\" as \"T\"",
-		},
-		{
-			format: formatYAML, name: "quoted date only",
-			literal:   quoted(dateOnly),
-			wantCheck: checkYAMLQuoted,
-			wantDecode: "decoding the flags: flag \"f\": parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
-				"07:00\": cannot parse \"\" as \"T\"",
-		},
-		{
-			format: formatJSON, name: nameZulu,
-			literal: quoted(dateZulu),
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatJSON, name: nameOffset,
-			literal: quoted(dateOffset),
-			wantUTC: dateTen,
-		},
-		{
-			format: formatJSON, name: "nanoseconds",
-			literal: quoted(dateNanos),
-			wantUTC: dateNanos,
-		},
-		{
-			format: formatJSON, name: "no zone",
-			literal:   quoted(dateNoZone),
-			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
-				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
-				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
-		},
-		{
-			format: formatJSON, name: "space",
-			literal:   quoted(dateSpace),
-			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
-				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
-				"15:04:05Z07:00\": cannot parse \" 12:00:00\" as \"T\"",
-		},
-		{
-			format: formatJSON, name: "date only",
-			literal:   quoted(dateOnly),
-			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
-				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
-				"07:00\": cannot parse \"\" as \"T\"",
-		},
-		{
-			format: formatJSON, name: "lower case t and z",
-			literal:   `"2030-01-01t12:00:00z"`,
-			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
-				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
-				"T15:04:05Z07:00\": cannot parse \"t12:00:00z\" as \"T\"",
-		},
-		{
-			format: formatJSON, name: "number",
-			literal: "1893499200",
-			wantCheck: checkPrefix + "invalid JSON at byte 93: a number where time.Time is expected " +
-				"(field f.scheduledRollout.0.date)",
-			wantDecode: "decoding the flags: json: cannot unmarshal JSON number into Go time.Time within " +
-				"\"/f/scheduledRollout/0/date\"",
-		},
-		{
-			format: formatTOML, name: nameZulu,
-			literal: dateZulu,
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatTOML, name: nameOffset,
-			literal: dateOffset,
-			wantUTC: dateTen,
-		},
-		{
-			format: formatTOML, name: "space and zone",
-			literal: "2030-01-01 12:00:00Z",
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatTOML, name: "local date time",
-			literal: dateNoZone,
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatTOML, name: "local space",
-			literal: dateSpace,
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatTOML, name: "local date",
-			literal: dateOnly,
-			wantUTC: "2030-01-01T00:00:00Z",
-		},
-		{
-			format: formatTOML, name: "short month",
-			literal:   "2030-1-1T12:00:00Z",
-			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: flag \"f\": toml: dates are expected to have the format YYYY-M" +
-				"M-DD",
-		},
-		{
-			format: formatTOML, name: "quoted zulu",
-			literal: quoted(dateZulu),
-			wantUTC: dateZulu,
-		},
-		{
-			format: formatTOML, name: "quoted no zone",
-			literal:   quoted(dateNoZone),
-			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: flag \"f\": toml: parsing time \"2030-01-01T12:00:00\" as \"2006-" +
-				"01-02T15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
-		},
-		{
-			format: formatTOML, name: "quoted date only",
-			literal:   quoted(dateOnly),
-			wantCheck: checkTOML,
-			wantDecode: "decoding the flags: flag \"f\": toml: parsing time \"2030-01-01\" as \"2006-01-02T15:" +
-				"04:05Z07:00\": cannot parse \"\" as \"T\"",
-		},
+		{format: formatJSON, name: "number", literal: "1893499200", wantRefused: true, wantText: ""},
+		{format: formatTOML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
+		{format: formatTOML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
+		{format: formatTOML, name: "space and zone", literal: dateSpaceZone, wantUTC: dateZulu},
+		{format: formatTOML, name: "local date time", literal: dateNoZone, wantUTC: dateZulu},
+		{format: formatTOML, name: "local space", literal: dateSpace, wantUTC: dateZulu},
+		{format: formatTOML, name: "local date", literal: dateOnly, wantUTC: dateDay},
+		{format: formatTOML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
+		{format: formatTOML, name: "quoted no zone", literal: quoted(dateNoZone), wantUTC: dateZulu},
+		{format: formatTOML, name: "quoted date only", literal: quoted(dateOnly), wantUTC: dateDay},
+		{format: formatTOML, name: "short month", literal: dateShort, wantRefused: true, wantText: dateShort},
 	}
 
 	for _, tt := range tests {
@@ -289,10 +135,25 @@ func TestCheck_Dates(t *testing.T) {
 			checkErr := flagcheck.Check([]byte(body), tt.format)
 			flags, decodeErr := dto.ConvertToFlagStruct([]byte(body), tt.format)
 
-			if tt.wantCheck != "" {
-				require.EqualError(t, checkErr, tt.wantCheck)
+			if tt.wantRefused {
+				require.ErrorIs(t, checkErr, flagcheck.ErrInvalid)
+
+				// the message names the flag, and for YAML and JSON the field path (TOML gives the flag and the text)
+				if tt.format == formatTOML {
+					require.ErrorContains(t, checkErr, `flag "f"`)
+				} else {
+					require.ErrorContains(t, checkErr, "f.scheduledRollout[0].date")
+				}
+
 				require.Error(t, decodeErr)
-				assert.Equal(t, tt.wantDecode, normalizeVerb(decodeErr))
+				require.ErrorContains(t, decodeErr, flagspec.ErrNotADate.Error())
+				assert.NotContains(t, checkErr.Error(), "::", "one colon between the flag and the forms")
+
+				if tt.wantText != "" {
+					// the loader shows the text; the linter and the relay status name the place and never repeat it
+					assert.NotContains(t, checkErr.Error(), tt.wantText)
+					assert.Contains(t, decodeErr.Error(), tt.wantText)
+				}
 
 				return
 			}
@@ -305,7 +166,7 @@ func TestCheck_Dates(t *testing.T) {
 
 			want, err := time.Parse(time.RFC3339Nano, tt.wantUTC)
 			require.NoError(t, err)
-			assert.True(t, want.Equal(*got), "want %s, got %s", want, got)
+			assert.True(t, want.Equal(got.Time), "want %s, got %s", want, got)
 		})
 	}
 }
@@ -321,8 +182,74 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
 }
 
-// normalizeVerb is the text of the error with the verb "cannot" in place of the "unable to" that encoding/json/v2
-// chooses at random for each process.
-func normalizeVerb(err error) string {
-	return strings.ReplaceAll(err.Error(), "json: unable to ", "json: cannot ")
+// A flag file read once into a tree decodes its dates as the file does: the same instant, zone-less or not.
+func TestDecodeTree_Dates(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []string{formatYAML, formatJSON} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			tree, err := flagspec.ParseFlagsTree([]byte(dateDocument(format, quoted(dateNoZone))))
+			require.NoError(t, err)
+
+			entries, _ := tree.Entries()
+
+			decoded, err := flagcheck.DecodeTree(tree, entries)
+			require.NoError(t, err)
+			require.NoError(t, decoded.Check())
+
+			got := (*decoded.Flags()["f"].Scheduled)[0].Date
+			require.NotNil(t, got)
+			assert.Equal(t, dateZulu, got.Format(time.RFC3339Nano))
+		})
+	}
+
+	empty, err := flagspec.ParseFlagsTree([]byte(`{}`))
+	require.NoError(t, err)
+
+	decoded, err := flagcheck.DecodeTree(empty, nil)
+	require.NoError(t, err)
+	assert.Empty(t, decoded.Flags())
+}
+
+// A flag or a value that is called "not a date" does not make another failure a date failure.
+func TestCheck_DateNamedFlagIsNoDateFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		formatTOML: "[\"not a date\"]\ndisable = \"wrong\"\n",
+		formatYAML: "\"not a date\":\n  disable: \"not a date\"\n",
+		formatJSON: `{"not a date":{"disable":"not a date"}}`,
+	}
+
+	for format, body := range tests {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagcheck.Check([]byte(body), format)
+			require.ErrorIs(t, err, flagcheck.ErrInvalid)
+			assert.NotContains(t, err.Error(), flagspec.DateForms)
+		})
+	}
+}
+
+// A TOML date failure names its flag when one flag holds the text, and names none, with one colon, when two flags do.
+func TestCheck_TOMLDateFlagNaming(t *testing.T) {
+	t.Parallel()
+
+	const (
+		one = "[f]\n[[f.scheduledRollout]]\ndate = \"yesterday\"\n"
+		two = "[a]\n[[a.scheduledRollout]]\ndate = \"yesterday\"\n[b]\n[[b.scheduledRollout]]\ndate = \"yesterday\"\n"
+	)
+
+	err := flagcheck.Check([]byte(one), formatTOML)
+	require.ErrorIs(t, err, flagcheck.ErrInvalid)
+	assert.Contains(t, err.Error(), `flag "f": `+flagspec.DateForms)
+
+	err = flagcheck.Check([]byte(two), formatTOML)
+	require.ErrorIs(t, err, flagcheck.ErrInvalid)
+	assert.NotContains(t, err.Error(), `flag "`)
+	assert.Contains(t, err.Error(), flagspec.DateForms)
+	assert.NotContains(t, err.Error(), "yesterday")
 }

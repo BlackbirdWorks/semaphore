@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -213,35 +212,37 @@ func (d *decodeError) Error() string {
 	return "decoding the flags: " + decodeFacts(d.format, d.err)
 }
 
-// isDateError tells a date that the decoder does not read from any other failure. The TOML decoder reports its own
-// text for it, not a [time.ParseError].
+// isDateError tells a date that the decoder does not read from any other failure. TOML and JSON keep the error, so
+// its kind is tested; a YAML decode keeps only the text of each failure, which starts with the line and the text of
+// [flagspec.ErrNotADate] for a date (the flag label and the text of a value never count).
 func (d *decodeError) isDateError() bool {
-	if _, isTime := errors.AsType[*time.ParseError](d.err); isTime {
+	if errors.Is(d.err, flagspec.ErrNotADate) {
 		return true
 	}
 
-	// go-toml reports a bad date as a [toml.DecodeError] with a message and no kind, sentinel or wrapped error (the
-	// [time.ParseError] above is for the other formats), so the message is the only signal as of v2.4.
-	decodeErr, isToml := errors.AsType[*toml.DecodeError](d.err)
-
-	return isToml && (strings.Contains(decodeErr.Error(), "parsing time") ||
-		strings.Contains(decodeErr.Error(), "dates are expected to have the format"))
+	return yamlDateFailure.MatchString(d.err.Error())
 }
 
 // maxPath is the longest field path, in characters, that a message repeats.
 const maxPath = 200
+
+// maxMessage is the longest message, in characters, that a TOML date failure repeats.
+const maxMessage = 400
 
 // dateFacts says which date of which flag is not read, and which forms are. The file is read again by the strict
 // reader of the flagspec package, which knows the path of the field (the key of the flag, then field names and
 // indexes: never a value); TOML has no such reader, so the decoder's own key and position are given.
 func (d *decodeError) dateFacts() string {
 	if d.format == "toml" {
-		if decodeErr, ok := errors.AsType[*toml.DecodeError](d.err); ok {
-			row, column := decodeErr.Position()
+		// the flag, as the loader names it, and the forms: the text of the date is not repeated here
+		flag := tomlFlagLabel.FindString(errors.Unwrap(d.err).Error())
 
-			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
-				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+		flag = strings.TrimSuffix(stringsx.TruncateRunes(safeText(flag), maxMessage), ":")
+		if flag == "" {
+			return flagspec.DateForms
 		}
+
+		return flag + ": " + flagspec.DateForms
 	}
 
 	_, _, err := flagspec.UnmarshalFlags(d.body, d.format)
@@ -256,22 +257,18 @@ func (d *decodeError) dateFacts() string {
 		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
 	}
 
-	return decodeFacts(d.format, d.err) + ": " + jsonDateExpectation
+	return decodeFacts(d.format, d.err) + ": " + flagspec.DateForms
 }
 
-const jsonDateExpectation = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-	"2030-01-01T12:00:00+02:00"
-
-// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read as
-// UTC) or a local date (read as UTC); a quoted string is not read.
-const dateForms = "an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
-	"(a date-time without an offset is read as UTC)"
-
 var (
-	yamlLine   = regexp.MustCompile(`^line (\d+):`)
-	yamlSyntax = regexp.MustCompile(`yaml: line (\d+):`)
-	yamlTypeOf = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
-	goTypeName = regexp.MustCompile(`^[\w.*\[\]]+$`)
+	yamlDateFailure = regexp.MustCompile(
+		`(?m)^\s*(?:flag "(?:[^"\\]|\\.)*": )?line \d+: ` + regexp.QuoteMeta(flagspec.ErrNotADate.Error()),
+	)
+	tomlFlagLabel = regexp.MustCompile(`^flag "(?:[^"\\]|\\.)*": `)
+	yamlLine      = regexp.MustCompile(`^line (\d+):`)
+	yamlSyntax    = regexp.MustCompile(`yaml: line (\d+):`)
+	yamlTypeOf    = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
+	goTypeName    = regexp.MustCompile(`^[\w.*\[\]]+$`)
 )
 
 // jsonKindName names the kind of the JSON value that a decoder could not read.

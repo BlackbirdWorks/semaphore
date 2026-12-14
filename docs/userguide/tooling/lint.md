@@ -53,6 +53,6 @@ A GitHub Actions step:
 ## Limits
 
 - It checks one file at a time and only the flag format. Segments files are checked when the relay reads them.
-- Write dates with a time zone, see [rollouts](../configure-flags/rollouts.md).
+- A date without a time zone is UTC, see [rollouts](../configure-flags/rollouts.md). A date that is not read is named by its place (the line in YAML, the field in JSON) and the accepted forms, never by its text. In TOML it is named by its flag only, and by no flag when two flags hold the same text.
 
 Next: [evaluate](evaluate.md) or [config](config.md).

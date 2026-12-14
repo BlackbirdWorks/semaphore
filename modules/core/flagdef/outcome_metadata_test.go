@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -105,7 +106,9 @@ func TestInternalFlag_ScheduledAnswersShareTheirMetadata(t *testing.T) {
 
 	svc := flagdef.NewService()
 	flag := outcomeFlag(map[string]any{teamPlan: "a"}, false)
-	flag.Scheduled = &[]flagdef.ScheduledStep{{Date: new(clocktest.Instant().Add(-time.Hour)), Version: new("v2")}}
+	flag.Scheduled = &[]flagdef.ScheduledStep{
+		{Date: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)), Version: new("v2")},
+	}
 	require.NoError(t, flag.IsValid(svc))
 
 	ctx := ffcontext.NewEvaluationContextBuilder(namedUser).Build()

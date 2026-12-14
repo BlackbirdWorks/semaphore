@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -134,21 +135,27 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 	boolean := func(b bool) *bool { return &b }
 	date := time.Date(2021, 1, 2, 3, 4, 5, 0, time.UTC)
 	build := func() *flagdef.InternalFlag {
-		step := &flagdef.ProgressiveRolloutStep{Variation: str("A"), Percentage: flt(1), Date: &date}
+		step := &flagdef.ProgressiveRolloutStep{Variation: str("A"), Percentage: flt(1), Date: flagspec.UTCPtr(date)}
 		dateVal := date
 
 		return &flagdef.InternalFlag{
-			BucketingKey: str("k"), TrackEvents: boolean(true), Disable: boolean(false), Version: str("1"),
+			BucketingKey: str("k"),
+			TrackEvents:  boolean(true),
+			Disable:      boolean(false),
+			Version:      str("1"),
 			Rules: &[]flagdef.Rule{{
 				Name: str("r"), Query: str("q"), VariationResult: str("A"), Disable: boolean(false),
 				Percentages:        &map[string]float64{"A": 1},
 				ProgressiveRollout: &flagdef.ProgressiveRollout{Initial: step, End: step},
 			}},
-			DefaultRule:     &flagdef.Rule{Percentages: &map[string]float64{"A": 1}},
-			Experimentation: &flagdef.ExperimentationRollout{Start: &dateVal, End: &dateVal},
+			DefaultRule: &flagdef.Rule{Percentages: &map[string]float64{"A": 1}},
+			Experimentation: &flagdef.ExperimentationRollout{
+				Start: flagspec.UTCPtr(dateVal),
+				End:   flagspec.UTCPtr(dateVal),
+			},
 			Scheduled: &[]flagdef.ScheduledStep{{
 				Version: str("2"), Metadata: &map[string]any{"a": []any{"b"}},
-				Date: &dateVal,
+				Date: flagspec.UTCPtr(dateVal),
 			}},
 		}
 	}
@@ -161,8 +168,8 @@ func TestInternalFlag_DeepCopyFullFlag(t *testing.T) {
 	*(*copied.Rules)[0].Name = changedName
 	(*(*copied.Rules)[0].Percentages)["A"] = 9
 	*copied.DefaultRule.Percentages = map[string]float64{}
-	*copied.Experimentation.Start = time.Time{}
-	*(*copied.Scheduled)[0].Date = time.Time{}
+	*copied.Experimentation.Start = flagspec.UTCOf(time.Time{})
+	*(*copied.Scheduled)[0].Date = flagspec.UTCOf(time.Time{})
 	aVal, ok := (*(*copied.Scheduled)[0].Metadata)["a"].([]any)
 	require.True(t, ok)
 
@@ -360,10 +367,12 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 			userKey: ownedUserKey,
 			flag: func() *flagdef.InternalFlag {
 				return &flagdef.InternalFlag{
-					Variations:      variations(),
-					DefaultRule:     &flagdef.Rule{VariationResult: new("on")},
-					Experimentation: &flagdef.ExperimentationRollout{End: new(clocktest.Instant().Add(-time.Hour))},
-					Metadata:        new(ownedMetadata()),
+					Variations:  variations(),
+					DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+					Experimentation: &flagdef.ExperimentationRollout{
+						End: flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)),
+					},
+					Metadata: new(ownedMetadata()),
 				}
 			},
 			wantReason:      flagdef.ReasonDisabled,
@@ -378,7 +387,7 @@ func TestInternalFlag_Value_MetadataBelongsToTheCaller(t *testing.T) {
 					DefaultRule: &flagdef.Rule{VariationResult: new("off")},
 					Scheduled: &[]flagdef.ScheduledStep{
 						{
-							Date:        new(clocktest.Instant().Add(-time.Hour)),
+							Date:        flagspec.UTCPtr(clocktest.Instant().Add(-time.Hour)),
 							DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 						},
 					},

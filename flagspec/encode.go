@@ -44,7 +44,11 @@ func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
 		return e.encode(path, value.Elem())
 	case reflect.Struct:
 		if when, ok := reflect.TypeAssert[time.Time](value); ok {
-			return scalarNode(tagTimestamp, when.Format(time.RFC3339Nano), 0), nil
+			return scalarNode(tagTimestamp, when.UTC().Format(time.RFC3339Nano), 0), nil
+		}
+
+		if when, ok := reflect.TypeAssert[UTCTime](value); ok {
+			return scalarNode(tagTimestamp, when.UTC().Format(time.RFC3339Nano), 0), nil
 		}
 
 		return e.encodeStruct(path, value)

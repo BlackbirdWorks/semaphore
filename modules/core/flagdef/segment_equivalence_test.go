@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -38,29 +39,29 @@ func shapeFlag(shape, query string) *flagdef.InternalFlag {
 		rule.VariationResult = nil
 		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{
-				Variation: new(variantOff), Percentage: new(0.0), Date: new(now.Add(-time.Hour)),
+				Variation: new(variantOff), Percentage: new(0.0), Date: flagspec.UTCPtr(now.Add(-time.Hour)),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
-				Variation: new(variantOn), Percentage: new(100.0), Date: new(now.Add(time.Hour)),
+				Variation: new(variantOn), Percentage: new(100.0), Date: flagspec.UTCPtr(now.Add(time.Hour)),
 			},
 		}
 	case shapeDisabled:
 		rule.Disable = new(true)
 	case "scheduled":
 		patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r"), VariationResult: new(variantOff)}}}
-		step := flagdef.ScheduledStep{Date: new(now.Add(-time.Minute)), InternalFlag: patch}
+		step := flagdef.ScheduledStep{Date: flagspec.UTCPtr(now.Add(-time.Minute)), InternalFlag: patch}
 		flag.Scheduled = &[]flagdef.ScheduledStep{step}
 	case "scheduled, not due":
 		patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r"), VariationResult: new(variantOff)}}}
-		step := flagdef.ScheduledStep{Date: new(now.Add(time.Hour)), InternalFlag: patch}
+		step := flagdef.ScheduledStep{Date: flagspec.UTCPtr(now.Add(time.Hour)), InternalFlag: patch}
 		flag.Scheduled = &[]flagdef.ScheduledStep{step}
 	case "experimentation":
 		flag.Experimentation = &flagdef.ExperimentationRollout{
-			Start: new(now.Add(-time.Hour)), End: new(now.Add(time.Hour)),
+			Start: flagspec.UTCPtr(now.Add(-time.Hour)), End: flagspec.UTCPtr(now.Add(time.Hour)),
 		}
 	case "experimentation over":
 		flag.Experimentation = &flagdef.ExperimentationRollout{
-			Start: new(now.Add(-2 * time.Hour)), End: new(now.Add(-time.Hour)),
+			Start: flagspec.UTCPtr(now.Add(-2 * time.Hour)), End: flagspec.UTCPtr(now.Add(-time.Hour)),
 		}
 	}
 

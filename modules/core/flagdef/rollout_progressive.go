@@ -2,7 +2,8 @@ package flagdef
 
 import (
 	"strconv"
-	"time"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // ProgressiveRollout represents how to progressively roll out a originalRule.
@@ -23,7 +24,7 @@ type ProgressiveRolloutStep struct {
 	Percentage *float64 `json:"percentage,omitempty" jsonschema:"required,title=percentage,description=The percentage (initial or end) for the progressive rollout." toml:"percentage,omitempty" yaml:"percentage,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Date is the time it starts or ends.
-	Date *time.Time `json:"date,omitempty" jsonschema:"required,title=date,description=Date is the time it starts or ends." toml:"date,omitempty" yaml:"date,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Date *flagspec.UTCTime `json:"date,omitempty" jsonschema:"required,title=date,description=Date is the time it starts or ends." toml:"date,omitempty" yaml:"date,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 }
 
 func (p *ProgressiveRolloutStep) getVariation() string {
@@ -85,7 +86,7 @@ func appendReversedRollout(out []string, where string, rule *Rule) []string {
 	}
 
 	initial, end := rule.ProgressiveRollout.Initial, rule.ProgressiveRollout.End
-	if initial == nil || end == nil || initial.Date == nil || end.Date == nil || end.Date.After(*initial.Date) {
+	if initial == nil || end == nil || initial.Date == nil || end.Date == nil || end.Date.After(initial.Date.Time) {
 		return out
 	}
 

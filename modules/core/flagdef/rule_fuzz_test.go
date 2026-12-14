@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -117,10 +118,10 @@ func FuzzProgressiveRollout(f *testing.F) {
 		endDate := time.Unix(startUnixSec+duration, 0)
 		r := flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
 			Initial: &flagdef.ProgressiveRolloutStep{
-				Variation: new("A"), Percentage: &initialPct, Date: &initialDate,
+				Variation: new("A"), Percentage: &initialPct, Date: flagspec.UTCPtr(initialDate),
 			},
 			End: &flagdef.ProgressiveRolloutStep{
-				Variation: new("B"), Percentage: &endPct, Date: &endDate,
+				Variation: new("B"), Percentage: &endPct, Date: flagspec.UTCPtr(endDate),
 			},
 		}}
 		missingEnd := flagdef.Rule{
@@ -181,7 +182,7 @@ func hasInvalidPercentages(percentages map[string]float64) bool {
 func hasInvalidProgressiveRollout(p flagdef.ProgressiveRollout) bool {
 	// missing steps are rejected by IsValid, they are only checked here to avoid a nil dereference.
 	return p.Initial == nil || p.End == nil ||
-		p.Initial.Date == nil || p.End.Date == nil || !p.End.Date.After(*p.Initial.Date)
+		p.Initial.Date == nil || p.End.Date == nil || !p.End.Date.After(p.Initial.Date.Time)
 }
 
 func fuzzVariations(names ...string) map[string]*any {

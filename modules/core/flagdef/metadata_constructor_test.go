@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -160,7 +161,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 					}},
 					DefaultRule: &flagdef.Rule{VariationResult: new("A")},
 					Scheduled: &[]flagdef.ScheduledStep{{
-						Date:    new(base.Add(-time.Hour)),
+						Date:    flagspec.UTCPtr(base.Add(-time.Hour)),
 						Version: new("v2"),
 					}},
 				}
@@ -175,7 +176,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 					Variations: &map[string]*any{"A": new(any("a"))},
 					// no default rule: the selection of the variation fails
 					Scheduled: &[]flagdef.ScheduledStep{{
-						Date:    new(base.Add(-time.Hour)),
+						Date:    flagspec.UTCPtr(base.Add(-time.Hour)),
 						Version: new("v2"),
 					}},
 				}

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -67,8 +68,8 @@ func boolFlagWithExperimentation(
 	internalFlag := boolFlag(defaultVariation, metadata)
 	s, e := experimentationStart, experimentationEnd
 	internalFlag.Experimentation = &flagdef.ExperimentationRollout{
-		Start: &s,
-		End:   &e,
+		Start: flagspec.UTCPtr(s),
+		End:   flagspec.UTCPtr(e),
 	}
 
 	return internalFlag

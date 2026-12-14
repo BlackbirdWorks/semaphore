@@ -423,8 +423,8 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 		typ = typ.Elem()
 	}
 
-	if typ.PkgPath() == "time" && typ.Name() == "Time" {
-		return w.walkTime(path, node)
+	if isTimeType(typ) {
+		return w.walkTimeOf(path, node, typ)
 	}
 
 	switch typ.Kind() { //nolint:exhaustive // the other kinds are not part of the format
@@ -458,6 +458,38 @@ func timestampReason(node *yaml.Node) string {
 	}
 
 	return reasonTimestamp
+}
+
+// isTimeType tells a [time.Time] (the times of a manifest) and a [UTCTime] (the dates of a flag).
+func isTimeType(typ reflect.Type) bool {
+	return typ == reflect.TypeFor[UTCTime]() || typ.PkgPath() == "time" && typ.Name() == "Time"
+}
+
+func (w *walker) walkTimeOf(path *pathElem, node *yaml.Node, typ reflect.Type) error {
+	if typ == reflect.TypeFor[UTCTime]() {
+		return w.walkDate(path, node)
+	}
+
+	return w.walkTime(path, node)
+}
+
+// walkDate checks a date of a flag: a scalar, quoted or not, in one of the forms of [DateForms]. A date without a
+// zone is UTC. The node is left as it is: [UTCTime] reads its text when the flag is decoded.
+func (w *walker) walkDate(path *pathElem, node *yaml.Node) error {
+	if node.Kind != yaml.ScalarNode || (node.Tag != tagStr && node.Tag != tagTimestamp) {
+		return w.fail(path, node, DateForms)
+	}
+
+	if node.Tag == tagTimestamp {
+		return nil // what the YAML library reads as a timestamp; UTCTime reads it the same way
+	}
+
+	_, err := ParseUTC(node.Value)
+	if err != nil {
+		return w.fail(path, node, DateForms) // the path and the line say where; the text of a date is not repeated
+	}
+
+	return nil
 }
 
 func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {

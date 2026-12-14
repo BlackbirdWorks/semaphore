@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -75,7 +76,7 @@ func TestInternalFlag_Value_SegmentQueriesOfAValidatedFlag(t *testing.T) {
 
 			if tt.inStep {
 				patch := flagdef.InternalFlag{Rules: &[]flagdef.Rule{{Name: new("r0"), Query: new(tt.query)}}}
-				flg.Scheduled = &[]flagdef.ScheduledStep{{Date: new(base), InternalFlag: patch}}
+				flg.Scheduled = &[]flagdef.ScheduledStep{{Date: flagspec.UTCPtr(base), InternalFlag: patch}}
 			} else {
 				(*flg.Rules)[0].Query = new(tt.query)
 			}
