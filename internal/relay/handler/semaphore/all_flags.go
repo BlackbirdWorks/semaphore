@@ -97,13 +97,15 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		encodeValues(enc, allFlags.GetFlags())
 	}
 
-	w.Header()[protocol.HeaderContentType] = h.jsonType
-	w.WriteHeader(http.StatusOK)
-
+	// the body is complete before the status is sent: a value that cannot be encoded is an error answer, not a 200 with
+	// an error body
 	body, werr := allFlags.MarshalWireLine()
 	if werr != nil {
 		return fmt.Errorf("writing the response of all flags: %w", werr)
 	}
+
+	w.Header()[protocol.HeaderContentType] = h.jsonType
+	w.WriteHeader(http.StatusOK)
 
 	//nolint:gosec // G705: application/json body emitted by jsonkit wire encoder
 	_, werr = w.Write(body)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"time"
 
@@ -26,6 +27,7 @@ var (
 	errStepSpanAttributes      = errors.New("span attributes cannot change in a scheduled step")
 	errDuplicatedRuleName      = errors.New("duplicated rule name")
 	errInvalidBucketingKey     = errors.New("invalid bucketing key")
+	errNonFiniteNumber         = errors.New("a number that JSON cannot carry (NaN or infinity)")
 )
 
 const (
@@ -224,6 +226,10 @@ func validateVariationTypes(variations map[string]*any) error {
 			return fmt.Errorf("%w: %s", errNilValueForVariation, name)
 		}
 
+		if nonFinite(*value) {
+			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		}
+
 		currentType := evalcore.JSONTypeExtractor(*value)
 
 		if expectedVarType == "" {
@@ -240,6 +246,34 @@ func validateVariationTypes(variations map[string]*any) error {
 	return nil
 }
 
+// nonFinite is whether value is, or holds in a list or a map, a NaN or an infinity. A YAML flag file spells them (.nan,
+// .inf) and a TOML one (nan, inf); an answer that carries one cannot be encoded, and one such flag would make the
+// answers that hold every flag of its set fail.
+func nonFinite(value any) bool {
+	switch typed := value.(type) {
+	case float64:
+		return math.IsNaN(typed) || math.IsInf(typed, 0)
+	case float32:
+		return math.IsNaN(float64(typed)) || math.IsInf(float64(typed), 0)
+	case []any:
+		return slices.ContainsFunc(typed, nonFinite)
+	case map[string]any:
+		for _, item := range typed {
+			if nonFinite(item) {
+				return true
+			}
+		}
+	case map[any]any:
+		for _, item := range typed {
+			if nonFinite(item) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // IsValid is checking if the current flag is valid.
 // Validating a flag also keeps the cached parses of its nikunjy queries until its rules
 // are garbage collected, so validating the flags of a configuration load is what keeps
@@ -250,6 +284,11 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	}
 
 	err := validateVariationTypes(f.GetVariations())
+	if err != nil {
+		return err
+	}
+
+	err = f.checkFinite()
 	if err != nil {
 		return err
 	}
@@ -828,4 +867,83 @@ func cloneVariationValue(val any) any {
 	default:
 		return val
 	}
+}
+
+// checkFinite refuses a number that JSON cannot carry (NaN, infinity) in the metadata of the flag and in every
+// scheduled step: the variations and the metadata a step changes, and the percentages of its rules. A step is read
+// as late as the flag is answered, so a number in it would only fail then.
+func (f *InternalFlag) checkFinite() error {
+	if f.Metadata != nil {
+		for _, item := range *f.Metadata {
+			if nonFinite(item) {
+				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			}
+		}
+	}
+
+	// a disabled rule is skipped by the rule validation, and still reaches the answers
+	err := rulesFinite(f.GetRules(), f.DefaultRule)
+	if err != nil {
+		return err
+	}
+
+	if f.Scheduled == nil {
+		return nil
+	}
+
+	for i := range *f.Scheduled {
+		stepErr := stepFinite(&(*f.Scheduled)[i])
+		if stepErr != nil {
+			return fmt.Errorf("scheduled step %d: %w", i, stepErr)
+		}
+	}
+
+	return nil
+}
+
+// stepFinite refuses a NaN or an infinity in the metadata, the variations or the rule percentages of the step.
+func stepFinite(step *ScheduledStep) error {
+	if step.Metadata != nil {
+		for _, item := range *step.Metadata {
+			if nonFinite(item) {
+				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			}
+		}
+	}
+
+	for name, value := range step.GetVariations() {
+		if value != nil && nonFinite(*value) {
+			return fmt.Errorf("variation %s: %w", name, errNonFiniteNumber)
+		}
+	}
+
+	return rulesFinite(step.GetRules(), step.DefaultRule)
+}
+
+// rulesFinite refuses a percentage of a rule or of the default rule that is NaN or infinite, in the rule or in its
+// progressive rollout.
+func rulesFinite(rules []Rule, defaultRule *Rule) error {
+	if defaultRule != nil {
+		rules = append(slices.Clone(rules), *defaultRule)
+	}
+
+	for i := range rules {
+		for _, percentage := range rules[i].GetPercentages() {
+			if nonFinite(percentage) {
+				return fmt.Errorf("a percentage: %w", errNonFiniteNumber)
+			}
+		}
+
+		if rules[i].ProgressiveRollout == nil {
+			continue
+		}
+
+		for _, end := range []*ProgressiveRolloutStep{rules[i].ProgressiveRollout.Initial, rules[i].ProgressiveRollout.End} {
+			if end != nil && end.Percentage != nil && nonFinite(*end.Percentage) {
+				return fmt.Errorf("a progressive rollout percentage: %w", errNonFiniteNumber)
+			}
+		}
+	}
+
+	return nil
 }

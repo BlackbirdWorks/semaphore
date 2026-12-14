@@ -153,9 +153,9 @@ func TestCommentOnlyEditEmitsNoEvent(t *testing.T) {
 	assert.Empty(t, harness.eng.Changes())
 }
 
-// A flag that has no JSON encoding (a NaN in its metadata) is hashed from its object and key, so two versions
-// that differ only in such a value do not hash alike.
-func TestFlagSetHashSeesChangesOfFlagsWithoutAJSONEncoding(t *testing.T) {
+// A flag that has no JSON encoding (a NaN in its metadata) is refused, not served: the answers that hold every flag
+// of its set would fail to encode. Its versions change nothing in the set.
+func TestNonFiniteFlagIsRefusedAndLeavesTheSetAlone(t *testing.T) {
 	t.Parallel()
 
 	nanFlag := func(n int) flagruntime.Object {
@@ -164,22 +164,18 @@ func TestFlagSetHashSeesChangesOfFlagsWithoutAJSONEncoding(t *testing.T) {
 	}
 
 	sets := setsObj(t, fset("a", src("f1"), keyA))
-	first := hashOfA(t, objs{"f1": nanFlag(1), setsName: sets})
-
-	assert.NotEqual(t, first, hashOfA(t, objs{"f1": nanFlag(2), setsName: sets}))
-	assert.Equal(t, first, hashOfA(t, objs{"f1": nanFlag(1), setsName: sets}), "the same bytes hash alike")
 
 	harness := newRig(t, flagruntime.Hooks{})
 	harness.start()
 
 	harness.feed(content(1, objs{"f1": nanFlag(1), setsName: sets}))
-	harness.nextChange()
 
 	set := harness.holder.Load().FlagSets["a"]
+	require.NotNil(t, set)
 
-	require.Contains(t, set.Flags, "x", "the flag is valid and served")
+	assert.NotContains(t, set.Flags, "x", "the flag is refused")
 
 	harness.feed(content(2, objs{"f1": nanFlag(2), setsName: sets}))
 
-	assert.Contains(t, harness.nextChange().Diff.Updated, "x")
+	assert.Equal(t, set.Hash, harness.holder.Load().FlagSets["a"].Hash)
 }

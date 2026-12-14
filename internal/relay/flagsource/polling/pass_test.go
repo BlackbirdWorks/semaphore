@@ -318,7 +318,7 @@ func TestSource_Poll_DefaultFlagSet(t *testing.T) {
 
 	set := events[0]
 	assert.Equal(t, flagsource.BootstrapRef(), set.Set)
-	assert.Contains(t, string(set.Bytes), "name: default")
+	assert.Contains(t, string(set.Bytes), `"name":"default"`)
 	assert.Equal(t, []flagsource.Ref{flagsource.BootstrapRef()}, events[1].Present)
 
 	keys := make([]string, 0, len(set.Files))

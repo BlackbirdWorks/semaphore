@@ -559,9 +559,11 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 	})
 	require.NoError(t, err)
 
-	_, marshalErr := jsonv2.Marshal(out.Body.Flags, jsonkit.Wire())
-	require.Error(t, marshalErr)
-	assert.Contains(t, marshalErr.Error(), "the flag is not encoded as a JSON object")
+	// the answer is encoded before its status is chosen: the failure is an error answer
+	assert.Equal(t, http.StatusInternalServerError, out.Status)
+	assert.Equal(t, controller.FlagConfigErrorRetrievingFlags, out.Body.ErrorCode)
+
+	assert.Nil(t, out.Body.Flags)
 }
 
 // Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.

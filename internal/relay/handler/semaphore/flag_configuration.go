@@ -309,17 +309,42 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", len(flags)))
 
+	return encodedConfiguration(flagset, flags), nil
+}
+
+// encodedConfiguration is the answer for the flags, encoded before the status is chosen: a value that cannot be encoded
+// is an error answer, not a failure inside the response writer.
+func encodedConfiguration(flagset service.FlagSet, flags map[string]flagdef.Flag) *FlagConfigurationOutput {
+	answer := FlagConfigurationResponse{
+		EvaluationContextEnrichment: flagset.GetEvaluationContextEnrichment(),
+		Flags:                       flags,
+		ErrorCode:                   "",
+		ErrorDetails:                "",
+		stored:                      nil,
+	}
+
+	body, err := jsonkit.MarshalWireLine(answer)
+	if err != nil {
+		return &FlagConfigurationOutput{
+			Status:       http.StatusInternalServerError,
+			LastModified: "",
+			Body: FlagConfigurationResponse{
+				Flags:                       nil,
+				EvaluationContextEnrichment: nil,
+				ErrorCode:                   FlagConfigErrorRetrievingFlags,
+				ErrorDetails:                "impossible to encode the flag configuration",
+				stored:                      nil,
+			},
+		}
+	}
+
+	answer.stored = body
+
 	return &FlagConfigurationOutput{
 		Status:       http.StatusOK,
 		LastModified: httpDate(flagset.GetCacheRefreshDate()),
-		Body: FlagConfigurationResponse{
-			EvaluationContextEnrichment: flagset.GetEvaluationContextEnrichment(),
-			Flags:                       flags,
-			ErrorCode:                   "",
-			ErrorDetails:                "",
-			stored:                      nil,
-		},
-	}, nil
+		Body:         answer,
+	}
 }
 
 // storedConfiguration answers from the encodings the flag set keeps: the answer, the number of flags in it, and whether

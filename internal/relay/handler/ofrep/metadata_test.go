@@ -190,6 +190,8 @@ func (*spanStubFlagSet) Capabilities() service.FlagSetCapabilities {
 
 // formattedValue counts how many times it is formatted for the span attribute.
 type formattedValue struct {
+	// Label is the one field that the answer encodes: a value with no exported field cannot be encoded.
+	Label     string `json:"label"`
 	formatted atomic.Int64
 }
 

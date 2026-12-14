@@ -306,7 +306,7 @@ func TestRead(t *testing.T) {
 			wantFile: flagfile.File{Path: explicit, Format: "JSON", Data: []byte("{}")},
 		},
 		{
-			name: "default location takes the format from the extension", format: "toml",
+			name: "default location takes the format from the extension", format: fileTOML,
 			wantFile: flagfile.File{Path: dir + "flags.semaphore.yml", Format: "yml", Data: content},
 		},
 	}
