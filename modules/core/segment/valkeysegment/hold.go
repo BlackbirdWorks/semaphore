@@ -1,0 +1,246 @@
+package valkeysegment
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strconv"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+)
+
+const (
+	// maxSlot is the number of hash slots of a cluster.
+	maxSlot = 16384
+	// rangeParts is the least parts of a range of CLUSTER SLOTS: from, to and the primary.
+	rangeParts = 3
+	// nodeParts is the least parts of a node of CLUSTER SLOTS: host and port.
+	nodeParts = 2
+)
+
+// errHeld is the error of a call that waited for a reconnect for its whole timeout: the store did not answer in time.
+var errHeld = fmt.Errorf("valkey segment: waiting for the connection to open again: %w", context.DeadlineExceeded)
+
+// downShards is a set of shards.
+type downShards = map[string]struct{}
+
+// shardTable maps a hash slot to the shard that serves it, from the reply of CLUSTER SLOTS. It tells which calls need
+// the shard whose connection is being opened again: valkey-go chooses the node of a command inside the client and
+// shows no part of that choice.
+type shardTable struct {
+	ranges []shardRange
+}
+
+type shardRange struct {
+	from, to int64
+	shard    string
+}
+
+// shardOf returns the shard of a slot, false when the table does not know the slot.
+func (t *shardTable) shardOf(slot uint16) (string, bool) {
+	for _, each := range t.ranges {
+		if int64(slot) >= each.from && int64(slot) <= each.to {
+			return each.shard, true
+		}
+	}
+
+	return "", false
+}
+
+// parseShards reads the reply of CLUSTER SLOTS: for each range of slots its first node (the primary) names the shard.
+func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
+	entries, err := msg.ToArray()
+	if err != nil {
+		return nil, fmt.Errorf("cluster slots: %w", err)
+	}
+
+	table := &shardTable{ranges: make([]shardRange, 0, len(entries))}
+
+	for _, entry := range entries {
+		parts, partsErr := entry.ToArray()
+		if partsErr != nil || len(parts) < rangeParts {
+			return nil, fmt.Errorf("cluster slots: %w: a range with %d parts", ErrProtocol, len(parts))
+		}
+
+		from, fromErr := parts[0].AsInt64()
+		last, lastErr := parts[1].AsInt64()
+		node, nodeErr := parts[2].ToArray()
+
+		if fromErr != nil || lastErr != nil || nodeErr != nil || len(node) < nodeParts {
+			return nil, fmt.Errorf("cluster slots: %w: a range that is not read", ErrProtocol)
+		}
+
+		host, _ := node[0].ToString()
+		port, _ := node[1].AsInt64()
+
+		table.ranges = append(table.ranges, shardRange{
+			from: from, to: last, shard: net.JoinHostPort(host, strconv.FormatInt(port, 10)),
+		})
+	}
+
+	return table, nil
+}
+
+// loadShards reads the slots of the cluster, for the calls that wait for a reconnect: a failure keeps the table that
+// was known (a call then waits for any reconnect, as it did before the table).
+func (p *Provider) loadShards(ctx context.Context) {
+	if !p.cluster {
+		return
+	}
+
+	defer func() { _ = recover() }() // a client that panics leaves the table as it was
+
+	callCtx, cancel := p.callContext(ctx)
+	defer cancel()
+
+	builder := p.client.B()
+
+	results := p.client.DoMulti(callCtx, builder.ClusterSlots().Build())
+	if len(results) != 1 {
+		return
+	}
+
+	msg, err := results[0].ToMessage()
+	if err != nil {
+		return
+	}
+
+	table, err := parseShards(msg)
+	if err == nil {
+		p.shards.Store(table)
+	}
+}
+
+// shardsOf returns the shards that the commands need; false when a command has no slot or the table does not know it:
+// the commands then need every shard.
+func (p *Provider) shardsOf(cmds []valkey.Completed) (downShards, bool) {
+	table := p.shards.Load()
+	if table == nil {
+		return nil, false
+	}
+
+	out := downShards{}
+
+	for i := range cmds {
+		slot := cmds[i].Slot()
+		if slot >= maxSlot {
+			return nil, false
+		}
+
+		shard, ok := table.shardOf(slot)
+		if !ok {
+			return nil, false
+		}
+
+		out[shard] = struct{}{}
+	}
+
+	return out, true
+}
+
+// needs reports whether the commands need a shard whose connection is being opened again.
+func (p *Provider) needs(run *revival, cmds []valkey.Completed) bool {
+	down := run.down.Load()
+	if down == nil {
+		return true
+	}
+
+	need, known := p.shardsOf(cmds)
+	if !known {
+		return true
+	}
+
+	for shard := range need {
+		if _, bad := (*down)[shard]; bad {
+			return true
+		}
+	}
+
+	return false
+}
+
+// holdBack holds a call back while a reconnect runs for a connection that the call needs, for at most the timeout of
+// the provider, and returns what is left of the timeout for the call. A call that went on would open the connection
+// itself, under its own short timeout, and win the race for it against the reconnect (valkey-go lets one dial at a
+// time, and every other command waits for it, whatever its own context): the dial that the call starts ends at its
+// timeout and the connection never opens. A call that the wait cannot let go on in time ends as a timeout, as it would
+// behind the dial, and starts no dial of its own. On a cluster only the calls of the shard that is opening again wait:
+// the others go straight to their nodes. The second result is true when the call ended its wait as a timeout.
+func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.Duration, bool) {
+	run := p.revive.run.Load()
+	if run == nil || len(cmds) == 0 || !p.needs(run, cmds) {
+		return p.timeout, false
+	}
+
+	started := clock.Start()
+	waitCtx, cancel := context.WithTimeout(ctx, p.timeout)
+
+	defer cancel()
+
+	select {
+	case <-run.done:
+		return max(p.timeout-clock.Since(started), time.Nanosecond), false
+	case <-waitCtx.Done():
+	}
+
+	// the caller left: the call says so. The end of the budget of the relay is no caller: it is a timeout.
+	ctxErr := ctx.Err()
+	if ctxErr != nil && (!segment.IsBudget(ctx) || !redisproto.CallerDeadline(ctxErr)) {
+		return p.timeout, false
+	}
+
+	return 0, true
+}
+
+// heldContext is the context of a store call that sends cmds: [Provider.callContext] after the wait of holdBack, so
+// that every call of the provider (lookups, snapshot reads, metadata, probes) stays off the connection that a reconnect
+// is opening. The error is errHeld when the wait used the whole timeout: the call must not be sent then.
+func (p *Provider) heldContext(
+	ctx context.Context, cmds ...valkey.Completed,
+) (context.Context, context.CancelFunc, error) {
+	bound, held := p.holdBack(ctx, cmds)
+	if held {
+		return nil, nil, errHeld
+	}
+
+	callCtx, cancel := p.callContextFor(ctx, bound)
+
+	return callCtx, cancel, nil
+}
+
+// scopeReconnect sets the shards that a reconnect opens again to the shards of the call that started it. Until it is
+// set (and when the shards are not known) every call waits.
+func (p *Provider) scopeReconnect(run *revival, lookups []segment.Lookup) {
+	if !p.cluster {
+		return
+	}
+
+	steps := p.plan(lookups, &Observation{})
+	if down, known := p.shardsOf(p.commands(lookups, steps)); known {
+		run.down.Store(&down)
+	}
+}
+
+// narrowReconnect keeps only the shards of the commands that failed to connect: the shards that answered are open.
+func (p *Provider) narrowReconnect(run *revival, cmds []valkey.Completed, replies []reply) {
+	if run.down.Load() == nil {
+		return
+	}
+
+	var failed []valkey.Completed
+
+	for i := range replies {
+		if connectionFailed(replies[i : i+1]) {
+			failed = append(failed, cmds[i])
+		}
+	}
+
+	if down, known := p.shardsOf(failed); known {
+		run.down.Store(&down)
+	}
+}

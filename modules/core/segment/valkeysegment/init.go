@@ -49,7 +49,11 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		cmds[i] = probes[i].cmd
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmds...)
+	if heldErr != nil {
+		return p.initFailed(ctx, nil, ClassTimeout, "")
+	}
+
 	defer cancel()
 
 	res := newResult(ctx, callCtx, p.closed.Load())
@@ -84,7 +88,12 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		}
 	}
 
-	return p.finishInit(ctx, callCtx, &res)
+	err = p.finishInit(ctx, callCtx, &res)
+	if err == nil {
+		p.loadShards(ctx) // which shard serves a slot: the calls that wait for a reconnect need it
+	}
+
+	return err
 }
 
 // checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
@@ -321,7 +330,13 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 		}
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmds...)
+	if heldErr != nil {
+		p.record(ClassTimeout)
+
+		return &LookupError{Class: ClassTimeout, Failed: asked, Total: len(names)}
+	}
+
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmds...)

@@ -54,7 +54,13 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 
 	cmd := build(p.client.B())
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, err := p.heldContext(ctx, cmd)
+	if err != nil {
+		p.record(ClassTimeout)
+
+		return valkey.ValkeyResult{}, err
+	}
+
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmd)
@@ -64,7 +70,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 		return valkey.ValkeyResult{}, fmt.Errorf("%w: %d replies for one command", ErrProtocol, len(results))
 	}
 
-	err := results[0].Error()
+	err = results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
 		res := newResult(ctx, callCtx, p.closed.Load())
 		p.record(res.classify(err))

@@ -146,7 +146,13 @@ func (p *Provider) RefreshMeta(ctx context.Context) error {
 		cmds = append(cmds, builder.Hmget().Key(p.segs[name].metaKey).Field(redisproto.MetaReadFields()...).Build())
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmds...)
+	if heldErr != nil {
+		p.record(ClassTimeout)
+
+		return p.failMeta(heldErr)
+	}
+
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmds...)
@@ -319,7 +325,13 @@ func (p *Provider) retryMeta(ctx context.Context) {
 		return
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, p.metaProbe())
+	if heldErr != nil {
+		p.metaCheck.release() // no answer of the store: the schedule stays as it was
+
+		return
+	}
+
 	defer cancel()
 
 	var err error = ErrProtocol // the answer of the one command replaces it
