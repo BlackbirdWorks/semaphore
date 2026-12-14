@@ -3,6 +3,7 @@ package storekit_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
@@ -113,7 +115,11 @@ func TestReread(t *testing.T) {
 				tries := 0
 				begun := time.Now()
 
-				err := storekit.Reread(t.Context(), tt.retries, tt.backoff, again, func() error {
+				var rereads atomic.Uint64
+
+				ctx := objectstore.WithRereadCounter(t.Context(), &rereads)
+
+				err := storekit.Reread(ctx, tt.retries, tt.backoff, again, func() error {
 					tries++
 
 					if tries <= tt.failures {
@@ -125,6 +131,7 @@ func TestReread(t *testing.T) {
 
 				assert.Equal(t, tt.wantTries, tries)
 				assert.Equal(t, tt.wantWait, time.Since(begun))
+				assert.Equal(t, uint64(tt.wantTries-1), rereads.Load(), "every attempt after the first is counted")
 
 				if tt.wantErr == nil {
 					require.NoError(t, err)
@@ -185,6 +192,10 @@ func TestReread_ContextEndsDuringThePause(t *testing.T) {
 				tries := 0
 				begun := time.Now()
 
+				var rereads atomic.Uint64
+
+				ctx = objectstore.WithRereadCounter(ctx, &rereads)
+
 				err := storekit.Reread(ctx, 5, 5*time.Second, again, func() error {
 					tries++
 
@@ -194,6 +205,7 @@ func TestReread_ContextEndsDuringThePause(t *testing.T) {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Equal(t, tt.wantTries, tries)
 				assert.Equal(t, tt.wantWait, time.Since(begun))
+				assert.Equal(t, uint64(tt.wantTries-1), rereads.Load(), "a pause cut short counts no read")
 			})
 		})
 	}
