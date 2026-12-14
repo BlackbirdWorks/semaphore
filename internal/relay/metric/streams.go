@@ -99,6 +99,7 @@ type WebsocketBroadcast struct {
 	pending  *prom.Desc
 	writers  *prom.Desc
 	flagsets *prom.Desc
+	slots    *prom.Desc
 	visited  *prom.Desc
 }
 
@@ -128,6 +129,9 @@ func NewWebsocketBroadcast(reg prom.Registerer, stats func() stream.WebsocketSta
 		),
 		flagsets: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_flagsets"),
 			"Flag sets that have connected websocket clients.", nil, nil),
+		slots: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_index_slots"),
+			"Room that the flag sets have for websocket clients: the memory of the client index, which follows the "+
+				"clients and is at most four times them.", nil, nil),
 		visited: prom.NewDesc(
 			prom.BuildFQName(SubSystem, "streams", "websocket_broadcast_visited_total"),
 			"Websocket clients that flag change broadcasts looked at: a broadcast looks at the clients of its own flag "+
@@ -159,6 +163,8 @@ func (s *WebsocketBroadcast) Describe(descs chan<- *prom.Desc) {
 
 	descs <- s.flagsets
 
+	descs <- s.slots
+
 	descs <- s.visited
 }
 
@@ -175,6 +181,8 @@ func (s *WebsocketBroadcast) Collect(metrics chan<- prom.Metric) {
 	metrics <- prom.MustNewConstMetric(s.writers, prom.GaugeValue, float64(stats.Writers))
 
 	metrics <- prom.MustNewConstMetric(s.flagsets, prom.GaugeValue, float64(stats.FlagSets))
+
+	metrics <- prom.MustNewConstMetric(s.slots, prom.GaugeValue, float64(stats.IndexSlots))
 
 	metrics <- prom.MustNewConstMetric(s.visited, prom.CounterValue, float64(stats.Visited))
 
