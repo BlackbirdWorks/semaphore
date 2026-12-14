@@ -250,21 +250,21 @@ func validateVariationTypes(variations map[string]*any) error {
 // .inf) and a TOML one (nan, inf); an answer that carries one cannot be encoded, and one such flag would make the
 // answers that hold every flag of its set fail.
 func nonFinite(value any) bool {
-	switch v := value.(type) {
+	switch typed := value.(type) {
 	case float64:
-		return math.IsNaN(v) || math.IsInf(v, 0)
+		return math.IsNaN(typed) || math.IsInf(typed, 0)
 	case float32:
-		return math.IsNaN(float64(v)) || math.IsInf(float64(v), 0)
+		return math.IsNaN(float64(typed)) || math.IsInf(float64(typed), 0)
 	case []any:
-		return slices.ContainsFunc(v, nonFinite)
+		return slices.ContainsFunc(typed, nonFinite)
 	case map[string]any:
-		for _, item := range v {
+		for _, item := range typed {
 			if nonFinite(item) {
 				return true
 			}
 		}
 	case map[any]any:
-		for _, item := range v {
+		for _, item := range typed {
 			if nonFinite(item) {
 				return true
 			}
@@ -288,8 +288,12 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	if f.Metadata != nil && nonFinite(*f.Metadata) {
-		return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+	if f.Metadata != nil {
+		for _, item := range *f.Metadata {
+			if nonFinite(item) {
+				return fmt.Errorf("metadata: %w", errNonFiniteNumber)
+			}
+		}
 	}
 
 	// Validate that we have a default Rule

@@ -9,6 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 )
 
+const (
+	fileYAML = "yaml"
+	fileTOML = "toml"
+	fileJSON = "json"
+)
+
 // A number that JSON cannot carry (NaN, infinity) in a flag file would make every answer that holds the flag fail to
 // encode: the bulk evaluation, all flags and the configuration endpoint answer 500 for every flag of the set. The
 // flag is refused at load, by its key, and the other flags of the file stay.
@@ -29,20 +35,20 @@ func TestValidateFlags_NonFiniteNumber(t *testing.T) {
 		format string
 		file   string
 	}{
-		{"yaml .nan variation", "yaml", yamlFlag("    a: .nan\n", "")},
-		{"yaml .inf variation", "yaml", yamlFlag("    a: .inf\n", "")},
-		{"yaml -.inf variation", "yaml", yamlFlag("    a: -.inf\n", "")},
-		{"yaml .Inf variation", "yaml", yamlFlag("    a: .Inf\n", "")},
-		{"yaml nested variation value", "yaml", yamlFlag("    a: {x: [1, .nan]}\n", "")},
-		{"yaml metadata", "yaml", yamlFlag("    a: 1\n", "  metadata:\n    m: .inf\n")},
-		{"yaml nested metadata", "yaml", yamlFlag("    a: 1\n", "  metadata:\n    m: {n: [-.inf]}\n")},
-		{"toml nan variation", "toml", tomlFlag("a = nan\n", "")},
-		{"toml inf variation", "toml", tomlFlag("a = inf\n", "")},
-		{"toml -inf variation", "toml", tomlFlag("a = -inf\n", "")},
-		{"toml +nan variation", "toml", tomlFlag("a = +nan\n", "")},
-		{"toml nested variation value", "toml", tomlFlag("a = {x = [1.0, nan]}\n", "")},
-		{"toml metadata", "toml", tomlFlag("a = 1\n", "[bad.metadata]\nm = inf\n")},
-		{"json 1e999 variation", "json", `{"good":{"variations":{"a":1},"defaultRule":{"variation":"a"}},` +
+		{"yaml .nan variation", fileYAML, yamlFlag("    a: .nan\n", "")},
+		{"yaml .inf variation", fileYAML, yamlFlag("    a: .inf\n", "")},
+		{"yaml -.inf variation", fileYAML, yamlFlag("    a: -.inf\n", "")},
+		{"yaml .Inf variation", fileYAML, yamlFlag("    a: .Inf\n", "")},
+		{"yaml nested variation value", fileYAML, yamlFlag("    a: {x: [1, .nan]}\n", "")},
+		{"yaml metadata", fileYAML, yamlFlag("    a: 1\n", "  metadata:\n    m: .inf\n")},
+		{"yaml nested metadata", fileYAML, yamlFlag("    a: 1\n", "  metadata:\n    m: {n: [-.inf]}\n")},
+		{"toml nan variation", fileTOML, tomlFlag("a = nan\n", "")},
+		{"toml inf variation", fileTOML, tomlFlag("a = inf\n", "")},
+		{"toml -inf variation", fileTOML, tomlFlag("a = -inf\n", "")},
+		{"toml +nan variation", fileTOML, tomlFlag("a = +nan\n", "")},
+		{"toml nested variation value", fileTOML, tomlFlag("a = {x = [1.0, nan]}\n", "")},
+		{"toml metadata", fileTOML, tomlFlag("a = 1\n", "[bad.metadata]\nm = inf\n")},
+		{"json 1e999 variation", fileJSON, `{"good":{"variations":{"a":1},"defaultRule":{"variation":"a"}},` +
 			`"bad":{"variations":{"a":1e999},"defaultRule":{"variation":"a"}}}`},
 	}
 

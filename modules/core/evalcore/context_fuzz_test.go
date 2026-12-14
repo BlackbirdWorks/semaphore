@@ -1,6 +1,7 @@
 package evalcore_test
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -42,60 +43,71 @@ func FuzzContextFromRequest(f *testing.F) {
 		}
 
 		key, _ := request["targetingKey"].(string)
-		original := map[string]any{}
-
-		for name, value := range request {
-			original[name] = value
-		}
+		original := maps.Clone(request)
 
 		built := evalcore.ConvertEvaluationCtxFromRequest(key, request)
 
-		for name, was := range original {
-			now, ok := built.GetCustom()[name]
-			require.True(t, ok, "attribute %q was lost", name)
-
-			if number, isFloat := was.(float64); isFloat && evalcore.IsIntegral(number) {
-				whole, isInt := now.(int)
-				require.True(t, isInt, "whole number %v of %q is %T", was, name, now)
-				assert.InDelta(t, number, float64(whole), 0, "whole number of %q changed its value", name)
-
-				continue
-			}
-
-			assert.Equal(t, was, now, "attribute %q changed", name)
-		}
-
-		before, err := jsonkit.Marshal(built.GetCustom())
-		require.NoError(t, err)
-
-		var protected ffcontext.ContextSpecifics
-
-		require.NotPanics(t, func() {
-			protected = built.ExtractProtectedFields()
-			_ = built.IsAnonymous()
-		})
-
-		copied := built.ToMap()
-		assert.Equal(t, key, copied["targetingKey"], "the copy does not carry the targeting key of the context")
-
-		copied["added-by-the-test"] = true
-
-		after, err := jsonkit.Marshal(built.GetCustom())
-		require.NoError(t, err)
-		assert.JSONEq(t, string(before), string(after), "a reader changed the attributes of the context")
-		assert.NotContains(t, built.GetCustom(), "added-by-the-test", "ToMap is not a copy")
-
-		_, legacy := request[ffcontext.LegacyReservedKey]
-		assert.Equal(t, legacy, protected.UsedLegacyKey, "the legacy reserved key is reported wrong")
-
-		if reserved, ok := request[ffcontext.ReservedKey].(map[string]any); ok {
-			if text, isText := reserved["currentDateTime"].(string); isText {
-				if want, parseErr := time.Parse(time.RFC3339, text); parseErr == nil {
-					require.NotNil(t, protected.CurrentDateTime)
-					assert.True(t, want.Equal(*protected.CurrentDateTime), "current date time %q is read as %v", text,
-						protected.CurrentDateTime)
-				}
-			}
-		}
+		checkNumbers(t, original, built.GetCustom())
+		checkReaders(t, key, request, &built)
 	})
+}
+
+// checkNumbers holds the attributes of the built context to the request: a whole number is an int of the same value,
+// any other attribute is as it was.
+func checkNumbers(t *testing.T, original, built map[string]any) {
+	t.Helper()
+
+	for name, was := range original {
+		now, ok := built[name]
+		require.True(t, ok, "attribute %q was lost", name)
+
+		if number, isFloat := was.(float64); isFloat && evalcore.IsIntegral(number) {
+			whole, isInt := now.(int)
+			require.True(t, isInt, "whole number %v of %q is %T", was, name, now)
+			assert.InDelta(t, number, float64(whole), 0, "whole number of %q changed its value", name)
+
+			continue
+		}
+
+		assert.Equal(t, was, now, "attribute %q changed", name)
+	}
+}
+
+// checkReaders holds what reads the context: no change of the attributes, a copy that carries the targeting key, the
+// legacy key reported as it is in the request, the date of the reserved attribute as it reads.
+func checkReaders(t *testing.T, key string, request map[string]any, built *ffcontext.EvaluationContext) {
+	t.Helper()
+
+	before, err := jsonkit.Marshal(built.GetCustom())
+	require.NoError(t, err)
+
+	var protected ffcontext.ContextSpecifics
+
+	require.NotPanics(t, func() {
+		protected = built.ExtractProtectedFields()
+		_ = built.IsAnonymous()
+	})
+
+	copied := built.ToMap()
+	assert.Equal(t, key, copied["targetingKey"], "the copy does not carry the targeting key of the context")
+
+	copied["added-by-the-test"] = true
+
+	after, err := jsonkit.Marshal(built.GetCustom())
+	require.NoError(t, err)
+	assert.JSONEq(t, string(before), string(after), "a reader changed the attributes of the context")
+	assert.NotContains(t, built.GetCustom(), "added-by-the-test", "ToMap is not a copy")
+
+	_, legacy := request[ffcontext.LegacyReservedKey]
+	assert.Equal(t, legacy, protected.UsedLegacyKey, "the legacy reserved key is reported wrong")
+
+	reserved, _ := request[ffcontext.ReservedKey].(map[string]any)
+	text, _ := reserved["currentDateTime"].(string)
+
+	want, parseErr := time.Parse(time.RFC3339, text)
+	if parseErr == nil {
+		require.NotNil(t, protected.CurrentDateTime)
+		assert.True(t, want.Equal(*protected.CurrentDateTime), "current date time %q is read as %v", text,
+			protected.CurrentDateTime)
+	}
 }

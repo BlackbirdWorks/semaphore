@@ -46,7 +46,7 @@ func FuzzSegmentKeys(f *testing.F) {
 		prefix, nameA, memberA, nameB, memberB string
 		kindA, kindB                           uint8
 	}{
-		{"", "vip", "u1", "vip", "u1", 2, 2},
+		{"", "gold", "u1", "gold", "u1", 2, 2},
 		{"p:", "a", "b:c", "a-b", "c", 2, 2},
 		{"p:", "a", "{x}:meta", "a", "", 2, 1},
 		{"p", "a", "", "a", "", 0, 1},

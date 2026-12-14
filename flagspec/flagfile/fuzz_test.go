@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"strings"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,7 +26,7 @@ const fuzzMaxInput = 1 << 16
 // still reads, the last one wins, and the linter reports the repeat; flags that read are written as JSON that reads
 // to the same flag names.
 func FuzzParseConfig(f *testing.F) {
-	formats := []string{"yaml", "json", "toml"}
+	formats := []string{fileYAML, fileJSON, fileTOML}
 
 	for _, pattern := range []string{"testdata/*.json", "testdata/*.toml", "testdata/*.yaml"} {
 		files, err := filepath.Glob(pattern)
@@ -92,7 +92,7 @@ func FuzzParseConfig(f *testing.F) {
 
 		valid := checkBuilt(t, flags)
 
-		if format != "json" {
+		if format != fileJSON {
 			checkNoRepeat(t, data, format)
 		}
 
@@ -101,7 +101,7 @@ func FuzzParseConfig(f *testing.F) {
 		written, err := jsonkit.Marshal(valid)
 		require.NoError(t, err, "a flag that validates cannot be written as JSON")
 
-		again, err := flagfile.ParseConfig(written, "json")
+		again, err := flagfile.ParseConfig(written, fileJSON)
 		require.NoError(t, err, "flags that were read are written as JSON the reader refuses: %s", written)
 		assert.Len(t, again, len(valid))
 

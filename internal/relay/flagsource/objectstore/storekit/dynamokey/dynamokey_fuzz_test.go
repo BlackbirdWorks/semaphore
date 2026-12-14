@@ -51,31 +51,40 @@ func FuzzKey(f *testing.F) {
 			}
 		}
 
-		// a text that is no key: refused, or the key that it is
-		if parsed, parseErr := dynamokey.ParseKey(file, flag); parseErr == nil {
-			assert.Equal(t, file, parsed.PK())
-			assert.Equal(t, flag, parsed.SK())
-		}
-
-		moment := time.UnixMilli(millis)
-
-		text, formatErr := dynamokey.FormatUpdate(moment)
-		if formatErr == nil {
-			read, readErr := dynamokey.ParseUpdate(text)
-			require.NoError(t, readErr)
-			assert.True(t, moment.Equal(read), "the update time %v is read as %v", moment, read)
-		}
-
-		if parsed, parseErr := dynamokey.ParseUpdate(file); parseErr == nil {
-			again, againErr := dynamokey.FormatUpdate(parsed)
-			require.NoError(t, againErr)
-			assert.True(t, parsed.Equal(mustParse(t, again)))
-		}
-
-		if rev, revErr := dynamokey.ParseRev(flag); revErr == nil {
-			assert.GreaterOrEqual(t, rev, int64(0))
-		}
+		checkRawText(t, file, flag, millis)
 	})
+}
+
+// checkRawText holds the readers to texts that no writer made: refused, or read back to what the text says.
+func checkRawText(t *testing.T, file, flag string, millis int64) {
+	t.Helper()
+
+	parsed, parseErr := dynamokey.ParseKey(file, flag)
+	if parseErr == nil {
+		assert.Equal(t, file, parsed.PK())
+		assert.Equal(t, flag, parsed.SK())
+	}
+
+	moment := time.UnixMilli(millis)
+
+	text, formatErr := dynamokey.FormatUpdate(moment)
+	if formatErr == nil {
+		read, readErr := dynamokey.ParseUpdate(text)
+		require.NoError(t, readErr)
+		assert.True(t, moment.Equal(read), "the update time %v is read as %v", moment, read)
+	}
+
+	updated, updateErr := dynamokey.ParseUpdate(file)
+	if updateErr == nil {
+		again, againErr := dynamokey.FormatUpdate(updated)
+		require.NoError(t, againErr)
+		assert.True(t, updated.Equal(mustParse(t, again)))
+	}
+
+	rev, revErr := dynamokey.ParseRev(flag)
+	if revErr == nil {
+		assert.GreaterOrEqual(t, rev, int64(0))
+	}
 }
 
 func mustParse(t *testing.T, text string) time.Time {

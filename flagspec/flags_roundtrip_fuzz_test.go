@@ -23,7 +23,8 @@ func FuzzFlagsRoundTrip(f *testing.F) {
 	// strings that a YAML encoder writes as a block scalar that its own reader refuses or changes: every string
 	// variation reads back byte for byte
 	f.Add([]byte("a: {variations: {v: \"\\ta\\nb\", w: \"\\n\\nx\"}, defaultRule: {variation: v}}\n"))
-	f.Add([]byte("a: {variations: {v: \" a\\nb\", w: \"x\\n\"}, defaultRule: {variation: v}, metadata: {k: \"\\tz\"}}\n"))
+	f.Add([]byte("a: {variations: {v: \" a\\nb\", w: \"x\\n\"}, defaultRule: {variation: v}, " +
+		"metadata: {k: \"\\tz\"}}\n"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > fuzzMaxInput {

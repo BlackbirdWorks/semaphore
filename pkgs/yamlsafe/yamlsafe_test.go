@@ -5,7 +5,7 @@ import (
 	"io"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
@@ -15,13 +15,13 @@ func TestUnmarshalAndDecode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		want error
 		name string
 		text string
-		want error
 	}{
-		{"plain", "a: 1\n", nil},
-		{"syntax error", "a: [\n", nil},
-		{"merge of an unhashable key", "{<<,000,{}}", yamlsafe.ErrPanic},
+		{nil, "plain", "a: 1\n"},
+		{nil, "syntax error", "a: [\n"},
+		{yamlsafe.ErrPanic, "merge of an unhashable key", "{<<,000,{}}"},
 	}
 
 	for _, tt := range tests {
@@ -37,14 +37,14 @@ func TestUnmarshalAndDecode(t *testing.T) {
 			errDecode := yamlsafe.Decode(yaml.NewDecoder(bytes.NewReader([]byte(tt.text))), &viaDecode)
 
 			if tt.want != nil {
-				assert.ErrorIs(t, errUnmarshal, tt.want)
-				assert.ErrorIs(t, errDecode, tt.want)
+				require.ErrorIs(t, errUnmarshal, tt.want)
+				require.ErrorIs(t, errDecode, tt.want)
 
 				return
 			}
 
-			assert.NotErrorIs(t, errUnmarshal, yamlsafe.ErrPanic)
-			assert.NotErrorIs(t, errDecode, yamlsafe.ErrPanic)
+			require.NotErrorIs(t, errUnmarshal, yamlsafe.ErrPanic)
+			require.NotErrorIs(t, errDecode, yamlsafe.ErrPanic)
 		})
 	}
 }
@@ -54,5 +54,5 @@ func TestDecodeKeepsEOF(t *testing.T) {
 
 	var out map[string]any
 
-	assert.ErrorIs(t, yamlsafe.Decode(yaml.NewDecoder(bytes.NewReader(nil)), &out), io.EOF)
+	require.ErrorIs(t, yamlsafe.Decode(yaml.NewDecoder(bytes.NewReader(nil)), &out), io.EOF)
 }
