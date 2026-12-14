@@ -186,7 +186,9 @@ func TestConnection_Retry(t *testing.T) {
 		},
 		{name: "attempts as text", doc: valkey + "    retry: {attempts: three}\n", wantErr: bootstrap.ErrInvalidValue},
 		{
-			name: "backoff as a bare number", doc: valkey + "    retry: {backoff: 5}\n", wantErr: bootstrap.ErrInvalidDuration,
+			name:    "backoff as a bare number",
+			doc:     valkey + "    retry: {backoff: 5}\n",
+			wantErr: bootstrap.ErrInvalidDuration,
 		},
 		{name: nameUnknownKey, doc: valkey + "    retry: {retries: 3}\n", wantErr: bootstrap.ErrUnknownKey},
 		{
@@ -198,18 +200,22 @@ func TestConnection_Retry(t *testing.T) {
 			wantPath: "connections.c.retry", wantMessage: "retry is a block now",
 		},
 		{
-			name: "the old readRetry key", doc: valkey + "    readRetry: {retry: 1}\n", wantErr: bootstrap.ErrUnknownKey,
+			name:    "the old readRetry key",
+			doc:     valkey + "    readRetry: {retry: 1}\n",
+			wantErr: bootstrap.ErrUnknownKey,
 		},
 		{
-			name: "the old readRetry key on redis", doc: redis + "    readRetry: {retry: 1}\n", wantErr: bootstrap.ErrUnknownKey,
+			name:    "the old readRetry key on redis",
+			doc:     redis + "    readRetry: {retry: 1}\n",
+			wantErr: bootstrap.ErrUnknownKey,
 		},
 		{
-			name:    "a dynamodb connection keeps its own retry block",
+			name:    "a dynamodb connection has the AWS retry block, with no attempts key",
 			doc:     "version: 2\nconnections:\n  c: {type: dynamodb, region: us-east-1, retry: {attempts: 1}}\n",
 			wantErr: bootstrap.ErrUnknownKey,
 		},
 		{
-			name:    "an s3 connection refuses the block",
+			name:    "an s3 connection has the AWS retry block, with no attempts key",
 			doc:     "version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {attempts: 1}}\n",
 			wantErr: bootstrap.ErrUnknownKey,
 		},
@@ -255,8 +261,11 @@ func TestConnection_AWSRetryUnchanged(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte("version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {maxAttempts: 4, maxBackoff: 5s}}\n"),
-		nil, bootstrap.LoadOptions{},
+		[]byte(
+			"version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {maxAttempts: 4, maxBackoff: 5s}}\n",
+		),
+		nil,
+		bootstrap.LoadOptions{},
 	)
 	require.NoError(t, err)
 
