@@ -32,7 +32,7 @@ func ConvertToFlagStruct(
 		newFlags, err = decodeJSONFlags(loadedFlags)
 	default:
 		// default unmarshaller is YAML
-		err = nameYAMLFailure(loadedFlags, yaml.Unmarshal(loadedFlags, &newFlags))
+		err = nameYAMLFailure(loadedFlags, unmarshalYAML(loadedFlags, &newFlags))
 	}
 
 	if err != nil {
@@ -40,6 +40,27 @@ func ConvertToFlagStruct(
 	}
 
 	return newFlags, nil
+}
+
+// errYAMLPanic is the failure of a YAML file that made the YAML reader panic: a merge key (`<<`) whose mapping holds a
+// key that is not hashable panics inside the library.
+var errYAMLPanic = errors.New("the YAML reader failed on this document")
+
+// unmarshalYAML is yaml.Unmarshal that gives a panic of the library as an error: a file from a flag source is
+// untrusted, and one hostile file must not stop the pass that reads it.
+func unmarshalYAML(data []byte, out any) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errYAMLPanic
+		}
+	}()
+
+	err = yaml.Unmarshal(data, out)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }
 
 // decodeJSONFlags decodes a JSON flag file in one pass. A flag that is written twice is taken whole from its last
@@ -148,8 +169,8 @@ func flagLabel(key string) string {
 // nameYAMLFailure names the flags of the failure err to decode data, see [NameYAMLFlags]. The file is read again into
 // a node tree, with no decode of any flag, and only when it failed.
 func nameYAMLFailure(data []byte, err error) error {
-	if err == nil {
-		return nil
+	if err == nil || errors.Is(err, errYAMLPanic) {
+		return err
 	}
 
 	var root yaml.Node

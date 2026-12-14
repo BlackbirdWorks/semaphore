@@ -93,6 +93,12 @@ func TestConvertToFlagStruct(t *testing.T) {
 		},
 		{name: "broken toml", format: formatTOML, content: "[f", wantErr: errPrefix},
 		{name: "broken yaml", format: formatYAML, content: "f: [", wantErr: errPrefix},
+		{
+			name:    "yaml merge of a mapping with an unhashable key is an error, not a panic",
+			format:  formatYAML,
+			content: "0: &x #0\n1: {<<,000,{}}",
+			wantErr: "the YAML reader failed on this document",
+		},
 	}
 
 	for _, tt := range tests {
