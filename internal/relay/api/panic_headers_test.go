@@ -40,7 +40,10 @@ func (headerSettingStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 func TestServer_PanicAnswerHeaders(t *testing.T) {
 	t.Parallel()
 
-	const origin = "https://app.example"
+	const (
+		origin  = "https://app.example"
+		version = "v-test"
+	)
 
 	tests := []struct {
 		name string
@@ -62,7 +65,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
 			conf.settings.MonitoringPort = 1
-			conf.settings.Version = "v-test"
+			conf.settings.Version = version
 
 			srv := newTestServer(t, conf, &service.Services{
 				Metrics: metrics, MonitoringService: panicMonitoring{}, SSEService: headerSettingStream{},
@@ -95,7 +98,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 				require.NoError(t, resp.Body.Close())
 
 				assert.Equal(t, http.StatusInternalServerError, resp.StatusCode)
-				assert.Equal(t, strconv.Itoa(len(body)), resp.Header.Get("Content-Length"), "the length of the 500 body")
+				assert.Equal(t, strconv.Itoa(len(body)), resp.Header.Get("Content-Length"), "the length of the body")
 
 				resp.Header.Del("Date")
 				assert.Equal(t, http.Header{
@@ -105,8 +108,8 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 					"Content-Type":                {"application/json"},
 					"Vary":                        {"Origin"},
 					"X-Content-Type-Options":      {"nosniff"},
-					"X-Gofeatureflag-Version":     {"v-test"},
-					"X-Semaphore-Version":         {"v-test"},
+					"X-Gofeatureflag-Version":     {version},
+					"X-Semaphore-Version":         {version},
 				}, resp.Header)
 			}
 
