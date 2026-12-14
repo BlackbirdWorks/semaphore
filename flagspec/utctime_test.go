@@ -18,6 +18,9 @@ const (
 	utcOffset = "2026-01-02T03:04:05+02:00"
 	utcNoZone = "2026-01-02T03:04:05"
 	utcDay    = "2026-01-02"
+
+	utcFirstYear = "0000-01-01T00:00:00Z"
+	errNotADate  = "not a date"
 )
 
 func TestDatePattern_MatchesEveryTextThatParses(t *testing.T) {
@@ -27,7 +30,7 @@ func TestDatePattern_MatchesEveryTextThatParses(t *testing.T) {
 
 	for _, text := range []string{
 		utcZulu, utcOffset, utcNoZone, utcDay, "2026-01-02 03:04:05", "2026-01-02  03:04:05.5", "2026-01-02T03:04:05,5Z",
-		"2026-01-02T03:04:05.123456789-05:30", "0000-01-01T00:00:00Z",
+		"2026-01-02T03:04:05.123456789-05:30", utcFirstYear,
 	} {
 		_, err := flagspec.ParseUTC(text)
 		require.NoError(t, err, text)
@@ -50,14 +53,14 @@ func TestParse(t *testing.T) {
 		{name: "no zone", text: utcNoZone, want: utcZulu},
 		{name: "no zone fraction", text: "2026-01-02T03:04:05.123456789", want: "2026-01-02T03:04:05.123456789Z"},
 		{name: "space", text: "2026-01-02 03:04:05", want: utcZulu},
-		{name: "space and zone is refused as before", text: "2026-01-02 03:04:05+01:00", wantErr: "not a date"},
+		{name: "space and zone is refused as before", text: "2026-01-02 03:04:05+01:00", wantErr: errNotADate},
 		{name: "date", text: utcDay, want: "2026-01-02T00:00:00Z"},
 		{name: "epoch", text: "1767323045", wantErr: `not a date: "1767323045"`},
 		{name: "no text", text: "", wantErr: `not a date: ""`},
 		{name: "month 13", text: "2026-13-02", wantErr: `not a date: "2026-13-02"`},
-		{name: "first year", text: "0000-01-01T00:00:00Z", want: "0000-01-01T00:00:00Z"},
-		{name: "before the first year", text: "0000-01-01T00:00:00+01:00", wantErr: "not a date"},
-		{name: "after the last year", text: "9999-12-31T23:00:00-02:00", wantErr: "not a date"},
+		{name: "first year", text: utcFirstYear, want: utcFirstYear},
+		{name: "before the first year", text: "0000-01-01T00:00:00+01:00", wantErr: errNotADate},
+		{name: "after the last year", text: "9999-12-31T23:00:00-02:00", wantErr: errNotADate},
 	}
 
 	for _, tt := range tests {
@@ -228,7 +231,7 @@ func TestUTCTime_UnmarshalErrors(t *testing.T) {
 
 			err := yaml.Unmarshal([]byte(text), &got)
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "not a date")
+			assert.Contains(t, err.Error(), errNotADate)
 		})
 	}
 

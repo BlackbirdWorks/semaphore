@@ -15,18 +15,19 @@ import (
 const (
 	formatTOML = "toml"
 
-	dateZulu   = "2030-01-01T12:00:00Z"
-	dateTen    = "2030-01-01T10:00:00Z"
-	dateNanos  = "2030-01-01T12:00:00.123456789Z"
-	nameZulu   = "zulu"
-	nameOffset = "offset"
-	dateOffset = "2030-01-01T12:00:00+02:00"
-	dateNoZone = "2030-01-01T12:00:00"
-	dateSpace  = "2030-01-01 12:00:00"
-	dateOnly   = "2030-01-01"
-	dateDay    = "2030-01-01T00:00:00Z"
-	dateShort  = "2030-1-1T12:00:00Z"
-	dateLower  = "2030-01-01t12:00:00z"
+	dateZulu      = "2030-01-01T12:00:00Z"
+	dateTen       = "2030-01-01T10:00:00Z"
+	dateNanos     = "2030-01-01T12:00:00.123456789Z"
+	nameZulu      = "zulu"
+	nameOffset    = "offset"
+	dateOffset    = "2030-01-01T12:00:00+02:00"
+	dateNoZone    = "2030-01-01T12:00:00"
+	dateSpaceZone = "2030-01-01 12:00:00Z"
+	dateSpace     = "2030-01-01 12:00:00"
+	dateOnly      = "2030-01-01"
+	dateDay       = "2030-01-01T00:00:00Z"
+	dateShort     = "2030-1-1T12:00:00Z"
+	dateLower     = "2030-01-01t12:00:00z"
 )
 
 func quoted(text string) string { return `"` + text + `"` }
@@ -73,11 +74,17 @@ func TestCheck_Dates(t *testing.T) {
 		{format: formatYAML, name: "no zone", literal: dateNoZone, wantUTC: dateZulu},
 		{format: formatYAML, name: "space", literal: dateSpace, wantUTC: dateZulu},
 		{
-			format: formatYAML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantRefused: true,
-			wantText: "2030-01-01 12:00:00Z",
+			format: formatYAML, name: "space and zone", literal: dateSpaceZone, wantRefused: true,
+			wantText: dateSpaceZone,
 		},
 		{format: formatTOML, name: "no seconds", literal: "2030-01-01T12:00", wantUTC: "2030-01-01T12:00:00Z"},
-		{format: formatTOML, name: "quoted time of day", literal: `"13:14:15"`, wantRefused: true, wantText: "13:14:15"},
+		{
+			format:      formatTOML,
+			name:        "quoted time of day",
+			literal:     `"13:14:15"`,
+			wantRefused: true,
+			wantText:    "13:14:15",
+		},
 		{format: formatYAML, name: "date only", literal: dateOnly, wantUTC: dateDay},
 		{format: formatYAML, name: "short month and day", literal: dateShort, wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
@@ -109,7 +116,7 @@ func TestCheck_Dates(t *testing.T) {
 		{format: formatJSON, name: "number", literal: "1893499200", wantRefused: true, wantText: ""},
 		{format: formatTOML, name: nameZulu, literal: dateZulu, wantUTC: dateZulu},
 		{format: formatTOML, name: nameOffset, literal: dateOffset, wantUTC: dateTen},
-		{format: formatTOML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantUTC: dateZulu},
+		{format: formatTOML, name: "space and zone", literal: dateSpaceZone, wantUTC: dateZulu},
 		{format: formatTOML, name: "local date time", literal: dateNoZone, wantUTC: dateZulu},
 		{format: formatTOML, name: "local space", literal: dateSpace, wantUTC: dateZulu},
 		{format: formatTOML, name: "local date", literal: dateOnly, wantUTC: dateDay},
@@ -225,4 +232,24 @@ func TestCheck_DateNamedFlagIsNoDateFailure(t *testing.T) {
 			assert.NotContains(t, err.Error(), flagspec.DateForms)
 		})
 	}
+}
+
+// A TOML date failure names its flag when one flag holds the text, and names none, with one colon, when two flags do.
+func TestCheck_TOMLDateFlagNaming(t *testing.T) {
+	t.Parallel()
+
+	const (
+		one = "[f]\n[[f.scheduledRollout]]\ndate = \"yesterday\"\n"
+		two = "[a]\n[[a.scheduledRollout]]\ndate = \"yesterday\"\n[b]\n[[b.scheduledRollout]]\ndate = \"yesterday\"\n"
+	)
+
+	err := flagcheck.Check([]byte(one), formatTOML)
+	require.ErrorIs(t, err, flagcheck.ErrInvalid)
+	assert.Contains(t, err.Error(), `flag "f": `+flagspec.DateForms)
+
+	err = flagcheck.Check([]byte(two), formatTOML)
+	require.ErrorIs(t, err, flagcheck.ErrInvalid)
+	assert.NotContains(t, err.Error(), `flag "`)
+	assert.Contains(t, err.Error(), flagspec.DateForms)
+	assert.NotContains(t, err.Error(), "yesterday")
 }

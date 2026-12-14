@@ -42,10 +42,10 @@ func UTCPtr(t time.Time) *UTCTime {
 func ParseUTC(text string) (UTCTime, error) {
 	// the forms, in the order they are tried: a form without a zone is UTC, and the fractional seconds are optional
 	for _, layout := range [...]string{
-		time.RFC3339Nano,                      // 2026-01-02T03:04:05Z, 2026-01-02T03:04:05.5+02:00
-		"2006-01-02T15:04:05.999999999",       // 2026-01-02T03:04:05
-		"2006-01-02 15:04:05.999999999",       // 2026-01-02 03:04:05
-		"2006-01-02",                          // 2026-01-02, midnight
+		time.RFC3339Nano,                // 2026-01-02T03:04:05Z, 2026-01-02T03:04:05.5+02:00
+		"2006-01-02T15:04:05.999999999", // 2026-01-02T03:04:05
+		"2006-01-02 15:04:05.999999999", // 2026-01-02 03:04:05
+		"2006-01-02",                    // 2026-01-02, midnight
 	} {
 		parsed, err := time.Parse(layout, text)
 		if err == nil && inRange(parsed.UTC()) {

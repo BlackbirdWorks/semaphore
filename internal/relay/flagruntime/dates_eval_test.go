@@ -23,7 +23,11 @@ func variantAt(t *testing.T, built *flagruntime.Built, user string, instant time
 		AddCustom(ffcontext.ReservedKey, map[string]any{"currentDateTime": instant.Format(time.RFC3339Nano)}).
 		Build()
 
-	_, details := built.Runtime.FlagSets[treeSetName].Flags["f"].Value("f", ctx, flagdef.Context{Service: newService(t)})
+	_, details := built.Runtime.FlagSets[treeSetName].Flags["f"].Value(
+		"f",
+		ctx,
+		flagdef.Context{Service: newService(t)},
+	)
 
 	return details.Variant
 }
@@ -52,8 +56,12 @@ func TestBuilder_Build_ZonelessScheduledStepFiresAtUTCInstant(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				built := treeBuild(t, "yaml", fmt.Sprintf("f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n"+
-					"  scheduledRollout:\n    - date: %s\n      defaultRule: {variation: b}\n", date))
+				built := treeBuild(
+					t,
+					"yaml",
+					fmt.Sprintf("f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n"+
+						"  scheduledRollout:\n    - date: %s\n      defaultRule: {variation: b}\n", date),
+				)
 
 				noon := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
 
