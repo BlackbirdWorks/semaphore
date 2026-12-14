@@ -448,12 +448,16 @@ func (e *Engine) round(ctx context.Context, content *Content, cfg *bootstrap.Con
 		return
 	}
 
+	was := e.cur.Status.PendingRestart
+
 	veto, events := e.swap(ctx, &plan, &boot)
 	if veto != nil {
 		e.finish(ctx, append(results, *veto), nil, 0)
 
 		return
 	}
+
+	logPendingRestart(ctx, &boot, was)
 
 	e.adoptBaseline(&boot, cfg)
 
