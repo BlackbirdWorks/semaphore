@@ -5,6 +5,7 @@ package flagdata_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -240,5 +241,28 @@ func BenchmarkReloadScale(b *testing.B) {
 				}
 			})
 		}
+	}
+}
+
+// BenchmarkReloadChangedScale is the read of one YAML flag file of n flags after one flag of it changed: the time per
+// flag shows whether a reload grows with n, as the first read does (BenchmarkReloadScale).
+func BenchmarkReloadChangedScale(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			variants := [2][]flagsource.Event{reloadEvents(1, count, 0), reloadEvents(1, count, 1)}
+			rig := newReloadRig(b)
+			require.Equal(b, 1, rig.read(b, variants[0]...))
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			i := 0
+
+			for b.Loop() {
+				i++
+
+				require.Equal(b, 1, rig.read(b, variants[i%2]...))
+			}
+		})
 	}
 }
