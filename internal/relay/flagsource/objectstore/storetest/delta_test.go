@@ -245,6 +245,24 @@ func TestRunDeltaContract_WithoutStoreNow(t *testing.T) {
 	}
 }
 
+// TestRunDeltaContract_Synctest runs the suite with every row in a bubble: the fake has no sockets, and a row that the
+// fake cannot run is still reported as skipped.
+func TestRunDeltaContract_Synctest(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []deltaset.Mode{deltaset.CountMode, deltaset.TombstoneMode} {
+		t.Run(mode.String(), func(t *testing.T) {
+			t.Parallel()
+
+			storetest.RunDeltaContract(t, func(t *testing.T) storetest.DeltaFixture {
+				t.Helper()
+
+				return newDeltaFake(t, mode, false)
+			}, storetest.WithSynctest())
+		})
+	}
+}
+
 func (a *deltaAdapter) rd(items []deltaset.Item) deltaset.Read {
 	r := deltaset.Read{Items: items, StoreNow: a.store.storeNow, HasStoreNow: a.store.hasNow,
 		Authority: deltaset.Primary}

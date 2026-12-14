@@ -187,7 +187,18 @@ func RunDeltaContract(t *testing.T, factory DeltaFactory, opts ...DeltaOption) {
 			}
 
 			if config.synctest {
-				synctest.Test(t, run)
+				// a skip inside the bubble ends the bubble's own T only: the row would show as passed
+				var skipped bool
+
+				synctest.Test(t, func(bt *testing.T) {
+					defer func() { skipped = bt.Skipped() }()
+
+					run(bt)
+				})
+
+				if skipped {
+					t.SkipNow()
+				}
 
 				return
 			}
