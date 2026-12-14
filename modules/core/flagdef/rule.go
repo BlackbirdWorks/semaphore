@@ -317,10 +317,7 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
-				slog.String("panic", valueType(r)),
-				queryCtx.queryAttr(query),
-			)
+			queryCtx.logFailure("panic recovered while evaluating query", query, slog.String("panic", valueType(r)))
 
 			success = false
 		}
@@ -332,8 +329,7 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 func processNikunjy(queryCtx *queryContext, ev *parser.Evaluator, query string) bool {
 	ok, err := ev.ProcessSource(queryCtx.source())
 	if err != nil {
-		queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the nikunjy query",
-			queryCtx.queryAttr(query), errorClassAttr(err))
+		queryCtx.logFailure("error while evaluating the nikunjy query", query, errorClassAttr(err))
 
 		return false
 	}
@@ -351,10 +347,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "panic recovered while evaluating query",
-				slog.String("panic", valueType(r)),
-				queryCtx.queryAttr(query),
-			)
+			queryCtx.logFailure("panic recovered while evaluating query", query, slog.String("panic", valueType(r)))
 
 			success = false
 		}
@@ -365,20 +358,14 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	case JSONLogicQueryFormat:
 		data, err := queryCtx.dataOnce()
 		if err != nil {
-			queryCtx.svc.logger.ErrorContext(
-				queryCtx.logContext(),
-				"error while marshalling the context for the jsonlogic query",
-				queryCtx.queryAttr(query),
-				errorClassAttr(err),
-			)
+			queryCtx.logFailure("error while marshalling the context for the jsonlogic query", query, errorClassAttr(err))
 
 			return false
 		}
 
 		result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
 		if err != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while evaluating the jsonlogic query",
-				queryCtx.queryAttr(query), errorClassAttr(err))
+			queryCtx.logFailure("error while evaluating the jsonlogic query", query, errorClassAttr(err))
 
 			return false
 		}
@@ -387,8 +374,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	default:
 		evaluator, err := queryCtx.svc.nikunjy.Get(query)
 		if err != nil {
-			queryCtx.svc.logger.ErrorContext(queryCtx.logContext(), "error while parsing the nikunjy query",
-				queryCtx.queryAttr(query), errorClassAttr(err))
+			queryCtx.logFailure("error while parsing the nikunjy query", query, errorClassAttr(err))
 
 			return false
 		}
