@@ -74,7 +74,13 @@ func newRigLogger(tb testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, o
 
 		harness.rounds <- res
 	}
-	hooks.OnEmit = func(change flagruntime.Change) { harness.emitted <- change }
+	hooks.OnEmit = func(change flagruntime.Change) {
+		harness.emitted <- change
+
+		if user.OnEmit != nil {
+			user.OnEmit(change)
+		}
+	}
 
 	harness.eng = flagruntime.NewEngine(
 		logger,
