@@ -22,7 +22,7 @@ const (
 	rereadsSeries   = "semaphore_flagsource_rereads_total"
 	exhaustedSeries = "semaphore_flagsource_rereads_exhausted_total"
 
-	// the flag set file as the writer first leaves it, and as it lands while the relay reads it
+	// the flag set file as the writer first leaves it, and as it lands while the relay reads it.
 	rereadSetOld = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
 	rereadSetNew = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/b.yaml}\n"
 )
@@ -68,33 +68,34 @@ type changingStub struct {
 func newChangingStub(t *testing.T, changes int32) *changingStub {
 	t.Helper()
 
-	cs := &changingStub{stub: dialtest.StartStub(t, nil, nil), changes: changes}
-	cs.stub.Put("flags/a.yaml", string(flagsYAML(1)))
-	cs.stub.Put("flags/b.yaml", string(flagsYAML(2)))
-	cs.stub.Put("flagsets/one.yaml", rereadSetOld)
+	changing := &changingStub{stub: dialtest.StartStub(t, nil, nil), changes: changes}
+	changing.stub.Put("flags/a.yaml", string(flagsYAML(1)))
+	changing.stub.Put("flags/b.yaml", string(flagsYAML(2)))
+	changing.stub.Put("flagsets/one.yaml", rereadSetOld)
 
-	cs.stub.Before("STRLEN", func() {
-		if !cs.armed.Load() {
+	changing.stub.Before("STRLEN", func() {
+		if !changing.armed.Load() {
 			return
 		}
 
-		if cs.exists.Load() < cs.changes {
-			cs.stub.Put("flagsets/one.yaml", "")
+		if changing.exists.Load() < changing.changes {
+			changing.stub.Put("flagsets/one.yaml", "")
 		} else {
-			cs.stub.Put("flagsets/one.yaml", rereadSetNew)
+			changing.stub.Put("flagsets/one.yaml", rereadSetNew)
 		}
 	})
-	cs.stub.Before("EXISTS", func() {
-		if cs.armed.Load() && cs.exists.Add(1) <= cs.changes {
-			cs.stub.Put("flagsets/one.yaml", rereadSetNew)
+	changing.stub.Before("EXISTS", func() {
+		if changing.armed.Load() && changing.exists.Add(1) <= changing.changes {
+			changing.stub.Put("flagsets/one.yaml", rereadSetNew)
 		}
 	})
 
-	return cs
+	return changing
 }
 
-func (cs *changingStub) conn(name string) string {
-	return "  " + name + ":\n    type: valkey\n    addresses: [\"" + cs.stub.Address() + "\"]\n    maxRequestsPerSecond: 1000\n"
+func (changing *changingStub) conn(name string) string {
+	return "  " + name + ":\n    type: valkey\n    addresses: [\"" + changing.stub.Address() + "\"]\n" +
+		"    maxRequestsPerSecond: 1000\n"
 }
 
 // The counters of the re-reads on the metrics endpoint of a core that reads from Valkey: both series are exported at 0
@@ -132,25 +133,25 @@ func TestCore_FlagSourceMetrics_Rereads(t *testing.T) {
 
 			var (
 				stubs   []*changingStub
-				conns   string
-				sources string
+				conns   strings.Builder
+				sources strings.Builder
 			)
 
 			for i, changes := range tt.changes {
-				cs := newChangingStub(t, changes)
+				changing := newChangingStub(t, changes)
 				name := "src" + strconv.Itoa(i)
 
 				if i > 0 {
 					// the second connection serves a flag set of its own: another key and file
-					cs.stub.Put("flagsets/one.yaml", strings.ReplaceAll(rereadSetOld, "key-one", "key-two"))
+					changing.stub.Put("flagsets/one.yaml", strings.ReplaceAll(rereadSetOld, "key-one", "key-two"))
 				}
 
-				stubs = append(stubs, cs)
-				conns += cs.conn(name)
-				sources += "    - {connection: " + name + ", prefix: flagsets/}\n"
+				stubs = append(stubs, changing)
+				conns.WriteString(changing.conn(name))
+				sources.WriteString("    - {connection: " + name + ", prefix: flagsets/}\n")
 			}
 
-			doc := "version: 2\nconnections:\n" + conns + quietTail(sources, "")
+			doc := "version: 2\nconnections:\n" + conns.String() + quietTail(sources.String(), "")
 			opts := secretOptions(nil)
 			deps, harness := newDeps(t, opts)
 			registry := prom.NewRegistry()
@@ -172,9 +173,9 @@ func TestCore_FlagSourceMetrics_Rereads(t *testing.T) {
 			harness.wantServes(t, "key-one", flagruntime.RouteFlagSet, 1)
 
 			// the writers change the flag set files, and land them while the relay reads
-			for _, cs := range stubs {
-				cs.stub.Put("flagsets/one.yaml", rereadSetNew)
-				cs.armed.Store(true)
+			for _, changing := range stubs {
+				changing.stub.Put("flagsets/one.yaml", rereadSetNew)
+				changing.armed.Store(true)
 			}
 
 			harness.poll(t)
