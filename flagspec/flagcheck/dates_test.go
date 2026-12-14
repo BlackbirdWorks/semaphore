@@ -72,7 +72,12 @@ func TestCheck_Dates(t *testing.T) {
 		{format: formatYAML, name: "nanoseconds", literal: dateNanos, wantUTC: dateNanos},
 		{format: formatYAML, name: "no zone", literal: dateNoZone, wantUTC: dateZulu},
 		{format: formatYAML, name: "space", literal: dateSpace, wantUTC: dateZulu},
-		{format: formatYAML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantUTC: dateZulu},
+		{
+			format: formatYAML, name: "space and zone", literal: "2030-01-01 12:00:00Z", wantRefused: true,
+			wantText: "2030-01-01 12:00:00Z",
+		},
+		{format: formatTOML, name: "no seconds", literal: "2030-01-01T12:00", wantUTC: "2030-01-01T12:00:00Z"},
+		{format: formatTOML, name: "quoted time of day", literal: `"13:14:15"`, wantRefused: true, wantText: "13:14:15"},
 		{format: formatYAML, name: "date only", literal: dateOnly, wantUTC: dateDay},
 		{format: formatYAML, name: "short month and day", literal: dateShort, wantUTC: dateZulu},
 		{format: formatYAML, name: "quoted zulu", literal: quoted(dateZulu), wantUTC: dateZulu},
@@ -135,6 +140,7 @@ func TestCheck_Dates(t *testing.T) {
 
 				require.Error(t, decodeErr)
 				require.ErrorContains(t, decodeErr, flagspec.ErrNotADate.Error())
+				assert.NotContains(t, checkErr.Error(), "::", "one colon between the flag and the forms")
 
 				if tt.wantText != "" {
 					// the loader shows the text; the linter and the relay status name the place and never repeat it

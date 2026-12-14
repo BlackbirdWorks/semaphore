@@ -75,6 +75,7 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			{name: "json no zone", format: formatJSON, literal: literalQuoted, want: instantZulu},
 			{name: "json space", format: formatJSON, literal: `"2026-01-02 03:04:05"`, want: instantZulu},
 			{name: "json date", format: formatJSON, literal: `"2026-01-02"`, want: instantDay},
+			{name: "json year 10000", format: formatJSON, literal: `"9999-12-31T23:59:59-01:00"`, wantErr: "not a date"},
 			{name: "json number", format: formatJSON, literal: "1767323045", wantErr: "not a date"},
 			{name: "json text", format: formatJSON, literal: `"garbage"`, wantErr: errGarbage},
 			{name: "toml zulu", format: formatTOML, literal: instantZulu, want: instantZulu},
@@ -92,6 +93,16 @@ func TestConvertToFlagStruct_Dates(t *testing.T) {
 			{name: "toml number", format: formatTOML, literal: "1767323045", wantErr: "1767323045"},
 			{name: "toml text", format: formatTOML, literal: `"garbage"`, wantErr: errGarbage},
 			{name: "toml time of day", format: formatTOML, literal: "12:00:30", want: "0000-01-01T12:00:30Z"},
+			{name: "toml no seconds", format: formatTOML, literal: "2026-01-02T03:04", want: "2026-01-02T03:04:00Z"},
+			{name: "toml no seconds space", format: formatTOML, literal: "2026-01-02 03:04", want: "2026-01-02T03:04:00Z"},
+			{name: "toml no seconds offset", format: formatTOML, literal: "2026-01-02T03:04+02:00", want: "2026-01-02T01:04:00Z"},
+			{name: "toml time of day no seconds", format: formatTOML, literal: "12:30", want: "0000-01-01T12:30:00Z"},
+			{name: "toml space offset", format: formatTOML, literal: "2026-01-02 03:04:05+02:00", want: instantOffset},
+			{name: "toml quoted time of day", format: formatTOML, literal: `"12:00:30"`, wantErr: `not a date: "12:00:30"`},
+			{name: "toml quoted no seconds", format: formatTOML, literal: `"2026-01-02T03:04"`, wantErr: "not a date"},
+			{name: "toml inline table", format: formatTOML, literal: "{a = 1}", wantErr: "not a date"},
+			{name: "yaml space offset", format: formatYAML, literal: `"2026-01-02 03:04:05+02:00"`, wantErr: "not a date"},
+			{name: "json space offset", format: formatJSON, literal: `"2026-01-02 03:04:05Z"`, wantErr: "not a date"},
 		}
 
 		for _, tt := range tests {

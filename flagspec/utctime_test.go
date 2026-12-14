@@ -1,6 +1,7 @@
 package flagspec_test
 
 import (
+	"regexp"
 	"testing"
 	"time"
 
@@ -19,6 +20,21 @@ const (
 	utcDay    = "2026-01-02"
 )
 
+func TestDatePattern_MatchesEveryTextThatParses(t *testing.T) {
+	t.Parallel()
+
+	pattern := regexp.MustCompile(flagspec.DatePattern)
+
+	for _, text := range []string{
+		utcZulu, utcOffset, utcNoZone, utcDay, "2026-01-02 03:04:05", "2026-01-02  03:04:05.5", "2026-01-02T03:04:05,5Z",
+		"2026-01-02T03:04:05.123456789-05:30", "0000-01-01T00:00:00Z",
+	} {
+		_, err := flagspec.ParseUTC(text)
+		require.NoError(t, err, text)
+		assert.True(t, pattern.MatchString(text), text)
+	}
+}
+
 func TestParse(t *testing.T) {
 	t.Parallel()
 
@@ -34,7 +50,7 @@ func TestParse(t *testing.T) {
 		{name: "no zone", text: utcNoZone, want: utcZulu},
 		{name: "no zone fraction", text: "2026-01-02T03:04:05.123456789", want: "2026-01-02T03:04:05.123456789Z"},
 		{name: "space", text: "2026-01-02 03:04:05", want: utcZulu},
-		{name: "space and zone", text: "2026-01-02 03:04:05+01:00", want: "2026-01-02T02:04:05Z"},
+		{name: "space and zone is refused as before", text: "2026-01-02 03:04:05+01:00", wantErr: "not a date"},
 		{name: "date", text: utcDay, want: "2026-01-02T00:00:00Z"},
 		{name: "epoch", text: "1767323045", wantErr: `not a date: "1767323045"`},
 		{name: "no text", text: "", wantErr: `not a date: ""`},
