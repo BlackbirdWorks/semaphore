@@ -16,6 +16,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -673,8 +675,9 @@ func TestSegmentsSectionIsServedLazily(t *testing.T) {
 		&relaycore.Deps{Secrets: opts, Jitter: func() float64 { return 0 }})
 	require.NoError(t, err)
 
-	assert.Equal(t, []segmentstore.ConnectionState{{Name: "segstore", Kind: "valkey", State: "idle"}},
-		core.Status().Segments.Stores)
+	assert.Equal(t, []segmentstore.ConnectionState{{
+		Name: "segstore", Kind: "valkey", State: "idle", Reconnects: &segment.Reconnects{},
+	}}, core.Status().Segments.Stores)
 	require.NoError(t, core.Shutdown(t.Context()))
 }
 
