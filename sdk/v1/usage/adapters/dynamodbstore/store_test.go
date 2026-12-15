@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/dynamoitems"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -1142,9 +1144,19 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 		t.Parallel()
 
 		ctx, cancel := context.WithCancel(t.Context())
-		fake := &fakeTable{before: func(n int, _ string) error {
+
+		var (
+			fake     *fakeTable
+			atCancel atomic.Int64
+		)
+
+		fake = &fakeTable{before: func(n int, _ string) error {
 			if n == 40 {
 				cancel()
+				// The 40th call is counted when it starts, and the other calls go on while this goroutine is between
+				// that count and the cancel, so the calls at the cancel are counted after the cancel has returned:
+				// from then on every check of the context sees it.
+				atCancel.Store(int64(len(fake.sent())))
 			}
 
 			return nil
@@ -1152,6 +1164,11 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 
 		_, err := newCountsStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
 		require.ErrorIs(t, err, context.Canceled)
-		assert.LessOrEqual(t, len(fake.sent()), 40+32, "no new call starts after the cancel, but the ones in flight")
+
+		// Counts has returned, so no task is left and the count is final. After the cancel is visible no task starts
+		// and no task makes a second call, so only the tasks that held a slot at that moment can still call: one call
+		// each, and the task that cancelled has made its call already.
+		assert.LessOrEqual(t, int64(len(fake.sent())), atCancel.Load()+dynamoitems.MaxParallel-1,
+			"after the cancel only the calls already in flight arrive")
 	})
 }

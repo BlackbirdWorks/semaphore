@@ -250,15 +250,6 @@ launch:
 			break launch
 		}
 
-		// a select picks at random among the cases that are ready, so a free slot can win over a cancel that is
-		// already visible: look again once the slot is held. A task that starts then held its slot before the cancel was
-		// visible, so after a cancel no more tasks run than there are slots.
-		if ctx.Err() != nil {
-			<-slots
-
-			break launch
-		}
-
 		wg.Go(func() {
 			defer func() { <-slots }()
 
