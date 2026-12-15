@@ -141,13 +141,10 @@ func Test_Tracing(t *testing.T) {
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
 			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
-			assert.Equal(t, "4bf92f3577b34da6a3ce929d0e0e4736", span.SpanContext().TraceID().String())
-			assert.Equal(
-				t,
-				"00f067aa0e0e0e0e",
-				span.Parent().SpanID().String(),
-				"the incoming traceparent is the parent",
-			)
+			assert.NotEqual(t, "4bf92f3577b34da6a3ce929d0e0e4736", span.SpanContext().TraceID().String(), "a new trace")
+			assert.False(t, span.Parent().IsValid(), "the caller is untrusted: its span is not the parent")
+			require.Len(t, span.Links(), 1)
+			assert.Equal(t, "00f067aa0e0e0e0e", span.Links()[0].SpanContext.SpanID().String(), "a link to the caller")
 
 			// the access record carries the trace and span IDs of the span, like the other lines of the request.
 			// (the handler of the logger adds them from the context; each line has them exactly once)
@@ -255,7 +252,7 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 }
 
 // Test_TracingOps checks what the ops listener traces: the admin API, with the span of the main chain (the incoming
-// traceparent is the parent, the route is the name), and nothing else.
+// traceparent is a link, the route is the name), and nothing else.
 func Test_TracingOps(t *testing.T) {
 	t.Parallel()
 
@@ -310,7 +307,9 @@ func Test_TracingOps(t *testing.T) {
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
 			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
-			assert.Equal(t, "00f067aa0e0e0e0e", span.Parent().SpanID().String())
+			assert.False(t, span.Parent().IsValid())
+			require.Len(t, span.Links(), 1)
+			assert.Equal(t, "00f067aa0e0e0e0e", span.Links()[0].SpanContext.SpanID().String())
 
 			attrs := map[attribute.Key]attribute.Value{}
 			for _, kv := range span.Attributes() {

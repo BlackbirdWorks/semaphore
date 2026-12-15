@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"slices"
 	"bufio"
 	"context"
 	"fmt"
@@ -56,17 +57,24 @@ func traceParent(n int) (string, string) {
 	return traceID, "00-" + traceID + "-" + traceParentID + "-01"
 }
 
-// serverSpans are the ended server spans of the trace.
-func serverSpans(sink *tracetest.SpanRecorder, traceID string) []sdktrace.ReadOnlySpan {
+// serverSpans are the ended server spans of the requests whose caller was in the trace: the caller is untrusted, so
+// the trace of a request is a new one and the caller is a link of its span.
+func serverSpans(sink *tracetest.SpanRecorder, callerTrace string) []sdktrace.ReadOnlySpan {
 	var out []sdktrace.ReadOnlySpan
 
 	for _, span := range sink.Ended() {
-		if span.SpanKind() == trace.SpanKindServer && span.SpanContext().TraceID().String() == traceID {
+		if span.SpanKind() == trace.SpanKindServer && linksTo(span, callerTrace) {
 			out = append(out, span)
 		}
 	}
 
 	return out
+}
+
+func linksTo(span sdktrace.ReadOnlySpan, traceID string) bool {
+	return slices.ContainsFunc(span.Links(), func(link sdktrace.Link) bool {
+		return link.SpanContext.TraceID().String() == traceID
+	})
 }
 
 // spanStatus is the status code that the span recorded, whatever the version of the semantic conventions.
@@ -171,8 +179,8 @@ func webSocket(t *testing.T, rig *v2, traceparent string) int {
 	return resp.StatusCode
 }
 
-// Every request that the relay answers has one server span, whatever its answer: the span is a child of the incoming
-// traceparent, its name is the route pattern (never a flag key), and its status is the status of the answer. A request
+// Every request that the relay answers has one server span, whatever its answer: the span is a new trace that links the incoming
+// traceparent (a caller is untrusted), its name is the route pattern (never a flag key), and its status is the status of the answer. A request
 // that the relay answers from its own memory (a 304, a static segment) is traced like any other, and calls no store.
 func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 	t.Parallel()
@@ -252,8 +260,10 @@ func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
-			assert.Equal(t, traceParentID, span.Parent().SpanID().String(), "a child of the incoming span")
-			assert.True(t, span.Parent().IsRemote())
+			assert.False(t, span.Parent().IsValid(), "the caller is untrusted: a new trace, not a child of its span")
+			assert.NotEqual(t, traceID, span.SpanContext().TraceID().String())
+			require.Len(t, span.Links(), 1)
+			assert.Equal(t, traceParentID, span.Links()[0].SpanContext.SpanID().String(), "a link to the incoming span")
 
 			wantSpan := tt.wantSpanStatus
 			if wantSpan == 0 {
@@ -267,7 +277,7 @@ func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 			}
 
 			if tt.name == "static segment from memory" {
-				assert.Zero(t, clientSpans(sink, traceID), "no call to a store")
+				assert.Zero(t, clientSpans(sink, span.SpanContext().TraceID().String()), "no call to a store")
 			}
 		})
 	}
