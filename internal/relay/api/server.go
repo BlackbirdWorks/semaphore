@@ -2,11 +2,13 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/cors"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -157,6 +159,8 @@ type Server struct {
 	// httpMetricsMw caches the registered Prometheus HTTP middleware so initTelemetry route rebuilds do not
 	// attempt to re-register the same collectors on the registry.
 	httpMetricsMw middleware.Func
+	// browser is the CORS middleware of both listeners, built once by [New].
+	browser middleware.Func
 	// configGate starts the flag source checks that requests ask for; StartWithContext runs it.
 	configGate             *configsync.Gate
 	keys                   service.APIKeys
@@ -174,13 +178,19 @@ func New(settings *Settings,
 	services *service.Services,
 	logger *slog.Logger,
 	opts ...Option,
-) Server {
+) (Server, error) {
+	browser, err := cors.Handler(browserPolicy()...)
+	if err != nil {
+		return Server{}, fmt.Errorf("the CORS policy of the listeners: %w", err)
+	}
+
 	stopCtx, stop := context.WithCancel(context.Background())
 
 	otelService := opentelemetry.NewOtelService()
 
 	srv := Server{
 		settings:    *settings,
+		browser:     browser,
 		keys:        keys,
 		services:    *services,
 		logger:      logger,
@@ -200,7 +210,7 @@ func New(settings *Settings,
 	// of the service when it is built.
 	// a service that was handed in was initialised by its owner, which logged a failure: it is not tried again
 	if !srv.otelHandedIn {
-		err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
+		err = srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
 		if err != nil {
 			logger.LogAttrs(context.Background(), slog.LevelError,
 				"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
@@ -209,7 +219,7 @@ func New(settings *Settings,
 
 	srv.initRoutes()
 
-	return srv
+	return srv, nil
 }
 
 // Handler returns the handler that serves the main listener: the endpoints a client SDK calls, nothing else.

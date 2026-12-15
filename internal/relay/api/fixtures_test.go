@@ -36,6 +36,7 @@ const (
 	adminV1Flags                = "/admin/v1/flags/validate"
 	adminV1Retriever            = "/admin/v1/retriever/refresh"
 	bodyNotRecordedN            = "(body not recorded)\n"
+	appOrigin                   = "https://app.example"
 	debugPprof                  = "/debug/pprof/"
 	healthPath                  = "/health"
 	httpsExampleCom             = "https://example.com"
@@ -1088,5 +1089,5 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 
 // preflightHeaders are the headers of a CORS preflight request of a browser.
 func preflightHeaders() map[string]string {
-	return map[string]string{"Origin": "https://app.example", "Access-Control-Request-Method": http.MethodPost}
+	return map[string]string{protocol.HeaderOrigin: appOrigin, "Access-Control-Request-Method": http.MethodPost}
 }

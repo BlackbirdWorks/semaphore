@@ -10,8 +10,10 @@ import (
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/cleanpath"
+	"github.com/blackbirdworks/huma-middleware/middleware/cors"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/blackbirdworks/huma-middleware/middleware/metrics"
+	"github.com/blackbirdworks/huma-middleware/middleware/nosniff"
 	"github.com/blackbirdworks/huma-middleware/middleware/tracing"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -34,10 +36,11 @@ import (
 //  3. the access log, with the status that was sent (a recovered panic is a 500 record, at the error level). It is
 //     outside cleanpath: it logs the request as the client sent it, an unclean path included;
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
-//  5. the version header and X-Content-Type-Options: nosniff, so that every answer carries them, the 500 of a
-//     recovered panic included;
+//  5. the version header and X-Content-Type-Options: nosniff (the library's nosniff middleware), so that every answer
+//     carries them, the 500 of a recovered panic included;
 //  6. the HTTP metrics (API listener only);
-//  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
+//  7. CORS (the library's, see [browserPolicy]; it answers the preflight requests, so these are logged, traced and
+//     counted too, and it is outside the recovery, so the 500 of a panic carries the grant);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500. A panic after the response started cannot be
 //     answered: the recovery logs it and raises http.ErrAbortHandler, so the connection is aborted and the client
@@ -60,6 +63,22 @@ import (
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced).
 // The authentication and the ETag are per route: they are middleware of the operations.
 
+// browserPolicy is the CORS policy of both listeners: any origin may read the answers (no credentials are granted, so
+// that is safe), a preflight is answered for the methods the API uses and for the headers the browser asks for (names
+// that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer carries no
+// Access-Control-Max-Age. The policy is a constant; [New] builds the middleware of it once and returns the refusal of
+// the library, if there ever is one.
+func browserPolicy() []cors.Option {
+	return []cors.Option{
+		cors.WithAnyOrigin(),
+		cors.WithMethods(
+			http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete,
+		),
+		cors.WithAnyHeader(),
+		cors.WithMaxAge(0),
+	}
+}
+
 // tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):
 // the ones the server was given, else the ones of the OpenTelemetry service.
 func (s *Server) tracingProviders() reltracing.Providers {
@@ -79,6 +98,11 @@ func (s *Server) tracingOptions() []tracing.Option {
 	// metrics go. Nothing is process-wide: the provider is given where it is used.
 	// every server span is marked as the work of a request: the root spans of the background passes carry the other value
 	opts := []tracing.Option{tracing.WithSpanOptions(reltracing.RequestSpanOptions()...)}
+	if s.settings.Telemetry.TrustCaller {
+		// the default is the library's: every caller is untrusted (its traceparent is a span link of a new trace)
+		opts = append(opts, tracing.WithTrustedCaller())
+	}
+
 	if meter := s.meterProvider; meter != nil {
 		opts = append(opts, tracing.WithMeterProvider(meter))
 	} else if provider := s.otelService.MeterProvider(); provider != nil {
@@ -273,13 +297,13 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
-		middleware.NoSniff(),
+		nosniff.Handler(),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerAPI))...)
+	return middleware.Chain(mux, append(chain, s.browser, s.recovery(metric.ListenerAPI))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -324,11 +348,11 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
-		middleware.NoSniff(),
+		nosniff.Handler(),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, middleware.CORS(), s.recovery(metric.ListenerOps))...)
+	return middleware.Chain(mux, append(chain, s.browser, s.recovery(metric.ListenerOps))...)
 }

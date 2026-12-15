@@ -23,6 +23,7 @@ The ratio of the `*traceidratio` samplers is not a key of the file: set it with 
 | `otlpEndpoint` | string | none | An `http` or `https` URL (the default exporter needs the URL form), with no user name or password. Left out: `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | `serviceName` | string | none | Left out: `OTEL_SERVICE_NAME`, then `semaphore` |
 | `sampler` | string | none | `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on` |
+| `trustCaller` | boolean | `false` | `true` only when a gateway or mesh that you control sets the trace headers and `X-Forwarded-For` and the relay is reachable through it only: the spans then join the caller's trace (`traceparent` is the parent, `tracestate` and `baggage` are taken) and the client address is the right-most `X-Forwarded-For` entry. Off: the `traceparent` of a request is a span link of a new trace, `tracestate` and `baggage` are dropped, and the client address is the connection peer |
 | `spanAttributes.requestHeaders` | list of strings | none | Request headers to put on evaluation spans as `http.request.header.<lowercase name>` |
 | `spanAttributes.flagMetadata` | list of strings | none | Flag metadata keys to put on single evaluation spans as `flagEvaluation.metadata.<key>` |
 | `spanAttributes.refusedHeaders` | list of strings | none | More header names that may never be put on a span |
@@ -32,7 +33,7 @@ A key in the file wins over its variable. The tracing keys apply at start. A `SI
 ## What you see
 
 - Each request is a server span with the attribute `semaphore.work` set to `request`. Send `traceparent` and `baggage`
-  headers and it joins your trace.
+  headers and the span links to your trace; it joins it (parent, `baggage`) only with `trustCaller: true`.
 - The calls a request makes are child spans. The handlers start these spans themselves: `flagEvaluation`,
   `AllFlagsState`, `flagConfiguration`, `collectEventData`, `validateFlags`, `retrieverRefresh` and `getManifest`.
 - Background work has its own root trace, never a child of a request: one pass of a poll, a flush, a segment check.

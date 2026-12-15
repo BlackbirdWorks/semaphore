@@ -102,5 +102,10 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 
 	all := append([]api.Option{api.WithFlagSetResolver(adapter), api.WithUsage(cfg.UsageStore, adapter, nil)}, opts...)
 
-	return api.New(cfg.Settings, service.NewAPIKeysFrom(adapter), services, logger, all...), nil
+	srv, err := api.New(cfg.Settings, service.NewAPIKeysFrom(adapter), services, logger, all...)
+	if err != nil {
+		return api.Server{}, fmt.Errorf("build the HTTP server: %w", err)
+	}
+
+	return srv, nil
 }

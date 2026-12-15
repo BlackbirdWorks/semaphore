@@ -25,6 +25,9 @@ type Settings struct {
 	JaegerSamplerRefreshInterval string
 	// JaegerSamplerMaxOperations is the maximum of operations of the jaeger_remote sampler, 0 for the default.
 	JaegerSamplerMaxOperations int
+	// TrustCaller is observability.tracing.trustCaller: the server spans join the trace of the caller (traceparent,
+	// tracestate, baggage and the right-most X-Forwarded-For entry are believed). Off: the caller is untrusted.
+	TrustCaller bool
 	// SDKDisabled disables OpenTelemetry whatever the endpoint.
 	SDKDisabled bool
 }
