@@ -464,10 +464,10 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		storeErr        error
 		name            string
 		wantResult      string
 		wantDescription string
-		storeErr        error
 		wantStatus      codes.Code
 		stall           bool
 	}{
