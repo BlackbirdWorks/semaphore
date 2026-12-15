@@ -280,11 +280,8 @@ func stampAfter(a, b string) bool {
 	dateA, okA := stampTime(a)
 	dateB, okB := stampTime(b)
 
-	switch {
-	case !okA:
-		return false
-	case !okB:
-		return true
+	if okA != okB {
+		return okA // a stamp is after no stamp
 	}
 
 	return dateA.After(dateB)
