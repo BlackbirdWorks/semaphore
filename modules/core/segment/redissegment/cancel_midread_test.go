@@ -22,6 +22,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
+// reactionBound ends the wait of the stub for a client that neither closes its connection nor sends on it; the client
+// itself gives up after its read timeout, so the bound is never reached by a client that behaves.
+const reactionBound = 5 * time.Second
+
 const (
 	midReadPrefix  = "mid:"
 	midReadSegment = "people"
@@ -35,9 +39,10 @@ func midReadMember(key string) bool {
 	return h.Sum32()%2 == 0
 }
 
-// midReadStub is a store that answers every EXISTS in two parts: the first byte of the integer reply, then a pause,
-// then the rest. The id of a lookup says what happens in the pause: "c" the caller cancels its context, "d" nothing
-// (the deadline of the call ends in the pause), "n" no pause.
+// midReadStub is a store that answers every EXISTS in two parts: the first byte of the integer reply, then the rest
+// once an event has happened. The id of a lookup says which: "c" the stub cancels the context of the caller (the rest
+// follows when the cancel has returned), "d" the deadline of the call ends and the client reacts (it drops the
+// connection, or it sends its next command on it: the rest follows then), "n" no event, the reply is whole.
 type midReadStub struct {
 	cancels map[string]context.CancelFunc
 	address string
@@ -110,7 +115,7 @@ func (s *midReadStub) serve(conn net.Conn) {
 		case "PING":
 			reply = "+PONG\r\n"
 		case "EXISTS":
-			s.exists(conn, words[1])
+			s.exists(conn, reader, words[1])
 
 			continue
 		default:
@@ -124,7 +129,7 @@ func (s *midReadStub) serve(conn net.Conn) {
 	}
 }
 
-func (s *midReadStub) exists(conn net.Conn, key string) {
+func (s *midReadStub) exists(conn net.Conn, reader *bufio.Reader, key string) {
 	reply := ":0\r\n"
 	if midReadMember(key) {
 		reply = ":" + "1\r\n"
@@ -142,15 +147,17 @@ func (s *midReadStub) exists(conn net.Conn, key string) {
 
 		s.cancel(id)
 
-		time.Sleep(2 * time.Millisecond)
-
 		_, _ = io.WriteString(conn, reply[1:])
 	default:
 		_, _ = io.WriteString(conn, reply[:1])
 
 		s.halves[1].Add(1)
 
-		time.Sleep(30 * time.Millisecond)
+		// the client reacts to its deadline: the connection ends (the read fails) or the next command arrives on it
+		// (a client that reused a connection with a reply half read); only a stuck client reaches the bound
+		_ = conn.SetReadDeadline(time.Now().Add(reactionBound))
+		_, _ = reader.Peek(1)
+		_ = conn.SetReadDeadline(time.Time{})
 
 		_, _ = io.WriteString(conn, reply[1:])
 	}
