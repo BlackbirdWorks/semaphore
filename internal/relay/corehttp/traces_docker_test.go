@@ -23,7 +23,7 @@ const (
 )
 
 // A request that carries a traceparent and a baggage, and that causes a lookup in a real Valkey or Redis store, is one
-// trace: the server span (a child of the incoming span), the span of the handler under it, the span of the segment
+// trace: the server span (the root of a new trace that links the incoming span: the caller is untrusted), the span of the handler under it, the span of the segment
 // lookups under that, and the commands that were sent to the store under that, all with the trace ID of the request.
 // No span holds a member of the set.
 func TestE2E_TraceFollowsARequestToTheSegmentStore(t *testing.T) {
@@ -75,10 +75,21 @@ func traceFollowsToSegmentStore(t *testing.T, kind string) {
 		byID[span.SpanContext().SpanID()] = span
 	}
 
+	var requestTrace string
+
+	for _, span := range spans {
+		if span.SpanKind() == trace.SpanKindServer && linksTo(span, incomingTrace) {
+			requestTrace = span.SpanContext().TraceID().String()
+		}
+	}
+
+	require.NotEmpty(t, requestTrace, "the request is a server span that links the incoming trace")
+	assert.NotEqual(t, incomingTrace, requestTrace, "the trace of the request is new")
+
 	var lookups sdktrace.ReadOnlySpan
 
 	for _, span := range spans {
-		if span.Name() == "segmentLookups" && span.SpanContext().TraceID().String() == incomingTrace {
+		if span.Name() == "segmentLookups" && span.SpanContext().TraceID().String() == requestTrace {
 			lookups = span
 		}
 	}
@@ -93,12 +104,9 @@ func traceFollowsToSegmentStore(t *testing.T, kind string) {
 	server := byID[handler.Parent().SpanID()]
 	require.NotNil(t, server)
 	assert.Equal(t, trace.SpanKindServer, server.SpanKind())
-	assert.Equal(
-		t,
-		incomingParent,
-		server.Parent().SpanID().String(),
-		"the incoming span is the parent of the server span",
-	)
+	assert.False(t, server.Parent().IsValid(), "the incoming span is not the parent of the server span")
+	require.Len(t, server.Links(), 1)
+	assert.Equal(t, incomingParent, server.Links()[0].SpanContext.SpanID().String(), "the incoming span is a link")
 
 	commands := 0
 
@@ -107,7 +115,7 @@ func traceFollowsToSegmentStore(t *testing.T, kind string) {
 			commands++
 
 			assert.Equal(t, trace.SpanKindClient, span.SpanKind())
-			assert.Equal(t, incomingTrace, span.SpanContext().TraceID().String())
+			assert.Equal(t, requestTrace, span.SpanContext().TraceID().String())
 		}
 	}
 
