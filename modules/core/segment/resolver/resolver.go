@@ -359,14 +359,14 @@ func (r *Resolver) Contains(ctx context.Context, lookups []segment.Lookup) error
 
 // Inflight is a call of [Resolver.Begin] that waits for the store.
 type Inflight struct {
-	res     *Resolver
+	start   time.Time
 	refusal error
+	res     *Resolver
+	tally   *Tally
 	lookups []segment.Lookup
 	pend    []pending
-	start   time.Time
 	accs    segAccs
 	obs     CallObservation
-	tally   *Tally
 }
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
