@@ -1,0 +1,86 @@
+package respfake_test
+
+import (
+	"io"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
+)
+
+// FuzzServeWire holds the request reader of the stub to hostile bytes: whatever a client writes (a length that is
+// negative, huge or past the integer range, a count that is no number, a cut command) the stub does not panic (a panic
+// in its goroutine would end the whole test binary with a failure that names no test) and it ends the exchange: a
+// client that closes its side reads the end of the connection, never a stall.
+func FuzzServeWire(f *testing.F) {
+	for _, seed := range []string{
+		"", "*1\r\n$4\r\nPING\r\n", "*2\r\n$5\r\nhello\r\n$1\r\n3\r\n", "*1\r\n$4\r\nPI", "*0\r\n", "*-5\r\n", "*x\r\n",
+		"*1\r\n$-1\r\n", "*1\r\n$9999999999\r\n", "*1\r\n$9223372036854775807\r\n", "*1\r\n$9223372036854775806\r\nab",
+		"*9999999999\r\n", "*9223372036854775807\r\n", "*2147483648\r\n$1\r\na\r\n", "*1\r\n$4294967296\r\nabcd",
+		"*1\r\n:4\r\nPING\r\n", "*1\r\n$4\r\nPING", "\r\n", "*", "*1\r\n$", "*1\r\n$3\r\nAUTH\r\n*1\r\n$1\r\nx\r\n",
+		"*3\r\n$4\r\nAUTH\r\n$1\r\nu\r\n$1\r\np\r\n", "*5\r\n$5\r\nHELLO\r\n$1\r\n3\r\n$4\r\nAUTH\r\n$1\r\nu\r\n$1\r\np\r\n",
+	} {
+		f.Add([]byte(seed))
+	}
+
+	addr := respfake.Serve(f, "%1\r\n+ok\r\n", ":1\r\n")
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+		require.NoError(t, err)
+
+		defer func() { _ = conn.Close() }()
+
+		require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+		_, err = conn.Write(data)
+		require.NoError(t, err)
+		require.NoError(t, conn.(*net.TCPConn).CloseWrite())
+
+		_, err = io.Copy(io.Discard, conn)
+		require.NoError(t, err, "the stub did not end the exchange of %q", data)
+	})
+}
+
+// A length that is huge, past the integer range or negative, and a count that is huge, end the exchange: the stub
+// neither panics nor allocates what the client says it will send.
+func TestServeHostileLengths(t *testing.T) {
+	t.Parallel()
+
+	addr := respfake.Serve(t, "%1\r\n+ok\r\n", ":1\r\n")
+
+	tests := map[string]string{
+		"huge word":       "*1\r\n$9999999999\r\n",
+		"word past int":   "*1\r\n$9223372036854775807\r\n",
+		"word over limit": "*1\r\n$268435457\r\nabcd",
+		"negative word":   "*1\r\n$-1\r\n",
+		"huge count":      "*9999999999\r\n",
+		"count past int":  "*9223372036854775807\r\n",
+		"negative count":  "*-5\r\n",
+		"cut word":        "*1\r\n$100\r\nabc",
+		"header not bulk": "*1\r\n:4\r\nPING\r\n",
+	}
+
+	for name, wire := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+			require.NoError(t, err)
+
+			defer func() { _ = conn.Close() }()
+
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = io.WriteString(conn, wire)
+			require.NoError(t, err)
+			require.NoError(t, conn.(*net.TCPConn).CloseWrite())
+
+			_, err = io.Copy(io.Discard, conn)
+			require.NoError(t, err)
+		})
+	}
+}

@@ -144,6 +144,13 @@ func (s *Server) recordHello(words []string) {
 	}
 }
 
+// The limits of a command that the stub reads: the words of a command and the bytes of a word. A client that asks for
+// more is dropped, as a server drops a request it refuses.
+const (
+	maxWords     = 1 << 10
+	maxWordBytes = 1 << 28
+)
+
 // readCommand reads one command (an array of bulk strings) and returns its words.
 func readCommand(reader *bufio.Reader) ([]string, bool) {
 	head, err := reader.ReadString('\n')
@@ -152,7 +159,7 @@ func readCommand(reader *bufio.Reader) ([]string, bool) {
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
-	if err != nil || count < 1 {
+	if err != nil || count < 1 || count > maxWords {
 		return nil, false
 	}
 
@@ -165,14 +172,13 @@ func readCommand(reader *bufio.Reader) ([]string, bool) {
 		}
 
 		size, convErr := strconv.Atoi(strings.TrimSpace(sizeLine[1:]))
-		if convErr != nil || size < 0 {
+		if convErr != nil || size < 0 || size > maxWordBytes {
 			return nil, false
 		}
 
-		word := make([]byte, size+len("\r\n"))
-
-		_, readErr = io.ReadFull(reader, word)
-		if readErr != nil {
+		// read what the client sends, not what it says it will send: a length that lies allocates nothing
+		word, readErr := io.ReadAll(io.LimitReader(reader, int64(size)+int64(len("\r\n"))))
+		if readErr != nil || len(word) != size+len("\r\n") {
 			return nil, false
 		}
 

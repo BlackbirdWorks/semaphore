@@ -1288,6 +1288,9 @@ func (s *Store) zcount(args []string) string {
 	return integer(count)
 }
 
+// maxWordBytes is the longest word of a command that the stub reads: a client that announces more is refused.
+const maxWordBytes = 1 << 28
+
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')
 	if err != nil {
@@ -1311,16 +1314,23 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 			return nil, fmt.Errorf("read: %w", readErr)
 		}
 
-		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
-		if sizeErr != nil || size < 0 {
+		if !strings.HasPrefix(header, "$") {
 			return nil, errProtocol
 		}
 
-		buf := make([]byte, size+crlfLen)
+		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
+		if sizeErr != nil || size < 0 || size > maxWordBytes {
+			return nil, errProtocol
+		}
 
-		_, err = io.ReadFull(reader, buf)
+		// read what the client sends, not what it says it will send: a length that lies allocates nothing
+		buf, err := io.ReadAll(io.LimitReader(reader, int64(size)+crlfLen))
 		if err != nil {
 			return nil, fmt.Errorf("read: %w", err)
+		}
+
+		if len(buf) != size+crlfLen {
+			return nil, fmt.Errorf("read: %w", io.ErrUnexpectedEOF)
 		}
 
 		args = append(args, string(buf[:size]))
