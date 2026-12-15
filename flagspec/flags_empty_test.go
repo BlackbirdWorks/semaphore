@@ -46,7 +46,7 @@ func TestFlagsJSONKeepValidity(t *testing.T) {
 
 			back, _, err := flagspec.UnmarshalFlags(text, flagspec.FormatJSON)
 			require.NoError(t, err)
-			assert.Equal(t, tt.invalid, flagspec.ValidateFlags(back) != nil, "as written as JSON and read again: %s", text)
+			assert.Equal(t, tt.invalid, flagspec.ValidateFlags(back) != nil, "written as JSON and read again: %s", text)
 		})
 	}
 }

@@ -664,30 +664,38 @@ func Test_TracingAndLogsDoNotRecordTheStreamKey(t *testing.T) {
 
 			assert.NotContains(t, rec.Body.String(), secret)
 			assert.NotContains(t, fmt.Sprint(rec.Header()), secret)
-
-			for _, span := range recorder.Ended() {
-				assert.NotContains(t, span.Name(), secret)
-
-				for _, kv := range span.Attributes() {
-					assert.NotContains(t, kv.Value.String(), secret, "span attribute %s", kv.Key)
-				}
-
-				for _, event := range span.Events() {
-					assert.NotContains(t, fmt.Sprint(event), secret, "span event")
-				}
-
-				assert.NotContains(t, span.Status().Description, secret)
-			}
-
-			require.NotEmpty(t, logs.All())
-
-			for _, entry := range logs.All() {
-				assert.NotContains(t, entry.Message, secret)
-
-				for key, value := range entry.ContextMap() {
-					assert.NotContains(t, fmt.Sprint(value), secret, "log field %s", key)
-				}
-			}
+			requireNoSecretInSpans(t, recorder.Ended(), secret)
+			requireNoSecretInLogs(t, logs.All(), secret)
 		})
+	}
+}
+
+func requireNoSecretInSpans(t *testing.T, spans []sdktrace.ReadOnlySpan, secret string) {
+	t.Helper()
+
+	for _, span := range spans {
+		assert.NotContains(t, span.Name(), secret)
+		assert.NotContains(t, span.Status().Description, secret)
+
+		for _, kv := range span.Attributes() {
+			assert.NotContains(t, kv.Value.String(), secret, "span attribute %s", kv.Key)
+		}
+
+		for _, event := range span.Events() {
+			assert.NotContains(t, fmt.Sprint(event), secret, "span event")
+		}
+	}
+}
+
+func requireNoSecretInLogs(t *testing.T, entries []slogutil.Entry, secret string) {
+	t.Helper()
+	require.NotEmpty(t, entries)
+
+	for _, entry := range entries {
+		assert.NotContains(t, entry.Message, secret)
+
+		for key, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), secret, "log field %s", key)
+		}
 	}
 }

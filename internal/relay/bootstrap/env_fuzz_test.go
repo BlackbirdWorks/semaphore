@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+// portPast is the first port that does not exist.
+const portPast = ":65536"
+
 var octalMode = regexp.MustCompile(`^[0-7]{3,4}$`)
 
 // FuzzParseUnixSocketMode holds the reader of server.unixSocketMode to its rule: the empty text is the default; any
@@ -58,7 +61,7 @@ func FuzzParseUnixSocketMode(f *testing.F) {
 func FuzzListenEnv(f *testing.F) {
 	for _, pair := range [][2]string{
 		{addr8080, ":8081"}, {"", ":1"}, {":1", ""}, {"0.0.0.0:80", "[::1]:81"}, {":0", ":0"}, {addr8080, addr8080},
-		{":080", ":+81"}, {":-1", ":65536"}, {":65536", ""}, {":1", ":65536"}, {":65535", ":99999999999999999999"},
+		{":080", ":+81"}, {":-1", portPast}, {portPast, ""}, {":1", portPast}, {":65535", ":99999999999999999999"},
 		{"host", ":1"}, {":1:2", ":x"},
 		{"[::1", ":1"}, {" :80", ":81 "}, {":８０", ":1"}, {"a\x00b:1", ":2"}, {"unix:/tmp/s", ":1"},
 	} {
