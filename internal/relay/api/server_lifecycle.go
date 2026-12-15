@@ -71,7 +71,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	}()
 
 	// one line at the start, always: whether OpenTelemetry is on, and how
-	s.otelService.LogStart(ctx, s.logger, &s.settings.Telemetry)
+	s.otelService.LogStart(logctx.With(ctx, s.logger), &s.settings.Telemetry)
 
 	if s.startupStep != nil {
 		s.startupStep(ctx)

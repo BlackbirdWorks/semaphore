@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -107,7 +108,7 @@ func TestLogStart(t *testing.T) {
 
 			var out bytes.Buffer
 
-			svc.LogStart(t.Context(), slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{
+			svc.LogStart(logctx.With(t.Context(), slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{
 				ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
 					if a.Key == slog.TimeKey {
 						return slog.Attr{}
@@ -115,7 +116,7 @@ func TestLogStart(t *testing.T) {
 
 					return a
 				},
-			})), &tt.settings)
+			}))), &tt.settings)
 
 			text := out.String()
 			assert.NotContains(t, text, apiKey)

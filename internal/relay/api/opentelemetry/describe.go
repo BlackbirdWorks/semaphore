@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // The values that describe a signal when the operator set nothing.
@@ -308,7 +309,9 @@ func offButAsked(cfg *Settings, info *model.OpenTelemetryInfo) string {
 // LogStart logs the one line at the start that says whether OpenTelemetry is on and how (the host and port of the
 // endpoint, the protocol, the sampler, the names of the headers and trustedCaller; never a header value), and a warning
 // when tracing was asked for but no span can leave.
-func (s *OtelService) LogStart(ctx context.Context, log *slog.Logger, cfg *Settings) {
+func (s *OtelService) LogStart(ctx context.Context, cfg *Settings) {
+	log := logctx.From(ctx)
+
 	described := s.Describe(cfg)
 	attrs := append(LogAttrs(&described), slog.Bool("trusted_caller", cfg.TrustedCaller))
 
