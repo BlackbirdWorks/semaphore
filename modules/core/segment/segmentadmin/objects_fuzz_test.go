@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -33,7 +34,7 @@ func FuzzParseObjectURL(f *testing.F) {
 		{"s3://bkt/members/", "members/"},
 		{"s3://bkt", ""},
 		{"s3://bkt/x?versionId=1", "x?versionId=1"},
-		{"s3://user:pw@bkt/x", "a//b/../c"},
+		{"s3://user:" + testsecret.Decode("aHVudGVyMi1ub3Qtc2VjcmV0") + "@bkt/x", "a//b/../c"},
 		{"s3://bkt:80/x", "a%2Fb+c d"},
 		{"s3://bkt/x#frag", "/lead"},
 		{"s3://bkt/x?", "ü/ö/"},
