@@ -166,8 +166,9 @@ written. It raises the metadata version: a relay on Valkey or DynamoDB whose def
 segment within one interval, and one that watches a `version.key` sees the change when its cached answers expire.
 
 - The ids are normalised like an import.
-- An edit of a set is refused while an import of the segment holds the lock (exit 3): the lock is taken at the start,
-  so an edit is never lost at the swap while the command says it worked. Edit the segment before or after the import.
+- An edit is refused while an import of the segment holds the lock (exit 3), and the lock is taken at the start and at
+  the end only. An import that swaps the set while the batches run can drop the ids that were written before the swap,
+  and the edit still reports success. Edit the segment before or after an import, not during one.
 - On Valkey and Redis the ids are read as a stream and written in batches (`--batch-size`, default 1000), with
   `--concurrency` batches at once (default 4). The command never holds the file in memory, and holds no lock while the
   batches run: two writers on one segment at the same time each leave the members as the last of them wrote them.

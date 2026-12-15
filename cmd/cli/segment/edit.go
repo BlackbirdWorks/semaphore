@@ -83,7 +83,12 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 	sess.lockTTL = args.lockTTL
 	sess.concurrency = args.workers
 
-	writer, err := sess.writer(args.batch)
+	batch := args.batch
+	if sess.res.conn.Cloud.DynamoDB() != nil { // the locked write keeps the batches and the one worker of its store
+		batch, sess.concurrency = 0, 0
+	}
+
+	writer, err := sess.writer(batch)
 	if err != nil {
 		return wrapErr(err)
 	}
