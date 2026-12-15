@@ -1185,8 +1185,9 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 			continue
 		}
 
-		// an invalid file is told when a second complete pass finds the same problem in it, whatever its content: tools write the flag
-		// set file and its flag files one after the other, and a pass between the two writes is no reason to tell
+		// an invalid file is told when a second complete pass finds the same problem in it, whatever its content:
+		// tools write the flag set file and its flag files one after the other, and a pass between the two writes is
+		// no reason to tell
 		if c.stillSettling(prob, key, settling) {
 			continue
 		}
