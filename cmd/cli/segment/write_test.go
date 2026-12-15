@@ -284,7 +284,8 @@ func writeEditCases() []writeCase {
 			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 5, HasMembers: true},
 		},
 		{
-			name: "remove without --verbose prints the totals only", segment: segFlags,
+			name:    "remove without --verbose prints the totals only",
+			segment: segFlags,
 			steps: []step{
 				{stdin: "a\nb\nc\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-")},
 				{
@@ -292,10 +293,17 @@ func writeEditCases() []writeCase {
 					args:  cmdArgs(cmdRemove, segFlags, flagFrom, "-", "--batch-size", "2"),
 				},
 			},
-			wantMembers: []string{"c"}, wantMetaKnown: true,
-			wantOut:    []string{"removed: 2", wantUnchanged1},
-			wantNotOut: []string{"batch:"},
-			wantMeta:   store.Meta{Version: 2, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
+			wantMembers:   []string{"c"},
+			wantMetaKnown: true,
+			wantOut:       []string{"removed: 2", wantUnchanged1},
+			wantNotOut:    []string{"batch:"},
+			wantMeta: store.Meta{
+				Version:    2,
+				Layout:     store.LayoutKeys,
+				Mode:       modeLookup,
+				Members:    1,
+				HasMembers: true,
+			},
 		},
 		{
 			name: "add from standard input on a keys layout", segment: segFlags,
