@@ -344,7 +344,6 @@ func (a *segAccs) fault(led bool) {
 	a.ledFault = a.ledFault || led
 }
 
-
 func (a *segAccs) of(name string) *segAcc {
 	for i := range a.n {
 		if a.items[i].name == name {
