@@ -42,12 +42,12 @@ func slotsReply(shape uint8, firsts, lasts []int64, host string, port int64) str
 	return out.String()
 }
 
-// FuzzProvider_Init_ClusterSlotsReply holds the read of the reply of CLUSTER SLOTS (the table of the shards of the calls
-// that wait for a reconnect) to its one rule that a caller can see: whatever the store answers (well formed RESP: a
-// stream that is not RESP stops valkey-go itself), Init succeeds and the provider goes on answering lookups, with the
-// table it could read or with none (every call then waits for a reconnect). The ranges are any numbers: out of the
-// cluster, backwards, listed twice. The stub is a standalone node that the provider is told is a cluster, so that no
-// refresh of the topology of valkey-go runs behind the test.
+// FuzzProvider_Init_ClusterSlotsReply holds the read of the reply of CLUSTER SLOTS (the table of the shards of the
+// calls that wait for a reconnect) to its one rule that a caller can see: whatever the store answers (well formed
+// RESP: a stream that is not RESP stops valkey-go itself), Init succeeds and the provider goes on answering lookups,
+// with the table it could read or with none (every call then waits for a reconnect). The ranges are any numbers: out
+// of the cluster, backwards, listed twice. The stub is a standalone node that the provider is told is a cluster, so
+// that no refresh of the topology of valkey-go runs behind the test.
 func FuzzProvider_Init_ClusterSlotsReply(f *testing.F) {
 	f.Add(uint8(0), int64(0), int64(5460), int64(5461), int64(10922), "10.0.0.1", int64(6379))
 	f.Add(uint8(0), int64(0), int64(16383), int64(0), int64(0), "h", int64(1))
@@ -82,10 +82,13 @@ func FuzzProvider_Init_ClusterSlotsReply(f *testing.F) {
 		})
 		require.NoError(t, err)
 
-		prov, err := valkeysegment.New(&recorder{Client: client, mode: valkey.ClientModeCluster}, &valkeysegment.Options{
-			Timeout: 5 * time.Second, Segments: map[string]valkeysegment.SegmentOptions{"a": {Key: "seg:{a}"}},
-			MissingKey: valkeysegment.MissingUnknown,
-		})
+		prov, err := valkeysegment.New(
+			&recorder{Client: client, mode: valkey.ClientModeCluster},
+			&valkeysegment.Options{
+				Timeout: 5 * time.Second, Segments: map[string]valkeysegment.SegmentOptions{"a": {Key: "seg:{a}"}},
+				MissingKey: valkeysegment.MissingUnknown,
+			},
+		)
 		require.NoError(t, err)
 
 		require.NoError(t, prov.Init(t.Context()), "a reply that is not read leaves no table: it never fails Init")

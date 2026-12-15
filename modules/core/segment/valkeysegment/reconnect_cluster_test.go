@@ -50,13 +50,13 @@ type shardRig struct {
 	stubs     [shardCount]*stubServer
 	client    valkey.Client
 	opt       *valkey.ClientOption
-	handshake time.Duration
+	once      atomic.Pointer[string]
 	addrs     [shardCount]string
-	names     [shardCount]string // one segment on each shard
+	names     [shardCount]string
 	dials     [shardCount]atomic.Int64
-	once      atomic.Pointer[string] // the reply of the next CLUSTER SLOTS of any shard, once: see slotsOnce
-	slow      atomic.Bool            // the dial of the first shard takes handshake
-	refuse    atomic.Int64           // the number of dials of the first shard, while slow, that fail at once
+	handshake time.Duration
+	refuse    atomic.Int64
+	slow      atomic.Bool
 }
 
 func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
@@ -127,8 +127,8 @@ const lazyRefreshMax = time.Second
 //
 // So the rig stops what makes a dial fail, and lets the refreshes run out while the connections are open: with every
 // dial answered at once, a refresh that is already asleep, or that a dial in flight fails and starts, ends in one
-// that succeeds and starts none, so the wait of one handshake, at most the connect timeout of the dialer (the dial in flight) and one longest sleep (the refresh
-// that it starts) is the end of them all. Then the client is closed, with nothing in flight.
+// that succeeds and starts none, so the wait of one handshake, at most the connect timeout of the dialer (the dial
+// in flight) and one longest sleep (the refresh that it starts) is the end of them all. Then the client is closed, with nothing in flight.
 func (r *shardRig) close() {
 	r.slow.Store(false)
 	r.refuse.Store(0)
@@ -448,6 +448,7 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 		}
 
 		_ = ask(rig.names[1]) // the store denies MULTI: the transaction goes off
+
 		require.False(t, prov.Status().Transaction, "the denial turned the transaction off")
 
 		for _, stub := range rig.stubs {
@@ -455,12 +456,15 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 		}
 
 		rig.stubs[0].Fail()
+
 		_ = ask(first)
+
 		rig.stubs[0].Heal()
 		rig.slow.Store(true)
 
 		_ = ask(first)
 		_ = ask(first) // the failures in a row start the reconnect of the first shard, which takes handshake
+
 		synctest.Wait()
 
 		clk.at(time.Minute) // the time of the first try has come, and a call of another shard claims it
@@ -478,7 +482,12 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 		assert.Equal(t, segment.Member, ask(rig.names[1]))
 		synctest.Wait()
 
-		assert.Equal(t, uint64(2), prov.Status().TransactionTries, "the schedule was left as it was: the next call tries")
+		assert.Equal(
+			t,
+			uint64(2),
+			prov.Status().TransactionTries,
+			"the schedule was left as it was: the next call tries",
+		)
 		assert.True(t, prov.Status().Transaction, "the try ran on the open connection and the transaction is back")
 
 		require.NoError(t, prov.Shutdown(context.Background()))
@@ -487,7 +496,7 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 
 // reconnecting starts the reconnect of the first shard of the rig, which opens its connection after handshake, and
 // returns when it runs: the store answers the other shards.
-func (r *shardRig) reconnecting(prov *valkeysegment.Provider, t *testing.T) {
+func (r *shardRig) reconnecting(t *testing.T, prov *valkeysegment.Provider) {
 	t.Helper()
 
 	both := func() {
@@ -514,10 +523,10 @@ func TestProvider_Init_AStoreThatIsDownEndsInItsBound(t *testing.T) {
 	const bound = 10 * time.Millisecond
 
 	tests := []struct {
-		name        string
-		reconnect   bool
 		wantErr     error
+		name        string
 		wantElapsed time.Duration
+		reconnect   bool
 	}{
 		{name: "no reconnect runs: the store refuses", wantErr: valkeysegment.ErrUnavailable},
 		{name: "a reconnect runs: the wait ends at the timeout", reconnect: true,
@@ -535,7 +544,7 @@ func TestProvider_Init_AStoreThatIsDownEndsInItsBound(t *testing.T) {
 				require.NoError(t, err)
 
 				if tt.reconnect {
-					rig.reconnecting(prov, t)
+					rig.reconnecting(t, prov)
 				}
 
 				for _, stub := range rig.stubs {
@@ -593,18 +602,21 @@ func TestProvider_Shutdown_ReleasesTheCallsThatWaitForAReconnect(t *testing.T) {
 	)
 
 	calls := []struct {
-		name string
 		call func(ctx context.Context, prov *valkeysegment.Provider, rig *shardRig) error
+		name string
 	}{
-		{"Contains", func(ctx context.Context, prov *valkeysegment.Provider, rig *shardRig) error {
+		{name: "Contains", call: func(ctx context.Context, prov *valkeysegment.Provider, rig *shardRig) error {
 			return prov.Contains(ctx, []segment.Lookup{lk(rig.names[0], idAlice)})
 		}},
-		{"Exists", func(ctx context.Context, prov *valkeysegment.Provider, rig *shardRig) error {
+		{name: "Exists", call: func(ctx context.Context, prov *valkeysegment.Provider, rig *shardRig) error {
 			_, err := prov.Exists(ctx, []string{rig.names[0]})
+			if err != nil {
+				return fmt.Errorf("exists: %w", err)
+			}
 
-			return err
+			return nil
 		}},
-		{"Init", func(ctx context.Context, prov *valkeysegment.Provider, _ *shardRig) error {
+		{name: "Init", call: func(ctx context.Context, prov *valkeysegment.Provider, _ *shardRig) error {
 			return prov.Init(ctx)
 		}},
 	}
@@ -620,7 +632,7 @@ func TestProvider_Shutdown_ReleasesTheCallsThatWaitForAReconnect(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, prov.Init(t.Context()))
 
-		rig.reconnecting(prov, t)
+		rig.reconnecting(t, prov)
 
 		errs := make([]error, len(calls))
 		done := make([]chan struct{}, len(calls))
