@@ -17,12 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// receiverEnvironment is the environment that points the exporter at the endpoint.
-func receiverEnvironment(protocol, endpoint string) map[string]string {
-	return environment(map[string]string{envEndpoint: endpoint, envProtocol: protocol, envMetrics: noneValue})
-}
-
-// exporting starts the service against the receiver of the environment, as the relay does (environment, Init, Install),
+// exporting starts the service against the receiver that the environment names, as the relay does (environment, Init, Install),
 // and returns the function that ends one span and flushes it, and the log.
 func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
 	t.Helper()
@@ -51,9 +46,13 @@ func TestExportState_HTTPReceiverAnswers404(t *testing.T) {
 	receiver := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(receiver.Close)
 
-	for name, value := range receiverEnvironment(protoHTTP, receiver.URL) {
+	for name, value := range environment(nil) {
 		t.Setenv(name, value)
 	}
+
+	t.Setenv(envEndpoint, receiver.URL)
+	t.Setenv(envProtocol, protoHTTP)
+	t.Setenv(envMetrics, noneValue)
 
 	flush, logs := exporting(t)
 
@@ -79,9 +78,13 @@ func TestExportState_GRPCReceiverAnswersUnimplemented(t *testing.T) {
 
 	t.Cleanup(server.Stop)
 
-	for name, value := range receiverEnvironment(protoGRPC, "http://"+listener.Addr().String()) {
+	for name, value := range environment(nil) {
 		t.Setenv(name, value)
 	}
+
+	t.Setenv(envEndpoint, "http://"+listener.Addr().String())
+	t.Setenv(envProtocol, protoGRPC)
+	t.Setenv(envMetrics, noneValue)
 
 	flush, logs := exporting(t)
 
@@ -100,9 +103,13 @@ func TestExportState_SDKErrorsAreLimited(t *testing.T) {
 	receiver := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(receiver.Close)
 
-	for name, value := range receiverEnvironment(protoHTTP, receiver.URL) {
+	for name, value := range environment(nil) {
 		t.Setenv(name, value)
 	}
+
+	t.Setenv(envEndpoint, receiver.URL)
+	t.Setenv(envProtocol, protoHTTP)
+	t.Setenv(envMetrics, noneValue)
 
 	_, logs := exporting(t)
 

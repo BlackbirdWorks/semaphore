@@ -84,7 +84,9 @@ func TestExportStateLines_Refused(t *testing.T) {
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 	ctx := logctx.With(t.Context(), logger)
-	exporter := &flakyExporter{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}
+	exporter := &flakyExporter{
+		err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)},
+	}
 	exporter.down.Store(true)
 
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))

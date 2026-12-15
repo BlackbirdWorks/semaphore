@@ -262,7 +262,7 @@ func headerNames() []string {
 }
 
 // nothingLeaves says why no span can leave the relay although tracing was asked for; empty when spans can leave.
-func (s *OtelService) nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
+func nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
 	if !info.Enabled {
 		return offButAsked(cfg, info)
 	}
@@ -318,7 +318,7 @@ func (s *OtelService) LogStart(ctx context.Context, log *slog.Logger, cfg *Setti
 
 	log.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", attrs...)
 
-	if why := s.nothingLeaves(cfg, &described); why != "" {
+	if why := nothingLeaves(cfg, &described); why != "" {
 		log.LogAttrs(ctx, slog.LevelWarn, "tracing is configured but no span can leave the relay",
 			slog.String("reason", why))
 	}

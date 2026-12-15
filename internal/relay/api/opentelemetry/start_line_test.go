@@ -39,18 +39,22 @@ func TestLogStart(t *testing.T) {
 		{
 			name: "on with headers and a trusted caller",
 			env: map[string]string{
-				envEndpoint: "https://user:" + apiKey + "@agent.example:4318/v1/traces",
-				envHeaders:  "api-key=" + apiKey + ",x-team=" + apiKey,
-				envSampler:         parentRatio,
-				envSamplerArg:     "0.25",
+				envEndpoint:   "https://user:" + apiKey + "@agent.example:4318/v1/traces",
+				envHeaders:    "api-key=" + apiKey + ",x-team=" + apiKey,
+				envSampler:    parentRatio,
+				envSamplerArg: "0.25",
 			},
 			settings: opentelemetry.Settings{TrustedCaller: true},
 			want: map[string]any{
 				"msg": "OpenTelemetry", keyEnabled: true, "trusted_caller": true,
 				"otlp_header_names": []any{"api-key", "x-team"},
 				"traces": map[string]any{
-					"exporter": "otlp", "protocol": "http/protobuf", "endpoint": "agent.example:4318",
-					"source": "environment", "sampler": "parentbased_traceidratio(0.25)", "sampler_source": "environment",
+					"exporter":       "otlp",
+					"protocol":       "http/protobuf",
+					"endpoint":       "agent.example:4318",
+					"source":         "environment",
+					"sampler":        "parentbased_traceidratio(0.25)",
+					"sampler_source": "environment",
 				},
 			},
 		},
