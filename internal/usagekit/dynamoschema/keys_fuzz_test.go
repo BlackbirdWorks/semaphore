@@ -48,7 +48,7 @@ func setOf(kind, key string) string {
 // found again in its key: a name with "#" or "%" cannot stand for another set or escape its partition.
 func FuzzPartitionKeys(f *testing.F) {
 	for _, seed := range [][2]string{
-		{"a", "b"}, {"x#b", "x"}, {"a%23b", "a#b"}, {"a#", "a%23"}, {"%", "x%25"}, {"%2", "%"}, {"", "#"}, {"x#h#y", "x"},
+		{"a", "b"}, {"x#b", "x"}, {"q%23b", "q#b"}, {"a#", "a%23"}, {"%", "x%25"}, {"%2", "%"}, {"", "#"}, {"x#h#y", "x"},
 		{"u3#h#2030-01-01T00#a#00", "a"}, {"a#00", "a"}, {strings.Repeat("#", 1024), strings.Repeat("%23", 1024)},
 	} {
 		f.Add(seed[0], seed[1])
