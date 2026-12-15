@@ -11,9 +11,9 @@ import (
 )
 
 // Check makes the client of the connection, if it is not made yet, and sends PING: the cheapest round trip that is
-// authenticated and read only, through the client and the settings of the reads. PING is allowed by every ACL that
-// lets the relay read. The error is a [connectcheck.Error] class or one that [connectcheck.ClassOf] reads; it holds no
-// address and no secret.
+// authenticated and read only, through the client and the settings of the reads. The ACL of the user must grant
+// +ping (the retriever page documents it). The error is a [connectcheck.Error] class or one that
+// [connectcheck.ClassOf] reads; it holds no address and no secret.
 func (s *Store) Check(ctx context.Context) error {
 	client, err := s.rawConn(ctx)
 	if errors.Is(err, dialkit.ErrCredentials) {

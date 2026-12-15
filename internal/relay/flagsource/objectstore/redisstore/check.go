@@ -11,8 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
-// Check sends PING through the client of the connection: the cheapest authenticated read-only round trip, allowed by
-// every ACL that lets the relay read. The error is a [connectcheck.Error]; it holds no address and no secret.
+// Check sends PING through the client of the connection: the cheapest authenticated read-only round trip. The ACL of
+// the user must grant +ping (the retriever page documents it). The error is a [connectcheck.Error]; it holds no
+// address and no secret.
 func (s *Store) Check(ctx context.Context) error {
 	err := s.client.Ping(ctx).Err()
 	if err == nil {

@@ -152,3 +152,11 @@ func (e *contextError) Error() string { return e.text }
 
 // Unwrap returns the error of the context.
 func (e *contextError) Unwrap() error { return e.cause }
+
+// ReplyError is the code word of the error reply that made a command of Init fail ("NOPERM", "LOADING"), wrapped next
+// to [ErrServer] so that a caller can tell a refused permission from another server error. It holds the code word
+// only, never the text of the reply.
+type ReplyError string
+
+// Error implements error.
+func (c ReplyError) Error() string { return "redis segment: the store replied " + string(c) }

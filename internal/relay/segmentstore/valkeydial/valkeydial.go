@@ -63,7 +63,7 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		Reconnects:  reconnects.Snapshot,
 		DialBound:   bound,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
-		Endpoint:    connectcheck.Join(cfg.Addresses),
+		Endpoint:    connectcheck.Join(endpointAddresses(cfg.Sentinel.Addresses, cfg.Addresses)),
 		InitClass:   initClass,
 	}
 }
@@ -524,8 +524,22 @@ func (h *valkeyHandle) Close() error {
 // other failures of Init.
 func initClass(err error) connectcheck.Class {
 	if errors.Is(err, valkeysegment.ErrServer) {
-		return connectcheck.ClassPermission
+		if code, ok := errors.AsType[valkeysegment.ReplyError](err); ok {
+			return connectcheck.OfReplyCode(string(code))
+		}
+
+		return connectcheck.ClassOther
 	}
 
 	return connectcheck.ClassOf(err)
+}
+
+// endpointAddresses are the addresses that a check tells: the sentinels when the connection finds its master through
+// them (it has no addresses of its own then), else the nodes.
+func endpointAddresses(sentinels, nodes []string) []string {
+	if len(sentinels) > 0 {
+		return sentinels
+	}
+
+	return nodes
 }

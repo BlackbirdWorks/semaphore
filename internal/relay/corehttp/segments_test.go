@@ -326,8 +326,24 @@ typo-flag:
 // the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
 // so a lookup stays in the store until the relay gives up.
 type hungStore struct {
-	held    chan struct{}
-	address string
+	held chan struct{}
+	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
+	probed    chan struct{}
+	address   string
+	probeOnce sync.Once
+}
+
+// awaitProbe waits until the probe of the relay has reached the store. The store takes the commands that follow a
+// probe command in the same read for the rest of the probe, so a lookup that was sent together with the probe is not
+// counted as held: a test sends its first request only after the probe is in.
+func (s *hungStore) awaitProbe(tb testing.TB) {
+	tb.Helper()
+
+	select {
+	case <-s.probed:
+	case <-time.After(waitBound):
+		require.FailNow(tb, "the probe of the relay did not reach the store")
+	}
 }
 
 func newHungStore(tb testing.TB) *hungStore {
@@ -338,7 +354,7 @@ func newHungStore(tb testing.TB) *hungStore {
 	listener, err := lc.Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 
-	store := &hungStore{held: make(chan struct{}, 64), address: listener.Addr().String()}
+	store := &hungStore{held: make(chan struct{}, 64), probed: make(chan struct{}), address: listener.Addr().String()}
 
 	var (
 		mu    sync.Mutex
@@ -393,6 +409,10 @@ func (s *hungStore) serve(conn net.Conn) {
 		}
 
 		probing = probe || (probing && reader.Buffered() > 0)
+
+		if probe {
+			s.probeOnce.Do(func() { close(s.probed) })
+		}
 
 		if !slices.ContainsFunc([]string{"HELLO", "CLIENT", "PING"}, func(name string) bool {
 			return strings.EqualFold(command, name)
@@ -519,6 +539,8 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 					assert.Equal(collect, "connected", info.SegmentStores[0].State)
 				}
 			}, waitBound, time.Millisecond)
+
+			store.awaitProbe(t)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

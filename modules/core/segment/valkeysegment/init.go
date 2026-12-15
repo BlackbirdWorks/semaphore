@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
@@ -53,7 +54,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	// would dial the shard that the reconnect opens, under its own timeout
 	callCtx, cancel, heldErr := p.heldContext(ctx, append([]valkey.Completed{pingCmd}, cmds...)...)
 	if heldErr != nil {
-		return p.initFailed(ctx, nil, ClassTimeout, "")
+		return p.initFailed(ctx, nil, ClassTimeout, "", nil)
 	}
 
 	defer cancel()
@@ -63,7 +64,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
 	pings := p.client.DoMulti(callCtx, pingCmd)
 	if len(pings) != 1 {
-		return p.initFailed(ctx, nil, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
 
 	pingErr := p.checkPong(ctx, &res, pings[0])
@@ -74,13 +75,13 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	if len(cmds) > 0 {
 		results := p.client.DoMulti(callCtx, cmds...)
 		if len(results) != len(cmds) {
-			return p.initFailed(ctx, nil, ClassProtocol, "")
+			return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 		}
 
 		for i := range results {
 			replyErr := probeReply(results[i], probes[i].name)
 			if replyErr != nil {
-				return p.initFailed(ctx, &res, res.classify(replyErr), probes[i].name)
+				return p.initFailed(ctx, &res, res.classify(replyErr), probes[i].name, replyErr)
 			}
 		}
 
@@ -102,9 +103,9 @@ func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.Valke
 	case isDenied(err):
 		return nil
 	case err != nil:
-		return p.initFailed(ctx, res, res.classify(err), "PING")
+		return p.initFailed(ctx, res, res.classify(err), "PING", err)
 	case pong != "PONG":
-		return p.initFailed(ctx, nil, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
 
 	return nil
@@ -195,7 +196,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 			denied = true
 		default:
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
-			return p.initFailed(ctx, res, res.classify(replies[i].err), "")
+			return p.initFailed(ctx, res, res.classify(replies[i].err), "", nil)
 		}
 	}
 
@@ -251,10 +252,15 @@ func (p *Provider) probeCommands(builder *valkey.Builder) []probe {
 }
 
 // initFailed records the class and returns the error of Init for it. A server error names the command.
-func (p *Provider) initFailed(ctx context.Context, res *result, class Class, command string) error {
+func (p *Provider) initFailed(ctx context.Context, res *result, class Class, command string, cause error) error {
 	p.record(class)
 
 	if class == ClassServer && command != "" {
+		if cause != nil {
+			return fmt.Errorf("%w: the command %s is not available: %w: %w", ErrInit, command, ErrServer,
+				ReplyError(replycode.Of(cause.Error())))
+		}
+
 		return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command, ErrServer)
 	}
 

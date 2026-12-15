@@ -1,6 +1,7 @@
 package opentelemetry_test
 
 import (
+	"context"
 	"log/slog"
 	"net"
 	"net/http"
@@ -31,7 +32,7 @@ func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
 	require.NoError(t, svc.Init(ctx, &opentelemetry.Settings{}))
 	svc.Install(ctx)
 
-	t.Cleanup(func() { _ = svc.Stop(t.Context()) })
+	t.Cleanup(func() { assert.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
 
 	return func() {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")

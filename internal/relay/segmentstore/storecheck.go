@@ -183,7 +183,13 @@ func (c *connection) observe(ctx context.Context, err error) {
 func (c *connection) succeeded(ctx context.Context) {
 	check := &c.check
 
+	// the transition and the time of the outage it ends are read together, so that the recovery tells the outage that
+	// just ended
+	check.mu.Lock()
 	previous := check.state.Swap(stateWorking)
+	since := check.failedAt
+	check.mu.Unlock()
+
 	if previous == stateWorking {
 		return
 	}
@@ -196,10 +202,6 @@ func (c *connection) succeeded(ctx context.Context) {
 
 		return
 	}
-
-	check.mu.Lock()
-	since := check.failedAt
-	check.mu.Unlock()
 
 	log.LogAttrs(
 		ctx,
@@ -220,11 +222,18 @@ func (c *connection) failedCall(ctx context.Context, err error) {
 	check := &c.check
 	check.failed.Add(1)
 
-	if check.state.Swap(stateFailing) == stateFailing {
+	if check.state.Load() == stateFailing {
 		return
 	}
 
 	check.mu.Lock()
+
+	if check.state.Swap(stateFailing) == stateFailing {
+		check.mu.Unlock()
+
+		return
+	}
+
 	check.failedAt = time.Now()
 	check.mu.Unlock()
 

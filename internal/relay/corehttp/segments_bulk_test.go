@@ -110,6 +110,7 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			}
 
 			awaitConnected()
+			store.awaitProbe(t)
 
 			started := time.Now()
 			code, header, body := do(t, http.MethodPost, rig.url+tt.path, tt.body, keyHeader(tenantKey))

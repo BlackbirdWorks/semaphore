@@ -86,7 +86,14 @@ func valkeyCheck(dial func() (valkey.Client, error)) func(ctx context.Context) e
 
 		replies := client.DoMulti(ctx, client.B().Multi().Build(), client.B().Discard().Build())
 
-		return valkeyReplyClass(ctx, replies[0].Error())
+		for i := range replies {
+			replyErr := valkeyReplyClass(ctx, replies[i].Error())
+			if replyErr != nil {
+				return replyErr
+			}
+		}
+
+		return nil
 	}
 }
 

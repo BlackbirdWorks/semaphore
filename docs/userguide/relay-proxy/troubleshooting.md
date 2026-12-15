@@ -21,7 +21,7 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file once and writes one line for it. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and it is not repeated (a store that comes back is picked up by the normal reads).
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, once, and writes one line for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and it is not repeated (a store that comes back is picked up by the normal reads).
 
 ```text
 level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" duration=2ms
@@ -64,11 +64,9 @@ level=INFO msg="the exporter exports again: the failure that was logged has ende
 ```
 
 - The first line comes once, after the first batch the store took. No such line after a while means nothing was delivered: read the check line and the failure line.
-- A failing exporter logs one warning (a new warning only when its class or message changes, at most one a minute, and a reminder every 15 minutes). 1,000 failing flushes are one line.
+- A failing exporter logs one warning (a new class is logged at once; a changed message in the same class at most once a minute; and a reminder every 15 minutes). 1,000 failing flushes are one line.
 - The events are kept and sent again while the exporter has the retry policy `keep` (the default). With `onExhausted: drop` the line says `dropped` and they are lost.
 - A failure with a known class (`auth`, `permission`, `refused`, `dns`, `tls`, `timeout`) also has `connectionError` and a fixed `cause`.
-
-Not covered yet: segment stores log their first connection when a dynamic segment uses it; their check line and state lines are not there yet.
 
 ## How do I know my segment store works
 
@@ -87,8 +85,9 @@ each flag follows the `onError` of its segment), and the store back (one INFO wi
 long it lasted).
 
 In a trace, the span of the evaluation shows whether the store was asked: `semaphore.segment.cache_hits`,
-`semaphore.segment.store_lookups`, `semaphore.segment.coalesced` and `semaphore.segment.store_calls` (zero: the
-answer came from the cache and there is no client span of the store below it), and `semaphore.segment.error_class`
+`semaphore.segment.store_lookups`, `semaphore.segment.coalesced` and `semaphore.segment.store_calls` (zero: this evaluation
+started no store call, so there is no client span of the store below it; `cache_hits` and `coalesced` tell a cache
+answer from a joined call), and `semaphore.segment.error_class`
 when the call failed.
 
 ## A panic inside the relay

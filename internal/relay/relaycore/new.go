@@ -83,6 +83,8 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 	if deps.Registerer != nil {
 		checkMetric, err = adaptermetric.NewConnectionChecks(deps.Registerer)
 		if err != nil {
+			deps.Registerer.Unregister(s3Metrics)
+
 			return nil, &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the connection check metric: %w", err)}
 		}
 	}

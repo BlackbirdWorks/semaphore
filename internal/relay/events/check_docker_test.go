@@ -196,6 +196,10 @@ exporters:
 	require.NoError(t, err)
 	require.Len(t, defs, 1)
 
+	if defs[0].Closer != nil {
+		t.Cleanup(func() { assert.NoError(t, defs[0].Closer.Close()) })
+	}
+
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
 	ctx := logctx.With(t.Context(), logger)
 	batch := []exporter.ExportableEvent{exporter.NewUsageEvent("s", "the-flag", 3, used, used, used)}

@@ -276,24 +276,16 @@ func nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
 		return "the sampler " + sampler + " keeps no trace"
 	}
 
-	if info.Traces.Exporter == exporterOTLP && !endpointSet(cfg) {
-		return "no endpoint is set: the OTLP exporter sends to the default " + info.Traces.Endpoint
-	}
-
 	return ""
 }
 
 func keepsNothing(sampler string) bool {
 	switch sampler {
-	case "always_off", "parentbased_always_off", "traceidratio(0)", "parentbased_traceidratio(0)":
+	case "always_off", "traceidratio(0)": // the parent-based ones still keep the trace of a sampled parent
 		return true
 	}
 
 	return false
-}
-
-func endpointSet(cfg *Settings) bool {
-	return bootstrapEndpoint(cfg) != "" || firstEnv(envTracesEndpoint, envEndpoint) != ""
 }
 
 // offButAsked is the reason of an endpoint that is set while the SDK is off.

@@ -183,9 +183,9 @@ func Classify(err error) Class {
 	case errors.As(err, &dns):
 		return ClassDNS
 	case errors.As(err, &verify), errors.As(err, &unknown), errors.As(err, &host), errors.As(err, &invalid),
-		errors.As(err, &record), errors.As(err, &alert):
+		errors.As(err, &record), errors.As(err, &alert), isPeerAlert(err):
 		return ClassTLS
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ECONNREFUSED), isWindowsRefused(err):
 		return ClassRefused
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return ClassTimeout
@@ -211,4 +211,22 @@ func OfReplyCode(code string) Class {
 	}
 
 	return ClassOther
+}
+
+// isWindowsRefused tells WSAECONNREFUSED (10061), the code of a refused connection on Windows, where
+// [syscall.ECONNREFUSED] is another number.
+func isWindowsRefused(err error) bool {
+	const wsaRefused syscall.Errno = 10061
+
+	errno, ok := errors.AsType[syscall.Errno](err)
+
+	return ok && errno == wsaRefused
+}
+
+// isPeerAlert tells a fatal TLS alert that the peer sent: Go keeps its type private ("remote error: tls: ..."), and a
+// TCP dial shows it inside a [net.OpError] and not as a [tls.AlertError] (which is the type of QUIC alerts).
+func isPeerAlert(err error) bool {
+	opErr, ok := errors.AsType[*net.OpError](err)
+
+	return ok && strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
 }

@@ -29,8 +29,9 @@ type TallyCounts struct {
 	Misses int
 	// Coalesced is the number of them that joined a call that existed already.
 	Coalesced int
-	// StoreCalls is the number of round trips to the store that the calls started: zero when no client of the store
-	// was used for the request.
+	// StoreCalls is the number of calls to the store that the evaluation started (resolver batches, one for each
+	// attempt, a refused one included), not the round trips on the wire: zero when no call of the evaluation reached
+	// for the store, which a cache hit and a joined call both give.
 	StoreCalls int
 }
 

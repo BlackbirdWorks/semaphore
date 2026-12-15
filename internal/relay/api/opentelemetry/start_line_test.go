@@ -65,9 +65,8 @@ func TestLogStart(t *testing.T) {
 			wantWarn: "the sampler always_off keeps no trace",
 		},
 		{
-			name:     "no endpoint, an exporter only",
-			env:      map[string]string{envTraces: "otlp"},
-			wantWarn: "no endpoint is set: the OTLP exporter sends to the default localhost:4318",
+			name: "no endpoint, an exporter only: the default endpoint can receive, so no warning",
+			env:  map[string]string{envTraces: "otlp"},
 		},
 		{
 			name:     "endpoint set but the SDK disabled",
@@ -95,7 +94,7 @@ func TestLogStart(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, name := range []string{
 				envEndpoint, envHeaders, envSampler, envSamplerArg,
-				envTraces, envMetrics, envDisabled,
+				envTraces, envMetrics, envDisabled, envProtocol, envTracesEndpoint, envTracesHeaders,
 			} {
 				t.Setenv(name, tt.env[name])
 			}

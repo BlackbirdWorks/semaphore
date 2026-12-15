@@ -81,8 +81,8 @@ func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err e
 }
 
 // describeStore tells on the span of the evaluation whether the store was asked: the lookups answered from the cache,
-// asked of the store, joined to a call that was open already, and the round trips of the evaluation. No round trip
-// means no client span of the store below it. A call that failed has the class of its error.
+// asked of the store, joined to a call that was open already, and the calls to the store that the evaluation started.
+// No call means no client span of the store below it. A call that failed has the class of its error.
 func describeStore(evaluation trace.Span, counts resolver.TallyCounts, err error) {
 	if !evaluation.IsRecording() {
 		return
