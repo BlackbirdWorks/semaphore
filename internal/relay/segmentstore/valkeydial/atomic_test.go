@@ -49,10 +49,8 @@ func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 				stub.FailCommand(tt.denied, stubNoPerm)
 			}
 
-			plan := valkeydial.New().Plan(
-				valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true, lookupTimeout: 1m`+tt.atomic),
-				&segmentstore.Env{},
-			)
+			body := `addresses: ["` + stub.Address() + `"], forceSingleClient: true, lookupTimeout: 1m` + tt.atomic
+			plan := valkeydial.New().Plan(valkeyConn(t, body), &segmentstore.Env{})
 
 			handle, err := plan.Dial(t.Context())
 			require.NoError(t, err)

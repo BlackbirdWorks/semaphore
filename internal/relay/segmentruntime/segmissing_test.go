@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -32,8 +33,10 @@ type ruleStore struct {
 
 	held  map[string][]string // the segments that exist, with their members
 	rules map[string]segment.MissingKey
-	mu    sync.Mutex
-	calls atomic.Int32
+	// closeErr is the error of Close.
+	closeErr error
+	mu       sync.Mutex
+	calls    atomic.Int32
 	// closes counts Close: the runtime does not own the client of a connection, so it must never be called.
 	closes atomic.Int32
 }
@@ -42,7 +45,7 @@ type ruleStore struct {
 func (s *ruleStore) Close() error {
 	s.closes.Add(1)
 
-	return nil
+	return s.closeErr
 }
 
 func newRuleStore(held map[string][]string) *ruleStore {
@@ -225,11 +228,82 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 	}
 }
 
+// flipRig is a view of two lookup segments on one connection, the store holding neither: the segment "lenient" starts
+// with the rule notMember and a reload flips it, the neighbour "strict" says unknown all along.
+type flipRig struct {
+	builder *flagruntime.Builder
+	binder  *ruleBinder
+	current atomic.Pointer[segmentruntime.View]
+	// began and done count the reloads that started and that finished (Build, Commit and the new view published).
+	began, done atomic.Int64
+	// total is the evaluations started; violations the answers that were wrong or failed; moved the answers of the
+	// neighbour that were not Unknown.
+	total, violations, moved atomic.Int64
+}
+
+// flipRule is the rule of a generation: 0 is lenient, 1 strict, 2 lenient, and so on.
+func flipRule(gen int64) (string, segment.State) {
+	if gen%2 == 0 {
+		return ruleLenient, segment.NotMember
+	}
+
+	return ruleStrict, segment.Unknown
+}
+
+func flipDoc(gen int64) string {
+	rule, _ := flipRule(gen)
+
+	return missDoc(missSeg(missLenient, rule), missSeg(missStrict, ruleStrict))
+}
+
+func newFlipRig(t *testing.T) *flipRig {
+	t.Helper()
+
+	binder := &ruleBinder{store: newRuleStore(map[string][]string{})}
+	rig := &flipRig{binder: binder, builder: viewBuilderWith(t, &segmentruntime.Env{Binder: binder})}
+
+	rig.current.Store(buildAndCommit(t, rig.builder, viewContent(t, flipDoc(0))).Runtime.FlagSets["a"].Segments.View)
+
+	return rig
+}
+
+// evaluate is one evaluation. It reads the count of finished reloads before it takes the view, so the rule of that
+// generation is the oldest it may answer by; with no reload begun when it ended, it is the only one.
+func (r *flipRig) evaluate(ctx context.Context) {
+	first := r.done.Load()
+	view := r.current.Load()
+	lookups := []segment.Lookup{{Segment: missLenient, ID: memberAlice}, {Segment: missStrict, ID: memberAlice}}
+	err := view.Contains(ctx, lookups)
+	last := r.began.Load()
+	_, want := flipRule(first)
+
+	if err != nil || (last == first && lookups[0].State != want) {
+		r.violations.Add(1)
+	}
+
+	if lookups[1].State != segment.Unknown {
+		r.moved.Add(1)
+	}
+}
+
+// reload flips the rule to the one of generation gen, once total evaluations have been started.
+func (r *flipRig) reload(t *testing.T, gen, total int64) {
+	t.Helper()
+
+	for r.total.Load() < total {
+		runtime.Gosched()
+	}
+
+	r.began.Add(1)
+
+	built := buildAndCommit(t, r.builder, revisionContent(t, uint64(gen)+1, flipDoc(gen)))
+	r.current.Store(built.Runtime.FlagSets["a"].Segments.View)
+	r.done.Add(1)
+}
+
 // Evaluations that run while the missingKey of one segment is flipped, over and over, never answer by a rule older
 // than the one in force when they started, the neighbour keeps its answer, and the shared client is never closed. The
-// reloader counts a reload as done only after Build and Commit returned and the new view is published; an evaluation
-// reads that count before it takes the view, so the rule of that generation is the oldest one it may answer by, and
-// any reload that began before it ended is a later one it may answer by too.
+// whole run is in a bubble, so a goroutine that outlives it fails the test.
 func TestReloadOfMissingKeyUnderLoad(t *testing.T) {
 	t.Parallel()
 
@@ -237,88 +311,32 @@ func TestReloadOfMissingKeyUnderLoad(t *testing.T) {
 		workers     = 8
 		evaluations = 20000
 		reloads     = 50
-		perReload   = evaluations/reloads - 20 // evaluations that pass between two reloads: the last reload is reached
+		perReload   = evaluations/reloads - 20 // the last reload is reached before the evaluations end
 	)
 
-	doc := func(rule string) string {
-		return missDoc(missSeg(missLenient, rule), missSeg(missStrict, ruleStrict))
-	}
-	// the generations alternate: 0 is lenient, 1 strict, 2 lenient, ...
-	rule := func(gen int64) string {
-		if gen%2 == 0 {
-			return ruleLenient
-		}
-
-		return ruleStrict
-	}
-	answerOf := func(gen int64) segment.State {
-		if gen%2 == 0 {
-			return segment.NotMember
-		}
-
-		return segment.Unknown
-	}
-
 	synctest.Test(t, func(t *testing.T) {
-		store := newRuleStore(map[string][]string{})
-		binder := &ruleBinder{store: store}
-		builder := viewBuilderWith(t, &segmentruntime.Env{Binder: binder})
+		rig := newFlipRig(t)
 
-		var (
-			current           atomic.Pointer[segmentruntime.View]
-			done, began       atomic.Int64 // reloads finished and reloads started
-			total, violations atomic.Int64
-			neighbour         atomic.Int64 // answers of the neighbour that are not Unknown
-			wg                sync.WaitGroup
-		)
-
-		current.Store(buildAndCommit(t, builder, viewContent(t, doc(rule(0)))).Runtime.FlagSets["a"].Segments.View)
+		var wg sync.WaitGroup
 
 		for range workers {
 			wg.Go(func() {
-				for total.Add(1) <= evaluations {
-					first := done.Load()
-					view := current.Load()
-					lookups := []segment.Lookup{
-						{Segment: missLenient, ID: memberAlice}, {Segment: missStrict, ID: memberAlice},
-					}
-					err := view.Contains(t.Context(), lookups)
-					last := began.Load()
-
-					if lookups[1].State != segment.Unknown {
-						neighbour.Add(1)
-					}
-
-					// no reload began meanwhile: the rule of the generation it started with is the only one
-					if last == first && lookups[0].State != answerOf(first) {
-						violations.Add(1)
-					}
-
-					if err != nil {
-						violations.Add(1)
-					}
+				for rig.total.Add(1) <= evaluations {
+					rig.evaluate(t.Context())
 				}
 			})
 		}
 
-		for n := int64(1); n <= reloads; n++ {
-			for total.Load() < n*perReload {
-				runtime.Gosched()
-			}
-
-			began.Add(1)
-
-			built := buildAndCommit(t, builder, revisionContent(t, uint64(n)+1, doc(rule(n))))
-			current.Store(built.Runtime.FlagSets["a"].Segments.View)
-			done.Add(1)
+		for gen := range int64(reloads) {
+			rig.reload(t, gen+1, (gen+1)*perReload)
 		}
 
 		wg.Wait()
 
-		assert.Zero(t, violations.Load(), "evaluations that answered by a rule older than the one they started with")
-		assert.Zero(t, neighbour.Load(), "answers of the neighbour that changed")
-		assert.Equal(t, int64(reloads), done.Load())
-		assert.Equal(t, int32(reloads+1), binder.binds.Load(), "one binding for the file and for each reload")
-		assert.Zero(t, store.closes.Load(), "the client of the connection is not closed by a reload")
+		assert.Zero(t, rig.violations.Load(), "evaluations that answered by an older rule")
+		assert.Zero(t, rig.moved.Load(), "answers of the neighbour that changed")
+		assert.Equal(t, int64(reloads), rig.done.Load())
+		assert.Equal(t, int32(reloads+1), rig.binder.binds.Load(), "one binding for the file and for each reload")
+		assert.Zero(t, rig.binder.store.closes.Load(), "the client of the connection is not closed by a reload")
 	})
 }
