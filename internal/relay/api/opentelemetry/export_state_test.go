@@ -3,7 +3,10 @@ package opentelemetry_test
 import (
 	"context"
 	"log/slog"
+	"net"
+	"os"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -72,4 +75,41 @@ func TestExportStateLines(t *testing.T) {
 
 	assert.Len(t, logs.FilterMessage("trace export recovered").All(), 1)
 	assert.Empty(t, logs.FilterMessage("trace export delivered its first batch").All(), "recovery is not a first batch")
+}
+
+// A receiver whose port is closed (the SDK retries a real one for a minute per batch, so the error is the one it
+// returns): one warning of class refused over 50 failed batches, one line when the receiver is back.
+func TestExportStateLines_Refused(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	ctx := logctx.With(t.Context(), logger)
+	exporter := &flakyExporter{err: &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}
+	exporter.down.Store(true)
+
+	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))
+	require.NoError(t, svc.Init(ctx, &opentelemetry.Settings{OTLPEndpoint: "http://127.0.0.1:4318"}))
+
+	t.Cleanup(func() { _ = svc.Stop(context.WithoutCancel(ctx)) })
+
+	for range 50 {
+		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
+		span.End()
+
+		_ = svc.TracerProvider().ForceFlush(ctx) // the failing exporter is the subject of the test
+	}
+
+	failing := logs.FilterMessageSnippet("trace export is failing").All()
+	require.Len(t, failing, 1)
+	assert.Equal(t, "refused", failing[0].ContextMap()["error"])
+	assert.Equal(t, int64(1), failing[0].ContextMap()["failedBatches"])
+
+	exporter.down.Store(false)
+
+	_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
+	span.End()
+
+	_ = svc.TracerProvider().ForceFlush(ctx)
+
+	assert.Len(t, logs.FilterMessage("trace export recovered").All(), 1)
 }

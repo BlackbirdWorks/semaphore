@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -42,10 +44,39 @@ func (e *stateExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOn
 	e.note(ctx, len(spans), err)
 
 	if err != nil {
-		return fmt.Errorf("export spans: %w", err)
+		return &toldFailure{err: fmt.Errorf("export spans: %w", err)}
 	}
 
 	return nil
+}
+
+// toldFailure is a failed export that the state lines report: the error handler of the SDK, which sees the same
+// error, leaves it out, so that it is neither lost nor logged for every batch.
+type toldFailure struct{ err error }
+
+// Error implements error.
+func (e *toldFailure) Error() string { return e.err.Error() }
+
+// Unwrap returns the error of the exporter.
+func (e *toldFailure) Unwrap() error { return e.err }
+
+// httpStatusText finds the status of a response of the OTLP HTTP exporter in its error text ("...: 404 Not Found"); the
+// text is never logged, only the number.
+var httpStatusText = regexp.MustCompile(`: ([1-5]\d\d) [A-Za-z]`)
+
+// httpStatusOf is the HTTP status the receiver answered with, 0 when the error holds none.
+func httpStatusOf(err error) int {
+	match := httpStatusText.FindStringSubmatch(err.Error())
+	if match == nil {
+		return 0
+	}
+
+	code, convErr := strconv.Atoi(match[1])
+	if convErr != nil {
+		return 0
+	}
+
+	return code
 }
 
 func (e *stateExporter) note(ctx context.Context, spans int, err error) {
@@ -83,6 +114,10 @@ func (e *stateExporter) note(ctx context.Context, spans int, err error) {
 
 	if code, ok := status.FromError(err); ok {
 		attrs = append(attrs, slog.String("grpcStatus", code.Code().String()))
+	}
+
+	if code := httpStatusOf(err); code != 0 {
+		attrs = append(attrs, slog.Int("httpStatus", code))
 	}
 
 	e.log.LogAttrs(ctx, slog.LevelWarn, "trace export is failing: spans are dropped until it recovers", attrs...)
