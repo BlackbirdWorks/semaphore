@@ -736,7 +736,21 @@ func (s *Store) step(name string, args []string) faultReply {
 		}
 	}
 
-	return faultReply{text: s.apply(name, args), send: true}
+	return faultReply{text: s.applySafely(name, args), send: true}
+}
+
+// applySafely is apply for bytes from a client that the stub does not know to be well formed: a command with fewer
+// arguments than its handler reads, or arguments of a shape that it does not expect, is answered with an error as a
+// server answers it, and the connection stays up; a panic in the goroutine of a connection would end the whole test
+// binary.
+func (s *Store) applySafely(name string, args []string) (reply string) {
+	defer func() {
+		if recover() != nil {
+			reply = "-ERR wrong number of arguments for '" + strings.ToLower(name) + "' command\r\n"
+		}
+	}()
+
+	return s.apply(name, args)
 }
 
 func (s *Store) roleReply() string {

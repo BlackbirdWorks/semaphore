@@ -64,6 +64,9 @@ func TestStoreHostileLengths(t *testing.T) {
 		"negative count":  "*-5\r\n",
 		"cut word":        "*1\r\n$100\r\nabc",
 		"header not bulk": "*1\r\n:4\r\nPING\r\n",
+		"GET with no key": "*1\r\n$3\r\nGET\r\n",
+		"SET with no value": "*2\r\n$3\r\nSET\r\n$1\r\na\r\n",
+		"HSET with no field": "*2\r\n$4\r\nHSET\r\n$1\r\na\r\n",
 	}
 
 	for name, wire := range tests {
