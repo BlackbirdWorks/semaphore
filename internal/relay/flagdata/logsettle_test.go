@@ -1,6 +1,7 @@
 package flagdata_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -35,6 +36,16 @@ func TestLogs_ABadFlagSetFileIsToldOnceAfterItSettles(t *testing.T) {
 
 	complete := logPass(nil, nil, setOne)
 
+	// changing is a tool that rewrites the file with a new stamp before every pass, the rule broken the same
+	changing := func(count int, build func(string) flagsource.Event, end flagsource.Event) []flagsource.Event {
+		out := make([]flagsource.Event, 0, 2*count)
+		for i := range count {
+			out = append(out, build(setNamed+"# stamp "+strconv.Itoa(i)+"\n"), end)
+		}
+
+		return out
+	}
+
 	tests := []struct {
 		name      string
 		events    []flagsource.Event
@@ -51,10 +62,48 @@ func TestLogs_ABadFlagSetFileIsToldOnceAfterItSettles(t *testing.T) {
 			events: []flagsource.Event{noSource(setNamed), complete, goodNamed(), complete},
 		},
 		{
-			name: "changed and still invalid is told again after its own settle pass",
+			name: "changed and still invalid with the same rule is told once",
 			events: []flagsource.Event{
 				noSource(setNamed), complete, noSource(setNamed), complete,
 				noSource(setNamed + "# edited\n"), complete, noSource(setNamed + "# edited\n"), complete,
+			},
+			wantWarn: 1,
+		},
+		{
+			name:     "invalid with other content on every pass, one rule: told once, not never and not every time",
+			events:   changing(10, noSource, complete),
+			wantWarn: 1,
+		},
+		{
+			name: "invalid with other content on every pass and then fixed: told valid again",
+			events: append(changing(4, noSource, complete),
+				goodNamed(), complete, goodNamed(), complete),
+			wantWarn: 1, wantValid: 1,
+		},
+		{
+			name: "a pass that cannot list the place between two complete ones does not reset the wait",
+			events: []flagsource.Event{
+				noSource(setNamed), complete,
+				noSource(setNamed), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				noSource(setNamed), complete,
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "told, then a pass that cannot list the place, then complete again: not told twice",
+			events: []flagsource.Event{
+				noSource(setNamed), complete, noSource(setNamed), complete,
+				noSource(setNamed), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
+				noSource(setNamed), complete, noSource(setNamed), complete,
+			},
+			wantWarn: 1,
+		},
+		{
+			name: "another rule broken is told once more",
+			events: []flagsource.Event{
+				noSource(setNamed), complete, noSource(setNamed), complete,
+				noSource("name: Not_Valid\napiKeys: [key-a]\n"), complete,
+				noSource("name: Not_Valid\napiKeys: [key-a]\n"), complete,
 			},
 			wantWarn: 2,
 		},
@@ -125,4 +174,32 @@ func TestLogs_AnInvalidFlagSetFileDoesNotStopOthersAndTheReportNamesIt(t *testin
 	assert.Contains(t, line, "needs at least one source")
 	assert.Contains(t, line, `"serving":"the flag set is not served until the file is fixed"`)
 	assert.NotContains(t, line, other)
+}
+
+// Files that come and go leave nothing behind: after ten thousand invalid files were told and deleted, a file of the
+// same name starts its wait afresh (it is not told on its first pass, and it is told on its second), and every one of
+// the ten thousand was told exactly once.
+func TestLogs_TheMemoryOfToldFilesGoesWithTheFiles(t *testing.T) {
+	t.Parallel()
+
+	const files = 10000
+
+	rig, logs := newLoggedRig(t)
+
+	key := func(i int) string { return "sets/f" + strconv.Itoa(i) + ".yaml" }
+
+	for i := range files {
+		complete := logPass(nil, nil, key(i))
+		rig.feed(setEvent(key(i), setNamed, nil), complete, setEvent(key(i), setNamed, nil), complete, gone(key(i)),
+			logPass(nil, nil))
+	}
+
+	assert.Len(t, logs.lines(msgNotUsable), files, "each file told once")
+
+	again := logPass(nil, nil, key(0))
+	rig.feed(setEvent(key(0), setNamed, nil), again)
+	assert.Len(t, logs.lines(msgNotUsable), files, "a first pass of a returning file is not told")
+
+	rig.feed(setEvent(key(0), setNamed, nil), again)
+	assert.Len(t, logs.lines(msgNotUsable), files+1, "its second pass is")
 }

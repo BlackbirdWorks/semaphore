@@ -259,14 +259,14 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "broken content whose marker changes while the time moves is told again",
+			name: "broken content whose marker changes while the time moves is told once, its rule is the same",
 			events: []flagsource.Event{
 				logBrokenAt(brokenA, 1), logPass(nil, nil, setOne),
 				logBrokenAt(brokenA, 2), logPass(nil, nil, setOne),
 				logBrokenAt(brokenB, 3), logPass(nil, nil, setOne),
 				logBrokenAt(brokenB, 4), logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a source without a marker is judged by file and kind alone",
@@ -277,14 +277,14 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "a re-uploaded file that is still broken is told again",
+			name: "a re-uploaded file that is still broken the same way is told once",
 			events: []flagsource.Event{
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenB), logPass(nil, nil, setOne),
 				logBroken(brokenB), logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a held file that is fixed and broken the same way again is told once",
@@ -297,7 +297,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "a held file that is fixed and broken another way is judged afresh",
+			name: "a held file that is fixed and broken again with the same rule is told once",
 			events: []flagsource.Event{
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenA), logPass(nil, nil, setOne),
@@ -306,7 +306,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 				logPass(nil, nil, setOne),
 				logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a place that cannot be listed is not judged until it can",
