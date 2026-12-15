@@ -1,10 +1,11 @@
 {
   "key": "number-flag",
   "value": 1,
-  "reason": "STATIC",
+  "reason": "TARGETING_MATCH",
   "variant": "Default",
   "metadata": {
     "gofeatureflag_cacheable": true,
-    "semaphore_cacheable": true
+    "semaphore_cacheable": true,
+    "semaphore_defaultRule": true
   }
 }

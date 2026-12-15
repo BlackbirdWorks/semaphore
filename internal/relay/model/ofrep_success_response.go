@@ -121,6 +121,7 @@ const (
 	ofrepRuleNameOverhead   = 23
 	ofrepLegacyCacheBytes   = 30
 	ofrepCacheBytes         = 27
+	ofrepDefaultRuleBytes   = 30
 	ofrepSegmentStatusBytes = 43
 	ofrepErrorCodeOverhead  = 15
 	ofrepErrorDetOverhead   = 18
@@ -235,6 +236,10 @@ func estimateRelayMetadataBytes(metaRelay *RelayMetadata) int {
 
 	if metaRelay.Cacheable {
 		size += ofrepCacheBytes
+	}
+
+	if metaRelay.DefaultRule {
+		size += ofrepDefaultRuleBytes
 	}
 
 	if metaRelay.SegmentStatus != SegmentStatusNone {

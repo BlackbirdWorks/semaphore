@@ -638,7 +638,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 			{
 				name:       "falsy non-disabled flag preserves value",
 				flagKey:    targetingKeyRule,
-				wantReason: flagdef.ReasonStatic,
+				wantReason: flagdef.ReasonTargetingMatch,
 				wantHasVal: true,
 				wantValue:  false,
 			},
@@ -752,10 +752,10 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name:       "default rule maps DEFAULT to STATIC",
+			name:       "default rule maps DEFAULT to TARGETING_MATCH",
 			flagKey:    numberFlag,
 			reqBody:    string(validReq),
-			wantReason: flagdef.ReasonStatic,
+			wantReason: flagdef.ReasonTargetingMatch,
 		},
 		{
 			name:       "targeting rule split maps TARGETING_MATCH_SPLIT to SPLIT",

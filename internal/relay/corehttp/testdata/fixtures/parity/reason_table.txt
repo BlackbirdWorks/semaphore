@@ -1,0 +1,219 @@
+== vip / disabled
+  ofrep  200 DISABLED         SdkDefault [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   DISABLED         SdkDefault [] 
+  v1eval 200 DISABLED         SdkDefault [] 
+  v1all  DISABLED                [] 
+== vip / static-fixed
+  ofrep  200 STATIC           on     [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   STATIC           on     [] 
+  v1eval 200 STATIC           on     [] 
+  v1all  STATIC           on     [] 
+== vip / static-pct
+  ofrep  200 SPLIT            a      [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            a      [] 
+  v1eval 200 SPLIT            a      [] 
+  v1all  SPLIT            a      [] 
+== vip / rule-fixed
+  ofrep  200 TARGETING_MATCH  on     [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+== vip / rule-pct
+  ofrep  200 SPLIT            b      [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            b      [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH_SPLIT b      [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH_SPLIT b      [evaluatedRuleName=vip] 
+== vip / default-fixed
+  ofrep  200 TARGETING_MATCH  on     [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  on     [evaluatedRuleName=vip] 
+== vip / default-pct
+  ofrep  200 TARGETING_MATCH  a      [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+== vip / default-pct-full
+  ofrep  200 TARGETING_MATCH  a      [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+== vip / default-unnamed
+  ofrep  200 TARGETING_MATCH  on     [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  on     [] 
+  v1eval 200 TARGETING_MATCH  on     [] 
+  v1all  TARGETING_MATCH  on     [] 
+== vip / progressive-only
+  ofrep  200 SPLIT            b      [] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== vip / progressive-rules
+  ofrep  200 TARGETING_MATCH  a      [evaluatedRuleName=vip gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  a      [evaluatedRuleName=vip] 
+== vip / scheduled
+  ofrep  200 TARGETING_MATCH  old    [evaluatedRuleName=vip] 
+  bulk   TARGETING_MATCH  old    [evaluatedRuleName=vip] 
+  v1eval 200 TARGETING_MATCH  old    [evaluatedRuleName=vip] 
+  v1all  TARGETING_MATCH  old    [evaluatedRuleName=vip] 
+== vip / experiment
+  ofrep  200 SPLIT            a      [] 
+  bulk   SPLIT            a      [] 
+  v1eval 200 SPLIT            a      [] 
+  v1all  SPLIT            a      [] 
+== vip / segment-unknown
+  ofrep  200 TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1eval 200 DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1all  DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+== vip / missing-flag
+  ofrep  404                         [] FLAG_NOT_FOUND
+  v1eval 200 ERROR            SdkDefault [] FLAG_NOT_FOUND
+== other / disabled
+  ofrep  200 DISABLED         SdkDefault [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   DISABLED         SdkDefault [] 
+  v1eval 200 DISABLED         SdkDefault [] 
+  v1all  DISABLED                [] 
+== other / static-fixed
+  ofrep  200 STATIC           on     [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   STATIC           on     [] 
+  v1eval 200 STATIC           on     [] 
+  v1all  STATIC           on     [] 
+== other / static-pct
+  ofrep  200 SPLIT            b      [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other / rule-fixed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other / rule-pct
+  ofrep  200 TARGETING_MATCH  b      [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  b      [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          b      [] 
+  v1all  DEFAULT          b      [] 
+== other / default-fixed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other / default-pct
+  ofrep  200 SPLIT            a      [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            a      [] 
+  v1eval 200 SPLIT            a      [] 
+  v1all  SPLIT            a      [] 
+== other / default-pct-full
+  ofrep  200 TARGETING_MATCH  b      [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  b      [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          b      [] 
+  v1all  DEFAULT          b      [] 
+== other / default-unnamed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other / progressive-only
+  ofrep  200 SPLIT            b      [] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other / progressive-rules
+  ofrep  200 SPLIT            b      [] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other / scheduled
+  ofrep  200 SPLIT            old    [] 
+  bulk   SPLIT            old    [] 
+  v1eval 200 SPLIT            old    [] 
+  v1all  SPLIT            old    [] 
+== other / experiment
+  ofrep  200 SPLIT            a      [] 
+  bulk   SPLIT            a      [] 
+  v1eval 200 SPLIT            a      [] 
+  v1all  SPLIT            a      [] 
+== other / segment-unknown
+  ofrep  200 TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1eval 200 DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1all  DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+== other / missing-flag
+  ofrep  404                         [] FLAG_NOT_FOUND
+  v1eval 200 ERROR            SdkDefault [] FLAG_NOT_FOUND
+== other-late / disabled
+  ofrep  200 DISABLED         SdkDefault [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   DISABLED         SdkDefault [] 
+  v1eval 200 DISABLED         SdkDefault [] 
+  v1all  DISABLED                [] 
+== other-late / static-fixed
+  ofrep  200 STATIC           on     [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   STATIC           on     [] 
+  v1eval 200 STATIC           on     [] 
+  v1all  STATIC           on     [] 
+== other-late / static-pct
+  ofrep  200 SPLIT            b      [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other-late / rule-fixed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other-late / rule-pct
+  ofrep  200 TARGETING_MATCH  b      [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  b      [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          b      [] 
+  v1all  DEFAULT          b      [] 
+== other-late / default-fixed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other-late / default-pct
+  ofrep  200 SPLIT            a      [gofeatureflag_cacheable=true semaphore_cacheable=true] 
+  bulk   SPLIT            a      [] 
+  v1eval 200 SPLIT            a      [] 
+  v1all  SPLIT            a      [] 
+== other-late / default-pct-full
+  ofrep  200 TARGETING_MATCH  b      [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  b      [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          b      [] 
+  v1all  DEFAULT          b      [] 
+== other-late / default-unnamed
+  ofrep  200 TARGETING_MATCH  off    [gofeatureflag_cacheable=true semaphore_cacheable=true semaphore_defaultRule=true] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true] 
+  v1eval 200 DEFAULT          off    [] 
+  v1all  DEFAULT          off    [] 
+== other-late / progressive-only
+  ofrep  200 SPLIT            b      [] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other-late / progressive-rules
+  ofrep  200 SPLIT            b      [] 
+  bulk   SPLIT            b      [] 
+  v1eval 200 SPLIT            b      [] 
+  v1all  SPLIT            b      [] 
+== other-late / scheduled
+  ofrep  200 SPLIT            old    [] 
+  bulk   SPLIT            old    [] 
+  v1eval 200 SPLIT            old    [] 
+  v1all  SPLIT            old    [] 
+== other-late / experiment
+  ofrep  200 DISABLED         SdkDefault [] 
+  bulk   DISABLED         SdkDefault [] 
+  v1eval 200 DISABLED         SdkDefault [] 
+  v1all  DISABLED                [] 
+== other-late / segment-unknown
+  ofrep  200 TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  bulk   TARGETING_MATCH  off    [semaphore_defaultRule=true semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1eval 200 DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+  v1all  DEFAULT          off    [semaphore_segmentStatus=NOT_CONFIGURED] 
+== other-late / missing-flag
+  ofrep  404                         [] FLAG_NOT_FOUND
+  v1eval 200 ERROR            SdkDefault [] FLAG_NOT_FOUND

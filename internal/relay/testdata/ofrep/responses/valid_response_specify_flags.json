@@ -7,14 +7,20 @@
         "supermanDefault",
         "superherosDefault"
       ],
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "flag-only-for-admin",
       "value": false,
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     }
   ]
 }

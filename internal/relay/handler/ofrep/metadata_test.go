@@ -363,11 +363,11 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 			wantBulkReason:   flagdef.ReasonStatic,
 		},
 		{
-			name:             "DEFAULT maps to STATIC",
+			name:             "DEFAULT maps to TARGETING_MATCH",
 			reason:           flagdef.ReasonDefault,
 			wantSingleStatus: http.StatusOK,
-			wantSingleReason: flagdef.ReasonStatic,
-			wantBulkReason:   flagdef.ReasonStatic,
+			wantSingleReason: flagdef.ReasonTargetingMatch,
+			wantBulkReason:   flagdef.ReasonTargetingMatch,
 		},
 		{
 			name:             "TARGETING_MATCH stays TARGETING_MATCH",
