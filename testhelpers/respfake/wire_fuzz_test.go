@@ -63,9 +63,9 @@ func TestServeHostileLengths(t *testing.T) {
 	}
 }
 
-// exchange writes data to the stub from a goroutine while it reads the replies, closes its side, and reads the connection
-// to its end. A stub that drops a client with bytes unread resets the connection, and a write that meets the reset
-// fails: those are ends too; only a stall (the deadline) is a failure.
+// exchange writes data to the stub from a goroutine while it reads the replies, closes its side, and reads the
+// connection to its end. A stub that drops a client with bytes unread resets the connection, and a write that meets
+// the reset fails: those are ends too; only a stall (the deadline) is a failure.
 func exchange(t *testing.T, addr string, data []byte) {
 	t.Helper()
 

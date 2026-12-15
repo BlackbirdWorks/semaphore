@@ -766,15 +766,18 @@ func (s *Store) applySafely(name string, args []string) string {
 func minArgs(name string) int {
 	switch name {
 	case "GET", "EXISTS", "PERSIST":
-		return 2
+		return wordsWithKey
 	case "SET", "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
-		return 3
+		return wordsWithKey + 1
 	case "HINCRBY", "ZADD", "ZREMRANGEBYSCORE", "ZRANGEBYSCORE", "ZRANGE", "ZCOUNT":
-		return 4
+		return wordsWithKey + 2
 	default:
 		return 1
 	}
 }
+
+// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
+const wordsWithKey = 2
 
 func (s *Store) roleReply() string {
 	s.mu.Lock()
