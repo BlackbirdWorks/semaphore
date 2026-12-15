@@ -140,8 +140,8 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 	}
 }
 
-// The state of a segment store is told when it changes, not for every lookup: the first answer once, a store that starts
-// failing once however many lookups fail, and its recovery once with the number of failures.
+// The state of a segment store is told when it changes, not for every lookup: the first answer once, a store that
+// starts failing once however many lookups fail, and its recovery once with the number of failures.
 func TestSegmentStoreStateLines(t *testing.T) {
 	t.Parallel()
 

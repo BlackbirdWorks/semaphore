@@ -83,7 +83,8 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	out := &joinRig{sink: sink, tracer: provider}
 	doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" + lru
 
-	var connParts, docParts []string
+	connParts := make([]string, 0, stores)
+	var docParts []string
 
 	for i := range stores {
 		stub := dialtest.StartStub(t, nil, nil)
