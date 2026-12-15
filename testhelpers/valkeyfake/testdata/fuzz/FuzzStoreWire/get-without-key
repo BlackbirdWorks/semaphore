@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("*1\n$3\nGET\r\n$1\n444\n")

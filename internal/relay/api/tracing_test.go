@@ -26,6 +26,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -608,5 +609,93 @@ func Test_TracingHandlerSpans(t *testing.T) {
 
 			assert.Contains(t, names, tt.wantSpan, "the span of the handler is in the injected provider")
 		})
+	}
+}
+
+// A key in the apiKey query parameter of a stream is what a browser EventSource sends: neither the logs nor the spans
+// nor the response of the stream endpoints may carry it, whether the key is accepted or refused.
+func Test_TracingAndLogsDoNotRecordTheStreamKey(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("c2VjcmV0LWtleS12YWx1ZQ==")
+
+	tests := []struct {
+		name   string
+		path   string
+		accept bool
+	}{
+		{name: "websocket, refused key", path: streamV1Ws},
+		{name: "websocket, accepted key", path: streamV1Ws, accept: true},
+		{name: "sse, refused key", path: streamV1Sse},
+		{name: "sse, accepted key", path: streamV1Sse, accept: true},
+		{name: "legacy websocket, refused key", path: fixtures.WebsocketFlagChangePath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+
+			conf := testConfig(t)
+			conf.settings.Debug = true
+			conf.flags = newDefaultFlags(t, nil)
+			conf.keys = mock.Keys{Admin: []string{fixtureAdminKey}}
+
+			if tt.accept {
+				conf.keys.Evaluation = []string{secret}
+			}
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			srv := newTestServer(t, conf, &service.Services{}, logger,
+				api.WithTracing(provider, propagation.TraceContext{}))
+
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel() // an accepted stream ends at once
+
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, tt.path+"?apiKey="+secret, http.NoBody)
+			req.RequestURI = tt.path + "?apiKey=" + secret
+
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			assert.NotContains(t, rec.Body.String(), secret)
+			assert.NotContains(t, fmt.Sprint(rec.Header()), secret)
+			requireNoSecretInSpans(t, recorder.Ended(), secret)
+			requireNoSecretInLogs(t, logs.All(), secret)
+		})
+	}
+}
+
+func requireNoSecretInSpans(t *testing.T, spans []sdktrace.ReadOnlySpan, secret string) {
+	t.Helper()
+
+	for _, span := range spans {
+		assert.NotContains(t, span.Name(), secret)
+		assert.NotContains(t, span.Status().Description, secret)
+
+		for _, kv := range span.Attributes() {
+			assert.NotContains(t, kv.Value.String(), secret, "span attribute %s", kv.Key)
+		}
+
+		for _, event := range span.Events() {
+			assert.NotContains(t, fmt.Sprint(event), secret, "span event")
+		}
+	}
+}
+
+func requireNoSecretInLogs(t *testing.T, entries []slogutil.Entry, secret string) {
+	t.Helper()
+	require.NotEmpty(t, entries)
+
+	for _, entry := range entries {
+		assert.NotContains(t, entry.Message, secret)
+
+		for key, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), secret, "log field %s", key)
+		}
 	}
 }

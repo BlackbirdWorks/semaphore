@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 const (
@@ -736,8 +738,46 @@ func (s *Store) step(name string, args []string) faultReply {
 		}
 	}
 
-	return faultReply{text: s.apply(name, args), send: true}
+	return faultReply{text: s.applySafely(name, args), send: true}
 }
+
+// applySafely is apply for bytes from a client that the stub does not know to be well formed: a command with fewer
+// arguments than its handler reads, or arguments of a shape that it does not expect, is answered with an error as a
+// server answers it, and the connection stays up; a panic in the goroutine of a connection would end the whole test
+// binary.
+func (s *Store) applySafely(name string, args []string) string {
+	reply := "-ERR wrong number of arguments for '" + strings.ToLower(name) + "' command\r\n"
+
+	// a command with fewer arguments than its handler reads is refused before the handler can change any state
+	if len(args) < minArgs(name) {
+		return reply
+	}
+
+	func() {
+		defer func() { _ = recover() }()
+
+		reply = s.apply(name, args)
+	}()
+
+	return reply
+}
+
+// minArgs is the fewest words (the command included) that the command of the stub takes, as a server counts them.
+func minArgs(name string) int {
+	switch name {
+	case "GET", "EXISTS", "PERSIST":
+		return wordsWithKey
+	case "SET", "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
+		return wordsWithKey + 1
+	case "HINCRBY", "ZADD", "ZREMRANGEBYSCORE", "ZRANGEBYSCORE", "ZRANGE", "ZCOUNT":
+		return wordsWithKey + wordsWithKey
+	default:
+		return 1
+	}
+}
+
+// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
+const wordsWithKey = 2
 
 func (s *Store) roleReply() string {
 	s.mu.Lock()
@@ -1288,6 +1328,9 @@ func (s *Store) zcount(args []string) string {
 	return integer(count)
 }
 
+// maxWordBytes is the longest word of a command that the stub reads: a client that announces more is refused.
+const maxWordBytes = 1 << 28
+
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')
 	if err != nil {
@@ -1306,27 +1349,44 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	args := make([]string, 0, count)
 
 	for range count {
-		header, readErr := reader.ReadString('\n')
-		if readErr != nil {
-			return nil, fmt.Errorf("read: %w", readErr)
+		arg, argErr := readBulk(reader)
+		if argErr != nil {
+			return nil, argErr
 		}
 
-		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
-		if sizeErr != nil || size < 0 {
-			return nil, errProtocol
-		}
-
-		buf := make([]byte, size+crlfLen)
-
-		_, err = io.ReadFull(reader, buf)
-		if err != nil {
-			return nil, fmt.Errorf("read: %w", err)
-		}
-
-		args = append(args, string(buf[:size]))
+		args = append(args, arg)
 	}
 
 	return args, nil
+}
+
+// readBulk reads one bulk string of a command.
+func readBulk(reader *bufio.Reader) (string, error) {
+	header, err := reader.ReadString('\n')
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	if !strings.HasPrefix(header, "$") {
+		return "", errProtocol
+	}
+
+	size, err := strconv.Atoi(strings.TrimSpace(header[1:]))
+	if err != nil || size < 0 || size > maxWordBytes {
+		return "", errProtocol
+	}
+
+	// read what the client sends, not what it says it will send: a length that lies allocates nothing
+	buf, err := boundedio.Read(io.LimitReader(reader, int64(size)+crlfLen), int64(size)+crlfLen)
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	if len(buf) != size+crlfLen {
+		return "", fmt.Errorf("read: %w", io.ErrUnexpectedEOF)
+	}
+
+	return string(buf[:size]), nil
 }
 
 // faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang

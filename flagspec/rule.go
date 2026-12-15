@@ -5,7 +5,7 @@ type Rule struct {
 	Name               *string             `json:"name,omitzero"               yaml:"name,omitempty"`
 	Query              *string             `json:"query,omitzero"              yaml:"query,omitempty"`
 	Variation          *string             `json:"variation,omitzero"          yaml:"variation,omitempty"`
-	Percentage         map[string]float64  `json:"percentage,omitempty"        yaml:"percentage,omitempty"`
+	Percentage         map[string]float64  `json:"percentage,omitzero"         yaml:"percentage,omitempty"`
 	ProgressiveRollout *ProgressiveRollout `json:"progressiveRollout,omitzero" yaml:"progressiveRollout,omitempty"`
 	Disable            *bool               `json:"disable,omitempty"           yaml:"disable,omitempty"`
 	OnError            *string             `json:"onError,omitzero"            yaml:"onError,omitempty"`

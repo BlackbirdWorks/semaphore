@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 const (
@@ -144,35 +146,33 @@ func (s *Server) recordHello(words []string) {
 	}
 }
 
+// The limits of a command that the stub reads: the words of a command and the bytes of a word. A client that asks for
+// more is dropped, as a server drops a request it refuses.
+const (
+	maxWords     = 1 << 10
+	maxWordBytes = 1 << 28
+)
+
 // readCommand reads one command (an array of bulk strings) and returns its words.
 func readCommand(reader *bufio.Reader) ([]string, bool) {
-	head, err := reader.ReadString('\n')
-	if err != nil || len(head) < 3 || head[0] != '*' {
-		return nil, false
-	}
-
-	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
-	if err != nil || count < 1 {
+	count, ok := readLength(reader, '*', 1)
+	if !ok || count > maxWords {
 		return nil, false
 	}
 
 	words := make([]string, 0, count)
 
 	for range count {
-		sizeLine, readErr := reader.ReadString('\n')
-		if readErr != nil || len(sizeLine) < 3 || sizeLine[0] != '$' {
+		size, sized := readLength(reader, '$', 0)
+		if !sized || size > maxWordBytes {
 			return nil, false
 		}
 
-		size, convErr := strconv.Atoi(strings.TrimSpace(sizeLine[1:]))
-		if convErr != nil || size < 0 {
-			return nil, false
-		}
+		// read what the client sends, not what it says it will send: a length that lies allocates nothing
+		want := int64(size) + int64(len("\r\n"))
 
-		word := make([]byte, size+len("\r\n"))
-
-		_, readErr = io.ReadFull(reader, word)
-		if readErr != nil {
+		word, err := boundedio.Read(io.LimitReader(reader, want), want)
+		if err != nil || len(word) != size+len("\r\n") {
 			return nil, false
 		}
 
@@ -180,4 +180,19 @@ func readCommand(reader *bufio.Reader) ([]string, bool) {
 	}
 
 	return words, true
+}
+
+// readLength reads a line that is a marker and a number of at least least, and returns the number.
+func readLength(reader *bufio.Reader, marker byte, least int) (int, bool) {
+	line, err := reader.ReadString('\n')
+	if err != nil || len(line) < 3 || line[0] != marker {
+		return 0, false
+	}
+
+	number, err := strconv.Atoi(strings.TrimSpace(line[1:]))
+	if err != nil || number < least {
+		return 0, false
+	}
+
+	return number, true
 }
