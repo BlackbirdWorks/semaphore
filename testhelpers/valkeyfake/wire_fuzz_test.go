@@ -1,6 +1,7 @@
 package valkeyfake_test
 
 import (
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -41,8 +42,7 @@ func FuzzStoreWire(f *testing.F) {
 		require.NoError(t, err)
 		require.NoError(t, conn.(*net.TCPConn).CloseWrite())
 
-		_, err = io.Copy(io.Discard, conn)
-		require.NoError(t, err, "the stub did not end the exchange of %q", data)
+		requireEnded(t, conn, data)
 	})
 }
 
@@ -84,8 +84,19 @@ func TestStoreHostileLengths(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, conn.(*net.TCPConn).CloseWrite())
 
-			_, err = io.Copy(io.Discard, conn)
-			require.NoError(t, err)
+			requireEnded(t, conn, []byte(wire))
 		})
 	}
+}
+
+// requireEnded reads the connection to its end. A stub that drops a client with bytes unread resets the connection:
+// that is an end too; only a stall (the deadline) is a failure.
+func requireEnded(t *testing.T, conn net.Conn, data []byte) {
+	t.Helper()
+
+	_, err := io.Copy(io.Discard, conn)
+
+	var netErr net.Error
+
+	require.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
 }
