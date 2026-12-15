@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+// pong is the answer to PING.
+const pong = "+PONG\r\n"
+
 // The suite passes for the two kinds that the relay serves.
 func TestRun(t *testing.T) {
 	t.Parallel()
@@ -76,7 +79,7 @@ func TestStub(t *testing.T) {
 		raw  string
 		want string
 	}{
-		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
 		{name: "hello 3", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n", want: "%1\r\n"},
 		{name: "hello 2", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n2\r\n", want: "*2\r\n"},
 		{name: "auth", raw: "*2\r\n$4\r\nAUTH\r\n$1\r\nx\r\n", want: "+OK\r\n"},
@@ -88,7 +91,7 @@ func TestStub(t *testing.T) {
 		{name: "not a command", raw: "garbage\r\n", want: ""},
 		{name: "an argument that is too long", raw: "*1\r\n$99999999\r\n", want: ""},
 		{name: "a length without its marker", raw: "*1\r\n4\r\nPING\r\n", want: ""},
-		{name: "a count that is signed", raw: "*+1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+		{name: "a count that is signed", raw: "*+1\r\n$4\r\nPING\r\n", want: pong},
 		{name: "a negative length", raw: "*1\r\n$-1\r\n", want: ""},
 		{name: "a count that is too large", raw: "*99999999999999999999\r\n", want: ""},
 		{name: "no argument", raw: "*0\r\n", want: ""},
@@ -236,7 +239,7 @@ func TestStub_helpers(t *testing.T) {
 		want string
 	}{
 		{name: "one answer per field", raw: "*4\r\n$5\r\nHMGET\r\n$1\r\nh\r\n$1\r\na\r\n$1\r\nz\r\n", want: "*2\r\n"},
-		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
 	}
 
 	for _, tt := range tests {
