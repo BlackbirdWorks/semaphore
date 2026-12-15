@@ -12,8 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
 
-// TestDocker_setStream: a streamed Set of 50,000 members on a real Valkey, for both layouts.
-func TestDocker_setStream(t *testing.T) {
+// TestDocker_streams: 50,000 members through the streamed calls on a real Valkey, for both layouts.
+func TestDocker_streams(t *testing.T) {
 	t.Parallel()
 
 	const total = 50_000
@@ -29,35 +29,30 @@ func TestDocker_setStream(t *testing.T) {
 
 			writer := newWriter(t, backend, segments.WithBatchSize(1000), segments.WithConcurrency(4))
 
-			rep, err := writer.SetStream(instantCtx(t), segment, list(numbered(0, total)))
+			rep, err := writer.CheckStream(instantCtx(t), segment, list(numbered(0, total)))
 			require.NoError(t, err)
-			assert.Equal(t, counts{Added: total}, countsOf(rep))
+			assert.Equal(t, [3]int64{50, total, 0}, [3]int64{rep.Batches, rep.Missing, rep.Unchanged})
 
-			// 10,000 new, 20,000 gone, 30,000 kept: the dry run says it, then the call does it
-			input := numbered(20_000, 60_000)
-
-			dry, err := writer.SetStream(instantCtx(t), segment, list(input), segments.WithDryRun())
+			rep, err = writer.SetStream(instantCtx(t), segment, list(numbered(0, total)))
 			require.NoError(t, err)
 
-			rep, err = writer.SetStream(instantCtx(t), segment, list(input))
-			require.NoError(t, err)
-
-			want := counts{Added: 10_000, Removed: 20_000, Unchanged: 30_000}
-			assert.Equal(t, want, countsOf(dry))
-			assert.Equal(t, want, countsOf(rep))
-
-			stat, err := writer.Stat(instantCtx(t), segment)
-			require.NoError(t, err)
-			assert.GreaterOrEqual(t, stat.Count, int64(1))
-
-			if !stat.AtLeast {
-				assert.Equal(t, int64(40_000), stat.Count)
+			if segment == segVIP {
+				assert.Equal(t, segments.PathSwap, rep.Path)
+			} else {
+				assert.Equal(t, int64(total), rep.Added)
 			}
 
-			again, err := writer.SetStream(instantCtx(t), segment, list(input))
+			rep, err = writer.CheckStream(instantCtx(t), segment, list(numbered(0, total)))
 			require.NoError(t, err)
-			assert.Equal(t, counts{Unchanged: 40_000}, countsOf(again))
-			assert.Empty(t, again.Announced)
+			assert.Equal(t, [2]int64{0, total}, [2]int64{rep.Missing, rep.Unchanged})
+
+			rep, err = writer.RemoveStream(instantCtx(t), segment, list(numbered(0, total)))
+			require.NoError(t, err)
+			assert.Equal(t, int64(total), rep.Removed)
+
+			rep, err = writer.CheckStream(instantCtx(t), segment, list(numbered(0, total)))
+			require.NoError(t, err)
+			assert.Equal(t, [2]int64{total, 0}, [2]int64{rep.Missing, rep.Unchanged})
 		})
 	}
 }

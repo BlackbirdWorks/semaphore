@@ -42,5 +42,5 @@ func TestStore_contract(t *testing.T) {
 			})
 			require.NoError(t, expireErr)
 		}
-	}, segmentstest.WithReplaceWrites(1), segmentstest.WithoutStaging())
+	}, segmentstest.WithReplaceWrites(1), segmentstest.WithoutUnlockedWrite())
 }

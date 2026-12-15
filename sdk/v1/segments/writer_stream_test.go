@@ -1,13 +1,10 @@
 package segments_test
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"iter"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,27 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
-
-// counts is what a streamed call and the plain call of the same list must agree on.
-type counts struct {
-	Added, Removed, Unchanged, Duplicates int64
-}
-
-func countsOf(rep *segments.Report) counts {
-	return counts{Added: rep.Added, Removed: rep.Removed, Unchanged: rep.Unchanged, Duplicates: rep.Duplicates}
-}
-
-func announces(mem *segmentstest.Memory) int {
-	return len(slices.DeleteFunc(mem.Calls(), func(call string) bool { return !strings.HasPrefix(call, "ANNOUNCE ") }))
-}
-
-func btoi(on bool) int {
-	if on {
-		return 1
-	}
-
-	return 0
-}
 
 func numbered(from, to int) []string {
 	out := make([]string, 0, to-from)
@@ -48,105 +24,92 @@ func numbered(from, to int) []string {
 	return out
 }
 
-type streamCase struct {
-	name        string
-	seed        []string
-	input       []string
-	wantMembers []string
-	want        counts
-	wantChanged bool
+func announces(mem *segmentstest.Memory) int {
+	return len(slices.DeleteFunc(mem.Calls(), func(call string) bool { return !strings.HasPrefix(call, "ANNOUNCE ") }))
 }
 
-func streamCases() []streamCase {
-	return []streamCase{
-		{
-			name: "empty to many", input: numbered(0, 25), wantMembers: numbered(0, 25),
-			want: counts{Added: 25}, wantChanged: true,
-		},
-		{
-			name: "the same list changes nothing", seed: numbered(0, 25), input: numbered(0, 25),
-			wantMembers: numbered(0, 25), want: counts{Unchanged: 25},
-		},
-		{
-			name: "adds only", seed: numbered(0, 10), input: numbered(0, 25), wantMembers: numbered(0, 25),
-			want: counts{Added: 15, Unchanged: 10}, wantChanged: true,
-		},
-		{
-			name: "removes only", seed: numbered(0, 25), input: numbered(0, 10), wantMembers: numbered(0, 10),
-			want: counts{Removed: 15, Unchanged: 10}, wantChanged: true,
-		},
-		{
-			name: "mixed", seed: numbered(0, 20), input: numbered(10, 35), wantMembers: numbered(10, 35),
-			want: counts{Added: 15, Removed: 10, Unchanged: 10}, wantChanged: true,
-		},
-		{
-			name: "duplicates in the input", seed: numbered(0, 5),
-			input:       slices.Concat(numbered(3, 12), numbered(3, 12), numbered(8, 9)),
-			wantMembers: numbered(3, 12), want: counts{Added: 7, Removed: 3, Unchanged: 2, Duplicates: 10},
-			wantChanged: true,
-		},
-		{
-			name: "less than one batch", seed: []string{"x"}, input: []string{"a", "b"},
-			wantMembers: []string{"a", "b"}, want: counts{Added: 2, Removed: 1}, wantChanged: true,
-		},
-		{
-			name: "exactly one batch", seed: numbered(0, 3), input: numbered(1, 4), wantMembers: numbered(1, 4),
-			want: counts{Added: 1, Removed: 1, Unchanged: 2}, wantChanged: true,
-		},
-	}
+// collect gives a call option that keeps the batch results, and a function that reads them.
+func collect() (segments.CallOption, func() []segments.BatchResult) {
+	var results []segments.BatchResult
+
+	return segments.WithOnBatch(func(res segments.BatchResult) { results = append(results, res) }),
+		func() []segments.BatchResult { return results }
 }
 
-// TestWriter_SetStream: the streamed call ends in the state of Set for every layout and mode, with the same counts, and
-// announces once only when something changed, whatever the batch size and the concurrency.
-func TestWriter_SetStream(t *testing.T) {
+// TestWriter_streams: check, add and remove per batch, for both layouts, at the edges of a batch and at concurrency 1
+// and 8: the same totals, the right members, the results of the batches add up to the totals.
+func TestWriter_streams(t *testing.T) {
 	t.Parallel()
 
-	for _, segment := range []string{segVIP, segPlain, segCats} {
+	const batch = 4
+
+	for _, segment := range []string{segVIP, segCats} {
 		for _, workers := range []int{1, 8} {
-			for _, tt := range streamCases() {
-				t.Run(fmt.Sprintf("%s/%d/%s", segment, workers, tt.name), func(t *testing.T) {
+			for _, size := range []int{0, 1, batch - 1, batch, batch + 1, batch*5 + 2} {
+				t.Run(fmt.Sprintf("%s/%d/%d", segment, workers, size), func(t *testing.T) {
 					t.Parallel()
 
 					mem := segmentstest.NewMemory()
-					plain := segmentstest.NewMemory()
+					mem.Seed(refOf(segment), "keep")
 
-					writer := newWriter(t, mem, segments.WithBatchSize(3), segments.WithConcurrency(workers))
+					writer := newWriter(t, mem, segments.WithBatchSize(batch), segments.WithConcurrency(workers))
+					input := numbered(0, size)
+					wantBatches := int64((size + batch - 1) / batch)
+					want := int64(size)
 
-					if len(tt.seed) > 0 { // a segment that was written before has its record
-						_, err := writer.Set(instantCtx(t), segment, tt.seed)
-						require.NoError(t, err)
+					sink, results := collect()
 
-						_, err = newWriter(t, plain).Set(instantCtx(t), segment, tt.seed)
-						require.NoError(t, err)
+					rep, err := writer.CheckStream(instantCtx(t), segment, list(input), sink)
+					require.NoError(t, err)
+					assert.Equal(t, []string{"keep"}, mem.Members(refOf(segment)), "a check writes nothing")
+					assert.Zero(t, mem.Writes())
+					assert.Equal(t, [3]int64{wantBatches, want, 0}, [3]int64{rep.Batches, rep.Missing, rep.Unchanged})
+					assert.Len(t, results(), int(wantBatches))
+
+					sink, results = collect()
+
+					rep, err = writer.AddStream(instantCtx(t), segment, list(input), sink)
+					require.NoError(t, err)
+					assert.Equal(t, [3]int64{wantBatches, want, 0}, [3]int64{rep.Batches, rep.Added, rep.Unchanged})
+					assert.Equal(t, slices.Concat(input, []string{"keep"}), mem.Members(refOf(segment)))
+					assert.Equal(t, want > 0 && segment == segVIP, rep.Announced != "", "one bump, for a snapshot segment")
+
+					var changed, missing int64
+
+					for _, res := range results() {
+						changed += res.Changed
+						missing += int64(len(res.MissingIDs))
+
+						require.NoError(t, res.Err)
+						assert.LessOrEqual(t, res.Size, batch)
 					}
 
-					before := announces(mem)
+					assert.Equal(t, [2]int64{want, want}, [2]int64{changed, missing}, "the results add up")
 
-					rep, err := writer.SetStream(instantCtx(t), segment, list(tt.input))
+					rep, err = writer.CheckStream(instantCtx(t), segment, list(input))
 					require.NoError(t, err)
+					assert.Equal(t, [2]int64{0, want}, [2]int64{rep.Missing, rep.Unchanged}, "all present now")
 
-					plainRep, err := newWriter(t, plain).Set(instantCtx(t), segment, tt.input)
+					rep, err = writer.RemoveStream(instantCtx(t), segment, list(input))
 					require.NoError(t, err)
+					assert.Equal(t, want, rep.Removed)
+					assert.Equal(t, []string{"keep"}, mem.Members(refOf(segment)))
 
-					assert.Equal(t, tt.wantMembers, mem.Members(refOf(segment)))
-					assert.Equal(t, plain.Members(refOf(segment)), mem.Members(refOf(segment)))
-					assert.Equal(t, tt.want, countsOf(rep))
-					assert.Zero(t, mem.StagingKeys(), "the staging set is gone")
-					assert.False(t, mem.Held(refOf(segment)), "the lock is released")
+					rep, err = writer.CheckStream(instantCtx(t), segment, list(input))
+					require.NoError(t, err)
+					assert.Equal(t, [2]int64{want, 0}, [2]int64{rep.Missing, rep.Unchanged}, "all missing again")
 
-					wantAnnounced := tt.wantChanged && segment == segVIP
-					assert.Equal(t, wantAnnounced, rep.Announced != "")
-					assert.Equal(t, plainRep.Announced != "", rep.Announced != "", "as Set announces")
-					assert.Equal(t, btoi(wantAnnounced), announces(mem)-before, "one announcement, or none")
+					if segment == segVIP && size > 0 {
+						assert.Equal(t, 2, announces(mem), "one announcement for the add, one for the remove")
+					}
 				})
 			}
 		}
 	}
 }
 
-// TestWriter_SetStream_dryRun: a dry run writes nothing but its staging set, which it removes, and its counts are those
-// of the call that follows.
-func TestWriter_SetStream_dryRun(t *testing.T) {
+// TestWriter_AddStream_failures: a failed batch stops the run and says so; the same call again completes it.
+func TestWriter_AddStream_failures(t *testing.T) {
 	t.Parallel()
 
 	for _, segment := range []string{segVIP, segCats} {
@@ -154,152 +117,90 @@ func TestWriter_SetStream_dryRun(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			mem.Seed(refOf(segment), numbered(0, 20)...)
-
-			writer := newWriter(t, mem, segments.WithBatchSize(4), segments.WithConcurrency(4))
-
-			var (
-				lock           sync.Mutex
-				added, removed bytes.Buffer
-			)
-
-			guarded := func(out *bytes.Buffer) func([]string) error {
-				write := segments.LinesTo(out)
-
-				return func(ids []string) error {
-					lock.Lock()
-					defer lock.Unlock()
-
-					return write(ids)
-				}
-			}
-
-			rep, err := writer.SetStream(instantCtx(t), segment, list(numbered(10, 32)), segments.WithDryRun(),
-				segments.WithOnAdded(guarded(&added)), segments.WithOnRemoved(guarded(&removed)))
-			require.NoError(t, err)
-
-			assert.Equal(t, numbered(0, 20), mem.Members(refOf(segment)), "nothing was written")
-			assert.Equal(t, counts{Added: 12, Removed: 10, Unchanged: 10}, countsOf(rep))
-			assert.True(t, rep.DryRun)
-			assert.Empty(t, rep.Announced)
-			assert.Zero(t, mem.StagingKeys())
-
-			listed := func(buf *bytes.Buffer) []string {
-				ids := strings.Fields(buf.String())
-				slices.Sort(ids)
-
-				return ids
-			}
-
-			assert.Equal(t, numbered(20, 32), listed(&added))
-			assert.Equal(t, numbered(0, 10), listed(&removed))
-
-			applied, err := writer.SetStream(instantCtx(t), segment, list(numbered(10, 32)))
-			require.NoError(t, err)
-
-			assert.Equal(t, countsOf(rep), countsOf(applied))
-			assert.Equal(t, numbered(10, 32), mem.Members(refOf(segment)))
-		})
-	}
-}
-
-// TestWriter_SetStream_failures: a failed or cancelled run leaves no staging set, and the same call again ends right.
-func TestWriter_SetStream_failures(t *testing.T) {
-	t.Parallel()
-
-	errInput := segments.ErrLineTooLong
-
-	tests := []struct {
-		prepare func(mem *segmentstest.Memory, cancel context.CancelFunc)
-		input   func() iter.Seq2[string, error]
-		wantErr error
-		name    string
-	}{
-		{
-			name:    "a failed stage batch",
-			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("STAGE", 2) },
-			input:   func() iter.Seq2[string, error] { return list(numbered(0, 30)) },
-			wantErr: segmentstest.ErrInjected,
-		},
-		{
-			name:    "a failed add batch",
-			prepare: func(mem *segmentstest.Memory, _ context.CancelFunc) { mem.Fail("APPLY", 2) },
-			input:   func() iter.Seq2[string, error] { return list(numbered(0, 30)) },
-			wantErr: segments.ErrPartial,
-		},
-		{
-			name: "a cancel while staging",
-			prepare: func(mem *segmentstest.Memory, cancel context.CancelFunc) {
-				mem.AfterCall("STAGE", cancel)
-			},
-			input:   func() iter.Seq2[string, error] { return list(numbered(0, 30)) },
-			wantErr: context.Canceled,
-		},
-		{
-			name:    "an input error",
-			prepare: func(*segmentstest.Memory, context.CancelFunc) {},
-			input: func() iter.Seq2[string, error] {
-				return func(yield func(string, error) bool) {
-					for _, id := range numbered(0, 7) {
-						if !yield(id, nil) {
-							return
-						}
-					}
-
-					yield("", errInput)
-				}
-			},
-			wantErr: errInput,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			mem := segmentstest.NewMemory()
-			mem.Seed(refOf(segPlain), numbered(20, 40)...)
+			mem.Fail("PUT", 2)
 
 			writer := newWriter(t, mem, segments.WithBatchSize(3), segments.WithConcurrency(1))
 
-			ctx, cancel := context.WithCancel(instantCtx(t))
-			defer cancel()
+			rep, err := writer.AddStream(instantCtx(t), segment, list(numbered(0, 30)))
+			require.ErrorIs(t, err, segmentstest.ErrInjected)
+			require.ErrorIs(t, err, segments.ErrPartial)
+			assert.Equal(t, int64(1), rep.Failed)
+			assert.Equal(t, int64(3), rep.Added, "the batch before the failure was written, no later one was started")
+			assert.False(t, mem.Held(refOf(segment)), "no lock is left")
 
-			tt.prepare(mem, cancel)
-
-			_, err := writer.SetStream(ctx, segPlain, tt.input())
-			require.ErrorIs(t, err, tt.wantErr)
-
-			assert.Zero(t, mem.StagingKeys(), "the staging set is removed on the way out")
-			assert.False(t, mem.Held(refOf(segPlain)), "the lock is released")
-
-			rep, err := writer.SetStream(instantCtx(t), segPlain, list(numbered(0, 30)))
+			rep, err = writer.AddStream(instantCtx(t), segment, list(numbered(0, 30)))
 			require.NoError(t, err)
-
-			assert.Equal(t, numbered(0, 30), mem.Members(refOf(segPlain)))
-			assert.Equal(t, int64(30), rep.Added+rep.Unchanged)
+			assert.Equal(t, int64(27), rep.Added)
+			assert.Equal(t, numbered(0, 30), mem.Members(refOf(segment)))
 		})
 	}
 }
 
-// TestWriter_SetStream_empty: an empty list is refused unless it is allowed, and then it empties the segment.
-func TestWriter_SetStream_empty(t *testing.T) {
+// TestWriter_streams_duplicatesAndInput: an id twice in a batch is checked once; an error of the input ends the call.
+func TestWriter_streams_duplicatesAndInput(t *testing.T) {
 	t.Parallel()
 
 	mem := segmentstest.NewMemory()
-	mem.Seed(refOf(segPlain), "a", "b")
-
 	writer := newWriter(t, mem)
 
-	_, err := writer.SetStream(instantCtx(t), segPlain, list(nil))
-	require.ErrorIs(t, err, segments.ErrEmptyInput)
-	assert.Equal(t, []string{"a", "b"}, mem.Members(refOf(segPlain)))
-
-	rep, err := writer.SetStream(instantCtx(t), segPlain, list(nil), segments.WithAllowEmpty())
+	rep, err := writer.AddStream(instantCtx(t), segPlain, list([]string{"a", "a", "b"}))
 	require.NoError(t, err)
+	assert.Equal(t, [2]int64{2, 1}, [2]int64{rep.Added, rep.Duplicates})
 
-	assert.Equal(t, int64(2), rep.Removed)
-	assert.Empty(t, mem.Members(refOf(segPlain)))
+	broken := func(yield func(string, error) bool) {
+		if yield("c", nil) {
+			yield("", segmentstest.ErrInjected)
+		}
+	}
+
+	_, err = writer.AddStream(instantCtx(t), segPlain, iter.Seq2[string, error](broken))
+	require.ErrorIs(t, err, segmentstest.ErrInjected)
+}
+
+// TestWriter_SetStream: the set layout ends with exactly the list, through one swap; a failed run leaves the live
+// segment as it was; the keys layout adds what is missing and leaves the rest.
+func TestWriter_SetStream(t *testing.T) {
+	t.Parallel()
+
+	t.Run("set layout swaps the list in", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), numbered(0, 10)...)
+
+		rep, err := newWriter(t, mem, segments.WithBatchSize(3)).SetStream(instantCtx(t), segVIP, list(numbered(5, 20)))
+		require.NoError(t, err)
+		assert.True(t, rep.Swapped)
+		assert.Equal(t, segments.PathSwap, rep.Path)
+		assert.NotEmpty(t, rep.Announced)
+		assert.Equal(t, numbered(5, 20), mem.Members(refOf(segVIP)))
+	})
+
+	t.Run("a failed run leaves the live segment alone", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), numbered(0, 10)...)
+		mem.Fail("REPLACE", 1)
+
+		_, err := newWriter(t, mem).SetStream(instantCtx(t), segVIP, list(numbered(5, 20)))
+		require.ErrorIs(t, err, segmentstest.ErrInjected)
+		assert.Equal(t, numbered(0, 10), mem.Members(refOf(segVIP)))
+		assert.Zero(t, announces(mem))
+	})
+
+	t.Run("keys layout adds and keeps the rest", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segCats), numbered(0, 10)...)
+
+		rep, err := newWriter(t, mem, segments.WithBatchSize(3)).SetStream(instantCtx(t), segCats, list(numbered(5, 20)))
+		require.NoError(t, err)
+		assert.Equal(t, int64(10), rep.Added)
+		assert.Equal(t, segments.PathBatched, rep.Path)
+		assert.Equal(t, numbered(0, 20), mem.Members(refOf(segCats)))
+	})
 }
 
 // TestWriter_AddFrom_concurrent: batches run at once and the segment ends with the union.

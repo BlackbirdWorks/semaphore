@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -129,6 +128,13 @@ type Report struct {
 	Unchanged  int64
 	Duplicates int64
 	Writes     int64
+	// Batches, Missing and Failed are the totals of a streamed call ([Writer.CheckStream], [Writer.AddStream],
+	// [Writer.RemoveStream]): the batches that ran, the ids that were not members, and the batches that failed.
+	Batches int64
+	// Path is the way that a streamed call wrote; empty for the other calls.
+	Path    Path
+	Missing int64
+	Failed  int64
 	// MetaWritten is the version of the metadata that the call wrote: zero when it wrote none.
 	MetaWritten int64
 	// MetaSeen is the version of the metadata that [Writer.Set], [Writer.SetFrom] and [Diff.Apply] read under the
@@ -141,6 +147,16 @@ type Report struct {
 	Swapped  bool
 	DryRun   bool
 }
+
+// Path is the way that a streamed call wrote, which the SDK picks from the definition of the segment.
+type Path string
+
+const (
+	// PathBatched is a check, then a write of what differs, batch by batch, in place.
+	PathBatched Path = "batched"
+	// PathSwap is a load into a fresh key of the run, then one atomic swap.
+	PathSwap Path = "swap"
+)
 
 // config is what the options of [New] set.
 type config struct {
@@ -172,7 +188,7 @@ func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit
 // WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
 func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
 
-// WithConcurrency sets how many batches of a streamed call ([Writer.SetStream], [Writer.AddFrom], [Writer.RemoveFrom])
+// WithConcurrency sets how many batches of a streamed call ([Writer.CheckStream], [Writer.AddStream], [Writer.RemoveStream], [Writer.AddFrom], [Writer.RemoveFrom])
 // run at once, 1 to 256 (default [DefaultConcurrency]); 1 runs them one after the other. A streamed call holds at most
 // [WithBatchSize] times (concurrency plus one) members of its input in memory at a time: one batch for each worker and
 // the one that the reader is filling.
@@ -196,8 +212,7 @@ type CallOption func(*callConfig)
 
 type callConfig struct {
 	beforeWrite func(ctx context.Context) error
-	onAdded     func(ids []string) error
-	onRemoved   func(ids []string) error
+	onBatch     func(BatchResult)
 	allowEmpty  bool
 	dryRun      bool
 }
@@ -208,32 +223,11 @@ func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = t
 // WithDryRun reads, plans and writes nothing: the report says what would change.
 func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 
-// WithOnAdded makes a streamed call ([Writer.SetStream]) hand the ids that it adds (or, for a dry run, would add) to
-// fn, batch by batch, as the call goes: nothing accumulates, so a list of any size can be written to a file. The ids
-// are normalised. fn is never called by two batches at once; its slice is the call's own, so fn must copy what it
-// keeps. An error of fn ends the call. See [LinesTo].
-func WithOnAdded(fn func(ids []string) error) CallOption {
-	return func(c *callConfig) { c.onAdded = fn }
-}
-
-// WithOnRemoved is [WithOnAdded] for the ids that the call removes (or would remove).
-func WithOnRemoved(fn func(ids []string) error) CallOption {
-	return func(c *callConfig) { c.onRemoved = fn }
-}
-
-// LinesTo returns a function for [WithOnAdded] and [WithOnRemoved] that writes each id on a line of out.
-func LinesTo(out io.Writer) func(ids []string) error {
-	return func(ids []string) error {
-		for _, id := range ids {
-			_, err := io.WriteString(out, id+"\n")
-			if err != nil {
-				return fmt.Errorf("write the ids: %w", err)
-			}
-		}
-
-		return nil
-	}
-}
+// WithOnBatch makes a streamed call ([Writer.CheckStream], [Writer.AddStream], [Writer.RemoveStream]) hand the result
+// of each batch to fn as the batch ends. Under concurrency the results arrive out of order (see [BatchResult.Index]), but
+// fn is never called by two batches at once, so it needs no lock of its own. A slow fn holds back the workers that
+// wait to report.
+func WithOnBatch(fn func(BatchResult)) CallOption { return func(c *callConfig) { c.onBatch = fn } }
 
 // segment is a definition with what is derived from it.
 type segment struct {

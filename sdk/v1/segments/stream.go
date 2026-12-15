@@ -6,45 +6,104 @@ import (
 	"fmt"
 	"io"
 	"iter"
-	"math"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/segseam"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// ErrStagingLost is returned by a streamed call whose staging set vanished while it ran (it expired, or was removed by
-// hand): nothing more was written, because without it every member would look like one to remove. The call can be run
-// again.
-var ErrStagingLost = errors.New("segments: the staging set of the call is gone: nothing more was written, run it again")
+// lockTries is how often a streamed call tries for the short lock that it needs at its start and its end.
+const lockTries = 5
 
-// stagingTTL is the life of the staging set of a streamed call; every batch of the first phase pushes it forward.
-const stagingTTL = time.Hour
+// BatchResult is what one batch of a streamed call found and did. It is handed to [WithOnBatch] as the batch ends.
+// The id slices are the batch's own (at most [WithBatchSize] ids): the SDK keeps none of them, so the caller may log,
+// write or keep them.
+type BatchResult struct {
+	// Err is the error that ended the batch, nil for a batch that went through.
+	Err error
+	// PresentIDs are the ids of the batch that are members of the segment, as the store holds them (normalised).
+	PresentIDs []string
+	// MissingIDs are the ids of the batch that are not members.
+	MissingIDs []string
+	// Duration is how long the batch took, from its check to its end.
+	Duration time.Duration
+	// Index is the number of the batch, from zero, in the order the input was cut. Under concurrency results arrive out
+	// of order.
+	Index int
+	// Size is the number of ids that the batch was cut with, repeated ids included.
+	Size int
+	// Changed is how many members the batch added ([Writer.AddStream]) or removed ([Writer.RemoveStream]); zero for
+	// [Writer.CheckStream].
+	Changed int64
+}
 
-// SetStream makes the members of the segment exactly the given list, for a list that is too large to hold: the input
-// is read once, a batch at a time ([WithBatchSize]), and the batches run up to [WithConcurrency] at once, so that no
-// more than batch size times (concurrency plus one) members are in memory, and the segment is never read whole into
-// memory either. The end state is that of [Writer.Set].
+// CheckStream says, for a list that is too large to hold, which of its ids are members of the segment, and writes
+// nothing: no lock, no mark, no write, only reads, so it works on a read-only replica too. The input is read once and cut
+// into batches of [WithBatchSize] ids (default [DefaultBatchSize]); up to [WithConcurrency] batches run at once, and each
+// one asks the store in one pipelined round trip. Give [WithOnBatch] to get the result of each batch as it ends.
 //
-// It works in two phases. First every batch of the input is recorded in a staging set in the store (one temporary key
-// in the slot of the segment, one round trip for each batch, removed at the end of the call, also when it fails or
-// its context ends, and expiring after an hour at the latest). Then the writer compares the segment with it, page by
-// page: the staged ids that the segment lacks are added first, then the members that are not staged are removed, so a
-// member that the list names is never missing while the call runs. Both layouts and both modes work the same way: a
-// snapshot segment is announced once, at the end, and only when something changed; a lookup segment is not announced.
+// At most batch size times (concurrency plus one) ids are in memory at a time: one batch for each worker and the one
+// that is being read. The Report holds counts only: Unchanged is the ids that are members, Added is the ids that
+// [Writer.AddStream] would add, and Rejected the lines that were not ids. An id that the list names twice in one batch
+// is checked once there (and counted in Duplicates); in two batches it is checked twice.
 //
-// With [WithDryRun] nothing of the segment is written: the call only uses the staging set (and so takes the lock of
-// the segment, as a write does) and the report holds the counts (Added, Removed, Unchanged). To list the ids, give
-// [WithOnAdded] and [WithOnRemoved]. A call is safe to run again after a failure or a cancel: it ends in the same
-// state.
+// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with the
+// totals of what was done. The call writes nothing, so it can simply be run again.
 //
-// The first error of a batch ends the call; the report holds what was done until then. A store with no staging set
-// (DynamoDB) returns [store.ErrNoStaging]. An input that yields an error ends the call with it, except [Reject].
-//
-// Errors: as [Writer.Set], [ErrStagingLost] and the error of the input.
-func (w *Writer) SetStream(
+// Errors: [ErrUnknownSegment], [ErrStore], [ErrBadReply], and the error of the input.
+func (w *Writer) CheckStream(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	return w.streamed(ctx, name, members, opts, streamCheck)
+}
+
+// AddStream adds the ids of a list that is too large to hold to the segment: each batch is checked in the store (one
+// pipelined round trip) and the missing ids are added (another one), so it reports for each batch which ids were new.
+// It works as [Writer.CheckStream] for the input, the batches, the concurrency, the memory bound and [WithOnBatch].
+//
+// Here, unlike [Writer.AddFrom] and the other writes, the writer holds no lock while the batches run: two writers on one
+// segment at the same time interleave, and each member ends as the last of them left it. Re-running converges. The lock
+// is taken for a moment at the start (to set the pending mark) and at the end, to announce: a snapshot segment is
+// announced once, at the end, and only when something changed; a lookup segment is not announced. When the end cannot
+// take the lock the error matches [ErrNotAnnounced]: call [Writer.Bump].
+//
+// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with the
+// totals so far, after it has announced what was written (the error then matches [ErrPartial]). Every batch is
+// idempotent, so the same call again finishes the work. A store that cannot write without a lock (DynamoDB) returns
+// [store.ErrNoUnlockedWrite]: use [Writer.AddFrom] there. With [WithDryRun] the call is [Writer.CheckStream].
+//
+// Errors: as [Writer.CheckStream], [ErrReadOnly], [ErrNoPermission], [ErrWriterRunning], [ErrPartial] and
+// [ErrNotAnnounced].
+func (w *Writer) AddStream(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	return w.streamed(ctx, name, members, opts, streamAdd)
+}
+
+// RemoveStream removes the ids of a list that is too large to hold from the segment: each batch is checked in the store
+// and the ids that are members are removed. It is [Writer.AddStream] the other way: the same batches, concurrency, no
+// lock while the batches run, announcement and errors. Report.Removed counts the members that were removed.
+//
+// Errors: as [Writer.AddStream].
+func (w *Writer) RemoveStream(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	return w.streamed(ctx, name, members, opts, streamRemove)
+}
+
+type streamKind uint8
+
+const (
+	streamCheck streamKind = iota
+	streamAdd
+	streamRemove
+)
+
+func (w *Writer) streamed(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts []CallOption, kind streamKind,
 ) (*Report, error) {
 	src := newSeqSource(members)
 	defer src.stop()
@@ -54,117 +113,134 @@ func (w *Writer) SetStream(
 		return nil, err
 	}
 
-	r.kind.streamed = true
+	r.rep.Path = PathBatched
 
-	ctx, err = r.start(ctx)
-	if err != nil {
-		return r.rep, err
+	if kind == streamCheck {
+		r.call.dryRun, r.rep.DryRun = true, true
 	}
 
-	defer func() { _ = r.unlock(ctx) }()
-	defer r.unstage(ctx)
-
-	err = r.setStreamed(ctx, src)
-
-	return r.rep, r.lostErr(err)
-}
-
-// unstage removes the staging set, on a context of its own: best effort, the life of the key ends it otherwise.
-func (r *run) unstage(ctx context.Context) {
-	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
-	defer cancel()
-
-	_ = r.writer.store.Unstage(fctx, &r.seg.ref, r.token)
-}
-
-func (r *run) setStreamed(ctx context.Context, src source) error {
-	staging, err := r.writer.store.Staging(&r.seg.ref, r.token)
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
+	if !r.call.dryRun {
+		err = r.locked(ctx, r.markPending)
+		if err != nil {
+			return r.rep, err
+		}
 	}
 
-	err = r.observe(ctx)
+	index := 0
+
+	runErr := r.fan(ctx, r.inputBatches(ctx, src), func(ctx context.Context, ids []string) error {
+		r.mu.Lock()
+		at := index
+		index++
+		r.mu.Unlock()
+
+		return r.runBatch(ctx, at, ids, kind)
+	})
+
+	return r.rep, r.lostErr(r.endStream(ctx, runErr))
+}
+
+// endStream is the end of a streamed call, under the lock for a moment: it announces what was written, also after an
+// error.
+func (r *run) endStream(ctx context.Context, runErr error) error {
+	if r.call.dryRun {
+		return runErr
+	}
+
+	if runErr != nil && r.out.sent {
+		err := r.locked(ctx, func(ctx context.Context) error { return r.partial(ctx, runErr) })
+		if err != nil && !errors.Is(err, ErrPartial) {
+			return fmt.Errorf("%w: %w: %w", ErrPartial, runErr, errors.Join(ErrNotAnnounced, err))
+		}
+
+		return err
+	}
+
+	err := r.locked(ctx, r.complete) // nothing was written: the mark is dropped, nothing is announced
+	if runErr != nil {
+		return runErr
+	}
+
+	if err != nil && r.rep.Added+r.rep.Removed > 0 {
+		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
+	}
+
+	return err
+}
+
+// locked runs fn under the lock of the segment, taken for the moment: a lock that another writer holds is tried again a
+// few times, as a streamed call holds none while its batches run.
+func (r *run) locked(ctx context.Context, fn func(context.Context) error) error {
+	var (
+		lockCtx context.Context
+		err     error
+	)
+
+	for try := range lockTries {
+		lockCtx, err = r.start(ctx)
+		if err == nil || !errors.Is(err, ErrWriterRunning) || try == lockTries-1 {
+			break
+		}
+
+		if segseam.Wait(ctx, retryDelay<<try) != nil {
+			break
+		}
+	}
+
 	if err != nil {
 		return err
 	}
 
-	err = r.fan(ctx, r.inputBatches(ctx, src), r.stage)
-	if err != nil {
-		return r.partial(ctx, err)
-	}
+	defer func() { _ = r.unlock(lockCtx) }()
 
-	if r.rep.Accepted == 0 && !r.call.allowEmpty {
-		return ErrEmptyInput
-	}
-
-	unique := int64(0)
-
-	if r.rep.Accepted > 0 {
-		unique, _, err = r.writer.store.Count(ctx, staging, math.MaxInt)
-		if err != nil {
-			return fmt.Errorf("count the staged members: %w", err)
-		}
-	}
-
-	r.rep.Duplicates = r.rep.Accepted - unique
-
-	// the adds first, so that a member that the list names is never missing while the call runs
-	err = r.fan(ctx, r.scanBatches(ctx, staging), func(ctx context.Context, ids []string) error {
-		return r.compareBatch(ctx, ids, staging, false)
-	})
-	if err == nil {
-		err = r.fan(ctx, r.scanBatches(ctx, &r.seg.ref), func(ctx context.Context, ids []string) error {
-			return r.compareBatch(ctx, ids, staging, true)
-		})
-	}
-
-	if err != nil {
-		return r.partial(ctx, err)
-	}
-
-	r.rep.Unchanged = unique - r.rep.Added
-	if r.call.dryRun {
-		return nil
-	}
-
-	if r.rep.Added+r.rep.Removed == 0 {
-		return r.reconcile(ctx) // nothing to write; a signal that was lost earlier is sent now
-	}
-
-	return r.complete(ctx)
+	return fn(lockCtx)
 }
 
-// stage records a batch of the input in the staging set.
-func (r *run) stage(ctx context.Context, ids []string) error {
-	err := r.writer.store.Stage(ctx, r.lease(), ids, stagingTTL)
-	if err != nil {
-		r.mu.Lock()
-		defer r.mu.Unlock()
+// runBatch checks one batch and, for an add or a remove, writes what differs.
+func (r *run) runBatch(ctx context.Context, index int, ids []string, kind streamKind) error {
+	started := clock.Now()
+	res := BatchResult{Index: index, Size: len(ids)}
 
-		if r.refused(err) {
-			return fmt.Errorf("%w: stage a batch: %w", ErrLockLost, err)
-		}
+	uniq := slices.Clone(ids)
+	slices.Sort(uniq)
 
-		return fmt.Errorf("stage a batch: %w", err)
-	}
+	uniq = slices.Compact(uniq)
+	dups := int64(len(ids) - len(uniq))
+
+	err := r.checkBatch(ctx, uniq, kind, &res)
+	res.Err = err
+	res.Duration = clock.Now().Sub(started)
 
 	r.mu.Lock()
-	r.rep.Writes++
-	r.mu.Unlock()
+	r.rep.Duplicates += dups
+	r.rep.Batches++
+	r.rep.Missing += int64(len(res.MissingIDs))
 
-	return nil
-}
-
-// compareBatch handles a batch of the second phase. With remove false the ids are staged ids: those that the segment
-// lacks are added. With remove true they are members of the segment: those that are not staged are removed.
-func (r *run) compareBatch(ctx context.Context, ids []string, staging *store.Ref, remove bool) error {
-	against := &r.seg.ref
-
-	if remove {
-		against = staging
+	if err != nil {
+		r.rep.Failed++
 	}
 
-	found, err := r.writer.store.Contains(ctx, against, ids)
+	switch kind {
+	case streamCheck:
+		r.rep.Added += int64(len(res.MissingIDs))
+		r.rep.Unchanged += int64(len(res.PresentIDs))
+	case streamAdd:
+		r.rep.Added += res.Changed
+		r.rep.Unchanged += int64(len(res.PresentIDs))
+	case streamRemove:
+		r.rep.Removed += res.Changed
+		r.rep.Unchanged += int64(len(res.MissingIDs))
+	}
+
+	r.mu.Unlock()
+
+	r.deliver(&res)
+
+	return err
+}
+
+func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res *BatchResult) error {
+	found, err := r.writer.store.Contains(ctx, &r.seg.ref, ids)
 	if err != nil {
 		return fmt.Errorf("look up: %w", err)
 	}
@@ -173,80 +249,50 @@ func (r *run) compareBatch(ctx context.Context, ids []string, staging *store.Ref
 		return fmt.Errorf("%w: the store answered %d of %d ids", ErrBadReply, len(found), len(ids))
 	}
 
-	todo := make([]string, 0, len(ids))
-
 	for i, id := range ids {
-		if !found[i] { // not in the segment (add), or not staged (remove)
-			todo = append(todo, id)
-		}
-	}
-
-	if len(todo) == 0 {
-		return nil
-	}
-
-	if remove && r.rep.Accepted > 0 {
-		err = r.stagingAlive(ctx, staging)
-		if err != nil {
-			return err
-		}
-	}
-
-	err = r.report(todo, remove)
-	if err != nil {
-		return err
-	}
-
-	if r.call.dryRun {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-
-		if remove {
-			r.rep.Removed += int64(len(todo))
+		if found[i] {
+			res.PresentIDs = append(res.PresentIDs, id)
 		} else {
-			r.rep.Added += int64(len(todo))
+			res.MissingIDs = append(res.MissingIDs, id)
 		}
+	}
 
+	todo := res.MissingIDs
+	if kind == streamRemove {
+		todo = res.PresentIDs
+	}
+
+	if kind == streamCheck || len(todo) == 0 {
 		return nil
 	}
 
-	return r.apply(ctx, todo, remove)
-}
+	r.mu.Lock()
+	r.out.sent = true // from here on, a lost reply may hide a write
+	r.mu.Unlock()
 
-// stagingAlive refuses to remove anything when the staging set is gone: it would make every member look unlisted.
-func (r *run) stagingAlive(ctx context.Context, staging *store.Ref) error {
-	n, _, err := r.writer.store.Count(ctx, staging, 1)
+	res.Changed, err = r.writer.store.Put(ctx, &r.seg.ref, todo, kind == streamRemove)
+
+	r.mu.Lock()
+	r.rep.Writes++
+	r.mu.Unlock()
+
 	if err != nil {
-		return fmt.Errorf("check the staged members: %w", err)
-	}
-
-	if n == 0 {
-		return ErrStagingLost
+		return fmt.Errorf("write a batch: %w", err)
 	}
 
 	return nil
 }
 
-// report hands ids to the callback of the call, one batch at a time.
-func (r *run) report(ids []string, remove bool) error {
-	hook := r.call.onAdded
-	if remove {
-		hook = r.call.onRemoved
-	}
-
-	if hook == nil {
-		return nil
+// deliver hands a result to the callback of the call, one at a time.
+func (r *run) deliver(res *BatchResult) {
+	if r.call.onBatch == nil {
+		return
 	}
 
 	r.cbMu.Lock()
 	defer r.cbMu.Unlock()
 
-	err := hook(ids)
-	if err != nil {
-		return fmt.Errorf("report the ids: %w", err)
-	}
-
-	return nil
+	r.call.onBatch(*res)
 }
 
 // inputBatches reads the input and gives the accepted ids in batches of the size of the writer. The batch slices are
@@ -300,43 +346,10 @@ func (r *run) inputBatches(ctx context.Context, src source) func(emit func([]str
 	}
 }
 
-// scanBatches reads a segment with the scan of the store and gives its ids in batches of the size of the writer.
-func (r *run) scanBatches(ctx context.Context, ref *store.Ref) func(emit func([]string) error) error {
-	size := r.writer.cfg.batch
-
-	return func(emit func([]string) error) error {
-		err := r.writer.store.Scan(ctx, ref, func(ids []string) error {
-			for chunk := range slices.Chunk(ids, size) {
-				err := emit(slices.Clone(chunk))
-				if err != nil {
-					return err
-				}
-			}
-
-			err := r.keepLock(ctx)
-			if err != nil {
-				return err
-			}
-
-			err = ctx.Err()
-			if err != nil {
-				return fmt.Errorf("stopped: %w", err)
-			}
-
-			return nil
-		})
-		if err != nil {
-			return fmt.Errorf("read the segment: %w", err)
-		}
-
-		return nil
-	}
-}
-
 // fan runs produce, which hands batches to emit, and gives each batch to one of the workers of the writer, which run
 // work up to the concurrency of the writer at once. emit waits for a free worker, so the producer is held back and at
 // most one batch for each worker plus the one it fills are in memory. The first error of a worker stops the producer
-// and the other workers, and is returned.
+// (no new batch is fed); the batches that run finish, and the error is returned.
 func (r *run) fan(
 	ctx context.Context,
 	produce func(emit func([]string) error) error,
@@ -367,7 +380,7 @@ func (r *run) fan(
 					continue // drain: the call is over
 				}
 
-				err := work(cctx, ids)
+				err := work(ctx, ids)
 				if err != nil {
 					fail(err)
 				}
@@ -394,4 +407,130 @@ func (r *run) fan(
 	}
 
 	return perr
+}
+
+// SetStream makes the members of the segment the given list, for a list that is too large to hold, as [Writer.Set]
+// does for the set layout and as [Writer.AddStream] does for the keys layout. Read the difference first.
+//
+// Set layout: the list is read once, a batch at a time, into a fresh key of this run (a name made of the run's own
+// token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a reader sees
+// the old list or the new one, never a part. When the call fails or its context ends the fresh key is removed and the
+// live segment is untouched. This one needs the lock of the segment for the whole run (the swap checks it), so it is
+// one writer at a time and its batches run one after the other; there are no per-batch results, and the Report holds
+// Read, Accepted and Swapped (the number of members that the swap added and removed is not known). A snapshot segment is
+// announced once, at the end; a lookup segment is not.
+//
+// Keys layout: there is no atomic swap, so the call is [Writer.AddStream]: it adds the members that are missing and
+// does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream] from a list of the ids
+// that you know are gone.
+//
+// Errors: as [Writer.Set] for the set layout, as [Writer.AddStream] for the keys layout.
+func (w *Writer) SetStream(
+	ctx context.Context, name string, members iter.Seq2[string, error], opts ...CallOption,
+) (*Report, error) {
+	seg, err := w.segment(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if seg.ref.Layout == LayoutKeys {
+		return w.AddStream(ctx, name, members, opts...)
+	}
+
+	src := newSeqSource(members)
+	defer src.stop()
+
+	r, err := w.begin(name, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	r.rep.Path = PathSwap
+
+	ctx, err = r.start(ctx)
+	if err != nil {
+		return r.rep, err
+	}
+
+	defer func() { _ = r.unlock(ctx) }()
+
+	err = r.streamSwap(ctx, src)
+
+	return r.rep, r.lostErr(err)
+}
+
+// streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in.
+func (r *run) streamSwap(ctx context.Context, src source) error {
+	var readErr error
+
+	ids := func(yield func(string) bool) {
+		for {
+			rec, err := r.nextRecord(ctx, src)
+			if errors.Is(err, io.EOF) {
+				return
+			}
+
+			if err != nil {
+				readErr = err
+
+				return
+			}
+
+			r.rep.Read++
+
+			id, reason := r.writer.accept(r.seg, &rec)
+			if reason != "" {
+				r.rep.Rejected.add(reason)
+
+				continue
+			}
+
+			r.rep.Accepted++
+
+			if !yield(id) {
+				return
+			}
+		}
+	}
+
+	if r.call.dryRun {
+		for range ids {
+		}
+
+		return readErr
+	}
+
+	err := r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
+	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
+		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
+		AllowEmpty: r.call.allowEmpty,
+	})
+	r.rep.Writes = writes
+
+	if readErr != nil {
+		r.dropPending(ctx)
+
+		return readErr
+	}
+
+	if err != nil {
+		if errors.Is(err, store.ErrMaybeChanged) {
+			r.out.sent, r.hold.unproven = true, true
+
+			return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
+		}
+
+		r.dropPending(ctx)
+
+		return fmt.Errorf("replace the members: %w", err)
+	}
+
+	r.rep.Swapped = true
+	r.pend.inherited = true // a swap is always announced: what it changed is not known
+
+	return r.signal(ctx)
 }

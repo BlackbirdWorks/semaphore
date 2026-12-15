@@ -127,7 +127,7 @@ const DefaultMaxLine = 64 * 1024
 // ErrLineTooLong is yielded by [Lines] for a line over its bound; the input ends there.
 var ErrLineTooLong = errors.New("segments: a line of the input is longer than the bound")
 
-// Lines turns a reader of ids, one on each line, into an input for [Writer.SetStream], [Writer.AddFrom] and
+// Lines turns a reader of ids, one on each line, into an input for [Writer.CheckStream], [Writer.AddStream], [Writer.RemoveStream], [Writer.AddFrom] and
 // [Writer.RemoveFrom] without holding more than one line: it trims the white space around each line (a CRLF ends a line
 // too) and skips the blank ones. A line longer than maxLine bytes (zero or less means [DefaultMaxLine]) ends the input
 // with [ErrLineTooLong]; so does an error of the reader, with its own text.

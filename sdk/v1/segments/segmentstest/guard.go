@@ -27,15 +27,11 @@ func mutatingMethods() []string {
 }
 
 // lockFreeMethods are the methods of the port that take no lease, by design: they read, or they are the lock itself
-// (Lock takes it, Renew pushes it for the token that holds it, Unlock compares the token), or they only judge a plan.
+// (Lock takes it, Renew pushes it for the token that holds it, Unlock compares the token), or they only judge a plan,
+// or they are Put, the write of a streamed call, which holds no lock while its batches run.
 func lockFreeMethods() []string {
-	return []string{"Check", "Contains", "Count", "Lock", "Meta", "Renew", "Scan", "Unlock", "Value"}
+	return []string{"Check", "Contains", "Count", "Lock", "Meta", "Put", "Renew", "Scan", "Unlock", "Value"}
 }
-
-// stagingMethods are the methods of the staging set of a streamed write. A staging set is not part of the segment (the
-// dump above cannot see it), and a store may have none ([store.ErrNoStaging]), so the guard table cannot hold a row of
-// them: the contract suite has a case of its own for the lock check of Stage.
-func stagingMethods() []string { return []string{"Stage", "Staging", "Unstage"} }
 
 // guardedMethods fails when the port has a method that is on neither list.
 func guardedMethods(t *testing.T) {
@@ -47,7 +43,7 @@ func guardedMethods(t *testing.T) {
 		have = append(have, method.Name)
 	}
 
-	want := slices.Concat(mutatingMethods(), lockFreeMethods(), stagingMethods())
+	want := slices.Concat(mutatingMethods(), lockFreeMethods())
 
 	slices.Sort(have)
 	slices.Sort(want)

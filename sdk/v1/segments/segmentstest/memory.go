@@ -669,78 +669,36 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	return meta, meta.Version > 0, nil
 }
 
-// stagingKey is the key of the staging set of a token: it lies beside the segment, as the Valkey adapter's does.
-func stagingKey(ref *store.Ref, token string) string { return ref.Key + ":stage:" + token }
-
-// Stage implements [store.Store]: the ids go to the staging set of the token, under the check of the lock.
-func (m *Memory) Stage(ctx context.Context, lease *store.Lease, ids []string, _ time.Duration) error {
-	defer m.runAfter("STAGE")
-
+// Put implements [store.Store]: it changes the members with no check of the lock.
+func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	err := m.enter(ctx, "STAGE", lease.Ref.Name)
+	err := m.enter(ctx, "PUT", ref.Name)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	err = m.guard(lease)
-	if err != nil {
-		return err
-	}
+	set := m.set(ref)
 
-	set := m.set(&store.Ref{Key: stagingKey(lease.Ref, lease.Token)})
+	var changed int64
+
 	for _, id := range ids {
-		set[id] = struct{}{}
-	}
+		_, present := set[id]
 
-	m.push(lease.Ref, lease.TTL)
+		switch {
+		case remove && present:
+			delete(set, id)
 
-	return nil
-}
+			changed++
+		case !remove && !present:
+			set[id] = struct{}{}
 
-// Staging implements [store.Store].
-func (*Memory) Staging(ref *store.Ref, token string) (*store.Ref, error) {
-	return &store.Ref{Name: ref.Name, Key: stagingKey(ref, token), Layout: store.LayoutSet}, nil
-}
-
-// StagingMembers returns the sorted members of the staging set of a token: empty when it does not exist.
-func (m *Memory) StagingMembers(ref *store.Ref, token string) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return m.sorted(&store.Ref{Key: stagingKey(ref, token)})
-}
-
-// StagingKeys returns how many staging sets exist, whoever's they are.
-func (m *Memory) StagingKeys() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	count := 0
-
-	for key := range m.members {
-		if strings.Contains(key, ":stage:") {
-			count++
+			changed++
 		}
 	}
 
-	return count
-}
-
-// Unstage implements [store.Store].
-func (m *Memory) Unstage(ctx context.Context, ref *store.Ref, token string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	err := m.enter(ctx, "UNSTAGE", ref.Name)
-	if err != nil {
-		return err
-	}
-
-	delete(m.members, stagingKey(ref, token))
-
-	return nil
+	return changed, nil
 }
 
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.
@@ -908,4 +866,20 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	m.metas[key] = rec
 
 	return rec.Version
+}
+
+// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
+func (m *Memory) Writes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	count := 0
+
+	for _, call := range m.calls {
+		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
+			count++
+		}
+	}
+
+	return count
 }

@@ -137,7 +137,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 
 | Call | What it does |
 |---|---|
-| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`); `SetStream` does the same for a list too large for memory (see [Large lists](#large-lists)) |
+| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`); the streamed calls are for a list too large for memory (see [Large lists](#large-lists)) |
 | `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
@@ -240,12 +240,20 @@ segment resolver:
 
 ## Large lists
 
-For a list that is too large to read into memory (a file of 100 MB of ids), use `SetStream`, `AddFrom` and `RemoveFrom`
-with `segments.Lines`. The writer reads the list once, a batch at a time, and never loads the segment whole either.
+For a list that is too large to read into memory (a file of 100 MB of ids), use the streamed calls. Each one reads the
+list once, cuts it into batches, runs up to `Concurrency` batches at once, and checks each batch in the store in one
+round trip.
+
+| Call | What it does |
+|---|---|
+| `CheckStream` | Says, for each batch, which ids are members and which are not. Writes nothing and takes no lock |
+| `AddStream` | Checks each batch, then adds the ids that are missing |
+| `RemoveStream` | Checks each batch, then removes the ids that are members |
+| `SetStream` | Makes the segment the list. The SDK picks the way from the definition (see below) |
 
 ```go
 writer, err := segments.New(store, defs,
-	segments.WithBatchSize(1000), // ids in one batch and one round trip, default 1000
+	segments.WithBatchSize(1000), // ids in one batch, default 1000
 	segments.WithConcurrency(4),  // batches at once, default 4, 1 runs them one after the other
 )
 
@@ -255,33 +263,35 @@ if err != nil {
 }
 defer f.Close()
 
-// look first: counts only, and the ids go to files, a batch at a time
-added, _ := os.Create("added.txt")
-removed, _ := os.Create("removed.txt")
-
-rep, err := writer.SetStream(ctx, "vip", segments.Lines(f, 0), segments.WithDryRun(),
-	segments.WithOnAdded(segments.LinesTo(added)), segments.WithOnRemoved(segments.LinesTo(removed)))
-fmt.Println(rep.Added, rep.Removed, rep.Unchanged)
-
-// then do it: open the file again and run the same call without WithDryRun
+rep, err := writer.AddStream(ctx, "vip", segments.Lines(f, 0),
+	segments.WithOnBatch(func(res segments.BatchResult) {
+		log.Printf("batch %d: %d ids, %d new, %d already there, %d added in %s",
+			res.Index, res.Size, len(res.MissingIDs), len(res.PresentIDs), res.Changed, res.Duration)
+	}))
+fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
 ```
 
-- What stays in memory: one batch for each worker, plus the one being read: at most `BatchSize` times (`Concurrency` + 1) ids.
-  The report holds counts only, never ids.
-- `segments.Lines` trims each line, skips blank lines and accepts CRLF. A line over the bound (64 KiB by default) ends the
-  input with `ErrLineTooLong`.
-- `SetStream` works in two phases:
-  - It records the list in one temporary key (a staging set) in the slot of the segment, one round trip for each batch.
-  - It then compares the segment with it page by page: it adds what is missing first, then removes what is not listed.
-- The temporary key expires after an hour at most and is removed at the end of the call, also when the call fails or its
-  context ends. A dry run uses it too, so a dry run takes the lock of the segment.
-- What readers see while it runs:
-  - A listed member that is in the segment stays there: adds come before removes.
-  - A `lookup` segment changes in place, batch by batch.
-  - A `snapshot` segment is announced once, at the end, and only when something changed.
-- A call that fails or is cancelled can be run again: it ends in the same state. The first error stops the other batches
-  and is returned with the counts of what was done.
-- DynamoDB has no staging set: `SetStream` returns `store.ErrNoStaging` there. `AddFrom` and `RemoveFrom` work.
+- Per batch you get a `BatchResult`: its index, size, the ids that were present and missing (at most one batch of
+  ids, which the SDK does not keep), the count it changed, its duration and its error. Results arrive out of order
+  when `Concurrency` is above 1, and your function is never called by two batches at once.
+- The return value is the totals (`Batches`, `Added`, `Removed`, `Unchanged` for the ids that were present, `Missing`,
+  `Failed`) and the first error.
+- Memory: at most `BatchSize` times (`Concurrency` + 1) ids. `segments.Lines` trims each line, skips blank lines and
+  takes CRLF; a line over its bound (64 KiB by default) ends the input with `ErrLineTooLong`.
+- `SetStream` on a `set` layout segment loads the list into a fresh key of the run and swaps it in at once, so a reader
+  sees the old list or the new one. A failed run leaves the segment as it was. It holds the lock for the run, runs one
+  batch after the other and gives no per-batch result.
+- `SetStream` on a `keys` layout segment is `AddStream`: it adds what is missing and does not remove the members that the
+  list does not name. Remove those with `RemoveStream`.
+- No lock is held while `CheckStream`, `AddStream` and `RemoveStream` run their batches. Two writers on one segment at
+  the same time interleave, and each member ends as the last of them left it; run the call again to converge. The lock is
+  taken for a moment at the start (the pending mark) and at the end (the announcement): a `snapshot` segment is announced
+  once, at the end, and only when something changed; a `lookup` segment is not.
+- A failed batch stops new batches, lets the running ones finish and returns the error with the totals so far. Every
+  batch is safe to repeat, so run the same call again. An id named twice in one batch is checked once; in two batches,
+  twice.
+- DynamoDB cannot write without a lock: `AddStream` and `RemoveStream` return `store.ErrNoUnlockedWrite` there (use
+  `AddFrom` and `RemoveFrom`), and `CheckStream` works.
 
 ## What a call returns
 
@@ -611,7 +621,7 @@ every command is a client span.
 - Against a real Valkey and a real Valkey cluster (container tests): the store contract for both layouts, and a relay
   resolver and provider reading what the writer wrote. A lookup change and a snapshot change are seen within one
   metadata interval (5 s); a hand edit needs the version raised, or waits for the cache time.
-- Streamed calls (`SetStream`): against the in-memory store; the staging set against the store contract of Valkey, a Valkey cluster and Redis; a 50,000-member `SetStream` of both layouts against a real Valkey node.
+- Streamed calls: against the in-memory store; the unlocked write against the store contract of Valkey, a Valkey cluster and Redis; 50,000 members through the streamed calls, both layouts, against a real Valkey node.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
 - Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
   Redis sentinel set are not tested.

@@ -34,7 +34,7 @@ type run struct {
 	pend    markState
 	chunk   []string
 	mu      sync.Mutex // guards the fields that the workers of a streamed call change: rep, planned, out, hold, pend
-	cbMu    sync.Mutex // serialises the callbacks of a streamed call
+	cbMu    sync.Mutex // serialises the batch results of a streamed call
 	stale   int64
 	kind    modeState
 	out     sendState
@@ -77,10 +77,9 @@ type markState struct {
 // (Bump) and record (a record of the bridge) are never both true; keyDone is meaningful only with record, and
 // settleRecord turns record and keyDone off when it adopts the mark of another writer.
 type modeState struct {
-	force    bool // the call is an explicit announcement: the version key is written for a lookup segment too
-	record   bool // the call records a change that was made elsewhere: it ends its own mark only
-	streamed bool // the call is a [Writer.SetStream]: a dry run takes the lock too, for its staging set
-	keyDone  bool // the change that the call records wrote the version key itself, so the call does not write it again
+	force   bool // the call is an explicit announcement: the version key is written for a lookup segment too
+	record  bool // the call records a change that was made elsewhere: it ends its own mark only
+	keyDone bool // the change that the call records wrote the version key itself, so the call does not write it again
 }
 
 // count is a number of members that may be unknown.

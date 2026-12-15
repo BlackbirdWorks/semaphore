@@ -466,58 +466,44 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}, true, nil
 }
 
-// Stage implements [store.Store]: the batch goes to the temporary key of the token (the one an import would use, in the
-// slot of the segment) by the stage script, which checks the lock in the same step and pushes the expiry of both.
-func (s *Store) Stage(ctx context.Context, lease *store.Lease, ids []string, ttl time.Duration) error {
-	err := lease.Check()
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
-	}
-
+// Put implements [store.Store]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check of
+// the lock.
+func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	if len(ids) == 0 {
-		return nil
+		return 0, nil
 	}
 
-	keys, err := keysOf(lease.Ref, lease.Token)
+	if ref.Layout == store.LayoutKeys {
+		keys := make([]string, len(ids))
+		for i, id := range ids {
+			keys[i] = ref.Key + id
+		}
+
+		var total int64
+
+		for chunk := range slices.Chunk(keys, keysChunk) {
+			done, err := s.writeKeys(ctx, chunk, remove)
+			total += done
+
+			if err != nil {
+				return total, err
+			}
+		}
+
+		return total, nil
+	}
+
+	cmd := s.client.B().Sadd().Key(ref.Key).Member(ids...).Build()
+	if remove {
+		cmd = s.client.B().Srem().Key(ref.Key).Member(ids...).Build()
+	}
+
+	changed, err := s.client.Do(ctx, cmd).AsInt64()
 	if err != nil {
-		return err
+		return 0, storeErr("SADD", err)
 	}
 
-	_, result, err := s.admin.StageAdd(ctx, keys.Lock, keys.Tmp, lease.Token, ids, ttl, lease.TTL, true)
-	if err != nil {
-		return fmt.Errorf("stage: %w", err)
-	}
-
-	if result != segmentadmin.Staged {
-		return fmt.Errorf("stage: %w", store.ErrLockNotHeld)
-	}
-
-	return nil
-}
-
-// Staging implements [store.Store].
-func (*Store) Staging(ref *store.Ref, token string) (*store.Ref, error) {
-	keys, err := keysOf(ref, token)
-	if err != nil {
-		return nil, err
-	}
-
-	return &store.Ref{Name: ref.Name, Key: keys.Tmp, Layout: store.LayoutSet}, nil
-}
-
-// Unstage implements [store.Store].
-func (s *Store) Unstage(ctx context.Context, ref *store.Ref, token string) error {
-	keys, err := keysOf(ref, token)
-	if err != nil {
-		return err
-	}
-
-	_, _, err = s.admin.Unlink(ctx, keys.Tmp)
-	if err != nil {
-		return fmt.Errorf("unstage: %w", err)
-	}
-
-	return nil
+	return changed, nil
 }
 
 // countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the

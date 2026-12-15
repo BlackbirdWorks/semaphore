@@ -111,13 +111,7 @@ func New(client API, table string) (*Store, error) {
 	return out, nil
 }
 
-// Stage implements [store.Store]: this store has no staging set, so a streamed write is [store.ErrNoStaging].
-func (*Store) Stage(context.Context, *store.Lease, []string, time.Duration) error {
-	return store.ErrNoStaging
+// Put implements [store.Store]: this store has no write without a lock, so a streamed write is [store.ErrNoUnlockedWrite].
+func (*Store) Put(context.Context, *store.Ref, []string, bool) (int64, error) {
+	return 0, store.ErrNoUnlockedWrite
 }
-
-// Staging implements [store.Store].
-func (*Store) Staging(*store.Ref, string) (*store.Ref, error) { return nil, store.ErrNoStaging }
-
-// Unstage implements [store.Store]: there is nothing to remove.
-func (*Store) Unstage(context.Context, *store.Ref, string) error { return nil }
