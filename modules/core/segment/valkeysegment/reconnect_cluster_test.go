@@ -127,7 +127,7 @@ const lazyRefreshMax = time.Second
 //
 // So the rig stops what makes a dial fail, and lets the refreshes run out while the connections are open: with every
 // dial answered at once, a refresh that is already asleep, or that a dial in flight fails and starts, ends in one
-// that succeeds and starts none, so the wait of one handshake (the dial in flight) and one longest sleep (the refresh
+// that succeeds and starts none, so the wait of one handshake, at most the connect timeout of the dialer (the dial in flight) and one longest sleep (the refresh
 // that it starts) is the end of them all. Then the client is closed, with nothing in flight.
 func (r *shardRig) close() {
 	r.slow.Store(false)
@@ -138,7 +138,7 @@ func (r *shardRig) close() {
 	}
 
 	synctest.Wait()
-	time.Sleep(r.handshake + lazyRefreshMax)
+	time.Sleep(min(r.handshake, valkey.DefaultDialTimeout) + lazyRefreshMax)
 	synctest.Wait()
 
 	r.client.Close()
@@ -160,8 +160,15 @@ func (r *shardRig) dial(ctx context.Context, addr string, handshake time.Duratio
 			return nil, fmt.Errorf("dial %s: %w", addr, net.ErrClosed)
 		}
 
+		// a connect that nobody ends still ends at the connect timeout of the dialer (a refresh of valkey-go dials
+		// under a context that has no end)
+		timeout := time.NewTimer(valkey.DefaultDialTimeout)
+		defer timeout.Stop()
+
 		select {
 		case <-time.After(handshake):
+		case <-timeout.C:
+			return nil, fmt.Errorf("handshake: %w", context.DeadlineExceeded)
 		case <-ctx.Done():
 			return nil, fmt.Errorf("handshake: %w", ctx.Err())
 		}
@@ -649,6 +656,9 @@ func TestProvider_Shutdown_ReleasesTheCallsThatWaitForAReconnect(t *testing.T) {
 				"%s ended with the class of the shutdown: %v", calls[i].name, errs[i])
 		}
 
-		assert.Zero(t, time.Since(started), "all of them returned at once")
+		// A call that the gate holds returns at once. One that found a dial of valkey-go in flight (a refresh of the
+		// topology dials under a context that has no end, and every other caller waits for it with no context at
+		// all: mux.go, _pipe) waits for that dial, which the connect timeout of the dialer ends.
+		assert.LessOrEqual(t, time.Since(started), valkey.DefaultDialTimeout, "all of them returned")
 	})
 }
