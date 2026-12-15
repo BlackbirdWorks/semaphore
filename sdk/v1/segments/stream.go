@@ -488,8 +488,8 @@ func (w *Writer) SetStream(
 }
 
 // streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in.
-// Each batch also asks the live key which of its ids are members (the counts of the swap), and the live count is read before
-// the swap: Removed is that count less the ids that stay.
+// Each batch also asks the live key which of its ids are members (the counts of the swap), and the live count is
+// read before the swap: Removed is that count less the ids that stay.
 func (r *run) streamSwap(ctx context.Context, src source) error {
 	var failed inputFailure
 
