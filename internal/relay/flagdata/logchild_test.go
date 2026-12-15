@@ -134,6 +134,7 @@ func TestLogs_AFileProblemOfAFlagSetNamesTheSetAndWhatIsServed(t *testing.T) {
 	require.Len(t, lines, 1)
 
 	assert.Contains(t, lines[0], `"flagSet":"one"`)
-	assert.Contains(t, lines[0], `"serving":"the file is not served until it is fixed, the other files of the flag set are served"`)
+	assert.Contains(t, lines[0],
+		`"serving":"the file is not served until it is fixed, the other files of the flag set are served"`)
 	assert.NotContains(t, lines[0], "the flag set is not served")
 }
