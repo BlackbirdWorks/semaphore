@@ -160,3 +160,16 @@ func statusValue(status segment.Status) any {
 
 	return ""
 }
+
+// MetadataDefaultRule is the response metadata key of an OFREP answer that the default rule gave after the targeting
+// rules of the flag were evaluated and none matched.
+const MetadataDefaultRule = "semaphore_defaultRule"
+
+// WithDefaultRule adds the MetadataDefaultRule key to the metadata of an answer. The map of an answer can be shared by
+// every answer of its flag (see CopyMetadata), so the key is written into a copy.
+func WithDefaultRule(metadata map[string]any) map[string]any {
+	metadata = CopyMetadata(metadata, 1)
+	metadata[MetadataDefaultRule] = true
+
+	return metadata
+}

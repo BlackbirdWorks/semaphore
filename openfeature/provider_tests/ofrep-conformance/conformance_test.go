@@ -236,7 +236,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			},
 		},
 		{
-			name:       "default rule fallback maps to STATIC",
+			name:       "default rule fallback maps to TARGETING_MATCH",
 			targetURL:  baseURL,
 			flagKey:    flagSemver,
 			body:       `{"context":{"targetingKey":"user-1","version":"10.0.0-2"}}`,
@@ -244,7 +244,7 @@ func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 			wantFields: map[string]any{
 				jsonKeyField:    flagSemver,
 				jsonValueField:  false,
-				jsonReasonField: reasonStatic,
+				jsonReasonField: reasonTargetMatch,
 			},
 		},
 		{
@@ -563,12 +563,12 @@ func conformanceBulk(t *testing.T, hns *harness) {
 			},
 		},
 		{
-			name:            "bulk default rule fallback maps to STATIC",
+			name:            "bulk default rule fallback maps to TARGETING_MATCH",
 			targetURL:       baseURL,
 			body:            `{"context":{"targetingKey":"user-1","gofeatureflag":{"flagList":["bool_targeting_match"]}}}`,
 			wantStatus:      http.StatusOK,
 			wantFlagKeys:    []string{flagBoolMatch},
-			wantReasonByKey: map[string]string{flagBoolMatch: reasonStatic},
+			wantReasonByKey: map[string]string{flagBoolMatch: reasonTargetMatch},
 		},
 		{
 			name:                "bulk individual flag error item",
@@ -723,12 +723,12 @@ disabled_flag:
 			wantBulkReason: reasonStatic,
 		},
 		{
-			name:           "engine DEFAULT maps to STATIC",
+			name:           "engine DEFAULT maps to TARGETING_MATCH",
 			flagKey:        "default_rule_flag",
 			contextJSON:    `{"context":{"targetingKey":"user-1","tier":"free"}}`,
 			wantStatus:     http.StatusOK,
-			wantReason:     reasonStatic,
-			wantBulkReason: reasonStatic,
+			wantReason:     reasonTargetMatch,
+			wantBulkReason: reasonTargetMatch,
 		},
 		{
 			name:           "engine TARGETING_MATCH maps to TARGETING_MATCH",

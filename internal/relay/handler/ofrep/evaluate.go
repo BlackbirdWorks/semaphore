@@ -329,6 +329,12 @@ func (h *EvaluateCtrl) singleMetadata(
 	metadata := flagValue.Metadata
 	owned := flagValue.MetadataOwned
 
+	if defaultRule {
+		// before the keys below: they write into the copy
+		metadata = flagstate.WithDefaultRule(metadata)
+		owned = true
+	}
+
 	if flagValue.Cacheable {
 		if !owned {
 			metadata = flagstate.CopyMetadata(metadata, cacheableKeys)
@@ -340,15 +346,6 @@ func (h *EvaluateCtrl) singleMetadata(
 		}
 
 		metadata[LegacyMetadataCacheable] = true
-	}
-
-	if defaultRule {
-		if !owned {
-			metadata = flagstate.CopyMetadata(metadata, 1)
-			owned = true
-		}
-
-		metadata[MetadataDefaultRule] = true
 	}
 
 	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
@@ -543,7 +540,7 @@ const (
 	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
 	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
 	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
-	MetadataDefaultRule = "semaphore_defaultRule"
+	MetadataDefaultRule = flagstate.MetadataDefaultRule
 	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
 	// providers read it, so it is still sent next to MetadataCacheable.
 	LegacyMetadataCacheable = "gofeatureflag_cacheable"
@@ -707,8 +704,7 @@ func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) map[string]any {
 
 	if val.Reason == flagdef.ReasonDefault {
 		// the map of a state can be shared by its flag: the key goes into a copy
-		metadata = flagstate.CopyMetadata(metadata, 1)
-		metadata[MetadataDefaultRule] = true
+		metadata = flagstate.WithDefaultRule(metadata)
 	}
 
 	return documentMetadata(metadata, false)
