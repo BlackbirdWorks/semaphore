@@ -44,18 +44,46 @@ import (
 
 // Deps are the injected dependencies of a [Core]. Every field is optional.
 type Deps struct {
-	// Tracing are the OpenTelemetry providers that the clients of the core are built with (the AWS clients, the
-	// segment stores, the poll passes and the event accelerator). The zero value is tracing off: nothing is
-	// instrumented.
-	Tracing tracing.Providers
-	// Hooks are the hooks of the reconcile engine.
-	Hooks flagruntime.Hooks
-	// StateFS is the file system of the cache directory; nil is the real one.
-	StateFS statedir.FS
+	// Logger receives the logs of every part; nil discards them.
+	Logger *slog.Logger
 	// Registerer receives the collector of the events; nil registers nothing.
 	Registerer prometheus.Registerer
 	// Scheduler replaces the timer of the polling loop of the change source (tests drive the passes with it).
 	Scheduler polling.Scheduler
+	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
+	SegmentWait segmentruntime.Wait
+	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
+	Jitter func() float64
+	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
+	TunePolling func(*polling.Config)
+	// StateFS is the file system of the cache directory; nil is the real one.
+	StateFS statedir.FS
+	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
+	NewManager events.NewManagerFunc
+	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
+	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
+	Now func() time.Time
+	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
+	// [poller.Wait]. A test drives the ticks with it.
+	ScheduleWait poller.Waiter
+	// UsageTicks ends a usage window at each value received instead of at the flush interval of the exporters of usage
+	// records, see [events.RuntimeConfig.UsageTicks]; a test drives the windows with it.
+	UsageTicks <-chan time.Time
+	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
+	Broadcast func(flagruntime.Change)
+	// Hooks are the hooks of the reconcile engine.
+	Hooks flagruntime.Hooks
+	// Secrets reads the secrets of the file (environment and files).
+	Secrets bootstrap.LoadOptions
+	// TuneAccelerator changes the configuration of the event accelerator after it was made from the bootstrap file (a
+	// test replaces its timer and its jitter source).
+	TuneAccelerator func(*eventaccel.Config)
+	// Tracing are the OpenTelemetry providers that the clients of the core are built with (the AWS clients, the
+	// segment stores, the poll passes and the event accelerator). The zero value is tracing off: nothing is
+	// instrumented.
+	Tracing tracing.Providers
+	// Connection options for the factory (an HTTP client or round tripper, an observer).
+	Connection []connection.Option
 	// HTTPTransport is the transport under the requests of the http, github, gitlab, bitbucket, googleStorage,
 	// azureBlobStorage and kubernetesConfigMap flag sources and of the webhook notifier and exporter. It is for tests
 	// (they serve the calls from memory): no setting of the bootstrap file reaches it, and it replaces the transport of
@@ -63,37 +91,9 @@ type Deps struct {
 	// while it is set. The tracing wrapper stays around it. Nil, the production value, is the transport of each client,
 	// as it was.
 	HTTPTransport http.RoundTripper
-	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
-	// [poller.Wait]. A test drives the ticks with it.
-	ScheduleWait poller.Waiter
-	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
-	Jitter func() float64
-	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
-	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
-	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
-	Now func() time.Time
-	// Logger receives the logs of every part; nil discards them.
-	Logger *slog.Logger
-	// UsageTicks ends a usage window at each value received instead of at the flush interval of the exporters of usage
-	// records, see [events.RuntimeConfig.UsageTicks]; a test drives the windows with it.
-	UsageTicks <-chan time.Time
-	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
-	Broadcast func(flagruntime.Change)
-	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
-	TunePolling func(*polling.Config)
 	// MongoDialer opens connections for the mongodb flag source. It is for tests (they connect over an in-memory pipe
 	// inside a synctest bubble). Nil, the production value, uses the default dialer of the MongoDB driver.
 	MongoDialer func(ctx context.Context, network, address string) (net.Conn, error)
-	// TuneAccelerator changes the configuration of the event accelerator after it was made from the bootstrap file (a
-	// test replaces its timer and its jitter source).
-	TuneAccelerator func(*eventaccel.Config)
-	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
-	SegmentWait segmentruntime.Wait
-	// Secrets reads the secrets of the file (environment and files).
-	Secrets bootstrap.LoadOptions
-	// Connection options for the factory (an HTTP client or round tripper, an observer).
-	Connection []connection.Option
 	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
 	// type fail [New] with [segmentstore.ErrDuplicateKind].
 	SegmentKinds       []segmentstore.Kind
