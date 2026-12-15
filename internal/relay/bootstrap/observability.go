@@ -43,12 +43,12 @@ type Tracing struct {
 	// (http.request.header.<lowercase name>) and keys of the flag metadata (flagEvaluation.metadata.<key>). A flag
 	// can add its own entries to these. Read when the relay starts.
 	SpanAttributes SpanAttributes `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
-	// TrustCaller makes the server spans join the trace of the caller: the incoming traceparent is the parent, the
+	// TrustedCaller makes the server spans join the trace of the caller: the incoming traceparent is the parent, the
 	// tracestate and the baggage are taken, and the client is the right-most X-Forwarded-For entry. Off by default: a
 	// caller on the internet is untrusted, its traceparent is a span link of a new trace, its tracestate and baggage
 	// are dropped and the client is the connection peer. Turn it on when a gateway or mesh that you control sets these
 	// headers and the relay is reachable through it only.
-	TrustCaller bool `json:"trustCaller,omitzero" validate:"-" yaml:"trustCaller,omitempty"`
+	TrustedCaller bool `json:"trustedCaller,omitzero" validate:"-" yaml:"trustedCaller,omitempty"`
 }
 
 // SpanAttributes is the span attribute setup of the bootstrap: the entries of every evaluation span, and the header

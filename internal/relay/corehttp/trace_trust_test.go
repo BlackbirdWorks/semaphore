@@ -90,7 +90,7 @@ type trustRig struct {
 type trustRigOptions struct {
 	sampler     sdktrace.Sampler
 	logger      *slog.Logger
-	trustCaller bool
+	trustedCaller bool
 }
 
 func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
@@ -128,7 +128,7 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 
 	srv, err := corehttp.New(source, &corehttp.Config{
 		Settings: &api.Settings{
-			MonitoringPort: opsPort, Telemetry: opentelemetry.Settings{TrustCaller: opts.trustCaller},
+			MonitoringPort: opsPort, Telemetry: opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
 		},
 		Streams: rig.streams, Metrics: metrics, Readiness: rig.ready, Logger: opts.logger,
 	}, api.WithTracing(provider, providers.Propagator))
@@ -181,7 +181,7 @@ func clientAddress(span sdktrace.ReadOnlySpan) string {
 }
 
 // What the relay believes of the caller: by default nothing (the caller may be anyone on the internet), with
-// observability.tracing.trustCaller everything a gateway sets. The rows go through the real handler of both listeners
+// observability.tracing.trustedCaller everything a gateway sets. The rows go through the real handler of both listeners
 // on a real server, and the admin refresh makes a call with the instrumented client of the relay while it serves.
 func TestTracing_TrustOfTheCaller(t *testing.T) {
 	t.Parallel()
@@ -189,20 +189,20 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 	tests := []struct {
 		name        string
 		wantClient  string
-		trustCaller bool
+		trustedCaller bool
 		ops         bool
 	}{
 		{name: "main listener untrusted caller", wantClient: peer},
-		{name: "main listener trusted caller", trustCaller: true, wantClient: lastForwarded},
+		{name: "main listener trusted caller", trustedCaller: true, wantClient: lastForwarded},
 		{name: "ops listener untrusted caller", ops: true, wantClient: peer},
-		{name: "ops listener trusted caller", trustCaller: true, ops: true, wantClient: lastForwarded},
+		{name: "ops listener trusted caller", trustedCaller: true, ops: true, wantClient: lastForwarded},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newTrustRig(t, &trustRigOptions{trustCaller: tt.trustCaller})
+			rig := newTrustRig(t, &trustRigOptions{trustedCaller: tt.trustedCaller})
 			target, key := rig.mainURL+pathOFREPBulk, tenantKey
 
 			if tt.ops {
@@ -215,7 +215,7 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			server := rig.serverSpans(t)[0]
 			assert.Equal(t, tt.wantClient, clientAddress(server), "the address of the client")
 
-			if tt.trustCaller {
+			if tt.trustedCaller {
 				assert.Equal(t, callerTraceID, server.SpanContext().TraceID().String(), "the trace of the caller")
 				assert.Equal(t, callerSpanID, server.Parent().SpanID().String(), "a child of the caller")
 				assert.True(t, server.Parent().IsRemote())
@@ -243,7 +243,7 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			sent := down.header.Get("Traceparent")
 			assert.Contains(t, sent, server.SpanContext().TraceID().String(), "the call is in the trace of the server")
 
-			if tt.trustCaller {
+			if tt.trustedCaller {
 				assert.Equal(t, callerBaggage, down.header.Get("Baggage"), "the baggage of the caller flows")
 				assert.Equal(t, callerState, down.header.Get("Tracestate"))
 
@@ -283,7 +283,7 @@ func (b *syncBuffer) String() string {
 }
 
 // A caller that sends a sampled traceparent cannot make the relay sample (and so cannot raise the volume and the cost
-// of the traces) unless trustCaller says that the caller is a gateway of the operator: the relay samples nothing of
+// of the traces) unless trustedCaller says that the caller is a gateway of the operator: the relay samples nothing of
 // its own (ratio 0), and the call that it makes while it serves the request carries the decision in its traceparent.
 // The trace id of the log line of the request is the id of its own trace, never one that the caller chose.
 func TestTracing_CallerSampling(t *testing.T) {
@@ -292,11 +292,11 @@ func TestTracing_CallerSampling(t *testing.T) {
 	tests := []struct {
 		name          string
 		wantSampled   string
-		trustCaller   bool
+		trustedCaller   bool
 		wantCallerLog bool
 	}{
 		{name: "untrusted caller", wantSampled: "-00"},
-		{name: "trusted caller", trustCaller: true, wantSampled: "-01", wantCallerLog: true},
+		{name: "trusted caller", trustedCaller: true, wantSampled: "-01", wantCallerLog: true},
 	}
 
 	for _, tt := range tests {
@@ -309,7 +309,7 @@ func TestTracing_CallerSampling(t *testing.T) {
 			require.NoError(t, err)
 
 			rig := newTrustRig(t, &trustRigOptions{
-				trustCaller: tt.trustCaller, logger: logger.Slog,
+				trustedCaller: tt.trustedCaller, logger: logger.Slog,
 				sampler: sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0)),
 			})
 

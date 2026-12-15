@@ -56,8 +56,8 @@ func Test_Tracing(t *testing.T) {
 		wantRecord string
 		wantStatus int
 		wantError  bool
-		// trustCaller is observability.tracing.trustCaller: the span joins the trace of the caller.
-		trustCaller bool
+		// trustedCaller is observability.tracing.trustedCaller: the span joins the trace of the caller.
+		trustedCaller bool
 		// withFlags serves a flag set: without one the endpoints that need it answer 500.
 		withFlags bool
 	}{
@@ -70,7 +70,7 @@ func Test_Tracing(t *testing.T) {
 			wantRecord:  fixtures.LogMessageSuccess,
 			wantStatus:  http.StatusOK,
 			withFlags:   true,
-			trustCaller: true,
+			trustedCaller: true,
 		},
 		{
 			name:       "huma operation",
@@ -125,7 +125,7 @@ func Test_Tracing(t *testing.T) {
 			conf := testConfig(t)
 			// a successful request is not logged at the default level: the debug level logs everything.
 			conf.settings.Debug = true
-			conf.settings.Telemetry.TrustCaller = tt.trustCaller
+			conf.settings.Telemetry.TrustedCaller = tt.trustedCaller
 
 			if tt.withFlags {
 				conf.flags = newDefaultFlags(t, nil)
@@ -159,7 +159,7 @@ func Test_Tracing(t *testing.T) {
 			callerTrace := "4bf92f3577b34da6a3ce929d0e0e4736"
 			callerSpan := "00f067aa0e0e0e0e"
 
-			if tt.trustCaller {
+			if tt.trustedCaller {
 				assert.Equal(t, callerTrace, span.SpanContext().TraceID().String(), "the trace of the caller")
 				assert.Equal(t, callerSpan, span.Parent().SpanID().String(), "a child of the caller")
 				assert.Empty(t, span.Links())

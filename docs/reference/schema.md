@@ -290,7 +290,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.tracing.spanAttributes.flagMetadata` | list of string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.refusedHeaders` | list of string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.requestHeaders` | list of string |  |  | restart |  |  |
-| `observability.tracing.trustCaller` | boolean |  |  | restart |  |  |
+| `observability.tracing.trustedCaller` | boolean |  |  | restart |  |  |
 | `segments` | object |  |  | restart |  |  |
 | `segments.lru` | object |  |  | restart |  |  |
 | `segments.lru.maxEntries` | integer |  |  | restart | at least 1 |  |
