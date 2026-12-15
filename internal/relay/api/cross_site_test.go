@@ -60,7 +60,7 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 			status: http.StatusOK,
 		},
 		metricsName:       {method: http.MethodGet, path: metricsPath, status: http.StatusOK},
-		"instance info": {method: http.MethodGet, path: info, status: http.StatusOK},
+		"instance info":   {method: http.MethodGet, path: info, status: http.StatusOK},
 		"profiler index":  {method: http.MethodGet, path: debugPprof, status: http.StatusOK},
 		"profiler sample": {method: http.MethodGet, path: pprofCmdline, status: http.StatusOK},
 		"swagger page":    {method: http.MethodGet, path: swaggerIndexHTML, status: http.StatusOK},
@@ -78,10 +78,10 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 			unchanged := outcome{status: target.status, noSniff: nosniff}
 
 			sites := map[string]outcome{
-				"no header":   unchanged,
-				"same-origin": unchanged,
-				"same-site":   unchanged,
-				"none":        unchanged,
+				"no header":    unchanged,
+				"same-origin":  unchanged,
+				"same-site":    unchanged,
+				"none":         unchanged,
 				crossSiteValue: refused,
 			}
 
