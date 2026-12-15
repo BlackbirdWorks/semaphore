@@ -31,6 +31,8 @@ func (r *segRecorder) Snapshot() resolver.Stats { return r.counters.Snapshot() }
 
 func (r *segRecorder) ObserveBreaker(ev resolver.BreakerEvent) { r.counters.ObserveBreaker(ev) }
 
+func (r *segRecorder) ObserveStoreFailure() { r.counters.ObserveStoreFailure() }
+
 func (r *segRecorder) ObserveCall(obs resolver.CallObservation) { //nolint:gocritic // hugeParam: by value
 	r.counters.ObserveCall(obs)
 

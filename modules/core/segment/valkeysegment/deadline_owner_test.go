@@ -25,6 +25,7 @@ type tripped chan resolver.BreakerEvent
 func (tripped) ObserveCall(resolver.CallObservation)       {}
 func (tripped) ObserveSegment(resolver.SegmentObservation) {}
 func (b tripped) ObserveBreaker(ev resolver.BreakerEvent)  { b <- ev }
+func (tripped) ObserveStoreFailure()                       {}
 
 const ownerBound = 100 * time.Millisecond
 
