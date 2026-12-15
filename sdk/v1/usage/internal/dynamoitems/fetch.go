@@ -244,15 +244,18 @@ func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
 
 launch:
 	for _, task := range tasks {
-		// a select picks at random among the cases that are ready: without this check a task could still start after
-		// the cancel when a slot is free
-		if ctx.Err() != nil {
-			break launch
-		}
-
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
+			break launch
+		}
+
+		// a select picks at random among the cases that are ready, so a free slot can win over a cancel that is
+		// already visible: look again once the slot is held. A task that starts then held its slot before the cancel was
+		// visible, so after a cancel no more tasks run than there are slots.
+		if ctx.Err() != nil {
+			<-slots
+
 			break launch
 		}
 

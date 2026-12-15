@@ -396,36 +396,78 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 }
 
 // batch is the lookups of one evaluation that go to one group: where they are in the whole, a copy of them for the
-// call, and what the call returned.
+// call, what the call returned, and the call itself while it waits for its store.
 type batch struct {
-	err   error
-	group *viewGroup
-	idx   []int
-	sub   []segment.Lookup
+	err      error
+	group    *viewGroup
+	inflight *resolver.Inflight
+	idx      []int
+	sub      []segment.Lookup
 }
 
 // containsAll asks the connections of one evaluation at the same time and waits for all of them: the wait is the
-// longest of them, not the sum. The first batch runs on the calling goroutine, each other one on a goroutine of its own
-// (at most one per group). A panic of a store client is the error of its batch, so the wait is always released. Each
-// goroutine writes only its own batch.
+// longest of them, not the sum. Every group first answers from its cache and starts its call to the store (on the
+// calling goroutine: a cache hit costs no goroutine), then the calls that wait for a store are waited for: the first
+// on the calling goroutine, each other one on a goroutine of its own. With fewer than two such calls no goroutine
+// starts. A panic of a store client is the error of its batch, so the wait is always released. Each goroutine writes
+// only its own batch.
 func containsAll(ctx context.Context, batches []batch) {
-	var wg sync.WaitGroup
+	waiting := 0
 
-	run := func(one *batch) {
-		err := panicguard.Call(ctx, "segment lookups", func() {
-			one.err = one.group.bind.res.Contains(ctx, one.sub)
-		})
-		if err != nil {
-			one.err = err
+	for n := range batches {
+		one := &batches[n]
+
+		one.inflight, one.err = one.group.bind.res.Begin(ctx, one.sub)
+		if one.inflight != nil {
+			waiting++
 		}
 	}
 
-	for n := 1; n < len(batches); n++ {
-		wg.Go(func() { run(&batches[n]) })
+	switch waiting {
+	case 0:
+	case 1:
+		for n := range batches {
+			if batches[n].inflight != nil {
+				waitOne(ctx, &batches[n])
+			}
+		}
+	default:
+		waitAll(ctx, batches)
+	}
+}
+
+// waitAll waits for the calls that wait for a store: the first on the calling goroutine, each other on its own.
+func waitAll(ctx context.Context, batches []batch) {
+	var wg sync.WaitGroup
+
+	first := -1
+
+	for n := range batches {
+		one := &batches[n]
+		if one.inflight == nil {
+			continue
+		}
+
+		if first < 0 {
+			first = n
+
+			continue
+		}
+
+		wg.Go(func() { waitOne(ctx, one) })
 	}
 
-	run(&batches[0])
+	waitOne(ctx, &batches[first])
 	wg.Wait()
+}
+
+func waitOne(ctx context.Context, one *batch) {
+	err := panicguard.Call(ctx, "segment lookups", func() {
+		one.err = one.inflight.Wait(ctx)
+	})
+	if err != nil {
+		one.err = err
+	}
 }
 
 // Health returns the number of served segments that are healthy, then the number whose store failed on the last call

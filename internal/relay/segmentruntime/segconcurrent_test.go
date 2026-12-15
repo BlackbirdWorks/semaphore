@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -115,6 +116,43 @@ func multiView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmentr
 	})
 
 	built, err := builder.Build(context.Background(), viewContent(tb, strings.Join(doc, "")))
+	require.NoError(tb, err)
+
+	builder.Commit(built)
+
+	return built.Runtime.FlagSets["a"].Segments.View
+}
+
+// objectsView is a view of the segments s0..s(2n-1) like [multiView], each one in a segments object of its own, so the
+// two segments of a connection are two groups on that connection.
+func objectsView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmentruntime.View {
+	tb.Helper()
+
+	table := segmentruntime.StoreTable{}
+	objects := objs{"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML))}
+	names := make([]string, 0, 2*conns)
+
+	for c := range conns {
+		name := fmt.Sprintf("c%d", c)
+		table[name] = segmentruntime.Store{Kind: kindRedis, Capabilities: bothStore()}
+
+		for k := range 2 {
+			object := fmt.Sprintf("object%d", 2*c+k)
+			names = append(names, object)
+			objects[object] = segObj(segHeader + fmt.Sprintf(
+				"  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*c+k, name))
+		}
+	}
+
+	objects[setsName] = setsObj(tb, flagspec.FlagSet{
+		Name: "a", Sources: src("f1"), SegmentSources: names, APIKeys: []string{keyA},
+	})
+
+	builder := flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{
+		SegmentStores: table, Segments: &segmentruntime.Env{Binder: binder},
+	})
+
+	built, err := builder.Build(context.Background(), content(1, objects))
 	require.NoError(tb, err)
 
 	builder.Commit(built)
@@ -334,28 +372,46 @@ func TestViewContains_DifferentialAgainstTheModel(t *testing.T) {
 }
 
 // BenchmarkViewContains is the cost of the lookups of one evaluation: on one connection (the common path) and on two,
-// with a round trip of a fixed time on each store (the delay is real time here).
+// with a round trip of a fixed time on each store (the delay is real time here). A "hits" case asks the same ids each
+// time, so the cache of the resolver answers all of them and no store is called; a "groups" case puts the two segments
+// of a connection in two segments objects.
 func BenchmarkViewContains(b *testing.B) {
 	for _, bench := range []struct {
-		name  string
-		conns int
-		delay time.Duration
+		name   string
+		conns  int
+		delay  time.Duration
+		hits   bool
+		groups bool
 	}{
 		{name: "one connection", conns: 1},
 		{name: "two connections", conns: 2},
 		{name: "one connection 1ms", conns: 1, delay: time.Millisecond},
 		{name: "two connections 1ms", conns: 2, delay: time.Millisecond},
+		{name: "one connection hits", conns: 1, hits: true},
+		{name: "two connections hits", conns: 2, hits: true},
+		{name: "one connection two groups hits", conns: 1, hits: true, groups: true},
+		{name: "one connection two groups", conns: 1, groups: true},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
 			binder := &multiBinder{stores: newStores(bench.conns, bench.delay), bound: time.Second}
-			view := multiView(b, bench.conns, binder)
+
+			build := multiView
+			if bench.groups {
+				build = objectsView
+			}
+
+			view := build(b, bench.conns, binder)
 			lookups := make([]segment.Lookup, 2*bench.conns)
 
 			b.ReportAllocs()
 
 			for n := 0; b.Loop(); n++ {
+				if bench.hits {
+					n = 0
+				}
+
 				for k := range lookups {
-					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", 2*(k/2)), ID: fmt.Sprintf("u%d-%d", n, k)}
+					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", n, k)}
 				}
 
 				_ = view.Contains(context.Background(), lookups)
@@ -437,3 +493,77 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 		})
 	}
 }
+
+// Only a connection whose lookups the cache cannot answer costs a round trip and a wait: a warm connection is answered
+// from the cache beside a cold one, and a second evaluation of the same ids calls no store at all. Two segments objects
+// on one connection are two groups, each with its own round trip, as before.
+func TestViewContains_WarmConnectionsCostNoRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	const delay = 3 * time.Millisecond
+
+	tests := []struct {
+		name       string
+		build      func(testing.TB, int, segmentruntime.Binder) *segmentruntime.View
+		warm       []segment.Lookup
+		ask        []segment.Lookup
+		wantTrips  map[string]int64
+		wantWaited time.Duration
+	}{
+		{
+			name: "both connections warm", build: multiView,
+			warm:       []segment.Lookup{{Segment: "s0", ID: "a"}, {Segment: "s2", ID: "b"}},
+			ask:        []segment.Lookup{{Segment: "s0", ID: "a"}, {Segment: "s2", ID: "b"}},
+			wantTrips:  map[string]int64{},
+			wantWaited: 0,
+		},
+		{
+			name: "one connection warm, the other cold", build: multiView,
+			warm:       []segment.Lookup{{Segment: "s0", ID: "a"}},
+			ask:        []segment.Lookup{{Segment: "s0", ID: "a"}, {Segment: "s2", ID: "b"}},
+			wantTrips:  map[string]int64{"c1": 1},
+			wantWaited: delay,
+		},
+		{
+			name: "two groups on one connection, both cold", build: objectsView,
+			ask:        []segment.Lookup{{Segment: "s0", ID: "a"}, {Segment: "s1", ID: "b"}},
+			wantTrips:  map[string]int64{"c0": 2},
+			wantWaited: delay,
+		},
+		{
+			name: "two groups on one connection, one warm", build: objectsView,
+			warm:       []segment.Lookup{{Segment: "s0", ID: "a"}},
+			ask:        []segment.Lookup{{Segment: "s0", ID: "a"}, {Segment: "s1", ID: "b"}},
+			wantTrips:  map[string]int64{"c0": 1},
+			wantWaited: delay,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				stores := newStores(2, delay)
+				view := tt.build(t, 2, &multiBinder{stores: stores, bound: time.Second})
+
+				if len(tt.warm) > 0 {
+					require.NoError(t, view.Contains(t.Context(), slicesClone(tt.warm)))
+				}
+
+				before := tripsOf(stores)
+				lookups := slicesClone(tt.ask)
+
+				started := time.Now()
+				err := view.Contains(t.Context(), lookups)
+
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantWaited, time.Since(started))
+				assert.Equal(t, tt.wantTrips, tripsSince(stores, before))
+				assert.Equal(t, wantStates(lookups), statesOf(lookups))
+			})
+		})
+	}
+}
+
+func slicesClone(in []segment.Lookup) []segment.Lookup { return append([]segment.Lookup(nil), in...) }

@@ -1348,10 +1348,37 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 }
 
 func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
+	in, err := r.Begin(ctx, lookups)
+	if in == nil {
+		return err
+	}
+
+	return in.Wait(ctx)
+}
+
+// Inflight is a call of [Resolver.Begin] that waits for the store.
+type Inflight struct {
+	start   time.Time
+	res     *Resolver
+	lookups []segment.Lookup
+	pend    []pending
+	refusal error
+	obs     CallObservation
+	accs    segAccs
+}
+
+// Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
+// store for the others, without waiting for it. It returns nil when the call
+// does not wait (every lookup was answered, or the call failed before the store): the call is complete and the error
+// is its result. Otherwise the Inflight is the rest of the call: Wait ends it and returns its result, and must be
+// called once, with the same context. Starting the
+// calls of several resolvers first and waiting for them afterwards makes the wait the longest of the calls, not their
+// sum, and a call that every cache answered costs no goroutine.
+func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflight, error) {
 	start := r.now()
 
 	if len(lookups) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	// a state that the caller left in the slice never survives a failure
@@ -1368,7 +1395,7 @@ func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
 	if r.closed {
 		r.admit.RUnlock()
 
-		return ErrClosed
+		return nil, ErrClosed
 	}
 
 	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
@@ -1376,14 +1403,27 @@ func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
 	r.admit.RUnlock()
 
 	if err == nil && len(pend) > 0 {
-		err = waitFor(ctx, lookups, pend, &accs)
-		if err == nil && refusal != nil {
-			err = refusal
-		}
+		return &Inflight{
+			res: r, start: start, lookups: lookups, pend: pend, refusal: refusal, obs: obs, accs: accs,
+		}, nil
 	}
 
 	if r.observer != nil {
 		r.report(lookups, &obs, &accs, err, start)
+	}
+
+	return nil, err
+}
+
+// Wait is the second half of [Resolver.Contains]: it waits for the store and returns the result of the call.
+func (in *Inflight) Wait(ctx context.Context) error {
+	err := waitFor(ctx, in.lookups, in.pend, &in.accs)
+	if err == nil && in.refusal != nil {
+		err = in.refusal
+	}
+
+	if in.res.observer != nil {
+		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start)
 	}
 
 	return err
