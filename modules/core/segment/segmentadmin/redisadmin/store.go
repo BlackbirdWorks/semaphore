@@ -337,53 +337,16 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	scanCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var (
-		mu    sync.Mutex
-		first error
-	)
-
-	// fail keeps the first error, whoever meets it, and stops the others: what they report after it is its echo
-	fail := func(err error) {
-		mu.Lock()
-		defer mu.Unlock()
-
-		if first == nil {
-			first = err
-
-			cancel()
-		}
-	}
+	run := &keyScan{cancel: cancel}
 
 	each := func(_ context.Context, node *redis.Client) error {
+		name := "scan of node " + node.Options().Addr
+
 		var scanErr error
 
-		panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() {
+		panicErr := panicguard.Call(scanCtx, name, func() {
 			scanErr = scanRedis(scanCtx, node, prefix, func(keys []string) error {
-				mu.Lock()
-				defer mu.Unlock()
-
-				if first != nil {
-					return first
-				}
-
-				// the error of visit is kept before mu is let go: another master that takes mu next must see it, or it
-				// would call visit again after the failure; a panic of visit is that error too, caught here
-				var visitErr error
-
-				panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() {
-					visitErr = visit(keys)
-				})
-				if panicErr != nil {
-					visitErr = panicErr
-				}
-
-				if visitErr != nil {
-					first = visitErr
-
-					cancel()
-				}
-
-				return visitErr
+				return run.visit(scanCtx, name, visit, keys)
 			})
 		})
 		if panicErr != nil {
@@ -391,7 +354,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 		}
 
 		if scanErr != nil {
-			fail(scanErr)
+			run.fail(scanErr)
 		}
 
 		return scanErr
@@ -407,7 +370,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 			err = client.ForEachMaster(scanCtx, each)
 		})
 		if panicErr != nil {
-			fail(panicErr)
+			run.fail(panicErr)
 		}
 	case *redis.Client:
 		err = each(scanCtx, client)
@@ -415,11 +378,64 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 		return fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
 	}
 
-	mu.Lock()
-	defer mu.Unlock()
+	return run.result(err)
+}
 
-	if first != nil {
-		return first
+// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock that serialises visit.
+type keyScan struct {
+	cancel context.CancelFunc
+	first  error
+	mu     sync.Mutex
+}
+
+// fail keeps the first error and stops the others: what they report after it is its echo.
+func (k *keyScan) fail(err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	k.failLocked(err)
+}
+
+func (k *keyScan) failLocked(err error) {
+	if k.first == nil {
+		k.first = err
+
+		k.cancel()
+	}
+}
+
+// visit calls the visit of the caller, one master at a time. The error of visit (and its panic, which is that error
+// too) is kept before the lock is let go: another master that takes the lock next must see it, or it would call visit
+// again after the failure.
+func (k *keyScan) visit(ctx context.Context, name string, visit func(keys []string) error, keys []string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.first != nil {
+		return k.first
+	}
+
+	var visitErr error
+
+	panicErr := panicguard.Call(ctx, name, func() { visitErr = visit(keys) })
+	if panicErr != nil {
+		visitErr = panicErr
+	}
+
+	if visitErr != nil {
+		k.failLocked(visitErr)
+	}
+
+	return visitErr
+}
+
+// result is the first error, or the one the call ended with.
+func (k *keyScan) result(err error) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.first != nil {
+		return k.first
 	}
 
 	return err
