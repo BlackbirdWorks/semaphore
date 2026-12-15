@@ -698,3 +698,6 @@ func anys(ids []string) []any {
 
 	return out
 }
+
+// Concurrency implements [store.Store]: no preference, the writer decides.
+func (*Store) Concurrency() int { return 0 }

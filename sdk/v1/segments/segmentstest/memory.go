@@ -883,3 +883,6 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 
 	return rec.Version
 }
+
+// Concurrency implements [store.Store]: no preference, the writer decides.
+func (*Memory) Concurrency() int { return 0 }

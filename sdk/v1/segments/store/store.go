@@ -226,6 +226,10 @@ type Writer interface {
 	// clears it (see [MetaWrite.ClearPending]), so a writer that dies in between leaves the mark for the next call to
 	// find. A writer that lost the lock can no longer touch the mark: it stays for the next writer or a bump.
 	SetPending(ctx context.Context, lease *Lease, key, id string) (previous string, err error)
+	// Concurrency is how many batches of a streamed call the store takes at once when the caller sets no number
+	// ([segments.WithConcurrency]): 0 leaves it to the writer. A store whose batches can conflict with each other
+	// (DynamoDB transactions that touch one item, counts that two batches both read before either writes) answers 1.
+	Concurrency() int
 	// ClearPending removes the pending mark if, and only if, it holds the id and the lease holds a live lock.
 	ClearPending(ctx context.Context, lease *Lease, key, id string) error
 }
