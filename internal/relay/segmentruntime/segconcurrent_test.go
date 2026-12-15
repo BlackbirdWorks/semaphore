@@ -12,11 +12,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // connStore is the store client of one connection: it answers after delay (the clock of the bubble) and counts its round
@@ -324,6 +329,72 @@ func BenchmarkViewContains(b *testing.B) {
 
 				_ = view.Contains(context.Background(), lookups)
 			}
+		})
+	}
+}
+
+// The span of a batch whose lookup hit its bound has the status Error with the description "timeout" and the result
+// "timeout"; a batch that failed for another reason says "failed". The span of the request that holds it keeps its status:
+// a degraded answer is still a 200.
+func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		stall           bool
+		wantResult      string
+		wantStatus      codes.Code
+		wantDescription string
+	}{
+		{name: "the bound fired", stall: true, wantResult: "timeout", wantStatus: codes.Error, wantDescription: "timeout"},
+		{name: "answered", wantResult: "answered", wantStatus: codes.Unset},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				recorder := tracetest.NewSpanRecorder()
+				provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+				stores := newStores(1, time.Millisecond)
+				stores["c0"].stall = tt.stall
+
+				t.Cleanup(func() { close(stores["c0"].release) })
+
+				table := segmentruntime.StoreTable{"c0": {Kind: kindRedis, Capabilities: bothStore()}}
+				env := &segmentruntime.Env{
+					Binder: &multiBinder{stores: stores, bound: 10 * time.Millisecond}, Traced: true,
+					Tracing: tracing.Providers{TracerProvider: provider},
+				}
+				builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: table, Segments: env})
+				built, err := builder.Build(
+					t.Context(), viewContent(t, segHeader+"  - name: s0\n    connection: c0\n    mode: lookup\n"),
+				)
+				require.NoError(t, err)
+
+				builder.Commit(built)
+
+				view := built.Runtime.FlagSets["a"].Segments.View
+
+				ctx, request := provider.Tracer("test").Start(t.Context(), "request")
+				lookups := []segment.Lookup{{Segment: "s0", ID: "x"}}
+				_ = view.Fetch(ctx, lookups)
+
+				request.End()
+
+				ended := recorder.Ended()
+				require.Len(t, ended, 2)
+
+				lookup, parent := ended[0], ended[1]
+
+				assert.Equal(t, "segmentLookups", lookup.Name())
+				assert.Equal(t, tt.wantStatus, lookup.Status().Code)
+				assert.Equal(t, tt.wantDescription, lookup.Status().Description)
+				assert.Contains(t, lookup.Attributes(), attribute.String("semaphore.segment.result", tt.wantResult))
+				assert.Equal(t, parent.SpanContext().SpanID(), lookup.Parent().SpanID(), "a child of the request")
+				assert.Equal(t, codes.Unset, parent.Status().Code, "the request span is not marked")
+			})
 		})
 	}
 }

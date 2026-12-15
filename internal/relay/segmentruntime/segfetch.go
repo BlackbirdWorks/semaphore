@@ -2,6 +2,7 @@ package segmentruntime
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -30,7 +31,8 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 const spanName = "segmentLookups"
 
 // describeSpan describes the span of a batch. The attributes are the connections (names of the bootstrap file) and
-// counts, never a segment, an identifier or the text of an error.
+// counts, never a segment, an identifier or the text of an error. A batch that a deadline ended (the bound of the
+// connection or the call timeout) has the result "timeout" and the status description "timeout".
 func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err error) {
 	if !span.IsRecording() {
 		return
@@ -47,6 +49,10 @@ func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err e
 	result := "answered"
 
 	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		result = "timeout"
+
+		span.SetStatus(codes.Error, "timeout")
 	case err != nil:
 		result = "failed"
 
