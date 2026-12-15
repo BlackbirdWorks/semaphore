@@ -289,6 +289,13 @@ func TestLines(t *testing.T) {
 		{name: "blank lines and spaces", input: "\n a \n\n\t\nb\n", want: []string{"a", "b"}},
 		{name: "crlf", input: "a\r\nb\r\n", want: []string{"a", "b"}},
 		{name: "empty", input: "", want: nil},
+		{name: "a line of the bound itself", input: "abcd\nab", maxLine: 4, want: []string{"abcd", "ab"}},
+		{name: "the bound itself, crlf", input: "abcd\r\nab\r\n", maxLine: 4, want: []string{"abcd", "ab"}},
+		{name: "the bound itself, no break at the end", input: "ab\nabcd", maxLine: 4, want: []string{"ab", "abcd"}},
+		{
+			name: "one byte over the bound at the end", input: "ab\nabcde", maxLine: 4, want: []string{"ab"},
+			wantErr: segments.ErrLineTooLong,
+		},
 		{
 			name: "a line over the bound", input: "ab\nabcdefgh\nzz\n", maxLine: 4, want: []string{"ab"},
 			wantErr: segments.ErrLineTooLong,
@@ -671,4 +678,80 @@ func TestWriter_SetStream_dryEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), rep.Removed)
 	assert.Equal(t, numbered(0, 4), mem.Members(refOf(segVIP)))
+}
+
+// TestWriter_SetStream_repeatHidesNothing: an id that two batches name counts as present twice, and a swap that drops
+// a member is still counted as a removal and announced.
+func TestWriter_SetStream_repeatHidesNothing(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segVIP), "a", "b")
+
+	rep, err := newWriter(t, mem, segments.WithBatchSize(1)).SetStream(instantCtx(t), segVIP, list([]string{"a", "a"}))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), rep.Removed)
+	assert.NotEmpty(t, rep.Announced)
+	assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+}
+
+// TestWriter_streams_cancelAtTheEnd: a context that ends as the input ends gives an error or a report that holds every
+// accepted id; never a success that dropped the last batch.
+func TestWriter_streams_cancelAtTheEnd(t *testing.T) {
+	t.Parallel()
+
+	for range 50 {
+		ctx, cancel := context.WithCancel(instantCtx(t))
+
+		input := func(yield func(string, error) bool) {
+			for _, id := range []string{"a", "b", "c", "d"} {
+				if !yield(id, nil) {
+					return
+				}
+			}
+
+			cancel()
+		}
+
+		rep, err := newWriter(t, segmentstest.NewMemory(), segments.WithBatchSize(2), segments.WithConcurrency(2)).
+			CheckStream(ctx, segPlain, iter.Seq2[string, error](input))
+		if err == nil {
+			assert.Equal(t, int64(4), rep.Missing, "a success holds every id")
+		}
+
+		cancel()
+	}
+}
+
+// TestWriter_streams_failureStopsTheInput: after a batch fails the input is not read to its end.
+func TestWriter_streams_failureStopsTheInput(t *testing.T) {
+	t.Parallel()
+
+	const tail = 200_000
+
+	mem := segmentstest.NewMemory()
+	mem.Fail("CONTAINS", 1)
+
+	var pulled int
+
+	input := func(yield func(string, error) bool) {
+		for _, id := range []string{"a", "b"} {
+			if !yield(id, nil) {
+				return
+			}
+		}
+
+		for range tail {
+			pulled++
+
+			if !yield("", nil) { // not an id: the record is rejected and no batch is cut from it
+				return
+			}
+		}
+	}
+
+	_, err := newWriter(t, mem, segments.WithBatchSize(2), segments.WithConcurrency(1)).
+		CheckStream(instantCtx(t), segPlain, iter.Seq2[string, error](input))
+	require.ErrorIs(t, err, segmentstest.ErrInjected)
+	assert.Less(t, pulled, tail, "the rest of the input was not read")
 }

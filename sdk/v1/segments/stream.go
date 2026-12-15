@@ -32,8 +32,8 @@ type BatchResult struct {
 	MissingIDs []string
 	// Duration is how long the batch took, from its check to its end.
 	Duration time.Duration
-	// Index is the number of the batch, from zero, in the order the input was cut. Under concurrency results arrive
-	// out of order.
+	// Index is the number of the batch, from zero, given as a worker starts it: one number for each batch, never
+	// repeated. Under concurrency results arrive out of order, and a batch that was cut later may start first.
 	Index int
 	// Size is the number of ids that the batch was cut with, repeated ids included.
 	Size int
@@ -41,7 +41,8 @@ type BatchResult struct {
 	Present int
 	Missing int
 	// Added is how many members the batch added ([Writer.AddStream]), Removed how many it removed
-	// ([Writer.RemoveStream]); both are zero for [Writer.CheckStream].
+	// ([Writer.RemoveStream]). For [Writer.CheckStream] and a dry run they are what the real call would change (the
+	// ids that are missing, the ids that are present).
 	Added   int64
 	Removed int64
 }
@@ -137,7 +138,7 @@ func (w *Writer) streamed(
 
 	index := 0
 
-	runErr := r.fan(ctx, r.inputBatches(ctx, src), func(ctx context.Context, ids []string) error {
+	runErr := r.fan(ctx, r.inputBatches(src), func(ctx context.Context, ids []string) error {
 		r.mu.Lock()
 		at := index
 		index++
@@ -287,6 +288,14 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 	r.mu.Unlock()
 
 	changed, err := r.writer.store.Put(ctx, &r.seg.ref, todo, kind == streamRemove)
+	if errors.Is(err, store.ErrNoUnlockedWrite) {
+		// a refusal, not a lost reply: nothing was sent, so there is nothing to announce or to call partial
+		r.mu.Lock()
+		r.out.sent = r.rep.Writes > 0
+		r.mu.Unlock()
+
+		return fmt.Errorf("write a batch: %w", err)
+	}
 	if kind == streamRemove {
 		res.Removed = changed
 	} else {
@@ -330,10 +339,10 @@ func (r *run) deliver(res *BatchResult) {
 
 // inputBatches reads the input and gives the accepted ids in batches of the size of the writer. The batch slices are
 // the callee's own: a new one is made for each.
-func (r *run) inputBatches(ctx context.Context, src source) func(emit func([]string) error) error {
+func (r *run) inputBatches(src source) func(ctx context.Context, emit func([]string) error) error {
 	size := r.writer.cfg.batch
 
-	return func(emit func([]string) error) error {
+	return func(ctx context.Context, emit func([]string) error) error {
 		batch := make([]string, 0, size)
 
 		for {
@@ -380,12 +389,12 @@ func (r *run) inputBatches(ctx context.Context, src source) func(emit func([]str
 }
 
 // fan runs produce, which hands batches to emit, and gives each batch to one of the workers of the writer, which run
-// work up to the concurrency of the writer at once. emit waits for a free worker, so the producer is held back and at
+// work up to the concurrency of the writer at once. produce gets a context that ends when a worker fails. emit waits for a free worker, so the producer is held back and at
 // most one batch for each worker plus the one it fills are in memory. The first error of a worker stops the producer
 // (no new batch is fed); the batches that run finish, and the error is returned.
 func (r *run) fan(
 	ctx context.Context,
-	produce func(emit func([]string) error) error,
+	produce func(ctx context.Context, emit func([]string) error) error,
 	work func(ctx context.Context, ids []string) error,
 ) error {
 	cctx, cancel := context.WithCancelCause(ctx)
@@ -438,7 +447,7 @@ func (r *run) fan(
 		}
 	}
 
-	perr := produce(emit)
+	perr := produce(cctx, emit)
 
 	close(batch)
 	wg.Wait()
@@ -447,7 +456,12 @@ func (r *run) fan(
 		return first
 	}
 
-	return perr
+	if perr != nil {
+		return perr
+	}
+
+	// a call that ended while the input still had batches ends with the cause, never as a success that dropped them
+	return context.Cause(cctx)
 }
 
 // SetStream makes the members of the segment the given list, for a list that is too large to hold, as [Writer.Set]
@@ -460,7 +474,9 @@ func (r *run) fan(
 // run's own token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a
 // reader sees the old list or the new one, never a part. The swap moves the old set aside under a key that expires and
 // the fresh key into its place in one step, then frees the old set with UNLINK, so a large set does not stall the
-// server. When the call fails or its context ends the fresh key is removed and the live segment is untouched. This
+// server. When the call fails before the swap or its context ends, the fresh key is removed and the live segment is
+// untouched; when only the announcement after a confirmed swap fails, the error matches [ErrNotAnnounced]: call
+// [Writer.Bump]. This
 // path needs the lock of the segment for the whole run (the swap checks it): one writer at a time, and its batches run
 // one after the other, so there are no per-batch results.
 //
@@ -569,6 +585,8 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	r.rep.Swapped = true
 	r.swapCounts(&counts, before)
 
+	r.exactRemoved(ctx, before)
+
 	return r.complete(ctx)
 }
 
@@ -579,6 +597,22 @@ func (r *run) swapCounts(counts *swapCounts, before int64) {
 	r.rep.Added, r.rep.Missing = counts.missing, counts.missing
 	r.rep.Present, r.rep.Unchanged = counts.present, counts.present
 	r.rep.Removed = max(before-counts.present, 0)
+}
+
+// exactRemoved makes Removed exact when no id of the list was missing from the live segment: then the list is a part of
+// the old members, and what the swap removed is the old count less the new one. It is what keeps a repeat across two
+// batches (which counts a present id twice) from hiding a change: a swap that removed members is announced.
+func (r *run) exactRemoved(ctx context.Context, before int64) {
+	if r.rep.Added != 0 {
+		return
+	}
+
+	after, _, err := r.writer.store.Count(ctx, &r.seg.ref, math.MaxInt)
+	if err != nil {
+		return // the counts stay approximate; the swap is done
+	}
+
+	r.rep.Removed = max(before-after, 0)
 }
 
 // drySwap counts what a swap would do and writes nothing: no lock, no mark, no fresh key.

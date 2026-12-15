@@ -139,9 +139,17 @@ func Lines(reader io.Reader, maxLine int) iter.Seq2[string, error] {
 
 	return func(yield func(string, error) bool) {
 		scan := bufio.NewScanner(reader)
-		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine)
+		// the scanner needs room for the line break after a line of maxLine bytes (CR LF is two): the bound itself is
+		// checked on the line
+		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine+2)
 
 		for scan.Scan() {
+			if len(scan.Bytes()) > maxLine {
+				yield("", ErrLineTooLong)
+
+				return
+			}
+
 			line := strings.TrimSpace(scan.Text())
 			if line == "" {
 				continue

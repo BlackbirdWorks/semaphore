@@ -1344,3 +1344,17 @@ func TestStore_Put(t *testing.T) {
 		})
 	}
 }
+
+// TestStore_AddStream_refused: the store cannot write without a lock, so the streamed add says so and is not a partial
+// write: nothing was sent, nothing is announced.
+func TestStore_AddStream_refused(t *testing.T) {
+	t.Parallel()
+
+	u := newUnit(t)
+
+	rep, err := u.writer(t).AddStream(instantCtx(t), segSet, func(yield func(string, error) bool) { yield("a", nil) })
+	require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
+	require.NotErrorIs(t, err, segments.ErrPartial)
+	assert.Zero(t, rep.Added)
+	assert.Empty(t, u.members(t, segSet))
+}

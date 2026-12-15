@@ -543,6 +543,10 @@ func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bo
 	}
 
 	if err != nil {
+		if remove {
+			return 0, storeErr("SREM", err)
+		}
+
 		return 0, storeErr("SADD", err)
 	}
 

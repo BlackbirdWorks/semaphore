@@ -282,7 +282,12 @@ rep, err := writer.AddStream(ctx, "vip", segments.Lines(f, 0),
 		log.Printf("batch %d: %d ids, %d missing, %d present, %d added in %s",
 			res.Index, res.Size, res.Missing, res.Present, res.Added, res.Duration)
 	}))
-fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
+if rep != nil { // nil when the call was refused before it touched the store
+	fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed) // the totals so far, also after an error
+}
+if err != nil {
+	return err // run the same call again: every batch is safe to repeat
+}
 ```
 
 - With `WithDryRun()` every call does its checks and writes nothing: no member, no key, no version bump, no lock. Its
@@ -304,13 +309,16 @@ fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
   - A dry run writes nothing, so it counts the id as missing in both batches.
 - Per batch you get a `BatchResult`: its index, size, `Present`, `Missing`, `Added` and `Removed` counts, the ids that
   were present and missing (at most one batch of ids, which the SDK does not keep), its duration and its error. Results arrive out of order
-  when `Concurrency` is above 1, and your function is never called by two batches at once.
+  when `Concurrency` is above 1 (a batch is numbered as a worker starts it),
+  and your function is never called by two batches at once.
 - The return value is the totals (`Batches`, `Present`, `Missing`, `Added`, `Removed`, `Failed`) and the first error.
   `CheckStream` reports `Added` as what `AddStream` would add.
-- Memory: at most `BatchSize` times (`Concurrency` + 1) ids. `segments.Lines` trims each line, skips blank lines and
+- Memory: at most `BatchSize` times (`Concurrency` + 1) ids. (DynamoDB replaces a `set` layout segment in one item, so
+  the whole list is held for that call and the size limit of an item applies.) `segments.Lines` trims each line, skips blank lines and
   takes CRLF; a line over its bound (64 KiB by default) ends the input with `ErrLineTooLong`.
 - `SetStream` on a `set` layout segment loads the list into a fresh key of the run and swaps it in at once, so a reader
-  sees the old list or the new one. A failed run leaves the segment as it was. It holds the lock for the run, runs one
+  sees the old list or the new one. A run that fails before the swap leaves the segment as it was. If only the
+  announcement after the swap fails, the error matches `ErrNotAnnounced`: call `Bump`. It holds the lock for the run, runs one
   batch after the other and gives no per-batch result.
   - The swap moves the old set aside (it expires on its own) and puts the new one in its place in one step, then frees
     the old one with `UNLINK`: a large set does not stall the server.

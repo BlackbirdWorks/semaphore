@@ -500,6 +500,10 @@ func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bo
 
 	changed, err := s.client.Do(ctx, cmd).AsInt64()
 	if err != nil {
+		if remove {
+			return 0, storeErr("SREM", err)
+		}
+
 		return 0, storeErr("SADD", err)
 	}
 
