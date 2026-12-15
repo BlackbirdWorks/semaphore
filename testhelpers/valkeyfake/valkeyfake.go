@@ -743,14 +743,16 @@ func (s *Store) step(name string, args []string) faultReply {
 // arguments than its handler reads, or arguments of a shape that it does not expect, is answered with an error as a
 // server answers it, and the connection stays up; a panic in the goroutine of a connection would end the whole test
 // binary.
-func (s *Store) applySafely(name string, args []string) (reply string) {
-	defer func() {
-		if recover() != nil {
-			reply = "-ERR wrong number of arguments for '" + strings.ToLower(name) + "' command\r\n"
-		}
+func (s *Store) applySafely(name string, args []string) string {
+	reply := "-ERR wrong number of arguments for '" + strings.ToLower(name) + "' command\r\n"
+
+	func() {
+		defer func() { _ = recover() }()
+
+		reply = s.apply(name, args)
 	}()
 
-	return s.apply(name, args)
+	return reply
 }
 
 func (s *Store) roleReply() string {
@@ -1323,34 +1325,44 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	args := make([]string, 0, count)
 
 	for range count {
-		header, readErr := reader.ReadString('\n')
-		if readErr != nil {
-			return nil, fmt.Errorf("read: %w", readErr)
+		arg, argErr := readBulk(reader)
+		if argErr != nil {
+			return nil, argErr
 		}
 
-		if !strings.HasPrefix(header, "$") {
-			return nil, errProtocol
-		}
-
-		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
-		if sizeErr != nil || size < 0 || size > maxWordBytes {
-			return nil, errProtocol
-		}
-
-		// read what the client sends, not what it says it will send: a length that lies allocates nothing
-		buf, err := io.ReadAll(io.LimitReader(reader, int64(size)+crlfLen))
-		if err != nil {
-			return nil, fmt.Errorf("read: %w", err)
-		}
-
-		if len(buf) != size+crlfLen {
-			return nil, fmt.Errorf("read: %w", io.ErrUnexpectedEOF)
-		}
-
-		args = append(args, string(buf[:size]))
+		args = append(args, arg)
 	}
 
 	return args, nil
+}
+
+// readBulk reads one bulk string of a command.
+func readBulk(reader *bufio.Reader) (string, error) {
+	header, err := reader.ReadString('\n')
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	if !strings.HasPrefix(header, "$") {
+		return "", errProtocol
+	}
+
+	size, err := strconv.Atoi(strings.TrimSpace(header[1:]))
+	if err != nil || size < 0 || size > maxWordBytes {
+		return "", errProtocol
+	}
+
+	// read what the client sends, not what it says it will send: a length that lies allocates nothing
+	buf, err := io.ReadAll(io.LimitReader(reader, int64(size)+crlfLen))
+	if err != nil {
+		return "", fmt.Errorf("read: %w", err)
+	}
+
+	if len(buf) != size+crlfLen {
+		return "", fmt.Errorf("read: %w", io.ErrUnexpectedEOF)
+	}
+
+	return string(buf[:size]), nil
 }
 
 // faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang

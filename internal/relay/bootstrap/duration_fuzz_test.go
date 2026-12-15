@@ -14,15 +14,17 @@ import (
 
 // delaySpelling is the text form the schema promises for a duration (the pattern of the generated schema, without the
 // lookahead that Go regular expressions lack).
-var delaySpelling = regexp.MustCompile(`^\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`)
+var delaySpelling = regexp.MustCompile(`^\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|[µμ]s|ms|s|m|h))+$`)
+
+const tagString = "!!str"
 
 const durationSection = "version: 2\n"
 
 // FuzzDurationText holds the readers of a duration of the bootstrap file (a positive Duration, a Delay that may be
 // zero, a Retention that may be zero) and the two shutdown variables to: no panic; a text that is accepted gives a
 // value of the sign the type promises (above zero, or not below zero) whose text form reads back to the same value;
-// a text that is accepted is a spelling of the schema or a plain zero; and the shutdown variables never give a value past ten minutes, or a negative one, to a
-// loaded configuration.
+// a text that is accepted is a spelling of the schema or a plain zero; and the shutdown variables never give a value
+// past ten minutes, or a negative one, to a loaded configuration.
 func FuzzDurationText(f *testing.F) {
 	for _, seed := range []string{
 		"1s", "60s", "1m30s", "0s", "0", "-0s", "-0", "+0s", "+5s", "-5s", "5", "", " ", " 5s", "5s ", "5 s",
@@ -35,7 +37,7 @@ func FuzzDurationText(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, text string) {
-		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text}
+		node := &yaml.Node{Kind: yaml.ScalarNode, Tag: tagString, Value: text}
 
 		var (
 			positive bootstrap.Duration
@@ -54,7 +56,7 @@ func FuzzDurationText(f *testing.F) {
 			require.NoError(t, errRetained, "a Duration text that a Retention refuses: %q", text)
 			assert.Equal(t, time.Duration(positive), time.Duration(delay))
 			assert.Equal(t, time.Duration(positive), time.Duration(retained))
-			assert.True(t, delaySpelling.MatchString(text), "a Duration is accepted that is no spelling of the schema: %q", text)
+			assert.True(t, delaySpelling.MatchString(text), "a Duration is accepted that is no schema spelling: %q", text)
 		}
 
 		if errDelay == nil {
@@ -66,7 +68,7 @@ func FuzzDurationText(f *testing.F) {
 
 			var back bootstrap.Delay
 
-			require.NoError(t, (&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: delay.String()}).Decode(&back))
+			require.NoError(t, (&yaml.Node{Kind: yaml.ScalarNode, Tag: tagString, Value: delay.String()}).Decode(&back))
 			assert.Equal(t, delay, back, "Delay %q does not read back", text)
 		}
 
@@ -75,11 +77,11 @@ func FuzzDurationText(f *testing.F) {
 		}
 
 		if errDelay == nil && time.Duration(delay) > 0 {
-			assert.True(t, delaySpelling.MatchString(text), "a Delay is accepted that is no spelling of the schema: %q", text)
+			assert.True(t, delaySpelling.MatchString(text), "a Delay is accepted that is no schema spelling: %q", text)
 		}
 
 		env := map[string]string{bootstrap.EnvShutdownDrainDelay: text, bootstrap.EnvShutdownTimeout: text}
-		opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { v, ok := env[name]; return v, ok }}
+		opts := bootstrap.LoadOptions{LookupEnv: envMap(env).lookup}
 
 		cfg, err := bootstrap.Parse([]byte(durationSection), nil, opts)
 		if err != nil {
@@ -88,12 +90,12 @@ func FuzzDurationText(f *testing.F) {
 
 		if drain := cfg.Server.Shutdown.DrainDelay; drain != nil {
 			assert.GreaterOrEqual(t, time.Duration(*drain), time.Duration(0))
-			assert.LessOrEqual(t, time.Duration(*drain), bootstrap.MaxShutdownDuration, "drain delay %q passes the bound", text)
+			assert.LessOrEqual(t, time.Duration(*drain), bootstrap.MaxShutdownDuration, "drain delay %q", text)
 		}
 
 		if timeout := cfg.Server.Shutdown.Timeout; timeout != nil {
 			assert.Positive(t, time.Duration(*timeout))
-			assert.LessOrEqual(t, time.Duration(*timeout), bootstrap.MaxShutdownDuration, "timeout %q passes the bound", text)
+			assert.LessOrEqual(t, time.Duration(*timeout), bootstrap.MaxShutdownDuration, "timeout %q", text)
 		}
 	})
 }
@@ -103,7 +105,7 @@ func rereadDuration(t *testing.T, text string) bootstrap.Duration {
 
 	var back bootstrap.Duration
 
-	require.NoError(t, (&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text}).Decode(&back))
+	require.NoError(t, (&yaml.Node{Kind: yaml.ScalarNode, Tag: tagString, Value: text}).Decode(&back))
 
 	return back
 }

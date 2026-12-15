@@ -323,8 +323,8 @@ func TestSegmentsDocumentJSONKeepsAnEmptyList(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
 		members flagspec.MemberList
+		name    string
 		want    string
 	}{
 		{name: "empty list", members: flagspec.MemberList{}, want: `"members":[]`},

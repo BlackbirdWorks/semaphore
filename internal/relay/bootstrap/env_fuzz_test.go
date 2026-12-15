@@ -57,7 +57,7 @@ func FuzzParseUnixSocketMode(f *testing.F) {
 // two roles never share an address.
 func FuzzListenEnv(f *testing.F) {
 	for _, pair := range [][2]string{
-		{":8080", ":8081"}, {"", ":1"}, {":1", ""}, {"0.0.0.0:80", "[::1]:81"}, {":0", ":0"}, {":8080", ":8080"},
+		{addr8080, ":8081"}, {"", ":1"}, {":1", ""}, {"0.0.0.0:80", "[::1]:81"}, {":0", ":0"}, {addr8080, addr8080},
 		{":080", ":+81"}, {":-1", ":65536"}, {":65535", ":99999999999999999999"}, {"host", ":1"}, {":1:2", ":x"},
 		{"[::1", ":1"}, {" :80", ":81 "}, {":８０", ":1"}, {"a\x00b:1", ":2"}, {"unix:/tmp/s", ":1"},
 	} {
@@ -66,7 +66,7 @@ func FuzzListenEnv(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, api, ops string) {
 		env := map[string]string{bootstrap.EnvListen: api, bootstrap.EnvOpsListen: ops}
-		opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { v, ok := env[name]; return v, ok }}
+		opts := bootstrap.LoadOptions{LookupEnv: envMap(env).lookup}
 
 		cfg, err := bootstrap.Parse([]byte("version: 2\n"), nil, opts)
 		if err != nil {

@@ -153,32 +153,22 @@ const (
 
 // readCommand reads one command (an array of bulk strings) and returns its words.
 func readCommand(reader *bufio.Reader) ([]string, bool) {
-	head, err := reader.ReadString('\n')
-	if err != nil || len(head) < 3 || head[0] != '*' {
-		return nil, false
-	}
-
-	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
-	if err != nil || count < 1 || count > maxWords {
+	count, ok := readLength(reader, '*', 1)
+	if !ok || count > maxWords {
 		return nil, false
 	}
 
 	words := make([]string, 0, count)
 
 	for range count {
-		sizeLine, readErr := reader.ReadString('\n')
-		if readErr != nil || len(sizeLine) < 3 || sizeLine[0] != '$' {
-			return nil, false
-		}
-
-		size, convErr := strconv.Atoi(strings.TrimSpace(sizeLine[1:]))
-		if convErr != nil || size < 0 || size > maxWordBytes {
+		size, sized := readLength(reader, '$', 0)
+		if !sized || size > maxWordBytes {
 			return nil, false
 		}
 
 		// read what the client sends, not what it says it will send: a length that lies allocates nothing
-		word, readErr := io.ReadAll(io.LimitReader(reader, int64(size)+int64(len("\r\n"))))
-		if readErr != nil || len(word) != size+len("\r\n") {
+		word, err := io.ReadAll(io.LimitReader(reader, int64(size)+int64(len("\r\n"))))
+		if err != nil || len(word) != size+len("\r\n") {
 			return nil, false
 		}
 
@@ -186,4 +176,19 @@ func readCommand(reader *bufio.Reader) ([]string, bool) {
 	}
 
 	return words, true
+}
+
+// readLength reads a line that is a marker and a number of at least least, and returns the number.
+func readLength(reader *bufio.Reader, marker byte, least int) (int, bool) {
+	line, err := reader.ReadString('\n')
+	if err != nil || len(line) < 3 || line[0] != marker {
+		return 0, false
+	}
+
+	number, err := strconv.Atoi(strings.TrimSpace(line[1:]))
+	if err != nil || number < least {
+		return 0, false
+	}
+
+	return number, true
 }

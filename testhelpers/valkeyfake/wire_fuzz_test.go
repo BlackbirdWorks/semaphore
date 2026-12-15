@@ -32,18 +32,7 @@ func FuzzStoreWire(f *testing.F) {
 		// one stub for each input: a command may change what the stub does next, and an input must reproduce alone
 		store := valkeyfake.Start(t, time.Now)
 
-		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
-		require.NoError(t, err)
-
-		defer func() { _ = conn.Close() }()
-
-		require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
-
-		_, err = conn.Write(data)
-		require.NoError(t, err)
-		require.NoError(t, conn.(*net.TCPConn).CloseWrite())
-
-		requireEnded(t, conn, data)
+		exchange(t, store.Addr(), data)
 	})
 }
 
@@ -74,28 +63,31 @@ func TestStoreHostileLengths(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
-			require.NoError(t, err)
-
-			defer func() { _ = conn.Close() }()
-
-			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
-
-			_, err = io.WriteString(conn, wire)
-			require.NoError(t, err)
-			require.NoError(t, conn.(*net.TCPConn).CloseWrite())
-
-			requireEnded(t, conn, []byte(wire))
+			exchange(t, addr, []byte(wire))
 		})
 	}
 }
 
-// requireEnded reads the connection to its end. A stub that drops a client with bytes unread resets the connection:
-// that is an end too; only a stall (the deadline) is a failure.
-func requireEnded(t *testing.T, conn net.Conn, data []byte) {
+// exchange writes data to the stub, closes its side, and reads the connection to its end. A stub that drops a client
+// with bytes unread resets the connection: that is an end too; only a stall (the deadline) is a failure.
+func exchange(t *testing.T, addr string, data []byte) {
 	t.Helper()
 
-	_, err := io.Copy(io.Discard, conn)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close() }()
+
+	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+	_, err = conn.Write(data)
+	require.NoError(t, err)
+
+	tcp, ok := conn.(*net.TCPConn)
+	require.True(t, ok)
+	require.NoError(t, tcp.CloseWrite())
+
+	_, err = io.Copy(io.Discard, conn)
 
 	var netErr net.Error
 

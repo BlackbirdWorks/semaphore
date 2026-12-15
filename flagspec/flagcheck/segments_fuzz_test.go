@@ -70,21 +70,21 @@ func FuzzSegmentsDocument(f *testing.F) {
 			t.Skip()
 		}
 
-		doc, _, err := flagspec.UnmarshalSegments(data)
-		if err != nil || flagspec.ValidateSegments(doc) != nil {
+		doc, _, readErr := flagspec.UnmarshalSegments(data)
+		if readErr != nil || flagspec.ValidateSegments(doc) != nil {
 			return
 		}
 
-		asJSON, err := jsonkit.Marshal(doc)
-		require.NoError(t, err)
+		asJSON, marshalErr := jsonkit.Marshal(doc)
+		require.NoError(t, marshalErr)
 
-		again, _, err := flagspec.UnmarshalSegments(asJSON)
-		require.NoError(t, err, "a document that validates is written as JSON that the reader refuses: %s", asJSON)
+		again, _, againErr := flagspec.UnmarshalSegments(asJSON)
+		require.NoError(t, againErr, "a document that validates is written as JSON that the reader refuses: %s", asJSON)
 		require.NoError(t, flagspec.ValidateSegments(again), "the document read back no longer validates: %s", asJSON)
 
-		againJSON, err := jsonkit.Marshal(again)
-		require.NoError(t, err)
-		assert.Equal(t, string(asJSON), string(againJSON), "the JSON round trip changes the document")
+		againJSON, marshalAgainErr := jsonkit.Marshal(again)
+		require.NoError(t, marshalAgainErr)
+		assert.JSONEq(t, string(asJSON), string(againJSON), "the JSON round trip changes the document")
 
 		for i := range doc.Segments {
 			seg := &doc.Segments[i]

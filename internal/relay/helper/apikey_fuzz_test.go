@@ -13,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+const queryQ = "apiKey=q"
+
 // FuzzAPIKey holds the readers of the API key of a request (the headers and the query of a request from the internet,
 // before any authentication) to the rule they document: no panic; X-API-Key wins when it is not empty; a bearer
 // token (the scheme in any case) is the text after it; the stream key falls back to the apiKey parameter, only when
@@ -20,9 +22,9 @@ import (
 func FuzzAPIKey(f *testing.F) {
 	for _, seed := range [][3]string{
 		{"", "", ""}, {"k", "", ""}, {"", "Bearer k", ""}, {"", "bearer  k ", ""}, {"", "BEARER k", ""}, {"", "Bearer ", ""},
-		{"", "Bearer", ""}, {"", "Basic abc", "apiKey=q"}, {"", "Bearer \t", "apiKey=q"}, {"x", "Bearer y", "apiKey=q"},
+		{"", "Bearer", ""}, {"", "Basic abc", queryQ}, {"", "Bearer \t", queryQ}, {"x", "Bearer y", queryQ},
 		{"", "plain", ""}, {"", "Bearer a b", ""}, {"", "Bearer\xff", ""}, {"", "Bear", ""}, {"", "", "apiKey=%zz"},
-		{"", "", "apiKey=a&apiKey=b"}, {" ", "", ""}, {"", "Bearer k", "apiKey=q"},
+		{"", "", "apiKey=a&apiKey=b"}, {" ", "", ""}, {"", "Bearer k", queryQ},
 	} {
 		f.Add(seed[0], seed[1], seed[2])
 	}
@@ -34,7 +36,7 @@ func FuzzAPIKey(f *testing.F) {
 			}
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 		req.Header.Set(helper.XAPIKeyHeader, xKey)
 		req.Header.Set(protocol.HeaderAuthorization, authorization)
 		req.URL.RawQuery = query
