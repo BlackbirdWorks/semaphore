@@ -23,9 +23,9 @@ const (
 )
 
 // A request that carries a traceparent and a baggage, and that causes a lookup in a real Valkey or Redis store, is one
-// trace: the server span (the root of a new trace that links the incoming span: the caller is untrusted), the span of the handler under it, the span of the segment
-// lookups under that, and the commands that were sent to the store under that, all with the trace ID of the request.
-// No span holds a member of the set.
+// trace: the server span (the root of a new trace that links the incoming span: the caller is untrusted), the span of
+// the handler under it, the span of the segment lookups under that, and the commands that were sent to the store under
+// that, all with the trace ID of the request. No span holds a member of the set.
 func TestE2E_TraceFollowsARequestToTheSegmentStore(t *testing.T) {
 	t.Parallel()
 
