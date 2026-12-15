@@ -339,7 +339,7 @@ func (e *Engine) Run(ctx context.Context) {
 		case out <- head:
 			e.delivered(ctx, front)
 		case <-e.sched.wake:
-			_ = panicguard.Call(ctx, "take scheduled changes", e.takeScheduled)
+			_ = panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) })
 		}
 	}
 }
@@ -897,7 +897,7 @@ func validateObject(name string, obj *Object) error {
 // waiting (see [RoundResult.Events]).
 func (e *Engine) enqueue(ctx context.Context, built *Built, next *Runtime) (int, reloadStats) {
 	// the steps that fell in the window of this round go first: the change of the swap merges into them
-	_ = panicguard.Call(ctx, "take scheduled changes", e.takeScheduled)
+	_ = panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) })
 
 	queuedEvents := 0
 

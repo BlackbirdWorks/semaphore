@@ -29,7 +29,7 @@ func s3Sink(t *testing.T) *eventSink {
 	// when the run ends: the goroutine count of the run then does not depend on how many objects there are
 	transport := &http.Transport{}
 	cfg := srv.MustAwsConfig(t)
-	cfg.HTTPClient = &http.Client{Transport: transport}
+	cfg.HTTPClient = gopherstack.HTTPClient(transport)
 	api := s3.NewFromConfig(cfg)
 
 	return &eventSink{

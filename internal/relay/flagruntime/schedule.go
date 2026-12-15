@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // schedule is the hand-off of the changes that time makes: a flag whose scheduled step took effect, or whose
@@ -193,52 +195,59 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 // the loop of the engine, and at the start of the queuing of a swap, so that a step that fell in the window of a round
 // is merged with the change of the swap and not lost. A change computed on a flag set that a swap replaced is computed
 // again on the new flag set for the same window; one for a flag set that is gone is dropped.
-func (e *Engine) takeScheduled() {
+func (e *Engine) takeScheduled(ctx context.Context) {
 	e.sched.mu.Lock()
 	pending := e.sched.pending
 	e.sched.pending = nil
 	e.sched.mu.Unlock()
 
+	// each item runs under its own guard: a panic on one (logged by the guard, never its value) drops that item, taken
+	// again it would fail again at every wake, and the items after it are queued as usual. The next change of its flag
+	// set computes it anew.
 	for idx := range pending {
-		item := &pending[idx]
-		name := item.change.FlagSet
-
-		set, present := e.cur.FlagSets[name]
-		if !present {
-			continue
-		}
-
-		change := item.change
-		change.Generation, change.Snapshot = e.cur.Generation, e.cur.Snapshot
-
-		if set != item.set {
-			diff, changed := e.datedDiff(set, item.from, item.to)
-			if !changed {
-				continue
-			}
-
-			e.servedBefore(&diff, item.set, item.from)
-
-			change.Diff = diff
-			// the newer of the tick and the clock: a swap that is queued with the stamp of now must not be taken back
-			change.Config = &ConfigIdentity{
-				ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(laterOf(item.to, clock.Now())),
-			}
-		}
-
-		_, known := e.announced[name]
-
-		queued := e.queue.byName[name]
-		if queued == nil {
-			e.queue.push(&pendingChange{change: change, fromNothing: !known})
-			e.announced[name] = struct{}{}
-
-			continue
-		}
-
-		compose(&queued.change, &change)
-		e.settle(queued)
+		_ = panicguard.Call(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) })
 	}
+}
+
+// takeOne queues one change that a tick left (see [Engine.takeScheduled]).
+func (e *Engine) takeOne(item *dated) {
+	name := item.change.FlagSet
+
+	set, present := e.cur.FlagSets[name]
+	if !present {
+		return
+	}
+
+	change := item.change
+	change.Generation, change.Snapshot = e.cur.Generation, e.cur.Snapshot
+
+	if set != item.set {
+		diff, changed := e.datedDiff(set, item.from, item.to)
+		if !changed {
+			return
+		}
+
+		e.servedBefore(&diff, item.set, item.from)
+
+		change.Diff = diff
+		// the newer of the tick and the clock: a swap that is queued with the stamp of now must not be taken back
+		change.Config = &ConfigIdentity{
+			ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(laterOf(item.to, clock.Now())),
+		}
+	}
+
+	_, known := e.announced[name]
+
+	queued := e.queue.byName[name]
+	if queued == nil {
+		e.queue.push(&pendingChange{change: change, fromNothing: !known})
+		e.announced[name] = struct{}{}
+
+		return
+	}
+
+	compose(&queued.change, &change)
+	e.settle(queued)
 }
 
 // laterOf is the later of two times.

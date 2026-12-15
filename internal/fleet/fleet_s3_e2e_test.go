@@ -29,7 +29,7 @@ func TestE2E_FleetS3Store(t *testing.T) {
 	// the writer has a transport of its own, so that its idle connections can be closed when the run ends
 	transport := &http.Transport{MaxIdleConnsPerHost: writerConns}
 	cfg := srv.MustAwsConfig(t)
-	cfg.HTTPClient = &http.Client{Transport: transport}
+	cfg.HTTPClient = gopherstack.HTTPClient(transport)
 	api := s3.NewFromConfig(cfg)
 
 	runFleet(t, &fleetStore{

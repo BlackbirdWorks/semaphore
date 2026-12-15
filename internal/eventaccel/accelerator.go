@@ -37,8 +37,10 @@ const (
 	// StateDegraded is the state while the queue answers but the messages that were read can not be deleted: they come
 	// back after the visibility timeout, and the reader turns them down. The polling goes on as it is.
 	StateDegraded = "degraded"
-	// StateStopped is the state after [Accelerator.Run] returned, or after a failure inside the accelerator that
-	// stopped it.
+	// StateRestarting is the state while the accelerator waits to start again after a failure inside it (a panic): the
+	// wait grows with the failures in a row, up to a minute. The polling goes on as it is.
+	StateRestarting = "restarting"
+	// StateStopped is the state after [Accelerator.Run] returned: the accelerator is stopping with the relay.
 	StateStopped = "stopped"
 )
 
@@ -140,6 +142,8 @@ type Status struct {
 	Polls           map[string]uint64 `json:"polls"`
 	State           string            `json:"state"`
 	ReceiveErrors   uint64            `json:"receiveErrors"`
+	// Restarts is the number of times the accelerator started again after a failure inside it.
+	Restarts uint64 `json:"restarts"`
 	// DeleteErrors is the number of deletes of messages that failed.
 	DeleteErrors uint64        `json:"deleteErrors"`
 	MinInterval  time.Duration `json:"minInterval"`
@@ -151,14 +155,17 @@ type Accelerator struct {
 	state         atomic.Value
 	signal        chan struct{}
 	cfg           Config
+	carried       consumer
 	messages      [3]atomic.Uint64
 	polls         [2]atomic.Uint64
-	window        int
 	receiveErrors atomic.Uint64
+	window        int
+	restarts      atomic.Uint64
 	deleteErrors  atomic.Uint64
 	lastMessage   atomic.Int64
 	lastDelete    atomic.Int64
 	mu            sync.Mutex
+	progress      atomic.Bool
 	started       atomic.Bool
 }
 
@@ -207,7 +214,10 @@ var ErrAlreadyRunning = errors.New("eventaccel: already running")
 
 // Run reads the queue until ctx ends, and returns nil then; no goroutine outlives it. A queue that is down, a message
 // that does not parse or a failure inside the accelerator never reach the reader: the accelerator logs, counts, and
-// goes on (or stops, for a failure inside it). It can be called once.
+// goes on. After a panic inside it the accelerator starts again after a pause (the state is [StateRestarting]) that
+// grows with the panics in a row, up to a minute, and is short again once a batch of messages was handled and deleted.
+// A notification that came while it was down is not lost for good: the next poll finds the change. It can be called
+// once.
 func (a *Accelerator) Run(ctx context.Context) error {
 	if !a.started.CompareAndSwap(false, true) {
 		return ErrAlreadyRunning
@@ -215,23 +225,36 @@ func (a *Accelerator) Run(ctx context.Context) error {
 
 	defer a.state.Store(StateStopped)
 
-	var requester sync.WaitGroup
+	failures := 0
 
-	// one context for both loops: whichever ends first (a panic included) ends the other, so a consumer never goes
-	// on receiving and deleting messages that nobody acts on
-	loopCtx, stop := context.WithCancel(ctx)
-	defer stop()
+	for ctx.Err() == nil {
+		a.progress.Store(false)
 
-	requester.Go(func() {
-		defer stop()
+		if !a.runLoops(ctx) {
+			return nil
+		}
 
-		a.safely(loopCtx, "requester", a.request)
-	})
+		if a.progress.Load() {
+			failures = 0
+		}
 
-	a.safely(loopCtx, "consumer", a.consume)
+		failures++
 
-	stop()
-	requester.Wait()
+		pause := a.backoff().Wait(failures)
+
+		a.restarts.Add(1)
+		a.state.Store(StateRestarting)
+		a.cfg.Logger.LogAttrs(
+			ctx, slog.LevelWarn, "event accelerator: a loop failed, it starts again after a pause, polling goes on",
+			slog.Int("failures", failures), slog.Duration("pause", pause),
+		)
+
+		if a.cfg.Wait(ctx, pause) != nil {
+			return nil
+		}
+
+		a.state.Store(StateStarting)
+	}
 
 	return nil
 }
@@ -242,6 +265,7 @@ func (a *Accelerator) Status() Status {
 
 	status := Status{
 		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
+		Restarts:     a.restarts.Load(),
 		DeleteErrors: a.deleteErrors.Load(),
 		Messages: map[string]uint64{
 			ResultMatched: a.messages[outcomeMatched].Load(), ResultSkipped: a.messages[outcomeSkipped].Load(),
@@ -261,29 +285,50 @@ func (a *Accelerator) Status() Status {
 	return status
 }
 
-// safely runs a loop of the accelerator and keeps a panic inside it from reaching the process: it is logged, and the
-// accelerator stops, while the reader polls as before.
-func (a *Accelerator) safely(ctx context.Context, name string, loop func(context.Context)) {
-	// the guard logs the panic with its type and stack (never its value); the accelerator does not start again, and its
-	// state (the status, the metric) says so
-	err := panicguard.Call(logctx.With(ctx, a.cfg.Logger), "event accelerator "+name, func() { loop(ctx) })
-	if err != nil {
-		a.state.Store(StateStopped)
-		a.cfg.Logger.LogAttrs(
-			ctx,
-			slog.LevelError,
-			"event accelerator: a loop failed, the accelerator stopped, polling goes on",
-			slog.String("loop", name),
-		)
+// runLoops runs the two loops until ctx ends or one of them panics, and tells whether a panic ended them.
+func (a *Accelerator) runLoops(ctx context.Context) bool {
+	var (
+		requester sync.WaitGroup
+		panicked  atomic.Bool
+	)
+
+	// one context for both loops: whichever ends first (a panic included) ends the other, so a consumer never goes
+	// on receiving and deleting messages that nobody acts on
+	loopCtx, stop := context.WithCancel(ctx)
+	defer stop()
+
+	requester.Go(func() {
+		defer stop()
+
+		if a.safely(loopCtx, "requester", a.request) {
+			panicked.Store(true)
+		}
+	})
+
+	if a.safely(loopCtx, "consumer", a.consume) {
+		panicked.Store(true)
 	}
+
+	stop()
+	requester.Wait()
+
+	return panicked.Load() && ctx.Err() == nil
+}
+
+// safely runs a loop of the accelerator and keeps a panic inside it from reaching the process: the guard logs it with
+// its type and stack (never its value). It tells whether the loop panicked.
+func (a *Accelerator) safely(ctx context.Context, name string, loop func(context.Context)) bool {
+	return panicguard.Call(logctx.With(ctx, a.cfg.Logger), "event accelerator "+name, func() { loop(ctx) }) != nil
 }
 
 // consume reads the queue: long polls, one message after the other, until ctx ends.
 func (a *Accelerator) consume(ctx context.Context) {
-	state := consumer{}
+	// the state of the deletes outlives a restart: the loops of a restart run one after the other (Run waits for both)
+	state := &a.carried
+	state.failures = 0
 
 	for ctx.Err() == nil {
-		if !a.receiveOnce(ctx, &state) {
+		if !a.receiveOnce(ctx, state) {
 			return
 		}
 	}
@@ -358,6 +403,7 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 	case err == nil:
 		state.deletesFailing = false
 
+		a.progress.Store(true)
 		a.setState(ctx, StateListening, nil)
 	case ctx.Err() == nil:
 		state.deletesFailing = true

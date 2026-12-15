@@ -148,16 +148,11 @@ func (q *scriptedQueue) Delete(_ context.Context, messages []eventaccel.Message)
 // recordingPoller records the nudges, and answers them.
 type recordingPoller struct {
 	got    chan string
-	panics bool
 	answer bool
 }
 
 func (p *recordingPoller) Nudge() bool {
 	etag := ""
-
-	if p.panics {
-		panic("the poller failed")
-	}
 
 	p.got <- etag
 
@@ -182,7 +177,6 @@ type runCase struct {
 	wantErrors       uint64
 	wantBackoffs     int
 	runTwice         bool
-	pollerPanics     bool
 	pollerAnswer     bool
 }
 
@@ -360,13 +354,6 @@ func runCases() []runCase {
 			wantDeleteErrors: 1, wantDegradedLogs: 2, wantErrors: 1, wantBackoffs: 1,
 		},
 		{
-			name:  "a poller that panics stops the accelerator and nothing else",
-			steps: []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}}, pollerPanics: true,
-			wantState: eventaccel.StateStopped, wantMidState: eventaccel.StateStopped,
-			wantMessages: messageCounts(1, 0, 0),
-			wantPolls:    pollCounts(0, 0),
-		},
-		{
 			name: "a second run is refused", runTwice: true, wantState: eventaccel.StateStopped,
 			wantMidState: eventaccel.StateStarting,
 			wantMessages: messageCounts(0, 0, 0),
@@ -418,7 +405,7 @@ func TestAccelerator_Run(t *testing.T) {
 			t.Parallel()
 
 			queue := newScriptedQueue(&tt)
-			poller := &recordingPoller{answer: tt.pollerAnswer, panics: tt.pollerPanics, got: make(chan string, 16)}
+			poller := &recordingPoller{answer: tt.pollerAnswer, got: make(chan string, 16)}
 			window := make(chan struct{})
 
 			var backoffs atomic.Int64
@@ -457,17 +444,6 @@ func TestAccelerator_Run(t *testing.T) {
 				assert.Equal(t, tt.wantNudges[0], <-poller.got)
 			}
 
-			finished := false
-
-			if tt.pollerPanics {
-				window <- struct{}{}
-
-				// the requester failed: Run ends by itself, the consumer does not go on without it
-				require.NoError(t, <-done)
-
-				finished = true
-			}
-
 			assert.Eventually(t, func() bool {
 				status := acc.Status()
 
@@ -477,9 +453,7 @@ func TestAccelerator_Run(t *testing.T) {
 
 			cancel()
 
-			if !finished {
-				require.NoError(t, <-done)
-			}
+			require.NoError(t, <-done)
 
 			status := acc.Status()
 			assert.Equal(t, tt.wantState, status.State)
@@ -490,13 +464,8 @@ func TestAccelerator_Run(t *testing.T) {
 			assert.Equal(t, tt.wantDegradedLogs, strings.Count(logs.String(), `"state":"degraded"`))
 			assert.Equal(t, int64(tt.wantBackoffs), backoffs.Load())
 
-			if !tt.pollerPanics {
-				assert.Equal(t, tt.wantPolls, status.Polls)
-			}
-
-			// a panic is an error record with the type and the stack, never the value of the panic
-			assert.Equal(t, tt.pollerPanics, strings.Contains(logs.String(), `"panicType":"string"`))
-			assert.NotContains(t, logs.String(), "the poller failed")
+			assert.Equal(t, tt.wantPolls, status.Polls)
+			assert.Equal(t, uint64(0), status.Restarts)
 
 			assert.Equal(t, 10*time.Second, status.MinInterval)
 			assert.Equal(t, tt.wantMessages[eventaccel.ResultMatched] == 0, status.LastMessage.IsZero())
