@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
@@ -142,6 +143,43 @@ func TestStoreRefusedArityChangesNothing(t *testing.T) {
 			exists, err := reader.ReadString('\n')
 			require.NoError(t, err)
 			assert.Equal(t, ":0\r\n", exists)
+		})
+	}
+}
+
+// A pipeline that reaches the stub in two writes, cut at every byte, is read as it is read in one: each command gets
+// its reply, in order.
+func TestStoreSplitPipeline(t *testing.T) {
+	t.Parallel()
+
+	const (
+		wire = "*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$2\r\nvv\r\n*2\r\n$6\r\nEXISTS\r\n$1\r\nk\r\n*2\r\n$3\r\nGET\r\n$1\r\nk\r\n"
+		want = "+OK\r\n:1\r\n$2\r\nvv\r\n"
+	)
+
+	for cut := range len(wire) + 1 {
+		t.Run(strconv.Itoa(cut), func(t *testing.T) {
+			t.Parallel()
+
+			store := valkeyfake.Start(t, time.Now)
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
+			require.NoError(t, err)
+
+			defer func() { _ = conn.Close() }()
+
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = io.WriteString(conn, wire[:cut])
+			require.NoError(t, err)
+
+			_, err = io.WriteString(conn, wire[cut:])
+			require.NoError(t, err)
+
+			got := make([]byte, len(want))
+			_, err = io.ReadFull(conn, got)
+			require.NoError(t, err)
+			assert.Equal(t, want, string(got))
 		})
 	}
 }

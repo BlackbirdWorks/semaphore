@@ -4,9 +4,11 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
@@ -96,5 +98,39 @@ func exchange(t *testing.T, addr string, data []byte) {
 		var netErr net.Error
 
 		require.False(t, errors.As(got, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
+	}
+}
+
+// A pipeline that reaches the stub in two writes, cut at every byte, is read as it is read in one: each command gets
+// its reply.
+func TestServeSplitPipeline(t *testing.T) {
+	t.Parallel()
+
+	const wire = "*2\r\n$3\r\nGET\r\n$3\r\nkey\r\n*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$2\r\nvv\r\n*1\r\n$4\r\nPING\r\n"
+
+	addr := respfake.Serve(t, "%1\r\n+ok\r\n", ":1\r\n")
+
+	for cut := range len(wire) + 1 {
+		t.Run(strconv.Itoa(cut), func(t *testing.T) {
+			t.Parallel()
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
+			require.NoError(t, err)
+
+			defer func() { _ = conn.Close() }()
+
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = io.WriteString(conn, wire[:cut])
+			require.NoError(t, err)
+
+			_, err = io.WriteString(conn, wire[cut:])
+			require.NoError(t, err)
+
+			got := make([]byte, len(":1\r\n")*3)
+			_, err = io.ReadFull(conn, got)
+			require.NoError(t, err)
+			assert.Equal(t, ":1\r\n:1\r\n:1\r\n", string(got))
+		})
 	}
 }
