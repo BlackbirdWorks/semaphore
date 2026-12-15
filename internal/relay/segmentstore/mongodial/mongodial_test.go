@@ -465,6 +465,9 @@ func TestSource_Version_NoKey(t *testing.T) {
 	require.ErrorIs(t, err, segment.ErrNoVersion)
 }
 
+// A definition that names no usable collection refuses itself alone: Bind succeeds, the segment fails every read with
+// the reason (never as a missing set, which a missing key policy could turn into an answer), and a neighbour on the
+// same connection is served.
 func TestHandle_Bind(t *testing.T) {
 	t.Parallel()
 
@@ -495,18 +498,47 @@ func TestHandle_Bind(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			handle, err := dialOn(t, newStore(t).srv.URI(), "")
+			backing := newStore(t)
+			require.NoError(t, backing.seed("good", []string{"a", "b"}))
+
+			handle, err := dialOn(t, backing.srv.URI(), "")
 			require.NoError(t, err)
 
-			binding, err := handle.Bind([]segmentruntime.BoundDefinition{tt.def})
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
+			good := segmentruntime.BoundDefinition{Name: "good", Missing: segment.MissingUnknown}
 
-				return
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{tt.def, good})
+			require.NoError(t, err)
+			require.NotNil(t, binding.Source)
+
+			var got []string
+
+			var readErr error
+
+			for member, err := range binding.Source.Members(t.Context(), segBeta) {
+				if err != nil {
+					readErr = err
+
+					break
+				}
+
+				got = append(got, member)
 			}
 
-			require.NoError(t, err)
-			assert.NotNil(t, binding.Source)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, readErr, tt.wantErr)
+				assert.NotErrorIs(t, readErr, segment.ErrSegmentMissing)
+				assert.Empty(t, got)
+			}
+
+			var goodMembers []string
+
+			for member, err := range binding.Source.Members(t.Context(), "good") {
+				require.NoError(t, err)
+
+				goodMembers = append(goodMembers, member)
+			}
+
+			assert.Equal(t, []string{"a", "b"}, goodMembers)
 		})
 	}
 }

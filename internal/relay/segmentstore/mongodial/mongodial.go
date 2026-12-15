@@ -216,13 +216,18 @@ func (h *handle) Bind(
 	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]segmentOptions, len(defs))
+	refused := map[string]error{}
 
 	for i := range defs {
 		def := &defs[i]
 
 		opts, err := h.optionsOf(def)
 		if err != nil {
-			return nil, err
+			// a definition that names no usable collection refuses itself alone: the others of the connection are
+			// bound and served, and the refused one fails every read with this error (never as a missing set)
+			refused[def.Name] = err
+
+			continue
 		}
 
 		segs[def.Name] = opts
@@ -230,7 +235,7 @@ func (h *handle) Bind(
 
 	src := &Source{
 		database: h.client.Database(h.database), name: h.database, timeout: h.timeout, segments: segs,
-		skipped: map[string]int{}, direct: h.direct,
+		refused: refused, skipped: map[string]int{}, direct: h.direct,
 	}
 
 	return &segmentruntime.Binding{Source: src, Versioner: src}, nil
@@ -285,6 +290,8 @@ func (h *handle) optionsOf(def *segmentruntime.BoundDefinition) (segmentOptions,
 type Source struct {
 	database *mongo.Database
 	segments map[string]segmentOptions
+	// refused is why a definition was not bound (its key is no collection name); its reads fail with that error.
+	refused map[string]error
 	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
 	// the log is written when the number changes, not at every read.
 	skipped map[string]int
@@ -476,6 +483,10 @@ func (s *Source) exists(ctx context.Context, collection string) (bool, error) {
 }
 
 func (s *Source) optionsOf(name string) (segmentOptions, error) {
+	if err, bad := s.refused[name]; bad {
+		return segmentOptions{}, err
+	}
+
 	opts, ok := s.segments[name]
 	if !ok {
 		return segmentOptions{}, fmt.Errorf(
