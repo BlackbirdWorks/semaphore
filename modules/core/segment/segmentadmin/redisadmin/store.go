@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // ErrUnsupportedClient is returned for a go-redis client that is neither a node nor a cluster: it cannot be scanned.
@@ -327,28 +328,114 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 // errCounted stops the scan of CountKeys when its counter is full.
 var errCounted = errors.New("counted")
 
-// EachKey implements [segmentadmin.Store].
+// EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time, in goroutines of the
+// client library, and visit is called by one of them at a time. The first error ends the call: it cancels the scan of
+// the others, visit is not called after it, and that first error is returned once, after every node has ended. A panic
+// (of visit or of the client) is that error, wrapping [panicguard.ErrPanic] and naming the node, never the value of
+// the panic: no caller could recover a panic of a goroutine of the library, and a single node behaves the same.
 func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
-	var mu sync.Mutex
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	each := func(ctx context.Context, node *redis.Client) error {
-		return scanRedis(ctx, node, prefix, func(keys []string) error {
-			mu.Lock()
-			defer mu.Unlock()
+	run := &keyScan{cancel: cancel}
 
-			return visit(keys)
+	each := func(_ context.Context, node *redis.Client) error {
+		name := "scan of node " + node.Options().Addr
+
+		var scanErr error
+
+		panicErr := panicguard.Call(scanCtx, name, func() {
+			scanErr = scanRedis(scanCtx, node, prefix, func(keys []string) error {
+				return run.visit(scanCtx, name, visit, keys)
+			})
 		})
+		if panicErr != nil {
+			scanErr = panicErr
+		}
+
+		if scanErr != nil {
+			run.fail(scanErr)
+		}
+
+		return scanErr
 	}
 
 	var err error
 
 	switch client := s.client.(type) {
 	case *redis.ClusterClient:
-		err = client.ForEachMaster(ctx, each)
+		// the topology is loaded (by ClusterSlots, code of the caller) before any node is scanned: a panic there is the
+		// error of the call too
+		panicErr := panicguard.Call(scanCtx, "discovery of the masters", func() {
+			err = client.ForEachMaster(scanCtx, each)
+		})
+		if panicErr != nil {
+			run.fail(panicErr)
+		}
 	case *redis.Client:
-		err = each(ctx, client)
+		err = each(scanCtx, client)
 	default:
-		err = fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
+		return fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
+	}
+
+	return run.result(err)
+}
+
+// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock of visit.
+type keyScan struct {
+	cancel context.CancelFunc
+	first  error
+	mu     sync.Mutex
+}
+
+// fail keeps the first error and stops the others: what they report after it is its echo.
+func (k *keyScan) fail(err error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	k.failLocked(err)
+}
+
+func (k *keyScan) failLocked(err error) {
+	if k.first == nil {
+		k.first = err
+
+		k.cancel()
+	}
+}
+
+// visit calls the visit of the caller, one master at a time. The error of visit (and its panic, which is that error
+// too) is kept before the lock is let go: another master that takes the lock next must see it, or it would call visit
+// again after the failure.
+func (k *keyScan) visit(ctx context.Context, name string, visit func(keys []string) error, keys []string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.first != nil {
+		return k.first
+	}
+
+	var visitErr error
+
+	panicErr := panicguard.Call(ctx, name, func() { visitErr = visit(keys) })
+	if panicErr != nil {
+		visitErr = panicErr
+	}
+
+	if visitErr != nil {
+		k.failLocked(visitErr)
+	}
+
+	return visitErr
+}
+
+// result is the first error, or the one the call ended with.
+func (k *keyScan) result(err error) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.first != nil {
+		return k.first
 	}
 
 	return err
