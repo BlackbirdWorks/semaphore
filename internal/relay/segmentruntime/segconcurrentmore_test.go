@@ -80,7 +80,7 @@ func TestViewContains_OneConnectionFailsTheOthersAnswer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// a and c are on c0 (c has its own missingKey: a group of its own, a second call to the same store), b is
+			// a and c are on c0 (c has its own missingKey, which does not make a call of its own), b is
 			// on c1
 			doc := segHeader +
 				"  - name: a\n    connection: c0\n    mode: lookup\n    onError: member\n" +

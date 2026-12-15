@@ -378,6 +378,21 @@ func TestProviderAtomicExistence(t *testing.T) {
 			client: func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
 		},
 		{
+			name: "one segment that says unknown is enough",
+			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
+				"a": {MissingKey: redissegment.MissingNotMember}, "b": {MissingKey: unknown},
+			}},
+			wantAtomic: true,
+		},
+		{
+			name: "no segment says unknown",
+			opts: redissegment.Options{
+				MissingKey: unknown, Segments: map[string]redissegment.SegmentOptions{
+					"a": {MissingKey: redissegment.MissingNotMember}, "b": {Layout: redissegment.LayoutKeys},
+				},
+			},
+		},
+		{
 			name:       "a client without transactions can run the script",
 			opts:       redissegment.Options{MissingKey: unknown, Script: true},
 			client:     func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
@@ -392,6 +407,10 @@ func TestProviderAtomicExistence(t *testing.T) {
 			var client redissegment.Client = atomicData()
 			if tt.client != nil {
 				client = tt.client(atomicData())
+			}
+
+			if tt.opts.Segments == nil {
+				tt.opts.Segments = map[string]redissegment.SegmentOptions{"a": {}}
 			}
 
 			prov, err := redissegment.New(client, &tt.opts)

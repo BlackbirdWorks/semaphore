@@ -353,7 +353,7 @@ func (e *Env) bindObject(
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = readsVersionKey(def, opts.NoCache, binding)
-		opts.Missing = segment.MissingKey(def.MissingKey)
+		opts.Missing = segment.MissingKey(def.MissingKey).Effective()
 
 		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
 		// the binding is known

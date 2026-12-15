@@ -287,8 +287,8 @@ func TestSegmentViewReports(t *testing.T) {
 	assert.Nil(t, none.Connections())
 }
 
-// The definitions of a flag set that read a missing key differently are bound apart, one resolver for each, and a
-// request that reaches both asks each once; the cache settings of the file and of the definition apply, and the
+// The definitions of a flag set that read a missing key differently are one binding and one resolver, and a request
+// that reaches both asks the store once (one call for the evaluation); the cache settings of the file and of the definition apply, and the
 // observer counts what the resolvers do.
 func TestSegmentViewGroupsAndSettings(t *testing.T) {
 	t.Parallel()
@@ -341,7 +341,7 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 		assert.Equal(t, tt.wantValue, got.Value, tt.name)
 	}
 
-	assert.Equal(t, 6, source.Calls(segmenttest.OpContains), "one call for each group of each evaluation")
+	assert.Equal(t, 3, source.Calls(segmenttest.OpContains), "one call for each evaluation, whatever the missing keys")
 
 	_, err := eval.BoolVariationDetails(
 		t.Context(),
