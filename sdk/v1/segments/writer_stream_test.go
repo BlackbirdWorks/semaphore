@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
@@ -474,4 +475,173 @@ func TestWriter_streams_dryEqualsReal(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestWriter_streams_callbackPanic: a callback that panics ends the call with an error that wraps panicguard.ErrPanic
+// (it does not take the process down), no batch is started after it, and the call can be run again.
+func TestWriter_streams_callbackPanic(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		segment     string
+		concurrency int
+	}{
+		{name: "keys layout, one worker", segment: segCats, concurrency: 1},
+		{name: "keys layout, four workers", segment: segCats, concurrency: 4},
+		{name: "set layout, four workers", segment: segPlain, concurrency: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			writer := newWriter(t, mem, segments.WithBatchSize(4), segments.WithConcurrency(tt.concurrency))
+
+			rep, err := writer.AddStream(instantCtx(t), tt.segment, list(numbered(0, 400)),
+				segments.WithOnBatch(func(segments.BatchResult) { panic("callback") }))
+			require.ErrorIs(t, err, panicguard.ErrPanic)
+			require.ErrorIs(t, err, segments.ErrPartial)
+			assert.Less(t, rep.Batches, int64(100), "no new batch starts after the panic")
+
+			rep, err = writer.AddStream(instantCtx(t), tt.segment, list(numbered(0, 400)))
+			require.NoError(t, err)
+			assert.Equal(t, int64(400), rep.Added+rep.Unchanged)
+			assert.Equal(t, numbered(0, 400), mem.Members(refOf(tt.segment)))
+		})
+	}
+}
+
+// TestWriter_SetStream_duplicates: the swap path counts an id that a batch names twice once, and reports the repeat in
+// Duplicates, dry or real. An id repeated in two batches counts in each (the docs say so).
+func TestWriter_SetStream_duplicates(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		input []string
+		want  [4]int64 // Added, Unchanged, Duplicates, Accepted
+		batch int
+		dry   bool
+	}{
+		{name: "repeat in one batch, real", input: []string{"a", "a", "b", "c"}, batch: 4, want: [4]int64{3, 0, 1, 4}},
+		{
+			name: "repeat in one batch, dry", input: []string{"a", "a", "b", "c"}, batch: 4, dry: true,
+			want: [4]int64{3, 0, 1, 4},
+		},
+		{name: "repeat in two batches counts again", input: []string{"a", "b", "a", "b"}, batch: 2, want: [4]int64{4, 0, 0, 4}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var opts []segments.CallOption
+			if tt.dry {
+				opts = append(opts, segments.WithDryRun())
+			}
+
+			writer := newWriter(t, segmentstest.NewMemory(), segments.WithBatchSize(tt.batch))
+
+			rep, err := writer.SetStream(instantCtx(t), segVIP, list(tt.input), opts...)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, [4]int64{rep.Added, rep.Unchanged, rep.Duplicates, rep.Accepted})
+		})
+	}
+}
+
+// TestWriter_streams_storeFailures: a store that fails at each step of a streamed call ends the call with that error
+// and leaves no lock; a segment that another writer holds is refused.
+func TestWriter_streams_storeFailures(t *testing.T) {
+	t.Parallel()
+
+	const (
+		callAdd = iota
+		callCheck
+		callSet
+	)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		segment string
+		failOp  string
+		call    int
+		dry     bool
+		hold    bool
+	}{
+		{name: "add: the check fails", segment: segCats, call: callAdd, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
+		{name: "check: the check fails", segment: segPlain, call: callCheck, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
+		{name: "add: another writer holds it", segment: segPlain, call: callAdd, hold: true, wantErr: segments.ErrWriterRunning},
+		{name: "set swap: another writer holds it", segment: segVIP, call: callSet, hold: true, wantErr: segments.ErrWriterRunning},
+		{name: "set swap: the count fails", segment: segVIP, call: callSet, failOp: "COUNT", wantErr: segmentstest.ErrInjected},
+		{
+			name: "set swap dry: the count fails", segment: segVIP, call: callSet, failOp: "COUNT", dry: true,
+			wantErr: segmentstest.ErrInjected,
+		},
+		{name: "set swap: the check fails", segment: segVIP, call: callSet, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
+		{
+			name: "set swap dry: the check fails", segment: segVIP, call: callSet, failOp: "CONTAINS", dry: true,
+			wantErr: segmentstest.ErrInjected,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mem := segmentstest.NewMemory()
+			ref := refOf(tt.segment)
+
+			if tt.failOp != "" {
+				mem.Fail(tt.failOp, 1)
+			}
+
+			if tt.hold {
+				mem.Hold(ref, otherToken)
+			}
+
+			writer := newWriter(t, mem, segments.WithBatchSize(2))
+
+			var opts []segments.CallOption
+			if tt.dry {
+				opts = append(opts, segments.WithDryRun())
+			}
+
+			var err error
+
+			switch tt.call {
+			case callAdd:
+				_, err = writer.AddStream(instantCtx(t), tt.segment, list(numbered(0, 6)), opts...)
+			case callCheck:
+				_, err = writer.CheckStream(instantCtx(t), tt.segment, list(numbered(0, 6)), opts...)
+			case callSet:
+				_, err = writer.SetStream(instantCtx(t), tt.segment, list(numbered(0, 6)), opts...)
+			}
+
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Equal(t, tt.hold, mem.Held(ref), "no lock of the call is left")
+			assert.Empty(t, mem.Members(ref), "nothing was written")
+		})
+	}
+}
+
+// TestWriter_SetStream_dryEmpty: a dry swap of an empty list is refused as the real one is, and with an allowed empty
+// list it reports what the swap would remove.
+func TestWriter_SetStream_dryEmpty(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	mem.Seed(refOf(segVIP), numbered(0, 4)...)
+
+	writer := newWriter(t, mem)
+
+	_, err := writer.SetStream(instantCtx(t), segVIP, list(nil), segments.WithDryRun())
+	require.ErrorIs(t, err, segments.ErrEmptyInput)
+
+	rep, err := writer.SetStream(instantCtx(t), segVIP, list(nil), segments.WithDryRun(), segments.WithAllowEmpty())
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), rep.Removed)
+	assert.Equal(t, numbered(0, 4), mem.Members(refOf(segVIP)))
 }

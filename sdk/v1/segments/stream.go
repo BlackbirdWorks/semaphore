@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -412,9 +413,17 @@ func (r *run) fan(
 					continue // drain: the call is over
 				}
 
-				err := work(ctx, ids)
-				if err != nil {
-					fail(err)
+				// a panic of the batch (the WithOnBatch callback of the caller runs in it) ends the call with an
+				// error: the waiter is released and the process lives on
+				var workErr error
+
+				panicErr := panicguard.Call(ctx, "segments batch", func() { workErr = work(ctx, ids) })
+
+				switch {
+				case workErr != nil:
+					fail(workErr)
+				case panicErr != nil:
+					fail(panicErr)
 				}
 			}
 		})
@@ -634,6 +643,7 @@ func (r *run) yieldCounted(
 	slices.Sort(uniq)
 
 	uniq = slices.Compact(uniq)
+	r.rep.Duplicates += int64(len(batch) - len(uniq))
 
 	found, err := r.writer.store.Contains(ctx, &r.seg.ref, uniq)
 	if err == nil && len(found) != len(uniq) {

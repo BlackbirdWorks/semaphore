@@ -282,8 +282,12 @@ fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
 | `SetStream`, `set` layout, dry or real | ids already in the segment | ids not in it | = `Missing` | the old count less `Present` | = `Present` |
 | `SetStream`, `keys` layout | as `AddStream` | | | 0 (nothing is removed) | |
 
-- An id named twice in one batch counts once. In two batches it counts twice in a dry run (and in `Unchanged` of a
-  `set` layout `SetStream`); a real add or remove counts from the store's reply, so it counts once.
+- An id named twice in one batch counts once (the repeat is in `Duplicates`). Named in two batches, it is checked in
+  each:
+  - `Added` and `Removed` of a real add or remove come from the store's reply, so they count each change once.
+  - `Present`, `Missing` and `Unchanged` are what the checks found. With `Concurrency` above 1, or another writer,
+    the second batch may check before the first has written, so the id is `Missing` in both while `Added` is 1.
+  - A dry run writes nothing, so it counts the id as missing in both batches.
 - Per batch you get a `BatchResult`: its index, size, `Present`, `Missing`, `Added` and `Removed` counts, the ids that
   were present and missing (at most one batch of ids, which the SDK does not keep), its duration and its error. Results arrive out of order
   when `Concurrency` is above 1, and your function is never called by two batches at once.
@@ -297,7 +301,9 @@ fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
   - The swap moves the old set aside (it expires on its own) and puts the new one in its place in one step, then frees
     the old one with `UNLINK`: a large set does not stall the server.
   - The report has `Added`, `Removed` and `Unchanged`, read from the live key while the list loads. They are exact
-    for one writer; an id repeated in two batches, or another writer, makes them approximate.
+    for one writer and no id repeated in two batches. An id that two batches name counts in each: a new one adds to
+    `Added` twice (so `Added` can be more than the members that the swap creates), a present one adds to `Unchanged`
+    twice (so `Removed` can be too low). Another writer also makes them approximate.
   - A list that changes nothing announces nothing.
 - `SetStream` on a `keys` layout segment is `AddStream`: it adds what is missing and does not remove the members that the
   list does not name. Remove those with `RemoveStream`.
@@ -310,6 +316,8 @@ fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
   twice.
 - DynamoDB cannot write without a lock: `AddStream` and `RemoveStream` return `store.ErrNoUnlockedWrite` there (use
   `AddFrom` and `RemoveFrom`), and `CheckStream` works.
+- A panic in your `WithOnBatch` function ends the call with an error that matches `ErrPartial` after writes and
+  `panicguard.ErrPanic` (the process lives on); no new batch starts.
 
 ## What a call returns
 

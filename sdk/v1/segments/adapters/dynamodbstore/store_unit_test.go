@@ -1326,3 +1326,21 @@ func (r *recordedWaits) got() []time.Duration {
 
 	return append([]time.Duration(nil), r.list...)
 }
+
+// TestStore_Put: the store has no write without a lock, so a streamed write is refused and nothing is written.
+func TestStore_Put(t *testing.T) {
+	t.Parallel()
+
+	for _, remove := range []bool{false, true} {
+		t.Run("remove="+strconv.FormatBool(remove), func(t *testing.T) {
+			t.Parallel()
+
+			u := newUnit(t)
+
+			changed, err := u.store.Put(t.Context(), &store.Ref{Name: "vip", Key: "vip", Layout: store.LayoutSet},
+				[]string{"a"}, remove)
+			require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
+			assert.Zero(t, changed)
+		})
+	}
+}
