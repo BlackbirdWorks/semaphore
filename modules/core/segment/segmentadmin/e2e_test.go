@@ -136,6 +136,10 @@ func TestE2E(t *testing.T) {
 				t.Parallel()
 				e2eStat(t, back)
 			})
+			t.Run("a prefix with glob characters counts its own keys only", func(t *testing.T) {
+				t.Parallel()
+				e2eGlob(t, back)
+			})
 		})
 	}
 }
@@ -434,6 +438,54 @@ func e2eStat(t *testing.T, back *backend) {
 		stat, statErr := segmentadmin.Stat(ctx, back.store, target, 1)
 		require.NoError(t, statErr)
 		assert.Equal(t, int64(1), stat.Count)
+	}
+}
+
+// e2eGlob: the keys of a segment of the keys layout are found by a SCAN with the key as a prefix, and a name holds the
+// characters of a pattern (`*`, `?`, `[`, `]`, `\`) or of a hash tag (`{`, `}`): the segment `a*` has the keys that
+// start with `a*`, not the keys of `ab` (and so for the other pairs), and removing the keys of one leaves the other
+// whole.
+func e2eGlob(t *testing.T, back *backend) {
+	t.Helper()
+
+	const root = "semaphore:segment:glob:"
+
+	tests := []struct{ name, own, sibling string }{
+		{name: "star", own: root + "star:a*", sibling: root + "star:ab"},
+		{name: "question mark", own: root + "ques:a?", sibling: root + "ques:ab"},
+		{name: "class", own: root + "class:a[bc]", sibling: root + "class:ab"},
+		{name: "range", own: root + "range:a[a-z]", sibling: root + "range:ab"},
+		{name: "closing bracket", own: root + "close:a]", sibling: root + "close:ab"},
+		{name: "backslash", own: root + "back:a\\", sibling: root + "back:a*"},
+		{name: "everything", own: root + "all:*", sibling: root + "all:ab"},
+		{name: "hash tag", own: root + "tag:{a}", sibling: root + "tag:{b}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := t.Context()
+			own, sibling := e2eTarget(tt.own, redissegment.LayoutKeys), e2eTarget(tt.sibling, redissegment.LayoutKeys)
+
+			_, err := back.store.SetKeys(ctx, []string{tt.own + "x", tt.own + "y", tt.sibling + "x"})
+			require.NoError(t, err)
+
+			counts := func(target *segmentadmin.Target) int64 {
+				stat, statErr := segmentadmin.Stat(ctx, back.store, target, 100)
+				require.NoError(t, statErr)
+
+				return stat.Count
+			}
+
+			assert.Equal(t, int64(2), counts(own), "the keys of the segment")
+			assert.Equal(t, int64(1), counts(sibling), "the keys of the sibling")
+
+			_, _, err = back.store.Unlink(ctx, tt.own+"x")
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), counts(own))
+			assert.Equal(t, int64(1), counts(sibling), "removing a key of one leaves the other")
+		})
 	}
 }
 

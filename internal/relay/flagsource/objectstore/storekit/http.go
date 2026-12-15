@@ -94,6 +94,8 @@ func ParseBaseURL(raw string, allowCleartext bool) (*url.URL, error) {
 	switch {
 	case base.User != nil:
 		return nil, fmt.Errorf("%w: the URL carries credentials: use the headers setting", objectstore.ErrInvalidConfig)
+	case !validPort(base.Port()):
+		return nil, fmt.Errorf("%w: the port of the URL is not between 1 and 65535", objectstore.ErrInvalidConfig)
 	case base.RawQuery != "" || base.ForceQuery || base.Fragment != "" || strings.Contains(raw, "#"):
 		return nil, fmt.Errorf("%w: the URL has a query or a fragment", objectstore.ErrInvalidConfig)
 	}
@@ -104,6 +106,18 @@ func ParseBaseURL(raw string, allowCleartext bool) (*url.URL, error) {
 	}
 
 	return base, nil
+}
+
+// validPort reports whether the port of a URL, as the text that follows the colon, is empty or a port number: the
+// library of URLs reads any digits, and a port past 65535 is only refused when the store dials.
+func validPort(port string) bool {
+	if port == "" {
+		return true
+	}
+
+	number, err := strconv.ParseUint(port, 10, 16)
+
+	return err == nil && number >= 1
 }
 
 // checkScheme applies the rule of the scheme: https always, http for a loopback host or when it is allowed.

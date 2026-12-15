@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
+
+// pong is the answer to PING.
+const pong = "+PONG\r\n"
 
 // The suite passes for the two kinds that the relay serves.
 func TestRun(t *testing.T) {
@@ -76,7 +80,7 @@ func TestStub(t *testing.T) {
 		raw  string
 		want string
 	}{
-		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
 		{name: "hello 3", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n", want: "%1\r\n"},
 		{name: "hello 2", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n2\r\n", want: "*2\r\n"},
 		{name: "auth", raw: "*2\r\n$4\r\nAUTH\r\n$1\r\nx\r\n", want: "+OK\r\n"},
@@ -87,6 +91,11 @@ func TestStub(t *testing.T) {
 		{name: "unknown command", raw: "*1\r\n$3\r\nFOO\r\n", want: "-ERR unknown command"},
 		{name: "not a command", raw: "garbage\r\n", want: ""},
 		{name: "an argument that is too long", raw: "*1\r\n$99999999\r\n", want: ""},
+		{name: "a length without its marker", raw: "*1\r\n4\r\nPING\r\n", want: ""},
+		{name: "a count that is signed", raw: "*+1\r\n$4\r\nPING\r\n", want: pong},
+		{name: "a negative length", raw: "*1\r\n$-1\r\n", want: ""},
+		{name: "a count that is too large", raw: "*99999999999999999999\r\n", want: ""},
+		{name: "no argument", raw: "*0\r\n", want: ""},
 		{name: "a cut argument", raw: "*1\r\n$4\r\nab", want: ""},
 	}
 
@@ -105,6 +114,32 @@ func TestStub(t *testing.T) {
 			assert.True(t, strings.HasPrefix(got, tt.want), "got %q, want a prefix %q", got, tt.want)
 		})
 	}
+}
+
+// A peer that never ends its line is not read to the end: the stub closes the connection once the line is longer than
+// its buffer, so a writer that sends megabytes is refused long before them.
+func TestStub_endlessLine(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
+	require.NoError(t, err)
+
+	defer conn.Close()
+
+	chunk := []byte(strings.Repeat("a", 1<<20))
+
+	var writeErr error
+
+	for range 64 {
+		_, writeErr = conn.Write(chunk)
+		if writeErr != nil {
+			break
+		}
+	}
+
+	require.Error(t, writeErr, "64 MiB with no end of line were taken")
 }
 
 // Answer replaces every reply, and an empty reply closes the connection.
@@ -185,4 +220,37 @@ func TestSecretEnv(t *testing.T) {
 
 	_, found = dialtest.SecretEnv("OTHER")
 	assert.False(t, found)
+}
+
+// TestStub_helpers: the hash of HMGET, the role of ROLE and the hook before a command answer as they are set.
+func TestStub_helpers(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.PutHash("h", map[string]string{"a": "1"})
+	stub.SetReplica(true)
+
+	var hooked atomic.Int64
+
+	stub.Before("PING", func() { hooked.Add(1) })
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "one answer per field", raw: "*4\r\n$5\r\nHMGET\r\n$1\r\nh\r\n$1\r\na\r\n$1\r\nz\r\n", want: "*2\r\n"},
+		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, command(t, stub, tt.raw), tt.name)
+	}
+
+	assert.Equal(t, "*5\r\n", command(t, stub, "*1\r\n$4\r\nROLE\r\n"), "the header of the reply of a replica")
+	assert.EqualValues(t, 1, hooked.Load())
+
+	stub.Before("PING", nil)
+	command(t, stub, "*1\r\n$4\r\nPING\r\n")
+	assert.EqualValues(t, 1, hooked.Load())
 }

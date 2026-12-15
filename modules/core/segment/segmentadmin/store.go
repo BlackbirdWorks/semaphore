@@ -181,7 +181,9 @@ type Inspector interface {
 	// more than once. fn returning an error stops the scan with that error. A missing key has no page.
 	EachMember(ctx context.Context, key string, fn func(members []string) error) error
 	// EachKey reads the keys that start with prefix with SCAN (on every master of a cluster), page by page, and hands
-	// each page to fn. A key may come more than once. fn returning an error stops the scan with that error.
+	// each page to fn, one call at a time. A key may come more than once. fn returning an error stops the scan with that
+	// error, and so does a panic of fn: it is returned as an error that wraps panicguard.ErrPanic, on every store and
+	// topology.
 	EachKey(ctx context.Context, prefix string, fn func(keys []string) error) error
 	// Fields reads a hash; ok is false when it does not exist.
 	Fields(ctx context.Context, key string) (fields []Field, ok bool, err error)
