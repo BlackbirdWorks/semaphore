@@ -75,7 +75,8 @@ func TestWriter_streams(t *testing.T) {
 					require.NoError(t, err)
 					assert.Equal(t, [3]int64{wantBatches, want, 0}, [3]int64{rep.Batches, rep.Added, rep.Unchanged})
 					assert.Equal(t, slices.Concat(input, []string{keepMember}), mem.Members(refOf(segment)))
-					assert.Equal(t, want > 0 && segment == segVIP, rep.Announced != "", "one bump, for a snapshot segment")
+					assert.Equal(t, want > 0 && segment == segVIP, rep.Announced != "",
+						"one bump, for a snapshot segment")
 
 					var changed, missing int64
 

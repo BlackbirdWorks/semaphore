@@ -464,9 +464,9 @@ func (w *Writer) SetStream(
 
 // streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in.
 func (r *run) streamSwap(ctx context.Context, src source) error {
-	var readErr error
+	var failed inputFailure
 
-	ids := r.acceptedIDs(ctx, src, &readErr)
+	ids := r.acceptedIDs(ctx, src, &failed)
 
 	err := r.markPending(ctx)
 	if err != nil {
@@ -479,10 +479,10 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	})
 	r.rep.Writes = writes
 
-	if readErr != nil {
+	if failed.err != nil {
 		r.dropPending(ctx)
 
-		return readErr
+		return failed.err
 	}
 
 	if errors.Is(err, store.ErrMaybeChanged) {
@@ -503,9 +503,12 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	return r.signal(ctx)
 }
 
+// inputFailure holds the error that ended an input.
+type inputFailure struct{ err error }
+
 // acceptedIDs gives the accepted ids of the input one at a time; an error of the input ends the sequence and is kept in
 // failed.
-func (r *run) acceptedIDs(ctx context.Context, src source, failed *error) iter.Seq[string] {
+func (r *run) acceptedIDs(ctx context.Context, src source, failed *inputFailure) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for {
 			rec, err := r.nextRecord(ctx, src)
@@ -514,7 +517,7 @@ func (r *run) acceptedIDs(ctx context.Context, src source, failed *error) iter.S
 			}
 
 			if err != nil {
-				*failed = err
+				failed.err = err
 
 				return
 			}
