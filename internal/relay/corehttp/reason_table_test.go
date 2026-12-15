@@ -100,17 +100,17 @@ segment-unknown:
 
 // The reasons the table checks, the variations of its flags and its dates.
 const (
-	reasonStatic        = "STATIC"
-	reasonTargetMatch   = "TARGETING_MATCH"
-	reasonSplit         = "SPLIT"
-	reasonDisabled      = "DISABLED"
-	reasonGOFFDefault   = "DEFAULT"
+	reasonStatic         = "STATIC"
+	reasonTargetMatch    = "TARGETING_MATCH"
+	reasonSplit          = "SPLIT"
+	reasonDisabled       = "DISABLED"
+	reasonGOFFDefault    = "DEFAULT"
 	reasonGOFFMatchSplit = "TARGETING_MATCH_SPLIT"
-	variantOn           = "on"
-	variantOff          = "off"
-	reasonMidDate       = "2025-06-15T12:00:00Z"
-	reasonOther         = "other"
-	reasonDefaultKey    = "semaphore_defaultRule"
+	variantOn            = "on"
+	variantOff           = "off"
+	reasonMidDate        = "2025-06-15T12:00:00Z"
+	reasonOther          = "other"
+	reasonDefaultKey     = "semaphore_defaultRule"
 )
 
 func reasonContexts() []metaContext {
@@ -193,6 +193,7 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 	t.Parallel()
 
 	ends := reasonRig(t)
+
 	flags := append(flagNames(reasonFlagsYAML), "missing-flag")
 
 	var out strings.Builder
@@ -305,8 +306,8 @@ func reasonRows() []reasonRow {
 }
 
 // The reason of an answer on the OFREP routes (single and bulk) and on the route that follows GO Feature Flag: the
-// default rule of a flag with rules is TARGETING_MATCH with the key semaphore_defaultRule on OFREP, and DEFAULT, with no
-// such key, on the other; every reason on OFREP is in the closed enum of the protocol.
+// default rule of a flag with rules is TARGETING_MATCH with the key semaphore_defaultRule on OFREP, and DEFAULT, with
+// no such key, on the other; every reason on OFREP is in the closed enum of the protocol.
 func TestReasonTable_Rows(t *testing.T) {
 	t.Parallel()
 

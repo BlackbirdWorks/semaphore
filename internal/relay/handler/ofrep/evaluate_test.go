@@ -610,6 +610,9 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 			} else {
 				assert.NotContains(t, resp.Metadata, ofrep.MetadataCacheable)
 			}
+
+			// number-flag has rules and none matches: the key of the default rule is a Semaphore key like the other
+			assert.Equal(t, tt.wantSemaphore, resp.Metadata[ofrep.MetadataDefaultRule] != nil)
 		})
 	}
 }
