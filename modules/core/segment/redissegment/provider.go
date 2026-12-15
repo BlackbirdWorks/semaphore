@@ -999,8 +999,11 @@ func (p *Provider) probeSetCommands(
 	var scripts []initCheck
 
 	for _, key := range sets {
-		switch {
-		case p.script && p.checksKey(key):
+		if p.script && p.checksKey(key) {
+			if p.readsPlain(key) { // a segment of the same key that checks nothing sends the plain command
+				checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
+			}
+
 			scripts = append(
 				scripts,
 				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
@@ -1010,16 +1013,29 @@ func (p *Provider) probeSetCommands(
 					scriptShape,
 				},
 			)
-		default:
-			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
 
-			if p.checksKey(key) {
-				checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
-			}
+			continue
+		}
+
+		checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
+
+		if p.checksKey(key) {
+			checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
 		}
 	}
 
 	return checks, scripts
+}
+
+// readsPlain reports whether a set segment that lives at key does not check it: its lookups send SMISMEMBER alone.
+func (p *Provider) readsPlain(key string) bool {
+	for _, cfg := range p.segs {
+		if cfg.layout == LayoutSet && cfg.key == key && !cfg.checked() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].

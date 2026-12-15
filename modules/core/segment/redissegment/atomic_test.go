@@ -694,6 +694,20 @@ func TestInitProbesTheTransaction(t *testing.T) {
 			},
 		},
 		{
+			name:  "the script probe of a key that a segment reads without checking it adds the plain probe",
+			store: &fakeStore{},
+			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"b": {Key: keyAud, MissingKey: redissegment.MissingUnknown},
+			}},
+			wantPipelines: [][]string{
+				{
+					cmdPing, smisAud, "eval_ro " + redissegment.Script + " 1 " + keyAud + " init-probe",
+					"evalsha_ro " + redissegment.ScriptSHA + " 1 " + keyAud + " init-probe",
+				},
+			},
+		},
+		{
 			name: "atomic false probes no transaction", store: &fakeStore{},
 			opts: redissegment.Options{
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: twoSegments(),

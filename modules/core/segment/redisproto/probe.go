@@ -29,35 +29,50 @@ func ProbeKeys(segs map[string]SegmentOptions) ([]string, []string) {
 	var sets, members []string
 
 	seen := map[string]bool{}
+	names := slices.Sorted(maps.Keys(segs))
 
-	for _, name := range slices.Sorted(maps.Keys(segs)) {
-		cfg := segs[name]
+	// the first namespace of each class (the layout, and for a set its missing key rule) goes first, so that the cap
+	// never leaves a class without a probe; the other namespaces follow by name
+	for _, pass := range []bool{true, false} {
+		for _, name := range names {
+			cfg := segs[name]
+			namespace, probe, class := probeOf(&cfg)
+			id := string(cfg.Layout) + "|" + namespace + "|" + class
 
-		namespace, probe := cfg.Key, cfg.Key
-		list := &sets
+			if seen[id] || len(sets)+len(members) >= MaxInitProbes || pass && seen[class] {
+				continue
+			}
 
-		if cfg.Layout == LayoutKeys {
-			probe, list = cfg.Key+ProbeID, &members
-		} else if tag := strings.IndexByte(cfg.Key, '{'); tag >= 0 {
-			namespace = cfg.Key[:tag]
+			seen[id], seen[class] = true, true
+
+			if slices.Contains(sets, probe) || slices.Contains(members, probe) {
+				continue // the same key under two rules is probed once
+			}
+
+			if cfg.Layout == LayoutKeys {
+				members = append(members, probe)
+			} else {
+				sets = append(sets, probe)
+			}
 		}
-
-		id := string(cfg.Layout) + "|" + namespace
-
-		if cfg.Layout != LayoutKeys {
-			id += "|" + string(cfg.MissingKey) // the check of the key is made for the sets that say unknown only
-		}
-
-		if seen[id] || len(sets)+len(members) >= MaxInitProbes {
-			continue
-		}
-
-		seen[id] = true
-
-		*list = append(*list, probe)
 	}
 
 	return sets, members
+}
+
+// probeOf is the namespace of a segment, the key that Init probes for it, and its class: the layout, and for a set the
+// rule for a missing key (only a set that says unknown has its key checked).
+func probeOf(cfg *SegmentOptions) (string, string, string) {
+	if cfg.Layout == LayoutKeys {
+		return cfg.Key, cfg.Key + ProbeID, string(LayoutKeys)
+	}
+
+	namespace := cfg.Key
+	if tag := strings.IndexByte(cfg.Key, '{'); tag >= 0 {
+		namespace = cfg.Key[:tag]
+	}
+
+	return namespace, cfg.Key, string(cfg.Layout) + "|" + string(cfg.MissingKey)
 }
 
 // SnapshotProbe is one probe of the snapshot mode: the command, its key and the name that an error of Init gives.
@@ -103,7 +118,17 @@ func SnapshotProbes(segs map[string]SegmentOptions, budget int) []SnapshotProbe 
 func PlanProbes(
 	probeSets, probeKeys []string, segs map[string]SegmentOptions,
 ) ([]string, []string, []SnapshotProbe) {
-	reserved := min(len(probeSets)+len(probeKeys), 1) // a lookup probe always runs: it detects the script commands
+	// a lookup probe always runs: it detects the script commands; a set of each missing key rule keeps its place, so
+	// that the probe of the sets that check their key is never crowded out
+	rules := map[MissingKey]bool{}
+
+	for _, cfg := range segs {
+		if cfg.Layout != LayoutKeys {
+			rules[cfg.MissingKey] = true
+		}
+	}
+
+	reserved := max(min(len(probeSets)+len(probeKeys), 1), min(len(probeSets), len(rules)))
 	snaps := SnapshotProbes(segs, MaxInitProbes-reserved)
 	room := MaxInitProbes - len(snaps)
 	sets := probeSets[:min(len(probeSets), room)]

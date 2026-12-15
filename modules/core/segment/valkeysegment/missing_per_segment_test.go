@@ -274,18 +274,20 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 			srv := newStubServer(t)
 
 			for cfg := range perWorker {
-				segs, opts, optionRule := randomConfig(rng, srv, fmt.Sprintf("w%dc%d", worker, cfg))
+				t.Run(fmt.Sprintf("configuration %d", cfg), func(t *testing.T) {
+					segs, opts, optionRule := randomConfig(rng, srv, fmt.Sprintf("w%dc%d", worker, cfg))
 
-				counters := &valkeysegment.Counters{}
-				prov := newProvider(t, srv, &valkeysegment.Options{
-					Timeout: callTimeout, Observer: counters, Segments: opts, MissingKey: optionRule,
-					Atomic: new(rng.IntN(2) == 0),
+					counters := &valkeysegment.Counters{}
+					prov := newProvider(t, srv, &valkeysegment.Options{
+						Timeout: callTimeout, Observer: counters, Segments: opts, MissingKey: optionRule,
+						Atomic: new(rng.IntN(2) == 0),
+					})
+					lookups, want := lookupsOf(segs)
+
+					require.NoError(t, prov.Contains(context.Background(), lookups))
+					require.Equal(t, want, states(lookups), "%+v", segs)
+					require.Equal(t, uint64(1), counters.Snapshot().RoundTrips, "round trips")
 				})
-				lookups, want := lookupsOf(segs)
-
-				require.NoError(t, prov.Contains(context.Background(), lookups), "configuration %d", cfg)
-				require.Equal(t, want, states(lookups), "configuration %d: %+v", cfg, segs)
-				require.Equal(t, uint64(1), counters.Snapshot().RoundTrips, "configuration %d: round trips", cfg)
 			}
 		})
 	}
