@@ -223,12 +223,12 @@ func TestEngine_ScheduleTick_SwapAndStepInTheSameWindow(t *testing.T) {
 
 	// the step of 2600 has a stamp that is no count of 64-bit nanoseconds: it must still be the newer of the two
 	tests := []struct {
-		name   string
-		date   string
 		before time.Time
 		tickAt time.Time
+		name   string
+		date   string
 	}{
-		{name: "a date in range", date: "2030-01-01T12:00:00Z", before: at(11, 59), tickAt: at(12, 30)},
+		{name: "a date in range", date: at(12, 0).Format(time.RFC3339), before: at(11, 59), tickAt: at(12, 30)},
 		{
 			name: "a date after the range of 64-bit nanoseconds", date: "2600-01-01T12:00:00Z",
 			before: time.Date(2600, time.January, 1, 11, 59, 0, 0, time.UTC),
@@ -290,7 +290,8 @@ s:
 			assert.Empty(t, r.eng.Changes(), "one change, not two")
 
 			update := change.Diff.Updated["s"]
-			assert.Equal(t, "a", *update.Before.Internal().DefaultRule.VariationResult, "what was served before the window")
+			before := *update.Before.Internal().DefaultRule.VariationResult
+			assert.Equal(t, "a", before, "what was served before the window")
 			assert.NotNil(t, update.After.Internal(), "the flag after the window")
 
 			set, ok := r.holder.Load().FlagSetByName("a")

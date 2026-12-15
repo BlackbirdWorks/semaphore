@@ -649,7 +649,9 @@ func caseEachKeyPanic(ctx context.Context, tb testing.TB, store *Subject) string
 	err = store.EachKey(ctx, memberPrefix, func([]string) error { panic(panicked) })
 	require.Error(tb, err)
 
-	return fmt.Sprintf("panic=%t value=%t", errors.Is(err, panicguard.ErrPanic), strings.Contains(err.Error(), panicked))
+	isPanic := errors.Is(err, panicguard.ErrPanic)
+
+	return fmt.Sprintf("panic=%t value=%t", isPanic, strings.Contains(err.Error(), panicked))
 }
 
 func caseApply(ctx context.Context, tb testing.TB, store *Subject) string {

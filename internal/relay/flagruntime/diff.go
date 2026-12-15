@@ -273,9 +273,9 @@ func newerConfig(first, second *ConfigIdentity) *ConfigIdentity {
 	return &kept
 }
 
-// stampAfter reports whether the date of the stamp a is after the one of b. A stamp is a count of nanoseconds in base 36
-// or, for a date outside what 64 bits of nanoseconds hold, "~" seconds "." nanoseconds ([stampOf]). No stamp (or one
-// that is no stamp) is before every date.
+// stampAfter reports whether the date of the stamp a is after the one of b. A stamp is a count of nanoseconds in base
+// 36 or, for a date outside what 64 bits of nanoseconds hold, "~" seconds "." nanoseconds ([stampOf]). No stamp (or
+// one that is no stamp) is before every date.
 func stampAfter(a, b string) bool {
 	ta, okA := stampTime(a)
 	tb, okB := stampTime(b)

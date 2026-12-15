@@ -370,7 +370,9 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 				// would call visit again after the failure; a panic of visit is that error too, caught here
 				var visitErr error
 
-				panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() { visitErr = visit(keys) })
+				panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() {
+					visitErr = visit(keys)
+				})
 				if panicErr != nil {
 					visitErr = panicErr
 				}

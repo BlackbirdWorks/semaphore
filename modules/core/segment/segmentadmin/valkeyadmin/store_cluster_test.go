@@ -235,7 +235,9 @@ func TestStore_EachKey_clientPanicOutsideTheWorkers(t *testing.T) {
 			t.Helper()
 
 			nodes := admintest.StartStubCluster(t, 2)
-			client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{nodes[0].Addr()}, DisableCache: true})
+			client, err := valkey.NewClient(valkey.ClientOption{
+				InitAddress: []string{nodes[0].Addr()}, DisableCache: true,
+			})
 			require.NoError(t, err)
 
 			return panicCluster{Client: client, command: "ROLE", every: true}

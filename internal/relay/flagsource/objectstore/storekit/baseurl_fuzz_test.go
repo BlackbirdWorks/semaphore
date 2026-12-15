@@ -84,15 +84,19 @@ func TestParseBaseURL_hostileShapes(t *testing.T) {
 	}
 }
 
-// baseURLMessages are the refusals of ParseBaseURL: fixed texts, none of them made of the input, so that a password in
+// baseURLMessages returns the refusals of ParseBaseURL: fixed texts, none of them made of the input, so that a password in
 // the URL cannot be in the message (the text of an input may be a word of a message, which a substring test would
 // take for a leak).
-var baseURLMessages = []string{
-	objectstore.ErrInvalidConfig.Error() + ": expected an absolute http or https URL",
-	objectstore.ErrInvalidConfig.Error() + ": the URL carries credentials: use the headers setting",
-	objectstore.ErrInvalidConfig.Error() + ": the port of the URL is not between 1 and 65535",
-	objectstore.ErrInvalidConfig.Error() + ": the URL has a query or a fragment",
-	objectstore.ErrInvalidConfig.Error() + ": cleartext http is allowed for a loopback host only: use https",
+func baseURLMessages() []string {
+	prefix := objectstore.ErrInvalidConfig.Error() + ": "
+
+	return []string{
+		prefix + "expected an absolute http or https URL",
+		prefix + "the URL carries credentials: use the headers setting",
+		prefix + "the port of the URL is not between 1 and 65535",
+		prefix + "the URL has a query or a fragment",
+		prefix + "cleartext http is allowed for a loopback host only: use https",
+	}
 }
 
 // isControl is a byte that no URL of a configuration holds.
@@ -117,7 +121,7 @@ func FuzzParseBaseURL(f *testing.F) {
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Nil(t, got)
 
-			assert.Contains(t, baseURLMessages, err.Error(), "a message of its own: it never carries the text")
+			assert.Contains(t, baseURLMessages(), err.Error(), "a message of its own: it never carries the text")
 
 			return
 		}
