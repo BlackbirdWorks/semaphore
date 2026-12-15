@@ -3,8 +3,10 @@ package segmentruntime_test
 import (
 	"context"
 	"fmt"
+	"errors"
 	"hash/fnv"
 	"math/rand/v2"
+	"os"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -37,8 +39,10 @@ type connStore struct {
 	release chan struct{}
 	delay   time.Duration
 	trips   atomic.Int64
-	stall   bool
-	boom    bool
+	// fail is the error of a store that answers with one.
+	fail  error
+	stall bool
+	boom  bool
 }
 
 const resultAnswered = "answered"
@@ -56,6 +60,10 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 
 	if s.boom {
 		panic("a store client panics")
+	}
+
+	if s.fail != nil {
+		return s.fail
 	}
 
 	if s.stall {
@@ -455,6 +463,7 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 		wantResult      string
 		wantDescription string
 		wantStatus      codes.Code
+		storeErr        error
 		stall           bool
 	}{
 		{
@@ -463,6 +472,20 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 			wantResult:      "timeout",
 			wantStatus:      codes.Error,
 			wantDescription: "timeout",
+		},
+		{
+			name:            "the store gave up at its own deadline",
+			storeErr:        fmt.Errorf("read tcp: %w", os.ErrDeadlineExceeded),
+			wantResult:      "timeout",
+			wantStatus:      codes.Error,
+			wantDescription: "timeout",
+		},
+		{
+			name:            "another failure of the store",
+			storeErr:        errors.New("the store refused"),
+			wantResult:      "failed",
+			wantStatus:      codes.Error,
+			wantDescription: "segment lookups failed",
 		},
 		{name: resultAnswered, wantResult: resultAnswered, wantStatus: codes.Unset},
 	}
@@ -476,6 +499,7 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 				provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 				stores := newStores(1, time.Millisecond)
 				stores["c0"].stall = tt.stall
+				stores["c0"].fail = tt.storeErr
 
 				t.Cleanup(func() { close(stores["c0"].release) })
 

@@ -398,10 +398,15 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 
 	r.admit.RUnlock()
 
-	if err == nil && len(pend) > 0 {
+	if err == nil && waits(pend) {
 		return &Inflight{
 			res: r, start: start, lookups: lookups, pend: pend, refusal: refusal, obs: obs, accs: accs,
 		}, nil
+	}
+
+	if err == nil && len(pend) > 0 {
+		// every lookup was refused (an open breaker): there is no flight to wait for
+		err = refusal
 	}
 
 	if r.observer != nil {
@@ -409,6 +414,11 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 	}
 
 	return nil, err
+}
+
+// waits reports whether one of the lookups has a flight to wait for.
+func waits(pend []pending) bool {
+	return slices.ContainsFunc(pend, func(pnd pending) bool { return pnd.flt != nil })
 }
 
 // Wait is the second half of [Resolver.Contains]: it waits for the store and returns the result of the call.

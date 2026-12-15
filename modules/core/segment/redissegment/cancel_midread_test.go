@@ -101,6 +101,9 @@ func newMidReadStub(tb testing.TB) *midReadStub {
 }
 
 func (s *midReadStub) serve(conn net.Conn) {
+	// a connection that the client dropped ends here, so the stub holds no descriptor for it
+	defer func() { _ = conn.Close() }()
+
 	reader := bufio.NewReader(conn)
 
 	for {
@@ -240,7 +243,7 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 
 	stub := newMidReadStub(t)
 	client := redis.NewClient(&redis.Options{
-		Addr: stub.address, PoolSize: poolSize, ContextTimeoutEnabled: true, Protocol: 2,
+		Addr: stub.address, PoolSize: poolSize, PipelinePoolSize: poolSize, ContextTimeoutEnabled: true, Protocol: 2,
 		DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second,
 	})
 
@@ -268,7 +271,7 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 				}
 
 				outcomes[number%3][stub.lookupOnce(provider, number)].Add(1)
-				raiseTo(&maxConns, int64(client.PoolStats().TotalConns))
+				raiseTo(&maxConns, openConns(client))
 			}
 		})
 	}
@@ -306,8 +309,21 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	)
 	assert.Positive(t, outcomes[0][outcomeAnswered].Load(), "cancelled lookups still read a whole reply")
 
-	assert.LessOrEqual(t, maxConns.Load(), int64(poolSize), "the pool never grows past its size")
-	t.Log("connections accepted", stub.accepted.Load())
+	assert.LessOrEqual(t, maxConns.Load(), int64(2*poolSize), "each of the two pools holds at most its size")
+	t.Log("connections accepted", stub.accepted.Load(), "most held at once", maxConns.Load())
+}
+
+// openConns is the connections the client holds now: the main pool and the pool of the pipelines (the provider sends
+// its lookups in pipelines, which use the second one and spill into the first).
+func openConns(client *redis.Client) int64 {
+	stats := client.PoolStats()
+	total := int64(stats.TotalConns)
+
+	if stats.PipelineStats != nil {
+		total += int64(stats.PipelineStats.TotalConns)
+	}
+
+	return total
 }
 
 // raiseTo lifts the maximum to value unless another worker lifted it higher.
