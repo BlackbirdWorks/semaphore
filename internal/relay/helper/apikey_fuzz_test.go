@@ -36,7 +36,7 @@ func FuzzAPIKey(f *testing.F) {
 			}
 		}
 
-		req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", http.NoBody)
 		req.Header.Set(helper.XAPIKeyHeader, xKey)
 		req.Header.Set(protocol.HeaderAuthorization, authorization)
 		req.URL.RawQuery = query

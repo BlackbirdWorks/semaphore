@@ -14,7 +14,7 @@ import (
 
 // delaySpelling is the text form the schema promises for a duration (the pattern of the generated schema, without the
 // lookahead that Go regular expressions lack).
-var delaySpelling = regexp.MustCompile(`^\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|[µμ]s|ms|s|m|h))+$`)
+var delaySpelling = regexp.MustCompile(`^\+?((\d+(\.\d*)?|\.\d+)(ns|us|[µμ]s|ms|s|m|h))+$`)
 
 const tagString = "!!str"
 

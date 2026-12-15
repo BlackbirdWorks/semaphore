@@ -18,7 +18,8 @@ import (
 // with a failure that names no test) and it ends the exchange when the client closes its side.
 func FuzzStoreWire(f *testing.F) {
 	for _, seed := range []string{
-		"", "*1\r\n$4\r\nPING\r\n", "*3\r\n$3\r\nSET\r\n$1\r\na\r\n$1\r\nb\r\n", "*2\r\n$3\r\nGET\r\n$1\r\na\r\n", "*1\r\n$4\r\nPI",
+		"", "*1\r\n$4\r\nPING\r\n",
+		"*3\r\n$3\r\nSET\r\n$1\r\na\r\n$1\r\nb\r\n", "*2\r\n$3\r\nGET\r\n$1\r\na\r\n", "*1\r\n$4\r\nPI",
 		"*0\r\n", "*-5\r\n", "*x\r\n", "*1\r\n$-1\r\n", "*1\r\n$9999999999\r\n", "*1\r\n$9223372036854775807\r\n",
 		"*1\r\n$9223372036854775806\r\nab", "*9999999999\r\n", "*32768\r\n", "*1\r\n\r\n", "*1\r\n\n", "*1\r\nx\r\n",
 		"*1\r\n:4\r\nPING\r\n", "*1\r\n$4\r\nPING", "\r\n", "*", "*1\r\n$", "*1\r\n$4294967296\r\nabcd",

@@ -328,7 +328,7 @@ type SegmentDefinition struct {
 
 	Connection	string	`json:"connection,omitempty" yaml:"connection,omitempty"`
 
-	Members	MemberList	`json:"members,omitempty" yaml:"members,omitempty"`
+	Members	MemberList	`json:"members,omitzero" yaml:"members,omitempty"`
 
 	Mode	string	`json:"mode,omitempty" yaml:"mode,omitempty"`
 
