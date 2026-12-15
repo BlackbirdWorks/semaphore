@@ -487,8 +487,8 @@ func (w *Writer) SetStream(
 	return r.rep, r.lostErr(err)
 }
 
-// streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in. Each
-// batch also asks the live key which of its ids are members (the counts of the swap), and the live count is read before
+// streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in.
+// Each batch also asks the live key which of its ids are members (the counts of the swap), and the live count is read before
 // the swap: Removed is that count less the ids that stay.
 func (r *run) streamSwap(ctx context.Context, src source) error {
 	var failed inputFailure
@@ -497,9 +497,9 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	swapCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	var present, missing int64
+	var counts swapCounts
 
-	ids := r.countedIDs(swapCtx, src, &failed, cancel, &present, &missing)
+	ids := r.countedIDs(swapCtx, src, &failed, cancel, &counts)
 
 	err := r.markPending(ctx)
 	if err != nil {
@@ -540,74 +540,77 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	// the counts are exact for one writer; a writer that changed the segment during the run, or an id that the list
 	// repeats in two batches, makes them approximate
 	r.rep.Swapped = true
-	r.rep.Added, r.rep.Missing, r.rep.Present, r.rep.Unchanged = missing, missing, present, present
-	r.rep.Removed = max(before-present, 0)
+	r.rep.Added, r.rep.Missing = counts.missing, counts.missing
+	r.rep.Present, r.rep.Unchanged = counts.present, counts.present
+	r.rep.Removed = max(before-counts.present, 0)
 
 	return r.complete(ctx)
 }
 
+// swapCounts are what the batches of a swap found in the live segment.
+type swapCounts struct{ present, missing int64 }
+
 // countedIDs gives the accepted ids one at a time, and asks the live segment about each batch of them.
 func (r *run) countedIDs(
-	ctx context.Context, src source, failed *inputFailure, stop context.CancelFunc, present, missing *int64,
+	ctx context.Context, src source, failed *inputFailure, stop context.CancelFunc, counts *swapCounts,
 ) iter.Seq[string] {
 	size := r.writer.cfg.batch
 
 	return func(yield func(string) bool) {
 		batch := make([]string, 0, size)
 
-		flush := func() bool {
-			if len(batch) == 0 {
-				return true
-			}
-
-			uniq := slices.Clone(batch)
-			slices.Sort(uniq)
-			uniq = slices.Compact(uniq)
-
-			found, err := r.writer.store.Contains(ctx, &r.seg.ref, uniq)
-			if err == nil && len(found) != len(uniq) {
-				err = ErrBadReply
-			}
-
-			if err != nil {
-				failed.err = fmt.Errorf("look up: %w", err)
-
-				stop()
-
-				return false
-			}
-
-			for _, isMember := range found {
-				if isMember {
-					*present++
-				} else {
-					*missing++
-				}
-			}
-
-			for _, id := range batch {
-				if !yield(id) {
-					return false
-				}
-			}
-
-			batch = batch[:0]
-
-			return true
-		}
-
 		for id := range r.acceptedIDs(ctx, src, failed, stop) {
 			batch = append(batch, id)
 
-			if len(batch) >= size && !flush() {
+			if len(batch) < size {
+				continue
+			}
+
+			if !r.yieldCounted(ctx, batch, failed, stop, counts, yield) {
 				return
 			}
+
+			batch = batch[:0]
 		}
 
-		if failed.err == nil {
-			flush()
+		if failed.err == nil && len(batch) > 0 {
+			r.yieldCounted(ctx, batch, failed, stop, counts, yield)
 		}
 	}
+}
+
+// yieldCounted counts a batch against the live segment and yields its ids; false stops the sequence.
+func (r *run) yieldCounted(
+	ctx context.Context, batch []string, failed *inputFailure, stop context.CancelFunc, counts *swapCounts,
+	yield func(string) bool,
+) bool {
+	uniq := slices.Clone(batch)
+	slices.Sort(uniq)
+
+	uniq = slices.Compact(uniq)
+
+	found, err := r.writer.store.Contains(ctx, &r.seg.ref, uniq)
+	if err == nil && len(found) != len(uniq) {
+		err = ErrBadReply
+	}
+
+	if err != nil {
+		failed.err = fmt.Errorf("look up: %w", err)
+
+		stop()
+
+		return false
+	}
+
+	for _, isMember := range found {
+		if isMember {
+			counts.present++
+		} else {
+			counts.missing++
+		}
+	}
+
+	return !slices.ContainsFunc(batch, func(id string) bool { return !yield(id) })
 }
 
 // inputFailure holds the error that ended an input.

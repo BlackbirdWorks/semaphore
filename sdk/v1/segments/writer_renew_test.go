@@ -363,7 +363,8 @@ func TestWriter_lockLostAtTheFirstBatch(t *testing.T) {
 			t.Parallel()
 
 			mem := segmentstest.NewMemory()
-			writer := newWriter(t, mem, segments.WithSwapShare(0), segments.WithBatchSize(1), segments.WithPipeline(1), segments.WithConcurrency(1))
+			writer := newWriter(t, mem, segments.WithSwapShare(0), segments.WithBatchSize(1), segments.WithPipeline(1),
+				segments.WithConcurrency(1))
 
 			mem.AfterCall(tt.after, func() { mem.Hold(refOf(segVIP), otherToken) })
 
