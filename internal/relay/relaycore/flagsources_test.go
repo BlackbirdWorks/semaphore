@@ -48,6 +48,24 @@ const (
 	closedMongoURI = "mongodb://127.0.0.1:1"
 )
 
+// shown keeps what the status document shows of each problem (the fields the log keeps for itself are dropped), so a
+// test compares what an operator sees.
+func shown(problems []flagdata.Problem) []flagdata.Problem {
+	if problems == nil {
+		return nil
+	}
+
+	out := make([]flagdata.Problem, len(problems))
+	for i := range problems {
+		out[i] = flagdata.Problem{
+			File: problems[i].File, Reason: problems[i].Reason, Kind: problems[i].Kind,
+			KeptPrevious: problems[i].KeptPrevious,
+		}
+	}
+
+	return out
+}
+
 // evilProblem is the status of the flag set file that runFlags writes with a connection the bootstrap file lacks.
 func evilProblem() flagdata.Problem {
 	return flagdata.Problem{
@@ -135,14 +153,16 @@ func runFlags(t *testing.T, store *flagStore) {
 	harness.wantServes(t, "key-evil", flagruntime.RouteUnknown, nil)
 
 	status = harness.core.Status().FlagSources.Data
-	assert.Equal(t, []flagdata.Problem{evilProblem()}, status.Invalid)
+	assert.Equal(t, []flagdata.Problem{evilProblem()}, shown(status.Invalid))
 
 	// 5. a flag set file that breaks keeps its last good version
 	store.put("flagsets/team/two.yaml", []byte("apiKeys: [key-two\n"))
 	harness.poll(t)
 
 	harness.wantServes(t, "key-two", flagruntime.RouteFlagSet, 2)
-	assert.Equal(t, []flagdata.Problem{evilProblem(), brokenProblem()}, harness.core.Status().FlagSources.Data.Invalid)
+	assert.Equal(
+		t, []flagdata.Problem{evilProblem(), brokenProblem()}, shown(harness.core.Status().FlagSources.Data.Invalid),
+	)
 
 	// 6. a removed flag set file removes the flag set and its key
 	store.remove("flagsets/one.yaml")

@@ -257,7 +257,7 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 
 	if class == ClassServer && command != "" {
 		if cause != nil {
-			return fmt.Errorf("%w: the command %s is not available: %w: %w", ErrInit, command, ErrServer,
+			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command,
 				ReplyError(replycode.Of(cause.Error())))
 		}
 

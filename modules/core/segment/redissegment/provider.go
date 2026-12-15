@@ -1085,7 +1085,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 
 		if class == ClassServer {
 			return fmt.Errorf(
-				"%w: the command %s is not available: %w: %w", ErrInit, probe.Name, ErrServer, replyCodeOf(err),
+				"%w: the command %s is not available: %w", ErrInit, probe.Name, replyCodeOf(err),
 			)
 		}
 
@@ -1165,7 +1165,7 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 
 		if class == ClassServer {
 			return fmt.Errorf(
-				"%w: the command %s is not available: %w: %w", ErrInit, each.name, ErrServer, replyCodeOf(err),
+				"%w: the command %s is not available: %w", ErrInit, each.name, replyCodeOf(err),
 			)
 		}
 
