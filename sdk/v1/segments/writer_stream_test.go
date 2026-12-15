@@ -199,7 +199,9 @@ func TestWriter_SetStream(t *testing.T) {
 		mem := segmentstest.NewMemory()
 		mem.Seed(refOf(segCats), numbered(0, 10)...)
 
-		rep, err := newWriter(t, mem, segments.WithBatchSize(3)).SetStream(instantCtx(t), segCats, list(numbered(5, 20)))
+		writer := newWriter(t, mem, segments.WithBatchSize(3))
+
+		rep, err := writer.SetStream(instantCtx(t), segCats, list(numbered(5, 20)))
 		require.NoError(t, err)
 		assert.Equal(t, int64(10), rep.Added)
 		assert.Equal(t, segments.PathBatched, rep.Path)
