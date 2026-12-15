@@ -48,10 +48,10 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	)
 
 	tests := []struct {
-		name string
-		path string
 		// cors is the CORS headers of the listener: the ops listener has none.
 		cors http.Header
+		name string
+		path string
 		ops  bool
 	}{
 		{
@@ -112,6 +112,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 				assert.Equal(t, strconv.Itoa(len(body)), resp.Header.Get("Content-Length"), "the length of the body")
 
 				resp.Header.Del("Date")
+
 				want := http.Header{
 					"Cache-Control":           {"no-store"},
 					"Content-Length":          {"36"},
