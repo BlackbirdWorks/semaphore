@@ -18,8 +18,8 @@ type AddCmd struct {
 	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
 	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
 
-	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
-	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
+	BatchSize   int  `default:"1000"           help:"${helpSegBatch}"       name:"batch-size"`
+	Concurrency int  `default:"4"              help:"${helpSegConcurrency}" name:"concurrency"`
 	Verbose     bool `help:"${helpSegVerbose}" name:"verbose"`
 }
 
@@ -31,8 +31,8 @@ type RemoveCmd struct {
 	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
 	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
 
-	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
-	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
+	BatchSize   int  `default:"1000"           help:"${helpSegBatch}"       name:"batch-size"`
+	Concurrency int  `default:"4"              help:"${helpSegConcurrency}" name:"concurrency"`
 	Verbose     bool `help:"${helpSegVerbose}" name:"verbose"`
 }
 
@@ -93,7 +93,8 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 		verb = verbRemove
 	}
 
-	rep, err := apply(ctx, sess, args, writer, src)
+	res := apply(ctx, sess, args, writer, src)
+	rep, err := res.rep, res.err
 
 	if rep != nil {
 		reportErr := sess.reportWrite(ctx, com.Segment, verb, rep)
@@ -105,11 +106,17 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 	return wrapErr(sess.hint(ctx, err))
 }
 
+// applied is what a write gave back: the report, which is set after a partial write too, and the error.
+type applied struct {
+	rep *segments.Report
+	err error
+}
+
 // apply writes the ids. A store that can write without a lock gets the streamed calls: batches of --batch-size ids,
 // --concurrency of them at once, no lock while they run. DynamoDB cannot, so it keeps the locked call.
 func apply(
 	ctx context.Context, sess *session, args *editArgs, writer *segments.Writer, src *inputSource,
-) (rep *segments.Report, err error) {
+) applied {
 	name, ids := args.com.Segment, idStream(src)
 
 	var opts []segments.CallOption
@@ -122,16 +129,18 @@ func apply(
 		}))
 	}
 
+	var res applied
+
 	switch {
 	case locked && args.remove:
-		rep, err = writer.RemoveFrom(ctx, name, ids)
+		res.rep, res.err = writer.RemoveFrom(ctx, name, ids)
 	case locked:
-		rep, err = writer.AddFrom(ctx, name, ids)
+		res.rep, res.err = writer.AddFrom(ctx, name, ids)
 	case args.remove:
-		rep, err = writer.RemoveStream(ctx, name, ids, opts...)
+		res.rep, res.err = writer.RemoveStream(ctx, name, ids, opts...)
 	default:
-		rep, err = writer.AddStream(ctx, name, ids, opts...)
+		res.rep, res.err = writer.AddStream(ctx, name, ids, opts...)
 	}
 
-	return rep, err
+	return res
 }

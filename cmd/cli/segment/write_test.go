@@ -287,7 +287,10 @@ func writeEditCases() []writeCase {
 			name: "remove without --verbose prints the totals only", segment: segFlags,
 			steps: []step{
 				{stdin: "a\nb\nc\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-")},
-				{stdin: "a\nb\nz\n", args: cmdArgs(cmdRemove, segFlags, flagFrom, "-", "--batch-size", "2")},
+				{
+					stdin: "a\nb\nz\n",
+					args:  cmdArgs(cmdRemove, segFlags, flagFrom, "-", "--batch-size", "2"),
+				},
 			},
 			wantMembers: []string{"c"}, wantMetaKnown: true,
 			wantOut:    []string{"removed: 2", wantUnchanged1},
