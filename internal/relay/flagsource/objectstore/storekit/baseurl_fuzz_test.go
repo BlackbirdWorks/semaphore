@@ -117,7 +117,11 @@ func FuzzParseBaseURL(f *testing.F) {
 		assert.Nil(t, got.User)
 		assert.Empty(t, got.RawQuery+got.Fragment)
 		assert.False(t, strings.ContainsFunc(raw, isControl), "control byte: %q", raw)
-		require.NoError(t, storekit.ValidHTTPBaseURL(got.String(), allow), "the text of an accepted URL is accepted again")
+		require.NoError(
+			t,
+			storekit.ValidHTTPBaseURL(got.String(), allow),
+			"the text of an accepted URL is accepted again",
+		)
 
 		if got.Scheme == storekit.SchemeHTTP && !allow {
 			addr, parseErr := netip.ParseAddr(got.Hostname())

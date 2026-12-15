@@ -42,7 +42,7 @@ func TestParseUTC_extremeDates(t *testing.T) {
 		{name: "month 13", text: "2030-13-01", want: ""},
 		{name: "leap second", text: "2030-01-01T23:59:60Z", want: ""},
 		{name: "number", text: "1767323045", want: ""},
-		{name: "no text", text: "", want: ""},
+		{name: "blank", text: "", want: ""},
 		{name: "control byte", text: "2030-01-01\x00", want: ""},
 	}
 
