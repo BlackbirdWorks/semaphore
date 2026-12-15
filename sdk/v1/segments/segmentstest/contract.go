@@ -645,7 +645,9 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 				tt.run(
 					t.Context(),
 					t,
-					&harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites, noStaging: cfg.noStaging},
+					&harness{
+						Store: backend, expire: expire, replaceWrites: cfg.replaceWrites, noStaging: cfg.noStaging,
+					},
 					refOf(t, layout),
 				)
 			})

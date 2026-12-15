@@ -342,10 +342,10 @@ func TestLines(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		want    []string
 		wantErr error
 		name    string
 		input   string
+		want    []string
 		maxLine int
 	}{
 		{name: "plain", input: "a\nb\nc", want: []string{"a", "b", "c"}},

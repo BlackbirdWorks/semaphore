@@ -36,7 +36,8 @@ const stagingTTL = time.Hour
 //
 // With [WithDryRun] nothing of the segment is written: the call only uses the staging set (and so takes the lock of
 // the segment, as a write does) and the report holds the counts (Added, Removed, Unchanged). To list the ids, give
-// [WithOnAdded] and [WithOnRemoved]. A call is safe to run again after a failure or a cancel: it ends in the same state.
+// [WithOnAdded] and [WithOnRemoved]. A call is safe to run again after a failure or a cancel: it ends in the same
+// state.
 //
 // The first error of a batch ends the call; the report holds what was done until then. A store with no staging set
 // (DynamoDB) returns [store.ErrNoStaging]. An input that yields an error ends the call with it, except [Reject].
