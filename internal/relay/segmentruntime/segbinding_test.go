@@ -701,7 +701,7 @@ type twoBinder struct {
 }
 
 func (b *twoBinder) Bind(
-	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source, ok := b.sources[connection]
 	if !ok {
@@ -900,7 +900,7 @@ func TestRandomSpread(t *testing.T) {
 type noSourceBinder struct{ source *segmenttest.MemorySource }
 
 func (b *noSourceBinder) Bind(
-	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: b.source}, nil
 }
@@ -977,7 +977,7 @@ func TestSegmentBindings(t *testing.T) {
 type sourceOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *sourceOnlyBinder) Bind(
-	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Source: b.source}, nil
 }
@@ -1603,7 +1603,7 @@ func (answeredError) StoreAnswered() bool { return true }
 type lookupOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *lookupOnlyBinder) Bind(
-	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source}, nil
 }
@@ -1723,7 +1723,7 @@ func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
 type gateBinder struct{ source *gateSource }
 
 func (b *gateBinder) Bind(
-	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
 }

@@ -73,6 +73,9 @@ type SegmentOptions struct {
 	// the full primary key; or [LayoutSet]: the ids are one String Set in one item (at most 400 KB), a lookup reads the
 	// item and tests the set. The snapshot mode and the hold of a small set need [LayoutSet].
 	Layout Layout
+	// MissingKey is what a set segment that has no item becomes: empty means the MissingKey of the options, and then
+	// notMember. It is a property of the segment: segments that differ in it are served by one provider.
+	MissingKey MissingKey
 	// VersionKey (optional) is the partition key of the item (sort key "meta") whose attribute version is the version of
 	// the segment: it wins over the metadata of the writer. A missing item is the fixed version [segment.AbsentVersion].
 	VersionKey string
@@ -103,7 +106,8 @@ type Options struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// Jitter (optional) is the draw in [0, 1) that scales that wait; nil means the random source of the system.
 	Jitter func() float64
-	// MissingKey is what a set segment that has no item becomes (an empty set has none): empty means notMember.
+	// MissingKey is what a set segment that has no item becomes (an empty set has none) when its SegmentOptions say
+	// nothing: empty means notMember.
 	MissingKey MissingKey
 	// Table is the table of the connection (the table of the flags too). It is required.
 	Table string
@@ -130,6 +134,18 @@ type Options struct {
 	ConsistentRead bool
 }
 
+func (s *SegmentOptions) validate(name string) error {
+	if s.Layout != "" && s.Layout != LayoutSet && s.Layout != LayoutKeys {
+		return fmt.Errorf("%w: segment %q: layout must be set or keys", ErrInvalidOptions, name)
+	}
+
+	if s.MissingKey != "" && s.MissingKey != MissingNotMember && s.MissingKey != MissingUnknown {
+		return fmt.Errorf("%w: segment %q: missing key must be unknown or notMember", ErrInvalidOptions, name)
+	}
+
+	return nil
+}
+
 func (o *Options) validate() error {
 	for name := range o.Segments {
 		err := dynamoproto.CheckName(name)
@@ -139,8 +155,9 @@ func (o *Options) validate() error {
 	}
 
 	for name, seg := range o.Segments {
-		if seg.Layout != "" && seg.Layout != LayoutSet && seg.Layout != LayoutKeys {
-			return fmt.Errorf("%w: segment %q: layout must be set or keys", ErrInvalidOptions, name)
+		err := seg.validate(name)
+		if err != nil {
+			return err
 		}
 	}
 

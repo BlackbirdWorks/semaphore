@@ -176,7 +176,7 @@ type metaBinder struct {
 }
 
 func (b *metaBinder) Bind(
-	_ string, _ segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	_ string, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	b.mu.Lock()
 	b.bound = append(b.bound, defs...)

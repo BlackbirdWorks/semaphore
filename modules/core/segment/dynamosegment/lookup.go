@@ -133,7 +133,7 @@ func (p *Provider) answer(
 			p.reportWrongType(ctx, each.name, false, each.fast)
 		}
 
-		state := p.stateOf(each, res)
+		state := stateOf(each, res)
 		lookups[each.idx].State = state
 
 		if state == segment.Unknown {
@@ -193,7 +193,7 @@ func (p *Provider) reportWrongType(ctx context.Context, name string, wrong, fast
 // stateOf is the answer for a lookup whose item was read (or found absent). A member item of the keys layout is
 // there or not. The item of a set that is absent is a segment that does not exist (an empty set has no item): a
 // non-member or Unknown by the missing key setting, as for a set that does not exist in Valkey.
-func (p *Provider) stateOf(each *slot, res *fetched) segment.State {
+func stateOf(each *slot, res *fetched) segment.State {
 	held, found := res.items[each.key]
 
 	switch {
@@ -203,7 +203,7 @@ func (p *Provider) stateOf(each *slot, res *fetched) segment.State {
 		return segment.NotMember
 	case found && slices.Contains(held.ids, each.id):
 		return segment.Member
-	case found, p.missing != MissingUnknown:
+	case found, each.cfg.missing != MissingUnknown:
 		return segment.NotMember
 	}
 

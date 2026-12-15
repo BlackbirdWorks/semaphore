@@ -115,7 +115,7 @@ type multiBinder struct {
 }
 
 func (b *multiBinder) Bind(
-	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source := segmenttest.NewMemorySource(nil)
 

@@ -43,8 +43,8 @@ var (
 // Handle is a connected store: the client of one connection, shared by every generation. It binds the definitions of
 // a generation to a provider that reads through the client; closing the provider of a generation never closes it.
 type Handle interface {
-	// Bind returns the binding of the definitions, with a missing key read as missing says.
-	Bind(missing segment.MissingKey, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error)
+	// Bind returns the binding of the definitions, with a missing key read as each definition says.
+	Bind(defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error)
 	// Close closes the client.
 	Close() error
 }
@@ -218,7 +218,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 // Bind implements [segmentruntime.Binder]. It marks the connection as needed and returns at once: the lookups
 // are answered when the connection is up.
 func (c *Connections) Bind(
-	connection string, missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	connection string, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	conn, ok := c.conns[connection]
 	if !ok {
@@ -236,7 +236,7 @@ func (c *Connections) Bind(
 		}
 	}
 
-	lazy := &lazyBinding{conn: conn, missing: missing, defs: defs}
+	lazy := &lazyBinding{conn: conn, defs: defs}
 
 	binding := &segmentruntime.Binding{
 		Provider: lazy, Versioner: lazy, Source: lazy,
@@ -368,10 +368,9 @@ func (c *Connections) Shutdown(ctx context.Context) error {
 // lazyBinding is the provider of a generation on a connection: it binds the definitions to the client when the
 // connection is up, and answers ErrNotConnected before.
 type lazyBinding struct {
-	conn    *connection
-	inner   atomic.Pointer[segmentruntime.Binding]
-	missing segment.MissingKey
-	defs    []segmentruntime.BoundDefinition
+	conn  *connection
+	inner atomic.Pointer[segmentruntime.Binding]
+	defs  []segmentruntime.BoundDefinition
 }
 
 // The binding states every capability that a store of a connection can have: the compiler checks that it has each.
@@ -774,7 +773,7 @@ func (l *lazyBinding) get(ctx context.Context) (*segmentruntime.Binding, error) 
 		return nil, ErrNotConnected
 	}
 
-	b, err := box.h.Bind(l.missing, l.defs)
+	b, err := box.h.Bind(l.defs)
 	if err != nil {
 		return nil, fmt.Errorf("bind the segments: %w", err)
 	}

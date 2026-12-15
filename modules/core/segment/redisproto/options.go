@@ -64,6 +64,10 @@ type SegmentOptions struct {
 	// changes whenever it changes them. The provider's Version reads it with GET; a missing key is the fixed version
 	// [segment.AbsentVersion], not an error. Without it Version fails with the provider's ErrNoVersionKey.
 	VersionKey string
+	// MissingKey is what a lookup of this set segment becomes when the key of its set does not exist. Empty means the
+	// MissingKey of the options of the provider, which is MissingNotMember when empty too. It is a property of the
+	// segment: segments that differ in it are served by one provider and looked up in one call.
+	MissingKey MissingKey
 	// Snapshot makes Init probe the commands of the snapshot mode on this segment: SSCAN of the set, and GET of the
 	// version key when there is one. A user that may only run the lookup commands then fails at the start, with an
 	// error that names the command, not at the first pull.

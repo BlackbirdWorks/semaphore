@@ -65,6 +65,12 @@ func keysOnly(names ...string) map[string]dynamosegment.SegmentOptions {
 	return out
 }
 
+const (
+	segLenient = "lenient"
+	segPlain   = "plain"
+	segHeld    = "held"
+)
+
 func TestProvider_Contains(t *testing.T) {
 	t.Parallel()
 
@@ -150,6 +156,40 @@ func TestProvider_Contains(t *testing.T) {
 				{Segment: "keys", ID: "a"}, {Segment: segSets, ID: "b"}, {Segment: segSets, ID: "a"},
 			},
 			want:      []segment.State{segment.Member, segment.Member, segment.NotMember},
+			wantTrips: 1,
+		},
+		{
+			name: "segments that read a missing item differently: one call, each answers by its own rule",
+			opts: dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{
+				segLenient: {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+				"strict":   {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+				segPlain:   {Layout: dynamosegment.LayoutSet},
+				"keyed":    {MissingKey: dynamosegment.MissingUnknown},
+				segHeld:    {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+			}},
+			setup: func(f *fakeClient) { f.set(segHeld, "b") },
+			lookups: []segment.Lookup{
+				{Segment: segLenient, ID: "a"}, {Segment: "strict", ID: "a"}, {Segment: segPlain, ID: "a"},
+				{Segment: "keyed", ID: "a"}, {Segment: segHeld, ID: "a"}, {Segment: segHeld, ID: "b"},
+			},
+			want: []segment.State{
+				segment.NotMember, segment.Unknown, segment.NotMember, segment.NotMember, segment.NotMember,
+				segment.Member,
+			},
+			wantTrips: 1,
+		},
+		{
+			name: "the missing key of a segment wins over the one of the options",
+			opts: dynamosegment.Options{
+				MissingKey: dynamosegment.MissingUnknown,
+				Segments: map[string]dynamosegment.SegmentOptions{
+					segLenient: {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+					"inherits": {Layout: dynamosegment.LayoutSet},
+				},
+			},
+			setup:     func(*fakeClient) {},
+			lookups:   []segment.Lookup{{Segment: segLenient, ID: "a"}, {Segment: "inherits", ID: "a"}},
+			want:      []segment.State{segment.NotMember, segment.Unknown},
 			wantTrips: 1,
 		},
 		{
@@ -481,6 +521,9 @@ func TestNew(t *testing.T) {
 			Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"A#": {}},
 		}},
 		{name: "bad missing key", opts: &dynamosegment.Options{Table: testTable, MissingKey: "x"}},
+		{name: "bad missing key of a segment", opts: &dynamosegment.Options{
+			Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"a": {MissingKey: "x"}},
+		}},
 		{name: "negative timeout", opts: &dynamosegment.Options{Table: testTable, Timeout: -1}},
 	}
 

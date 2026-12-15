@@ -46,9 +46,9 @@ type initHandle struct {
 func (h *initHandle) Close() error { return h.inner.Close() }
 
 func (h *initHandle) Bind(
-	missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
-	binding, err := h.inner.Bind(missing, defs)
+	binding, err := h.inner.Bind(defs)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +107,7 @@ func TestConnectionsBind_Init(t *testing.T) {
 				},
 			})
 
-			binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			binding, err := conns.Bind(connCache, nil)
 			require.NoError(t, err)
 
 			init := binding.Provider.Capabilities().Initializer

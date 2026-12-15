@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // dialLog records the deadline of each dial call and makes every call wait for the end of its context.
@@ -63,7 +62,7 @@ func TestConnections_StartDeadlineBoundsTheFirstDialOnly(t *testing.T) {
 			},
 		})
 
-		_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+		_, err := conns.Bind(connCache, nil)
 		require.NoError(t, err)
 
 		ctx, cancel := context.WithCancel(context.Background())

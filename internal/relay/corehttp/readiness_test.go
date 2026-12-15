@@ -33,7 +33,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -375,7 +374,7 @@ var errRefused = errors.New("dial refused")
 // storeHandle is a connected store that serves nothing.
 type storeHandle struct{}
 
-func (storeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+func (storeHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{}, nil
 }
 
@@ -455,7 +454,7 @@ func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 func (r *storeRig) need(t *testing.T, name string) {
 	t.Helper()
 
-	_, err := r.conns.Bind(name, segment.MissingNotMember, nil)
+	_, err := r.conns.Bind(name, nil)
 	require.NoError(t, err)
 	require.Equal(t, name, <-r.entered)
 }

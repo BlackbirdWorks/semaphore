@@ -217,7 +217,7 @@ func TestHandle(t *testing.T) {
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
 
-	binding, err := handle.Bind(segment.MissingNotMember, nil)
+	binding, err := handle.Bind(nil)
 	require.NoError(t, err)
 	assert.NotNil(t, binding.Provider)
 
@@ -243,7 +243,7 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick, Tracing: &providers,
 	})
 
-	_, err = conns.Bind("fast", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	_, err = conns.Bind("fast", []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -281,7 +281,7 @@ func TestConnectionsValkeyServesStub(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("store", segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := conns.Bind("store", []segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)
@@ -323,7 +323,7 @@ func TestHandleBindsTheMetadataReader(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, handle.Close()) })
 
-	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)
@@ -333,7 +333,7 @@ func TestHandleBindsTheMetadataReader(t *testing.T) {
 	_, found := binding.Meta.MetaOf(segAudience)
 	assert.False(t, found)
 
-	followed, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	followed, err := handle.Bind([]segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, Layout: segment.LayoutSet, MetaVersion: true},
 	})
 	require.NoError(t, err)
@@ -373,7 +373,7 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 			handle, err := plan.Dial(t.Context())
 			require.NoError(t, err)
 
-			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
 			})
 			require.NoError(t, err)

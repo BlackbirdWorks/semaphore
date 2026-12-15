@@ -88,7 +88,6 @@ connections:
 
 			binding, err := conns.Bind(
 				tt.conn,
-				segment.MissingNotMember,
 				[]segmentruntime.BoundDefinition{{Name: segAudience}},
 			)
 			require.NoError(t, err)
@@ -124,7 +123,7 @@ func TestConnectionsRedisProbe(t *testing.T) {
 		Kinds: dialtest.Kinds(t, redisdial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("probe", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind("probe", []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	stop := runLoop(t, conns)
@@ -172,7 +171,7 @@ func TestConnectionsRedisTracing(t *testing.T) {
 		Secrets: secrets,
 	})
 
-	binding, err := conns.Bind("probe", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind("probe", []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	stop := runLoop(t, conns)

@@ -204,7 +204,7 @@ func TestHandle_Bind(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, handle.Close()) })
 
-	binding, err := handle.Bind(segment.MissingNotMember, nil)
+	binding, err := handle.Bind(nil)
 	require.NoError(t, err)
 	assert.NotNil(t, binding.Provider)
 }
@@ -294,7 +294,7 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 			handle, err := plan.Dial(t.Context())
 			require.NoError(t, err)
 
-			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
 			})
 			require.NoError(t, err)
