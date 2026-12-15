@@ -80,17 +80,18 @@ The `eventStreams` entry appears only when `server.ofrepEventStream.baseUrl` is 
 
 ## The `reason` of an answer
 
-`reason` is always one of these five values, the closed list of the OFREP schema:
+In a successful answer `reason` is one of these five values, the closed list of the OFREP schema (an error answer has
+an `errorCode`, see below):
 
 | `reason` | When the relay sends it |
 |---|---|
 | `STATIC` | the flag has no targeting rules and its default rule gives one fixed variation |
-| `TARGETING_MATCH` | a targeting rule matched, or the flag has rules, none matched and the default rule gave one fixed variation |
-| `SPLIT` | a percentage (a rollout, in a rule or in the default rule) picked the variation |
+| `TARGETING_MATCH` | a targeting rule matched and gave one fixed variation, or the flag has rules, none matched and the default rule gave one fixed variation |
+| `SPLIT` | a percentage below 100% (a rollout, in a rule or in the default rule) picked the variation |
 | `DISABLED` | the flag is disabled: no `value`, variant `SdkDefault` |
 | `UNKNOWN` | the relay cannot say why |
 
-When the default rule answers after the rules of the flag were evaluated, the answer is `TARGETING_MATCH` and its
+When the default rule gives one fixed variation after the rules of the flag were evaluated, the answer is `TARGETING_MATCH` and its
 `metadata` has `"semaphore_defaultRule": true`; it is absent in every other answer. A different user can get another
 variation from the same rules, so `STATIC` would be wrong there.
 
