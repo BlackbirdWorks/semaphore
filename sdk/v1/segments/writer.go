@@ -134,6 +134,7 @@ type Report struct {
 	// Batches, Missing and Failed are the totals of a streamed call ([Writer.CheckStream], [Writer.AddStream],
 	// [Writer.RemoveStream]): the batches that ran, the ids that were not members, and the batches that failed.
 	Batches int64
+	Present int64
 	Missing int64
 	Failed  int64
 	// MetaWritten is the version of the metadata that the call wrote: zero when it wrote none.

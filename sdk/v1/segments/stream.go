@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -35,9 +36,13 @@ type BatchResult struct {
 	Index int
 	// Size is the number of ids that the batch was cut with, repeated ids included.
 	Size int
-	// Changed is how many members the batch added ([Writer.AddStream]) or removed ([Writer.RemoveStream]); zero for
-	// [Writer.CheckStream].
-	Changed int64
+	// Present and Missing count the ids of the batch (repeats removed) that are, and are not, members of the segment.
+	Present int
+	Missing int
+	// Added is how many members the batch added ([Writer.AddStream]), Removed how many it removed
+	// ([Writer.RemoveStream]); both are zero for [Writer.CheckStream].
+	Added   int64
+	Removed int64
 }
 
 // CheckStream says, for a list that is too large to hold, which of its ids are members of the segment, and writes
@@ -221,22 +226,24 @@ func (r *run) runBatch(ctx context.Context, index int, ids []string, kind stream
 	r.mu.Lock()
 	r.rep.Duplicates += dups
 	r.rep.Batches++
-	r.rep.Missing += int64(len(res.MissingIDs))
+	r.rep.Missing += int64(res.Missing)
 
 	if err != nil {
 		r.rep.Failed++
 	}
 
+	r.rep.Present += int64(res.Present)
+
 	switch kind {
 	case streamCheck:
-		r.rep.Added += int64(len(res.MissingIDs))
-		r.rep.Unchanged += int64(len(res.PresentIDs))
+		r.rep.Added += int64(res.Missing) // what AddStream would add
+		r.rep.Unchanged += int64(res.Present)
 	case streamAdd:
-		r.rep.Added += res.Changed
-		r.rep.Unchanged += int64(len(res.PresentIDs))
+		r.rep.Added += res.Added
+		r.rep.Unchanged += int64(res.Present)
 	case streamRemove:
-		r.rep.Removed += res.Changed
-		r.rep.Unchanged += int64(len(res.MissingIDs))
+		r.rep.Removed += res.Removed
+		r.rep.Unchanged += int64(res.Missing)
 	}
 
 	r.mu.Unlock()
@@ -264,6 +271,8 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 		}
 	}
 
+	res.Present, res.Missing = len(res.PresentIDs), len(res.MissingIDs)
+
 	todo := res.MissingIDs
 	if kind == streamRemove {
 		todo = res.PresentIDs
@@ -277,7 +286,12 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 	r.out.sent = true // from here on, a lost reply may hide a write
 	r.mu.Unlock()
 
-	res.Changed, err = r.writer.store.Put(ctx, &r.seg.ref, todo, kind == streamRemove)
+	changed, err := r.writer.store.Put(ctx, &r.seg.ref, todo, kind == streamRemove)
+	if kind == streamRemove {
+		res.Removed = changed
+	} else {
+		res.Added = changed
+	}
 
 	r.mu.Lock()
 	r.rep.Writes++
@@ -417,19 +431,26 @@ func (r *run) fan(
 }
 
 // SetStream makes the members of the segment the given list, for a list that is too large to hold, as [Writer.Set]
-// does for the set layout and as [Writer.AddStream] does for the keys layout. Read the difference first.
+// does for the set layout and as [Writer.AddStream] does for the keys layout: the SDK picks the way from the
+// definition of the segment ([Report.Path] says which ran). Read the difference first.
 //
-// Set layout: the list is read once, a batch at a time, into a fresh key of this run (a name made of the run's own
-// token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a reader
-// sees the old list or the new one, never a part. When the call fails or its context ends the fresh key is removed and
-// the live segment is untouched. This one needs the lock of the segment for the whole run (the swap checks it), so it
-// is one writer at a time and its batches run one after the other; there are no per-batch results, and the Report
-// holds Read, Accepted and Swapped (the number of members that the swap added and removed is not known). A snapshot
-// segment is announced once, at the end; a lookup segment is not.
+// Set layout ([PathSwap]): the list is read once, a batch at a time, into a fresh key of this run (a name made of the
+// run's own token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a
+// reader sees the old list or the new one, never a part. The swap moves the old set aside under a key that expires and
+// the fresh key into its place in one step, then frees the old set with UNLINK, so a large set does not stall the
+// server. When the call fails or its context ends the fresh key is removed and the live segment is untouched. This
+// path needs the lock of the segment for the whole run (the swap checks it): one writer at a time, and its batches run
+// one after the other, so there are no per-batch results.
 //
-// Keys layout: there is no atomic swap, so the call is [Writer.AddStream]: it adds the members that are missing and
-// does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream] from a list of the
-// ids that you know are gone.
+// Counts: each batch also asks the live segment which of its ids are members, and the live count is read before the
+// swap. Report.Added is the ids that were not members, Unchanged the ids that were, Removed the old count less
+// Unchanged. They are exact when one writer works on the segment and no id is repeated in two batches; a repeat
+// counts again in Unchanged (so Removed can be too low), and another writer that changes the segment during the run
+// makes them approximate. A swap that changes nothing announces nothing.
+//
+// Keys layout ([PathBatched]): there is no atomic swap, so the call is [Writer.AddStream]: it adds the members that
+// are missing and does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream]
+// from a list of the ids that you know are gone. Report.Removed is 0.
 //
 // Errors: as [Writer.Set] for the set layout, as [Writer.AddStream] for the keys layout.
 func (w *Writer) SetStream(
@@ -466,7 +487,9 @@ func (w *Writer) SetStream(
 	return r.rep, r.lostErr(err)
 }
 
-// streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in.
+// streamSwap feeds the stream to the replacement of the store, which stages it in a key of its own and swaps it in. Each
+// batch also asks the live key which of its ids are members (the counts of the swap), and the live count is read before
+// the swap: Removed is that count less the ids that stay.
 func (r *run) streamSwap(ctx context.Context, src source) error {
 	var failed inputFailure
 
@@ -474,11 +497,20 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 	swapCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	ids := r.acceptedIDs(swapCtx, src, &failed, cancel)
+	var present, missing int64
+
+	ids := r.countedIDs(swapCtx, src, &failed, cancel, &present, &missing)
 
 	err := r.markPending(ctx)
 	if err != nil {
 		return err
+	}
+
+	before, _, err := r.writer.store.Count(ctx, &r.seg.ref, math.MaxInt)
+	if err != nil {
+		r.dropPending(ctx)
+
+		return fmt.Errorf("count the members: %w", err)
 	}
 
 	writes, err := r.writer.store.Replace(swapCtx, &r.seg.ref, &store.Replacement{
@@ -505,10 +537,77 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 		return fmt.Errorf("replace the members: %w", err)
 	}
 
+	// the counts are exact for one writer; a writer that changed the segment during the run, or an id that the list
+	// repeats in two batches, makes them approximate
 	r.rep.Swapped = true
-	r.pend.inherited = true // a swap is always announced: what it changed is not known
+	r.rep.Added, r.rep.Missing, r.rep.Present, r.rep.Unchanged = missing, missing, present, present
+	r.rep.Removed = max(before-present, 0)
 
-	return r.signal(ctx)
+	return r.complete(ctx)
+}
+
+// countedIDs gives the accepted ids one at a time, and asks the live segment about each batch of them.
+func (r *run) countedIDs(
+	ctx context.Context, src source, failed *inputFailure, stop context.CancelFunc, present, missing *int64,
+) iter.Seq[string] {
+	size := r.writer.cfg.batch
+
+	return func(yield func(string) bool) {
+		batch := make([]string, 0, size)
+
+		flush := func() bool {
+			if len(batch) == 0 {
+				return true
+			}
+
+			uniq := slices.Clone(batch)
+			slices.Sort(uniq)
+			uniq = slices.Compact(uniq)
+
+			found, err := r.writer.store.Contains(ctx, &r.seg.ref, uniq)
+			if err == nil && len(found) != len(uniq) {
+				err = ErrBadReply
+			}
+
+			if err != nil {
+				failed.err = fmt.Errorf("look up: %w", err)
+
+				stop()
+
+				return false
+			}
+
+			for _, isMember := range found {
+				if isMember {
+					*present++
+				} else {
+					*missing++
+				}
+			}
+
+			for _, id := range batch {
+				if !yield(id) {
+					return false
+				}
+			}
+
+			batch = batch[:0]
+
+			return true
+		}
+
+		for id := range r.acceptedIDs(ctx, src, failed, stop) {
+			batch = append(batch, id)
+
+			if len(batch) >= size && !flush() {
+				return
+			}
+		}
+
+		if failed.err == nil {
+			flush()
+		}
+	}
 }
 
 // inputFailure holds the error that ended an input.

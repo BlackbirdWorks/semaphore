@@ -81,7 +81,7 @@ func TestWriter_streams(t *testing.T) {
 					var changed, missing int64
 
 					for _, res := range results() {
-						changed += res.Changed
+						changed += res.Added
 						missing += int64(len(res.MissingIDs))
 
 						require.NoError(t, res.Err)
@@ -176,8 +176,34 @@ func TestWriter_SetStream(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, rep.Swapped)
 		assert.Equal(t, segments.PathSwap, rep.Path)
+		assert.Equal(t, [3]int64{10, 5, 5}, [3]int64{rep.Added, rep.Removed, rep.Unchanged})
 		assert.NotEmpty(t, rep.Announced)
 		assert.Equal(t, numbered(5, 20), mem.Members(refOf(segVIP)))
+	})
+
+	t.Run("the same list changes nothing and announces nothing", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), numbered(0, 6)...)
+
+		rep, err := newWriter(t, mem, segments.WithBatchSize(4)).SetStream(
+			instantCtx(t), segVIP, list(slices.Concat([]string{"id-00000"}, numbered(0, 6))))
+		require.NoError(t, err)
+		assert.Equal(t, [3]int64{0, 0, 6}, [3]int64{rep.Added, rep.Removed, rep.Unchanged})
+		assert.Empty(t, rep.Announced)
+		assert.Zero(t, announces(mem))
+	})
+
+	t.Run("an empty segment takes the list", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+
+		rep, err := newWriter(t, mem).SetStream(instantCtx(t), segVIP, list(numbered(0, 3)))
+		require.NoError(t, err)
+		assert.Equal(t, [3]int64{3, 0, 0}, [3]int64{rep.Added, rep.Removed, rep.Unchanged})
+		assert.NotEmpty(t, rep.Announced)
 	})
 
 	t.Run("a failed run leaves the live segment alone", func(t *testing.T) {

@@ -265,22 +265,27 @@ defer f.Close()
 
 rep, err := writer.AddStream(ctx, "vip", segments.Lines(f, 0),
 	segments.WithOnBatch(func(res segments.BatchResult) {
-		log.Printf("batch %d: %d ids, %d new, %d already there, %d added in %s",
-			res.Index, res.Size, len(res.MissingIDs), len(res.PresentIDs), res.Changed, res.Duration)
+		log.Printf("batch %d: %d ids, %d missing, %d present, %d added in %s",
+			res.Index, res.Size, res.Missing, res.Present, res.Added, res.Duration)
 	}))
 fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
 ```
 
-- Per batch you get a `BatchResult`: its index, size, the ids that were present and missing (at most one batch of
-  ids, which the SDK does not keep), the count it changed, its duration and its error. Results arrive out of order
+- Per batch you get a `BatchResult`: its index, size, `Present`, `Missing`, `Added` and `Removed` counts, the ids that
+  were present and missing (at most one batch of ids, which the SDK does not keep), its duration and its error. Results arrive out of order
   when `Concurrency` is above 1, and your function is never called by two batches at once.
-- The return value is the totals (`Batches`, `Added`, `Removed`, `Unchanged` for the ids that were present, `Missing`,
-  `Failed`) and the first error.
+- The return value is the totals (`Batches`, `Present`, `Missing`, `Added`, `Removed`, `Failed`) and the first error.
+  `CheckStream` reports `Added` as what `AddStream` would add.
 - Memory: at most `BatchSize` times (`Concurrency` + 1) ids. `segments.Lines` trims each line, skips blank lines and
   takes CRLF; a line over its bound (64 KiB by default) ends the input with `ErrLineTooLong`.
 - `SetStream` on a `set` layout segment loads the list into a fresh key of the run and swaps it in at once, so a reader
   sees the old list or the new one. A failed run leaves the segment as it was. It holds the lock for the run, runs one
   batch after the other and gives no per-batch result.
+  - The swap moves the old set aside (it expires on its own) and puts the new one in its place in one step, then frees
+    the old one with `UNLINK`: a large set does not stall the server.
+  - The report has `Added`, `Removed` and `Unchanged`, read from the live key while the list loads. They are exact
+    for one writer; an id repeated in two batches, or another writer, makes them approximate.
+  - A list that changes nothing announces nothing.
 - `SetStream` on a `keys` layout segment is `AddStream`: it adds what is missing and does not remove the members that the
   list does not name. Remove those with `RemoveStream`.
 - No lock is held while `CheckStream`, `AddStream` and `RemoveStream` run their batches. Two writers on one segment at
