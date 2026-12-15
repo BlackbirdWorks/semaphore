@@ -88,8 +88,8 @@ type trustRig struct {
 // trustRigOptions shape a [trustRig]: whether the relay trusts its callers, the sampler of the tracer provider (nil
 // samples everything) and the logger of the server (nil discards the logs).
 type trustRigOptions struct {
-	sampler     sdktrace.Sampler
-	logger      *slog.Logger
+	sampler       sdktrace.Sampler
+	logger        *slog.Logger
 	trustedCaller bool
 }
 
@@ -187,10 +187,10 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
-		wantClient  string
+		name          string
+		wantClient    string
 		trustedCaller bool
-		ops         bool
+		ops           bool
 	}{
 		{name: "main listener untrusted caller", wantClient: peer},
 		{name: "main listener trusted caller", trustedCaller: true, wantClient: lastForwarded},
@@ -292,7 +292,7 @@ func TestTracing_CallerSampling(t *testing.T) {
 	tests := []struct {
 		name          string
 		wantSampled   string
-		trustedCaller   bool
+		trustedCaller bool
 		wantCallerLog bool
 	}{
 		{name: "untrusted caller", wantSampled: "-00"},

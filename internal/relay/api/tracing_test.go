@@ -62,14 +62,14 @@ func Test_Tracing(t *testing.T) {
 		withFlags bool
 	}{
 		{
-			name:        "huma operation of a trusted caller",
-			method:      http.MethodGet,
-			path:        v1FlagChange,
-			wantName:    routeFlagChange,
-			wantRoute:   v1FlagChange,
-			wantRecord:  fixtures.LogMessageSuccess,
-			wantStatus:  http.StatusOK,
-			withFlags:   true,
+			name:          "huma operation of a trusted caller",
+			method:        http.MethodGet,
+			path:          v1FlagChange,
+			wantName:      routeFlagChange,
+			wantRoute:     v1FlagChange,
+			wantRecord:    fixtures.LogMessageSuccess,
+			wantStatus:    http.StatusOK,
+			withFlags:     true,
 			trustedCaller: true,
 		},
 		{
