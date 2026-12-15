@@ -110,3 +110,14 @@ func New(client API, table string) (*Store, error) {
 
 	return out, nil
 }
+
+// Stage implements [store.Store]: this store has no staging set, so a streamed whole-list write is [store.ErrNoStaging].
+func (s *Store) Stage(context.Context, *store.Lease, []string, time.Duration) error {
+	return store.ErrNoStaging
+}
+
+// Staging implements [store.Store].
+func (s *Store) Staging(*store.Ref, string) (*store.Ref, error) { return nil, store.ErrNoStaging }
+
+// Unstage implements [store.Store]: there is nothing to remove.
+func (s *Store) Unstage(context.Context, *store.Ref, string) error { return nil }

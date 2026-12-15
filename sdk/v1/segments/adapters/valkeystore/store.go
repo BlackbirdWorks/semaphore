@@ -601,3 +601,57 @@ func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*
 
 	return guard, nil
 }
+
+// Stage implements [store.Store]: the batch goes to the temporary key of the token (the one an import would use, in the
+// slot of the segment) by the stage script, which checks the lock in the same step and pushes the expiry of both.
+func (s *Store) Stage(ctx context.Context, lease *store.Lease, ids []string, ttl time.Duration) error {
+	err := lease.Check()
+	if err != nil {
+		return fmt.Errorf("stage: %w", err)
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	keys, err := keysOf(lease.Ref, lease.Token)
+	if err != nil {
+		return err
+	}
+
+	_, result, err := s.admin.StageAdd(ctx, keys.Lock, keys.Tmp, lease.Token, ids, ttl, lease.TTL, true)
+	if err != nil {
+		return fmt.Errorf("stage: %w", err)
+	}
+
+	if result != segmentadmin.Staged {
+		return fmt.Errorf("stage: %w", store.ErrLockNotHeld)
+	}
+
+	return nil
+}
+
+// Staging implements [store.Store].
+func (s *Store) Staging(ref *store.Ref, token string) (*store.Ref, error) {
+	keys, err := keysOf(ref, token)
+	if err != nil {
+		return nil, err
+	}
+
+	return &store.Ref{Name: ref.Name, Key: keys.Tmp, Layout: store.LayoutSet}, nil
+}
+
+// Unstage implements [store.Store].
+func (s *Store) Unstage(ctx context.Context, ref *store.Ref, token string) error {
+	keys, err := keysOf(ref, token)
+	if err != nil {
+		return err
+	}
+
+	_, _, err = s.admin.Unlink(ctx, keys.Tmp)
+	if err != nil {
+		return fmt.Errorf("unstage: %w", err)
+	}
+
+	return nil
+}

@@ -12,7 +12,7 @@ import (
 // start takes the lock (not for a dry run: nothing is written) and starts the keeper that renews it while the call
 // works. The context that it returns ends when the keeper finds the lock lost: the call uses it from here on.
 func (r *run) start(ctx context.Context) (context.Context, error) {
-	if r.call.dryRun {
+	if r.call.dryRun && !r.streamed {
 		return ctx, nil
 	}
 
@@ -69,6 +69,9 @@ func (r *run) renewHeld(ctx context.Context) (bool, error) {
 // renews the lock by time, so a step that blocks (a slow input, a run of empty scan pages) does not lose it. A lost
 // lock is [ErrLockLost]: nothing was written yet in a read phase (or the write phase finds out by its own fence).
 func (r *run) keepLock(_ context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if r.hold.keeper.Unproven() {
 		r.hold.unproven = true
 	}

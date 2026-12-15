@@ -2,6 +2,7 @@ package segments
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -21,20 +22,23 @@ const (
 // change together, who sets them and which combinations can happen. A flag is read through its group:
 // r.hold (the lock), r.out (what was sent), r.pend (the pending mark) and r.kind (the kind of call).
 type run struct {
-	seg     *segment
-	writer  *Writer
-	rep     *Report             // the report of the call, filled as it goes
-	planned map[string]struct{} // the ids of a dry run that were looked up
-	held    *Diff               // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan differs
-	members map[string]uint8
-	call    callConfig
-	hold    lockState
-	token   string
-	pend    markState
-	chunk   []string
-	stale   int64
-	kind    modeState
-	out     sendState
+	seg      *segment
+	writer   *Writer
+	rep      *Report             // the report of the call, filled as it goes
+	planned  map[string]struct{} // the ids of a dry run that were looked up
+	held     *Diff               // the diff that [Diff.Apply] applies: refused with [ErrStale] when the plan differs
+	members  map[string]uint8
+	call     callConfig
+	hold     lockState
+	token    string
+	pend     markState
+	chunk    []string
+	mu       sync.Mutex // guards the fields that the workers of a streamed call change: rep, planned, out, hold, pend
+	cbMu     sync.Mutex // serialises the callbacks of a streamed call
+	streamed bool       // the call is a [Writer.SetStream]: a dry run takes the lock too, for its staging set
+	stale    int64
+	kind     modeState
+	out      sendState
 }
 
 // lockState is what the call knows about its lock. Set by start (locked, keeper), by the keeper and the writes

@@ -32,6 +32,11 @@ func lockFreeMethods() []string {
 	return []string{"Check", "Contains", "Count", "Lock", "Meta", "Renew", "Scan", "Unlock", "Value"}
 }
 
+// stagingMethods are the methods of the staging set of a streamed write. A staging set is not part of the segment (the
+// dump above cannot see it), and a store may have none ([store.ErrNoStaging]), so the guard table cannot hold a row of
+// them: the contract suite has a case of its own for the lock check of Stage.
+func stagingMethods() []string { return []string{"Stage", "Staging", "Unstage"} }
+
 // guardedMethods fails when the port has a method that is on neither list.
 func guardedMethods(t *testing.T) {
 	t.Helper()
@@ -42,7 +47,7 @@ func guardedMethods(t *testing.T) {
 		have = append(have, method.Name)
 	}
 
-	want := slices.Concat(mutatingMethods(), lockFreeMethods())
+	want := slices.Concat(mutatingMethods(), lockFreeMethods(), stagingMethods())
 
 	slices.Sort(have)
 	slices.Sort(want)

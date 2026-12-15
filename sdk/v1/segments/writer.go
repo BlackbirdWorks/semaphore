@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -79,6 +80,8 @@ var (
 const (
 	// DefaultBatchSize is the members of one command.
 	DefaultBatchSize = 1000
+	// DefaultConcurrency is how many batches of a streamed call run at once.
+	DefaultConcurrency = 4
 	// DefaultPipeline is how many commands go out in one round trip.
 	DefaultPipeline = 16
 	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
@@ -92,6 +95,8 @@ const (
 const (
 	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
 	maxBatchSize = 100_000
+	// maxConcurrency is the most batches of a streamed call that run at once (the bound of [WithConcurrency]).
+	maxConcurrency = 256
 	// maxPipeline is the most commands of one round trip (the bound of [WithPipeline]).
 	maxPipeline = 1024
 	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
@@ -139,13 +144,14 @@ type Report struct {
 
 // config is what the options of [New] set.
 type config struct {
-	prefix    string
-	normalize Normalization
-	maxID     int
-	batch     int
-	pipeline  int
-	lockTTL   time.Duration
-	swapShare float64
+	prefix      string
+	normalize   Normalization
+	maxID       int
+	batch       int
+	pipeline    int
+	concurrency int
+	lockTTL     time.Duration
+	swapShare   float64
 }
 
 // Option changes a [Writer].
@@ -165,6 +171,12 @@ func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit
 
 // WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
 func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
+
+// WithConcurrency sets how many batches of a streamed call ([Writer.SetStream], [Writer.AddFrom], [Writer.RemoveFrom])
+// run at once, 1 to 256 (default [DefaultConcurrency]); 1 runs them one after the other. A streamed call holds at most
+// [WithBatchSize] times (concurrency plus one) members of its input in memory at a time: one batch for each worker and
+// the one that the reader is filling.
+func WithConcurrency(workers int) Option { return func(c *config) { c.concurrency = workers } }
 
 // WithPipeline sets how many commands go out in one round trip, 1 to 1024 (default [DefaultPipeline]).
 func WithPipeline(commands int) Option { return func(c *config) { c.pipeline = commands } }
@@ -186,6 +198,8 @@ type callConfig struct {
 	beforeWrite func(ctx context.Context) error
 	allowEmpty  bool
 	dryRun      bool
+	onAdded     func(ids []string) error
+	onRemoved   func(ids []string) error
 }
 
 // WithAllowEmpty lets an empty list empty the segment.
@@ -193,6 +207,33 @@ func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = t
 
 // WithDryRun reads, plans and writes nothing: the report says what would change.
 func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
+
+// WithOnAdded makes a streamed call ([Writer.SetStream]) hand the ids that it adds (or, for a dry run, would add) to fn,
+// batch by batch, as the call goes: nothing accumulates, so a list of any size can be written to a file. The ids are
+// normalised. fn is never called by two batches at once; its slice is the call's own, so fn must copy what it keeps.
+// An error of fn ends the call. See [LinesTo].
+func WithOnAdded(fn func(ids []string) error) CallOption {
+	return func(c *callConfig) { c.onAdded = fn }
+}
+
+// WithOnRemoved is [WithOnAdded] for the ids that the call removes (or would remove).
+func WithOnRemoved(fn func(ids []string) error) CallOption {
+	return func(c *callConfig) { c.onRemoved = fn }
+}
+
+// LinesTo returns a function for [WithOnAdded] and [WithOnRemoved] that writes each id on a line of out.
+func LinesTo(out io.Writer) func(ids []string) error {
+	return func(ids []string) error {
+		for _, id := range ids {
+			_, err := io.WriteString(out, id+"\n")
+			if err != nil {
+				return fmt.Errorf("write the ids: %w", err)
+			}
+		}
+
+		return nil
+	}
+}
 
 // segment is a definition with what is derived from it.
 type segment struct {
@@ -252,7 +293,8 @@ type Writer struct {
 // Errors: [ErrBadDefinition], [ErrKeyOverlap], [ErrBadOptions].
 func New(backend Store, defs []Definition, opts ...Option) (*Writer, error) {
 	cfg := config{
-		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline, lockTTL: DefaultLockTTL,
+		swapShare: DefaultSwapShare, batch: DefaultBatchSize, pipeline: DefaultPipeline,
+		concurrency: DefaultConcurrency, lockTTL: DefaultLockTTL,
 	}
 
 	for _, opt := range opts {
@@ -310,6 +352,8 @@ func (cfg *config) check() error {
 		return fmt.Errorf("%w: batch size must be 1 to %d", ErrBadOptions, maxBatchSize)
 	case cfg.pipeline < 1 || cfg.pipeline > maxPipeline:
 		return fmt.Errorf("%w: pipeline must be 1 to %d", ErrBadOptions, maxPipeline)
+	case cfg.concurrency < 1 || cfg.concurrency > maxConcurrency:
+		return fmt.Errorf("%w: concurrency must be 1 to %d", ErrBadOptions, maxConcurrency)
 	case cfg.swapShare < 0 || cfg.swapShare > 1:
 		return fmt.Errorf("%w: swap share must be 0 to 1", ErrBadOptions)
 	case cfg.lockTTL < time.Second:
