@@ -401,7 +401,14 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 
 	switch client := s.client.(type) {
 	case *redis.ClusterClient:
-		err = client.ForEachMaster(scanCtx, each)
+		// the topology is loaded (by ClusterSlots, code of the caller) before any node is scanned: a panic there is the
+		// error of the call too
+		panicErr := panicguard.Call(scanCtx, "discovery of the masters", func() {
+			err = client.ForEachMaster(scanCtx, each)
+		})
+		if panicErr != nil {
+			fail(panicErr)
+		}
 	case *redis.Client:
 		err = each(scanCtx, client)
 	default:

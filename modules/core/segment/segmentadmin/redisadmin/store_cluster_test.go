@@ -2,6 +2,7 @@ package redisadmin_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"log/slog"
@@ -110,6 +111,34 @@ func TestStore_EachKey_firstError(t *testing.T) {
 		require.ErrorIs(t, err, errStop)
 		require.Equal(t, 1, calls)
 	}
+}
+
+// TestStore_EachKey_discoveryPanic: a panic of the function that gives the slots of the cluster (code of the caller,
+// run before any node is scanned) is the error of the call, and never shows the value of the panic.
+func TestStore_EachKey_discoveryPanic(t *testing.T) {
+	t.Parallel()
+
+	nodes := admintest.StartStubCluster(t, 2)
+
+	const panicked = "slots failed"
+
+	store := redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{
+		Addrs:        []string{nodes[0].Addr()},
+		ClusterSlots: func(context.Context) ([]redis.ClusterSlot, error) { panic(panicked) },
+	}))
+	t.Cleanup(store.Close)
+
+	calls := 0
+
+	err := store.EachKey(t.Context(), "p:", func([]string) error {
+		calls++
+
+		return nil
+	})
+
+	require.ErrorIs(t, err, panicguard.ErrPanic)
+	assert.NotContains(t, err.Error(), panicked)
+	assert.Zero(t, calls)
 }
 
 // TestStore_EachKey_secretPanic: the value of a panic is in no error and in no log line.
