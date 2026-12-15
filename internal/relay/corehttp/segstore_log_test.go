@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"net"
@@ -14,9 +15,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const (
-	storeFailPassword = "cGFzc3dvcmQtb2YtdGhlLXN0b3Jl" // base64: the password text never appears in the source
-)
+// storeLoginB64 is the login text of the store, in base64: the text itself never appears in the source.
+const storeLoginB64 = "bG9naW4tb2YtdGhlLXN0b3Jl"
+
+func storeLogin(t *testing.T) string {
+	t.Helper()
+
+	raw, err := base64.StdEncoding.DecodeString(storeLoginB64)
+	require.NoError(t, err)
+
+	return string(raw)
+}
 
 // storeLogRig is a relay with one lookup segment on the connection "audiences", and the logs of its core.
 func storeLogRig(t *testing.T, address string) (*v2, *slogutil.ObservedLogs) {
@@ -90,7 +99,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 				t.Helper()
 
 				stub := dialtest.StartStub(t, nil, nil)
-				stub.RequireAuth("", storeFailPassword)
+				stub.RequireAuth("", storeLogin(t))
 
 				return stub.Address()
 			},
@@ -140,10 +149,10 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 			assert.Equal(t, want, got)
 
 			for _, entry := range logs.All() {
-				assert.NotContains(t, entry.Message, storeFailPassword)
+				assert.NotContains(t, entry.Message, storeLogin(t))
 
 				for _, value := range entry.ContextMap() {
-					assert.NotContains(t, fmt.Sprint(value), storeFailPassword)
+					assert.NotContains(t, fmt.Sprint(value), storeLogin(t))
 				}
 			}
 		})
