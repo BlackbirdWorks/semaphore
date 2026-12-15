@@ -1,6 +1,7 @@
 package segments_test
 
 import (
+	"context"
 	"fmt"
 	"iter"
 	"slices"
@@ -421,4 +422,55 @@ func TestWriter_streams_refusals(t *testing.T) {
 			RemoveStream(instantCtx(t), segPlain, list(numbered(0, 6)))
 		require.ErrorIs(t, err, segmentstest.ErrInjected)
 	})
+}
+
+// TestWriter_streams_dryEqualsReal: with the dry option a call writes nothing and reports the counts that the real call
+// then reports, for each call and both paths.
+func TestWriter_streams_dryEqualsReal(t *testing.T) {
+	t.Parallel()
+
+	calls := map[string]func(*segments.Writer, context.Context, string, iter.Seq2[string, error],
+		...segments.CallOption) (*segments.Report, error){
+		"add":    (*segments.Writer).AddStream,
+		"remove": (*segments.Writer).RemoveStream,
+		"set":    (*segments.Writer).SetStream,
+	}
+
+	for name, call := range calls {
+		for _, segment := range []string{segVIP, segCats} {
+			t.Run(name+"/"+segment, func(t *testing.T) {
+				t.Parallel()
+
+				input := slices.Insert(numbered(5, 15), 1, "id-00005") // a repeat in the first batch
+				seeded := func() *segmentstest.Memory {
+					mem := segmentstest.NewMemory()
+					mem.Seed(refOf(segment), numbered(0, 10)...)
+
+					return mem
+				}
+
+				dryMem, realMem := seeded(), seeded()
+				dryBefore := dryMem.Members(refOf(segment))
+
+				dry, err := call(newWriter(t, dryMem, segments.WithBatchSize(4)), instantCtx(t), segment,
+					list(input), segments.WithDryRun())
+				require.NoError(t, err)
+
+				assert.True(t, dry.DryRun)
+				assert.Equal(t, dryBefore, dryMem.Members(refOf(segment)), "a dry run writes nothing")
+				assert.Zero(t, dryMem.Writes())
+				assert.Zero(t, announces(dryMem))
+				assert.False(t, dryMem.Held(refOf(segment)))
+
+				real, err := call(newWriter(t, realMem, segments.WithBatchSize(4)), instantCtx(t), segment, list(input))
+				require.NoError(t, err)
+
+				fields := func(rep *segments.Report) [4]int64 {
+					return [4]int64{rep.Added, rep.Removed, rep.Unchanged, rep.Present}
+				}
+
+				assert.Equal(t, fields(real), fields(dry))
+			})
+		}
+	}
 }

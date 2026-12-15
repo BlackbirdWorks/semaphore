@@ -271,6 +271,19 @@ rep, err := writer.AddStream(ctx, "vip", segments.Lines(f, 0),
 fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
 ```
 
+- With `WithDryRun()` every call does its checks and writes nothing: no member, no key, no version bump, no lock. Its
+  report has the counts that the real call then reports (`DryRun` is true). Which fields are filled:
+
+| Call | `Present` | `Missing` | `Added` | `Removed` | `Unchanged` |
+|---|---|---|---|---|---|
+| `CheckStream` | ids that are members | ids that are not | = `Missing` (what an add would add) | = `Present` (what a remove would remove) | = `Present` |
+| `AddStream`, dry or real | ids that are members | ids that are not | ids added (dry: = `Missing`) | 0 | = `Present` |
+| `RemoveStream`, dry or real | ids that are members | ids that are not | 0 | ids removed (dry: = `Present`) | = `Missing` |
+| `SetStream`, `set` layout, dry or real | ids already in the segment | ids not in it | = `Missing` | the old count less `Present` | = `Present` |
+| `SetStream`, `keys` layout | as `AddStream` | | | 0 (nothing is removed) | |
+
+- An id named twice in one batch counts once. In two batches it counts twice in a dry run (and in `Unchanged` of a
+  `set` layout `SetStream`); a real add or remove counts from the store's reply, so it counts once.
 - Per batch you get a `BatchResult`: its index, size, `Present`, `Missing`, `Added` and `Removed` counts, the ids that
   were present and missing (at most one batch of ids, which the SDK does not keep), its duration and its error. Results arrive out of order
   when `Concurrency` is above 1, and your function is never called by two batches at once.

@@ -79,7 +79,8 @@ func (w *Writer) CheckStream(
 // When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with
 // the totals so far, after it has announced what was written (the error then matches [ErrPartial]). Every batch is
 // idempotent, so the same call again finishes the work. A store that cannot write without a lock (DynamoDB) returns
-// [store.ErrNoUnlockedWrite]: use [Writer.AddFrom] there. With [WithDryRun] the call is [Writer.CheckStream].
+// [store.ErrNoUnlockedWrite]: use [Writer.AddFrom] there. With [WithDryRun] it checks every batch and writes nothing
+// (no lock either), and reports the counts that the real call would (Added is the ids that are missing).
 //
 // Errors: as [Writer.CheckStream], [ErrReadOnly], [ErrNoPermission], [ErrWriterRunning], [ErrPartial] and
 // [ErrNotAnnounced].
@@ -92,7 +93,7 @@ func (w *Writer) AddStream(
 // RemoveStream removes the ids of a list that is too large to hold from the segment: each batch is checked in the
 // store and the ids that are members are removed. It is [Writer.AddStream] the other way: the same batches,
 // concurrency, no lock while the batches run, announcement and errors. Report.Removed counts the members that were
-// removed.
+// removed; with [WithDryRun] it is the members that would be removed, and nothing is written.
 //
 // Errors: as [Writer.AddStream].
 func (w *Writer) RemoveStream(
@@ -121,10 +122,6 @@ func (w *Writer) streamed(
 	}
 
 	r.rep.Path = PathBatched
-
-	if r.call.dryRun {
-		kind = streamCheck // a dry add or remove is a check
-	}
 
 	if kind == streamCheck {
 		r.call.dryRun, r.rep.DryRun = true, true
@@ -233,17 +230,13 @@ func (r *run) runBatch(ctx context.Context, index int, ids []string, kind stream
 	}
 
 	r.rep.Present += int64(res.Present)
+	r.rep.Added += res.Added
+	r.rep.Removed += res.Removed
 
-	switch kind {
-	case streamCheck:
-		r.rep.Added += int64(res.Missing) // what AddStream would add
-		r.rep.Unchanged += int64(res.Present)
-	case streamAdd:
-		r.rep.Added += res.Added
-		r.rep.Unchanged += int64(res.Present)
-	case streamRemove:
-		r.rep.Removed += res.Removed
+	if kind == streamRemove {
 		r.rep.Unchanged += int64(res.Missing)
+	} else {
+		r.rep.Unchanged += int64(res.Present)
 	}
 
 	r.mu.Unlock()
@@ -278,7 +271,16 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 		todo = res.PresentIDs
 	}
 
-	if kind == streamCheck || len(todo) == 0 {
+	switch {
+	case kind == streamCheck: // what an add would add, and what a remove would remove
+		res.Added, res.Removed = int64(res.Missing), int64(res.Present)
+	case r.call.dryRun && kind == streamAdd:
+		res.Added = int64(res.Missing)
+	case r.call.dryRun:
+		res.Removed = int64(res.Present)
+	}
+
+	if r.call.dryRun || len(todo) == 0 {
 		return nil
 	}
 
@@ -442,6 +444,9 @@ func (r *run) fan(
 // path needs the lock of the segment for the whole run (the swap checks it): one writer at a time, and its batches run
 // one after the other, so there are no per-batch results.
 //
+// With [WithDryRun] nothing is written (no lock, no fresh key, no bump) and the report holds the counts below that the
+// real call would report.
+//
 // Counts: each batch also asks the live segment which of its ids are members, and the live count is read before the
 // swap. Report.Added is the ids that were not members, Unchanged the ids that were, Removed the old count less
 // Unchanged. They are exact when one writer works on the segment and no id is repeated in two batches; a repeat
@@ -501,6 +506,10 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 
 	ids := r.countedIDs(swapCtx, src, &failed, cancel, &counts)
 
+	if r.call.dryRun {
+		return r.drySwap(ctx, ids, &failed, &counts)
+	}
+
 	err := r.markPending(ctx)
 	if err != nil {
 		return err
@@ -537,14 +546,42 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 		return fmt.Errorf("replace the members: %w", err)
 	}
 
-	// the counts are exact for one writer; a writer that changed the segment during the run, or an id that the list
-	// repeats in two batches, makes them approximate
 	r.rep.Swapped = true
+	r.swapCounts(&counts, before)
+
+	return r.complete(ctx)
+}
+
+// swapCounts puts the counts of a swap in the report, as the real run and the dry run alike. They are exact for one
+// writer; a writer that changed the segment during the run, or an id that the list repeats in two batches, makes them
+// approximate.
+func (r *run) swapCounts(counts *swapCounts, before int64) {
 	r.rep.Added, r.rep.Missing = counts.missing, counts.missing
 	r.rep.Present, r.rep.Unchanged = counts.present, counts.present
 	r.rep.Removed = max(before-counts.present, 0)
+}
 
-	return r.complete(ctx)
+// drySwap counts what a swap would do and writes nothing: no lock, no mark, no fresh key.
+func (r *run) drySwap(ctx context.Context, ids iter.Seq[string], failed *inputFailure, counts *swapCounts) error {
+	before, _, err := r.writer.store.Count(ctx, &r.seg.ref, math.MaxInt)
+	if err != nil {
+		return fmt.Errorf("count the members: %w", err)
+	}
+
+	for range ids {
+	}
+
+	if failed.err != nil {
+		return failed.err
+	}
+
+	if r.rep.Accepted == 0 && !r.call.allowEmpty {
+		return ErrEmptyInput
+	}
+
+	r.swapCounts(counts, before)
+
+	return nil
 }
 
 // swapCounts are what the batches of a swap found in the live segment.
