@@ -349,6 +349,7 @@ func TestOFREPResponses_MarshalWireLine(t *testing.T) {
 					EvaluatedRuleName: "rule-1",
 					LegacyCacheable:   true,
 					Cacheable:         true,
+					DefaultRule:       true,
 					SegmentStatus:     model.SegmentStatusStale,
 				},
 			},
@@ -359,8 +360,22 @@ func TestOFREPResponses_MarshalWireLine(t *testing.T) {
 						EvaluatedRuleName: "rule-1",
 						LegacyCacheable:   true,
 						Cacheable:         true,
+						DefaultRule:       true,
 						SegmentStatus:     model.SegmentStatusStale,
 					},
+				}).MarshalWireLine()
+			},
+		},
+		{
+			name: "single relay default rule only",
+			target: &model.OFREPEvaluateRelayResponse{
+				Key: "k5", Value: stored, Reason: flagdef.ReasonTargetingMatch, Variant: variantOff,
+				Metadata: &model.RelayMetadata{DefaultRule: true},
+			},
+			marshal: func() ([]byte, error) {
+				return (&model.OFREPEvaluateRelayResponse{
+					Key: "k5", Value: stored, Reason: flagdef.ReasonTargetingMatch, Variant: variantOff,
+					Metadata: &model.RelayMetadata{DefaultRule: true},
 				}).MarshalWireLine()
 			},
 		},

@@ -7,8 +7,11 @@
         "supermanDefault",
         "superherosDefault"
       ],
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "disable-flag",
@@ -18,8 +21,11 @@
     {
       "key": "flag-only-for-admin",
       "value": false,
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "new-admin-access",
@@ -30,38 +36,53 @@
     {
       "key": "number-flag",
       "value": 1,
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "targeting-key-rule",
       "value": false,
-      "reason": "STATIC",
-      "variant": "false_var"
+      "reason": "TARGETING_MATCH",
+      "variant": "false_var",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "test-flag-rule-apply",
       "value": {
         "test": "test"
       },
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "test-flag-rule-apply-false",
       "value": {
         "test": "test"
       },
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "test-flag-rule-not-apply",
       "value": {
         "test": "test"
       },
-      "reason": "STATIC",
-      "variant": "Default"
+      "reason": "TARGETING_MATCH",
+      "variant": "Default",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     }
   ]
 }

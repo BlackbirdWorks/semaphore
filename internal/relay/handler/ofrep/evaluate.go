@@ -312,11 +312,14 @@ func (h *EvaluateCtrl) singleMetadata(
 	// the typed keys pay only when this answer has a key to add: an answer with none shares the map of its outcome,
 	// which is built at reload, and needs no value of its own
 	name, relayOnly := relayKeysOnly(flagValue.Metadata)
-	if relayOnly && (flagValue.Cacheable || status != model.SegmentStatusNone) {
+	defaultRule := h.answeredByDefaultRule(flagValue.Reason)
+
+	if relayOnly && (flagValue.Cacheable || status != model.SegmentStatusNone || defaultRule) {
 		return nil, model.RelayMetadata{
 			EvaluatedRuleName: name,
 			LegacyCacheable:   flagValue.Cacheable,
 			Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
+			DefaultRule:       defaultRule,
 			SegmentStatus:     status,
 		}, true
 	}
@@ -325,6 +328,12 @@ func (h *EvaluateCtrl) singleMetadata(
 	// were shared; a shared map is copied first
 	metadata := flagValue.Metadata
 	owned := flagValue.MetadataOwned
+
+	if defaultRule {
+		// before the keys below: they write into the copy
+		metadata = flagstate.WithDefaultRule(metadata)
+		owned = true
+	}
 
 	if flagValue.Cacheable {
 		if !owned {
@@ -345,6 +354,13 @@ func (h *EvaluateCtrl) singleMetadata(
 	}
 
 	return documentMetadata(metadata, owned), model.RelayMetadata{}, false
+}
+
+// answeredByDefaultRule reports whether an answer of the engine carries [MetadataDefaultRule]: the default rule of a
+// flag that has targeting rules answered (the engine's DEFAULT, sent as TARGETING_MATCH), unless the Semaphore metadata
+// is disabled.
+func (h *EvaluateCtrl) answeredByDefaultRule(reason flagdef.ResolutionReason) bool {
+	return reason == flagdef.ReasonDefault && !h.legacyMetadataOnly
 }
 
 // reportedStatus is the status of the segment lookups for the metadata of an answer: none when they were healthy or
@@ -521,6 +537,10 @@ func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
 const (
 	// MetadataCacheable is the response metadata key telling a provider that it can cache the value.
 	MetadataCacheable = "semaphore_cacheable"
+	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
+	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
+	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
+	MetadataDefaultRule = flagstate.MetadataDefaultRule
 	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
 	// providers read it, so it is still sent next to MetadataCacheable.
 	LegacyMetadataCacheable = "gofeatureflag_cacheable"
@@ -680,5 +700,12 @@ func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) map[string]any {
 		return documentMetadata(val.Metadata, false)
 	}
 
-	return documentMetadata(val.MetadataWithStatus(), false)
+	metadata := val.MetadataWithStatus()
+
+	if val.Reason == flagdef.ReasonDefault {
+		// the map of a state can be shared by its flag: the key goes into a copy
+		metadata = flagstate.WithDefaultRule(metadata)
+	}
+
+	return documentMetadata(metadata, false)
 }

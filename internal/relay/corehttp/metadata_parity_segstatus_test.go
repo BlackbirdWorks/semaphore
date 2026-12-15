@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"testing"
 
@@ -131,8 +132,12 @@ func TestMetadataParity_SegmentStoreError(t *testing.T) {
 			t.Parallel()
 
 			// the same expectation on every route: a route that differs fails under its own name
+			// the OFREP routes also say that the default rule answered (the rule on the store failed)
+			ofrep := maps.Clone(tt.wantMetadata)
+			ofrep["semaphore_defaultRule"] = true
+
 			want := map[string]map[string]any{
-				routeOFREPSingle: tt.wantMetadata, routeOFREPBulk: tt.wantMetadata,
+				routeOFREPSingle: ofrep, routeOFREPBulk: ofrep,
 				routeV1Evaluation: tt.wantMetadata, routeV1AllFlags: tt.wantMetadata,
 			}
 

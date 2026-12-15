@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -72,6 +73,10 @@ func FuzzOFREPEvaluate(f *testing.F) {
 		}
 
 		assert.True(t, jsonkit.Valid(rec.Body.Bytes()), "response is not JSON: %s", rec.Body.String())
+
+		if rec.Code == http.StatusOK {
+			assertReasonsInEnum(t, rec.Body.Bytes(), bulk)
+		}
 	})
 }
 
@@ -189,4 +194,45 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 			offsets.ReplaceAllString(string(escapedAnswer), "offset N"),
 			"answer differs between the fast and the standard decoder")
 	})
+}
+
+// assertReasonsInEnum holds the reason of every answer to the closed enum of the OFREP schema (a failed item of a bulk
+// answer is an evaluationFailure: it has an errorCode and the reason ERROR).
+func assertReasonsInEnum(t *testing.T, answer []byte, bulk bool) {
+	t.Helper()
+
+	enum := []string{
+		flagdef.ReasonStatic, flagdef.ReasonTargetingMatch, flagdef.ReasonSplit, flagdef.ReasonDisabled,
+		flagdef.ReasonUnknown,
+	}
+
+	type item struct {
+		Reason    string `json:"reason"`
+		ErrorCode string `json:"errorCode"`
+	}
+
+	if !bulk {
+		var single item
+
+		require.NoError(t, jsonkit.Unmarshal(answer, &single), "answer: %s", answer)
+		assert.Contains(t, enum, single.Reason, "answer: %s", answer)
+
+		return
+	}
+
+	var many struct {
+		Flags []item `json:"flags"`
+	}
+
+	require.NoError(t, jsonkit.Unmarshal(answer, &many), "answer: %s", answer)
+
+	for _, entry := range many.Flags {
+		if entry.ErrorCode != "" {
+			assert.Equal(t, flagdef.ReasonError, entry.Reason, "answer: %s", answer)
+
+			continue
+		}
+
+		assert.Contains(t, enum, entry.Reason, "answer: %s", answer)
+	}
 }

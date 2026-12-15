@@ -22,14 +22,14 @@ body: "{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"vari
 
 ## single integer
 status: 200 OK
-header Content-Length: 137
+header Content-Length: 175
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 137
-body: "{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true}}\n"
+content length: 175
+body: "{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"gofeatureflag_cacheable\":true,\"semaphore_cacheable\":true,\"semaphore_defaultRule\":true}}\n"
 
 ## single float
 status: 200 OK
@@ -154,27 +154,27 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=B
 
 ## bulk success
 status: 200 OK
-header Content-Length: 868
+header Content-Length: 919
 header Content-Type: application/json
-header Etag: "868-1d29e1a2db7b12f4277c8b9872e71fb6a0888028"
+header Etag: "919-7a36bddd16ecd9cb3161080fa7b517408d69356e"
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 868
-body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
+content length: 919
+body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
 
 ## bulk success plain
 status: 200 OK
-header Content-Length: 835
+header Content-Length: 924
 header Content-Type: application/json
-header Etag: "835-ca7d7a7a63f8da6a4cf9c8c27cda48fdbe162b43"
+header Etag: "924-b04644723ec84ea781047335f75994c68163edf4"
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 835
-body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
+content length: 924
+body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
 
 ## bulk over the limit, declared
 status: 400 Bad Request

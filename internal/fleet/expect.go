@@ -42,12 +42,12 @@ type Expectation struct {
 	Kind Kind
 }
 
-// OFREPReason is the reason that the OFREP endpoints report: they have no DEFAULT (STATIC) and no
+// OFREPReason is the reason that the OFREP endpoints report: they have no DEFAULT (TARGETING_MATCH) and no
 // TARGETING_MATCH_SPLIT (SPLIT).
 func (e *Expectation) OFREPReason() string {
 	switch e.Reason {
 	case ReasonDefault:
-		return ReasonStatic
+		return ReasonTargetingMatch
 	case ReasonTargetingMatchSplit:
 		return ReasonSplit
 	default:

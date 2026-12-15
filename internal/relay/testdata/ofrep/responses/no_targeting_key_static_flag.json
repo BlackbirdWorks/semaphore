@@ -1,10 +1,11 @@
 {
   "key": "targeting-key-rule",
   "value": false,
-  "reason": "STATIC",
+  "reason": "TARGETING_MATCH",
   "variant": "false_var",
   "metadata": {
     "gofeatureflag_cacheable": true,
-    "semaphore_cacheable": true
+    "semaphore_cacheable": true,
+    "semaphore_defaultRule": true
   }
 }

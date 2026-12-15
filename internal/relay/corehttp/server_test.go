@@ -291,10 +291,10 @@ func expectations() map[string]expectation {
 
 	return map[string]expectation{
 		"ofrep-bool-vip.txt":                     {`"value":true,"reason":"TARGETING_MATCH","variant":"enabled"`, ok},
-		"ofrep-bool-default.txt":                 {`"value":false,"reason":"STATIC","variant":"disabled"`, ok},
+		"ofrep-bool-default.txt":                 {`"value":false,"reason":"TARGETING_MATCH","variant":"disabled"`, ok},
 		"ofrep-string.txt":                       {`"value":"alpha","reason":"STATIC"`, ok},
 		"ofrep-number-rule.txt":                  {`"value":42,"reason":"TARGETING_MATCH","variant":"high"`, ok},
-		"ofrep-number-default.txt":               {`"value":1,"reason":"STATIC","variant":"low"`, ok},
+		"ofrep-number-default.txt":               {`"value":1,"reason":"TARGETING_MATCH","variant":"low"`, ok},
 		"ofrep-json-object.txt":                  {`"value":{"items":[1,2],"name":"on","nested":{"deep":true}}`, ok},
 		"ofrep-disabled-flag.txt":                {`"key":"disabled-flag","reason":"DISABLED"`, ok},
 		"ofrep-unknown-flag.txt":                 {`"errorCode":"FLAG_NOT_FOUND"`, notFound},
@@ -311,7 +311,8 @@ func expectations() map[string]expectation {
 		"ofrep-bulk.txt":                         {`"key":"scheduled-over-flag","value":"new"`, ok},
 		"ofrep-bulk-no-targeting-key.txt":        {`"errorCode":"TARGETING_KEY_MISSING"`, ok},
 		"ofrep-bulk-flag-list.txt":               {`{"flags":[{"key":"bool-flag","value":false`, ok},
-		"ofrep-bulk-legacy-flag-list.txt":        {`{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC"`, ok},
+		"ofrep-bulk-legacy-flag-list.txt": {
+			`{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH"`, ok},
 		"legacy-bool-vip.txt": {`"variationType":"enabled","failed":false,"version":"","reason":"TARGETING_MATCH"`,
 			ok},
 		"legacy-bool-default.txt": {`"variationType":"disabled","failed":false,"version":"","reason":"DEFAULT"`,

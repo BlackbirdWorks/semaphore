@@ -1,6 +1,6 @@
 == vip ofrep bulk
-200 application/json etag="1784-7a7645e9a94599edb91e54af9afa9e8d30a26ba3"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+200 application/json etag="1822-20e50851e02f5c76afe6c25cd6ef1795ba3d4c23"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
 
 == vip v1 allflags
 200 application/json etag=
@@ -128,7 +128,7 @@
 
 == vip ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}}
 
 == vip v1 dyn-no-meta
 200 application/json etag=
@@ -143,8 +143,8 @@
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
 
 == basic ofrep bulk
-200 application/json etag="1632-11b7db6d4e8810513e831f2bd15a9f66a8cfddd3"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5}},{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only"}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+200 application/json etag="1962-6d018d8c376867bac32bf3792f7149e58fe738f0"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","semaphore_defaultRule":true,"team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes","semaphore_defaultRule":true}},{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"semaphore_defaultRule":true}},{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","semaphore_defaultRule":true}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}}]}
 
 == basic v1 allflags
 200 application/json etag=
@@ -152,7 +152,7 @@
 
 == basic ofrep own-meta
 200 application/json etag=
-{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true,"team":"core"}}
 
 == basic v1 own-meta
 200 application/json etag=
@@ -160,7 +160,7 @@
 
 == basic ofrep own-reserved-odd
 200 application/json etag=
-{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == basic v1 own-reserved-odd
 200 application/json etag=
@@ -168,7 +168,7 @@
 
 == basic ofrep own-rulename-only
 200 application/json etag=
-{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == basic v1 own-rulename-only
 200 application/json etag=
@@ -176,7 +176,7 @@
 
 == basic ofrep own-rulename-number
 200 application/json etag=
-{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == basic v1 own-rulename-number
 200 application/json etag=
@@ -200,7 +200,7 @@
 
 == basic ofrep no-meta-rule
 200 application/json etag=
-{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == basic v1 no-meta-rule
 200 application/json etag=
@@ -208,7 +208,7 @@
 
 == basic ofrep unnamed-rule
 200 application/json etag=
-{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == basic v1 unnamed-rule
 200 application/json etag=
@@ -264,7 +264,7 @@
 
 == basic ofrep dyn-flag
 200 application/json etag=
-{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
 
 == basic v1 dyn-flag
 200 application/json etag=
@@ -272,7 +272,7 @@
 
 == basic ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}}
 
 == basic v1 dyn-no-meta
 200 application/json etag=
@@ -287,8 +287,8 @@
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
 
 == before ofrep bulk
-200 application/json etag="1794-57fbbb70e0ba2042097cadeac53f165e09c64a18"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+200 application/json etag="1870-e2a5717173a69095f04fc982c10f73cbc82d41cc"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"progressive-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"scheduled-flag","value":"old","reason":"TARGETING_MATCH","variant":"old","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
 
 == before v1 allflags
 200 application/json etag=
@@ -408,7 +408,7 @@
 
 == before ofrep dyn-flag
 200 application/json etag=
-{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
 
 == before v1 dyn-flag
 200 application/json etag=
@@ -416,7 +416,7 @@
 
 == before ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}}
 
 == before v1 dyn-no-meta
 200 application/json etag=
@@ -431,8 +431,8 @@
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
 
 == step ofrep bulk
-200 application/json etag="1632-d82e4b8877038664fc8564a9f29bec2e852fc4d6"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5}},{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only"}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+200 application/json etag="1962-3e64f851593dd651d19016d41b5c39c9876bd618"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","value":"a","reason":"SPLIT","variant":"a"},{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","semaphore_defaultRule":true,"team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes","semaphore_defaultRule":true}},{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"semaphore_defaultRule":true}},{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","semaphore_defaultRule":true}},{"key":"pct-flag","value":"b","reason":"SPLIT","variant":"b","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}}]}
 
 == step v1 allflags
 200 application/json etag=
@@ -440,7 +440,7 @@
 
 == step ofrep own-meta
 200 application/json etag=
-{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true,"team":"core"}}
 
 == step v1 own-meta
 200 application/json etag=
@@ -448,7 +448,7 @@
 
 == step ofrep own-reserved-odd
 200 application/json etag=
-{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == step v1 own-reserved-odd
 200 application/json etag=
@@ -456,7 +456,7 @@
 
 == step ofrep own-rulename-only
 200 application/json etag=
-{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == step v1 own-rulename-only
 200 application/json etag=
@@ -464,7 +464,7 @@
 
 == step ofrep own-rulename-number
 200 application/json etag=
-{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == step v1 own-rulename-number
 200 application/json etag=
@@ -488,7 +488,7 @@
 
 == step ofrep no-meta-rule
 200 application/json etag=
-{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == step v1 no-meta-rule
 200 application/json etag=
@@ -496,7 +496,7 @@
 
 == step ofrep unnamed-rule
 200 application/json etag=
-{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == step v1 unnamed-rule
 200 application/json etag=
@@ -552,7 +552,7 @@
 
 == step ofrep dyn-flag
 200 application/json etag=
-{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
 
 == step v1 dyn-flag
 200 application/json etag=
@@ -560,7 +560,7 @@
 
 == step ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}}
 
 == step v1 dyn-no-meta
 200 application/json etag=
@@ -575,8 +575,8 @@
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
 
 == after ofrep bulk
-200 application/json etag="1632-58886fcc707cfeb3921f73c6d5b9e3747e2b68da"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off"},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5}},{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only"}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off"}]}
+200 application/json etag="1962-c54c482a5604f4082530a35010d6cd7541d6e3c3"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}},{"key":"experiment-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","semaphore_defaultRule":true,"team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":0,"semaphore_cacheable":"yes","semaphore_defaultRule":true}},{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"semaphore_defaultRule":true}},{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","semaphore_defaultRule":true}},{"key":"pct-flag","value":"a","reason":"SPLIT","variant":"a","metadata":{"team":"core"}},{"key":"progressive-flag","value":"b","reason":"SPLIT","variant":"b"},{"key":"scheduled-flag","value":"new","reason":"SPLIT","variant":"new","metadata":{"team":"core"}},{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}}]}
 
 == after v1 allflags
 200 application/json etag=
@@ -584,7 +584,7 @@
 
 == after ofrep own-meta
 200 application/json etag=
-{"key":"own-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"team":"core"}}
+{"key":"own-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-value","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true,"team":"core"}}
 
 == after v1 own-meta
 200 application/json etag=
@@ -592,7 +592,7 @@
 
 == after ofrep own-reserved-odd
 200 application/json etag=
-{"key":"own-reserved-odd","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-reserved-odd","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == after v1 own-reserved-odd
 200 application/json etag=
@@ -600,7 +600,7 @@
 
 == after ofrep own-rulename-only
 200 application/json etag=
-{"key":"own-rulename-only","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-only","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":"own-only","gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == after v1 own-rulename-only
 200 application/json etag=
@@ -608,7 +608,7 @@
 
 == after ofrep own-rulename-number
 200 application/json etag=
-{"key":"own-rulename-number","value":false,"reason":"STATIC","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"own-rulename-number","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"evaluatedRuleName":5,"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == after v1 own-rulename-number
 200 application/json etag=
@@ -632,7 +632,7 @@
 
 == after ofrep no-meta-rule
 200 application/json etag=
-{"key":"no-meta-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"no-meta-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == after v1 no-meta-rule
 200 application/json etag=
@@ -640,7 +640,7 @@
 
 == after ofrep unnamed-rule
 200 application/json etag=
-{"key":"unnamed-rule","value":false,"reason":"STATIC","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"unnamed-rule","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}
 
 == after v1 unnamed-rule
 200 application/json etag=
@@ -696,7 +696,7 @@
 
 == after ofrep dyn-flag
 200 application/json etag=
-{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
+{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED","team":"core"}}
 
 == after v1 dyn-flag
 200 application/json etag=
@@ -704,7 +704,7 @@
 
 == after ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off","metadata":{"semaphore_segmentStatus":"NOT_CONFIGURED"}}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"NOT_CONFIGURED"}}
 
 == after v1 dyn-no-meta
 200 application/json etag=
@@ -719,8 +719,8 @@
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":false,"cacheable":false}
 
 == no key ofrep bulk
-200 application/json etag="1897-e5f078093d9f3b5dfb6bb5a970285f6110cede32"
-{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off"},{"key":"experiment-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
+200 application/json etag="1986-31934c82d215fb4856be269f5486459bbdc89dd3"
+{"flags":[{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault","metadata":{"team":"core"}},{"key":"disabled-no-meta","reason":"DISABLED","variant":"SdkDefault"},{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"team":"core"}},{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}},{"key":"experiment-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"no-meta-rule","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"no-meta-static","value":"alpha","reason":"STATIC","variant":"a"},{"key":"own-meta","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"own-reserved-false","value":true,"reason":"STATIC","variant":"on","metadata":{"gofeatureflag_cacheable":false,"semaphore_cacheable":false}},{"key":"own-reserved-odd","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","gofeatureflag_cacheable":0,"semaphore_cacheable":"yes"}},{"key":"own-rulename-number","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"own-rulename-only","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip"}},{"key":"pct-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","metadata":{"team":"core"},"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"unnamed-rule","value":true,"reason":"TARGETING_MATCH","variant":"on"}]}
 
 == no key v1 allflags
 200 application/json etag=
@@ -840,7 +840,7 @@
 
 == no key ofrep dyn-flag
 200 application/json etag=
-{"key":"dyn-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"team":"core"}}
+{"key":"dyn-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true,"team":"core"}}
 
 == no key v1 dyn-flag
 200 application/json etag=
@@ -848,7 +848,7 @@
 
 == no key ofrep dyn-no-meta
 200 application/json etag=
-{"key":"dyn-no-meta","value":false,"reason":"STATIC","variant":"off"}
+{"key":"dyn-no-meta","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"semaphore_defaultRule":true}}
 
 == no key v1 dyn-no-meta
 200 application/json etag=
