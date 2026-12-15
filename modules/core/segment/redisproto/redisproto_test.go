@@ -257,7 +257,9 @@ func TestSnapshotProbes(t *testing.T) {
 func withRules(segs map[string]redisproto.SegmentOptions) map[string]redisproto.SegmentOptions {
 	out := maps.Clone(segs)
 	out["u"] = redisproto.SegmentOptions{Layout: redisproto.LayoutSet, Key: "u", MissingKey: redisproto.MissingUnknown}
-	out["n"] = redisproto.SegmentOptions{Layout: redisproto.LayoutSet, Key: "n", MissingKey: redisproto.MissingNotMember}
+	out["n"] = redisproto.SegmentOptions{
+		Layout: redisproto.LayoutSet, Key: "n", MissingKey: redisproto.MissingNotMember,
+	}
 
 	return out
 }

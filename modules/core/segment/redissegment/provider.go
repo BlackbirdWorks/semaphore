@@ -1001,7 +1001,10 @@ func (p *Provider) probeSetCommands(
 	for _, key := range sets {
 		if p.script && p.checksKey(key) {
 			if p.readsPlain(key) { // a segment of the same key that checks nothing sends the plain command
-				checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
+				checks = append(
+					checks,
+					initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1},
+				)
 			}
 
 			scripts = append(
