@@ -45,7 +45,6 @@ func TestExportStateLines(t *testing.T) {
 
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))
 	settings := &opentelemetry.Settings{OTLPEndpoint: "http://127.0.0.1:4318"}
-	opentelemetry.ExportEnvironment(settings)
 
 	require.NoError(t, svc.Init(ctx, settings))
 
