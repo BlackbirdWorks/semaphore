@@ -12,8 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// panicSecret is in the value of the panic of the callback: it must not reach the error.
-const panicSecret = "panic-value-with-a-secret"
+// panicText is the value of the panic of the callback: it must not reach the error.
+const panicText = "boom from the client"
 
 // TestStore_EachKey_panic: a panic while a master is scanned (go-redis runs the masters in goroutines of its own, which
 // no caller could recover) is the error of the scan, which names the node and never shows the value of the panic.
@@ -51,11 +51,11 @@ func TestStore_EachKey_panic(t *testing.T) {
 			store := tt.build(t)
 			t.Cleanup(store.Close)
 
-			err := store.EachKey(t.Context(), "p:", func([]string) error { panic(panicSecret) })
+			err := store.EachKey(t.Context(), "p:", func([]string) error { panic(panicText) })
 
 			require.ErrorIs(t, err, panicguard.ErrPanic)
 			require.ErrorContains(t, err, "scan of node 127.0.0.1:")
-			assert.NotContains(t, err.Error(), panicSecret)
+			assert.NotContains(t, err.Error(), panicText)
 		})
 	}
 }

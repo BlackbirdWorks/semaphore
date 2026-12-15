@@ -83,7 +83,7 @@ func TestParseBaseURL_hostileShapes(t *testing.T) {
 func FuzzParseBaseURL(f *testing.F) {
 	for _, seed := range []string{
 		"https://files.example.com/control", "https://files.example.com:8443/a/b/", "http://127.0.0.1:8080/c",
-		"http://[::1]:8080/c", "http://localhost/c", "https://user:pw@files.example.com/c", "https://files.example.com/c?x=1",
+		"http://[::1]:8080/c", "http://localhost/c", "https://user:" + urlSecret(f) + "@files.example.com/c", "https://files.example.com/c?x=1",
 		"https://files.example.com/c#x", "ftp://files.example.com", "https:///c", "", "https://[::1", "https:files.example.com",
 		"https://files.example.com:65536/c", "https://files.example.com/c\r\nX: y", "https://:@files.example.com",
 	} {

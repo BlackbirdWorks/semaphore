@@ -129,8 +129,8 @@ func TestStore_EachKey_nodeError(t *testing.T) {
 	assert.Equal(t, []int{1, 0, 0}, scans, "the held nodes never ran their scan")
 }
 
-// panicSecret is in the value of the panic of panicClient: it must reach neither the error nor the log.
-const panicSecret = "panic-value-with-a-secret"
+// panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
+const panicText = "boom from the client"
 
 // panicClient is a node of a cluster whose client panics when it is asked to SCAN.
 type panicClient struct {
@@ -139,7 +139,7 @@ type panicClient struct {
 
 func (c panicClient) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
 	if cmd.Commands()[0] == "SCAN" {
-		panic(panicSecret)
+		panic(panicText)
 	}
 
 	return c.Client.Do(ctx, cmd)
@@ -197,6 +197,6 @@ func TestStore_EachKey_nodePanic(t *testing.T) {
 
 	require.ErrorIs(t, err, panicguard.ErrPanic)
 	require.ErrorContains(t, err, "scan of node 127.0.0.1:")
-	assert.NotContains(t, err.Error(), panicSecret)
+	assert.NotContains(t, err.Error(), panicText)
 	assert.Zero(t, calls, "no page of a scan that failed")
 }
