@@ -303,8 +303,8 @@ s:
 	}
 }
 
-// Two ticks that find a step each while a swap is on its way are composed: the change keeps the stamp of the later tick,
-// for dates in the range of 64-bit nanoseconds and for dates outside it (the text of those is not a count).
+// Two ticks that find a step each while a swap is on its way are composed: the change keeps the stamp of the later
+// tick, for dates in the range of 64-bit nanoseconds and for dates outside it (the text of those is not a count).
 func TestEngine_ScheduleTick_TwoTicksKeepTheLaterStamp(t *testing.T) {
 	t.Parallel()
 
