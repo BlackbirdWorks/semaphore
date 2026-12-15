@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -97,31 +98,35 @@ segment-unknown:
   defaultRule: {name: default, variation: off}
 `
 
-// reasonContext is a request context of the reason table.
-type reasonContext struct{ name, key, tier, date string }
+// The reasons the table checks, the variations of its flags and its dates.
+const (
+	reasonStatic        = "STATIC"
+	reasonTargetMatch   = "TARGETING_MATCH"
+	reasonSplit         = "SPLIT"
+	reasonDisabled      = "DISABLED"
+	reasonGOFFDefault   = "DEFAULT"
+	reasonGOFFMatchSplit = "TARGETING_MATCH_SPLIT"
+	variantOn           = "on"
+	variantOff          = "off"
+	reasonMidDate       = "2025-06-15T12:00:00Z"
+	reasonOther         = "other"
+	reasonDefaultKey    = "semaphore_defaultRule"
+)
 
-func (c reasonContext) ofrep() string {
-	return metaContext{name: c.name, key: c.key, tier: c.tier, date: c.date}.ofrep()
-}
-
-func (c reasonContext) v1() string {
-	return metaContext{name: c.name, key: c.key, tier: c.tier, date: c.date}.v1()
-}
-
-func reasonContexts() []reasonContext {
-	return []reasonContext{
-		{name: "vip", key: "vip", tier: "vip", date: "2025-06-15T12:00:00Z"},
-		{name: "other", key: "u2", tier: "basic", date: "2025-06-15T12:00:00Z"},
-		{name: "other-late", key: "u2", tier: "basic", date: "2031-01-01T00:00:00Z"},
+func reasonContexts() []metaContext {
+	return []metaContext{
+		{name: tierVIP, key: tierVIP, tier: tierVIP, date: reasonMidDate},
+		{name: reasonOther, key: "u2", tier: statesOtherTier, date: reasonMidDate},
+		{name: "other-late", key: "u2", tier: statesOtherTier, date: "2031-01-01T00:00:00Z"},
 	}
 }
 
 // answerLine is the answer of an OFREP or a GO Feature Flag endpoint reduced to what the table shows.
 type answerLine struct {
+	Metadata  map[string]any `json:"metadata"`
 	Reason    string         `json:"reason"`
 	Variant   string         `json:"variant"`
 	Variation string         `json:"variationType"`
-	Metadata  map[string]any `json:"metadata"`
 	ErrorCode string         `json:"errorCode"`
 }
 
@@ -156,10 +161,17 @@ func decodeAnswer(t *testing.T, body []byte) *answerLine {
 	return &line
 }
 
-// The reason of every answer for every kind of flag, on the four routes: OFREP single and bulk, and the two routes that
-// follow GO Feature Flag (the evaluation of a flag and all the flags).
-func TestReasonTable_AllRoutes(t *testing.T) {
-	t.Parallel()
+// reasonBulk are the entries of a bulk answer.
+type reasonBulk struct {
+	Flags []struct {
+		answerLine
+
+		Key string `json:"key"`
+	} `json:"flags"`
+}
+
+func reasonRig(t *testing.T) *endpoints {
+	t.Helper()
 
 	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true, flags: reasonFlagsYAML})
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocMissing)}
@@ -171,18 +183,22 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 	rig.publish(t)
 	rig.poll(t)
 
-	ends := newEndpoints(corehttp.NewAdapter(rig.source))
+	return newEndpoints(corehttp.NewAdapter(rig.source))
+}
+
+// The reason of every answer for every kind of flag, on the four routes: OFREP single and bulk, and the two routes that
+// follow GO Feature Flag (the evaluation of a flag and all the flags). The file was recorded on main before the change:
+// the diff of the file is the change of the reasons of the OFREP routes.
+func TestReasonTable_AllRoutes(t *testing.T) {
+	t.Parallel()
+
+	ends := reasonRig(t)
 	flags := append(flagNames(reasonFlagsYAML), "missing-flag")
 
 	var out strings.Builder
 
 	for _, current := range reasonContexts() {
-		var bulk struct {
-			Flags []struct {
-				Key string `json:"key"`
-				answerLine
-			} `json:"flags"`
-		}
+		var bulk reasonBulk
 
 		rec := httptest.NewRecorder()
 		ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, current.ofrep()))
@@ -201,8 +217,7 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 			req.SetPathValue("flagKey", flag)
 
 			rec = httptest.NewRecorder()
-			err := ends.one.Evaluate(rec, req)
-			require.NoError(t, err)
+			require.NoError(t, ends.one.Evaluate(rec, req))
 
 			fmt.Fprintf(&out, "== %s / %s\n  ofrep  %d %s\n", current.name, flag, rec.Code,
 				decodeAnswer(t, rec.Body.Bytes()))
@@ -217,9 +232,7 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 			req.SetPathValue("flagKey", flag)
 
 			rec = httptest.NewRecorder()
-			err = ends.eval.Handler(rec, req)
-			require.NoError(t, err)
-
+			require.NoError(t, ends.eval.Handler(rec, req))
 			fmt.Fprintf(&out, "  v1eval %d %s\n", rec.Code, decodeAnswer(t, rec.Body.Bytes()))
 
 			if line, ok := all.Flags[flag]; ok {
@@ -234,60 +247,83 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 // reasonRow is what each route answers for a flag and a context.
 type reasonRow struct {
 	name, flag, context string
-	// wantOFREP is the reason of the OFREP routes, wantDefaultRule whether their metadata says the default rule answered
-	wantOFREP        string
-	wantDefaultRule  bool
-	wantGOFF         string
-	wantOFREPVariant string
+	// wantOFREP is the reason of the OFREP routes, and wantVariant its variation
+	wantOFREP, wantVariant string
+	// wantGOFF is the reason of the evaluation route that follows GO Feature Flag
+	wantGOFF string
+	// wantDefaultRule is whether the metadata of the OFREP answers says that the default rule answered
+	wantDefaultRule bool
 }
 
 func reasonRows() []reasonRow {
 	return []reasonRow{
-		{name: "disabled", flag: "disabled", context: "other", wantOFREP: "DISABLED", wantGOFF: "DISABLED", wantOFREPVariant: "SdkDefault"},
-		{name: "no rules, fixed default", flag: "static-fixed", context: "other", wantOFREP: "STATIC", wantGOFF: "STATIC", wantOFREPVariant: "on"},
-		{name: "no rules, percentage default", flag: "static-pct", context: "other", wantOFREP: "SPLIT", wantGOFF: "SPLIT", wantOFREPVariant: "b"},
-		{name: "rule matched, fixed", flag: "rule-fixed", context: "vip", wantOFREP: "TARGETING_MATCH", wantGOFF: "TARGETING_MATCH", wantOFREPVariant: "on"},
-		{name: "rule matched, percentage", flag: "rule-pct", context: "vip", wantOFREP: "SPLIT", wantGOFF: "TARGETING_MATCH_SPLIT", wantOFREPVariant: "b"},
-		{name: "rules, none matched, fixed default", flag: "default-fixed", context: "other", wantOFREP: "TARGETING_MATCH", wantDefaultRule: true, wantGOFF: "DEFAULT", wantOFREPVariant: "off"},
-		{name: "rules, none matched, unnamed default", flag: "default-unnamed", context: "other", wantOFREP: "TARGETING_MATCH", wantDefaultRule: true, wantGOFF: "DEFAULT", wantOFREPVariant: "off"},
-		{name: "rules, none matched, full share default", flag: "default-pct-full", context: "other", wantOFREP: "TARGETING_MATCH", wantDefaultRule: true, wantGOFF: "DEFAULT", wantOFREPVariant: "b"},
-		{name: "rules, none matched, percentage default", flag: "default-pct", context: "other", wantOFREP: "SPLIT", wantGOFF: "SPLIT", wantOFREPVariant: "a"},
-		{name: "progressive rollout default", flag: "progressive-rules", context: "other", wantOFREP: "SPLIT", wantGOFF: "SPLIT", wantOFREPVariant: "b"},
-		{name: "unknown segment skips the rule", flag: "segment-unknown", context: "other", wantOFREP: "TARGETING_MATCH", wantDefaultRule: true, wantGOFF: "DEFAULT", wantOFREPVariant: "off"},
+		{
+			name: "disabled", flag: "disabled", context: reasonOther,
+			wantOFREP: reasonDisabled, wantVariant: "SdkDefault", wantGOFF: reasonDisabled,
+		},
+		{
+			name: "no rules, fixed default", flag: "static-fixed", context: reasonOther,
+			wantOFREP: reasonStatic, wantVariant: variantOn, wantGOFF: reasonStatic,
+		},
+		{
+			name: "no rules, percentage default", flag: "static-pct", context: reasonOther,
+			wantOFREP: reasonSplit, wantVariant: "b", wantGOFF: reasonSplit,
+		},
+		{
+			name: "rule matched, fixed", flag: "rule-fixed", context: tierVIP,
+			wantOFREP: reasonTargetMatch, wantVariant: variantOn, wantGOFF: reasonTargetMatch,
+		},
+		{
+			name: "rule matched, percentage", flag: "rule-pct", context: tierVIP,
+			wantOFREP: reasonSplit, wantVariant: "b", wantGOFF: reasonGOFFMatchSplit,
+		},
+		{
+			name: "rules, none matched, fixed default", flag: "default-fixed", context: reasonOther,
+			wantOFREP: reasonTargetMatch, wantVariant: variantOff, wantGOFF: reasonGOFFDefault, wantDefaultRule: true,
+		},
+		{
+			name: "rules, none matched, unnamed default", flag: "default-unnamed", context: reasonOther,
+			wantOFREP: reasonTargetMatch, wantVariant: variantOff, wantGOFF: reasonGOFFDefault, wantDefaultRule: true,
+		},
+		{
+			name: "rules, none matched, full share default", flag: "default-pct-full", context: reasonOther,
+			wantOFREP: reasonTargetMatch, wantVariant: "b", wantGOFF: reasonGOFFDefault, wantDefaultRule: true,
+		},
+		{
+			name: "rules, none matched, percentage default", flag: "default-pct", context: reasonOther,
+			wantOFREP: reasonSplit, wantVariant: "a", wantGOFF: reasonSplit,
+		},
+		{
+			name: "progressive rollout default", flag: "progressive-rules", context: reasonOther,
+			wantOFREP: reasonSplit, wantVariant: "b", wantGOFF: reasonSplit,
+		},
+		{
+			name: "unknown segment skips the rule", flag: "segment-unknown", context: reasonOther,
+			wantOFREP: reasonTargetMatch, wantVariant: variantOff, wantGOFF: reasonGOFFDefault, wantDefaultRule: true,
+		},
 	}
 }
 
-// The reason of an answer on the OFREP routes (single and bulk) and on the routes that follow GO Feature Flag: the
-// default rule of a flag with rules is TARGETING_MATCH with the key semaphore_defaultRule on OFREP, DEFAULT on the
-// others; every reason on OFREP is in the closed enum of the protocol.
+// The reason of an answer on the OFREP routes (single and bulk) and on the route that follows GO Feature Flag: the
+// default rule of a flag with rules is TARGETING_MATCH with the key semaphore_defaultRule on OFREP, and DEFAULT, with no
+// such key, on the other; every reason on OFREP is in the closed enum of the protocol.
 func TestReasonTable_Rows(t *testing.T) {
 	t.Parallel()
 
-	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true, flags: reasonFlagsYAML})
-	rig.segments = map[string][]byte{segObjectName: []byte(segDocMissing)}
-	rig.sets = []flagspec.FlagSet{{
-		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{segObjectName},
-		APIKeys: []string{tenantKey},
-	}}
-
-	rig.publish(t)
-	rig.poll(t)
-
-	ends := newEndpoints(corehttp.NewAdapter(rig.source))
-	contexts := map[string]reasonContext{}
+	ends := reasonRig(t)
+	contexts := map[string]metaContext{}
 
 	for _, current := range reasonContexts() {
 		contexts[current.name] = current
 	}
 
-	enum := []string{"STATIC", "TARGETING_MATCH", "SPLIT", "DISABLED", "UNKNOWN"}
+	enum := []string{reasonStatic, reasonTargetMatch, reasonSplit, reasonDisabled, "UNKNOWN"}
 
 	for _, tt := range reasonRows() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			current := contexts[tt.context]
-			want := answerLine{Reason: tt.wantOFREP, Variant: tt.wantOFREPVariant}
 
 			req := postBody(t, pathOFREPOne+tt.flag, current.ofrep())
 			req.SetPathValue("flagKey", tt.flag)
@@ -296,45 +332,44 @@ func TestReasonTable_Rows(t *testing.T) {
 			require.NoError(t, ends.one.Evaluate(rec, req))
 
 			single := decodeAnswer(t, rec.Body.Bytes())
-			require.Contains(t, enum, single.Reason)
-			require.Equal(t, want.Reason, single.Reason)
-			require.Equal(t, want.Variant, single.Variant)
-			require.Equal(t, tt.wantDefaultRule, single.Metadata["semaphore_defaultRule"] == true)
+			assert.Contains(t, enum, single.Reason)
+			assert.Equal(t, tt.wantOFREP, single.Reason)
+			assert.Equal(t, tt.wantVariant, single.Variant)
+			assert.Equal(t, tt.wantDefaultRule, hasKey(single.Metadata, reasonDefaultKey))
+
+			var bulk reasonBulk
 
 			rec = httptest.NewRecorder()
 			ends.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, current.ofrep()))
-
-			var bulk struct {
-				Flags []struct {
-					Key string `json:"key"`
-					answerLine
-				} `json:"flags"`
-			}
-
 			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 
-			found := false
+			var item *answerLine
 
 			for i := range bulk.Flags {
-				if bulk.Flags[i].Key != tt.flag {
-					continue
+				if bulk.Flags[i].Key == tt.flag {
+					item = &bulk.Flags[i].answerLine
 				}
-
-				found = true
-
-				require.Equal(t, want.Reason, bulk.Flags[i].Reason)
-				require.Equal(t, tt.wantDefaultRule, bulk.Flags[i].Metadata["semaphore_defaultRule"] == true)
 			}
 
-			require.True(t, found)
+			require.NotNil(t, item)
+			assert.Equal(t, tt.wantOFREP, item.Reason)
+			assert.Equal(t, tt.wantDefaultRule, hasKey(item.Metadata, reasonDefaultKey))
 
 			req = postBody(t, fmt.Sprintf(pathEval, tt.flag), current.v1())
 			req.SetPathValue("flagKey", tt.flag)
 
 			rec = httptest.NewRecorder()
 			require.NoError(t, ends.eval.Handler(rec, req))
-			require.Equal(t, tt.wantGOFF, decodeAnswer(t, rec.Body.Bytes()).Reason)
-			require.NotContains(t, decodeAnswer(t, rec.Body.Bytes()).Metadata, "semaphore_defaultRule")
+
+			goff := decodeAnswer(t, rec.Body.Bytes())
+			assert.Equal(t, tt.wantGOFF, goff.Reason)
+			assert.False(t, hasKey(goff.Metadata, reasonDefaultKey))
 		})
 	}
+}
+
+func hasKey(metadata map[string]any, key string) bool {
+	_, found := metadata[key]
+
+	return found
 }

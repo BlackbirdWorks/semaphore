@@ -311,7 +311,8 @@ func expectations() map[string]expectation {
 		"ofrep-bulk.txt":                         {`"key":"scheduled-over-flag","value":"new"`, ok},
 		"ofrep-bulk-no-targeting-key.txt":        {`"errorCode":"TARGETING_KEY_MISSING"`, ok},
 		"ofrep-bulk-flag-list.txt":               {`{"flags":[{"key":"bool-flag","value":false`, ok},
-		"ofrep-bulk-legacy-flag-list.txt":        {`{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH"`, ok},
+		"ofrep-bulk-legacy-flag-list.txt": {
+			`{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH"`, ok},
 		"legacy-bool-vip.txt": {`"variationType":"enabled","failed":false,"version":"","reason":"TARGETING_MATCH"`,
 			ok},
 		"legacy-bool-default.txt": {`"variationType":"disabled","failed":false,"version":"","reason":"DEFAULT"`,

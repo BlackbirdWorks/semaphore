@@ -7,10 +7,10 @@ import "github.com/blackbirdworks/semaphore/modules/core/flagdef"
 // the engine's DEFAULT (what GO Feature Flag sends) is not in it.
 //
 // DEFAULT is the answer of the default rule of a flag that has targeting rules, none of which matched. The OpenFeature
-// definitions give STATIC to a value with no dynamic evaluation, which is false here (the context was evaluated against
-// the rules, and another context can get another value), and TARGETING_MATCH to the result of a dynamic evaluation, such
-// as a rule or user targeting, which is true. A flag with no rules at all stays STATIC. The answer carries the metadata
-// key [MetadataDefaultRule], so a client can tell it from the match of a rule.
+// definitions give STATIC to a value with no dynamic evaluation, which is false here (the context was evaluated
+// against the rules, and another context can get another value), and TARGETING_MATCH to the result of a dynamic
+// evaluation, such as a rule or user targeting, which is true. A flag with no rules at all stays STATIC. The answer
+// carries the metadata key [MetadataDefaultRule], so a client can tell it from the match of a rule.
 func ofrepReason(reason flagdef.ResolutionReason) string {
 	switch reason {
 	case flagdef.ReasonStatic:
