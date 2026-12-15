@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -369,38 +371,105 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 		return nil
 	}
 
-	parts := make(map[*viewGroup][]int, len(v.groups))
+	calls := batches(v, lookups)
 
-	for i := range lookups {
-		if group := v.byName[lookups[i].Segment]; group != nil {
-			parts[group] = append(parts[group], i)
-		}
+	switch len(calls) {
+	case 0:
+		return nil
+	case 1:
+		calls[0].err = calls[0].group.bind.res.Contains(ctx, calls[0].sub)
+	default:
+		containsAll(ctx, calls)
 	}
 
 	var errs []error
 
-	for _, group := range v.groups {
-		idx := parts[group]
-		if len(idx) == 0 {
-			continue
+	for pos := range calls {
+		if calls[pos].err != nil {
+			errs = append(errs, calls[pos].err)
 		}
 
-		sub := make([]segment.Lookup, len(idx))
-		for n, i := range idx {
-			sub[n] = lookups[i]
-		}
-
-		err := group.bind.res.Contains(ctx, sub)
-		if err != nil {
-			errs = append(errs, err)
-		}
-
-		for n, i := range idx {
-			lookups[i].State = sub[n].State
+		for k, i := range calls[pos].idx {
+			lookups[i].State = calls[pos].sub[k].State
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// batch is the lookups of one evaluation that go to one group: where they are in the whole, a copy of them for the
+// call, what the call returned, and the call itself while it waits for its store.
+type batch struct {
+	err      error
+	group    *viewGroup
+	inflight *resolver.Inflight
+	idx      []int
+	sub      []segment.Lookup
+}
+
+// containsAll asks the connections of one evaluation at the same time and waits for all of them: the wait is the
+// longest of them, not the sum. Every group first answers from its cache and starts its call to the store (on the
+// calling goroutine: a cache hit costs no goroutine), then the calls that wait for a store are waited for: the first
+// on the calling goroutine, each other one on a goroutine of its own. With fewer than two such calls no goroutine
+// starts. A panic of a store client is the error of its batch, so the wait is always released. Each goroutine writes
+// only its own batch.
+func containsAll(ctx context.Context, batches []batch) {
+	waiting := 0
+
+	for pos := range batches {
+		one := &batches[pos]
+
+		one.inflight, one.err = one.group.bind.res.Begin(ctx, one.sub)
+		if one.inflight != nil {
+			waiting++
+		}
+	}
+
+	switch waiting {
+	case 0:
+	case 1:
+		for pos := range batches {
+			if batches[pos].inflight != nil {
+				waitOne(ctx, &batches[pos])
+			}
+		}
+	default:
+		waitAll(ctx, batches)
+	}
+}
+
+// waitAll waits for the calls that wait for a store: the first on the calling goroutine, each other on its own.
+func waitAll(ctx context.Context, batches []batch) {
+	var wg sync.WaitGroup
+
+	first := -1
+
+	for pos := range batches {
+		one := &batches[pos]
+		if one.inflight == nil {
+			continue
+		}
+
+		if first < 0 {
+			first = pos
+
+			continue
+		}
+
+		wg.Go(func() { waitOne(ctx, one) })
+	}
+
+	waitOne(ctx, &batches[first])
+	wg.Wait()
+}
+
+func waitOne(ctx context.Context, one *batch) {
+	err := panicguard.Call(ctx, "segment lookups", func() {
+		one.err = one.inflight.Wait(ctx)
+	})
+	if err != nil {
+		one.err = err
+	}
 }
 
 // Health returns the number of served segments that are healthy, then the number whose store failed on the last call
@@ -523,3 +592,33 @@ func (v *View) serveAll(lookups []segment.Lookup) bool {
 // Wait is the clock seam of the watcher of the versions: it returns after d, or with the error of ctx when it ends
 // first. Production waits on a timer; a test drives the ticks.
 type Wait func(ctx context.Context, d time.Duration) error
+
+// batches splits the lookups by group, in the order of the groups. A lookup of a segment the view does not serve
+// is left out and stays Unknown.
+func batches(view *View, lookups []segment.Lookup) []batch {
+	parts := make(map[*viewGroup][]int, len(view.groups))
+
+	for i := range lookups {
+		if group := view.byName[lookups[i].Segment]; group != nil {
+			parts[group] = append(parts[group], i)
+		}
+	}
+
+	out := make([]batch, 0, len(view.groups))
+
+	for _, group := range view.groups {
+		idx := parts[group]
+		if len(idx) == 0 {
+			continue
+		}
+
+		sub := make([]segment.Lookup, len(idx))
+		for k, i := range idx {
+			sub[k] = lookups[i]
+		}
+
+		out = append(out, batch{group: group, idx: idx, sub: sub})
+	}
+
+	return out
+}

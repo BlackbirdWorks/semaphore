@@ -59,7 +59,7 @@ func TestView_Fetch(t *testing.T) {
 		wantStates []segment.State
 	}{
 		{
-			name: "answered", ids: []string{memberAlice, memberBob}, wantResult: "answered",
+			name: resultAnswered, ids: []string{memberAlice, memberBob}, wantResult: resultAnswered,
 			wantStates: []segment.State{segment.Member, segment.NotMember},
 		},
 	}

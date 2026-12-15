@@ -137,7 +137,7 @@ The look at the flag set files, the S3 requests and the exporters have their own
 A request that reaches dynamic segments writes one span `segmentLookups` when tracing is on
 (`observability.tracing.otlpEndpoint`), as a child of the evaluation span. It carries `semaphore.segment.connections`,
 `semaphore.segment.lookups`, `semaphore.segment.unanswered` and `semaphore.segment.result` (`answered`, `unanswered`,
-`failed`), and no id.
+`timeout`, `failed`), and no id.
 
 ## Reload log line
 
