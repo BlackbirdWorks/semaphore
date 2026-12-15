@@ -504,11 +504,6 @@ func (f *fakeTable) upsert(partition, sortKey string, build func(item) item) {
 }
 
 func (f *fakeTable) enter(ctx context.Context, kind, text string) error {
-	// a real client sends nothing for a call whose context has ended: it is not a call that reached the table
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("not sent: %w", err)
-	}
-
 	f.mu.Lock()
 	f.calls = append(f.calls, text)
 	count := len(f.calls)
