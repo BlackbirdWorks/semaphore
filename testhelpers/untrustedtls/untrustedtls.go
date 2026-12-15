@@ -1,4 +1,5 @@
-// Package untrustedtls serves a TLS listener with a certificate that no authority signed, for the rows that prove what a
+// Package untrustedtls serves a TLS listener with a certificate that no authority signed, for the rows that prove what
+// a
 // client does when it cannot trust a server.
 package untrustedtls
 

@@ -96,7 +96,10 @@ func valkeyReplyClass(ctx context.Context, err error) error {
 	}
 
 	if reply, ok := valkey.IsValkeyErr(err); ok {
-		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(reply.Error())), err))
+		return fmt.Errorf(
+			"connection check: %w",
+			connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(reply.Error())), err),
+		)
 	}
 
 	if ctx.Err() != nil {
@@ -127,7 +130,10 @@ func redisCheck(dial func() (redis.UniversalClient, error)) func(ctx context.Con
 		case res.err == nil:
 			return nil
 		case res.replied:
-			return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(res.replyText)), res.err))
+			return fmt.Errorf(
+				"connection check: %w",
+				connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(res.replyText)), res.err),
+			)
 		case ctx.Err() != nil:
 			return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassTimeout))
 		}
@@ -136,11 +142,10 @@ func redisCheck(dial func() (redis.UniversalClient, error)) func(ctx context.Con
 	}
 }
 
-// failureClass is the class of the error of a failed flush, for the log: the class the dial attached, the code word of a
-// reply of the store, else the class of the standard library errors. It reads no text.
+// failureClass is the class of the error of a failed flush, for the log: the class the dial attached, the code word of
+// a reply of the store, else the class of the standard library errors. It reads no text.
 func failureClass(err error) connectcheck.Class {
-	switch {
-	case errors.Is(err, dialkit.ErrCredentials):
+	if errors.Is(err, dialkit.ErrCredentials) {
 		return connectcheck.ClassAuth
 	}
 

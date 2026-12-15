@@ -14,7 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
-// Check sends HeadBucket through the client of the connection, with its region, endpoint and credentials. HeadBucket needs
+// Check sends HeadBucket through the client of the connection, with its region, endpoint and credentials. HeadBucket
+// needs
 // s3:ListBucket, which the identity of a flag source needs for its listings anyway. The error is a [connectcheck.Error]
 // read from the API error code of the SDK; it holds no bucket name and no credential.
 func (s *Store) Check(ctx context.Context) error {

@@ -332,7 +332,8 @@ func valkeyAddresses(conn *bootstrap.ValkeyConnection) []string {
 	return conn.Addresses
 }
 
-// connectBound is the bound of the check of a redis connection: its connect timeout plus its read timeout, else the default.
+// connectBound is the bound of the check of a redis connection: its connect timeout plus its read timeout, else the
+// default.
 func connectBound(t *bootstrap.RedisTimeouts) time.Duration {
 	if t == nil || t.Connect == nil {
 		return 0

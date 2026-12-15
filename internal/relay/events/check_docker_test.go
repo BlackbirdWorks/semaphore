@@ -73,8 +73,12 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 			kind: kindRedis, wantClass: connectcheck.ClassAuth,
 		},
 		{
-			name: "plaintext server answered by a tls client", addr: server.Addrs[0], user: userRelay, password: password,
-			tls: true, wantClass: connectcheck.ClassTLS,
+			name:      "plaintext server answered by a tls client",
+			addr:      server.Addrs[0],
+			user:      userRelay,
+			password:  password,
+			tls:       true,
+			wantClass: connectcheck.ClassTLS,
 		},
 		{
 			name: "certificate the client does not trust", user: userRelay, password: password, tls: true,

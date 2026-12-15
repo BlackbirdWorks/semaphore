@@ -267,8 +267,8 @@ func replyOnly(cfg *Config, err error) error {
 }
 
 // unavailable is [Config.ErrUnavailable] with the error that caused it kept for [errors.Is] and [errors.As] only: its
-// text is the text of the base, so no address or message of the client reaches a log or a reply, and a caller that reads
-// the class of the failure (refused, dns, tls, timeout) still can.
+// text is the text of the base, so no address or message of the client reaches a log or a reply, and a caller that
+// reads the class of the failure (refused, dns, tls, timeout) still can.
 type unavailable struct {
 	base  error
 	cause error

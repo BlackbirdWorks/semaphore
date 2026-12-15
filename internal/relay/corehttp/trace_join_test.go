@@ -81,11 +81,10 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	out := &joinRig{sink: sink, tracer: provider}
-	conns := ""
 	doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" + lru
 
-	var connsSb79 strings.Builder
-	var docSb79 strings.Builder
+	var connParts, docParts []string
+
 	for i := range stores {
 		stub := dialtest.StartStub(t, nil, nil)
 		stub.PutSet("aud", "alice")
@@ -109,14 +108,16 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 		name := staleConnectionName
 		if i > 0 {
 			name = "others"
-			docSb79.WriteString("  - name: other\n    connection: others\n    mode: lookup\n    key: aud\n" + lru)
+
+			docParts = append(docParts, "  - name: other\n    connection: others\n    mode: lookup\n    key: aud\n"+lru)
 		}
 
-		connsSb79.WriteString("  " + name + ": {type: valkey, addresses: [\"" + address +
+		connParts = append(connParts, "  "+name+": {type: valkey, addresses: [\""+address+
 			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n")
 	}
-	conns += connsSb79.String()
-	doc += docSb79.String()
+
+	conns := strings.Join(connParts, "")
+	doc += strings.Join(docParts, "")
 
 	rig := newV2With(t, &v2Options{tracer: provider, connections: conns, extra: resolverSection, cold: true})
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
@@ -442,11 +443,12 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 	rig.sink.Reset()
 	rig.request(t, bulk, tt.flag, cmpKey(tt.warm))
 
-	want := []shape{
-		{server, "", "server"},
-		{evaluation, server, kindInternal},
-		{spanLookups, evaluation, kindInternal},
-	}
+	want := make([]shape, 0, 3+len(tt.wantExtra))
+	want = append(want,
+		shape{server, "", "server"},
+		shape{evaluation, server, kindInternal},
+		shape{spanLookups, evaluation, kindInternal},
+	)
 	want = append(want, tt.wantExtra...)
 
 	got, attrs, background := requestShape(t, rig.sink.GetSpans(), server, evaluation)

@@ -10,8 +10,9 @@ import (
 )
 
 // ConnectionChecks shows the result of the startup check of each connection in
-// semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped), absent
-// until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file), what uses it
+// semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped),
+// absent until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file),
+// what uses it
 // (flagSource, segments, exporter) and a closed set. It is a [prom.Collector] so that the core can unregister it.
 type ConnectionChecks struct {
 	gauge *prom.GaugeVec

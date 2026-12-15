@@ -147,6 +147,7 @@ func TestRunHangPastBound(t *testing.T) {
 		Name: "slow", Kind: "s3", Bound: 20 * time.Millisecond,
 		Check: func(ctx context.Context) error {
 			<-ctx.Done()
+
 			return ctx.Err()
 		},
 	}}, func(r *connectcheck.Result) { got = append(got, r) })
@@ -174,6 +175,7 @@ func TestRunShutdownIsPromptAndSilent(t *testing.T) {
 			Check: func(ctx context.Context) error {
 				close(started)
 				<-ctx.Done()
+
 				return ctx.Err()
 			},
 		}}, nil)

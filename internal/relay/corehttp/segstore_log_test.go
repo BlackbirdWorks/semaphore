@@ -62,7 +62,7 @@ func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.Obser
 	return rig, logs
 }
 
-// lineOf is the one line of the connection staleConnectionName with the message: a connection is checked once for each use.
+// lineOf is the line of the test connection with the message: a connection is checked once for each use.
 func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
 	for _, entry := range logs.FilterMessage(message).All() {
 		if fields := entry.ContextMap(); fields["connection"] == staleConnectionName {
@@ -73,7 +73,8 @@ func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
 	return nil
 }
 
-// The startup check of a segment store reports what the relay's own connect and probe found: one line, with the class of
+// The startup check of a segment store reports what the relay's own connect and probe found: one line, with the
+// class of
 // the failure told apart (refused, dns, auth), and never the password.
 func TestSegmentStoreCheckLine(t *testing.T) {
 	t.Parallel()
@@ -113,6 +114,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 			tls:       true,
 			address: func(t *testing.T) string {
 				t.Helper()
+
 				return untrustedtls.Serve(t)
 			},
 		},
@@ -189,7 +191,7 @@ type storeRow struct {
 func (tt storeRow) run(t *testing.T) {
 	t.Helper()
 
-	address := ""
+	var address string
 
 	if tt.address != nil {
 		address = tt.address(t)
