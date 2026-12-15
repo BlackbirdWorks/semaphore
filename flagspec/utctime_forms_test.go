@@ -26,7 +26,7 @@ func TestParseUTC_extremeDates(t *testing.T) {
 		text string
 		want string
 	}{
-		{name: "year zero", text: "0000-01-01T00:00:00Z", want: "0000-01-01T00:00:00Z"},
+		{name: "year zero", text: utcFirstYear, want: utcFirstYear},
 		{name: "year 9999", text: "9999-12-31T23:59:59.999999999Z", want: "9999-12-31T23:59:59.999999999Z"},
 		{name: "zone-less is UTC", text: "9999-12-31T23:59:59", want: "9999-12-31T23:59:59Z"},
 		{name: "offset moves to UTC", text: "2030-01-01T00:00:00+05:30", want: "2029-12-31T18:30:00Z"},
@@ -42,7 +42,7 @@ func TestParseUTC_extremeDates(t *testing.T) {
 		{name: "month 13", text: "2030-13-01", want: ""},
 		{name: "leap second", text: "2030-01-01T23:59:60Z", want: ""},
 		{name: "number", text: "1767323045", want: ""},
-		{name: "empty", text: "", want: ""},
+		{name: "no text", text: "", want: ""},
 		{name: "control byte", text: "2030-01-01\x00", want: ""},
 	}
 
@@ -64,72 +64,94 @@ func TestParseUTC_extremeDates(t *testing.T) {
 	}
 }
 
+// formRead is what one reader of a date makes of a text.
+type formRead struct {
+	err  error
+	when flagspec.UTCTime
+}
+
+// plainText tells whether a TOML basic string holds text as it is: printable ASCII with no quote and no backslash.
+func plainText(text string) bool {
+	return !strings.ContainsFunc(text, func(r rune) bool {
+		return r == '"' || r == '\\' || !unicode.IsPrint(r) || r > unicode.MaxASCII
+	})
+}
+
+// readForms reads text as a JSON string, a YAML string, a TOML string and, for a text that needs no escape, a bare
+// YAML scalar (the timestamp of the library).
+func readForms(t *testing.T, text string) map[string]formRead {
+	t.Helper()
+
+	out := map[string]formRead{}
+
+	var read formRead
+
+	read.err = read.when.UnmarshalYAML(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text})
+	out["YAML"] = read
+
+	quoted, err := json.Marshal(text)
+	require.NoError(t, err)
+
+	read = formRead{}
+	read.err = read.when.UnmarshalJSON(quoted)
+	out["JSON"] = read
+
+	if !plainText(text) {
+		return out
+	}
+
+	read = formRead{}
+	read.err = read.when.UnmarshalTOML([]byte(strconv.Quote(text)))
+	out["TOML"] = read
+
+	// a bare scalar is the YAML timestamp of the library when the plain parser reads the text: the same instant
+	if strings.TrimSpace(text) == text && text != "" {
+		var bare struct {
+			When flagspec.UTCTime `yaml:"when"`
+		}
+
+		read = formRead{err: yaml.Unmarshal([]byte("when: "+text), &bare), when: bare.When}
+		out["bare YAML"] = read
+	}
+
+	return out
+}
+
 // FuzzDateForms: the same text is the same instant, or the same refusal, in a JSON string, a YAML string, a quoted TOML
-// string and the plain parser: no format reads a date that another one refuses.
+// string and the plain parser: no format reads a date that another one refuses. A date is in UTC, in the years 0 to
+// 9999.
 func FuzzDateForms(f *testing.F) {
 	for _, seed := range []string{
-		utcZulu, utcOffset, utcNoZone, utcDay, "2026-01-02 03:04:05", "2026-01-02T03:04:05.123456789-05:30",
-		"2030-01-01T12:00:00Z", "0000-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "9999-12-31T23:59:59-01:00",
-		"292277026596-12-04T15:30:07Z", " 2030-01-01", "2030-01-01 ", "", "x", "2030-01-01T12:00:00z", "2030-01-01t12:00:00Z",
+		utcZulu, utcOffset, utcNoZone, utcDay, "2030-01-01T12:00:00Z", utcFirstYear, "9999-12-31T23:59:59Z",
+		"9999-12-31T23:59:59-01:00", "292277026596-12-04T15:30:07Z", " 2030-01-01", "2030-01-01 ", "", "x",
+		"2030-01-01T12:00:00z", "2030-01-01t12:00:00Z",
 	} {
 		f.Add(seed)
 	}
 
 	f.Fuzz(func(t *testing.T, text string) {
 		if !utf8.ValidString(text) {
-			t.Skip("a JSON string cannot carry invalid UTF-8") // other readers are fuzzed with it in FuzzParse
-		}
-
-		// a TOML basic string needs no escape for these; the other texts are for the plain parser alone
-		plain := true
-
-		for _, r := range text {
-			if r == '"' || r == '\\' || !unicode.IsPrint(r) || r > unicode.MaxASCII {
-				plain = false
-			}
+			t.Skip("a JSON string cannot carry invalid UTF-8") // the other readers are fuzzed with it in FuzzParse
 		}
 
 		want, wantErr := flagspec.ParseUTC(text)
 
-		var fromYAML, fromJSON, fromTOML flagspec.UTCTime
+		for form, read := range readForms(t, text) {
+			if form == "bare YAML" && wantErr != nil {
+				continue // the YAML library reads forms of its own, which are in range
+			}
 
-		errYAML := fromYAML.UnmarshalYAML(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text})
-		quoted, err := json.Marshal(text)
-		require.NoError(t, err)
+			assert.Equal(t, wantErr == nil, read.err == nil, "%s: %q", form, text)
 
-		errJSON := fromJSON.UnmarshalJSON(quoted)
-
-		assert.Equal(t, wantErr == nil, errYAML == nil, "YAML: %q", text)
-		assert.Equal(t, wantErr == nil, errJSON == nil, "JSON: %q", text)
-
-		if plain {
-			errTOML := fromTOML.UnmarshalTOML([]byte(strconv.Quote(text)))
-			assert.Equal(t, wantErr == nil, errTOML == nil, "TOML: %q", text)
+			if wantErr == nil && read.err == nil {
+				assert.True(t, want.Equal(read.when.Time), "%s: %q", form, text)
+			}
 		}
 
-		if wantErr != nil {
-			return
+		if wantErr == nil {
+			assert.Equal(t, time.UTC, want.Location())
+			assert.GreaterOrEqual(t, want.Year(), 0)
+			assert.LessOrEqual(t, want.Year(), 9999)
 		}
-
-		assert.True(t, want.Equal(fromYAML.Time), "YAML: %q", text)
-		assert.True(t, want.Equal(fromJSON.Time), "JSON: %q", text)
-
-		if plain {
-			assert.True(t, want.Equal(fromTOML.Time), "TOML: %q", text)
-		}
-
-		// the same text written without quotes is the YAML timestamp of the library, the same instant
-		var bare struct {
-			When flagspec.UTCTime `yaml:"when"`
-		}
-
-		if plain && strings.TrimSpace(text) == text && text != "" {
-			require.NoError(t, yaml.Unmarshal([]byte("when: "+text), &bare), "bare YAML: %q", text)
-			assert.True(t, want.Equal(bare.When.Time), "bare YAML: %q", text)
-		}
-
-		assert.Equal(t, time.UTC, want.Location())
-		assert.GreaterOrEqual(t, want.Year(), 0)
-		assert.LessOrEqual(t, want.Year(), 9999)
 	})
 }

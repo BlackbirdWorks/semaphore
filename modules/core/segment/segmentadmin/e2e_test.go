@@ -442,8 +442,9 @@ func e2eStat(t *testing.T, back *backend) {
 }
 
 // e2eGlob: the keys of a segment of the keys layout are found by a SCAN with the key as a prefix, and a name holds the
-// characters of a pattern (`*`, `?`, `[`, `]`, `\`) or of a hash tag (`{`, `}`): the segment `a*` has the keys that start
-// with `a*`, not the keys of `ab` (and so for the other pairs), and removing the keys of one leaves the other whole.
+// characters of a pattern (`*`, `?`, `[`, `]`, `\`) or of a hash tag (`{`, `}`): the segment `a*` has the keys that
+// start with `a*`, not the keys of `ab` (and so for the other pairs), and removing the keys of one leaves the other
+// whole.
 func e2eGlob(t *testing.T, back *backend) {
 	t.Helper()
 

@@ -15,11 +15,13 @@ import (
 )
 
 // durationSeeds are real durations of the fixtures and the hostile shapes of the issue.
-var durationSeeds = []string{
-	"30s", "1m30s", "5m", "2s", "1h", "500ms", "1.5s", "+1s", ".5s", "1us", "1µs", "1μs", "1ns", "30s1m", "1h1h",
-	"0s", "0", "", "-1s", "1e309h", "1e3s", "9223372036854775807ns", "9223372036854775808ns",
-	"-9223372036854775808ns", "2562047h47m16.854775807s", "2562047h47m16.854775808s", " 1s", "1s ", "\t1s",
-	"١s", "1s\x00", "1 s", "1d", "NaN", "Inf", "0.0001ns", strings.Repeat("9", 400) + "s", strings.Repeat("1s", 200),
+func durationSeeds() []string {
+	return []string{
+		"30s", "1m30s", "5m", "2s", "1h", "500ms", "1.5s", "+1s", ".5s", "1us", "1µs", "1μs", "1ns", "30s1m", "1h1h",
+		"0s", "0", "", "-1s", "1e309h", "1e3s", "9223372036854775807ns", "9223372036854775808ns",
+		"-9223372036854775808ns", "2562047h47m16.854775807s", "2562047h47m16.854775808s", " 1s", "1s ", "\t1s",
+		"١s", "1s\x00", "1 s", "1d", "NaN", "Inf", "0.0001ns", strings.Repeat("9", 400) + "s", strings.Repeat("1s", 200),
+	}
 }
 
 // scalar is a YAML string scalar of text: the node that a flag file holds for a quoted duration.
@@ -56,7 +58,7 @@ func TestDuration_hostileText(t *testing.T) {
 		{name: "zero", text: "0s", wantErr: true},
 		{name: "rounds to zero", text: "0.0001ns", wantErr: true},
 		{name: "negative", text: "-1s", wantErr: true},
-		{name: "empty", text: "", wantErr: true},
+		{name: "no text", text: "", wantErr: true},
 		{name: "no unit", text: "30", wantErr: true},
 		{name: "plus sign", text: "+1s", want: time.Second},
 		{name: "micro sign", text: "1µs", want: time.Microsecond},
@@ -96,11 +98,11 @@ func TestDuration_notAString(t *testing.T) {
 	}
 }
 
-// FuzzDuration: a duration is what the standard library reads, above zero; what is read is written and read again to the
-// same value; and what is read is a text that the published JSON schema pattern accepts (a flag file that the reader
-// takes must not fail the schema).
+// FuzzDuration: a duration is what the standard library reads, above zero; what is read is written and read again to
+// the same value; and what is read is a text that the published JSON schema pattern accepts (a flag file that the
+// reader takes must not fail the schema).
 func FuzzDuration(f *testing.F) {
-	for _, seed := range durationSeeds {
+	for _, seed := range durationSeeds() {
 		f.Add(seed)
 	}
 
@@ -129,7 +131,7 @@ func FuzzDuration(f *testing.F) {
 		require.NoError(t, again.UnmarshalYAML(scalar(string(out))))
 		assert.Equal(t, got, again)
 
-		assert.True(t, pattern.MatchString(text), "the schema pattern refuses a duration that the reader takes: %q", text)
+		assert.True(t, pattern.MatchString(text), "the schema pattern refuses what the reader takes: %q", text)
 		assert.True(t, strings.ContainsAny(text, "123456789"), "a duration with no non-zero digit: %q", text)
 	})
 }

@@ -17,34 +17,36 @@ import (
 // forged is [store.ErrInvalidPage] or a position that encodes to a cursor that reads back to the same position; no
 // text, however long or odd, makes it do more than that.
 func FuzzParseCursor(f *testing.F) {
+	const first = "set"
+
 	for _, seed := range []struct {
 		set, key, forged string
-		at               int64
+		second           int64
 	}{
-		{"set", "a:b/c é", "", 4102444800},
-		{"set", "k", store.EncodeCursor("set", 5, "k"), 5},
+		{first, "a:b/c é", "", 4102444800},
+		{first, "k", store.EncodeCursor(first, 5, "k"), 5},
 		{"a#b", "x#y", store.EncodeCursor("other", 5, "k"), math.MinInt64},
 		{"", "", "", math.MaxInt64},
-		{"set", strings.Repeat("k", 1024), strings.Repeat("A", store.MaxCursorLen+1), 0},
-		{"set", "k", base64.RawURLEncoding.EncodeToString([]byte("zz:1:k")), -1},
-		{"set", "k", base64.RawURLEncoding.EncodeToString([]byte("a:99999999999999999999:k")), 1},
-		{"set", "k", base64.RawStdEncoding.EncodeToString([]byte("a:1:\xff\xfe")), 1},
-		{"set", "k", "!!!", 1}, {"set", "k", "=", 1}, {"set", "k", "AAAA\n", 1},
+		{first, strings.Repeat("k", 1024), strings.Repeat("A", store.MaxCursorLen+1), 0},
+		{first, "k", base64.RawURLEncoding.EncodeToString([]byte("zz:1:k")), -1},
+		{first, "k", base64.RawURLEncoding.EncodeToString([]byte("a:99999999999999999999:k")), 1},
+		{first, "k", base64.RawStdEncoding.EncodeToString([]byte("a:1:\xff\xfe")), 1},
+		{first, "k", "!!!", 1}, {first, "k", "=", 1}, {first, "k", "AAAA\n", 1},
 	} {
-		f.Add(seed.set, seed.key, seed.forged, seed.at)
+		f.Add(seed.set, seed.key, seed.forged, seed.second)
 	}
 
-	f.Fuzz(func(t *testing.T, set, key, forged string, at int64) {
+	f.Fuzz(func(t *testing.T, flagSet, key, forged string, second int64) {
 		if len(key) <= 1024 {
-			cursor := store.EncodeCursor(set, at, key)
+			cursor := store.EncodeCursor(flagSet, second, key)
 			require.LessOrEqual(t, len(cursor), store.MaxCursorLen, "a cursor that a store hands out is read back")
 
-			gotAt, gotKey, err := store.ParseCursor(set, cursor)
+			gotAt, gotKey, err := store.ParseCursor(flagSet, cursor)
 			require.NoError(t, err)
-			assert.Equal(t, at, gotAt)
+			assert.Equal(t, second, gotAt)
 			assert.Equal(t, key, gotKey)
 
-			_, _, err = store.ParseCursor(set+"x", cursor)
+			_, _, err = store.ParseCursor(flagSet+"x", cursor)
 			require.ErrorIs(t, err, store.ErrInvalidPage, "a cursor of another flag set")
 		}
 
@@ -52,7 +54,7 @@ func FuzzParseCursor(f *testing.F) {
 			return // the first page: the callers check
 		}
 
-		gotAt, gotKey, err := store.ParseCursor(set, forged)
+		gotAt, gotKey, err := store.ParseCursor(flagSet, forged)
 		if err != nil {
 			require.ErrorIs(t, err, store.ErrInvalidPage)
 
@@ -61,7 +63,7 @@ func FuzzParseCursor(f *testing.F) {
 
 		assert.LessOrEqual(t, len(forged), store.MaxCursorLen)
 
-		again, againKey, err := store.ParseCursor(set, store.EncodeCursor(set, gotAt, gotKey))
+		again, againKey, err := store.ParseCursor(flagSet, store.EncodeCursor(flagSet, gotAt, gotKey))
 		require.NoError(t, err)
 		assert.Equal(t, gotAt, again)
 		assert.Equal(t, gotKey, againKey)

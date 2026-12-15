@@ -89,15 +89,17 @@ func (f *FlagSet) Stamp(at time.Time) string {
 	return stampOf(bounds[idx-1])
 }
 
-// stampOf is the text of a date: its nanoseconds since the epoch, in base 36. Those do not fit 64 bits for a year before
-// 1678 or after 2262 (a flag file may write 0001-01-01 or 9999-12-31), and a wrapped count would give two dates 584
-// years apart the same text: such a date is its seconds and nanoseconds, behind a "~" that a count never has.
+// stampOf is the text of a date: its nanoseconds since the epoch, in base 36. Those do not fit 64 bits for a year
+// before 1678 or after 2262 (a flag file may write 0001-01-01 or 9999-12-31), and a wrapped count would give two dates
+// 584 years apart the same text: such a date is its seconds and nanoseconds, behind a "~" that a count never has.
 func stampOf(date time.Time) string {
 	if date.Equal(time.Unix(0, date.UnixNano())) {
 		return strconv.FormatInt(date.UnixNano(), stampBase)
 	}
 
-	return "~" + strconv.FormatInt(date.Unix(), stampBase) + "." + strconv.FormatInt(int64(date.Nanosecond()), stampBase)
+	seconds := strconv.FormatInt(date.Unix(), stampBase)
+
+	return "~" + seconds + "." + strconv.FormatInt(int64(date.Nanosecond()), stampBase)
 }
 
 // dueIn reports whether a date of the flag set lies in [from, to]: one search in the sorted dates, so a tick with

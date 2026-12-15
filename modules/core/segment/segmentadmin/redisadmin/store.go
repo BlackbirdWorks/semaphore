@@ -346,7 +346,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 			})
 		})
 		if panicErr != nil {
-			return panicErr
+			return fmt.Errorf("%w", panicErr)
 		}
 
 		return scanErr

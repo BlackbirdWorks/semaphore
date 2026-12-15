@@ -18,13 +18,12 @@ func TestPostgresStore_Get_hostileNames(t *testing.T) {
 	const hostile = `x"; DROP TABLE flags; --`
 
 	tests := []struct {
-		name     string
-		key      string
-		schema   string
-		table    string
-		cols     postgresstore.Columns
-		want     string
-		flagname string
+		name   string
+		key    string
+		schema string
+		table  string
+		cols   postgresstore.Columns
+		want   string
 	}{
 		{
 			name: "a table that is a statement", key: hostile + ".json", table: hostile,
@@ -41,8 +40,8 @@ func TestPostgresStore_Get_hostileNames(t *testing.T) {
 			want: guarded(`"x""; DROP TABLE flags; --"`, `"c"""" OR 1=1 --"`, `"flags"`, ""),
 		},
 		{
-			name: "a flag set that is a statement is a value, not text", key: "flags/'; DROP TABLE flags; --.json", table: table,
-			cols: postgresstore.Columns{Flagset: "fs"},
+			name: "a flag set that is a statement is a value, not text", table: table,
+			key: "flags/'; DROP TABLE flags; --.json", cols: postgresstore.Columns{Flagset: "fs"},
 			want: guarded(`"flag_name"`, `"config"`, `"flags"`, `"fs"`),
 		},
 	}
@@ -53,6 +52,7 @@ func TestPostgresStore_Get_hostileNames(t *testing.T) {
 
 			srv, store := fakeStore(t, func(cfg *postgresstore.Config) { cfg.Columns = tt.cols })
 			columns := pgfake.DefaultColumns()
+
 			if tt.cols.FlagName != "" {
 				columns.FlagName, columns.Config = tt.cols.FlagName, tt.cols.Config
 			}

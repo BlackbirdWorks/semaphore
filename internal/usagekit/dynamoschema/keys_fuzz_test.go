@@ -2,6 +2,7 @@ package dynamoschema_test
 
 import (
 	"math"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -12,9 +13,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
-// unescape reverses the percent form of a flag set in a partition key.
+// unescape reverses the percent form of a flag set in a partition key: the only escapes in it are those of "#" and "%".
 func unescape(text string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(text, "%23", "#"), "%25", "%")
+	out, err := url.PathUnescape(text)
+	if err != nil {
+		return "\x00 " + text // never a flag set that the escape made
+	}
+
+	return out
 }
 
 // everyKeyOf is every partition key that a flag set has.
@@ -24,15 +30,25 @@ func everyKeyOf(set string, at time.Time) map[string]string {
 		"day":        dynamoschema.DayPK(set, at, "0a"),
 		"legacyHour": dynamoschema.LegacyHourPK(set, at),
 		"legacyDay":  dynamoschema.LegacyDayPK(set, at),
-		"last":       dynamoschema.LastPK(set),
+		"lastUse":    dynamoschema.LastPK(set),
 	}
+}
+
+// setOf is the part of a partition key that holds the flag set, found as a reader does: by the separators.
+func setOf(kind, key string) string {
+	parts := strings.Split(key, "#")
+	if strings.HasPrefix(kind, "hour") || strings.HasPrefix(kind, "day") {
+		return parts[len(parts)-2] // the shard follows the set
+	}
+
+	return parts[len(parts)-1]
 }
 
 // FuzzPartitionKeys: no two flag sets make the same partition key, whatever the kind of the key, and the flag set is
 // found again in its key: a name with "#" or "%" cannot stand for another set or escape its partition.
 func FuzzPartitionKeys(f *testing.F) {
 	for _, seed := range [][2]string{
-		{"a", "b"}, {"a#b", "a"}, {"a%23b", "a#b"}, {"a#", "a%23"}, {"%", "%25"}, {"%25", "%2525"}, {"", "#"}, {"x#h#y", "x"},
+		{"a", "b"}, {"a#b", "a"}, {"a%23b", "a#b"}, {"a#", "a%23"}, {"%", "x%25"}, {"%2", "%"}, {"", "#"}, {"x#h#y", "x"},
 		{"u3#h#2030-01-01T00#a#00", "a"}, {"a#00", "a"}, {strings.Repeat("#", 1024), strings.Repeat("%23", 1024)},
 	} {
 		f.Add(seed[0], seed[1])
@@ -44,22 +60,11 @@ func FuzzPartitionKeys(f *testing.F) {
 		first, second := everyKeyOf(one, at), everyKeyOf(other, at)
 
 		for kind, key := range first {
-			// the set is the part of the key between the fixed parts: it holds no separator
-			parts := strings.Split(key, "#")
-			set := parts[len(parts)-1]
-			if strings.HasPrefix(kind, "hour") || strings.HasPrefix(kind, "day") {
-				set = parts[len(parts)-2] // the shard follows the set
-			}
-
-			assert.Equal(t, one, unescape(set), "%s: the set is not found in %q", kind, key)
+			assert.Equal(t, one, unescape(setOf(kind, key)), "%s: the set is not found in %q", kind, key)
 
 			for otherKind, otherKey := range second {
-				if kind == otherKind && one != other {
-					assert.NotEqual(t, key, otherKey, "%s: two sets, one key", kind)
-				}
-
-				if kind != otherKind {
-					assert.NotEqual(t, key, otherKey, "%s and %s: one key", kind, otherKind)
+				if kind != otherKind || one != other {
+					assert.NotEqual(t, key, otherKey, "%s and %s: one key for two sets or kinds", kind, otherKind)
 				}
 			}
 		}
@@ -70,8 +75,8 @@ func FuzzPartitionKeys(f *testing.F) {
 	})
 }
 
-// FuzzLastGSK: the keys of the index of the last uses sort as (time, flag key): the order of the bytes of the keys is the
-// order of the pairs, whatever the flag keys hold ("#" included), and a time before the epoch has no key.
+// FuzzLastGSK: the keys of the index of the last uses sort as (time, flag key): the order of the bytes of the keys is
+// the order of the pairs, whatever the flag keys hold ("#" included), and a time before the epoch has no key.
 func FuzzLastGSK(f *testing.F) {
 	for _, seed := range []struct {
 		one, other string
@@ -94,7 +99,7 @@ func FuzzLastGSK(f *testing.F) {
 			return
 		}
 
-		want := 0
+		var want int
 
 		switch {
 		case first < second:
