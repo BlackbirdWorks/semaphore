@@ -120,11 +120,11 @@ func readForms(t *testing.T, text string) map[string]formRead {
 }
 
 // dateShape is the documented forms of a date, written apart from the parser: a day, or a day and a time (with a
-// space or a T; the hour has one digit or two where there is no zone, as the layouts of the library read it) with
+// space or a T; the hour has one digit or two, as the layouts of the library read it) with
 // optional fractional seconds, and a zone (Z or an offset) only behind a T.
 var dateShape = regexp.MustCompile(
 	`^\d{4}-\d{2}-\d{2}$|^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}:\d{2}(\.\d{1,9})?$|` +
-		`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$`,
+		`^\d{4}-\d{2}-\d{2}T\d{1,2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$`,
 )
 
 // FuzzDateForms: the same text is the same instant, or the same refusal, in a JSON string, a YAML string, a quoted TOML
@@ -134,7 +134,7 @@ func FuzzDateForms(f *testing.F) {
 	for _, seed := range []string{
 		utcZulu, utcOffset, utcNoZone, utcDay, "2030-01-01T12:00:00Z", utcFirstYear, "9999-12-31T23:59:59Z",
 		"9999-12-31T23:59:59-01:00", "292277026596-12-04T15:30:07Z", " 2030-01-01", "2030-01-01 ", "", "x",
-		"2030-01-01T12:00:00z", "2030-01-01t12:00:00Z", "0000-01-01 0:00:00",
+		"2030-01-01T12:00:00z", "2030-01-01t12:00:00Z", "0000-01-01 0:00:00", "0000-10-01T0:00:00+00:00",
 	} {
 		f.Add(seed)
 	}
