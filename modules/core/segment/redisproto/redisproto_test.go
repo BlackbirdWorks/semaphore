@@ -134,6 +134,8 @@ func TestCounters(t *testing.T) {
 func TestProbeKeys(t *testing.T) {
 	t.Parallel()
 
+	const sharedKey = "shared:{x}"
+
 	many := map[string]redisproto.SegmentOptions{}
 	for i := range redisproto.MaxInitProbes + 4 {
 		many[fmt.Sprintf("s%02d", i)] = redisproto.SegmentOptions{
@@ -166,6 +168,14 @@ func TestProbeKeys(t *testing.T) {
 			},
 			wantSets: []string{keysNS},
 			wantKeys: []string{keysNS + redisproto.ProbeID},
+		},
+		{
+			name: "one key under two rules is probed once",
+			segs: map[string]redisproto.SegmentOptions{
+				"a": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingNotMember},
+				"b": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingUnknown},
+			},
+			wantSets: []string{sharedKey},
 		},
 		{name: "capped", segs: many, wantSets: cappedSets()},
 		{
