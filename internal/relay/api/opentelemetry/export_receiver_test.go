@@ -17,16 +17,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// exporting starts the service against the receiver at the endpoint, as the relay does (environment, Init, Install),
-// and returns the function that ends one span and flushes it, and the log.
-func exporting(t *testing.T, protocol, endpoint string) (func(), *slogutil.ObservedLogs) {
-	t.Helper()
+// receiverEnvironment is the environment that points the exporter at the endpoint.
+func receiverEnvironment(protocol, endpoint string) map[string]string {
+	return environment(map[string]string{envEndpoint: endpoint, envProtocol: protocol, envMetrics: noneValue})
+}
 
-	for name, value := range environment(map[string]string{
-		envEndpoint: endpoint, envProtocol: protocol, envMetrics: noneValue,
-	}) {
-		t.Setenv(name, value)
-	}
+// exporting starts the service against the receiver of the environment, as the relay does (environment, Init, Install),
+// and returns the function that ends one span and flushes it, and the log.
+func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
+	t.Helper()
 
 	restoreGlobals(t)
 
@@ -52,7 +51,11 @@ func TestExportState_HTTPReceiverAnswers404(t *testing.T) {
 	receiver := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(receiver.Close)
 
-	flush, logs := exporting(t, protoHTTP, receiver.URL)
+	for name, value := range receiverEnvironment(protoHTTP, receiver.URL) {
+		t.Setenv(name, value)
+	}
+
+	flush, logs := exporting(t)
 
 	for range 50 {
 		flush()
@@ -67,7 +70,7 @@ func TestExportState_HTTPReceiverAnswers404(t *testing.T) {
 
 // A gRPC receiver without the trace service answers Unimplemented: the warning names the status code.
 func TestExportState_GRPCReceiverAnswersUnimplemented(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
 	server := grpc.NewServer()
@@ -76,7 +79,11 @@ func TestExportState_GRPCReceiverAnswersUnimplemented(t *testing.T) {
 
 	t.Cleanup(server.Stop)
 
-	flush, logs := exporting(t, protoGRPC, "http://"+listener.Addr().String())
+	for name, value := range receiverEnvironment(protoGRPC, "http://"+listener.Addr().String()) {
+		t.Setenv(name, value)
+	}
+
+	flush, logs := exporting(t)
 
 	for range 50 {
 		flush()
@@ -93,7 +100,11 @@ func TestExportState_SDKErrorsAreLimited(t *testing.T) {
 	receiver := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(receiver.Close)
 
-	_, logs := exporting(t, protoHTTP, receiver.URL)
+	for name, value := range receiverEnvironment(protoHTTP, receiver.URL) {
+		t.Setenv(name, value)
+	}
+
+	_, logs := exporting(t)
 
 	for range 100 {
 		otel.Handle(errTestError)

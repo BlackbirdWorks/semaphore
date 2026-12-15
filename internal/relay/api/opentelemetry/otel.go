@@ -299,12 +299,12 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 
 	var (
 		mu     sync.Mutex
-		last   = map[connectcheck.Class]time.Time{}
-		missed = map[connectcheck.Class]int{}
+		last   = make(map[connectcheck.Class]time.Time)
+		missed = make(map[connectcheck.Class]int)
 	)
 
 	return otel.ErrorHandlerFunc(func(err error) {
-		if _, ok := errors.AsType[*toldFailure](err); ok {
+		if _, ok := errors.AsType[*toldError](err); ok {
 			return
 		}
 

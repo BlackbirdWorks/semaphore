@@ -15,6 +15,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	agentURL    = "http://agent.example:4318"
+	keyEnabled  = "enabled"
+	trueValue   = "true"
+	parentRatio = "parentbased_traceidratio"
+)
+
 // The start line says whether tracing is on, the protocol, the host and port of the endpoint, the sampler and
 // trustedCaller, and the names of the OTLP headers: never their values, which carry API keys, and never the userinfo
 // of the endpoint. A warning follows when tracing was asked for and no span can leave.
@@ -23,23 +30,23 @@ func TestLogStart(t *testing.T) {
 	apiKey := testsecret.Decode("c2VjcmV0LWFwaS1rZXktdmFsdWU=")
 
 	tests := []struct {
-		name     string
 		env      map[string]string
-		settings opentelemetry.Settings
 		want     map[string]any
+		name     string
 		wantWarn string
+		settings opentelemetry.Settings
 	}{
 		{
 			name: "on with headers and a trusted caller",
 			env: map[string]string{
-				"OTEL_EXPORTER_OTLP_ENDPOINT": "https://user:" + apiKey + "@agent.example:4318/v1/traces",
-				"OTEL_EXPORTER_OTLP_HEADERS":  "api-key=" + apiKey + ",x-team=" + apiKey,
-				"OTEL_TRACES_SAMPLER":         "parentbased_traceidratio",
-				"OTEL_TRACES_SAMPLER_ARG":     "0.25",
+				envEndpoint: "https://user:" + apiKey + "@agent.example:4318/v1/traces",
+				envHeaders:  "api-key=" + apiKey + ",x-team=" + apiKey,
+				envSampler:         parentRatio,
+				envSamplerArg:     "0.25",
 			},
 			settings: opentelemetry.Settings{TrustedCaller: true},
 			want: map[string]any{
-				"msg": "OpenTelemetry", "enabled": true, "trusted_caller": true,
+				"msg": "OpenTelemetry", keyEnabled: true, "trusted_caller": true,
 				"otlp_header_names": []any{"api-key", "x-team"},
 				"traces": map[string]any{
 					"exporter": "otlp", "protocol": "http/protobuf", "endpoint": "agent.example:4318",
@@ -49,31 +56,31 @@ func TestLogStart(t *testing.T) {
 		},
 		{
 			name:     "sampler zero keeps nothing",
-			env:      map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://agent.example:4318", "OTEL_TRACES_SAMPLER": "always_off"},
+			env:      map[string]string{envEndpoint: agentURL, envSampler: "always_off"},
 			wantWarn: "the sampler always_off keeps no trace",
 		},
 		{
 			name:     "no endpoint, an exporter only",
-			env:      map[string]string{"OTEL_TRACES_EXPORTER": "otlp"},
+			env:      map[string]string{envTraces: "otlp"},
 			wantWarn: "no endpoint is set: the OTLP exporter sends to the default localhost:4318",
 		},
 		{
 			name:     "endpoint set but the SDK disabled",
-			env:      map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://agent.example:4318", "OTEL_SDK_DISABLED": "true"},
+			env:      map[string]string{envEndpoint: agentURL, envDisabled: trueValue},
 			wantWarn: "an endpoint is set but OTEL_SDK_DISABLED=true: no span is exported",
 		},
 		{
 			name: "endpoint set but the exporter none",
 			env: map[string]string{
-				"OTEL_EXPORTER_OTLP_ENDPOINT": "http://agent.example:4318", "OTEL_TRACES_EXPORTER": "none",
-				"OTEL_METRICS_EXPORTER": "none",
+				envEndpoint: agentURL, envTraces: noneValue,
+				envMetrics: noneValue,
 			},
 			wantWarn: "an endpoint is set but the exporters of the traces and of the metrics are none: no span is exported",
 		},
 		{
 			name: "off with nothing set",
 			want: map[string]any{
-				"msg": "OpenTelemetry", "enabled": false, "reason": "no endpoint or exporter configured",
+				"msg": "OpenTelemetry", keyEnabled: false, "reason": "no endpoint or exporter configured",
 				"trusted_caller": false,
 			},
 		},
@@ -82,8 +89,8 @@ func TestLogStart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, name := range []string{
-				"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_TRACES_SAMPLER", "OTEL_TRACES_SAMPLER_ARG",
-				"OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_SDK_DISABLED",
+				envEndpoint, envHeaders, envSampler, envSamplerArg,
+				envTraces, envMetrics, envDisabled,
 			} {
 				t.Setenv(name, tt.env[name])
 			}

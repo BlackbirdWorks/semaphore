@@ -263,22 +263,40 @@ func headerNames() []string {
 
 // nothingLeaves says why no span can leave the relay although tracing was asked for; empty when spans can leave.
 func (s *OtelService) nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
-	if info.Enabled {
-		if info.Traces == nil {
-			return ""
-		}
+	if !info.Enabled {
+		return offButAsked(cfg, info)
+	}
 
-		switch sampler := info.Traces.Sampler; {
-		case sampler == "always_off" || sampler == "parentbased_always_off",
-			sampler == "traceidratio(0)" || sampler == "parentbased_traceidratio(0)":
-			return "the sampler " + sampler + " keeps no trace"
-		case info.Traces.Exporter == exporterOTLP && bootstrapEndpoint(cfg) == "" && firstEnv(envTracesEndpoint, envEndpoint) == "":
-			return "no endpoint is set: the OTLP exporter sends to the default " + info.Traces.Endpoint
-		}
-
+	if info.Traces == nil {
 		return ""
 	}
 
+	if sampler := info.Traces.Sampler; keepsNothing(sampler) {
+		return "the sampler " + sampler + " keeps no trace"
+	}
+
+	if info.Traces.Exporter == exporterOTLP && !endpointSet(cfg) {
+		return "no endpoint is set: the OTLP exporter sends to the default " + info.Traces.Endpoint
+	}
+
+	return ""
+}
+
+func keepsNothing(sampler string) bool {
+	switch sampler {
+	case "always_off", "parentbased_always_off", "traceidratio(0)", "parentbased_traceidratio(0)":
+		return true
+	}
+
+	return false
+}
+
+func endpointSet(cfg *Settings) bool {
+	return bootstrapEndpoint(cfg) != "" || firstEnv(envTracesEndpoint, envEndpoint) != ""
+}
+
+// offButAsked is the reason of an endpoint that is set while the SDK is off.
+func offButAsked(cfg *Settings, info *model.OpenTelemetryInfo) string {
 	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || firstEnv(envEndpoint, envTracesEndpoint) != ""
 	if asked && (info.Reason == reasonSDKDisabled || info.Reason == reasonBothNone) {
 		return "an endpoint is set but " + info.Reason + ": no span is exported"
@@ -301,6 +319,7 @@ func (s *OtelService) LogStart(ctx context.Context, log *slog.Logger, cfg *Setti
 	log.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", attrs...)
 
 	if why := s.nothingLeaves(cfg, &described); why != "" {
-		log.LogAttrs(ctx, slog.LevelWarn, "tracing is configured but no span can leave the relay", slog.String("reason", why))
+		log.LogAttrs(ctx, slog.LevelWarn, "tracing is configured but no span can leave the relay",
+			slog.String("reason", why))
 	}
 }

@@ -44,21 +44,21 @@ func (e *stateExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOn
 	e.note(ctx, len(spans), err)
 
 	if err != nil {
-		return &toldFailure{err: fmt.Errorf("export spans: %w", err)}
+		return &toldError{err: fmt.Errorf("export spans: %w", err)}
 	}
 
 	return nil
 }
 
-// toldFailure is a failed export that the state lines report: the error handler of the SDK, which sees the same
+// toldError is a failed export that the state lines report: the error handler of the SDK, which sees the same
 // error, leaves it out, so that it is neither lost nor logged for every batch.
-type toldFailure struct{ err error }
+type toldError struct{ err error }
 
 // Error implements error.
-func (e *toldFailure) Error() string { return e.err.Error() }
+func (e *toldError) Error() string { return e.err.Error() }
 
 // Unwrap returns the error of the exporter.
-func (e *toldFailure) Unwrap() error { return e.err }
+func (e *toldError) Unwrap() error { return e.err }
 
 // httpStatusText finds the status of a response of the OTLP HTTP exporter in its error text ("...: 404 Not Found"); the
 // text is never logged, only the number.
