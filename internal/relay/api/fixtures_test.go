@@ -169,6 +169,25 @@ func fixtureOpenSuccessCases() []fixtureCase {
 			followETag: true,
 		},
 		{
+			fixture: "ofrep_bulk_cors_ok.txt",
+			method:  http.MethodPost,
+			path:    fixtures.OFREPEvaluateFlagsPath,
+			body:    contextTargetingKeyUserOne,
+			headers: map[string]string{
+				protocol.HeaderContentType: protocol.MIMEApplicationJSON, protocol.HeaderOrigin: httpsExampleCom,
+			},
+		},
+		{
+			fixture: "ofrep_bulk_cors_304.txt",
+			method:  http.MethodPost,
+			path:    fixtures.OFREPEvaluateFlagsPath,
+			body:    contextTargetingKeyUserOne,
+			headers: map[string]string{
+				protocol.HeaderContentType: protocol.MIMEApplicationJSON, protocol.HeaderOrigin: httpsExampleCom,
+			},
+			followETag: true,
+		},
+		{
 			fixture: "ofrep_eval_ok.txt",
 			method:  http.MethodPost,
 			path:    ofrepEvaluateTestFlag,
@@ -931,6 +950,7 @@ func fixtureHeaders() []string {
 		"Access-Control-Allow-Headers",
 		"Access-Control-Allow-Methods",
 		accessControlAllowOrigin,
+		"Access-Control-Expose-Headers",
 		"Allow",
 		"Cache-Control",
 		protocol.HeaderContentType,
