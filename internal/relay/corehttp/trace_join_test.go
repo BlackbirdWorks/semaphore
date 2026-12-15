@@ -201,6 +201,12 @@ func requestShape(t *testing.T, spans tracetest.SpanStubs, serverName, evaluatio
 			continue
 		}
 
+		// a redial of the library is in this trace only when the call itself found the connection broken, and in its own
+		// trace when the library redialled first: which one is up to the scheduler, so it is not part of the shape
+		if spans[i].Name == "valkey.dial" {
+			continue
+		}
+
 		got = append(got, shape{spans[i].Name, names[spans[i].Parent.SpanID()], spans[i].SpanKind.String()})
 
 		if spans[i].Name == spanLookups || spans[i].Name == evaluation {
@@ -496,12 +502,13 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 // segAttr is the name of an attribute of the lookups span.
 func segAttr(name string) string { return "semaphore.segment." + name }
 
-// releaseAndWait ends the stall of the store and waits for the client span of the call: it is exported when the call
-// ends, which is after the request was answered.
+// releaseAndWait waits for the client span of the call and then ends the stall of the store. The span is exported when
+// the call ends: by its own deadline, after the request was answered. The stall must outlast that deadline: a store
+// that answers first (the release came before the client noticed its deadline) gives a span without an error.
 func (j *joinRig) releaseAndWait(t *testing.T) {
 	t.Helper()
 
-	close(j.release)
+	defer close(j.release)
 
 	require.Eventually(t, func() bool {
 		spans := j.sink.GetSpans()
