@@ -31,6 +31,9 @@ of a relay that the visitor's browser reaches. The Swagger UI of the `ops` liste
 origin, so it works as before. The `ops` listener also refuses with `403` (every method, the profiler included) a
 request that the browser marks `Sec-Fetch-Site: cross-site`, so a page on another site can not make it run work such as
 a profile; `curl`, scrapers and probes send no such header and are not affected.
+A link from another site to the `ops` listener is refused too; open the address directly in the browser. Browsers send this
+header only to `https` addresses and to `localhost`, so the guard works when the `ops` listener serves TLS or is on
+loopback; on a cleartext listener at a network address it does nothing, so keep that listener private.
 
 ### Main listener: client APIs
 

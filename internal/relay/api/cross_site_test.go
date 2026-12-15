@@ -19,7 +19,8 @@ import (
 const (
 	secFetchSite   = "Sec-Fetch-Site"
 	crossSiteValue = "cross-site"
-	refusedSite    = `{"message":"Cross-site requests are refused"}` + "\n"
+	refusedSite    = `{"message":"Cross-site requests are refused: open this address directly in the browser ` +
+		`(not from a link of another site) or call it with curl"}` + "\n"
 	pprofCmdline   = "/debug/pprof/cmdline"
 	pprofSampling  = "/debug/pprof/profile?seconds=1"
 )
