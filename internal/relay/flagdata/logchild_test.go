@@ -45,8 +45,10 @@ func TestLogs_AMissingFlagFileSettlesLikeInvalidContent(t *testing.T) {
 			events: []flagsource.Event{flagFileMissing(), complete, goodNamed(), complete},
 		},
 		{
-			name:     "the flag file never arrives: one line after the second complete pass",
-			events:   []flagsource.Event{flagFileMissing(), complete, flagFileMissing(), complete, flagFileMissing(), complete},
+			name: "the flag file never arrives: one line after the second complete pass",
+			events: []flagsource.Event{
+				flagFileMissing(), complete, flagFileMissing(), complete, flagFileMissing(), complete,
+			},
 			wantWarn: 1,
 		},
 		{

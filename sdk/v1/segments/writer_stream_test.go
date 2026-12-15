@@ -764,6 +764,7 @@ func TestWriter_streams_failureStopsTheInput(t *testing.T) {
 // countingStore is a store that asks for a number of batches at once and counts the most that run together.
 type countingStore struct {
 	*segmentstest.Memory
+
 	running atomic.Int64
 	most    atomic.Int64
 	ask     int
@@ -784,7 +785,12 @@ func (c *countingStore) Apply(
 		}
 	}
 
-	return c.Memory.Apply(ctx, ref, change)
+	changed, held, err := c.Memory.Apply(ctx, ref, change)
+	if err != nil {
+		return changed, held, fmt.Errorf("apply: %w", err)
+	}
+
+	return changed, held, nil
 }
 
 // TestWriter_AddFrom_storeConcurrency: a writer with no WithConcurrency runs as many batches at once as the store
@@ -800,7 +806,10 @@ func TestWriter_AddFrom_storeConcurrency(t *testing.T) {
 	}{
 		{name: "the store asks for one", ask: 1, wantMost: 1},
 		{name: "the store asks for two", ask: 2, wantMost: 2},
-		{name: "the caller asks for one, the store for four", ask: 4, opts: []segments.Option{segments.WithConcurrency(1)}, wantMost: 1},
+		{
+			name: "the caller asks for one, the store for four", ask: 4,
+			opts: []segments.Option{segments.WithConcurrency(1)}, wantMost: 1,
+		},
 	}
 
 	for _, tcase := range tests {

@@ -30,7 +30,9 @@ func mutatingMethods() []string {
 // (Lock takes it, Renew pushes it for the token that holds it, Unlock compares the token), or they only judge a plan,
 // or they are Put, the write of a streamed call, which holds no lock while its batches run.
 func lockFreeMethods() []string {
-	return []string{"Check", "Concurrency", "Contains", "Count", "Lock", "Meta", "Put", "Renew", "Scan", "Unlock", "Value"}
+	return []string{
+		"Check", "Concurrency", "Contains", "Count", "Lock", "Meta", "Put", "Renew", "Scan", "Unlock", "Value",
+	}
 }
 
 // guardedMethods fails when the port has a method that is on neither list.

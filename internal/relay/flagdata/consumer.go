@@ -1261,8 +1261,8 @@ func (c *Consumer) keepHeld(from map[string]struct{}, size int) map[string]struc
 	return out
 }
 
-// stillSettling records that this pass saw the invalid content, or the missing flag file of a flag set file that was read, of the problem, and says whether that is the first pass
-// that did: then it is not told yet.
+// stillSettling records that this pass saw the problem (invalid content, or a flag file that is missing from a flag set
+// file that was read), and says whether that is the first pass that did: then it is not told yet.
 func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]struct{}) bool {
 	if prob.Kind != ProblemInvalid && (prob.Kind != ProblemMissing || !prob.settles()) {
 		return false
