@@ -295,3 +295,35 @@ func TestMemory_lockEndsAtItsInstant(t *testing.T) {
 		}
 	})
 }
+
+func TestMemory_Writes(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
+
+	_, err := mem.Put(t.Context(), ref, []string{"a"}, false)
+	require.NoError(t, err)
+
+	_, err = mem.Contains(t.Context(), ref, []string{"a"})
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, mem.Writes(), "only the write counts")
+}
+
+// lockedOnly is a store that cannot write without a lock.
+type lockedOnly struct{ *segmentstest.Memory }
+
+func (lockedOnly) Put(context.Context, *store.Ref, []string, bool) (int64, error) {
+	return 0, store.ErrNoUnlockedWrite
+}
+
+func TestMemory_contract_lockedOnly(t *testing.T) {
+	t.Parallel()
+
+	segmentstest.RunContract(t, func(*testing.T) (store.Store, segmentstest.ExpireFunc) {
+		mem := segmentstest.NewMemory()
+
+		return lockedOnly{Memory: mem}, func(_ context.Context, _ *testing.T, ref *store.Ref) { mem.Expire(ref) }
+	}, segmentstest.WithoutUnlockedWrite())
+}

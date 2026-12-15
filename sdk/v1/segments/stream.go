@@ -117,6 +117,10 @@ func (w *Writer) streamed(
 
 	r.rep.Path = PathBatched
 
+	if r.call.dryRun {
+		kind = streamCheck // a dry add or remove is a check
+	}
+
 	if kind == streamCheck {
 		r.call.dryRun, r.rep.DryRun = true, true
 	}
@@ -201,7 +205,7 @@ func (r *run) takeLock(ctx context.Context) (context.Context, error) {
 
 // runBatch checks one batch and, for an add or a remove, writes what differs.
 func (r *run) runBatch(ctx context.Context, index int, ids []string, kind streamKind) error {
-	started := clock.Now()
+	started := clock.Start()
 	res := BatchResult{Index: index, Size: len(ids)}
 
 	uniq := slices.Clone(ids)
@@ -212,7 +216,7 @@ func (r *run) runBatch(ctx context.Context, index int, ids []string, kind stream
 
 	err := r.checkBatch(ctx, uniq, kind, &res)
 	res.Err = err
-	res.Duration = clock.Now().Sub(started)
+	res.Duration = clock.Since(started)
 
 	r.mu.Lock()
 	r.rep.Duplicates += dups
@@ -466,14 +470,18 @@ func (w *Writer) SetStream(
 func (r *run) streamSwap(ctx context.Context, src source) error {
 	var failed inputFailure
 
-	ids := r.acceptedIDs(ctx, src, &failed)
+	// an input that fails must not end as a short list that is swapped in: the failure cancels the replacement
+	swapCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	ids := r.acceptedIDs(swapCtx, src, &failed, cancel)
 
 	err := r.markPending(ctx)
 	if err != nil {
 		return err
 	}
 
-	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
+	writes, err := r.writer.store.Replace(swapCtx, &r.seg.ref, &store.Replacement{
 		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
 		AllowEmpty: r.call.allowEmpty,
 	})
@@ -508,7 +516,9 @@ type inputFailure struct{ err error }
 
 // acceptedIDs gives the accepted ids of the input one at a time; an error of the input ends the sequence and is kept in
 // failed.
-func (r *run) acceptedIDs(ctx context.Context, src source, failed *inputFailure) iter.Seq[string] {
+func (r *run) acceptedIDs(
+	ctx context.Context, src source, failed *inputFailure, stop context.CancelFunc,
+) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for {
 			rec, err := r.nextRecord(ctx, src)
@@ -518,6 +528,8 @@ func (r *run) acceptedIDs(ctx context.Context, src source, failed *inputFailure)
 
 			if err != nil {
 				failed.err = err
+
+				stop()
 
 				return
 			}

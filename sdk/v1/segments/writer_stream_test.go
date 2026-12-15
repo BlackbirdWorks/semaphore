@@ -311,3 +311,88 @@ func TestLines_stop(t *testing.T) {
 
 	assert.Equal(t, []string{"a"}, got)
 }
+
+// TestWriter_streams_refusals: a dry run writes nothing, a lock that another writer holds refuses the start, and the
+// set layout refuses an empty list and an input that fails, leaving the segment as it was.
+func TestWriter_streams_refusals(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a dry add is a check", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		rep, err := newWriter(t, mem).AddStream(instantCtx(t), segPlain, list(numbered(0, 3)), segments.WithDryRun())
+		require.NoError(t, err)
+		assert.Equal(t, [2]int64{3, 0}, [2]int64{rep.Missing, rep.Unchanged})
+		assert.Empty(t, mem.Members(refOf(segPlain)))
+	})
+
+	t.Run("another writer holds the lock", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Hold(refOf(segPlain), otherToken)
+
+		_, err := newWriter(t, mem).AddStream(instantCtx(t), segPlain, list(numbered(0, 3)))
+		require.ErrorIs(t, err, segments.ErrWriterRunning)
+		assert.Empty(t, mem.Members(refOf(segPlain)))
+	})
+
+	t.Run("another writer holds the lock for a swap", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Hold(refOf(segVIP), otherToken)
+
+		_, err := newWriter(t, mem).SetStream(instantCtx(t), segVIP, list(numbered(0, 3)))
+		require.ErrorIs(t, err, segments.ErrWriterRunning)
+	})
+
+	t.Run("an unknown segment", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := newWriter(t, segmentstest.NewMemory()).SetStream(instantCtx(t), "nope-none", list(numbered(0, 3)))
+		require.ErrorIs(t, err, segments.ErrUnknownSegment)
+	})
+
+	t.Run("an empty list for the set layout", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a")
+
+		_, err := newWriter(t, mem).SetStream(instantCtx(t), segVIP, list(nil))
+		require.Error(t, err)
+		assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+	})
+
+	t.Run("an input that fails for the set layout", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segVIP), "a")
+
+		broken := func(yield func(string, error) bool) {
+			if yield("b", nil) {
+				yield("", segmentstest.ErrInjected)
+			}
+		}
+
+		_, err := newWriter(t, mem).SetStream(instantCtx(t), segVIP, iter.Seq2[string, error](broken))
+		require.ErrorIs(t, err, segmentstest.ErrInjected)
+		assert.Equal(t, []string{"a"}, mem.Members(refOf(segVIP)))
+		assert.Zero(t, announces(mem))
+	})
+
+	t.Run("a failed remove batch", func(t *testing.T) {
+		t.Parallel()
+
+		mem := segmentstest.NewMemory()
+		mem.Seed(refOf(segPlain), numbered(0, 6)...)
+		mem.Fail("PUT", 1)
+
+		_, err := newWriter(t, mem, segments.WithBatchSize(3), segments.WithConcurrency(1)).
+			RemoveStream(instantCtx(t), segPlain, list(numbered(0, 6)))
+		require.ErrorIs(t, err, segmentstest.ErrInjected)
+	})
+}
