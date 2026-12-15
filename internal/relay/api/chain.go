@@ -36,10 +36,11 @@ import (
 //  3. the access log, with the status that was sent (a recovered panic is a 500 record, at the error level). It is
 //     outside cleanpath: it logs the request as the client sent it, an unclean path included;
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
-//  5. the version header and X-Content-Type-Options: nosniff, so that every answer carries them, the 500 of a
-//     recovered panic included;
+//  5. the version header and X-Content-Type-Options: nosniff (the library's nosniff middleware), so that every answer
+//     carries them, the 500 of a recovered panic included;
 //  6. the HTTP metrics (API listener only);
-//  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
+//  7. CORS (the library's, see [browserAccess]; it answers the preflight requests, so these are logged, traced and
+//     counted too, and it is outside the recovery, so the 500 of a panic carries the grant);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500. A panic after the response started cannot be
 //     answered: the recovery logs it and raises http.ErrAbortHandler, so the connection is aborted and the client

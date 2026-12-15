@@ -115,8 +115,7 @@ func newTrustRig(t *testing.T, trustCaller bool) *trustRig {
 
 // callerHeaders are the headers of a caller that tries to choose the trace, the sampling, the baggage and its address.
 func callerHeaders(key string) http.Header {
-	header := http.Header{}
-	header.Set("X-Api-Key", key)
+	header := keyHeader(key)
 	header.Set("Traceparent", "00-"+callerTraceID+"-"+callerSpanID+"-01")
 	header.Set("Tracestate", callerState)
 	header.Set("Baggage", callerBaggage)
@@ -169,10 +168,10 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 		ops         bool
 		wantClient  string
 	}{
-		{name: "main listener, untrusted caller", wantClient: peer},
-		{name: "main listener, trusted caller", trustCaller: true, wantClient: lastForwarded},
-		{name: "ops listener, untrusted caller", ops: true, wantClient: peer},
-		{name: "ops listener, trusted caller", trustCaller: true, ops: true, wantClient: lastForwarded},
+		{name: "main listener untrusted caller", wantClient: peer},
+		{name: "main listener trusted caller", trustCaller: true, wantClient: lastForwarded},
+		{name: "ops listener untrusted caller", ops: true, wantClient: peer},
+		{name: "ops listener trusted caller", trustCaller: true, ops: true, wantClient: lastForwarded},
 	}
 
 	for _, tt := range tests {

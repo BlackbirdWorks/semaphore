@@ -34,7 +34,7 @@ func (headerSettingStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 
 // TestServer_PanicAnswerHeaders: the 500 of a recovered panic carries the headers that the middleware outside the
 // recovery set (CORS, the version, nosniff, the request id) and the ones of the recovery itself, and none of the
-// handler (huma-middleware v0.5.0 keeps only the headers that were on the response when the request entered the
+// handler (huma-middleware v0.6.0 keeps only the headers that were on the response when the request entered the
 // recovery). The recovery is the innermost middleware of both listeners, so a browser SDK can read the 500, and the
 // connection stays usable for the next request.
 func TestServer_PanicAnswerHeaders(t *testing.T) {
