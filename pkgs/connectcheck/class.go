@@ -130,3 +130,17 @@ func Classify(err error) Class {
 func (c Class) String() string { return string(c) }
 
 var _ fmt.Stringer = Class("")
+
+// OfReplyCode is the class of the code word of an error reply of a Redis-compatible server (the first word of the
+// reply, see the replycode package): a refused login is [ClassAuth], a command that the ACL forbids is
+// [ClassPermission], any other code [ClassOther].
+func OfReplyCode(code string) Class {
+	switch code {
+	case "NOPERM":
+		return ClassPermission
+	case "WRONGPASS", "NOAUTH":
+		return ClassAuth
+	}
+
+	return ClassOther
+}

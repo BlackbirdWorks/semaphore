@@ -34,9 +34,12 @@ const (
 // (at most one a minute), a reminder every fifteen minutes, and nothing else. A flush that passes ends the run.
 type failureLog struct {
 	lineAt time.Time
-	class  ErrorClass
-	text   string
-	mu     sync.Mutex
+	// runAt is when the failure run began; runFailed the failed flushes of the whole run.
+	runAt     time.Time
+	runFailed int
+	class     ErrorClass
+	text      string
+	mu        sync.Mutex
 	// failed is the number of failed flushes since the last line, the one that is judged included.
 	failed int
 	active bool
@@ -56,6 +59,11 @@ func (f *failureLog) note(class ErrorClass, message string, now time.Time) failu
 	defer f.mu.Unlock()
 
 	f.failed++
+	f.runFailed++
+
+	if !f.active {
+		f.runAt = now
+	}
 
 	kind := failureQuiet
 
@@ -78,13 +86,22 @@ func (f *failureLog) note(class ErrorClass, message string, now time.Time) failu
 	return verdict
 }
 
-// end ends the run of a failure and says whether a line had told it.
-func (f *failureLog) end() bool {
+// failureEnd is the run of failures that a passing flush ended.
+type failureEnd struct {
+	// Told is true when a line had told the failure.
+	told bool
+	// failed is the number of failed flushes of the run, since is when it began.
+	failed int
+	since  time.Time
+}
+
+// end ends the run of a failure and says whether a line had told it, how many flushes failed and since when.
+func (f *failureLog) end() failureEnd {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	was := f.active
-	f.active, f.failed = false, 0
+	out := failureEnd{told: f.active, failed: f.runFailed, since: f.runAt}
+	f.active, f.failed, f.runFailed = false, 0, 0
 
-	return was
+	return out
 }

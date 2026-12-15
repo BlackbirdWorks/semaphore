@@ -3,6 +3,7 @@ package connectcheck
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,9 @@ type Target struct {
 	Endpoint string
 	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
 	Bound time.Duration
+	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
+	// proves; they come first in every line of the target. Never a secret.
+	Attrs []slog.Attr
 }
 
 // Result is the outcome of one check.
@@ -99,10 +103,9 @@ func Run(ctx context.Context, targets []Target, record func(Result)) {
 
 func one(ctx context.Context, target *Target) Result {
 	log := logctx.From(ctx)
-	base := []slog.Attr{
+	base := append(slices.Clone(target.Attrs),
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
-		slog.String("endpoint", target.Endpoint),
-	}
+		slog.String("endpoint", target.Endpoint))
 
 	res := Result{Name: target.Name, Kind: target.Kind}
 

@@ -88,6 +88,11 @@ func (b Builder) redisExporter(
 		usage:     redisUsageSource(built, readDial, ret, b),
 		readOnly:  built.ReadOnly,
 		usageLost: built.Dropped,
+		check: &Check{
+			Run: redisCheck(dial), Connection: exp.Connection, Kind: bootstrap.TypeRedis,
+			Endpoint: endpointOf(conn.Redis.Sentinel.Addresses, conn.Redis.Addresses),
+			Proves:   "connect", Bound: checkBound(redisConnect(conn.Redis.Timeouts)),
+		},
 	}, nil
 }
 

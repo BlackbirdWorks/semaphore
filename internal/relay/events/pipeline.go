@@ -6,6 +6,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -184,6 +187,11 @@ func (c *countingExporter) single(ctx context.Context, events []exporter.Exporta
 		return c.exhaust(ctx, len(events), 1, err)
 	}
 
+	if err != nil {
+		// no retry is set: the failure of the flush is told like the one of a spent retry (once, not for each flush)
+		c.logFailure(ctx, len(events), 1, err, true)
+	}
+
 	return err
 }
 
@@ -210,6 +218,24 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 // back to the engine manager, which keeps the events.
 func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err error) error {
 	keep := !c.pipe.Retry.Drop
+
+	c.logFailure(ctx, count, attempts, err, keep)
+
+	if keep {
+		return err
+	}
+
+	dropped := uint64(max(count, 0))
+
+	c.instance.exhausted.Add(dropped)
+	c.name.exhausted.Add(dropped)
+
+	return nil
+}
+
+// logFailure tells a failed batch by the rule of the failure log: a line for a failure of a new class, one when its
+// message changes (a minute apart at most) and a reminder now and then, never one line for each flush.
+func (c *countingExporter) logFailure(ctx context.Context, count, attempts int, err error, keep bool) {
 	class := classify(err)
 
 	logger := logctx.From(ctx)
@@ -218,7 +244,11 @@ func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err
 		slogkit.Err(err),
 	}
 
-	verdict := c.failures.note(class, err.Error(), c.now())
+	if class := failureClass(err); class != connectcheck.ClassOther {
+		attrs = append(attrs, slog.String("connectionError", string(class)), slog.String("cause", connectcheck.Cause(class)))
+	}
+
+	verdict := c.failures.note(class, err.Error(), c.clockNow())
 
 	switch {
 	case verdict.kind == failureQuiet:
@@ -239,17 +269,6 @@ func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err
 			"a batch is dropped: the export failed through every attempt",
 			append(attrs, slog.Bool("messageChanged", verdict.kind == failureChanged))...)
 	}
-
-	if keep {
-		return err
-	}
-
-	dropped := uint64(max(count, 0))
-
-	c.instance.exhausted.Add(dropped)
-	c.name.exhausted.Add(dropped)
-
-	return nil
 }
 
 // failureLevel is the level of the log of a failure that goes on: a batch that is kept is a warning, one that is
@@ -260,4 +279,14 @@ func failureLevel(keep bool) slog.Level {
 	}
 
 	return slog.LevelError
+}
+
+// clockNow is the injected clock of the instance, the package clock for an instance that was not launched by a
+// dispatcher.
+func (c *countingExporter) clockNow() time.Time {
+	if c.now != nil {
+		return c.now()
+	}
+
+	return clock.Now()
 }

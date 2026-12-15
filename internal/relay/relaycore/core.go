@@ -50,6 +50,9 @@ type Deps struct {
 	Registerer prometheus.Registerer
 	// Scheduler replaces the timer of the polling loop of the change source (tests drive the passes with it).
 	Scheduler polling.Scheduler
+	// NoConnectionChecks turns the startup connection checks off: a caller that runs the relay on a clock that is not
+	// the real one (a test bubble) cannot wait for a real network dial.
+	NoConnectionChecks bool
 	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
 	SegmentWait segmentruntime.Wait
 	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
@@ -240,6 +243,7 @@ type Core struct {
 	s3Metrics *adaptermetric.S3Requests
 	// connChecks are the startup checks of the connections, and their metric (nil without a registry).
 	connChecks  []connectcheck.Target
+	noChecks    bool
 	checkMetric *adaptermetric.ConnectionChecks
 	cancel      context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.

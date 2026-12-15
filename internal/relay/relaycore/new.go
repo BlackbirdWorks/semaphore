@@ -196,6 +196,7 @@ func (c *Core) newEngine(
 	}
 
 	c.segWait = deps.SegmentWait
+	c.noChecks = deps.NoConnectionChecks
 	if c.segWait == nil {
 		c.segWait = ctxwait.Sleep
 	}
@@ -281,6 +282,8 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 	if err != nil {
 		return &BuildError{Path: "exporters, notifiers", Err: err}
 	}
+
+	c.connChecks = append(c.connChecks, c.events.CheckTargets()...)
 
 	c.eval = flagruntime.NewEvaluator(c.svc, &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: cfg.Evaluation.ContextEnrichment,

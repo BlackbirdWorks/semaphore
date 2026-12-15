@@ -109,6 +109,8 @@ type builtExporter struct {
 	readOnly ReadOnlyFunc
 	// usageLost tells the usage increments that the exporter lost for good; nil for an exporter that cannot tell.
 	usageLost LostFunc
+	// check is the startup check of the connection of the exporter; nil when the kind has none.
+	check *Check
 }
 
 // LostFunc tells the usage increments that an exporter lost for good since it was built.
@@ -146,6 +148,8 @@ type ExporterDef struct {
 	// UsageLost tells the usage increments that the exporter lost for good (status `usageLost` and the metric
 	// `semaphore_exporter_usage_lost_total`); nil for an exporter kind that cannot tell.
 	UsageLost LostFunc
+	// Check is the startup check of the connection of the exporter; nil for a kind that has none.
+	Check *Check
 	// Pipeline is the behaviour of the queue of the exporter. The zero value keeps the behaviour of a definition
 	// that has none.
 	Pipeline Pipeline
@@ -274,6 +278,7 @@ func (b Builder) exporter(
 	def.Usage = built.usage
 	def.ReadOnly = built.readOnly
 	def.UsageLost = built.usageLost
+	def.Check = built.check
 
 	return def, nil
 }

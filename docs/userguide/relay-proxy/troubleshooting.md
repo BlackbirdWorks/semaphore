@@ -42,6 +42,34 @@ The check is one authenticated read-only call through the client the relay reads
 | `not_found` | The bucket does not exist, or the region is wrong |
 | `other` | Read the log lines of the source that follow |
 
+## How do I know my exporter works
+
+A Valkey or Redis exporter is checked at the start too, through its own connection and settings, and the line names the exporter:
+
+```text
+level=INFO msg="connection check passed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=2ms
+level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=1ms error=permission cause="the identity may not run the check: check the ACL or the policy"
+```
+
+- `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
+- `checked=connect` (Redis): the relay connected, logged in and ran `PING`.
+- The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
+
+After the start the exporter tells its state changes, never one line per flush:
+
+```text
+level=INFO msg="the exporter delivered its first batch" events=1 duration=0s
+level=WARN msg="a batch is kept for the next flush: the export failed through every attempt" events=1 attempts=1 class=other
+level=INFO msg="the exporter exports again: the failure that was logged has ended" failedFlushes=1000 failedFor=4m0s
+```
+
+- The first line comes once, after the first batch the store took. No such line after a while means nothing was delivered: read the check line and the failure line.
+- A failing exporter logs one warning (a new warning only when its class or message changes, at most one a minute, and a reminder every 15 minutes). 1,000 failing flushes are one line.
+- The events are kept and sent again while the exporter has the retry policy `keep` (the default). With `onExhausted: drop` the line says `dropped` and they are lost.
+- A failure with a known class (`auth`, `permission`, `refused`, `dns`, `tls`, `timeout`) also has `connectionError` and a fixed `cause`.
+
+Not covered yet: segment stores log their first connection when a dynamic segment uses it; their check line and state lines are not there yet.
+
 ## A panic inside the relay
 
 A bug can make a request handler or a background task panic. The relay keeps serving.
