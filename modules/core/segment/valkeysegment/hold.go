@@ -19,6 +19,8 @@ const (
 	rangeParts = 3
 	// nodeParts is the least parts of a node of CLUSTER SLOTS: host and port.
 	nodeParts = 2
+	// slotCount is the number of hash slots of a cluster.
+	slotCount = 16384
 )
 
 // errHeld is the error of a call that waited for a reconnect for its whole timeout: the store did not answer in time.
@@ -50,14 +52,40 @@ func (t *shardTable) shardOf(slot uint16) (string, bool) {
 	return "", false
 }
 
+// slotSet is a set of the hash slots of a cluster, one bit each.
+type slotSet [slotCount / 64]uint64
+
+// claim adds the slots from to last to the set; false when a slot is out of the cluster, the range is backwards or a
+// slot of it is in the set already.
+func (s *slotSet) claim(from, last int64) bool {
+	if from < 0 || last >= slotCount || from > last {
+		return false
+	}
+
+	for slot := from; slot <= last; slot++ {
+		word, bit := slot/64, uint64(1)<<(slot%64)
+		if s[word]&bit != 0 {
+			return false
+		}
+
+		s[word] |= bit
+	}
+
+	return true
+}
+
 // parseShards reads the reply of CLUSTER SLOTS: for each range of slots its first node (the primary) names the shard.
+// A reply is taken whole or not at all: a range outside the slots, a backwards range or two ranges that share a slot
+// make it no table (the table is at most one range for each slot: 32 bytes and the node name each, 16384 at most).
 func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
 	entries, err := msg.ToArray()
 	if err != nil {
 		return nil, fmt.Errorf("cluster slots: %w", err)
 	}
 
-	table := &shardTable{ranges: make([]shardRange, 0, len(entries))}
+	table := &shardTable{ranges: make([]shardRange, 0, min(len(entries), slotCount))}
+
+	var claimed slotSet
 
 	for _, entry := range entries {
 		parts, partsErr := entry.ToArray()
@@ -71,6 +99,11 @@ func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
 
 		if fromErr != nil || lastErr != nil || nodeErr != nil || len(node) < nodeParts {
 			return nil, fmt.Errorf("cluster slots: %w: a range that is not read", ErrProtocol)
+		}
+
+		if !claimed.claim(from, last) {
+			return nil, fmt.Errorf("cluster slots: %w: slots %d to %d are out of the cluster or listed twice",
+				ErrProtocol, from, last)
 		}
 
 		host, _ := node[0].ToString()

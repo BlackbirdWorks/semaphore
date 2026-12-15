@@ -351,7 +351,12 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 		call func(ctx context.Context, prov *valkeysegment.Provider) error
 		name string
 		want want
+		// denyMeta makes the user refuse HMGET at Init, so that RefreshMeta tries the read again (the re-probe)
+		denyMeta bool
 	}{
+		{name: "metadata re-probe after a denial", denyMeta: true, call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			return prov.RefreshMeta(ctx)
+		}, want: want{within: true}},
 		{name: "size", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			_, err := prov.Size(ctx, segBeta)
 
@@ -392,7 +397,11 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				rig := newReconnectRig(t, time.Hour)
+				clk := &stepClock{}
+				clk.at(0)
+
 				opts := baseOptions(nil)
+				opts.Now = clk.Now
 				opts.Timeout = bound
 				opts.ConnectTimeout = time.Hour
 				opts.Segments[segBeta] = valkeysegment.SegmentOptions{
@@ -400,8 +409,19 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 				}
 				opts.Segments[segGhost] = valkeysegment.SegmentOptions{Key: keyGhost, MetaVersion: true}
 
+				if tt.denyMeta {
+					rig.srv.refuseWith("hmget", replyNoPermHMGet)
+				}
+
 				prov, err := valkeysegment.Dial(rig.clientOpt, opts)
 				require.NoError(t, err)
+
+				if tt.denyMeta {
+					require.NoError(t, prov.Init(t.Context()))
+					require.True(t, prov.Status().MetadataDenied, "Init found the denial")
+					rig.srv.refuse("")      // the user may read again: the re-probe would be answered
+					clk.at(2 * time.Minute) // the time of the next try has come
+				}
 
 				lookups := []segment.Lookup{lk(segBeta, idAlice)}
 				require.NoError(t, prov.Contains(t.Context(), lookups))

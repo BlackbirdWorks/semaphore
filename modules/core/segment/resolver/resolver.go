@@ -333,15 +333,6 @@ type segAccs struct {
 	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
 	// a failure of the store.
 	gone, storeFault bool
-	// ledFault is true when a flight that this call started was the one that failed: only that is a failed round trip of
-	// this call (a flight that it joined failed in the call of the caller that started it).
-	ledFault bool
-}
-
-// fault records that the store failed a lookup of the call; led is true when the call started the flight that failed.
-func (a *segAccs) fault(led bool) {
-	a.storeFault = true
-	a.ledFault = a.ledFault || led
 }
 
 func (a *segAccs) of(name string) *segAcc {
@@ -401,7 +392,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 				storeErrs = appendOnce(storeErrs, pnd.flt.err)
 			case pnd.flt.err != nil:
-				accs.fault(pnd.leader)
+				accs.storeFault = true
 
 				if isTimeout(pnd.flt.err) {
 					accs.of(pnd.sst.name).mark(ReasonTimeout) // the store gave up at its own deadline
@@ -414,7 +405,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 				accs.of(pnd.sst.name).mark(ReasonUnanswered) // the store replied without an answer for it
 			}
 		case flightTimedOut:
-			accs.fault(pnd.leader)
+			accs.storeFault = true
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
@@ -428,7 +419,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			// the caller is gone: what is already known of the others is kept, and so are the causes, whatever the order
 			if pnd.flt.call.ctx.Err() != nil {
-				accs.fault(pnd.leader)
+				accs.storeFault = true
 
 				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
 			}
@@ -970,6 +961,14 @@ func (r *Resolver) reviveBreaker(sst *segState) {
 	}
 }
 
+// storeFailed tells the observer that a call to the store failed: once for each call, from the call itself, so that it
+// counts whether or not a caller is still waiting for it.
+func (r *Resolver) storeFailed() {
+	if r.observer != nil {
+		r.observer.ObserveStoreFailure()
+	}
+}
+
 func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
 	if tr.Changed && r.observer != nil {
 		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
@@ -1174,6 +1173,8 @@ func (r *Resolver) settle(
 
 	var neutral []*segmentResult
 
+	failed := false
+
 	for i := range results {
 		res := &results[i]
 		verdict := breaker.Success
@@ -1185,6 +1186,7 @@ func (r *Resolver) settle(
 			verdict = breaker.Neutral
 		case callErr != nil:
 			verdict = breaker.Failure
+			failed = true
 		case res.unknown == res.total:
 			verdict = breaker.Neutral
 
@@ -1197,11 +1199,18 @@ func (r *Resolver) settle(
 		}
 	}
 
+	// a call that was overdue was counted when it became overdue
+	if failed && !late {
+		r.storeFailed()
+	}
+
 	return neutral
 }
 
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
 func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
+	r.storeFailed()
+
 	var seen []*segState
 
 	for i := range leaders {
@@ -1399,7 +1408,6 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
-	obs.StoreFailed = obs.StoreCalls > 0 && accs.ledFault
 	r.observer.ObserveCall(*obs)
 }
 

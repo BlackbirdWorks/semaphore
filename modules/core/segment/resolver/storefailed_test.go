@@ -68,3 +68,66 @@ func TestCounters_StoreFailedCountsEachFailedCallOnce(t *testing.T) {
 		})
 	}
 }
+
+// A flight that fails is a failed round trip of the store, whether or not its caller is still there to see it: a caller
+// that left (its deadline, a closed connection) before the store failed must not make a failing store look healthy.
+func TestCounters_StoreFailedCountsAFlightThatFailsAfterItsCallerLeft(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		counters := &resolver.Counters{}
+		store := &fakeStore{
+			data:         members(map[string][]string{segBeta: {idAlice}}),
+			failSegments: map[string]bool{segBeta: true},
+			gate:         make(chan struct{}),
+		}
+		res := newResolver(t, store, &resolver.Options{Observer: counters})
+
+		ctx, cancel := context.WithCancel(context.Background())
+
+		var wg sync.WaitGroup
+
+		wg.Go(func() { _ = res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) })
+		synctest.Wait() // the call is out, held by the gate
+
+		cancel() // the caller leaves
+		wg.Wait()
+
+		close(store.gate) // the store fails now
+		synctest.Wait()
+
+		stats := counters.Snapshot()
+		assert.Equal(t, resolver.Stats{StoreCalls: 1, StoreFailed: 1},
+			resolver.Stats{StoreCalls: stats.StoreCalls, StoreFailed: stats.StoreFailed})
+	})
+}
+
+// A hundred callers that share one failing flight see one failed round trip of the store, not a hundred.
+func TestCounters_StoreFailedCountsASharedFlightOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		counters := &resolver.Counters{}
+		store := &fakeStore{
+			data:         members(map[string][]string{segBeta: {idAlice}}),
+			failSegments: map[string]bool{segBeta: true},
+			gate:         make(chan struct{}),
+		}
+		res := newResolver(t, store, &resolver.Options{Observer: counters})
+
+		var wg sync.WaitGroup
+
+		for range 100 {
+			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
+		}
+
+		synctest.Wait()
+		close(store.gate)
+		wg.Wait()
+
+		stats := counters.Snapshot()
+		assert.Equal(t, resolver.Stats{StoreCalls: 1, StoreFailed: 1},
+			resolver.Stats{StoreCalls: stats.StoreCalls, StoreFailed: stats.StoreFailed})
+		assert.Len(t, store.callList(), 1)
+	})
+}

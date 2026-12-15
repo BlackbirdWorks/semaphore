@@ -26,6 +26,23 @@ const (
 	clusterSlots = 16384
 )
 
+// slotsOfRig is the reply of CLUSTER SLOTS of the shards of the rig, as the array of count entries (the last of them
+// is left for the caller to write).
+func slotsOfRig(count int) string {
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(count) + "\r\n")
+
+	for i := range shardCount {
+		first, last := i*clusterSlots/shardCount, (i+1)*clusterSlots/shardCount-1
+
+		_, _ = out.WriteString("*3\r\n:" + strconv.Itoa(first) + "\r\n:" + strconv.Itoa(last) + "\r\n")
+		_, _ = out.WriteString("*4\r\n$8\r\n10.0.0." + strconv.Itoa(i+1) + "\r\n:6379\r\n$2\r\nid\r\n*0\r\n")
+	}
+
+	return out.String()
+}
+
 // shardRig is a cluster of three shards (one stub each, no replicas) whose nodes are in memory: a bubble of synctest
 // can run it. The first shard can be made to open its connections slowly.
 type shardRig struct {
@@ -244,6 +261,12 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 		frontOnly = "*1\r\n*3\r\n:0\r\n:5460\r\n" + node // the slots of the other shards have no shard
 	)
 
+	// the three shards of the rig, then one more range: a reply that lists a slot twice or outside the cluster is not
+	// read, whatever else it says (a table that takes the first range of a slot would let the second shard go on)
+	withExtra := func(from, last string) string {
+		return slotsOfRig(shardCount+1) + "*3\r\n:" + from + "\r\n:" + last + "\r\n" + node
+	}
+
 	held := want{state: segment.Unknown, slow: true}
 
 	tests := []struct {
@@ -264,6 +287,10 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 			name: "a node with no port: " + waits, init: true,
 			slots: "*1\r\n*3\r\n:0\r\n:1\r\n*1\r\n$1\r\nh\r\n", want: held,
 		},
+		{name: "a slot listed twice: " + waits, init: true, slots: withExtra("5461", "10921"), want: held},
+		{name: "a slot below zero: " + waits, init: true, slots: withExtra("-5", "-1"), want: held},
+		{name: "a slot past the last: " + waits, init: true, slots: withExtra("16384", "16390"), want: held},
+		{name: "a backwards range: " + waits, init: true, slots: withExtra("20", "10"), want: held},
 		{name: "not an array: " + waits, init: true, slots: ":1\r\n", want: held},
 		{name: "an error reply: " + waits, init: true, slots: "-ERR no\r\n", want: held},
 	}
