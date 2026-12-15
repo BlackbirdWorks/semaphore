@@ -1,0 +1,329 @@
+package segmentruntime_test
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"math/rand/v2"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+)
+
+// connStore is the store client of one connection: it answers after delay (the clock of the bubble) and counts its round
+// trips; a stalled one answers nothing until its context ends; a panicking one panics.
+type connStore struct {
+	segment.NoCapabilities
+
+	delay time.Duration
+	trips atomic.Int64
+	stall bool
+	boom  bool
+	// release ends a stalled call that the resolver left running when its bound fired (a client that ignores its context).
+	release chan struct{}
+}
+
+// isMember is the data of every store: a pure function, so the expected answer needs no copy of a store.
+func isMember(name, id string) bool {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(name + "/" + id))
+
+	return h.Sum32()%2 == 0
+}
+
+func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
+	s.trips.Add(1)
+
+	if s.boom {
+		panic("a store client panics")
+	}
+
+	if s.stall {
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("stalled store: %w", ctx.Err())
+		case <-s.release:
+			return nil
+		}
+	}
+
+	if s.delay > 0 {
+		time.Sleep(s.delay)
+	}
+
+	for i := range lookups {
+		lookups[i].State = segment.NotMember
+		if isMember(lookups[i].Segment, lookups[i].ID) {
+			lookups[i].State = segment.Member
+		}
+	}
+
+	return nil
+}
+
+type multiBinder struct {
+	stores map[string]*connStore
+	bound  time.Duration
+}
+
+func (b *multiBinder) Bind(
+	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	source := segmenttest.NewMemorySource(nil)
+
+	return &segmentruntime.Binding{
+		Provider: b.stores[connection], Versioner: source, Source: source, LookupBound: b.bound,
+	}, nil
+}
+
+// multiView is a view of the segments s0..s(2n-1): s(2k) and s(2k+1) are on connection c<k>.
+func multiView(t testing.TB, conns int, binder segmentruntime.Binder) *segmentruntime.View {
+	t.Helper()
+
+	doc := segHeader
+	table := segmentruntime.StoreTable{}
+
+	for c := range conns {
+		name := fmt.Sprintf("c%d", c)
+		table[name] = segmentruntime.Store{Kind: kindRedis, Capabilities: bothStore()}
+
+		for k := range 2 {
+			doc += fmt.Sprintf("  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*c+k, name)
+		}
+	}
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+		SegmentStores: table, Segments: &segmentruntime.Env{Binder: binder},
+	})
+
+	built, err := builder.Build(context.Background(), viewContent(t, doc))
+	require.NoError(t, err)
+
+	builder.Commit(built)
+
+	return built.Runtime.FlagSets["a"].Segments.View
+}
+
+func newStores(conns int, delay time.Duration) map[string]*connStore {
+	out := map[string]*connStore{}
+	for c := range conns {
+		out[fmt.Sprintf("c%d", c)] = &connStore{delay: delay, release: make(chan struct{})}
+	}
+
+	return out
+}
+
+func wantStates(lookups []segment.Lookup) []segment.State {
+	out := make([]segment.State, len(lookups))
+	for i, l := range lookups {
+		out[i] = segment.NotMember
+		if isMember(l.Segment, l.ID) {
+			out[i] = segment.Member
+		}
+	}
+
+	return out
+}
+
+func statesOf(lookups []segment.Lookup) []segment.State {
+	out := make([]segment.State, len(lookups))
+	for i, l := range lookups {
+		out[i] = l.State
+	}
+
+	return out
+}
+
+// The lookups of one evaluation that reach two connections are asked at the same time: a healthy pair costs the longer of
+// the two round trips, not their sum; a stalled connection costs its own bound and leaves the answer of the other one.
+func TestViewContains_ConnectionsAtTheSameTime(t *testing.T) {
+	t.Parallel()
+
+	const bound = 10 * time.Millisecond
+
+	tests := []struct {
+		name       string
+		delays     [2]time.Duration
+		stalled    int // 1 + index, 0 for none
+		cancelAt   time.Duration
+		wantWaited time.Duration
+		wantC1     segment.State
+		wantC0     segment.State
+		wantErr    bool
+	}{
+		{
+			name: "healthy, the longer of the two", delays: [2]time.Duration{time.Millisecond, 3 * time.Millisecond},
+			wantWaited: 3 * time.Millisecond, wantC0: segment.Member, wantC1: segment.Member,
+		},
+		{
+			name: "the first connection stalled", delays: [2]time.Duration{time.Millisecond, time.Millisecond},
+			stalled: 1, wantWaited: bound, wantErr: true, wantC0: segment.Unknown, wantC1: segment.Member,
+		},
+		{
+			name: "the second connection stalled", delays: [2]time.Duration{time.Millisecond, time.Millisecond},
+			stalled: 2, wantWaited: bound, wantErr: true, wantC0: segment.Member, wantC1: segment.Unknown,
+		},
+		{
+			name: "the request ends first", delays: [2]time.Duration{time.Millisecond, time.Millisecond}, stalled: 3,
+			cancelAt: 4 * time.Millisecond, wantWaited: 4 * time.Millisecond, wantErr: true,
+			wantC0: segment.Unknown, wantC1: segment.Unknown,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				stores := newStores(2, 0)
+				stores["c0"].delay, stores["c1"].delay = tt.delays[0], tt.delays[1]
+				for _, store := range stores {
+					t.Cleanup(func() { close(store.release) })
+				}
+
+				stores["c0"].stall = tt.stalled == 1 || tt.stalled == 3
+				stores["c1"].stall = tt.stalled == 2 || tt.stalled == 3
+
+				view := multiView(t, 2, &multiBinder{stores: stores, bound: bound})
+
+				// both ids are members of their segment
+				lookups := []segment.Lookup{{Segment: "s0", ID: findMember("s0")}, {Segment: "s2", ID: findMember("s2")}}
+
+				ctx := t.Context()
+				if tt.cancelAt > 0 {
+					var cancel context.CancelFunc
+
+					ctx, cancel = context.WithCancel(ctx)
+					time.AfterFunc(tt.cancelAt, cancel)
+				}
+
+				started := time.Now()
+				err := view.Contains(ctx, lookups)
+
+				assert.Equal(t, tt.wantWaited, time.Since(started))
+				assert.Equal(t, tt.wantErr, err != nil)
+				assert.Equal(t, []segment.State{tt.wantC0, tt.wantC1}, statesOf(lookups))
+				assert.EqualValues(t, 1, stores["c0"].trips.Load())
+				assert.EqualValues(t, 1, stores["c1"].trips.Load())
+			})
+		})
+	}
+}
+
+func findMember(name string) string {
+	for i := 0; ; i++ {
+		if id := fmt.Sprintf("m%d", i); isMember(name, id) {
+			return id
+		}
+	}
+}
+
+// A panic of the store client of one connection is that connection's error: the other answers, the evaluation returns.
+func TestViewContains_PanicOfOneConnection(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		stores := newStores(2, time.Millisecond)
+		stores["c1"].boom = true
+
+		view := multiView(t, 2, &multiBinder{stores: stores, bound: time.Second})
+		lookups := []segment.Lookup{{Segment: "s0", ID: findMember("s0")}, {Segment: "s2", ID: "x"}}
+
+		err := view.Contains(t.Context(), lookups)
+
+		require.Error(t, err)
+		assert.Equal(t, []segment.State{segment.Member, segment.Unknown}, statesOf(lookups))
+	})
+}
+
+// The answer of the concurrent path is the answer of the lookups taken one connection at a time: random lookups over
+// two or three connections, every case with its own ids (so no cache answers), one round trip for each connection that
+// the case reaches and none for the others.
+func TestViewContains_DifferentialAgainstTheModel(t *testing.T) {
+	t.Parallel()
+
+	for _, conns := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d connections", conns), func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				stores := newStores(conns, time.Millisecond)
+				view := multiView(t, conns, &multiBinder{stores: stores, bound: time.Second})
+				rng := rand.New(rand.NewPCG(uint64(conns), 7))
+
+				var wrong, badTrips int
+
+				for n := range 2000 {
+					lookups := make([]segment.Lookup, 1+rng.IntN(6))
+					reached := map[string]int{}
+
+					for k := range lookups {
+						seg := rng.IntN(2 * conns)
+						lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", seg), ID: fmt.Sprintf("u%d-%d", n, k)}
+						reached[fmt.Sprintf("c%d", seg/2)] = 1
+					}
+
+					before := map[string]int64{}
+					for name, s := range stores {
+						before[name] = s.trips.Load()
+					}
+
+					want := wantStates(lookups)
+
+					if err := view.Contains(t.Context(), lookups); err != nil || !assert.ObjectsAreEqual(want, statesOf(lookups)) {
+						wrong++
+					}
+
+					for name, s := range stores {
+						if s.trips.Load()-before[name] != int64(reached[name]) {
+							badTrips++
+						}
+					}
+				}
+
+				assert.Zero(t, wrong, "cases that differ from the model")
+				assert.Zero(t, badTrips, "connections with a round trip count other than one for a reached connection")
+			})
+		})
+	}
+}
+
+
+// BenchmarkViewContains is the cost of the lookups of one evaluation: on one connection (the common path) and on two,
+// with a round trip of a fixed time on each store (the delay is real time here).
+func BenchmarkViewContains(b *testing.B) {
+	for _, bench := range []struct {
+		name  string
+		conns int
+		delay time.Duration
+	}{
+		{name: "one connection", conns: 1},
+		{name: "two connections", conns: 2},
+		{name: "one connection 1ms", conns: 1, delay: time.Millisecond},
+		{name: "two connections 1ms", conns: 2, delay: time.Millisecond},
+	} {
+		b.Run(bench.name, func(b *testing.B) {
+			view := multiView(b, bench.conns, &multiBinder{stores: newStores(bench.conns, bench.delay), bound: time.Second})
+			lookups := make([]segment.Lookup, 2*bench.conns)
+
+			b.ReportAllocs()
+
+			for n := 0; b.Loop(); n++ {
+				for k := range lookups {
+					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", 2*(k/2)), ID: fmt.Sprintf("u%d-%d", n, k)}
+				}
+
+				_ = view.Contains(context.Background(), lookups)
+			}
+		})
+	}
+}

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -377,30 +379,63 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 		}
 	}
 
-	var errs []error
+	var active []*viewGroup
 
 	for _, group := range v.groups {
+		if len(parts[group]) > 0 {
+			active = append(active, group)
+		}
+	}
+
+	subs := make([][]segment.Lookup, len(active))
+	errs := make([]error, len(active))
+
+	for n, group := range active {
 		idx := parts[group]
-		if len(idx) == 0 {
-			continue
-		}
+		subs[n] = make([]segment.Lookup, len(idx))
 
-		sub := make([]segment.Lookup, len(idx))
-		for n, i := range idx {
-			sub[n] = lookups[i]
+		for k, i := range idx {
+			subs[n][k] = lookups[i]
 		}
+	}
 
-		err := group.bind.res.Contains(ctx, sub)
-		if err != nil {
-			errs = append(errs, err)
-		}
+	if len(active) == 1 {
+		errs[0] = active[0].bind.res.Contains(ctx, subs[0])
+	} else {
+		containsAll(ctx, active, subs, errs)
+	}
 
-		for n, i := range idx {
-			lookups[i].State = sub[n].State
+	for n, group := range active {
+		for k, i := range parts[group] {
+			lookups[i].State = subs[n][k].State
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// containsAll asks the connections of one evaluation at the same time and waits for all of them: the wait is the
+// longest of them, not the sum. The first group runs on the calling goroutine, each other one on a goroutine of its own
+// (at most one per group). A panic of a store client is the error of its group, so the wait is always released. Each
+// goroutine writes only its own subs[n] and errs[n].
+func containsAll(ctx context.Context, groups []*viewGroup, subs [][]segment.Lookup, errs []error) {
+	var wg sync.WaitGroup
+
+	run := func(n int) {
+		err := panicguard.Call(ctx, "segment lookups", func() {
+			errs[n] = groups[n].bind.res.Contains(ctx, subs[n])
+		})
+		if err != nil {
+			errs[n] = err
+		}
+	}
+
+	for n := 1; n < len(groups); n++ {
+		wg.Go(func() { run(n) })
+	}
+
+	run(0)
+	wg.Wait()
 }
 
 // Health returns the number of served segments that are healthy, then the number whose store failed on the last call
