@@ -337,7 +337,19 @@ var errCounted = errors.New("counted")
 // The first error ends the call: an error of one node, or of visit, cancels the scan of the others, and that first
 // error is returned once, after every worker has ended. A page that was already on its way when the cancel happened is
 // dropped: visit is not called after the call has seen the cancel (best effort: a call that began before it ends).
-func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
+// A panic (of visit or of the client) is an error wrapping [panicguard.ErrPanic] and naming the work, never the value of
+// the panic, for a single node and a cluster alike.
+func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys []string) error) error {
+	visit := func(keys []string) error {
+		var visitErr error
+
+		if panicErr := panicguard.Call(ctx, "visit of keys", func() { visitErr = userVisit(keys) }); panicErr != nil {
+			return panicErr
+		}
+
+		return visitErr
+	}
+
 	nodes, err := s.masters(ctx)
 	if err != nil {
 		return err

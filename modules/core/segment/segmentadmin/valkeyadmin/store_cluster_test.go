@@ -1,7 +1,10 @@
 package valkeyadmin_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"log/slog"
 	"maps"
 	"slices"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -199,4 +203,65 @@ func TestStore_EachKey_nodePanic(t *testing.T) {
 	require.ErrorContains(t, err, "scan of node 127.0.0.1:")
 	assert.NotContains(t, err.Error(), panicText)
 	assert.Zero(t, calls, "no page of a scan that failed")
+}
+
+// TestStore_EachKey_visitPanic: a panic of visit (user code of the writer SDK) is the error of the scan on every
+// topology, with the type of the panic in the log and never its value, in the error or in the log.
+func TestStore_EachKey_visitPanic(t *testing.T) {
+	t.Parallel()
+
+	secret := secretValue(t)
+
+	tests := []struct {
+		build func(t *testing.T) segmentadmin.Store
+		name  string
+	}{
+		{name: "one node", build: func(t *testing.T) segmentadmin.Store {
+			t.Helper()
+
+			srv := admintest.StartStub(t, false)
+			store := maker()(t, srv.Addr())
+			t.Cleanup(store.Close)
+
+			_, err := srv.Seed(t.Context(), keyA, []string{"m"}, 0)
+			require.NoError(t, err)
+
+			return store
+		}},
+		{name: "cluster", build: func(t *testing.T) segmentadmin.Store {
+			t.Helper()
+
+			store, _ := clusterStore(t, [][]string{{keyA}, {keyB}, {keyC}})
+
+			return store
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+			store := tt.build(t)
+
+			err := store.EachKey(ctx, "p:", func([]string) error { panic(secret) })
+
+			require.ErrorIs(t, err, panicguard.ErrPanic)
+			assert.NotContains(t, err.Error(), secret)
+			assert.NotContains(t, logs.String(), secret)
+			assert.Contains(t, logs.String(), "panicType=string")
+		})
+	}
+}
+
+// secretValue is a value that looks like key material, built at run time.
+func secretValue(t *testing.T) string {
+	t.Helper()
+
+	raw, err := base64.StdEncoding.DecodeString("QUtJQVRFU1RLRVkvc2VjcmV0K3ZhbHVl")
+	require.NoError(t, err)
+
+	return string(raw)
 }

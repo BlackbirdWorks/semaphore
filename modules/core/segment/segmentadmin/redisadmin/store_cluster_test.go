@@ -1,6 +1,10 @@
 package redisadmin_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"log/slog"
 	"testing"
 
 	"github.com/redis/go-redis/v9"
@@ -9,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -65,4 +70,57 @@ func seedKey(t *testing.T, srv *admintest.Stub, key string) {
 
 	_, err := srv.Seed(t.Context(), key, []string{"m"}, 0)
 	require.NoError(t, err)
+}
+
+// TestStore_EachKey_firstError: the first error of visit ends the call, visit is not called again, and that error is
+// the one returned, on a cluster whose masters are read at the same time.
+func TestStore_EachKey_firstError(t *testing.T) {
+	t.Parallel()
+
+	errStop := errors.New("stop")
+	nodes := admintest.StartStubCluster(t, 3)
+
+	for i, node := range nodes {
+		seedKey(t, node, []string{"p:a", "p:b", "p:c"}[i])
+	}
+
+	store := redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{nodes[0].Addr()}}))
+	t.Cleanup(store.Close)
+
+	calls := 0
+
+	err := store.EachKey(t.Context(), "p:", func([]string) error {
+		calls++
+
+		return errStop
+	})
+
+	require.ErrorIs(t, err, errStop)
+	assert.Equal(t, 1, calls)
+}
+
+// TestStore_EachKey_secretPanic: the value of a panic is in no error and in no log line.
+func TestStore_EachKey_secretPanic(t *testing.T) {
+	t.Parallel()
+
+	raw, err := base64.StdEncoding.DecodeString("QUtJQVRFU1RLRVkvc2VjcmV0K3ZhbHVl")
+	require.NoError(t, err)
+
+	secret := string(raw)
+	srv := admintest.StartStub(t, false)
+	seedKey(t, srv, "p:a")
+
+	store := redisadmin.New(redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1}))
+	t.Cleanup(store.Close)
+
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	err = store.EachKey(ctx, "p:", func([]string) error { panic(secret) })
+
+	require.ErrorIs(t, err, panicguard.ErrPanic)
+	assert.NotContains(t, err.Error(), secret)
+	assert.NotContains(t, logs.String(), secret)
+	assert.Contains(t, logs.String(), "panicType=string")
 }

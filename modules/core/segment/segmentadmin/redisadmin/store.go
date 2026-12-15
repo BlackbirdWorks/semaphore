@@ -328,25 +328,53 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 // errCounted stops the scan of CountKeys when its counter is full.
 var errCounted = errors.New("counted")
 
-// EachKey implements [segmentadmin.Store].
+// EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time, in goroutines of the
+// client library, and visit is called by one of them at a time. The first error ends the call: it cancels the scan of
+// the others, visit is not called after it, and that first error is returned once, after every node has ended. A panic
+// (of visit or of the client) is that error, wrapping [panicguard.ErrPanic] and naming the node, never the value of
+// the panic: no caller could recover a panic of a goroutine of the library, and a single node behaves the same.
 func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []string) error) error {
-	var mu sync.Mutex
+	scanCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	each := func(ctx context.Context, node *redis.Client) error {
+	var (
+		mu    sync.Mutex
+		first error
+	)
+
+	// fail keeps the first error, whoever meets it, and stops the others: what they report after it is its echo
+	fail := func(err error) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		if first == nil {
+			first = err
+
+			cancel()
+		}
+	}
+
+	each := func(_ context.Context, node *redis.Client) error {
 		var scanErr error
 
-		// on a cluster this runs in a goroutine of the client library: a panic there would end the process, which may be
-		// the host of the writer SDK. It is the error of the scan (the library stops the others on the first error).
-		panicErr := panicguard.Call(ctx, "scan of node "+node.Options().Addr, func() {
-			scanErr = scanRedis(ctx, node, prefix, func(keys []string) error {
+		panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() {
+			scanErr = scanRedis(scanCtx, node, prefix, func(keys []string) error {
 				mu.Lock()
 				defer mu.Unlock()
+
+				if first != nil {
+					return first
+				}
 
 				return visit(keys)
 			})
 		})
 		if panicErr != nil {
-			return fmt.Errorf("%w", panicErr)
+			scanErr = panicErr
+		}
+
+		if scanErr != nil {
+			fail(scanErr)
 		}
 
 		return scanErr
@@ -356,11 +384,18 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 
 	switch client := s.client.(type) {
 	case *redis.ClusterClient:
-		err = client.ForEachMaster(ctx, each)
+		err = client.ForEachMaster(scanCtx, each)
 	case *redis.Client:
-		err = each(ctx, client)
+		err = each(scanCtx, client)
 	default:
-		err = fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
+		return fmt.Errorf("%w: %T", ErrUnsupportedClient, s.client)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if first != nil {
+		return first
 	}
 
 	return err
