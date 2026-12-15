@@ -37,6 +37,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -237,7 +238,10 @@ type Core struct {
 	accelMetrics *adaptermetric.EventAccelerator
 	// s3Metrics counts the requests of the S3 clients of the factory, registered when there is a registry.
 	s3Metrics *adaptermetric.S3Requests
-	cancel    context.CancelFunc
+	// connChecks are the startup checks of the connections, and their metric (nil without a registry).
+	connChecks  []connectcheck.Target
+	checkMetric *adaptermetric.ConnectionChecks
+	cancel      context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
 	runDone       chan struct{}
 	unknownFields unknownTracker

@@ -78,11 +78,21 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		connOpts = append(connOpts, connection.WithObserver(s3Metrics))
 	}
 
+	var checkMetric *adaptermetric.ConnectionChecks
+
+	if deps.Registerer != nil {
+		checkMetric, err = adaptermetric.NewConnectionChecks(deps.Registerer)
+		if err != nil {
+			return nil, &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the connection check metric: %w", err)}
+		}
+	}
+
 	core := &Core{
-		log:       logger,
-		factory:   connection.New(append(connOpts, deps.Connection...)...),
-		s3Metrics: s3Metrics,
-		holder:    flagruntime.NewHolder(),
+		checkMetric: checkMetric,
+		log:         logger,
+		factory:     connection.New(append(connOpts, deps.Connection...)...),
+		s3Metrics:   s3Metrics,
+		holder:      flagruntime.NewHolder(),
 		// the start deadline runs from here, once, for every component that must come up
 		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
 		registry:      deps.Registerer,
@@ -119,6 +129,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(built.stores)
+	c.connChecks = built.checks
 	c.watched, c.configMaps = built.watched, built.configMaps
 	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
 	c.incremental = built.incremental

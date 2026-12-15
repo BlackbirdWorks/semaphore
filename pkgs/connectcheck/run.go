@@ -1,0 +1,173 @@
+package connectcheck
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+)
+
+// DefaultBound bounds a check whose connection has no connect timeout of its own.
+const DefaultBound = 5 * time.Second
+
+// The results.
+const (
+	// ResultPassed is a check that ended without an error.
+	ResultPassed = "passed"
+	// ResultFailed is a check that ended with an error, a panic or at its bound.
+	ResultFailed = "failed"
+	// ResultSkipped is a connection with no safe check: it is checked on its first use.
+	ResultSkipped = "skipped"
+)
+
+// Target is one connection to check.
+type Target struct {
+	// Check is the cheapest authenticated read-only round trip of the kind, through the client the relay uses. It must
+	// honour its context. Nil means the kind has no safe check: the connection is reported as skipped.
+	Check func(ctx context.Context) error
+	// Name is the name in the bootstrap file, Kind its type.
+	Name string
+	Kind string
+	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
+	Endpoint string
+	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
+	Bound time.Duration
+}
+
+// Result is the outcome of one check.
+type Result struct {
+	Name     string
+	Kind     string
+	Result   string
+	Class    Class
+	Duration time.Duration
+}
+
+// Run checks the targets at the same time and logs one line for each and a summary line when every check ended. A failure
+// is a warning and never an error of Run. The logger is the one of ctx. record, when not nil, gets each result. Run
+// returns when every check ended or ctx is done; it logs nothing after ctx is done.
+func Run(ctx context.Context, targets []Target, record func(Result)) {
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		results = make([]Result, 0, len(targets))
+	)
+
+	for i := range targets {
+		wg.Go(func() {
+			res := one(ctx, &targets[i])
+			if ctx.Err() != nil {
+				return
+			}
+
+			mu.Lock()
+			results = append(results, res)
+			mu.Unlock()
+
+			if record != nil {
+				record(res)
+			}
+		})
+	}
+
+	wg.Wait()
+
+	if ctx.Err() != nil {
+		return
+	}
+
+	var passed, failed, skipped int
+
+	for i := range results {
+		switch results[i].Result {
+		case ResultPassed:
+			passed++
+		case ResultFailed:
+			failed++
+		default:
+			skipped++
+		}
+	}
+
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo, "connections checked",
+		slog.Int("passed", passed), slog.Int("failed", failed), slog.Int("skipped", skipped))
+}
+
+func one(ctx context.Context, target *Target) Result {
+	log := logctx.From(ctx)
+	base := []slog.Attr{
+		slog.String("connection", target.Name), slog.String("kind", target.Kind),
+		slog.String("endpoint", target.Endpoint),
+	}
+
+	res := Result{Name: target.Name, Kind: target.Kind}
+
+	if target.Check == nil {
+		res.Result = ResultSkipped
+		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: checked on first use", base...)
+
+		return res
+	}
+
+	bound := target.Bound
+	if bound <= 0 {
+		bound = DefaultBound
+	}
+
+	checkCtx, cancel := context.WithTimeout(ctx, bound)
+	defer cancel()
+
+	start := time.Now()
+	done := make(chan error, 1)
+
+	go func() {
+		var err error
+
+		panicErr := panicguard.Call(checkCtx, "connection check "+target.Name, func() { err = target.Check(checkCtx) })
+		if panicErr != nil {
+			err = Fail(ClassOther)
+		}
+
+		done <- err
+	}()
+
+	var err error
+
+	select {
+	case err = <-done:
+	case <-checkCtx.Done():
+		err = checkCtx.Err()
+	}
+
+	res.Duration = time.Since(start).Round(time.Millisecond)
+
+	if ctx.Err() != nil {
+		return res
+	}
+
+	if err == nil {
+		res.Result = ResultPassed
+		log.LogAttrs(ctx, slog.LevelInfo, "connection check passed",
+			append(base, slog.Duration("duration", res.Duration))...)
+
+		return res
+	}
+
+	res.Result, res.Class = ResultFailed, ClassOf(err)
+	if checkCtx.Err() != nil && res.Class == ClassOther {
+		res.Class = ClassTimeout
+	}
+
+	log.LogAttrs(ctx, slog.LevelWarn, "connection check failed",
+		append(base, slog.Duration("duration", res.Duration),
+			slog.String("error", string(res.Class)), slog.String("cause", Cause(res.Class)))...)
+
+	return res
+}
+
+// Join returns the addresses as one endpoint text.
+func Join(addresses []string) string { return strings.Join(addresses, ",") }

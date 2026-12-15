@@ -1,0 +1,49 @@
+package valkeystore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+)
+
+// Check makes the client of the connection, if it is not made yet, and sends PING: the cheapest round trip that is
+// authenticated and read only, through the client and the settings of the reads. PING is allowed by every ACL that
+// lets the relay read. The error is a [connectcheck.Error] class or one that [connectcheck.ClassOf] reads; it holds no
+// address and no secret.
+func (s *Store) Check(ctx context.Context) error {
+	client, err := s.rawConn(ctx)
+	if errors.Is(err, dialkit.ErrCredentials) {
+		return connectcheck.Fail(connectcheck.ClassAuth)
+	}
+
+	if err != nil {
+		return fmt.Errorf("valkey check: %w", err)
+	}
+
+	err = client.Do(ctx, client.B().Ping().Build()).Error()
+	if err == nil {
+		return nil
+	}
+
+	if reply, replied := replyOf(err); replied {
+		if refused(reply.Error()) {
+			if strings.HasPrefix(reply.Error(), "NOPERM") {
+				return connectcheck.Fail(connectcheck.ClassPermission)
+			}
+
+			return connectcheck.Fail(connectcheck.ClassAuth)
+		}
+
+		return connectcheck.Fail(connectcheck.ClassOther)
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return connectcheck.Fail(connectcheck.ClassTimeout)
+	}
+
+	return connectcheck.Fail(connectcheck.Classify(err))
+}

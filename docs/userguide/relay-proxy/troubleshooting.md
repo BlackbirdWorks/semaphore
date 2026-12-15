@@ -19,6 +19,29 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | A bootstrap change has no effect after `SIGHUP` | The setting needs a restart, or the reload was rejected (for example a `fromEnv` variable that is not set). A rejected reload can still apply changed sources | Look at `pendingRestart` and `lastRejected` in `/info` and at the log, then restart if needed |
 | `/info` says `admin-key-collision` | An admin key is also a flag set key | Give the admin key a different value |
 
+## The connection check at start
+
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file once and writes one line for it. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and it is not repeated (a store that comes back is picked up by the normal reads).
+
+```text
+level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" duration=2ms
+level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey.internal:6379 duration=3.004s error=timeout cause="no answer within the bound: check the route to the address, the firewall and the connect timeout"
+level=INFO msg="connections checked" passed=1 failed=1 skipped=0
+```
+
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,result}`. Other kinds are checked on their first read.
+
+| `error` | What to check |
+|---|---|
+| `refused` | Nothing listens at the address: host, port, firewall |
+| `timeout` | No answer within the connect timeout: route, firewall, black-holed address |
+| `dns` | The host name does not resolve from the relay |
+| `tls` | `tls.enable`, the CA bundle, the server name |
+| `auth` | The user, the password or the access key |
+| `permission` | The ACL or the policy forbids the call |
+| `not_found` | The bucket does not exist, or the region is wrong |
+| `other` | Read the log lines of the source that follow |
+
 ## A panic inside the relay
 
 A bug can make a request handler or a background task panic. The relay keeps serving.

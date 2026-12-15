@@ -1,0 +1,182 @@
+package connectcheck_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"log/slog"
+	"net"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+)
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
+}
+
+func logged(buf *syncBuffer) context.Context {
+	log := slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{
+		Level: slog.LevelDebug,
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey || a.Key == "duration" {
+				return slog.Attr{}
+			}
+
+			return a
+		},
+	}))
+
+	return logctx.With(context.Background(), log)
+}
+
+func TestRunOutcomes(t *testing.T) {
+	t.Parallel()
+
+	secret := string(mustDecode(t, "aHVudGVyMi1zZWNyZXQ=")) // built from base64, never a literal
+
+	tests := map[string]struct {
+		check func(context.Context) error
+		want  string
+	}{
+		"passed": {
+			check: func(context.Context) error { return nil },
+			want:  `level=INFO msg="connection check passed" connection=c kind=valkey endpoint=h:1`,
+		},
+		"refused": {
+			check: func(context.Context) error { return &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED} },
+			want:  `level=WARN msg="connection check failed" connection=c kind=valkey endpoint=h:1 error=refused`,
+		},
+		"dns": {
+			check: func(context.Context) error { return &net.DNSError{Name: secret, Err: "no such host"} },
+			want:  `error=dns`,
+		},
+		"tls": {
+			check: func(context.Context) error { return tls.RecordHeaderError{Msg: secret} },
+			want:  `error=tls`,
+		},
+		"adapter class": {
+			check: func(context.Context) error { return connectcheck.Fail(connectcheck.ClassAuth) },
+			want:  `error=auth`,
+		},
+		"other": {
+			check: func(context.Context) error { return errors.New("dial " + secret) },
+			want:  `error=other`,
+		},
+		"panic": {
+			check: func(context.Context) error { panic(secret) },
+			want:  `error=other`,
+		},
+		"skipped": {
+			check: nil,
+			want:  `level=DEBUG msg="connection check skipped: checked on first use"`,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			buf := &syncBuffer{}
+			connectcheck.Run(logged(buf), []connectcheck.Target{
+				{Name: "c", Kind: "valkey", Endpoint: "h:1", Check: tt.check},
+			}, nil)
+
+			out := buf.String()
+			assert.Contains(t, out, tt.want)
+			assert.Contains(t, out, "connections checked")
+			assert.NotContains(t, out, secret, "no secret in any line")
+			assert.Equal(t, 1, strings.Count(out, "connection=c"), "one result line per connection")
+		})
+	}
+}
+
+func TestRunHangPastBound(t *testing.T) {
+	t.Parallel()
+
+	buf := &syncBuffer{}
+
+	var got []connectcheck.Result
+
+	connectcheck.Run(logged(buf), []connectcheck.Target{{
+		Name: "slow", Kind: "s3", Bound: 20 * time.Millisecond,
+		Check: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+	}}, func(r connectcheck.Result) { got = append(got, r) })
+
+	require.Len(t, got, 1)
+	assert.Equal(t, connectcheck.ResultFailed, got[0].Result)
+	assert.Equal(t, connectcheck.ClassTimeout, got[0].Class)
+	assert.Contains(t, buf.String(), "error=timeout")
+}
+
+func TestRunShutdownIsPromptAndSilent(t *testing.T) {
+	t.Parallel()
+
+	buf := &syncBuffer{}
+	ctx, cancel := context.WithCancel(logged(buf))
+	started := make(chan struct{})
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		connectcheck.Run(ctx, []connectcheck.Target{{
+			Name: "hang", Kind: "valkey", Bound: time.Hour,
+			Check: func(ctx context.Context) error { close(started); <-ctx.Done(); return ctx.Err() },
+		}}, nil)
+	}()
+
+	<-started
+	cancel()
+	<-done
+
+	assert.NotContains(t, buf.String(), "connection check")
+}
+
+func TestClassOfTagKeepsSentinel(t *testing.T) {
+	t.Parallel()
+
+	sentinel := errors.New("store unavailable")
+	err := connectcheck.Tag(sentinel, &net.DNSError{Err: "no such host"})
+
+	require.ErrorIs(t, err, sentinel)
+	assert.Equal(t, "store unavailable", err.Error())
+	assert.Equal(t, connectcheck.ClassDNS, connectcheck.ClassOf(err))
+	assert.Equal(t, connectcheck.ClassTimeout, connectcheck.ClassOf(context.DeadlineExceeded))
+	assert.NotEmpty(t, connectcheck.Cause("unknown"))
+}
+
+func mustDecode(t *testing.T, s string) []byte {
+	t.Helper()
+
+	out, err := base64.StdEncoding.DecodeString(s)
+	require.NoError(t, err)
+
+	return out
+}

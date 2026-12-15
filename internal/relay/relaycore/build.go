@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -63,6 +64,8 @@ type builtStores struct {
 	mongoWatched map[string]*mongostore.Store
 	// incremental are the stores that read only what changed, by connection name.
 	incremental map[string]incrementalStore
+	// checks are the startup checks of the connections that have one, in name order.
+	checks []connectcheck.Target
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -96,6 +99,10 @@ func objectStores(
 		case conn.S3 != nil:
 			store := s3store.New(factory, name, conn.S3.Bucket)
 			built.stores[name], built.listers[name] = store, store
+			built.checks = append(built.checks, connectcheck.Target{
+				Name: name, Kind: bootstrap.TypeS3, Check: store.Check,
+				Endpoint: "s3://" + conn.S3.Bucket + " (" + conn.S3.Region + ")",
+			})
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
@@ -118,6 +125,10 @@ func objectStores(
 
 			built.stores[name], built.listers[name] = store, store
 			built.addIncremental(name, store, len(conn.Redis.FlagFiles))
+			built.checks = append(built.checks, connectcheck.Target{
+				Name: name, Kind: bootstrap.TypeRedis, Check: store.Check,
+				Endpoint: connectcheck.Join(redisAddresses(conn.Redis)), Bound: connectBound(conn.Redis.Timeouts),
+			})
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
@@ -126,6 +137,10 @@ func objectStores(
 
 			built.stores[name], built.listers[name] = store, store
 			built.addIncremental(name, store, len(conn.Valkey.FlagFiles))
+			built.checks = append(built.checks, connectcheck.Target{
+				Name: name, Kind: bootstrap.TypeValkey, Check: store.Check,
+				Endpoint: connectcheck.Join(valkeyAddresses(conn.Valkey)), Bound: valkeyBound(conn.Valkey.Timeouts),
+			})
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
@@ -299,4 +314,38 @@ func (b *builtStores) addIncremental(name string, store incrementalStore, files 
 	if files > 0 {
 		b.incremental[name] = store
 	}
+}
+
+func redisAddresses(conn *bootstrap.RedisConnection) []string {
+	if len(conn.Sentinel.Addresses) > 0 {
+		return conn.Sentinel.Addresses
+	}
+
+	return conn.Addresses
+}
+
+func valkeyAddresses(conn *bootstrap.ValkeyConnection) []string {
+	if len(conn.Sentinel.Addresses) > 0 {
+		return conn.Sentinel.Addresses
+	}
+
+	return conn.Addresses
+}
+
+// connectBound is the bound of the check of a redis connection: its connect timeout plus its read timeout, else the default.
+func connectBound(t *bootstrap.RedisTimeouts) time.Duration {
+	if t == nil || t.Connect == nil {
+		return 0
+	}
+
+	return time.Duration(*t.Connect) + connectcheck.DefaultBound
+}
+
+// valkeyBound is the bound of the check of a valkey connection: its connect timeout plus the default, else the default.
+func valkeyBound(t *bootstrap.ValkeyTimeouts) time.Duration {
+	if t == nil || t.Connect == nil {
+		return 0
+	}
+
+	return time.Duration(*t.Connect) + connectcheck.DefaultBound
 }

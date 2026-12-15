@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -453,7 +454,7 @@ func Dialer(
 				return nil, fmt.Errorf("valkey: %w", dialkit.ErrCredentials)
 			}
 
-			return nil, fmt.Errorf("valkey: %w", dialkit.DialClass(err, valkeysegment.ErrUnavailable))
+			return nil, fmt.Errorf("valkey: %w", connectcheck.Tag(dialkit.DialClass(err, valkeysegment.ErrUnavailable), err))
 		}
 
 		return client, nil

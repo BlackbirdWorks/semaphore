@@ -14,7 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -57,6 +59,7 @@ func (c *Core) Run(ctx context.Context) error {
 
 	var loops sync.WaitGroup
 
+	loops.Go(func() { c.runConnectionChecks(runCtx) })
 	loops.Go(func() { c.engine.Run(runCtx) })
 	loops.Go(func() { c.runSchedule(runCtx) })
 	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
@@ -90,6 +93,19 @@ func (c *Core) Run(ctx context.Context) error {
 	stateStop()
 
 	return c.startFailure()
+}
+
+// runConnectionChecks checks each connection once and logs the result. It runs beside the other loops and nothing waits
+// for it: a failed check is a warning, and a panic is caught and logged.
+func (c *Core) runConnectionChecks(ctx context.Context) {
+	ctx = logctx.With(ctx, logctx.Component(c.log, "connectioncheck"))
+
+	var record func(connectcheck.Result)
+	if c.checkMetric != nil {
+		record = c.checkMetric.Record
+	}
+
+	_ = panicguard.Call(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
 }
 
 // runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it
@@ -251,6 +267,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	if c.accelMetrics != nil {
 		c.registry.Unregister(c.accelMetrics)
+	}
+
+	if c.checkMetric != nil {
+		c.registry.Unregister(c.checkMetric)
 	}
 
 	if c.s3Metrics != nil {
