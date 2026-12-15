@@ -244,6 +244,12 @@ func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
 
 launch:
 	for _, task := range tasks {
+		// a select picks at random among the cases that are ready: without this check a task could still start after
+		// the cancel when a slot is free
+		if ctx.Err() != nil {
+			break launch
+		}
+
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
