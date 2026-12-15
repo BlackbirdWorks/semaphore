@@ -1,11 +1,11 @@
 package yamlsafe_test
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
@@ -31,7 +31,7 @@ func FuzzUnmarshal(f *testing.F) {
 		var first any
 
 		err := yamlsafe.Unmarshal(data, &first)
-		assert.False(t, errors.Is(err, yamlsafe.ErrPanic), "the YAML reader panicked: %v", err)
+		assert.NotErrorIs(t, err, yamlsafe.ErrPanic, "the YAML reader panicked")
 
 		if err != nil {
 			return
@@ -39,7 +39,7 @@ func FuzzUnmarshal(f *testing.F) {
 
 		var second any
 
-		assert.NoError(t, yamlsafe.Unmarshal(data, &second))
+		require.NoError(t, yamlsafe.Unmarshal(data, &second))
 		assert.Equal(t, 0, compareNaN(first, second), "two reads of the same bytes differ")
 	})
 }

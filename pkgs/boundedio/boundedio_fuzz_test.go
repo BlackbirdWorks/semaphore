@@ -30,7 +30,6 @@ func FuzzReadSized(f *testing.F) {
 
 		got, err := boundedio.ReadSized(bytes.NewReader(body), size, limit)
 		want, wantErr := boundedio.Read(bytes.NewReader(body), limit)
-
 		if wantErr != nil {
 			require.ErrorIs(t, wantErr, boundedio.ErrTooLarge)
 			require.ErrorIs(t, err, boundedio.ErrTooLarge)
