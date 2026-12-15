@@ -67,7 +67,7 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 			name: "acl without transactions", addr: server.Addrs[0], user: "pingonly", password: password,
 			wantClass: connectcheck.ClassPermission,
 		},
-		{name: "redis exporter working", addr: server.Addrs[0], user: userRelay, password: password, kind: kindRedis},
+		{name: "redis exporter working", addr: server.Addrs[0], user: "pingonly", password: password, kind: kindRedis},
 		{
 			name: "redis exporter wrong password", addr: server.Addrs[0], user: userRelay, password: password + "x",
 			kind: kindRedis, wantClass: connectcheck.ClassAuth,
