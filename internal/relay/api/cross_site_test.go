@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	secFetchSite  = "Sec-Fetch-Site"
+	secFetchSite   = "Sec-Fetch-Site"
+	crossSiteValue = "cross-site"
 	refusedSite   = `{"message":"Cross-site requests are refused"}` + "\n"
 	pprofCmdline  = "/debug/pprof/cmdline"
 	pprofSampling = "/debug/pprof/profile?seconds=1"
@@ -58,8 +59,8 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 			method: http.MethodPost, path: adminV1Retriever, headers: map[string]string{apiKeyHeader: adminKey},
 			status: http.StatusOK,
 		},
-		"metrics":         {method: http.MethodGet, path: metricsPath, status: http.StatusOK},
-		"info":            {method: http.MethodGet, path: info, status: http.StatusOK},
+		metricsName:       {method: http.MethodGet, path: metricsPath, status: http.StatusOK},
+		"instance info": {method: http.MethodGet, path: info, status: http.StatusOK},
 		"profiler index":  {method: http.MethodGet, path: debugPprof, status: http.StatusOK},
 		"profiler sample": {method: http.MethodGet, path: pprofCmdline, status: http.StatusOK},
 		"swagger page":    {method: http.MethodGet, path: swaggerIndexHTML, status: http.StatusOK},
@@ -69,19 +70,19 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 
 	refused := outcome{status: http.StatusForbidden, noSniff: nosniff, refusal: refusedSite}
 
-	for name, rt := range routes {
+	for name, target := range routes {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			handler := corsServer(t, 1, nil).OpsHandler()
-			unchanged := outcome{status: rt.status, noSniff: nosniff}
+			unchanged := outcome{status: target.status, noSniff: nosniff}
 
 			sites := map[string]outcome{
 				"no header":   unchanged,
 				"same-origin": unchanged,
 				"same-site":   unchanged,
 				"none":        unchanged,
-				"cross-site":  refused,
+				crossSiteValue: refused,
 			}
 
 			for site, want := range sites {
@@ -89,13 +90,13 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 					t.Parallel()
 
 					headers := map[string]string{}
-					maps.Copy(headers, rt.headers)
+					maps.Copy(headers, target.headers)
 
 					if site != "no header" {
 						headers[secFetchSite] = site
 					}
 
-					got := outcomeOf(serve(t, handler, rt.method, rt.path, "", headers))
+					got := outcomeOf(serve(t, handler, target.method, target.path, "", headers))
 					assert.Equal(t, want, got)
 				})
 			}
@@ -104,8 +105,8 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 				t.Parallel()
 
 				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodOptions, http.MethodHead} {
-					got := outcomeOf(serve(t, handler, method, rt.path, "", map[string]string{
-						secFetchSite: "cross-site", apiKeyHeader: adminKey,
+					got := outcomeOf(serve(t, handler, method, target.path, "", map[string]string{
+						secFetchSite: crossSiteValue, apiKeyHeader: adminKey,
 					}))
 
 					want := refused
@@ -123,7 +124,7 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 		t.Parallel()
 
 		got := outcomeOf(serve(t, corsServer(t, 1, nil).OpsHandler(), http.MethodGet, pprofSampling, "",
-			map[string]string{secFetchSite: "cross-site"}))
+			map[string]string{secFetchSite: crossSiteValue}))
 		assert.Equal(t, refused, got)
 	})
 }
@@ -149,7 +150,7 @@ func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t
 		},
 	}, logger)
 
-	crossSite := map[string]string{secFetchSite: "cross-site"}
+	crossSite := map[string]string{secFetchSite: crossSiteValue}
 
 	main := outcomeOf(serve(t, srv.Handler(), http.MethodGet, healthPath, "", crossSite))
 	assert.Equal(t, outcome{status: http.StatusOK, noSniff: nosniff}, main)
@@ -164,5 +165,4 @@ func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t
 	assert.Equal(t, slog.LevelWarn, access[0].Level)
 	assert.EqualValues(t, http.StatusForbidden, access[0].ContextMap()["status"])
 	assert.Equal(t, "GET "+pprofCmdline, access[0].ContextMap()["request"])
-
 }

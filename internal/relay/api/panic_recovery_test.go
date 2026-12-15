@@ -23,9 +23,9 @@ const (
 // panicOutcome is what a request to a handler that may panic leaves: the answer, the count of the listener, the
 // series of the panics counter and the records of the panic.
 type panicOutcome struct {
+	series    map[string]float64
 	body      string
 	panicLogs []slog.Level
-	series    map[string]float64
 	status    int
 }
 
@@ -44,22 +44,27 @@ func TestServer_PanicRecovery(t *testing.T) {
 		{
 			name: "panic, details off", monitoring: panicMonitoring{},
 			want: panicOutcome{
-				status: http.StatusInternalServerError, body: `{"message":"Internal Server Error"}` + "\n",
-				panicLogs: []slog.Level{slog.LevelError}, series: map[string]float64{"api": 0, "ops": 1},
+				status:    http.StatusInternalServerError,
+				body:      `{"message":"Internal Server Error"}` + "\n",
+				panicLogs: []slog.Level{slog.LevelError},
+				series:    map[string]float64{nameAPI: 0, nameOps: 1},
 			},
 		},
 		{
 			name: "panic, details on", monitoring: panicMonitoring{}, debug: true,
 			want: panicOutcome{
-				status: http.StatusInternalServerError,
-				body:   `{"message":"Internal Server Error","error":"panic: boom"}` + "\n",
-				panicLogs: []slog.Level{slog.LevelError}, series: map[string]float64{"api": 0, "ops": 1},
+				status:    http.StatusInternalServerError,
+				body:      `{"message":"Internal Server Error","error":"panic: boom"}` + "\n",
+				panicLogs: []slog.Level{slog.LevelError},
+				series:    map[string]float64{nameAPI: 0, nameOps: 1},
 			},
 		},
 		{
 			name: "no panic", monitoring: okMonitoring{},
 			want: panicOutcome{
-				status: http.StatusOK, body: `{"initialized":true}` + "\n", series: map[string]float64{"api": 0, "ops": 0},
+				status: http.StatusOK,
+				body:   `{"initialized":true}` + "\n",
+				series: map[string]float64{nameAPI: 0, nameOps: 0},
 			},
 		},
 	}
