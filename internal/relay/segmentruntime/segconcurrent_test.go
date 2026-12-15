@@ -503,11 +503,11 @@ func TestViewContains_WarmConnectionsCostNoRoundTrip(t *testing.T) {
 	const delay = 3 * time.Millisecond
 
 	tests := []struct {
-		build      func(testing.TB, int, segmentruntime.Binder) *segmentruntime.View
-		wantTrips  map[string]int64
-		warm       []segment.Lookup
-		ask        []segment.Lookup
 		name       string
+		wantTrips  map[string]int64
+		build      func(testing.TB, int, segmentruntime.Binder) *segmentruntime.View
+		ask        []segment.Lookup
+		warm       []segment.Lookup
 		wantWaited time.Duration
 	}{
 		{

@@ -359,13 +359,13 @@ func (r *Resolver) Contains(ctx context.Context, lookups []segment.Lookup) error
 
 // Inflight is a call of [Resolver.Begin] that waits for the store.
 type Inflight struct {
+	accs    segAccs
 	start   time.Time
-	obs     CallObservation
 	res     *Resolver
 	refusal error
 	lookups []segment.Lookup
 	pend    []pending
-	accs    segAccs
+	obs     CallObservation
 }
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
@@ -424,19 +424,6 @@ func (in *Inflight) Wait(ctx context.Context) error {
 	}
 
 	return err
-}
-
-func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
-	if len(lookups) == 0 {
-		return nil
-	}
-
-	in, err := r.Begin(ctx, lookups)
-	if in == nil {
-		return err
-	}
-
-	return in.Wait(ctx)
 }
 
 // decision is what the breaker of a segment said to this call.
@@ -835,6 +822,19 @@ func (r *Resolver) Shutdown(ctx context.Context) error {
 	case <-ctx.Done():
 		return fmt.Errorf("%w: the shutdown of the store did not finish: %w", ErrShutdown, ctx.Err())
 	}
+}
+
+func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
+	if len(lookups) == 0 {
+		return nil
+	}
+
+	in, err := r.Begin(ctx, lookups)
+	if in == nil {
+		return err
+	}
+
+	return in.Wait(ctx)
 }
 
 // store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
