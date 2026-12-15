@@ -65,6 +65,12 @@ func keysOnly(names ...string) map[string]dynamosegment.SegmentOptions {
 	return out
 }
 
+const (
+	segLenient = "lenient"
+	segPlain   = "plain"
+	segHeld    = "held"
+)
+
 func TestProvider_Contains(t *testing.T) {
 	t.Parallel()
 
@@ -155,16 +161,16 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name: "segments that read a missing item differently: one call, each answers by its own rule",
 			opts: dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{
-				"lenient": {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+				segLenient: {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
 				"strict":  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
-				"plain":   {Layout: dynamosegment.LayoutSet},
+				segPlain:   {Layout: dynamosegment.LayoutSet},
 				"keyed":   {MissingKey: dynamosegment.MissingUnknown},
-				"held":    {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+				segHeld:    {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
 			}},
-			setup: func(f *fakeClient) { f.set("held", "b") },
+			setup: func(f *fakeClient) { f.set(segHeld, "b") },
 			lookups: []segment.Lookup{
-				{Segment: "lenient", ID: "a"}, {Segment: "strict", ID: "a"}, {Segment: "plain", ID: "a"},
-				{Segment: "keyed", ID: "a"}, {Segment: "held", ID: "a"}, {Segment: "held", ID: "b"},
+				{Segment: segLenient, ID: "a"}, {Segment: "strict", ID: "a"}, {Segment: segPlain, ID: "a"},
+				{Segment: "keyed", ID: "a"}, {Segment: segHeld, ID: "a"}, {Segment: segHeld, ID: "b"},
 			},
 			want: []segment.State{
 				segment.NotMember, segment.Unknown, segment.NotMember, segment.NotMember, segment.NotMember,
@@ -175,11 +181,11 @@ func TestProvider_Contains(t *testing.T) {
 		{
 			name: "the missing key of a segment wins over the one of the options",
 			opts: dynamosegment.Options{MissingKey: dynamosegment.MissingUnknown, Segments: map[string]dynamosegment.SegmentOptions{
-				"lenient":  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+				segLenient:  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
 				"inherits": {Layout: dynamosegment.LayoutSet},
 			}},
 			setup:     func(*fakeClient) {},
-			lookups:   []segment.Lookup{{Segment: "lenient", ID: "a"}, {Segment: "inherits", ID: "a"}},
+			lookups:   []segment.Lookup{{Segment: segLenient, ID: "a"}, {Segment: "inherits", ID: "a"}},
 			want:      []segment.State{segment.NotMember, segment.Unknown},
 			wantTrips: 1,
 		},

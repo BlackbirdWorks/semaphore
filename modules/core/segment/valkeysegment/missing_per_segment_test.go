@@ -17,9 +17,9 @@ import (
 type keyState string
 
 const (
-	holdsMember    keyState = "member"     // the set holds the id (the member key exists)
-	holdsOther     keyState = "non-member" // the set exists and holds other ids
-	holdsNothing   keyState = "absent"     // the key does not exist
+	holdsMember    keyState = "holds the id" // the set holds the id (the member key exists)
+	holdsOther     keyState = "holds others" // the set exists and holds other ids
+	holdsNothing   keyState = "no key"       // the key does not exist
 	missingDefault          = valkeysegment.MissingKey("")
 )
 
@@ -63,7 +63,9 @@ func (m *modelSegment) seed(srv *stubServer) valkeysegment.SegmentOptions {
 
 // wantCommands are the commands that the provider owes for the segments: an EXISTS for each key check of a set that
 // says unknown and for each key of the keys layout, an SMISMEMBER for each set.
-func wantCommands(segs []modelSegment) (sets, exists int) {
+func wantCommands(segs []modelSegment) (int, int) {
+	var sets, exists int
+
 	for i := range segs {
 		switch {
 		case segs[i].layout == valkeysegment.LayoutKeys:
@@ -91,12 +93,8 @@ func lookupsOf(segs []modelSegment) ([]segment.Lookup, []segment.State) {
 	return lookups, want
 }
 
-// Segments of one provider that read a missing key differently are one call: one round trip (one transaction), the
-// key check only for the sets that say unknown, and each segment gets the answer of its own rule, for every layout,
-// rule and state of the store.
-func TestSegmentsThatDifferInMissingKeyAreOneRoundTrip(t *testing.T) {
-	t.Parallel()
-
+// everyCombination is one segment for each layout, rule and state of the store (a keys segment has no non-member state).
+func everyCombination() []modelSegment {
 	var every []modelSegment
 
 	for _, layout := range []valkeysegment.Layout{valkeysegment.LayoutSet, valkeysegment.LayoutKeys} {
@@ -108,17 +106,30 @@ func TestSegmentsThatDifferInMissingKeyAreOneRoundTrip(t *testing.T) {
 					continue
 				}
 
-				i := len(every)
-				every = append(every, modelSegment{
-					name: fmt.Sprintf("seg%d", i), key: fmt.Sprintf("m:{seg%d}", i), layout: layout, missing: missing, held: held,
-				})
-
-				if layout == valkeysegment.LayoutKeys {
-					every[i].key = fmt.Sprintf("k:seg%d:", i)
-				}
+				every = append(every, newModelSegment(fmt.Sprintf("seg%d", len(every)), layout, missing, held))
 			}
 		}
 	}
+
+	return every
+}
+
+func newModelSegment(name string, layout valkeysegment.Layout, missing valkeysegment.MissingKey, held keyState) modelSegment {
+	seg := modelSegment{name: name, key: "m:{" + name + "}", layout: layout, missing: missing, held: held}
+	if layout == valkeysegment.LayoutKeys {
+		seg.key = "k:" + name + ":"
+	}
+
+	return seg
+}
+
+// Segments of one provider that read a missing key differently are one call: one round trip (one transaction), the
+// key check only for the sets that say unknown, and each segment gets the answer of its own rule, for every layout,
+// rule and state of the store.
+func TestSegmentsThatDifferInMissingKeyAreOneRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	every := everyCombination()
 
 	tests := []struct {
 		name   string
@@ -250,10 +261,6 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 		perWorker = 100
 	)
 
-	layouts := []valkeysegment.Layout{valkeysegment.LayoutSet, valkeysegment.LayoutKeys}
-	rules := []valkeysegment.MissingKey{missingDefault, valkeysegment.MissingNotMember, valkeysegment.MissingUnknown}
-	states3 := []keyState{holdsMember, holdsOther, holdsNothing}
-
 	for worker := range workers {
 		t.Run(fmt.Sprintf("worker %d", worker), func(t *testing.T) {
 			t.Parallel()
@@ -262,32 +269,7 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 			srv := newStubServer(t)
 
 			for cfg := range perWorker {
-				count := 1 + rng.IntN(6)
-				segs := make([]modelSegment, count)
-				opts := map[string]valkeysegment.SegmentOptions{}
-				optionRule := rules[rng.IntN(len(rules))] // the default of the options for a segment that says nothing
-
-				for i := range segs {
-					segs[i] = modelSegment{
-						name: fmt.Sprintf("w%dc%ds%d", worker, cfg, i), layout: layouts[rng.IntN(len(layouts))],
-						missing: rules[rng.IntN(len(rules))], held: states3[rng.IntN(len(states3))],
-					}
-					segs[i].key = fmt.Sprintf("d:%d:%d:{%d}", worker, cfg, i)
-
-					if segs[i].layout == valkeysegment.LayoutKeys {
-						segs[i].key = fmt.Sprintf("d:%d:%d:%d:", worker, cfg, i)
-
-						if segs[i].held == holdsOther {
-							segs[i].held = holdsNothing
-						}
-					}
-
-					opts[segs[i].name] = segs[i].seed(srv)
-
-					if segs[i].missing == missingDefault && optionRule != missingDefault {
-						segs[i].missing = optionRule
-					}
-				}
+				segs, opts, optionRule := randomConfig(rng, srv, fmt.Sprintf("w%dc%d", worker, cfg))
 
 				counters := &valkeysegment.Counters{}
 				prov := newProvider(t, srv, &valkeysegment.Options{
@@ -302,4 +284,37 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 			}
 		})
 	}
+}
+
+// randomConfig seeds the store with one to six segments of either layout, each with a rule of its own or the default of
+// the options, in a random state, and returns the model of them, their options, and the default rule of the options.
+func randomConfig(rng *rand.Rand, srv *stubServer, prefix string) ([]modelSegment, map[string]valkeysegment.SegmentOptions, valkeysegment.MissingKey) {
+	layouts := []valkeysegment.Layout{valkeysegment.LayoutSet, valkeysegment.LayoutKeys}
+	rules := []valkeysegment.MissingKey{missingDefault, valkeysegment.MissingNotMember, valkeysegment.MissingUnknown}
+	held := []keyState{holdsMember, holdsOther, holdsNothing}
+	optionRule := rules[rng.IntN(len(rules))] // the default of the options for a segment that says nothing
+	segs := make([]modelSegment, 1+rng.IntN(6))
+	opts := map[string]valkeysegment.SegmentOptions{}
+
+	for i := range segs {
+		seg := newModelSegment(
+			fmt.Sprintf("%ss%d", prefix, i), layouts[rng.IntN(len(layouts))], rules[rng.IntN(len(rules))],
+			held[rng.IntN(len(held))],
+		)
+		seg.key = prefix + ":" + seg.key
+
+		if seg.layout == valkeysegment.LayoutKeys && seg.held == holdsOther {
+			seg.held = holdsNothing // a keys segment has no non-member state
+		}
+
+		opts[seg.name] = seg.seed(srv)
+
+		if seg.missing == missingDefault {
+			seg.missing = optionRule
+		}
+
+		segs[i] = seg
+	}
+
+	return segs, opts, optionRule
 }

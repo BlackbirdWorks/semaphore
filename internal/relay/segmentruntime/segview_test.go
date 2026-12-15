@@ -288,8 +288,8 @@ func TestSegmentViewReports(t *testing.T) {
 }
 
 // The definitions of a flag set that read a missing key differently are one binding and one resolver, and a request
-// that reaches both asks the store once (one call for the evaluation); the cache settings of the file and of the definition apply, and the
-// observer counts what the resolvers do.
+// that reaches both asks the store once (one call for the evaluation); the cache settings of the file and of the
+// definition apply, and the observer counts what the resolvers do.
 func TestSegmentViewGroupsAndSettings(t *testing.T) {
 	t.Parallel()
 

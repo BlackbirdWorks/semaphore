@@ -31,9 +31,9 @@ type segmentConfig struct {
 	key        string
 	versionKey string
 	layout     Layout
-	snapshot   bool
 	// missing is what a missing key of the set means for this segment, never empty.
-	missing MissingKey
+	missing  MissingKey
+	snapshot bool
 }
 
 // checked reports whether the lookups of the segment check the key of the set: a set that says missingKey unknown.
@@ -942,30 +942,9 @@ func (p *Provider) probe(ctx context.Context) error {
 	ping := pipe.Do(callCtx, "ping")
 	checks := []initCheck{{ping, "PING", shapeNone}}
 
-	var scripts []initCheck
-
 	sets, keys, snaps := p.probePlan()
 
-	for _, key := range sets {
-		switch {
-		case p.script && p.checksKey(key):
-			scripts = append(
-				scripts,
-				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
-				initCheck{
-					pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, redisproto.ProbeID),
-					"EVALSHA_RO",
-					scriptShape,
-				},
-			)
-		default:
-			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
-
-			if p.checksKey(key) {
-				checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
-			}
-		}
-	}
+	checks, scripts := p.probeSetCommands(callCtx, pipe, sets, checks)
 
 	for _, key := range keys {
 		checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
@@ -1006,6 +985,37 @@ func (p *Provider) probe(ctx context.Context) error {
 	p.record(ClassNone)
 
 	return nil
+}
+
+// probeSetCommands adds the probes of the set segments: the script for a set that says unknown when the check is a
+// script, else SMISMEMBER and, for a set that says unknown, EXISTS. It returns the plain checks and the script ones.
+func (p *Provider) probeSetCommands(
+	callCtx context.Context, pipe redis.Pipeliner, sets []string, checks []initCheck,
+) ([]initCheck, []initCheck) {
+	var scripts []initCheck
+
+	for _, key := range sets {
+		switch {
+		case p.script && p.checksKey(key):
+			scripts = append(
+				scripts,
+				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
+				initCheck{
+					pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, redisproto.ProbeID),
+					"EVALSHA_RO",
+					scriptShape,
+				},
+			)
+		default:
+			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
+
+			if p.checksKey(key) {
+				checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
+			}
+		}
+	}
+
+	return checks, scripts
 }
 
 // probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].

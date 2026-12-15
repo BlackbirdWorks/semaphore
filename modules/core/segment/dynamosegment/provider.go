@@ -18,11 +18,11 @@ import (
 )
 
 type segmentConfig struct {
-	versionKey  string
-	layout      Layout
-	metaVersion bool
+	versionKey string
+	layout     Layout
 	// missing is what a set segment that has no item means for this segment, never empty.
-	missing MissingKey
+	missing     MissingKey
+	metaVersion bool
 }
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.

@@ -19,6 +19,8 @@ const (
 	missStrict  = "strict"
 	missLenient = "lenient"
 	missKeyed   = "keyed"
+	ruleLenient = "    missingKey: notMember\n"
+	ruleStrict  = "    missingKey: unknown\n"
 )
 
 // ruleStore is a store that answers each segment by the missing key rule that its definition was bound with, as the
@@ -56,13 +58,6 @@ func (s *ruleStore) Contains(_ context.Context, lookups []segment.Lookup) error 
 	}
 
 	return nil
-}
-
-func (s *ruleStore) set(name string, members ...string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.held[name] = members
 }
 
 // ruleBinder binds every definition of the connection to one ruleStore and records the rule of each.
@@ -123,7 +118,7 @@ func TestMixedMissingKeyIsOneRoundTrip(t *testing.T) {
 		{
 			name: "two segments, both absent",
 			doc: missDoc(
-				missSeg(missLenient, "    missingKey: notMember\n"), missSeg(missStrict, "    missingKey: unknown\n"),
+				missSeg(missLenient, ruleLenient), missSeg(missStrict, ruleStrict),
 			),
 			names: []string{missLenient, missStrict},
 			held:  map[string][]string{},
@@ -132,8 +127,8 @@ func TestMixedMissingKeyIsOneRoundTrip(t *testing.T) {
 		{
 			name: "five segments of both layouts, mixed",
 			doc: missDoc(
-				missSeg(missLenient, "    missingKey: notMember\n"),
-				missSeg(missStrict, "    missingKey: unknown\n"),
+				missSeg(missLenient, ruleLenient),
+				missSeg(missStrict, ruleStrict),
 				missSeg("plain", ""),
 				missSeg(missKeyed, "    layout: keys\n    missingKey: unknown\n"),
 				missSeg("held", "    layout: set\n    missingKey: unknown\n"),
@@ -168,7 +163,7 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 	t.Parallel()
 
 	doc := func(rule string) string {
-		return missDoc(missSeg(missLenient, rule), missSeg("neighbour", "    missingKey: unknown\n"))
+		return missDoc(missSeg(missLenient, rule), missSeg("neighbour", ruleStrict))
 	}
 
 	tests := []struct {
@@ -178,17 +173,17 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 		wantCalls     [3]int32           // calls of the first evaluation, of the second one, and after the reload
 	}{
 		{
-			name: "notMember to unknown", first: "    missingKey: notMember\n", second: "    missingKey: unknown\n",
+			name: "notMember to unknown", first: ruleLenient, second: ruleStrict,
 			want:      [2][]segment.State{{segment.NotMember, segment.Member}, {segment.Unknown, segment.Member}},
 			wantCalls: [3]int32{1, 1, 2},
 		},
 		{
-			name: "unknown to notMember", first: "    missingKey: unknown\n", second: "    missingKey: notMember\n",
+			name: "unknown to notMember", first: ruleStrict, second: ruleLenient,
 			want:      [2][]segment.State{{segment.Unknown, segment.Member}, {segment.NotMember, segment.Member}},
 			wantCalls: [3]int32{1, 2, 3}, // an Unknown answer is not cached: it is asked again
 		},
 		{
-			name: "a reload that changes nothing", first: "    missingKey: notMember\n", second: "    missingKey: notMember\n",
+			name: "a reload that changes nothing", first: ruleLenient, second: ruleLenient,
 			want:      [2][]segment.State{{segment.NotMember, segment.Member}, {segment.NotMember, segment.Member}},
 			wantCalls: [3]int32{1, 1, 1},
 		},

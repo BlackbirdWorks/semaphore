@@ -60,13 +60,11 @@ type Provider struct {
 	segs      map[string]*segmentConfig
 	closeDone chan struct{} // closed when the owned client has closed, see startClose
 	// now is the clock of the schedules of metaCheck and txCheck.
-	now     func() time.Time
-	tracing tracing.Providers
-	// checksKeys is true when a set segment says missingKey unknown: only the lookups of those send the EXISTS.
-	checksKeys bool
-	probeSets  []string // keys of the set segments that Init probes: one per namespace
-	probeKeys  []string // member keys that Init probes for the keys layout: one per namespace
-	inflight   ctxwait.Group
+	now       func() time.Time
+	tracing   tracing.Providers
+	probeSets []string // keys of the set segments that Init probes: one per namespace
+	probeKeys []string // member keys that Init probes for the keys layout: one per namespace
+	inflight  ctxwait.Group
 	// metaSegs are the names of the segments that follow the metadata of the writer, sorted; meta is what was read.
 	metaSegs []string
 	// metaCheck and txCheck are the schedules on which a refused metadata read and a refused transaction are tried
@@ -101,6 +99,8 @@ type Provider struct {
 	cluster bool
 	// txExplicit is true when Atomic was set in the options: Init fails instead of turning tx off.
 	txExplicit bool
+	// checksKeys is true when a set segment says missingKey unknown: only the lookups of those send the EXISTS.
+	checksKeys bool
 }
 
 var (
@@ -164,19 +164,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	prov.revive.epoch = prov.now()
 
 	for name, segOpt := range opts.Segments {
-		cfg := &segmentConfig{
-			layout: segOpt.Layout, key: segOpt.Key, versionKey: segOpt.VersionKey, snapshot: segOpt.Snapshot,
-			metaKey: metaKeyOf(prefix, name, &segOpt),
-			missing: MissingKey(cmp(string(segOpt.MissingKey), cmp(string(opts.MissingKey), string(MissingNotMember)))),
-		}
-		if cfg.layout == "" {
-			cfg.layout = LayoutSet
-		}
-
-		if cfg.key == "" {
-			cfg.key = redisproto.DefaultKey(prefix, name, cfg.layout) // the name is a hash tag of a set key
-		}
-
+		cfg := newSegmentConfig(prefix, name, &segOpt, opts.MissingKey)
 		prov.segs[name] = cfg
 		prov.checksKeys = prov.checksKeys || (cfg.layout == LayoutSet && cfg.missing == MissingUnknown)
 	}
@@ -189,6 +177,25 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	return prov, nil
+}
+
+// newSegmentConfig is the configuration of one segment: the defaults of its layout and key, and its missing key rule
+// (its own, else the one of the options, else notMember).
+func newSegmentConfig(prefix, name string, segOpt *SegmentOptions, fallback MissingKey) *segmentConfig {
+	cfg := &segmentConfig{
+		layout: segOpt.Layout, key: segOpt.Key, versionKey: segOpt.VersionKey, snapshot: segOpt.Snapshot,
+		metaKey: metaKeyOf(prefix, name, segOpt),
+		missing: MissingKey(cmp(string(segOpt.MissingKey), cmp(string(fallback), string(MissingNotMember)))),
+	}
+	if cfg.layout == "" {
+		cfg.layout = LayoutSet
+	}
+
+	if cfg.key == "" {
+		cfg.key = redisproto.DefaultKey(prefix, name, cfg.layout) // the name is a hash tag of a set key
+	}
+
+	return cfg
 }
 
 // OwnedClient is a [Client] that the provider closes: see [NewOwning].
@@ -330,7 +337,8 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 	out := make(map[string]redisproto.SegmentOptions, len(segs))
 	for name, cfg := range segs {
 		out[name] = redisproto.SegmentOptions{
-			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot, MissingKey: cfg.missing,
+			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot,
+			MissingKey: cfg.missing,
 		}
 	}
 
@@ -869,7 +877,7 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 }
 
 // loneOf marks the steps whose command needs no transaction, see [Provider.do].
-func (p *Provider) loneOf(steps []step) []bool {
+func loneOf(steps []step) []bool {
 	lone := make([]bool, len(steps))
 	for i, each := range steps {
 		lone[i] = each.kind == kindKey || (each.kind == kindMembers && each.cfg.missing != MissingUnknown)
@@ -1298,7 +1306,7 @@ func (p *Provider) lookup(
 	p.startRetryTx(ctx)
 
 	wasTx := p.tx.Load()
-	replies, trips := p.do(callCtx, cmds, p.loneOf(steps), wasTx)
+	replies, trips := p.do(callCtx, cmds, loneOf(steps), wasTx)
 
 	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
 	// that no evaluation fails for it (a command is sent once: the commands are built again)
@@ -1307,7 +1315,7 @@ func (p *Provider) lookup(
 
 		var again int
 
-		replies, again = p.do(callCtx, p.commands(lookups, steps), p.loneOf(steps), false)
+		replies, again = p.do(callCtx, p.commands(lookups, steps), loneOf(steps), false)
 		trips += again
 	}
 
@@ -1571,7 +1579,7 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 	for {
 		cmds := p.commands(lookups, steps)
 
-		replies, _ := p.do(reconnectCtx, cmds, p.loneOf(steps), p.tx.Load())
+		replies, _ := p.do(reconnectCtx, cmds, loneOf(steps), p.tx.Load())
 		if !connectionFailed(replies) {
 			return true
 		}
