@@ -159,6 +159,8 @@ type Server struct {
 	// httpMetricsMw caches the registered Prometheus HTTP middleware so initTelemetry route rebuilds do not
 	// attempt to re-register the same collectors on the registry.
 	httpMetricsMw middleware.Func
+	// browser is the CORS middleware of both listeners, built once by [New].
+	browser middleware.Func
 	// configGate starts the flag source checks that requests ask for; StartWithContext runs it.
 	configGate             *configsync.Gate
 	keys                   service.APIKeys
@@ -168,8 +170,6 @@ type Server struct {
 	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
 	otelHandedIn   bool
 	httpMetricsSet bool
-	// browser is the CORS middleware of both listeners, built once by [New].
-	browser middleware.Func
 }
 
 // New is used to create a new instance of the API server.

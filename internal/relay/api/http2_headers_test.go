@@ -81,10 +81,10 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 		return wireAnswer{header: resp.Header, body: string(got), status: resp.StatusCode, protoMajor: resp.ProtoMajor}
 	}
 
-	origin := map[string]string{protocol.HeaderOrigin: "https://app.example"}
-	evaluation := map[string]string{protocol.HeaderOrigin: "https://app.example", "Content-Type": "application/json"}
+	origin := map[string]string{protocol.HeaderOrigin: appOrigin}
+	evaluation := map[string]string{protocol.HeaderOrigin: appOrigin, "Content-Type": "application/json"}
 	preflight := map[string]string{
-		protocol.HeaderOrigin: "https://app.example", "Access-Control-Request-Method": http.MethodPost,
+		protocol.HeaderOrigin: appOrigin, "Access-Control-Request-Method": http.MethodPost,
 		"Access-Control-Request-Headers": "content-type,x-api-key",
 	}
 

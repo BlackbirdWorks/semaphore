@@ -42,7 +42,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	t.Parallel()
 
 	const (
-		origin  = "https://app.example"
+		origin  = appOrigin
 		version = "v-test"
 	)
 

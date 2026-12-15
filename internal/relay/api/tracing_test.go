@@ -155,17 +155,19 @@ func Test_Tracing(t *testing.T) {
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
 			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
+
 			callerTrace := "4bf92f3577b34da6a3ce929d0e0e4736"
+			callerSpan := "00f067aa0e0e0e0e"
 
 			if tt.trustCaller {
 				assert.Equal(t, callerTrace, span.SpanContext().TraceID().String(), "the trace of the caller")
-				assert.Equal(t, "00f067aa0e0e0e0e", span.Parent().SpanID().String(), "a child of the caller")
+				assert.Equal(t, callerSpan, span.Parent().SpanID().String(), "a child of the caller")
 				assert.Empty(t, span.Links())
 			} else {
 				assert.NotEqual(t, callerTrace, span.SpanContext().TraceID().String(), "a new trace")
 				assert.False(t, span.Parent().IsValid(), "the caller is untrusted: its span is not the parent")
 				require.Len(t, span.Links(), 1)
-				assert.Equal(t, "00f067aa0e0e0e0e", span.Links()[0].SpanContext.SpanID().String(), "a link to the caller")
+				assert.Equal(t, callerSpan, span.Links()[0].SpanContext.SpanID().String(), "a link to the caller")
 			}
 
 			// the access record carries the trace and span IDs of the span, like the other lines of the request.
