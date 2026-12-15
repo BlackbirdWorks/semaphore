@@ -327,7 +327,7 @@ func TestWriter_lockLost(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	writer := env.writer(t, segments.WithBatchSize(1))
+	writer := env.writer(t, segments.WithBatchSize(1), segments.WithConcurrency(1))
 
 	env.fake.before = func(op string, nth int) error {
 		if op == "UpdateItem" && nth == 3 { // the lock (0), the mark (1), the renewals before chunk one (2) and two (3)
@@ -1325,4 +1325,36 @@ func (r *recordedWaits) got() []time.Duration {
 	defer r.mu.Unlock()
 
 	return append([]time.Duration(nil), r.list...)
+}
+
+// TestStore_Put: the store has no write without a lock, so a streamed write is refused and nothing is written.
+func TestStore_Put(t *testing.T) {
+	t.Parallel()
+
+	for _, remove := range []bool{false, true} {
+		t.Run("remove="+strconv.FormatBool(remove), func(t *testing.T) {
+			t.Parallel()
+
+			u := newUnit(t)
+
+			changed, err := u.store.Put(t.Context(), &store.Ref{Name: "vip", Key: "vip", Layout: store.LayoutSet},
+				[]string{"a"}, remove)
+			require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
+			assert.Zero(t, changed)
+		})
+	}
+}
+
+// TestStore_AddStream_refused: the store cannot write without a lock, so the streamed add says so and is not a partial
+// write: nothing was sent, nothing is announced.
+func TestStore_AddStream_refused(t *testing.T) {
+	t.Parallel()
+
+	u := newUnit(t)
+
+	rep, err := u.writer(t).AddStream(instantCtx(t), segSet, func(yield func(string, error) bool) { yield("a", nil) })
+	require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
+	require.NotErrorIs(t, err, segments.ErrPartial)
+	assert.Zero(t, rep.Added)
+	assert.Empty(t, u.members(t, segSet))
 }

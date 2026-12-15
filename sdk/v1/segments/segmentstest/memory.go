@@ -9,6 +9,7 @@ import (
 	"iter"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -666,6 +667,54 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	meta := m.metas[key]
 
 	return meta, meta.Version > 0, nil
+}
+
+// Put implements [store.Store]: it changes the members with no check of the lock.
+func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "PUT", ref.Name)
+	if err != nil {
+		return 0, err
+	}
+
+	set := m.set(ref)
+
+	var changed int64
+
+	for _, id := range ids {
+		_, present := set[id]
+
+		switch {
+		case remove && present:
+			delete(set, id)
+
+			changed++
+		case !remove && !present:
+			set[id] = struct{}{}
+
+			changed++
+		}
+	}
+
+	return changed, nil
+}
+
+// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
+func (m *Memory) Writes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	count := 0
+
+	for _, call := range m.calls {
+		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
+			count++
+		}
+	}
+
+	return count
 }
 
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.

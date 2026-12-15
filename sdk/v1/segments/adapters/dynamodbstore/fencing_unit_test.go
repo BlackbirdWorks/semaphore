@@ -219,7 +219,8 @@ func TestWriter_sizeRule(t *testing.T) {
 			call: func(t *testing.T, env *unit) error {
 				t.Helper()
 
-				_, err := env.writer(t).AddFrom(instantCtx(t), segSet, list(idsOfLen(0, 40000)))
+				_, err := env.writer(t, segments.WithBatchSize(16000), segments.WithConcurrency(1)).AddFrom(
+					instantCtx(t), segSet, list(idsOfLen(0, 40000)))
 
 				return err
 			},
@@ -425,7 +426,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	writer := env.writer(t, segments.WithBatchSize(1))
+	writer := env.writer(t, segments.WithBatchSize(1), segments.WithConcurrency(1))
 
 	env.fake.before = func(op string, nth int) error {
 		if op == "UpdateItem" && nth == 3 {

@@ -136,6 +136,12 @@ func TestStore_stopped(t *testing.T) {
 
 		change.Remove = false
 
+		_, err = backend.Put(ctx, ref, []string{"a"}, false)
+		require.ErrorIs(t, err, context.Canceled)
+
+		_, err = backend.Put(ctx, ref, []string{"a"}, true)
+		require.ErrorIs(t, err, context.Canceled)
+
 		_, _, err = backend.Count(ctx, ref, 1)
 		require.ErrorIs(t, err, context.Canceled)
 	}
