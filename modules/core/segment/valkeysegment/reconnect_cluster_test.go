@@ -291,7 +291,8 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 				}
 
 				both := func() {
-					_ = prov.Contains(t.Context(), []segment.Lookup{lk(rig.names[0], idAlice), lk(rig.names[1], idAlice)})
+					pair := []segment.Lookup{lk(rig.names[0], idAlice), lk(rig.names[1], idAlice)}
+					_ = prov.Contains(t.Context(), pair)
 				}
 
 				both()

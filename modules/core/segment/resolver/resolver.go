@@ -341,8 +341,11 @@ type segAccs struct {
 // fault records that the store failed a lookup of the call; led is true when the call started the flight that failed.
 func (a *segAccs) fault(led bool) {
 	a.storeFault = true
-	a.ledFault = a.ledFault || led
+	a.led(led)
 }
+
+// led records that a flight that the call started failed.
+func (a *segAccs) led(failed bool) { a.ledFault = a.ledFault || failed }
 
 func (a *segAccs) of(name string) *segAcc {
 	for i := range a.n {
@@ -437,7 +440,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], storeErrs, waitErrs)
 			accs.storeFault = accs.storeFault || len(storeErrs) > 0 || len(waitErrs) > caused
-			accs.ledFault = accs.ledFault || ledFailed(pend[i+1:])
+			accs.led(ledFailed(pend[i+1:]))
 
 			return joinCauses(storeErrs, waitErrs)
 		}
