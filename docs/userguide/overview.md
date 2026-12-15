@@ -16,6 +16,7 @@ Run and operate the service.
 
 - [Getting started](relay-proxy/getting-started.md): a directory of flag files, no Docker.
 - [Getting started with S3](relay-proxy/getting-started-s3.md): the same with a bucket.
+- [Flags in S3, audiences in Valkey](relay-proxy/s3-and-valkey.md): the production setup, with segments and the metrics to watch.
 - [Full example](relay-proxy/full-example.md): a runnable setup with a flag file, a client and every command.
 - [Install](relay-proxy/install.md): archives, images and building from source.
 - [Bootstrap file](relay-proxy/bootstrap-config.md): the one configuration file.

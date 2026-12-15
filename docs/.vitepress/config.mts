@@ -167,6 +167,7 @@ export default withMermaid({
           { text: 'Overview', link: '/overview' },
           { text: 'Quick start', link: '/relay-proxy/getting-started' },
           { text: 'Quick start with S3', link: '/relay-proxy/getting-started-s3' },
+          { text: 'S3 flags, Valkey audiences', link: '/relay-proxy/s3-and-valkey' },
           { text: 'Full example', link: '/relay-proxy/full-example' },
           { text: 'Install', link: '/relay-proxy/install' },
         ],
