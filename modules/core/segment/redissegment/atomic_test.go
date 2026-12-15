@@ -21,6 +21,10 @@ import (
 )
 
 const (
+	keyAud       = "audience:{a}"
+	keyRes       = "restricted:{s}"
+	smisAud      = "smismember audience:{a} init-probe"
+	smisRes      = "smismember restricted:{s} init-probe"
 	atomicKey    = "seg:{late}"
 	segLate      = "late"
 	replyOne     = ":1\r\n"
@@ -662,15 +666,15 @@ func TestInitProbesTheTransaction(t *testing.T) {
 			name:  "segments that differ in the missing key: the check is probed for the sets that say unknown",
 			store: &fakeStore{},
 			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
-				"a": {Key: "audience:{a}", MissingKey: redissegment.MissingNotMember},
-				"s": {Key: "restricted:{s}", MissingKey: redissegment.MissingUnknown},
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
 			}},
 			wantPipelines: [][]string{
 				{
-					cmdPing, "smismember audience:{a} init-probe", "smismember restricted:{s} init-probe",
-					"exists restricted:{s}",
+					cmdPing, smisAud, smisRes,
+					"exists " + keyRes,
 				},
-				{"smismember restricted:{s} init-probe", "exists restricted:{s}"},
+				{smisRes, "exists " + keyRes},
 			},
 			wantTx: 1,
 		},
@@ -678,14 +682,14 @@ func TestInitProbesTheTransaction(t *testing.T) {
 			name:  "segments that differ in the missing key: the script is probed for the sets that say unknown",
 			store: &fakeStore{},
 			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
-				"a": {Key: "audience:{a}", MissingKey: redissegment.MissingNotMember},
-				"s": {Key: "restricted:{s}", MissingKey: redissegment.MissingUnknown},
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
 			}},
 			wantPipelines: [][]string{
 				{
-					cmdPing, "smismember audience:{a} init-probe",
-					"eval_ro " + redissegment.Script + " 1 restricted:{s} init-probe",
-					"evalsha_ro " + redissegment.ScriptSHA + " 1 restricted:{s} init-probe",
+					cmdPing, smisAud,
+					"eval_ro " + redissegment.Script + " 1 " + keyRes + " init-probe",
+					"evalsha_ro " + redissegment.ScriptSHA + " 1 " + keyRes + " init-probe",
 				},
 			},
 		},
