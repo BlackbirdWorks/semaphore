@@ -384,13 +384,13 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 
 	var errs []error
 
-	for n := range calls {
-		if calls[n].err != nil {
-			errs = append(errs, calls[n].err)
+	for pos := range calls {
+		if calls[pos].err != nil {
+			errs = append(errs, calls[pos].err)
 		}
 
-		for k, i := range calls[n].idx {
-			lookups[i].State = calls[n].sub[k].State
+		for k, i := range calls[pos].idx {
+			lookups[i].State = calls[pos].sub[k].State
 		}
 	}
 

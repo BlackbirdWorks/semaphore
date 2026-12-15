@@ -81,17 +81,17 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	return nil
 }
 
-// wait is a round trip of d. A sleep shorter than a millisecond lasts about a millisecond on some hosts (the timer of
+// wait is a round trip of length. A sleep shorter than a millisecond lasts about a millisecond on some hosts (the timer of
 // the poller), so a short round trip yields the processor until its time has passed: the other calls run meanwhile, as
 // they do while a real connection waits.
-func wait(d time.Duration) {
-	if d >= time.Millisecond {
-		time.Sleep(d)
+func wait(length time.Duration) {
+	if length >= time.Millisecond {
+		time.Sleep(length)
 
 		return
 	}
 
-	for start := time.Now(); time.Since(start) < d; {
+	for start := time.Now(); time.Since(start) < length; {
 		runtime.Gosched()
 	}
 }

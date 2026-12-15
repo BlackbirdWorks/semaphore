@@ -60,10 +60,10 @@ func (b *failBinder) Bind(
 	}, nil
 }
 
-// One of the connections of an evaluation fails (or both): the lookups of its segments, each group of them, stay Unknown
-// and the error is reported, and the lookups of the other connections keep their answers. This is what the one-at-a-time
-// path gave. What an Unknown lookup becomes (onError of the segment) is decided above the view, where the rule is
-// evaluated (flagruntime segcatalog), so it is the same for both paths.
+// One of the connections of an evaluation fails (or both): the lookups of its segments, each group of them, stay
+// Unknown and the error is reported, and the lookups of the other connections keep their answers. This is what the
+// one-at-a-time path gave. What an Unknown lookup becomes (onError of the segment) is decided above the view, where the
+// rule is evaluated (flagruntime segcatalog), so it is the same for both paths.
 func TestViewContains_OneConnectionFailsTheOthersAnswer(t *testing.T) {
 	t.Parallel()
 
@@ -175,7 +175,9 @@ func TestView_Fetch_EveryConnectionKeepsTheSpanAndTheContext(t *testing.T) {
 	}
 	view := multiViewEnv(t, 3, env)
 
-	ctx, request := provider.Tracer("test").Start(context.WithValue(t.Context(), loggerKey{}, "request logger"), "request")
+	ctx, request := provider.Tracer("test").Start(
+		context.WithValue(t.Context(), loggerKey{}, "request logger"), "request",
+	)
 	lookups := []segment.Lookup{
 		{Segment: "s0", ID: "x"}, {Segment: "s2", ID: "y"}, {Segment: "s4", ID: "z"},
 	}
