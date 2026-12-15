@@ -229,6 +229,7 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			events: []flagsource.Event{
 				logMissing(missingA), logPass(nil, nil, setOne),
 				logBroken(brokenA), logPass(nil, nil, setOne),
+				logBroken(brokenA), logPass(nil, nil, setOne),
 			},
 			wantWarn: 2,
 		},
@@ -258,13 +259,14 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "broken content whose marker changes while the time moves is told again",
+			name: "broken content whose marker changes while the time moves is told once, its rule is the same",
 			events: []flagsource.Event{
 				logBrokenAt(brokenA, 1), logPass(nil, nil, setOne),
-				logBrokenAt(brokenB, 2), logPass(nil, nil, setOne),
+				logBrokenAt(brokenA, 2), logPass(nil, nil, setOne),
 				logBrokenAt(brokenB, 3), logPass(nil, nil, setOne),
+				logBrokenAt(brokenB, 4), logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a source without a marker is judged by file and kind alone",
@@ -275,13 +277,14 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "a re-uploaded file that is still broken is told again",
+			name: "a re-uploaded file that is still broken the same way is told once",
 			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenB), logPass(nil, nil, setOne),
 				logBroken(brokenB), logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a held file that is fixed and broken the same way again is told once",
@@ -294,14 +297,16 @@ func TestLogs_BadFlagSetFilesAreToldOnceAReadIsComplete(t *testing.T) {
 			wantWarn: 1,
 		},
 		{
-			name: "a held file that is fixed and broken another way is judged afresh",
+			name: "a held file that is fixed and broken again with the same rule is told once",
 			events: []flagsource.Event{
+				logBroken(brokenA), logPass(nil, nil, setOne),
 				logBroken(brokenA), logPass(nil, nil, setOne),
 				logGoodSet(), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logBroken(brokenB), logPass(nil, []flagsource.Scope{setPlace()}, setOne),
 				logPass(nil, nil, setOne),
+				logPass(nil, nil, setOne),
 			},
-			wantWarn: 2,
+			wantWarn: 1,
 		},
 		{
 			name: "a place that cannot be listed is not judged until it can",
@@ -461,7 +466,9 @@ func TestLogs_ManyBadFilesAreSummarised(t *testing.T) {
 	events, keys := manyBroken(0, 25)
 	rig.feed(events...)
 	rig.feed(logPass(nil, nil, keys...))
+	assert.Zero(t, logs.warnings(t), "nothing is told before the same content is seen on a second pass")
 
+	rig.feed(logPass(nil, nil, keys...))
 	assert.Equal(t, 20, logs.warnings(t), "named files")
 
 	summary := logs.lines(msgMore)
@@ -474,7 +481,7 @@ func TestLogs_ManyBadFilesAreSummarised(t *testing.T) {
 
 	more, moreKeys := manyBroken(25, 26)
 	rig.feed(more...)
-	rig.feed(logPass(nil, nil, append(keys, moreKeys...)...))
+	rig.feed(logPass(nil, nil, append(keys, moreKeys...)...), logPass(nil, nil, append(keys, moreKeys...)...))
 
 	assert.Equal(t, 20, logs.warnings(t), "a new file past the cap is not named")
 	assert.Len(t, logs.lines(msgMore), 2, "the count changed, so a second summary")
@@ -493,7 +500,7 @@ func TestLogs_FilesPastTheCapAreNamedWhenSlotsFree(t *testing.T) {
 
 	events, keys := manyBroken(0, 25)
 	rig.feed(events...)
-	rig.feed(logPass(nil, nil, keys...))
+	rig.feed(logPass(nil, nil, keys...), logPass(nil, nil, keys...))
 	require.Equal(t, 20, logs.warnings(t))
 
 	// the first 20 files are gone: the other 5 are named, and no summary follows

@@ -35,6 +35,7 @@ const (
 	msgNotUsable     = "flag data: a flag set file is not usable"
 	msgMoreNotUsable = "flag data: more flag set files are not usable than this log names; /info lists the first ones"
 	msgFileRecovered = "flag data: a file of a flag set is not failing any more"
+	msgSetValid      = "flag data: a flag set file that was reported is valid again"
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
@@ -129,6 +130,9 @@ type Consumer struct {
 	passed      map[string]map[flagID]int
 	trees       map[string]heldTree // the trees of the flag files that passed in this pass, for the builder
 	loggedInval map[string]struct{}
+	// settling is the invalid flag set file problems that one complete pass has seen and no log has told yet: it is
+	// told when the next complete pass finds the same problem of the file (see [Consumer.noteInvalid]).
+	settling map[string]struct{}
 	// failingFiles is by the flag set file that holds them: the files of served flag sets that fall back to their last
 	// good content.
 	failingFiles   map[string]flagsource.Ref
@@ -525,10 +529,6 @@ func (c *Consumer) prunePassed() {
 		}
 	}
 }
-
-// identity is what tells the content of the flag set file apart for the log: stable while the content is, whatever the
-// modification time says (a server may stamp the time of the request). Empty when the source gave no marker.
-func (u *unit) identity() string { return u.content }
 
 func (c *Consumer) onSet(event *flagsource.Event) {
 	unt := c.touch(event.Set)
@@ -1139,14 +1139,14 @@ func (c *Consumer) dispatchApply(
 	}
 }
 
-// problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem, never
-// the wording of the reason (it may change while the problem stays). For invalid content the identity of the content
-// of the file is part of it (see [unit.identity]): the same file with other content and still broken is told once
-// more; a source that gives no marker has no identity, and the file and kind alone are the key.
-func problemKey(prob *Problem, versions map[string]string) string {
+// problemKey is what tells a problem of a flag set file apart for the log: the file and the kind of the problem. For
+// invalid content the words of the reason are part of it, never the content of the file: a tool that rewrites the file
+// on every cycle (a stamp, a counter) with the same rule broken is one problem, told once; another rule broken, or
+// another wording of the problem, is told once more.
+func problemKey(prob *Problem) string {
 	key := prob.File + "\x00" + string(prob.Kind)
-	if prob.Kind == ProblemInvalid && versions[prob.File] != "" {
-		key += "\x00" + versions[prob.File]
+	if prob.Kind == ProblemInvalid {
+		key += "\x00" + prob.Reason
 	}
 
 	return key
@@ -1167,18 +1167,8 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 		return
 	}
 
-	versions := make(map[string]string, len(c.units))
-	for _, unt := range c.units {
-		versions[unt.label] = unt.identity()
-	}
-
-	next := make(map[string]struct{}, len(c.lastInvalid))
-
-	for key := range c.loggedInval {
-		if file, _, _ := strings.Cut(key, "\x00"); c.isHeld(file) {
-			next[key] = struct{}{}
-		}
-	}
+	next := c.keepHeld(c.loggedInval, len(c.lastInvalid))
+	settling := c.keepHeld(c.settling, len(c.lastInvalid))
 
 	var fresh []*Problem
 
@@ -1188,10 +1178,17 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 			continue
 		}
 
-		key := problemKey(prob, versions)
+		key := problemKey(prob)
 		if _, told := c.loggedInval[key]; told {
 			next[key] = struct{}{}
 
+			continue
+		}
+
+		// an invalid file is told when a second complete pass finds the same problem in it, whatever its content:
+		// tools write the flag set file and its flag files one after the other, and a pass between the two writes is
+		// no reason to tell
+		if c.stillSettling(prob, key, settling) {
 			continue
 		}
 
@@ -1207,7 +1204,7 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 			continue
 		}
 
-		next[problemKey(prob, versions)] = struct{}{}
+		next[problemKey(prob)] = struct{}{}
 
 		c.tellProblem(ctx, prob)
 	}
@@ -1218,9 +1215,71 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 	}
 
 	c.lastMore = more
+	c.noteSetsValidAgain(ctx, next)
 	c.loggedInval = next
+	c.settling = settling
 
 	c.noteRecoveredFiles(ctx)
+}
+
+// keepHeld copies the entries of the files in a place that is not complete: they are not judged, what was known about
+// them stays.
+func (c *Consumer) keepHeld(from map[string]struct{}, size int) map[string]struct{} {
+	out := make(map[string]struct{}, size)
+
+	for key := range from {
+		if file, _, _ := strings.Cut(key, "\x00"); c.isHeld(file) {
+			out[key] = struct{}{}
+		}
+	}
+
+	return out
+}
+
+// stillSettling records that this pass saw the invalid content of the problem, and says whether that is the first pass
+// that did: then it is not told yet.
+func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]struct{}) bool {
+	if prob.Kind != ProblemInvalid {
+		return false
+	}
+
+	_, seen := c.settling[key]
+	settling[key] = struct{}{}
+
+	return !seen
+}
+
+// noteSetsValidAgain tells, once, that a flag set file that was told invalid is valid now: its content was fixed. A
+// file that left, or that is in a place that is not complete, is not told.
+func (c *Consumer) noteSetsValidAgain(ctx context.Context, next map[string]struct{}) {
+	for key := range c.loggedInval {
+		file, rest, _ := strings.Cut(key, "\x00")
+		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) {
+			continue
+		}
+
+		if _, still := next[key]; still || c.isHeld(file) {
+			continue
+		}
+
+		if !c.hasInvalid(file) && c.hasUnit(file) {
+			c.log.LogAttrs(ctx, slog.LevelInfo, msgSetValid, slog.String("file", file))
+		}
+	}
+}
+
+func (c *Consumer) hasInvalid(file string) bool {
+	return slices.ContainsFunc(c.lastInvalid, func(p Problem) bool { return p.File == file })
+}
+
+func (c *Consumer) hasUnit(file string) bool {
+	for _, unt := range c.units {
+		if unt.label == file {
+			return true
+		}
+	}
+
+	return false
 }
 
 // noteRecoveredFiles tells, once, that a file of a flag set does not fall back to its last good content any more: it
@@ -1259,6 +1318,13 @@ func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
 		slog.String("file", prob.File),
 		slog.String("reason", prob.Reason),
 		slog.Bool("keptPrevious", prob.KeptPrevious),
+		slog.String("serving", servingOf(prob)),
+	}
+
+	for _, unt := range c.units {
+		if unt.label == prob.File && unt.claims != nil && unt.claims.name != "" {
+			attrs = append(attrs, slog.String("flagSet", unt.claims.name))
+		}
 	}
 
 	if prob.Kind == ProblemLost {
@@ -1269,6 +1335,15 @@ func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
 	}
 
 	c.log.LogAttrs(ctx, slog.LevelWarn, msgNotUsable, attrs...)
+}
+
+// servingOf says what the relay does with the flag set while its file is not usable.
+func servingOf(prob *Problem) string {
+	if prob.KeptPrevious {
+		return "the flag set keeps serving its last good version"
+	}
+
+	return "the flag set is not served until the file is fixed"
 }
 
 func (c *Consumer) isHeld(file string) bool {
