@@ -51,7 +51,7 @@ func Serve(tb testing.TB) string {
 				defer func() { _ = conn.Close() }()
 
 				if tlsConn, ok := conn.(*tls.Conn); ok {
-					_ = tlsConn.Handshake()
+					_ = tlsConn.HandshakeContext(tb.Context())
 				}
 			}()
 		}

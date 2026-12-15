@@ -618,6 +618,18 @@ func (c *Connections) dialContext(ctx context.Context, conn *connection) (contex
 	}
 }
 
+// logStuckDial says, once for the call, that the dialer call of an earlier attempt has not returned: no second call
+// piles up behind it. A call that runs past its bound is a dialer that ignores its context.
+func (c *Connections) logStuckDial(ctx context.Context, name string, conn *connection) {
+	start := conn.callStart.Load()
+	if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
+		conn.stuckLogged.CompareAndSwap(false, true) {
+		c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
+			slog.String("connection", name), slog.String("kind", conn.kind),
+			slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
+	}
+}
+
 // dial connects one connection and keeps the client.
 func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	dialCtx, cancel := c.dialContext(ctx, conn)
@@ -625,15 +637,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	res := dialUntil(dialCtx, conn)
 	if errors.Is(res.err, errDialRunning) {
-		// the dialer call of an earlier attempt has not returned: no second call piles up behind it. A call that
-		// runs past its bound is a dialer that ignores its context: say so once for that call.
-		start := conn.callStart.Load()
-		if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
-			conn.stuckLogged.CompareAndSwap(false, true) {
-			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
-				slog.String("connection", name), slog.String("kind", conn.kind),
-				slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
-		}
+		c.logStuckDial(ctx, name, conn)
 
 		return
 	}

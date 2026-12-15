@@ -43,6 +43,6 @@ func (c *ConnectionChecks) Describe(ch chan<- *prom.Desc) { c.gauge.Describe(ch)
 func (c *ConnectionChecks) Collect(ch chan<- prom.Metric) { c.gauge.Collect(ch) }
 
 // Record sets the series of one result.
-func (c *ConnectionChecks) Record(res connectcheck.Result) {
+func (c *ConnectionChecks) Record(res *connectcheck.Result) {
 	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, res.Result).Set(1)
 }

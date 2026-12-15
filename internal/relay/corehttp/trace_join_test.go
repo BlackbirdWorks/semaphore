@@ -419,7 +419,7 @@ type joinRow struct {
 }
 
 // run sends a request to a rig built for the row and checks the spans of its trace.
-func (tt joinRow) run(t *testing.T, bulk bool) {
+func (tt *joinRow) run(t *testing.T, bulk bool) {
 	t.Helper()
 
 	server, evaluation := joinSingleServer, spanFlagEvaluation

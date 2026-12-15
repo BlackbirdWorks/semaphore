@@ -103,7 +103,7 @@ func (c *Core) Run(ctx context.Context) error {
 func (c *Core) runConnectionChecks(ctx context.Context) {
 	ctx = logctx.With(ctx, logctx.Component(c.log, "connectioncheck"))
 
-	var record func(connectcheck.Result)
+	var record func(*connectcheck.Result)
 	if c.checkMetric != nil {
 		record = c.checkMetric.Record
 	}

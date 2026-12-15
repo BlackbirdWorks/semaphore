@@ -3,6 +3,7 @@ package redisstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -23,13 +24,13 @@ func (s *Store) Check(ctx context.Context) error {
 
 		switch {
 		case strings.HasPrefix(text, "NOPERM"):
-			return connectcheck.Fail(connectcheck.ClassPermission)
+			return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassPermission))
 		case refused(text):
-			return connectcheck.Fail(connectcheck.ClassAuth)
+			return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassAuth))
 		}
 
-		return connectcheck.FailBecause(connectcheck.ClassOther, err)
+		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOther, err))
 	}
 
-	return connectcheck.FailBecause(connectcheck.Classify(err), err)
+	return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.Classify(err), err))
 }

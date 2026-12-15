@@ -55,7 +55,7 @@ type Result struct {
 // failure
 // is a warning and never an error of Run. The logger is the one of ctx. record, when not nil, gets each result. Run
 // returns when every check ended or ctx is done; it logs nothing after ctx is done.
-func Run(ctx context.Context, targets []Target, record func(Result)) {
+func Run(ctx context.Context, targets []Target, record func(*Result)) {
 	var (
 		wg      sync.WaitGroup
 		mu      sync.Mutex
@@ -75,7 +75,7 @@ func Run(ctx context.Context, targets []Target, record func(Result)) {
 			mu.Unlock()
 
 			if record != nil {
-				record(res)
+				record(&res)
 			}
 		})
 	}

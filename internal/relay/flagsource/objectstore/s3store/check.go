@@ -3,6 +3,7 @@ package s3store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -19,7 +20,7 @@ import (
 func (s *Store) Check(ctx context.Context) error {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
-		return connectcheck.FailBecause(connectcheck.ClassOther, err)
+		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOther, err))
 	}
 
 	_, err = client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)})
@@ -27,7 +28,7 @@ func (s *Store) Check(ctx context.Context) error {
 		return nil
 	}
 
-	return connectcheck.FailBecause(classOf(err), err)
+	return fmt.Errorf("connection check: %w", connectcheck.FailBecause(classOf(err), err))
 }
 
 func classOf(err error) connectcheck.Class {

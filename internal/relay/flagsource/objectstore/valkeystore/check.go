@@ -17,7 +17,7 @@ import (
 func (s *Store) Check(ctx context.Context) error {
 	client, err := s.rawConn(ctx)
 	if errors.Is(err, dialkit.ErrCredentials) {
-		return connectcheck.Fail(connectcheck.ClassAuth)
+		return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassAuth))
 	}
 
 	if err != nil {
@@ -32,18 +32,18 @@ func (s *Store) Check(ctx context.Context) error {
 	if reply, replied := replyOf(err); replied {
 		if refused(reply.Error()) {
 			if strings.HasPrefix(reply.Error(), "NOPERM") {
-				return connectcheck.Fail(connectcheck.ClassPermission)
+				return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassPermission))
 			}
 
-			return connectcheck.Fail(connectcheck.ClassAuth)
+			return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassAuth))
 		}
 
-		return connectcheck.FailBecause(connectcheck.ClassOther, err)
+		return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOther, err))
 	}
 
 	if errors.Is(err, context.DeadlineExceeded) {
-		return connectcheck.Fail(connectcheck.ClassTimeout)
+		return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassTimeout))
 	}
 
-	return connectcheck.FailBecause(connectcheck.Classify(err), err)
+	return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.Classify(err), err))
 }

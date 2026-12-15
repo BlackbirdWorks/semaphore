@@ -29,7 +29,7 @@ const exporterACL = "~semaphore:usage:* -@all +multi +exec +discard +hincrby +ex
 	"+persist +set +get"
 
 // TestDocker_ValkeyExporter_StartupCheckAndStateLines: one real Valkey, users with different ACLs; the startup check
-// line names what is wrong, and the state lines of the flush tell the first delivery, the failure once and the recovery.
+// line names what is wrong, and the state lines of the flush tell the first delivery, the failure once, the recovery.
 func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +41,7 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 
 	password := testsecret.Decode("cGFzc3dvcmQtb2YtdGhlLXRlc3Q=")
 
-	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", "relay", "on", ">"+password).
+	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", userRelay, "on", ">"+password).
 		Args(strings.Fields(exporterACL)...).Build()).Error())
 	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", "pingonly", "on", ">"+password,
 		"~*", "-@all", "+ping").Build()).Error())
@@ -58,34 +58,34 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 		tls       bool
 		untrusted bool
 	}{
-		{name: "working", addr: server.Addrs[0], user: "relay", password: password},
+		{name: "working", addr: server.Addrs[0], user: userRelay, password: password},
 		{
-			name: "wrong password", addr: server.Addrs[0], user: "relay", password: password + "x",
+			name: "wrong password", addr: server.Addrs[0], user: userRelay, password: password + "x",
 			wantClass: connectcheck.ClassAuth,
 		},
 		{
 			name: "acl without transactions", addr: server.Addrs[0], user: "pingonly", password: password,
 			wantClass: connectcheck.ClassPermission,
 		},
-		{name: "redis exporter working", addr: server.Addrs[0], user: "relay", password: password, kind: "redis"},
+		{name: "redis exporter working", addr: server.Addrs[0], user: userRelay, password: password, kind: kindRedis},
 		{
-			name: "redis exporter wrong password", addr: server.Addrs[0], user: "relay", password: password + "x",
-			kind: "redis", wantClass: connectcheck.ClassAuth,
+			name: "redis exporter wrong password", addr: server.Addrs[0], user: userRelay, password: password + "x",
+			kind: kindRedis, wantClass: connectcheck.ClassAuth,
 		},
 		{
-			name: "plaintext server answered by a tls client", addr: server.Addrs[0], user: "relay", password: password,
+			name: "plaintext server answered by a tls client", addr: server.Addrs[0], user: userRelay, password: password,
 			tls: true, wantClass: connectcheck.ClassTLS,
 		},
 		{
-			name: "certificate the client does not trust", user: "relay", password: password, tls: true,
+			name: "certificate the client does not trust", user: userRelay, password: password, tls: true,
 			untrusted: true, wantClass: connectcheck.ClassTLS,
 		},
 		{
-			name: "refused", addr: "127.0.0.1:1", user: "relay", password: password,
+			name: "refused", addr: "127.0.0.1:1", user: userRelay, password: password,
 			wantClass: connectcheck.ClassRefused,
 		},
 		{
-			name: "dns", addr: "no-such-host.invalid:6379", user: "relay", password: password,
+			name: "dns", addr: "no-such-host.invalid:6379", user: userRelay, password: password,
 			wantClass: connectcheck.ClassDNS,
 		},
 	}
@@ -98,7 +98,7 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 				tt.addr = untrustedtls.Serve(t)
 			}
 
-			kind := "valkey"
+			kind := kindValkey
 			if tt.kind != "" {
 				kind = tt.kind
 			}
@@ -116,8 +116,8 @@ exporters:
 `, tt.addr, tt.user, "", tlsText, kind, singleClient(kind)), map[string]string{"VK_PASS": tt.password})
 
 			runtime := events.NewRuntime(&events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
-			_, err := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
-			require.NoError(t, err)
+			_, reloadErr := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
+			require.NoError(t, reloadErr)
 
 			t.Cleanup(func() {
 				_, shutErr := runtime.Shutdown(context.WithoutCancel(t.Context()))
@@ -138,7 +138,7 @@ exporters:
 
 			want := map[string]any{
 				"use": "exporter", "exporter": "usage-out", "exporterKind": kind, "checked": checkedOf(kind),
-				"connection": "store", "kind": kind, "endpoint": tt.addr,
+				"connection": "store", labelKind: kind, "endpoint": tt.addr,
 			}
 
 			if tt.wantClass == "" {
@@ -173,7 +173,7 @@ func TestDocker_ValkeyExporter_StateLines(t *testing.T) {
 
 	password := testsecret.Decode("cGFzc3dvcmQtb2YtdGhlLXRlc3Q=")
 	acl := func(on string) {
-		require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", "relay", on, ">"+password).
+		require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", userRelay, on, ">"+password).
 			Args(strings.Fields(exporterACL)...).Build()).Error())
 	}
 
@@ -200,18 +200,18 @@ exporters:
 	require.NoError(t, defs[0].Config.Exporter.Export(ctx, batch))
 	assert.Equal(t, 1, logs.FilterMessage("the exporter delivered its first batch").Len(), "told once")
 
-	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", "relay", "resetpass", ">"+password,
+	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", userRelay, "resetpass", ">"+password,
 		"-@all", "+ping").Build()).Error())
-	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("CLIENT", "KILL", "USER", "relay").Build()).Error())
+	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("CLIENT", "KILL", "USER", userRelay).Build()).Error())
 
 	for range 1000 {
-		assert.Error(t, defs[0].Config.Exporter.Export(ctx, batch))
+		require.Error(t, defs[0].Config.Exporter.Export(ctx, batch))
 	}
 
 	failing := logs.FilterMessageSnippet("kept for the next flush")
 	assert.Equal(t, 1, failing.Len(), "1,000 failing flushes are told once")
 
-	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", "relay", "on", "reset", "on",
+	require.NoError(t, admin.Do(t.Context(), admin.B().Arbitrary("ACL", "SETUSER", userRelay, "on", "reset", "on",
 		">"+password).Args(strings.Fields(exporterACL)...).Build()).Error())
 	require.NoError(t, defs[0].Config.Exporter.Export(ctx, batch))
 	assert.Equal(t, 1, logs.FilterMessageSnippet("exports again").Len(), "the recovery is told once")
@@ -221,7 +221,7 @@ exporters:
 }
 
 func singleClient(kind string) string {
-	if kind == "valkey" {
+	if kind == kindValkey {
 		return ", forceSingleClient: true"
 	}
 
@@ -229,7 +229,7 @@ func singleClient(kind string) string {
 }
 
 func checkedOf(kind string) string {
-	if kind == "redis" {
+	if kind == kindRedis {
 		return "connect"
 	}
 

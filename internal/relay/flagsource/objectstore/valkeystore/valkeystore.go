@@ -193,16 +193,16 @@ func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, er
 // call of the dialer at a time, whatever number of reads wait for it; a read stops waiting at the end of its own
 // context, and a client that is made after the store was closed is closed.
 func (s *Store) conn(ctx context.Context) (*connection, error) {
-	client, err := s.rawConn(ctx)
+	conn, err := s.rawConn(ctx)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
 
-	return &connection{Client: client}, nil
+	return conn, nil
 }
 
 // rawConn is [Store.conn] without the classification of the error: the check reads the class of the failure from it.
-func (s *Store) rawConn(ctx context.Context) (valkey.Client, error) {
+func (s *Store) rawConn(ctx context.Context) (*connection, error) {
 	s.mu.Lock()
 
 	switch {
@@ -215,7 +215,7 @@ func (s *Store) rawConn(ctx context.Context) (valkey.Client, error) {
 
 		s.mu.Unlock()
 
-		return client, nil
+		return &connection{Client: client}, nil
 	}
 
 	call := s.dialing
@@ -234,9 +234,9 @@ func (s *Store) rawConn(ctx context.Context) (valkey.Client, error) {
 			return nil, call.err
 		}
 
-		return call.client, nil
+		return &connection{Client: call.client}, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("valkey store: %w", ctx.Err())
 	}
 }
 

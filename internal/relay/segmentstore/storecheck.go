@@ -153,10 +153,10 @@ func (c *connection) probed(err error) {
 
 func failure(err error) error {
 	if errors.Is(err, dialkit.ErrCredentials) {
-		return connectcheck.Fail(connectcheck.ClassAuth)
+		return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassAuth))
 	}
 
-	return connectcheck.FailBecause(connectcheck.ClassOf(err), err)
+	return fmt.Errorf("connection check: %w", connectcheck.FailBecause(connectcheck.ClassOf(err), err))
 }
 
 // observe tells the state changes of the connection from the result of a call (a lookup, a snapshot pull): the first

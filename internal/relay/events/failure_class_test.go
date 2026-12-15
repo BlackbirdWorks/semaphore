@@ -18,6 +18,13 @@ import (
 
 // The failure line of a usage exporter names the class of what went wrong (refused, dns), not "other": the class
 // survives the engine, which keeps the text of the failure fixed.
+const (
+	kindRedis   = "redis"
+	kindValkey  = "valkey"
+	wantRefused = "refused"
+	userRelay   = "relay"
+)
+
 func TestUsageExporterFailureLineNamesTheClass(t *testing.T) {
 	t.Parallel()
 
@@ -34,9 +41,9 @@ func TestUsageExporterFailureLineNamesTheClass(t *testing.T) {
 		address string
 		want    string
 	}{
-		{name: "valkey refused", kind: "valkey", address: refused, want: "refused"},
-		{name: "valkey dns", kind: "valkey", address: "no-such-host.invalid:6379", want: "dns"},
-		{name: "redis refused", kind: "redis", address: refused, want: "refused"},
+		{name: "valkey refused", kind: kindValkey, address: refused, want: wantRefused},
+		{name: "valkey dns", kind: kindValkey, address: "no-such-host.invalid:6379", want: "dns"},
+		{name: "redis refused", kind: kindRedis, address: refused, want: wantRefused},
 	}
 
 	for _, tt := range tests {
@@ -51,9 +58,9 @@ exporters:
 `, tt.kind, tt.address, tt.kind), nil)
 
 			used := time.Date(2099, time.December, 1, 12, 0, 0, 0, time.UTC)
-			defs, err := events.Builder{Secrets: opts, Now: func() time.Time { return used }}.Exporters(
+			defs, buildErr := events.Builder{Secrets: opts, Now: func() time.Time { return used }}.Exporters(
 				t.Context(), events.SpecsFrom(cfg))
-			require.NoError(t, err)
+			require.NoError(t, buildErr)
 			require.Len(t, defs, 1)
 
 			logger, logs := slogutil.NewObserver(slog.LevelInfo)

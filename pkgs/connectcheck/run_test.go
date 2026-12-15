@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
-	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"strings"
@@ -21,6 +21,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+// testError is an error with a text that the test builds.
+type testError string
+
+func (e testError) Error() string { return string(e) }
+
 type syncBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
@@ -30,7 +35,12 @@ func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	n, err := b.buf.Write(p)
+	if err != nil {
+		return n, fmt.Errorf("buffer: %w", err)
+	}
+
+	return n, nil
 }
 
 func (b *syncBuffer) String() string {
@@ -85,12 +95,12 @@ func TestRunOutcomes(t *testing.T) {
 			want:  `error=auth`,
 		},
 		"other": {
-			check: func(context.Context) error { return errors.New("dial " + secret) },
-			want:  `error=other cause="the check failed (error type *errors.errorString)"`,
+			check: func(context.Context) error { return testError("dial " + secret) },
+			want:  `error=other cause="the check failed (error type connectcheck_test.testError)"`,
 		},
 		"other with a reply code": {
 			check: func(context.Context) error {
-				return connectcheck.FailBecause(connectcheck.ClassOther, errors.New("MOVED 3999 "+secret+":6380"))
+				return connectcheck.FailBecause(connectcheck.ClassOther, testError("MOVED 3999 "+secret+":6380"))
 			},
 			want: `error=other cause="the check failed (reply MOVED)"`,
 		},
@@ -131,7 +141,7 @@ func TestRunHangPastBound(t *testing.T) {
 
 	buf := &syncBuffer{}
 
-	var got []connectcheck.Result
+	var got []*connectcheck.Result
 
 	connectcheck.Run(logged(buf), []connectcheck.Target{{
 		Name: "slow", Kind: "s3", Bound: 20 * time.Millisecond,
@@ -139,7 +149,7 @@ func TestRunHangPastBound(t *testing.T) {
 			<-ctx.Done()
 			return ctx.Err()
 		},
-	}}, func(r connectcheck.Result) { got = append(got, r) })
+	}}, func(r *connectcheck.Result) { got = append(got, r) })
 
 	require.Len(t, got, 1)
 	assert.Equal(t, connectcheck.ResultFailed, got[0].Result)
@@ -179,7 +189,7 @@ func TestRunShutdownIsPromptAndSilent(t *testing.T) {
 func TestClassOfTagKeepsSentinel(t *testing.T) {
 	t.Parallel()
 
-	sentinel := errors.New("store unavailable")
+	sentinel := testError("store unavailable")
 	err := connectcheck.Tag(sentinel, &net.DNSError{Err: "no such host"})
 
 	require.ErrorIs(t, err, sentinel)

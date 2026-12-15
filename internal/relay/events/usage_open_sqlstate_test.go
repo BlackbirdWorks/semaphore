@@ -47,7 +47,7 @@ func TestRuntime_UsageReader_OpenFailureLogsTheReplyCode(t *testing.T) {
 			want: pgLine + "unavailable sqlstate=42P01\n" + pgLine + "unavailable sqlstate=42501\n"},
 		{name: "a reply after an outage is a record", kind: kindPG, steps: []error{errRefused, missing},
 			want: pgLine + "unavailable\n" + pgLine + "unavailable sqlstate=42P01\n"},
-		{name: "a key-value reply word", kind: "redis", steps: []error{word, word},
+		{name: "a key-value reply word", kind: kindRedis, steps: []error{word, word},
 			want: redisLine + "unavailable reply=NOPERM\n"},
 		{name: "a mongodb server code", kind: "mongodb", steps: []error{unauthorized, unauthorized},
 			want: mongoLine + "unavailable mongocode=13\n"},
