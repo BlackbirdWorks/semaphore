@@ -104,11 +104,15 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 	return rig
 }
 
-// close closes the client and lets the delayed refresh of its topology (valkey-go sleeps up to 5 s between two tries)
-// run out on the clock of the bubble, so that no goroutine outlives the test.
+// close closes the client and lets the delayed refreshes of its topology run out on the clock of the bubble, so that no
+// goroutine outlives the test. valkey-go sleeps up to 5 s before a refresh and a refresh that fails can ask for the next
+// one, so one wait of two delays left a refresh asleep in about one run in two thousand: the wait covers five.
 func (r *shardRig) close() {
 	r.client.Close()
-	time.Sleep(11 * time.Second)
+
+	for range 5 {
+		time.Sleep(6 * time.Second)
+	}
 }
 
 // dial opens the connection to a node: in memory, and on the first shard slowly (or not at all) when it is told to.
