@@ -2,8 +2,8 @@
 // node, a sentinel set or a cluster. The writer never closes the client.
 //
 // The client must have MaxRetries -1 (no retries): the writer counts what each command changed, and a pipeline that
-// the client sends again after a lost reply is counted as zero, so a change that was made goes unannounced. The adapter
-// does not own the client, but [New] refuses a *redis.Client (also one made by redis.NewFailoverClient) or a
+// the client sends again after a lost reply is counted as zero, so a change that was made goes unannounced. The
+// adapter does not own the client, but [New] refuses a *redis.Client (also one made by redis.NewFailoverClient) or a
 // *redis.ClusterClient that would resend; it cannot see the options of another kind of client (a ring, a wrapper) and
 // takes it on trust. Give it a client that is instrumented (the redisotel package of go-redis) and every command is a
 // client span.
@@ -504,6 +504,55 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}, true, nil
 }
 
+// Put implements [store.Store]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check
+// of the lock.
+func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	if ref.Layout == store.LayoutKeys {
+		keys := make([]string, len(ids))
+		for i, id := range ids {
+			keys[i] = ref.Key + id
+		}
+
+		var total int64
+
+		for chunk := range slices.Chunk(keys, keysChunk) {
+			done, err := s.writeKeys(ctx, chunk, remove)
+			total += done
+
+			if err != nil {
+				return total, err
+			}
+		}
+
+		return total, nil
+	}
+
+	var (
+		changed int64
+		err     error
+	)
+
+	if remove {
+		changed, err = s.client.SRem(ctx, ref.Key, anys(ids)...).Result()
+	} else {
+		changed, err = s.client.SAdd(ctx, ref.Key, anys(ids)...).Result()
+	}
+
+	if err != nil {
+		if remove {
+			return 0, storeErr("SREM", err)
+		}
+
+		return 0, storeErr("SADD", err)
+	}
+
+	return changed, nil
+}
+
 // countKeys counts the member keys with SCAN, up to limit, leaving the control keys out before they count toward the
 // limit, as a scan does.
 func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64, bool, error) {
@@ -536,9 +585,9 @@ var errCounted = errors.New("counted")
 const keysChunk = 500
 
 // applyKeys writes the member keys in chunks of [keysChunk], each preceded by a strict check of the lock with its own
-// script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than each
-// other), and a script may only touch keys of one slot, so no single step covers both. The window that is left is the
-// one request in flight.
+// script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than
+// each other), and a script may only touch keys of one slot, so no single step covers both. The window that is left is
+// the one request in flight.
 func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
 	lock, err := keysOf(ref, change.Token)
 	if err != nil {
@@ -610,8 +659,8 @@ func (s *Store) writeKeys(ctx context.Context, keys []string, remove bool) (int6
 	return created, nil
 }
 
-// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one slot
-// in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
+// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one
+// slot in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
 // segment whose set key and metadata key were given other hash tags) no script can span them: the lock is renewed
 // strictly with a command of its own right before the write, which leaves a window of that one command.
 func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*segmentadmin.Guard, error) {
@@ -638,4 +687,14 @@ func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*
 	guard.Unchecked = true
 
 	return guard, nil
+}
+
+// anys gives ids as the arguments of a go-redis command.
+func anys(ids []string) []any {
+	out := make([]any, len(ids))
+	for i, id := range ids {
+		out[i] = id
+	}
+
+	return out
 }
