@@ -58,7 +58,7 @@ func sqsSink(t *testing.T) *eventSink {
 	srv := gopherstack.Connect(t)
 	transport := &http.Transport{}
 	cfg := srv.MustAwsConfig(t)
-	cfg.HTTPClient = &http.Client{Transport: transport}
+	cfg.HTTPClient = gopherstack.HTTPClient(transport)
 	client := sqs.NewFromConfig(cfg)
 
 	created, err := client.CreateQueue(t.Context(), &sqs.CreateQueueInput{
@@ -295,7 +295,7 @@ func kinesisSink(t *testing.T) *eventSink {
 	srv := gopherstack.Connect(t)
 	transport := &http.Transport{}
 	cfg := srv.MustAwsConfig(t)
-	cfg.HTTPClient = &http.Client{Transport: transport}
+	cfg.HTTPClient = gopherstack.HTTPClient(transport)
 	client := kinesis.NewFromConfig(cfg)
 	stream := gopherstack.UniqueName(t, "fleet")
 
