@@ -51,6 +51,9 @@ func TestResolver_Contains_ManyWaitersOfOneBlockedCallEndTogether(t *testing.T) 
 		}
 
 		wg.Wait()
+		// the waiters ended at the timeout; the resolver marks the call overdue in a goroutine of its own, which may
+		// not have run yet: wait until every goroutine of the bubble is blocked before the status is read
+		synctest.Wait()
 
 		require.Len(t, errs, waiters)
 

@@ -25,6 +25,7 @@ type EventAccelerator struct {
 	polls    *prom.Desc
 	errors   *prom.Desc
 	deletes  *prom.Desc
+	restarts *prom.Desc
 	up       *prom.Desc
 }
 
@@ -61,6 +62,13 @@ func NewEventAccelerator(
 		deletes: prom.NewDesc(name("delete_errors_total"),
 			"Deletes of messages from the event accelerator queue that failed; the messages come back after the "+
 				"visibility timeout and the polling of the flag set files is not affected.", nil, constLabels),
+		restarts: prom.NewDesc(
+			name("restarts_total"),
+			"Times the event accelerator started again after a failure inside it (a panic); the polling of the flag set "+
+				"files is not affected.",
+			nil,
+			constLabels,
+		),
 		up: prom.NewDesc(
 			name("up"),
 			"1 while the event accelerator queue answers (listening or degraded), 0 otherwise; the relay is ready either way.",
@@ -87,6 +95,8 @@ func (e *EventAccelerator) Describe(descs chan<- *prom.Desc) {
 
 	descs <- e.deletes
 
+	descs <- e.restarts
+
 	descs <- e.up
 }
 
@@ -105,6 +115,8 @@ func (e *EventAccelerator) Collect(metrics chan<- prom.Metric) {
 	metrics <- prom.MustNewConstMetric(e.errors, prom.CounterValue, float64(status.ReceiveErrors))
 
 	metrics <- prom.MustNewConstMetric(e.deletes, prom.CounterValue, float64(status.DeleteErrors))
+
+	metrics <- prom.MustNewConstMetric(e.restarts, prom.CounterValue, float64(status.Restarts))
 
 	up := 0.0
 	if status.State == eventaccel.StateListening || status.State == eventaccel.StateDegraded {
