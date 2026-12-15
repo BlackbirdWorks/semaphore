@@ -2,6 +2,7 @@ package flagspec_test
 
 import (
 	"encoding/json/v2"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -118,6 +119,13 @@ func readForms(t *testing.T, text string) map[string]formRead {
 	return out
 }
 
+// dateShape is the documented forms of a date, written apart from the parser: a day, or a day and a time (with a
+// space or a T) with optional fractional seconds, and a zone (Z or an offset) only behind a T.
+var dateShape = regexp.MustCompile(
+	`^\d{4}-\d{2}-\d{2}$|^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,9})?$|` +
+		`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$`,
+)
+
 // FuzzDateForms: the same text is the same instant, or the same refusal, in a JSON string, a YAML string, a quoted TOML
 // string and the plain parser: no format reads a date that another one refuses. A date is in UTC, in the years 0 to
 // 9999.
@@ -150,6 +158,7 @@ func FuzzDateForms(f *testing.F) {
 		}
 
 		if wantErr == nil {
+			assert.Regexp(t, dateShape, text, "a text outside the documented forms was read as a date")
 			assert.Equal(t, time.UTC, want.Location())
 			assert.GreaterOrEqual(t, want.Year(), 0)
 			assert.LessOrEqual(t, want.Year(), 9999)

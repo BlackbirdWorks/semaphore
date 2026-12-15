@@ -3,6 +3,7 @@ package storekit_test
 import (
 	"encoding/base64"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -116,6 +117,13 @@ func FuzzParseBaseURL(f *testing.F) {
 		assert.NotEmpty(t, got.Hostname())
 		assert.Nil(t, got.User)
 		assert.Empty(t, got.RawQuery+got.Fragment)
+
+		if got.Port() != "" {
+			port, portErr := strconv.ParseUint(got.Port(), 10, 16)
+			require.NoError(t, portErr, "the port of an accepted URL is a port number")
+			assert.NotZero(t, port, "port 0 can not be dialled")
+		}
+
 		assert.False(t, strings.ContainsFunc(raw, isControl), "control byte: %q", raw)
 		require.NoError(
 			t,
