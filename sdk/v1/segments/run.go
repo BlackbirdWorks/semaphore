@@ -2,6 +2,7 @@ package segments
 
 import (
 	"errors"
+	"sync"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -32,6 +33,8 @@ type run struct {
 	token   string
 	pend    markState
 	chunk   []string
+	mu      sync.Mutex // guards the fields that the workers of a streamed call change: rep, planned, out, hold, pend
+	cbMu    sync.Mutex // serialises the batch results of a streamed call
 	stale   int64
 	kind    modeState
 	out     sendState

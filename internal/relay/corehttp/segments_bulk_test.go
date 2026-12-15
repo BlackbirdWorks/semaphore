@@ -98,17 +98,21 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			rig.publish(t)
 			rig.poll(t)
 
-			require.EventuallyWithT(t, func(collect *assert.CollectT) {
-				info, code, err := tryInfo(t.Context(), rig.v2)
-				if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, code) ||
-					!assert.NotNil(collect, info) {
-					return
-				}
+			awaitConnected := func() {
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					info, code, err := tryInfo(t.Context(), rig.v2)
+					if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, code) ||
+						!assert.NotNil(collect, info) {
+						return
+					}
 
-				if assert.Len(collect, info.SegmentStores, 1) {
-					assert.Equal(collect, "connected", info.SegmentStores[0].State)
-				}
-			}, waitBound, time.Millisecond)
+					if assert.Len(collect, info.SegmentStores, 1) {
+						assert.Equal(collect, "connected", info.SegmentStores[0].State)
+					}
+				}, waitBound, time.Millisecond)
+			}
+
+			awaitConnected()
 
 			started := time.Now()
 			code, header, body := do(t, http.MethodPost, rig.url+tt.path, tt.body, keyHeader(tenantKey))
@@ -130,6 +134,10 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			// same, and the first answer of a healthy store is a 200 with a new tag.
 			tag := header.Get("ETag")
 			require.NotEmpty(t, tag)
+
+			// the timed-out lookups of the first request can leave the connection to the store reopening: a request in
+			// that window cannot send its lookups, which is the answer of a store that is not reachable, not a defect
+			awaitConnected()
 
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)

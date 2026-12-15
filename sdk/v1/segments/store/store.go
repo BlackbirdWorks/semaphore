@@ -209,6 +209,11 @@ type Writer interface {
 	// once it is released and before the first writer records its change: the count that [Writer.WriteMeta] records is
 	// taken at the write, so it stays true, but the order of the two records is not guaranteed.
 	Replace(ctx context.Context, ref *Ref, rep *Replacement) (writes int64, err error)
+	// Put adds the ids to the segment (or removes them) with no check of the lock, and returns how many were new (or
+	// removed). It is the write of a streamed call that holds no lock while its batches run: two writers may both Put,
+	// and each id ends as the last of them left it. A store that cannot write without a lock returns
+	// [ErrNoUnlockedWrite].
+	Put(ctx context.Context, ref *Ref, ids []string, remove bool) (changed int64, err error)
 	// Announce writes a value to the version key that the relays watch, if the lease holds a live lock.
 	Announce(ctx context.Context, lease *Lease, key, value string) error
 	// WriteMeta records a change in one step: the version grows by one and the other fields are set. It returns the
@@ -236,6 +241,10 @@ type Store interface {
 // ErrUnsupported is returned by a store for a call that the layout of the segment cannot do: a whole replacement of
 // the keys layout. Every adapter returns this one value.
 var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
+
+// ErrNoUnlockedWrite is returned by a store that cannot write without a lock (see [Writer.Put]): a streamed
+// [segments.Writer.ApplyFrom] needs it, the other calls do not.
+var ErrNoUnlockedWrite = errors.New("segments: this store cannot write without a lock, so it cannot stream a list")
 
 // ErrBadReply is returned when a store answers with something that is not what was asked, for example the wrong number
 // of answers. Every adapter returns this one value, and [segments.ErrBadReply] is the same value.

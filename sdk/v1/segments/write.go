@@ -68,12 +68,18 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 		return r.plan(ctx, ids, remove)
 	}
 
+	r.mu.Lock()
+
 	err = r.markPending(ctx)
+	if err == nil {
+		r.out.sent = true // from here on, a lost reply may hide a batch that was applied
+	}
+
+	r.mu.Unlock()
+
 	if err != nil {
 		return err
 	}
-
-	r.out.sent = true // from here on, a lost reply may hide a batch that was applied
 
 	batches := slices.Collect(slices.Chunk(ids, r.writer.cfg.batch))
 	for i := range batches {
@@ -83,6 +89,10 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 	changed, held, err := r.writer.store.Apply(ctx, &r.seg.ref, &store.Change{
 		Token: r.token, Batches: batches, TTL: r.writer.cfg.lockTTL, Remove: remove,
 	})
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	r.rep.Writes += int64(len(batches))
 
 	if remove {
@@ -113,12 +123,16 @@ func (r *run) apply(ctx context.Context, ids []string, remove bool) error {
 func (r *run) plan(ctx context.Context, ids []string, remove bool) error {
 	fresh := make([]string, 0, len(ids))
 
+	r.mu.Lock()
+
 	for _, id := range ids {
 		if _, again := r.planned[id]; !again {
 			r.planned[id] = struct{}{}
 			fresh = append(fresh, id)
 		}
 	}
+
+	r.mu.Unlock()
 
 	if len(fresh) == 0 {
 		return nil
@@ -132,6 +146,9 @@ func (r *run) plan(ctx context.Context, ids []string, remove bool) error {
 	if len(found) != len(fresh) {
 		return fmt.Errorf("%w: the store answered %d of %d ids", ErrBadReply, len(found), len(fresh))
 	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
 	for _, member := range found {
 		switch {
@@ -220,48 +237,12 @@ func (r *run) nextRecord(ctx context.Context, src source) (segmentadmin.Record, 
 	return rec, nil
 }
 
-// applyAll reads the list and applies it in batches, without reading the store.
+// applyAll reads the list and applies it in batches, up to the concurrency of the writer at once, without reading the
+// store: at most one batch for each worker (and the one that is being filled) is in memory.
 func (r *run) applyAll(ctx context.Context, src source, remove bool) error {
-	size := r.writer.cfg.batch * r.writer.cfg.pipeline
-
-	flush := func() error {
-		err := r.apply(ctx, r.chunk, remove)
-		r.chunk = r.chunk[:0]
-
-		return err
-	}
-
-	for {
-		rec, err := r.nextRecord(ctx, src)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-
-		if err != nil {
-			return r.partial(ctx, err)
-		}
-
-		r.rep.Read++
-
-		id, reason := r.writer.accept(r.seg, &rec)
-		if reason != "" {
-			r.rep.Rejected.add(reason)
-
-			continue
-		}
-
-		r.rep.Accepted++
-		r.chunk = append(r.chunk, id)
-
-		if len(r.chunk) >= size {
-			err = flush()
-			if err != nil {
-				return r.partial(ctx, err)
-			}
-		}
-	}
-
-	err := flush()
+	err := r.fan(ctx, r.inputBatches(src), func(ctx context.Context, ids []string) error {
+		return r.apply(ctx, ids, remove)
+	})
 	if err != nil {
 		return r.partial(ctx, err)
 	}
