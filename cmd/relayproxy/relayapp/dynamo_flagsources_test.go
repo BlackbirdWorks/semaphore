@@ -269,6 +269,9 @@ func TestE2E_RelayDynamoSourceKeepsFlagsWhileTheTableIsAway(t *testing.T) {
 			assert.True(t, problem.KeptPrevious)
 			assert.Contains(t, problem.Reason, connName+"/"+dynamoFlagKey)
 
+			// a flag file that is missing may be one that a tool has not written yet: the log tells it after a second complete pass
+			rig.tickRound()
+
 			require.True(t, rig.stderr.awaitContains(keptLine), "the log line of the kept flags")
 			require.True(t, rig.stderr.awaitContains(connName+"/"+dynamoFlagKey), "the log line names the file")
 
