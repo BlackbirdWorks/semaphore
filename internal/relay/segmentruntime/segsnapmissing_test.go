@@ -9,9 +9,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-// A snapshot segment follows the missingKey of its own definition, as the docs say: a set that is absent from the store
-// is nobody with notMember, the default, and the lookups go to the failure policy of the segment with unknown (the
-// segment has onError member, so an unknown answer reads as a member). It holds at the first load and after a set that was there is deleted.
+// A snapshot segment follows the missingKey of its own definition, as the docs say: a set that is absent from the
+// store is nobody with notMember (the default), and the lookups go to the failure policy of the segment with unknown
+// (the segment has onError member, so an unknown answer reads as a member). It holds at the first load and after a set
+// that was there is deleted.
 func TestSnapshotSegmentFollowsItsMissingKey(t *testing.T) {
 	t.Parallel()
 

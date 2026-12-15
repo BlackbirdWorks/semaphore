@@ -526,7 +526,7 @@ func TestHandle_Bind(t *testing.T) {
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, readErr, tt.wantErr)
-				assert.NotErrorIs(t, readErr, segment.ErrSegmentMissing)
+				require.NotErrorIs(t, readErr, segment.ErrSegmentMissing)
 				assert.Empty(t, got)
 			}
 
