@@ -1152,6 +1152,6 @@ func TestStore_Counts_WholeSetStops(t *testing.T) {
 
 		_, err := newCountsStore(t, fake).Counts(ctx, setName, store.Hour, hourStart(1), hourStart(2), nil)
 		require.ErrorIs(t, err, context.Canceled)
-		assert.LessOrEqual(t, len(fake.sent()), 40+32, "no new call starts after the cancel, but the ones in flight")
+		assert.LessOrEqual(t, len(fake.sent()), 40+31, "after the cancel only the calls in flight of the other slots follow")
 	})
 }
