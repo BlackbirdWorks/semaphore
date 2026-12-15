@@ -22,7 +22,11 @@ func TestTracing_TrustCaller(t *testing.T) {
 		{name: "left out", doc: "version: 2\n"},
 		{name: "disabled", doc: "version: 2\nobservability: {tracing: {trustCaller: false}}\n"},
 		{name: "on", doc: "version: 2\nobservability: {tracing: {trustCaller: true}}\n", want: true},
-		{name: "a string", doc: "version: 2\nobservability: {tracing: {trustCaller: \"yes\"}}\n", wantErr: "observability.tracing.trustCaller (line 2): invalid value: expected a boolean"},
+		{
+			name:    "a string",
+			doc:     "version: 2\nobservability: {tracing: {trustCaller: \"yes\"}}\n",
+			wantErr: "observability.tracing.trustCaller (line 2): invalid value: expected a boolean",
+		},
 	}
 
 	for _, tt := range tests {

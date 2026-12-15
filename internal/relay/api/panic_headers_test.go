@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -106,7 +107,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 					"Cache-Control":               {"no-store"},
 					"Content-Length":              {"36"},
 					"Content-Type":                {"application/json"},
-					"Vary":                        {"Origin"},
+					"Vary":                        {protocol.HeaderOrigin},
 					"X-Content-Type-Options":      {"nosniff"},
 					"X-Gofeatureflag-Version":     {version},
 					"X-Semaphore-Version":         {version},

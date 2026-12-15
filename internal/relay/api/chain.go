@@ -39,7 +39,7 @@ import (
 //  5. the version header and X-Content-Type-Options: nosniff (the library's nosniff middleware), so that every answer
 //     carries them, the 500 of a recovered panic included;
 //  6. the HTTP metrics (API listener only);
-//  7. CORS (the library's, see [browserAccess]; it answers the preflight requests, so these are logged, traced and
+//  7. CORS (the library's, see [browserPolicy]; it answers the preflight requests, so these are logged, traced and
 //     counted too, and it is outside the recovery, so the 500 of a panic carries the grant);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500. A panic after the response started cannot be
@@ -63,20 +63,20 @@ import (
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced).
 // The authentication and the ETag are per route: they are middleware of the operations.
 
-// browserAccess builds the CORS middleware of both listeners: any origin may read the answers (no credentials are
-// granted, so that is safe), a preflight is answered for the methods the API uses and for the headers the browser
-// asks for (names that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer
-// carries no Access-Control-Max-Age. The policy is a constant and the middleware is built once, when the server is
-// built; the error is the library's refusal of an option, returned to the caller of [New].
-func browserAccess() (middleware.Func, error) {
-	return cors.Handler(
+// browserPolicy is the CORS policy of both listeners: any origin may read the answers (no credentials are granted, so
+// that is safe), a preflight is answered for the methods the API uses and for the headers the browser asks for (names
+// that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer carries no
+// Access-Control-Max-Age. The policy is a constant; [New] builds the middleware of it once and returns the refusal of
+// the library, if there ever is one.
+func browserPolicy() []cors.Option {
+	return []cors.Option{
 		cors.WithAnyOrigin(),
 		cors.WithMethods(
 			http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete,
 		),
 		cors.WithAnyHeader(),
 		cors.WithMaxAge(0),
-	)
+	}
 }
 
 // tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):

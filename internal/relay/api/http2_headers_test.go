@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
@@ -80,10 +81,10 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 		return wireAnswer{header: resp.Header, body: string(got), status: resp.StatusCode, protoMajor: resp.ProtoMajor}
 	}
 
-	origin := map[string]string{"Origin": "https://app.example"}
-	evaluation := map[string]string{"Origin": "https://app.example", "Content-Type": "application/json"}
+	origin := map[string]string{protocol.HeaderOrigin: "https://app.example"}
+	evaluation := map[string]string{protocol.HeaderOrigin: "https://app.example", "Content-Type": "application/json"}
 	preflight := map[string]string{
-		"Origin": "https://app.example", "Access-Control-Request-Method": http.MethodPost,
+		protocol.HeaderOrigin: "https://app.example", "Access-Control-Request-Method": http.MethodPost,
 		"Access-Control-Request-Headers": "content-type,x-api-key",
 	}
 
@@ -99,11 +100,11 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 		wantNoSniff bool
 	}{
 		{
-			name: "an evaluation", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{"context":{"targetingKey":"u"}}`,
+			name: "an evaluation", method: http.MethodPost, path: bulkPath, body: `{"context":{"targetingKey":"u"}}`,
 			headers: evaluation, wantStatus: http.StatusOK, wantAllow: "*", wantVary: "Origin", wantNoSniff: true,
 		},
 		{
-			name: "a preflight", method: http.MethodOptions, path: "/ofrep/v1/evaluate/flags", headers: preflight,
+			name: "a preflight", method: http.MethodOptions, path: bulkPath, headers: preflight,
 			wantStatus: http.StatusNoContent, wantAllow: "*",
 			wantVary:    "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
 			wantNoSniff: true,

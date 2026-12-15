@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/cors"
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -178,7 +179,7 @@ func New(settings *Settings,
 	logger *slog.Logger,
 	opts ...Option,
 ) (Server, error) {
-	browser, err := browserAccess()
+	browser, err := cors.Handler(browserPolicy()...)
 	if err != nil {
 		return Server{}, fmt.Errorf("the CORS policy of the listeners: %w", err)
 	}

@@ -257,85 +257,75 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 	}
 }
 
-// sampleRecorder is a sampler that remembers what it decided for each span that serves a request (the server spans), in order.
-type sampleRecorder struct {
-	inner     sdktrace.Sampler
-	decisions chan sdktrace.SamplingDecision
-}
-
-func (s *sampleRecorder) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
-	res := s.inner.ShouldSample(p)
-
-	if p.Kind != trace.SpanKindServer {
-		return res // the passes of the core in the background share the provider
-	}
-
-	select {
-	case s.decisions <- res.Decision:
-	default:
-	}
-
-	return res
-}
-
-func (s *sampleRecorder) Description() string { return "recorder of " + s.inner.Description() }
-
-// logSink is a writer that the logger of the server and the test share.
-type logSink struct {
+// syncBuffer is a log destination that the server goroutine and the test can use together.
+type syncBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
 }
 
-func (l *logSink) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
-	return l.buf.Write(p)
+	got, err := b.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
-func (l *logSink) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 
-	return l.buf.String()
+	return b.buf.String()
 }
 
 // A caller that sends a sampled traceparent cannot make the relay sample (and so cannot raise the volume and the cost
-// of the traces) unless trustCaller says that the caller is a gateway of the operator; and the trace id of the log
-// line of the request is the one of its own trace, never an id the caller chose (unless it is trusted and the trace
-// is the joined one).
+// of the traces) unless trustCaller says that the caller is a gateway of the operator: the relay samples nothing of
+// its own (ratio 0), and the call that it makes while it serves the request carries the decision in its traceparent.
+// The trace id of the log line of the request is the id of its own trace, never one that the caller chose.
 func TestTracing_CallerSampling(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name          string
-		wantDecision  sdktrace.SamplingDecision
+		wantSampled   string
 		trustCaller   bool
 		wantCallerLog bool
 	}{
-		{name: "untrusted caller", wantDecision: sdktrace.Drop},
-		{name: "trusted caller", trustCaller: true, wantDecision: sdktrace.RecordAndSample, wantCallerLog: true},
+		{name: "untrusted caller", wantSampled: "-00"},
+		{name: "trusted caller", trustCaller: true, wantSampled: "-01", wantCallerLog: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sampler := &sampleRecorder{
-				inner:     sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0)),
-				decisions: make(chan sdktrace.SamplingDecision, 16),
-			}
-			logs := &logSink{}
+			logs := &syncBuffer{}
 
 			logger, err := slogkit.New("json", "debug", slogkit.WithWriter(logs))
 			require.NoError(t, err)
 
-			rig := newTrustRig(t, &trustRigOptions{trustCaller: tt.trustCaller, sampler: sampler, logger: logger.Slog})
+			rig := newTrustRig(t, &trustRigOptions{
+				trustCaller: tt.trustCaller, logger: logger.Slog,
+				sampler: sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0)),
+			})
 
-			code, _, _ := do(t, http.MethodPost, rig.mainURL+pathOFREPBulk, plainBody, callerHeaders(tenantKey))
+			code, _, _ := do(t, http.MethodPost, rig.opsURL+pathRefresh, plainBody, callerHeaders(adminKey))
 			require.Equal(t, http.StatusOK, code)
 
-			assert.Equal(t, tt.wantDecision, <-sampler.decisions, "the decision for the span of the request")
+			var down downstreamCall
+
+			select {
+			case down = <-rig.downstream:
+			case <-time.After(waitBound):
+				require.FailNow(t, "the relay made no call while it served the request")
+			}
+
+			assert.True(t, strings.HasSuffix(down.header.Get("Traceparent"), tt.wantSampled),
+				"the sampled flag of the call of the relay: %s", down.header.Get("Traceparent"))
 
 			require.Eventually(t, func() bool { return strings.Contains(logs.String(), `"msg":"Success"`) },
 				waitBound, tracePoll, "the access log line")

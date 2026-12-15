@@ -1088,5 +1088,5 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 
 // preflightHeaders are the headers of a CORS preflight request of a browser.
 func preflightHeaders() map[string]string {
-	return map[string]string{"Origin": "https://app.example", "Access-Control-Request-Method": http.MethodPost}
+	return map[string]string{protocol.HeaderOrigin: "https://app.example", "Access-Control-Request-Method": http.MethodPost}
 }

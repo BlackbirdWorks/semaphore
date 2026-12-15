@@ -691,7 +691,9 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{AllowAnonymous: tt.anonymous})
+			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+				Validator: nil, Skipper: nil, AllowAnonymous: tt.anonymous,
+			})
 
 			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
 		})
