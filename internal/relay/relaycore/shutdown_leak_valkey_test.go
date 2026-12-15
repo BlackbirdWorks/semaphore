@@ -109,6 +109,14 @@ func TestLifecycle_ShutdownLeavesNoGoroutine(t *testing.T) {
 
 			harness := startFlags(t, doc, opts, &flagStore{tune: tune})
 			harness.awaitGeneration(t, 1)
+
+			// the generation says the flags are applied, not that the segment stores are connected and read: until they
+			// are, the flag answers by its default, so the value is what the test waits for
+			require.Eventually(t, func() bool {
+				got, route := harness.value(keyOne)
+
+				return route == flagruntime.RouteFlagSet && assert.ObjectsAreEqualValues(1, got)
+			}, waitBound, time.Millisecond, "the flag is served with its segments")
 			harness.wantServes(t, keyOne, flagruntime.RouteFlagSet, 1)
 
 			value, route := harness.value(keyOne)

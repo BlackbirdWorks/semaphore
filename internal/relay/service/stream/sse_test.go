@@ -302,8 +302,8 @@ func TestSSEService_Comments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			// The body is read until this timeout, it leaves time for several heartbeats.
-			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			// A safety net only: the body is read until the event it waits for, not until a time.
+			ctx, cancel := context.WithTimeout(t.Context(), anonBound)
 			defer cancel()
 
 			sseService := stream.NewSSEBroker(
@@ -325,7 +325,16 @@ func TestSSEService_Comments(t *testing.T) {
 
 			require.Equal(t, tt.wantStatus, resp.StatusCode)
 
-			lines := readLines(resp.Body)
+			// Two heartbeats are the event a heartbeat row waits for; every other row ends the body by closing the
+			// service, so the lines are all the service sent and nothing waits for a quiet period.
+			var lines []string
+			if tt.wantHeartbeat {
+				lines = readUntilHeartbeats(resp.Body, 2)
+			}
+
+			require.NoError(t, sseService.Close(context.Background()))
+
+			lines = append(lines, readLines(resp.Body)...)
 			if tt.wantConnected {
 				// No event is broadcast: the first bytes of the body must be the connection comment,
 				// otherwise some browsers (e.g. Firefox) never fire the EventSource "open" event.
@@ -352,6 +361,23 @@ func TestSSEService_Comments(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readUntilHeartbeats reads the body line by line until it holds want heartbeat comments, or the body ends.
+func readUntilHeartbeats(body io.Reader, want int) []string {
+	var lines []string
+
+	reader := bufio.NewReader(body)
+	for countLine(lines, ": heartbeat\n") < want {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return lines
+		}
+
+		lines = append(lines, line)
+	}
+
+	return lines
 }
 
 // readLines reads the body line by line until it ends or the request times out.
