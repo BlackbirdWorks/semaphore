@@ -426,7 +426,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	t.Parallel()
 
 	env := newUnit(t)
-	writer := env.writer(t, segments.WithBatchSize(1))
+	writer := env.writer(t, segments.WithBatchSize(1), segments.WithConcurrency(1))
 
 	env.fake.before = func(op string, nth int) error {
 		if op == "UpdateItem" && nth == 3 {

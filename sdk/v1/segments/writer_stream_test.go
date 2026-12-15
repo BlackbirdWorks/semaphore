@@ -534,7 +534,10 @@ func TestWriter_SetStream_duplicates(t *testing.T) {
 			name: "repeat in one batch, dry", input: []string{"a", "a", "b", "c"}, batch: 4, dry: true,
 			want: [4]int64{3, 0, 1, 4},
 		},
-		{name: "repeat in two batches counts again", input: []string{"a", "b", "a", "b"}, batch: 2, want: [4]int64{4, 0, 0, 4}},
+		{
+			name: "repeat in two batches counts again", input: []string{"a", "b", "a", "b"}, batch: 2,
+			want: [4]int64{4, 0, 0, 4},
+		},
 	}
 
 	for _, tt := range tests {
@@ -560,6 +563,8 @@ func TestWriter_SetStream_duplicates(t *testing.T) {
 func TestWriter_streams_storeFailures(t *testing.T) {
 	t.Parallel()
 
+	const opContains = "CONTAINS"
+
 	const (
 		callAdd = iota
 		callCheck
@@ -575,18 +580,36 @@ func TestWriter_streams_storeFailures(t *testing.T) {
 		dry     bool
 		hold    bool
 	}{
-		{name: "add: the check fails", segment: segCats, call: callAdd, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
-		{name: "check: the check fails", segment: segPlain, call: callCheck, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
-		{name: "add: another writer holds it", segment: segPlain, call: callAdd, hold: true, wantErr: segments.ErrWriterRunning},
-		{name: "set swap: another writer holds it", segment: segVIP, call: callSet, hold: true, wantErr: segments.ErrWriterRunning},
-		{name: "set swap: the count fails", segment: segVIP, call: callSet, failOp: "COUNT", wantErr: segmentstest.ErrInjected},
+		{
+			name: "add: the check fails", segment: segCats, call: callAdd, failOp: opContains,
+			wantErr: segmentstest.ErrInjected,
+		},
+		{
+			name: "check: the check fails", segment: segPlain, call: callCheck, failOp: opContains,
+			wantErr: segmentstest.ErrInjected,
+		},
+		{
+			name: "add: another writer holds it", segment: segPlain, call: callAdd, hold: true,
+			wantErr: segments.ErrWriterRunning,
+		},
+		{
+			name: "set swap: another writer holds it", segment: segVIP, call: callSet, hold: true,
+			wantErr: segments.ErrWriterRunning,
+		},
+		{
+			name: "set swap: the count fails", segment: segVIP, call: callSet, failOp: "COUNT",
+			wantErr: segmentstest.ErrInjected,
+		},
 		{
 			name: "set swap dry: the count fails", segment: segVIP, call: callSet, failOp: "COUNT", dry: true,
 			wantErr: segmentstest.ErrInjected,
 		},
-		{name: "set swap: the check fails", segment: segVIP, call: callSet, failOp: "CONTAINS", wantErr: segmentstest.ErrInjected},
 		{
-			name: "set swap dry: the check fails", segment: segVIP, call: callSet, failOp: "CONTAINS", dry: true,
+			name: "set swap: the check fails", segment: segVIP, call: callSet, failOp: opContains,
+			wantErr: segmentstest.ErrInjected,
+		},
+		{
+			name: "set swap dry: the check fails", segment: segVIP, call: callSet, failOp: opContains, dry: true,
 			wantErr: segmentstest.ErrInjected,
 		},
 	}

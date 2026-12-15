@@ -249,7 +249,21 @@ round trip.
 | `CheckStream` | Says, for each batch, which ids are members and which are not. Writes nothing and takes no lock |
 | `AddStream` | Checks each batch, then adds the ids that are missing |
 | `RemoveStream` | Checks each batch, then removes the ids that are members |
-| `SetStream` | Makes the segment the list. The SDK picks the way from the definition (see below) |
+| `SetStream` | `set` layout: makes the segment exactly the list. `keys` layout: adds the missing members only (see below) |
+
+**`SetStream` on a `keys` layout segment does not remove anything.** It adds the members that are missing and keeps
+every member that the list does not name; `Removed` is always 0 and `Report.Path` is `batched`. On a `set` layout
+segment it replaces the segment exactly (`Report.Path` is `swap`). To remove members from a `keys` segment, stream the
+ids to remove through `RemoveStream`:
+
+```go
+rep, err := writer.SetStream(ctx, "cats", segments.Lines(members, 0)) // adds the missing ids, removes none
+if err != nil {
+	return err
+}
+
+rep, err = writer.RemoveStream(ctx, "cats", segments.Lines(gone, 0)) // the ids that your control plane knows are gone
+```
 
 ```go
 writer, err := segments.New(store, defs,
@@ -280,7 +294,7 @@ fmt.Println(rep.Batches, rep.Added, rep.Unchanged, rep.Failed)
 | `AddStream`, dry or real | ids that are members | ids that are not | ids added (dry: = `Missing`) | 0 | = `Present` |
 | `RemoveStream`, dry or real | ids that are members | ids that are not | 0 | ids removed (dry: = `Present`) | = `Missing` |
 | `SetStream`, `set` layout, dry or real | ids already in the segment | ids not in it | = `Missing` | the old count less `Present` | = `Present` |
-| `SetStream`, `keys` layout | as `AddStream` | | | 0 (nothing is removed) | |
+| `SetStream`, `keys` layout (`Path` `batched`: add only) | as `AddStream` | | | 0 (nothing is removed) | |
 
 - An id named twice in one batch counts once (the repeat is in `Duplicates`). Named in two batches, it is checked in
   each:

@@ -452,7 +452,9 @@ func (r *run) fan(
 
 // SetStream makes the members of the segment the given list, for a list that is too large to hold, as [Writer.Set]
 // does for the set layout and as [Writer.AddStream] does for the keys layout: the SDK picks the way from the
-// definition of the segment ([Report.Path] says which ran). Read the difference first.
+// definition of the segment ([Report.Path] says which ran). On the keys layout it ONLY ADDS the members that are
+// missing and does NOT remove members that the list does not name (Report.Removed is 0): remove those with
+// [Writer.RemoveStream]. On the set layout it replaces the segment exactly. Read the difference first.
 //
 // Set layout ([PathSwap]): the list is read once, a batch at a time, into a fresh key of this run (a name made of the
 // run's own token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a
