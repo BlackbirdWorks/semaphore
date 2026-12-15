@@ -1,0 +1,140 @@
+package corehttp_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
+
+const bulkTimeoutFlags = `
+dyn-a:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
+  defaultRule: {name: default, variation: off}
+dyn-b:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
+  defaultRule: {name: default, variation: off}
+dyn-c:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: other, query: 'targetingKey in segment("other")', variation: on}
+  defaultRule: {name: default, variation: off}
+static-flag:
+  variations: {on: true, off: false}
+  defaultRule: {name: default, variation: on}
+`
+
+const storeErrorMeta = `"metadata":{"semaphore_segmentStatus":"STORE_ERROR"}`
+
+// One segment lookup that times out must not hold the whole bulk or all flags answer past one bound, and must not
+// spoil the flags that do not use it: the endpoints answer 200, the flags whose rules asked the store answer by their
+// default with the status STORE_ERROR, and the others answer as they always do. The lookups of all the flags go out
+// together (one round trip of the connection holds both segments), so the wait is one bound, not one for each flag.
+func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
+	t.Parallel()
+
+	const bound = 300 * time.Millisecond
+
+	tests := []struct {
+		name     string
+		path     string
+		body     string
+		wantBody string
+		wantTag  bool
+	}{
+		{
+			name: "bulk", path: pathOFREPBulk, body: plainBody, wantTag: true,
+			wantBody: `{"flags":[` +
+				`{"key":"dyn-a","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
+				`{"key":"dyn-b","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
+				`{"key":"dyn-c","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
+				`{"key":"static-flag","value":true,"reason":"STATIC","variant":"on"}]}`,
+		},
+		{
+			name: "allflags", path: pathAllFlags, body: `{"evaluationContext":{"key":"alice"}}`,
+			wantBody: `{"flags":{` +
+				`"dyn-a":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,` +
+				`"errorCode":"","reason":"DEFAULT",` + storeErrorMeta + `},` +
+				`"dyn-b":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,` +
+				`"errorCode":"","reason":"DEFAULT",` + storeErrorMeta + `},` +
+				`"dyn-c":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,` +
+				`"errorCode":"","reason":"DEFAULT",` + storeErrorMeta + `},` +
+				`"static-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,` +
+				`"errorCode":"","reason":"STATIC"}},"valid":true}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newHungStore(t)
+			doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
+				"  - name: other\n    connection: audiences\n    mode: lookup\n"
+
+			rig := newUsageRigWith(t, &v2Options{
+				connections: "  audiences: {type: redis, addresses: [\"" + store.address + "\"], lookupTimeout: 300ms, " +
+					"timeouts: {connect: 1m, read: 1m, write: 1m}}\n",
+				cold:  true,
+				flags: bulkTimeoutFlags,
+			})
+			rig.segments = map[string][]byte{segObjectName: []byte(doc)}
+			rig.sets = []flagspec.FlagSet{{
+				Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{segObjectName},
+				APIKeys: []string{tenantKey},
+			}}
+
+			rig.publish(t)
+			rig.poll(t)
+
+			require.EventuallyWithT(t, func(collect *assert.CollectT) {
+				info, code, err := tryInfo(t.Context(), rig.v2)
+				if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, code) ||
+					!assert.NotNil(collect, info) {
+					return
+				}
+
+				if assert.Len(collect, info.SegmentStores, 1) {
+					assert.Equal(collect, "connected", info.SegmentStores[0].State)
+				}
+			}, waitBound, time.Millisecond)
+
+			started := time.Now()
+			code, header, body := do(t, http.MethodPost, rig.url+tt.path, tt.body, keyHeader(tenantKey))
+			waited := time.Since(started)
+
+			require.Equal(t, http.StatusOK, code, string(body))
+			assert.JSONEq(t, tt.wantBody, string(body))
+			assert.GreaterOrEqual(t, waited, bound, "the answer waited for the lookup")
+			assert.Less(t, waited, 2*bound, "one bound for every flag together, not one for each")
+			assert.Len(t, store.held, 2, "one command for each segment, sent together")
+
+			if !tt.wantTag {
+				return
+			}
+
+			// The tag is the tag of the bytes sent, and a flag that asks a store is evaluated again for every request
+			// that names the tag: a client that holds the degraded answer gets 304 only while the answer is still the
+			// same, and the first answer of a healthy store is a 200 with a new tag.
+			tag := header.Get("ETag")
+			require.NotEmpty(t, tag)
+
+			again := keyHeader(tenantKey)
+			again.Set("If-None-Match", tag)
+
+			code, header, body = do(t, http.MethodPost, rig.url+tt.path, tt.body, again)
+
+			assert.Equal(t, http.StatusNotModified, code, string(body))
+			assert.Equal(t, tag, header.Get("ETag"))
+			assert.Len(t, store.held, 4, "the lookups of the second request were sent again")
+		})
+	}
+}
