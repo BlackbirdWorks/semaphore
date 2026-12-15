@@ -266,21 +266,18 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 
 	res.Present, res.Missing = len(res.PresentIDs), len(res.MissingIDs)
 
+	if r.call.dryRun {
+		res.dryCounts(kind)
+
+		return nil
+	}
+
 	todo := res.MissingIDs
 	if kind == streamRemove {
 		todo = res.PresentIDs
 	}
 
-	switch {
-	case kind == streamCheck: // what an add would add, and what a remove would remove
-		res.Added, res.Removed = int64(res.Missing), int64(res.Present)
-	case r.call.dryRun && kind == streamAdd:
-		res.Added = int64(res.Missing)
-	case r.call.dryRun:
-		res.Removed = int64(res.Present)
-	}
-
-	if r.call.dryRun || len(todo) == 0 {
+	if len(todo) == 0 {
 		return nil
 	}
 
@@ -304,6 +301,18 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 	}
 
 	return nil
+}
+
+// dryCounts fills the counts that the real call would report: a check fills both (what an add would add, what a remove
+// would remove).
+func (res *BatchResult) dryCounts(kind streamKind) {
+	if kind != streamRemove {
+		res.Added = int64(res.Missing)
+	}
+
+	if kind != streamAdd {
+		res.Removed = int64(res.Present)
+	}
 }
 
 // deliver hands a result to the callback of the call, one at a time.

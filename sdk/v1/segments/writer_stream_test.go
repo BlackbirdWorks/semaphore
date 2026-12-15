@@ -462,14 +462,14 @@ func TestWriter_streams_dryEqualsReal(t *testing.T) {
 				assert.Zero(t, announces(dryMem))
 				assert.False(t, dryMem.Held(refOf(segment)))
 
-				real, err := call(newWriter(t, realMem, segments.WithBatchSize(4)), instantCtx(t), segment, list(input))
+				applied, err := call(newWriter(t, realMem, segments.WithBatchSize(4)), instantCtx(t), segment, list(input))
 				require.NoError(t, err)
 
 				fields := func(rep *segments.Report) [4]int64 {
 					return [4]int64{rep.Added, rep.Removed, rep.Unchanged, rep.Present}
 				}
 
-				assert.Equal(t, fields(real), fields(dry))
+				assert.Equal(t, fields(applied), fields(dry))
 			})
 		}
 	}
