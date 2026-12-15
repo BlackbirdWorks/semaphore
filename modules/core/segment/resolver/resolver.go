@@ -359,12 +359,12 @@ func (r *Resolver) Contains(ctx context.Context, lookups []segment.Lookup) error
 
 // Inflight is a call of [Resolver.Begin] that waits for the store.
 type Inflight struct {
-	accs    segAccs
-	start   time.Time
 	res     *Resolver
 	refusal error
 	lookups []segment.Lookup
 	pend    []pending
+	start   time.Time
+	accs    segAccs
 	obs     CallObservation
 }
 
@@ -1428,7 +1428,6 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 		res.sst.notLoadedUntil = now.Add(res.sst.opts.NegativeTTL)
 	}
 }
-
 
 func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time) {
 	for i := range lookups {
