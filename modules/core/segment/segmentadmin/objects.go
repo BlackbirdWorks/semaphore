@@ -20,7 +20,8 @@ const DefaultMaxObjects = 1000
 var (
 	// ErrObjectURL is returned for a source that is not s3://bucket/key or s3://bucket/prefix/.
 	ErrObjectURL = errors.New(
-		"the source must be s3://<bucket>/<key>, or s3://<bucket>/<prefix>/ for every object under it",
+		"the source must be s3://<bucket>/<key>, or s3://<bucket>/<prefix>/ for every object under it, " +
+			"with no user name, port, query (a ?versionId= is not supported) or fragment; write a ? or # of a key as %3F or %23",
 	)
 	// ErrObjectMissing is returned when the object of a source does not exist.
 	ErrObjectMissing = errors.New("the source object does not exist")

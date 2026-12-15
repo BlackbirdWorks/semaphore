@@ -78,6 +78,17 @@ func TestParseObjectURL(t *testing.T) {
 	}
 }
 
+// A user who pins an object version with ?versionId= is told that it is not supported, and how a ? of a key is written.
+func TestParseObjectURL_versionIDIsNamed(t *testing.T) {
+	t.Parallel()
+
+	_, err := segmentadmin.ParseObjectURL("s3://bkt/x?versionId=1")
+
+	require.ErrorIs(t, err, segmentadmin.ErrObjectURL)
+	assert.Contains(t, err.Error(), "?versionId= is not supported")
+	assert.Contains(t, err.Error(), "%3F")
+}
+
 // TestObjectSourceImport covers the object and prefix sources of an import.
 func TestObjectSourceImport(t *testing.T) {
 	t.Parallel()

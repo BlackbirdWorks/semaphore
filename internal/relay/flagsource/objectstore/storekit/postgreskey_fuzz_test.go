@@ -54,6 +54,7 @@ func FuzzParsePostgresKey(f *testing.F) {
 		{"th\x00ings.json", "", "th\x00ings", "f\x00"},
 		{strings.Repeat("t", 64) + ".json", strings.Repeat("s", 63), strings.Repeat("t", 63), ""},
 		{"things/.json", "", "", ""},
+		{"things/a\x01b.json", "", "things", "a\x1fb"},
 	} {
 		f.Add(seed[0], seed[1], seed[2], seed[3])
 	}

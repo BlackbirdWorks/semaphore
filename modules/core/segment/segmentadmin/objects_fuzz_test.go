@@ -57,6 +57,7 @@ func FuzzParseObjectURL(f *testing.F) {
 			assert.False(t, strings.ContainsAny(raw, "?#"), "a query or fragment of %q", raw)
 			assert.NotContains(t, raw, "\x00")
 			assert.NotEmpty(t, got.Bucket)
+			assert.Regexp(t, `^[A-Za-z0-9._-]+$`, got.Bucket, "the bucket of %q", raw)
 			assert.Equal(t, got.Key == "" || strings.HasSuffix(got.Key, "/"), got.Prefix)
 		}
 
