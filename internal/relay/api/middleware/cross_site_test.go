@@ -14,9 +14,9 @@ func TestRefuseCrossSite(t *testing.T) {
 	t.Parallel()
 
 	const (
-		sameOrigin = sameOrigin
-		none       = none
-		crossSite  = crossSite
+		sameOrigin = "same-origin"
+		none       = "none"
+		crossSite  = "cross-site"
 	)
 
 	tests := map[string]struct {
