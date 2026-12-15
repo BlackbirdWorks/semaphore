@@ -63,7 +63,9 @@ func FuzzSegmentsDocument(f *testing.F) {
 	}
 
 	f.Add([]byte(`{"kind":"Segments","segments":[{"name":"a","members":["x"]}]}`))
-	f.Add([]byte(`{"kind":"Segments","segments":[{"name":"a","connection":"c","version":{"key":"k","interval":"1s"}}]}`))
+	f.Add(
+		[]byte(`{"kind":"Segments","segments":[{"name":"a","connection":"c","version":{"key":"k","interval":"1s"}}]}`),
+	)
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		if len(data) > segmentsFuzzMaxInput {

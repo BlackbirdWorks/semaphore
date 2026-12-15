@@ -56,7 +56,12 @@ func FuzzDurationText(f *testing.F) {
 			require.NoError(t, errRetained, "a Duration text that a Retention refuses: %q", text)
 			assert.Equal(t, time.Duration(positive), time.Duration(delay))
 			assert.Equal(t, time.Duration(positive), time.Duration(retained))
-			assert.True(t, delaySpelling.MatchString(text), "a Duration is accepted that is no schema spelling: %q", text)
+			assert.True(
+				t,
+				delaySpelling.MatchString(text),
+				"a Duration is accepted that is no schema spelling: %q",
+				text,
+			)
 		}
 
 		if errDelay == nil {

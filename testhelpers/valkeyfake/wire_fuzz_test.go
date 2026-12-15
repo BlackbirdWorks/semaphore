@@ -46,17 +46,17 @@ func TestStoreHostileLengths(t *testing.T) {
 	addr := store.Addr()
 
 	tests := map[string]string{
-		"huge word":       "*1\r\n$9999999999\r\n",
-		"word past int":   "*1\r\n$9223372036854775807\r\n",
-		"word over limit": "*1\r\n$268435457\r\nabcd",
-		"negative word":   "*1\r\n$-1\r\n",
-		"huge count":      "*9999999999\r\n",
-		"count past int":  "*9223372036854775807\r\n",
-		"negative count":  "*-5\r\n",
-		"cut word":        "*1\r\n$100\r\nabc",
-		"header not bulk": "*1\r\n:4\r\nPING\r\n",
-		"GET with no key": "*1\r\n$3\r\nGET\r\n",
-		"SET with no value": "*2\r\n$3\r\nSET\r\n$1\r\na\r\n",
+		"huge word":          "*1\r\n$9999999999\r\n",
+		"word past int":      "*1\r\n$9223372036854775807\r\n",
+		"word over limit":    "*1\r\n$268435457\r\nabcd",
+		"negative word":      "*1\r\n$-1\r\n",
+		"huge count":         "*9999999999\r\n",
+		"count past int":     "*9223372036854775807\r\n",
+		"negative count":     "*-5\r\n",
+		"cut word":           "*1\r\n$100\r\nabc",
+		"header not bulk":    "*1\r\n:4\r\nPING\r\n",
+		"GET with no key":    "*1\r\n$3\r\nGET\r\n",
+		"SET with no value":  "*2\r\n$3\r\nSET\r\n$1\r\na\r\n",
 		"HSET with no field": "*2\r\n$4\r\nHSET\r\n$1\r\na\r\n",
 	}
 
