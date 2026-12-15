@@ -29,7 +29,7 @@ level=WARN msg="connection check failed" connection=audiences kind=valkey endpoi
 level=INFO msg="connections checked" passed=1 failed=1 skipped=0
 ```
 
-The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,result}`. Other kinds are checked on their first read.
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other kinds are checked on their first read.
 
 | `error` | What to check |
 |---|---|

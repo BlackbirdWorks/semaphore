@@ -10,9 +10,9 @@ import (
 )
 
 // ConnectionChecks shows the result of the startup check of each connection in
-// semaphore_connection_check{connection,kind,result}: 1 for the result of the check (passed, failed, skipped), absent
-// until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file) and a
-// closed set. It is a [prom.Collector] so that the core can unregister it.
+// semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped), absent
+// until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file), what uses it
+// (flagSource, segments, exporter) and a closed set. It is a [prom.Collector] so that the core can unregister it.
 type ConnectionChecks struct {
 	gauge *prom.GaugeVec
 }
@@ -26,7 +26,7 @@ func NewConnectionChecks(reg prom.Registerer) (*ConnectionChecks, error) {
 		Name:      "connection_check",
 		Help: "Result of the check of a connection at the start of the relay, 1 for its result (passed, failed, " +
 			"skipped); the check runs once and never changes readiness.",
-	}, []string{"connection", "kind", "result"})
+	}, []string{"connection", "kind", "use", "result"})
 
 	err := reg.Register(gauge)
 	if err != nil {
@@ -44,5 +44,5 @@ func (c *ConnectionChecks) Collect(ch chan<- prom.Metric) { c.gauge.Collect(ch) 
 
 // Record sets the series of one result.
 func (c *ConnectionChecks) Record(res connectcheck.Result) {
-	c.gauge.WithLabelValues(res.Name, res.Kind, res.Result).Set(1)
+	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, res.Result).Set(1)
 }

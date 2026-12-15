@@ -48,7 +48,7 @@ func checkTargets(defs []ExporterDef) []connectcheck.Target {
 		out = append(out, connectcheck.Target{
 			Name: check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
 			Attrs: []slog.Attr{
-				slog.String("exporter", defs[i].Name), slog.String("exporterKind", defs[i].Kind),
+				slog.String("use", "exporter"), slog.String("exporter", defs[i].Name), slog.String("exporterKind", defs[i].Kind),
 				slog.String("checked", check.Proves),
 			},
 		})

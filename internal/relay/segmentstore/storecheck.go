@@ -98,7 +98,7 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 		out = append(out, connectcheck.Target{
 			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
-			Attrs: []slog.Attr{slog.String("checked", "connect,login,commands")},
+			Attrs: []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
 			After: func() []slog.Attr {
 				names, total := conn.check.bound()
 

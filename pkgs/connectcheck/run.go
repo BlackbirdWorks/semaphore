@@ -51,8 +51,10 @@ type Target struct {
 
 // Result is the outcome of one check.
 type Result struct {
-	Name     string
-	Kind     string
+	Name string
+	Kind string
+	// Use is the value of the "use" attribute of the target (flagSource, segments, exporter), empty when it has none.
+	Use      string
 	Result   string
 	Class    Class
 	Duration time.Duration
@@ -114,7 +116,7 @@ func one(ctx context.Context, target *Target) Result {
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
 		slog.String("endpoint", target.Endpoint))
 
-	res := Result{Name: target.Name, Kind: target.Kind}
+	res := Result{Name: target.Name, Kind: target.Kind, Use: target.use()}
 
 	if target.Check == nil {
 		res.Result = ResultSkipped
@@ -192,3 +194,14 @@ func one(ctx context.Context, target *Target) Result {
 
 // Join returns the addresses as one endpoint text.
 func Join(addresses []string) string { return strings.Join(addresses, ",") }
+
+// use is the value of the "use" attribute of the target.
+func (t *Target) use() string {
+	for _, attr := range t.Attrs {
+		if attr.Key == "use" {
+			return attr.Value.String()
+		}
+	}
+
+	return ""
+}

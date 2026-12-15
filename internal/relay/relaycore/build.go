@@ -100,7 +100,7 @@ func objectStores(
 			store := s3store.New(factory, name, conn.S3.Bucket)
 			built.stores[name], built.listers[name] = store, store
 			built.checks = append(built.checks, connectcheck.Target{
-				Name: name, Kind: bootstrap.TypeS3, Check: store.Check,
+				Attrs: flagSourceUse(), Name: name, Kind: bootstrap.TypeS3, Check: store.Check,
 				Endpoint: "s3://" + conn.S3.Bucket + " (" + conn.S3.Region + ")",
 			})
 		case conn.File != nil:
@@ -126,7 +126,7 @@ func objectStores(
 			built.stores[name], built.listers[name] = store, store
 			built.addIncremental(name, store, len(conn.Redis.FlagFiles))
 			built.checks = append(built.checks, connectcheck.Target{
-				Name: name, Kind: bootstrap.TypeRedis, Check: store.Check,
+				Attrs: flagSourceUse(), Name: name, Kind: bootstrap.TypeRedis, Check: store.Check,
 				Endpoint: connectcheck.Join(redisAddresses(conn.Redis)), Bound: connectBound(conn.Redis.Timeouts),
 			})
 		case conn.Valkey != nil:
@@ -138,7 +138,7 @@ func objectStores(
 			built.stores[name], built.listers[name] = store, store
 			built.addIncremental(name, store, len(conn.Valkey.FlagFiles))
 			built.checks = append(built.checks, connectcheck.Target{
-				Name: name, Kind: bootstrap.TypeValkey, Check: store.Check,
+				Attrs: flagSourceUse(), Name: name, Kind: bootstrap.TypeValkey, Check: store.Check,
 				Endpoint: connectcheck.Join(valkeyAddresses(conn.Valkey)), Bound: valkeyBound(conn.Valkey.Timeouts),
 			})
 		case conn.Cloud != nil:

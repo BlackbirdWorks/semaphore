@@ -50,11 +50,10 @@ func storeLogRig(t *testing.T, address string) (*v2, *slogutil.ObservedLogs) {
 	return rig, logs
 }
 
+// lineOf is the one line of the connection "audiences" with the message: a connection is checked once for each use.
 func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
-	// the connection has a line of its own for the flag source kind of its store too: the one of the segment store
-	// names what was checked
 	for _, entry := range logs.FilterMessage(message).All() {
-		if fields := entry.ContextMap(); fields["checked"] != nil {
+		if fields := entry.ContextMap(); fields["connection"] == "audiences" {
 			return fields
 		}
 	}
@@ -136,7 +135,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 			delete(got, "duration")
 
 			want := map[string]any{
-				"component": "connectioncheck", "connection": "audiences", "kind": "valkey", "endpoint": address, "checked": "connect,login,commands",
+				"component": "connectioncheck", "connection": "audiences", "kind": "valkey", "endpoint": address, "checked": "connect,login,commands", "use": "segments",
 				"segments": "audience", "segmentsBound": int64(1),
 			}
 
@@ -147,6 +146,19 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 			}
 
 			assert.Equal(t, want, got)
+
+			// a connection that only segments use has one check line, not one of the flag source as well
+			total := 0
+
+			for _, message := range []string{"connection check passed", "connection check failed"} {
+				for _, entry := range logs.FilterMessage(message).All() {
+					if entry.ContextMap()["connection"] == "audiences" {
+						total++
+					}
+				}
+			}
+
+			assert.Equal(t, 1, total)
 
 			for _, entry := range logs.All() {
 				assert.NotContains(t, entry.Message, storeLogin(t))
