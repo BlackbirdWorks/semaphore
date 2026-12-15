@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -437,4 +438,43 @@ f:
 			assert.Equal(t, want, stampOf(t, swapped, tt.now), "a swap to the content after its dates passed")
 		})
 	}
+}
+
+// TestFlagSet_Stamp_extremeDates: dates that do not fit the nanoseconds of a 64-bit count name their step by their
+// own text: two dates that are 2^64 nanoseconds apart (a wrapped count is the same for both) give two texts.
+func TestFlagSet_Stamp_extremeDates(t *testing.T) {
+	t.Parallel()
+
+	first := time.Date(1, time.January, 1, 0, 0, 0, 0, time.UTC)
+	second := first.Add(math.MaxInt64).Add(math.MaxInt64).Add(2) // 2^64 nanoseconds later
+	files := fmt.Sprintf(`
+f:
+  variations: {a: 1, b: 2, c: 3}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: %s
+      defaultRule: {variation: b}
+    - date: %s
+      defaultRule: {variation: c}
+`, first.Format(time.RFC3339Nano), second.Format(time.RFC3339Nano))
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+	r.feed(content(1, objs{
+		"f":      obj(flagruntime.KindFlags, []byte(files)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}))
+	r.nextChange()
+
+	set, ok := r.holder.Load().FlagSetByName("a")
+	require.True(t, ok)
+
+	stamps := []string{
+		set.Stamp(first.Add(-time.Second)), set.Stamp(first), set.Stamp(second.Add(time.Nanosecond)),
+	}
+
+	assert.Empty(t, stamps[0])
+	assert.NotEmpty(t, stamps[1])
+	assert.NotEqual(t, stamps[1], stamps[2], "two dates of one wrapped count are two steps")
+	assert.True(t, strings.HasPrefix(stamps[1], "~"))
 }
