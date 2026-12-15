@@ -117,7 +117,9 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			require.Equal(t, http.StatusOK, code, string(body))
 			assert.JSONEq(t, tt.wantBody, string(body))
 			assert.GreaterOrEqual(t, waited, bound, "the answer waited for the lookup")
-			assert.Len(t, store.held, 2, "one command for each segment, sent together")
+			// the server counts a command when its own goroutine has read it, which can be after the answer
+			assert.Eventually(t, func() bool { return len(store.held) == 2 }, waitBound, time.Millisecond,
+				"one command for each segment, sent together")
 
 			if !tt.wantTag {
 				return
@@ -136,7 +138,8 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 
 			assert.Equal(t, http.StatusNotModified, code, string(body))
 			assert.Equal(t, tag, header.Get("ETag"))
-			assert.Len(t, store.held, 4, "the lookups of the second request were sent again")
+			assert.Eventually(t, func() bool { return len(store.held) == 4 }, waitBound, time.Millisecond,
+				"the lookups of the second request were sent again")
 		})
 	}
 }

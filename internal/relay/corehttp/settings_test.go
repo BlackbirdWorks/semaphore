@@ -43,7 +43,7 @@ func TestSettingsFrom(t *testing.T) {
 		Protocols: []string{bootstrap.ProtocolHTTP1, bootstrap.ProtocolH2C}})
 	withTelemetry.Observability.Metrics.LegacyNames = true
 	withTelemetry.Observability.Tracing = bootstrap.Tracing{OTLPEndpoint: "collector:4317", ServiceName: "svc",
-		Sampler: "always_on", TrustCaller: true}
+		Sampler: "always_on", TrustedCaller: true}
 	withTelemetry.Evaluation.DisableSemaphoreMetadata = true
 
 	tests := []struct {
@@ -64,7 +64,7 @@ func TestSettingsFrom(t *testing.T) {
 			want: api.Settings{Version: "v", Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: 8080, EnableH2C: true,
 				ExposeLegacyMetrics: true, DisableSemaphoreMetadata: true,
 				Telemetry: opentelemetry.Settings{Version: "v", OTLPEndpoint: "collector:4317", ServiceName: "svc",
-					Sampler: "always_on", TrustCaller: true}},
+					Sampler: "always_on", TrustedCaller: true}},
 		},
 		{
 			name: "api with tls and h2, default minimum version",

@@ -231,8 +231,8 @@ Key layouts (see [Redis](../configure-flags/segments-redis.md) and [Valkey](../c
 ACL of the relay (read only) and of the writer, side by side. The writer line lists every command the tool sends:
 
 ```text
-ACL SETUSER relay on >change-me ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan +scard +hmget +multi +exec
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
+ACL SETUSER relay on ><password> ~semaphore:segment:* resetchannels -@all +ping +hello +client +smismember +exists +get +sscan +scard +hmget +multi +exec
+ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - The ACL does not change for the S3 source and for sync. `+eval` and `+evalsha` run the scripts; the commands inside
