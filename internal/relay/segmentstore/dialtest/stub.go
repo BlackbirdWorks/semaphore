@@ -337,13 +337,16 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 
 // readLength reads a line that is a prefix and a number, at most limit.
 func readLength(reader *bufio.Reader, prefix string, limit int) (int, error) {
-	line, err := reader.ReadString('\n')
+	// a line that does not end within the buffer of the reader is not a length: the peer is not read to the end of it
+	raw, err := reader.ReadSlice('\n')
 	if err != nil {
-		return 0, fmt.Errorf("line: %w", err)
+		return 0, fmt.Errorf("line: %w", errors.Join(err, errProtocol))
 	}
 
-	size, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, prefix)))
-	if err != nil || size < 0 || size > limit {
+	line, found := strings.CutPrefix(string(raw), prefix)
+
+	size, err := strconv.Atoi(strings.TrimSpace(line))
+	if !found || err != nil || size < 0 || size > limit {
 		return 0, fmt.Errorf("length: %w", errProtocol)
 	}
 

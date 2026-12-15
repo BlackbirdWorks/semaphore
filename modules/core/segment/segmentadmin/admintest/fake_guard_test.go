@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 const metaHash = "p:{s}:meta"
@@ -134,4 +135,21 @@ func TestFake_Unseed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), removed)
 	assert.Equal(t, []string{"b", "c"}, store.Members(tmp))
+}
+
+// TestFake_EachKey_visitPanic: a panic of visit is an error that wraps panicguard.ErrPanic and never shows the value,
+// as the contract of [segmentadmin.Inspector] says for every store.
+func TestFake_EachKey_visitPanic(t *testing.T) {
+	t.Parallel()
+
+	const panicked = "visit failed"
+
+	fake := admintest.New()
+	_, err := fake.SetKeys(t.Context(), []string{"p:a"})
+	require.NoError(t, err)
+
+	err = fake.EachKey(t.Context(), "p:", func([]string) error { panic(panicked) })
+
+	require.ErrorIs(t, err, panicguard.ErrPanic)
+	assert.NotContains(t, err.Error(), panicked)
 }
