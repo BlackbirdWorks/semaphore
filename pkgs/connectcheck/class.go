@@ -84,6 +84,12 @@ type tagged struct {
 func (t *tagged) Error() string { return t.sentinel.Error() }
 func (t *tagged) Unwrap() error { return t.sentinel }
 
+// Wrap returns err with class attached: errors.Is still matches what err wraps and its text is unchanged, so a caller
+// that knows the class (the first dial of a store failed as refused) keeps it for [ClassOf].
+func Wrap(err error, class Class) error {
+	return &tagged{sentinel: err, class: class}
+}
+
 // ClassOf is the class of err: the one an adapter attached, else the one of the typed errors of the standard library.
 func ClassOf(err error) Class {
 	if carrier, ok := errors.AsType[*tagged](err); ok {

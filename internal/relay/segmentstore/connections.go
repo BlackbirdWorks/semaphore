@@ -1,7 +1,6 @@
 package segmentstore
 
 import (
-	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
@@ -104,6 +104,8 @@ type Connections struct {
 	stopped       chan struct{}
 	timer         func(time.Duration) <-chan time.Time
 	startDeadline time.Time
+	// tracing are the providers of the client spans of a lookup that found no connection (see traceUnreached).
+	tracing tracing.Providers
 	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
 	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
 	dialers  ctxwait.Group
@@ -180,6 +182,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	}
 
 	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets, Logger: opts.Logger}
+	out.tracing = env.Tracing
 
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
@@ -792,14 +795,14 @@ func (l *lazyBinding) get(ctx context.Context) (*segmentruntime.Binding, error) 
 	if box == nil {
 		err := l.conn.await(ctx)
 		if err != nil {
-			return nil, err
+			return nil, l.conn.traceUnreached(ctx, err)
 		}
 
 		box = l.conn.handle.Load()
 	}
 
 	if box == nil {
-		return nil, ErrNotConnected
+		return nil, l.conn.traceUnreached(ctx, ErrNotConnected)
 	}
 
 	b, err := box.h.Bind(l.defs)

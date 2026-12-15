@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"sort"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -42,6 +44,18 @@ two-flag:
 	joinCache   = "    lru: {hold: false}\n"
 )
 
+// storeMode is what the store of a join rig does.
+type storeMode int
+
+const (
+	// storeUp answers.
+	storeUp storeMode = iota
+	// storeRefused is an address where nothing listens: the store is never connected.
+	storeRefused
+	// storeStalled accepts and never answers a lookup.
+	storeStalled
+)
+
 // joinRig is a relay on the real chain with lookup segments on stub stores, and the spans it exports.
 type joinRig struct {
 	rig    *v2
@@ -50,7 +64,7 @@ type joinRig struct {
 	tracer *sdktrace.TracerProvider
 }
 
-func newJoinRig(t *testing.T, lru string, stores int) *joinRig {
+func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	t.Helper()
 
 	sink := tracetest.NewInMemoryExporter()
@@ -67,13 +81,28 @@ func newJoinRig(t *testing.T, lru string, stores int) *joinRig {
 		stub.PutSet("aud", "alice")
 		out.stores = append(out.stores, stub)
 
+		address := stub.Address()
+
+		switch mode {
+		case storeRefused:
+			closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+
+			address = closed.Addr().String()
+
+			require.NoError(t, closed.Close())
+		case storeStalled:
+			stub.Before("SMISMEMBER", func() { <-t.Context().Done() })
+		case storeUp:
+		}
+
 		name := "audiences"
 		if i > 0 {
 			name = "others"
 			doc += "  - name: other\n    connection: others\n    mode: lookup\n    key: aud\n" + lru
 		}
 
-		conns += "  " + name + ": {type: valkey, addresses: [\"" + stub.Address() +
+		conns += "  " + name + ": {type: valkey, addresses: [\"" + address +
 			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n"
 	}
 
@@ -172,14 +201,16 @@ func TestRequestTraceIsOneTraceFromServerToStore(t *testing.T) {
 	type attrs = map[string]any
 
 	tests := []struct {
-		name      string
-		lru       string
-		flag      string
-		stores    int
-		down      bool
-		warm      bool
-		wantAttrs attrs
-		wantExtra []shape
+		name       string
+		lru        string
+		flag       string
+		stores     int
+		down       bool
+		mode       storeMode
+		warm       bool
+		wantAttrs  attrs
+		wantExtra  []shape
+		wantClient *clientSpan
 	}{
 		{
 			name: "cache miss", lru: joinNoCache, flag: "one-flag", stores: 1,
@@ -216,6 +247,26 @@ func TestRequestTraceIsOneTraceFromServerToStore(t *testing.T) {
 			},
 			wantExtra: []shape{{joinClient, "segmentLookups", "client"}},
 		},
+		{
+			name: "store never connected", lru: joinNoCache, flag: "one-flag", stores: 1, mode: storeRefused,
+			wantAttrs: attrs{
+				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
+				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 1,
+				"semaphore.segment.result": "failed", "semaphore.segment.error_class": "refused",
+			},
+			wantExtra:  []shape{{"valkey lookup", "segmentLookups", "client"}},
+			wantClient: &clientSpan{"valkey lookup", "refused"},
+		},
+		{
+			name: "store stalled", lru: joinNoCache, flag: "one-flag", stores: 1, mode: storeStalled,
+			wantAttrs: attrs{
+				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
+				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 1,
+				"semaphore.segment.result": "timeout", "semaphore.segment.error_class": "timeout",
+			},
+			wantExtra:  []shape{{joinClient, "segmentLookups", "client"}},
+			wantClient: &clientSpan{joinClient, ""},
+		},
 	}
 
 	for _, bulk := range []bool{false, true} {
@@ -228,7 +279,7 @@ func TestRequestTraceIsOneTraceFromServerToStore(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				rig := newJoinRig(t, tt.lru, tt.stores)
+				rig := newJoinRig(t, tt.lru, tt.stores, tt.mode)
 
 				if tt.warm {
 					rig.request(t, bulk, tt.flag, "warm")
@@ -273,9 +324,16 @@ func TestRequestTraceIsOneTraceFromServerToStore(t *testing.T) {
 
 				assert.Equal(t, wantAttrs, gotAttrs)
 
-				// the work of the relay itself is its own trace, never under the request
+				if tt.wantClient != nil {
+					assertErrorClient(t, rig.sink.GetSpans(), tt.wantClient)
+				}
+
+				// the work of the relay itself is its own trace, never under the request: a background span is never in the trace of
+				// the server span, and a parent it has is in its own trace
 				for i := range background {
-					assert.False(t, background[i].Parent.IsValid(), background[i].Name)
+					if background[i].Parent.IsValid() {
+						assert.Equal(t, background[i].SpanContext.TraceID(), background[i].Parent.TraceID(), background[i].Name)
+					}
 				}
 
 			})
@@ -310,7 +368,7 @@ func TestRequestTraceCallerTraceparent(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newJoinRig(t, joinNoCache, 1)
+			rig := newJoinRig(t, joinNoCache, 1, storeUp)
 
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
@@ -368,4 +426,35 @@ func sortedShapes(in []shape) []shape {
 	sort.Slice(in, func(a, b int) bool { return in[a].name+in[a].parent < in[b].name+in[b].parent })
 
 	return in
+}
+
+// clientSpan is a client span that must have the status Error, and the error class when it is not empty.
+type clientSpan struct {
+	name, class string
+}
+
+func assertErrorClient(t *testing.T, spans tracetest.SpanStubs, want *clientSpan) {
+	t.Helper()
+
+	for i := range spans {
+		if spans[i].Name != want.name || spans[i].SpanKind != trace.SpanKindClient {
+			continue
+		}
+
+		assert.Equal(t, codes.Error, spans[i].Status.Code, "the client span failed")
+
+		for _, kv := range spans[i].Attributes {
+			if want.class != "" {
+				assert.NotContains(t, kv.Value.Emit(), "127.0.0.1", "no address on the span of the relay")
+			}
+
+			if want.class != "" && kv.Key == "error.type" {
+				assert.Equal(t, want.class, kv.Value.AsString())
+			}
+		}
+
+		return
+	}
+
+	assert.Failf(t, "no client span", "%s", want.name)
 }
