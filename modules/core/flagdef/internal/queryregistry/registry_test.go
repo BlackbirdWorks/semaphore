@@ -206,9 +206,12 @@ func TestRegistry_ReleasesWithItsLists(t *testing.T) {
 				owners[i] = nil
 			}
 
+			// A release drops the texts of a list one after the other while Load takes no lock, so the first text
+			// gone does not mean the others are: wait for the whole expected state.
 			eventually(t, func() bool {
-				for _, i := range tt.dropped {
-					if _, ok := registry.Load(tt.lists[i][0]); ok {
+				for _, query := range queries {
+					_, ok := registry.Load(query)
+					if ok != tt.wantLoaded[query] {
 						return false
 					}
 				}

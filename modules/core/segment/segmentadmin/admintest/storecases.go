@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // The keys of the cases, as the tests of the import name them.
@@ -122,6 +123,10 @@ func StoreCases() []StoreCase {
 			Name: "the members of a set are read by cursor", Want: "a,b,c,d,e missing=0", Run: caseEachMember,
 		},
 		{Name: "the keys under a prefix are read by cursor", Want: "a,b,c", Run: caseEachKey},
+		{
+			Name: "a panic of the visit of keys is an error that wraps panicguard.ErrPanic",
+			Want: "panic=true value=false", Run: caseEachKeyPanic,
+		},
 		{
 			Name: "a run of batches is applied only while the lock holds the token",
 			Want: "added=3 held=true removed=1 held=true card=2 foreign=0 held=false", Run: caseApply,
@@ -631,6 +636,20 @@ func caseEachKey(ctx context.Context, tb testing.TB, store *Subject) string {
 	require.NoError(tb, err)
 
 	return strings.Join(slices.Sorted(maps.Keys(seen)), ",")
+}
+
+func caseEachKeyPanic(ctx context.Context, tb testing.TB, store *Subject) string {
+	tb.Helper()
+
+	_, err := store.SetKeys(ctx, []string{memberPrefix + "a"})
+	require.NoError(tb, err)
+
+	const panicked = "visit failed"
+
+	err = store.EachKey(ctx, memberPrefix, func([]string) error { panic(panicked) })
+	require.Error(tb, err)
+
+	return fmt.Sprintf("panic=%t value=%t", errors.Is(err, panicguard.ErrPanic), strings.Contains(err.Error(), panicked))
 }
 
 func caseApply(ctx context.Context, tb testing.TB, store *Subject) string {

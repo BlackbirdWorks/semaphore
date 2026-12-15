@@ -366,7 +366,22 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 					return first
 				}
 
-				return visit(keys)
+				// the error of visit is kept before mu is let go: another master that takes mu next must see it, or it
+				// would call visit again after the failure; a panic of visit is that error too, caught here
+				var visitErr error
+
+				panicErr := panicguard.Call(scanCtx, "scan of node "+node.Options().Addr, func() { visitErr = visit(keys) })
+				if panicErr != nil {
+					visitErr = panicErr
+				}
+
+				if visitErr != nil {
+					first = visitErr
+
+					cancel()
+				}
+
+				return visitErr
 			})
 		})
 		if panicErr != nil {

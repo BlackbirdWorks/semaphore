@@ -96,16 +96,20 @@ func TestStore_EachKey_firstError(t *testing.T) {
 	store := redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{nodes[0].Addr()}}))
 	t.Cleanup(store.Close)
 
-	calls := 0
+	// the masters race for the first failure: many calls, so that the gap between the return of visit and the record of
+	// its error (where a second master could call visit again) is met
+	for range 300 {
+		calls := 0
 
-	err := store.EachKey(t.Context(), "p:", func([]string) error {
-		calls++
+		err := store.EachKey(t.Context(), "p:", func([]string) error {
+			calls++
 
-		return errStop
-	})
+			return errStop
+		})
 
-	require.ErrorIs(t, err, errStop)
-	assert.Equal(t, 1, calls)
+		require.ErrorIs(t, err, errStop)
+		require.Equal(t, 1, calls)
+	}
 }
 
 // TestStore_EachKey_secretPanic: the value of a panic is in no error and in no log line.

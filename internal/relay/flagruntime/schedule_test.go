@@ -221,65 +221,85 @@ func TestEngine_ScheduleTick_SwapInTheWindow(t *testing.T) {
 func TestEngine_ScheduleTick_SwapAndStepInTheSameWindow(t *testing.T) {
 	t.Parallel()
 
-	const (
-		oldFlags = `
+	// the step of 2600 has a stamp that is no count of 64-bit nanoseconds: it must still be the newer of the two
+	tests := []struct {
+		name   string
+		date   string
+		before time.Time
+		tickAt time.Time
+	}{
+		{name: "a date in range", date: "2030-01-01T12:00:00Z", before: at(11, 59), tickAt: at(12, 30)},
+		{
+			name: "a date after the range of 64-bit nanoseconds", date: "2600-01-01T12:00:00Z",
+			before: time.Date(2600, time.January, 1, 11, 59, 0, 0, time.UTC),
+			tickAt: time.Date(2600, time.January, 1, 12, 30, 0, 0, time.UTC),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			oldFlags := fmt.Sprintf(`
 s:
   variations: {a: 1, b: 2, c: 3}
   defaultRule: {variation: a}
   scheduledRollout:
-    - date: 2030-01-01T12:00:00Z
+    - date: %s
       defaultRule: {variation: b}
-`
-		newFlags = `
+`, tt.date)
+			newFlags := fmt.Sprintf(`
 s:
   variations: {a: 1, b: 2, c: 3}
   defaultRule: {variation: c}
   scheduledRollout:
-    - date: 2030-01-01T12:00:00Z
+    - date: %s
       defaultRule: {variation: b}
-`
-	)
+`, tt.date)
 
-	var (
-		armed  atomic.Bool
-		holder atomic.Pointer[rig]
-	)
+			var (
+				armed  atomic.Bool
+				holder atomic.Pointer[rig]
+			)
 
-	r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
-		if armed.CompareAndSwap(true, false) {
-			holder.Load().eng.ScheduleTick(at(12, 30))
-		}
+			r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+				if armed.CompareAndSwap(true, false) {
+					holder.Load().eng.ScheduleTick(tt.tickAt)
+				}
 
-		return nil
-	}})
-	holder.Store(r)
-	r.start()
+				return nil
+			}})
+			holder.Store(r)
+			r.start()
 
-	r.feed(content(1, objs{
-		"f":      obj(flagruntime.KindFlags, []byte(oldFlags)),
-		setsName: setsObj(t, fset("a", src("f"), keyA)),
-	}))
-	require.Equal(t, "a", r.nextChange().FlagSet)
-	require.Zero(t, r.eng.ScheduleTick(at(11, 59)))
+			r.feed(content(1, objs{
+				"f":      obj(flagruntime.KindFlags, []byte(oldFlags)),
+				setsName: setsObj(t, fset("a", src("f"), keyA)),
+			}))
+			require.Equal(t, "a", r.nextChange().FlagSet)
+			require.Zero(t, r.eng.ScheduleTick(tt.before))
 
-	armed.Store(true)
-	r.feed(content(2, objs{
-		"f":      obj(flagruntime.KindFlags, []byte(newFlags)),
-		setsName: setsObj(t, fset("a", src("f"), keyA)),
-	}))
+			armed.Store(true)
+			r.feed(content(2, objs{
+				"f":      obj(flagruntime.KindFlags, []byte(newFlags)),
+				setsName: setsObj(t, fset("a", src("f"), keyA)),
+			}))
 
-	change := r.nextChange()
-	require.Equal(t, []string{"s"}, sortedKeys(change.Diff.Updated))
-	assert.Empty(t, r.eng.Changes(), "one change, not two")
+			change := r.nextChange()
+			require.Equal(t, []string{"s"}, sortedKeys(change.Diff.Updated))
+			assert.Empty(t, r.eng.Changes(), "one change, not two")
 
-	update := change.Diff.Updated["s"]
-	assert.Equal(t, "a", *update.Before.Internal().DefaultRule.VariationResult, "what was served before the window")
-	assert.NotNil(t, update.After.Internal(), "the flag after the window")
+			update := change.Diff.Updated["s"]
+			assert.Equal(t, "a", *update.Before.Internal().DefaultRule.VariationResult, "what was served before the window")
+			assert.NotNil(t, update.After.Internal(), "the flag after the window")
 
-	set, ok := r.holder.Load().FlagSetByName("a")
-	require.True(t, ok)
-	require.NotNil(t, change.Config)
-	assert.Equal(t, set.Stamp(at(12, 30)), change.Config.Stamp, "the stamp of the latest date")
+			set, ok := r.holder.Load().FlagSetByName("a")
+			require.True(t, ok)
+			require.NotNil(t, change.Config)
+			assert.NotEmpty(t, change.Config.Stamp)
+			assert.Equal(t, set.Stamp(tt.tickAt), change.Config.Stamp, "the stamp of the latest date")
+		})
+	}
 }
 
 // The stamp of a flag set names the dates that have passed: empty before the first, another text after each, and the

@@ -84,6 +84,17 @@ func TestParseBaseURL_hostileShapes(t *testing.T) {
 	}
 }
 
+// baseURLMessages are the refusals of ParseBaseURL: fixed texts, none of them made of the input, so that a password in
+// the URL cannot be in the message (the text of an input may be a word of a message, which a substring test would
+// take for a leak).
+var baseURLMessages = []string{
+	objectstore.ErrInvalidConfig.Error() + ": expected an absolute http or https URL",
+	objectstore.ErrInvalidConfig.Error() + ": the URL carries credentials: use the headers setting",
+	objectstore.ErrInvalidConfig.Error() + ": the port of the URL is not between 1 and 65535",
+	objectstore.ErrInvalidConfig.Error() + ": the URL has a query or a fragment",
+	objectstore.ErrInvalidConfig.Error() + ": cleartext http is allowed for a loopback host only: use https",
+}
+
 // isControl is a byte that no URL of a configuration holds.
 func isControl(r rune) bool { return r < ' ' || r == 0x7f }
 
@@ -95,7 +106,7 @@ func FuzzParseBaseURL(f *testing.F) {
 		"http://[::1]:8080/c", "http://localhost/c", "https://user:" + urlSecret(f) + "@files.example.com/c",
 		"https://files.example.com/c?x=1", "https://files.example.com/c#x", "ftp://files.example.com", "https:///c", "",
 		"https://[::1", "https:files.example.com", "https://files.example.com:65536/c",
-		"https://files.example.com/c\r\nX: y", "https://:@files.example.com",
+		"https://files.example.com/c\r\nX: y", "https://:@files.example.com", "invalid", "absolute",
 	} {
 		f.Add(seed, false)
 	}
@@ -106,9 +117,7 @@ func FuzzParseBaseURL(f *testing.F) {
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			assert.Nil(t, got)
 
-			if len(raw) > 6 {
-				assert.NotContains(t, err.Error(), raw, "the message repeats the text")
-			}
+			assert.Contains(t, baseURLMessages, err.Error(), "a message of its own: it never carries the text")
 
 			return
 		}

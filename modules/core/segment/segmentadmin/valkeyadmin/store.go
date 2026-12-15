@@ -342,13 +342,25 @@ var errCounted = errors.New("counted")
 func (s *Store) EachKey(ctx context.Context, prefix string, userVisit func(keys []string) error) error {
 	visit := guarded(ctx, userVisit)
 
-	nodes, err := s.masters(ctx)
+	var nodes []masterNode
+
+	// the client is called outside the workers too, for the roles of the nodes and for the scan of a single node: a
+	// panic of it is the error of the call there as well
+	err := guardedCall(ctx, "roles of the nodes", func() error {
+		var rolesErr error
+
+		nodes, rolesErr = s.masters(ctx)
+
+		return rolesErr
+	})
 	if err != nil {
 		return err
 	}
 
 	if len(nodes) == 1 {
-		return scanNode(ctx, nodes[0].client, prefix, visit)
+		return guardedCall(ctx, "scan of node "+nodes[0].name, func() error {
+			return scanNode(ctx, nodes[0].client, prefix, visit)
+		})
 	}
 
 	scanCtx, cancel := context.WithCancel(ctx)
@@ -436,6 +448,18 @@ func guarded(ctx context.Context, visit func(keys []string) error) func(keys []s
 
 		return visitErr
 	}
+}
+
+// guardedCall is call with its panic turned into an error wrapping [panicguard.ErrPanic] that names the work.
+func guardedCall(ctx context.Context, name string, call func() error) error {
+	var callErr error
+
+	panicErr := panicguard.Call(ctx, name, func() { callErr = call() })
+	if panicErr != nil {
+		return fmt.Errorf("%w", panicErr)
+	}
+
+	return callErr
 }
 
 // masterNode is a master of the cluster, by the address that names it in an error.

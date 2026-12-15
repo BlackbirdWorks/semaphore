@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -229,9 +230,9 @@ func TestStub_helpers(t *testing.T) {
 	stub.PutHash("h", map[string]string{"a": "1"})
 	stub.SetReplica(true)
 
-	hooked := 0
+	var hooked atomic.Int64
 
-	stub.Before("PING", func() { hooked++ })
+	stub.Before("PING", func() { hooked.Add(1) })
 
 	tests := []struct {
 		name string
@@ -247,9 +248,9 @@ func TestStub_helpers(t *testing.T) {
 	}
 
 	assert.Equal(t, "*5\r\n", command(t, stub, "*1\r\n$4\r\nROLE\r\n"), "the header of the reply of a replica")
-	assert.Equal(t, 1, hooked)
+	assert.EqualValues(t, 1, hooked.Load())
 
 	stub.Before("PING", nil)
 	command(t, stub, "*1\r\n$4\r\nPING\r\n")
-	assert.Equal(t, 1, hooked)
+	assert.EqualValues(t, 1, hooked.Load())
 }

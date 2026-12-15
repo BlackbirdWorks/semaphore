@@ -136,22 +136,27 @@ func TestStore_EachKey_nodeError(t *testing.T) {
 // panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
 const panicText = "boom from the client"
 
-// panicClient is a node of a cluster whose client panics when it is asked to SCAN.
+// panicClient is a node whose client panics when it is asked for its command.
 type panicClient struct {
 	valkey.Client
+
+	command string
 }
 
 func (c panicClient) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
-	if cmd.Commands()[0] == "SCAN" {
+	if cmd.Commands()[0] == c.command {
 		panic(panicText)
 	}
 
 	return c.Client.Do(ctx, cmd)
 }
 
-// panicCluster is a cluster client whose first node (by address) panics on SCAN.
+// panicCluster is a cluster client whose first node (by address) panics on its command, or all of them (every).
 type panicCluster struct {
 	valkey.Client
+
+	command string
+	every   bool
 }
 
 func (c panicCluster) Nodes() map[string]valkey.Client {
@@ -162,8 +167,8 @@ func (c panicCluster) Nodes() map[string]valkey.Client {
 	for addr, node := range nodes {
 		out[addr] = node
 
-		if addr == first {
-			out[addr] = panicClient{Client: node}
+		if addr == first || c.every {
+			out[addr] = panicClient{Client: node, command: c.command}
 		}
 	}
 
@@ -188,7 +193,7 @@ func TestStore_EachKey_nodePanic(t *testing.T) {
 	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{nodes[0].Addr()}, DisableCache: true})
 	require.NoError(t, err)
 
-	store := valkeyadmin.New(panicCluster{Client: client})
+	store := valkeyadmin.New(panicCluster{Client: client, command: "SCAN"})
 	t.Cleanup(store.Close)
 
 	calls := 0
@@ -203,6 +208,54 @@ func TestStore_EachKey_nodePanic(t *testing.T) {
 	require.ErrorContains(t, err, "scan of node 127.0.0.1:")
 	assert.NotContains(t, err.Error(), panicText)
 	assert.Zero(t, calls, "no page of a scan that failed")
+}
+
+// TestStore_EachKey_clientPanicOutsideTheWorkers: a panic of the client in the call for the roles of the nodes, and in
+// the scan of a single node (no worker is started), is the error of the call as well, and never shows the panic value.
+func TestStore_EachKey_clientPanicOutsideTheWorkers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		build   func(t *testing.T) valkey.Client
+		name    string
+		wantErr string
+	}{
+		{name: "the scan of a single node", wantErr: "scan of node single", build: func(t *testing.T) valkey.Client {
+			t.Helper()
+
+			srv := admintest.StartStub(t, false)
+			client, err := valkey.NewClient(valkey.ClientOption{
+				InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true,
+			})
+			require.NoError(t, err)
+
+			return panicClient{Client: client, command: "SCAN"}
+		}},
+		{name: "the roles of the nodes", wantErr: "roles of the nodes", build: func(t *testing.T) valkey.Client {
+			t.Helper()
+
+			nodes := admintest.StartStubCluster(t, 2)
+			client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{nodes[0].Addr()}, DisableCache: true})
+			require.NoError(t, err)
+
+			return panicCluster{Client: client, command: "ROLE", every: true}
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := valkeyadmin.New(tt.build(t))
+			t.Cleanup(store.Close)
+
+			err := store.EachKey(t.Context(), "p:", func([]string) error { return nil })
+
+			require.ErrorIs(t, err, panicguard.ErrPanic)
+			require.ErrorContains(t, err, tt.wantErr)
+			assert.NotContains(t, err.Error(), panicText)
+		})
+	}
 }
 
 // TestStore_EachKey_visitPanic: a panic of visit (user code of the writer SDK) is the error of the scan on every

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // ErrInjected is the failure that [Fake.Fail] returns.
@@ -632,7 +633,15 @@ func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []str
 
 	f.mu.Unlock()
 
-	return eachPage(pages, visit)
+	// the contract of a store: a panic of visit is an error, like in the stores of the servers
+	var eachErr error
+
+	panicErr := panicguard.Call(ctx, "visit of keys", func() { eachErr = eachPage(pages, visit) })
+	if panicErr != nil {
+		return panicErr
+	}
+
+	return eachErr
 }
 
 func eachPage(pages [][]string, visit func([]string) error) error {
