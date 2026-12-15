@@ -44,11 +44,11 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 		Telemetry: opentelemetry.Settings{
-			Version:      version,
-			OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
-			ServiceName:  cfg.Observability.Tracing.ServiceName,
-			Sampler:      cfg.Observability.Tracing.Sampler,
-			TrustCaller:  cfg.Observability.Tracing.TrustCaller,
+			Version:       version,
+			OTLPEndpoint:  cfg.Observability.Tracing.OTLPEndpoint,
+			ServiceName:   cfg.Observability.Tracing.ServiceName,
+			Sampler:       cfg.Observability.Tracing.Sampler,
+			TrustedCaller: cfg.Observability.Tracing.TrustedCaller,
 		},
 	}
 

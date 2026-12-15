@@ -72,7 +72,7 @@ services:
     environment:
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?set MINIO_ACCESS_KEY to the MinIO root user}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?set MINIO_SECRET_KEY to the MinIO root password}
-      SEMAPHORE_ADMIN_KEY: change-me
+      SEMAPHORE_ADMIN_KEY: "<admin-key>"
     ports:
       - "1031:1031"
 ```

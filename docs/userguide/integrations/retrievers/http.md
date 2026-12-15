@@ -94,7 +94,7 @@ file that did not change is not downloaded again.
 
 - Every file is named with `key`; a `prefix` is refused.
 - A key cannot carry a query string.
-- `url` must be `https`, or `http` for a loopback host or with `allowCleartext`.
+- `url` must be `https`, or `http` for a loopback host or with `allowCleartext`. A port must be 1 to 65535; a URL with another port is refused by validation.
 - A file the server stops serving keeps its last flags until you remove its `key` line and send `SIGHUP`.
 
 Next: [Flag file format](../../configure-flags/create-flags.md).

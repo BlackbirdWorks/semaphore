@@ -161,7 +161,7 @@ relay's (region, endpoint, credentials, timeouts, retry), and the table is the c
 The line that gives a Valkey or Redis user exactly what the commands send (placeholders; adapt the key patterns):
 
 ```text
-ACL SETUSER segwriter on >change-me ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
+ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* ~audiences:* resetchannels -@all +ping +hello +client +cluster|slots +cluster|shards +role +eval +evalsha +get +set +sadd +srem +scard +exists +rename +persist +pexpire +pttl +scan +unlink +del +script|load +hset +hget +hdel +hgetall +sscan +smismember
 ```
 
 - A test runs every command of this page as a user made from the line, against a single Valkey and a single Redis node,

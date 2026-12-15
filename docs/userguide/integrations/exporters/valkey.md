@@ -152,7 +152,7 @@ The relay sends `MULTI`, `EXEC`, `DISCARD`, `HINCRBY`, `EXPIREAT`, `ZADD`, `ZREM
 `GET` (a marker key for each flag set and relay). This user may run only these, on the default `keyPrefix` keys:
 
 ```text
-ACL SETUSER relay on >change-me ~semaphore:usage:* -@all +multi +exec +discard +hincrby +expireat +zadd +zremrangebyscore +persist +set +get
+ACL SETUSER relay on ><password> ~semaphore:usage:* -@all +multi +exec +discard +hincrby +expireat +zadd +zremrangebyscore +persist +set +get
 ```
 
 - `MULTI` and `DISCARD` run once per flush first; a server that refuses `MULTI` gets nothing. Upgrading from a version without markers: grant `SET` and `GET`, or the relay can count twice after a lost answer.

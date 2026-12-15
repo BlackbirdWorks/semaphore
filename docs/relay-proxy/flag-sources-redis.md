@@ -125,7 +125,7 @@ The relay reads with `STRLEN`, `GETRANGE`, `EXISTS` and `SCAN`. This user can do
 other permission (the handshake of the client works with it):
 
 ```shell
-redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:*' -@all +getrange +strlen +exists +scan
+redis-cli ACL SETUSER semaphore on '><password>' '~flagsets/*' '~flags/*' '~goff:*' -@all +getrange +strlen +exists +scan
 ```
 
 - Verified against a real Redis 7 and a real Valkey 8: this user reads the keys of those patterns, and a key outside

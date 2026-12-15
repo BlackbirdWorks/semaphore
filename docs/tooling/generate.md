@@ -102,7 +102,7 @@ openfeature pull --provider-url http://localhost:1031
 If authentication is enabled on your relay proxy, pass your API key via the `Authorization: Bearer <key>` header or `--auth-token`:
 
 ```shell
-openfeature pull --provider-url http://localhost:1031 --auth-token secret-token
+openfeature pull --provider-url http://localhost:1031 --auth-token <token>
 ```
 
 ## Use the OpenFeature CLI to generate the flag accessors
