@@ -217,3 +217,36 @@ func TestSecretEnv(t *testing.T) {
 	_, found = dialtest.SecretEnv("OTHER")
 	assert.False(t, found)
 }
+
+// TestStub_helpers: the hash of HMGET, the role of ROLE and the hook before a command answer as they are set.
+func TestStub_helpers(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.PutHash("h", map[string]string{"a": "1"})
+	stub.SetReplica(true)
+
+	hooked := 0
+
+	stub.Before("PING", func() { hooked++ })
+
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{name: "one answer per field", raw: "*4\r\n$5\r\nHMGET\r\n$1\r\nh\r\n$1\r\na\r\n$1\r\nz\r\n", want: "*2\r\n"},
+		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, command(t, stub, tt.raw), tt.name)
+	}
+
+	assert.Equal(t, "*5\r\n", command(t, stub, "*1\r\n$4\r\nROLE\r\n"), "the header of the reply of a replica")
+	assert.Equal(t, 1, hooked)
+
+	stub.Before("PING", nil)
+	command(t, stub, "*1\r\n$4\r\nPING\r\n")
+	assert.Equal(t, 1, hooked)
+}
