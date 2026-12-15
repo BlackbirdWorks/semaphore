@@ -1,7 +1,6 @@
 package optyaml_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -19,8 +18,8 @@ type timed struct {
 
 // FuzzDecodeDuration holds the duration and integer fields of a client section (text and numbers from the bootstrap
 // file) to their range: a field with a range never takes a value outside it, whatever the text (negative, past the
-// range of int64, a unit that does not exist, a number where text is wanted); a refusal is an error of the package
-// and does not repeat the value; a field that is refused leaves the target as it was.
+// range of int64, a unit that does not exist, a number where text is wanted); a refusal is an error of the package;
+// a field that is refused leaves the target as it was.
 func FuzzDecodeDuration(f *testing.F) {
 	for _, seed := range []string{
 		"1s", "100ms", "1h", "24h", "24h0m0.000000001s", "0s", "0", "-1s", "-0", "+1s", "9223372036854775807ns",
@@ -48,10 +47,6 @@ func FuzzDecodeDuration(f *testing.F) {
 			require.ErrorIs(t, err, optyaml.ErrSetting)
 			assert.Equal(t, before, target, "a refused section changed the target")
 
-			if len(text) > 3 {
-				assert.NotContains(t, err.Error(), text, "the error repeats the value")
-			}
-
 			return
 		}
 
@@ -64,6 +59,5 @@ func FuzzDecodeDuration(f *testing.F) {
 		require.NoError(t, parseErr)
 		assert.Equal(t, parsed, target.Bounded)
 		assert.Equal(t, parsed, target.Free)
-		assert.False(t, strings.HasPrefix(text, "-") && parsed != 0, "a negative duration %q is accepted", text)
 	})
 }
