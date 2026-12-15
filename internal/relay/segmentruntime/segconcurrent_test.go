@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -67,7 +68,7 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	}
 
 	if s.delay > 0 {
-		time.Sleep(s.delay)
+		wait(s.delay)
 	}
 
 	for i := range lookups {
@@ -78,6 +79,21 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	}
 
 	return nil
+}
+
+// wait is a round trip of d. A sleep shorter than a millisecond lasts about a millisecond on some hosts (the timer of
+// the poller), so a short round trip yields the processor until its time has passed: the other calls run meanwhile, as
+// they do while a real connection waits.
+func wait(d time.Duration) {
+	if d >= time.Millisecond {
+		time.Sleep(d)
+
+		return
+	}
+
+	for start := time.Now(); time.Since(start) < d; {
+		runtime.Gosched()
+	}
 }
 
 type multiBinder struct {
@@ -394,6 +410,8 @@ func BenchmarkViewContains(b *testing.B) {
 		{name: "two connections", conns: 2},
 		{name: "one connection 1ms", conns: 1, delay: time.Millisecond},
 		{name: "two connections 1ms", conns: 2, delay: time.Millisecond},
+		{name: "one connection 150us", conns: 1, delay: 150 * time.Microsecond},
+		{name: "two connections 150us", conns: 2, delay: 150 * time.Microsecond},
 		{name: "one connection hits", conns: 1, hits: true},
 		{name: "two connections hits", conns: 2, hits: true},
 		{name: "one connection two groups hits", conns: 1, hits: true, groups: true},

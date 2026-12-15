@@ -382,10 +382,12 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 		containsAll(ctx, calls)
 	}
 
-	errs := make([]error, len(calls))
+	var errs []error
 
 	for n := range calls {
-		errs[n] = calls[n].err
+		if calls[n].err != nil {
+			errs = append(errs, calls[n].err)
+		}
 
 		for k, i := range calls[n].idx {
 			lookups[i].State = calls[n].sub[k].State
@@ -602,7 +604,7 @@ func batches(view *View, lookups []segment.Lookup) []batch {
 		}
 	}
 
-	var out []batch
+	out := make([]batch, 0, len(view.groups))
 
 	for _, group := range view.groups {
 		idx := parts[group]

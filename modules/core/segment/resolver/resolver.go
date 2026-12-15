@@ -369,10 +369,9 @@ type Inflight struct {
 }
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
-// store for the others, without waiting for it. It returns nil when the call
-// does not wait (every lookup was answered, or the call failed before the store): the call is complete and the error
-// is its result. Otherwise the Inflight is the rest of the call: Wait ends it and returns its result, and must be
-// called once, with the same context. Starting the
+// store for the others, without waiting for it. It returns nil when the call does not wait (every lookup was answered,
+// or the call failed before the store): the call is complete and the error is its result. Otherwise the Inflight is the
+// rest of the call: Wait ends it and returns its result, and must be called once, with the same context. Starting the
 // calls of several resolvers first and waiting for them afterwards makes the wait the longest of the calls, not their
 // sum, and a call that every cache answered costs no goroutine. The lookups are not empty.
 func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflight, error) {
