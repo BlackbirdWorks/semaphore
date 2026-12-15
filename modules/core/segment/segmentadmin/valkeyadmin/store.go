@@ -13,6 +13,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 const (
@@ -343,7 +344,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	}
 
 	if len(nodes) == 1 {
-		return scanNode(ctx, nodes[0], prefix, visit)
+		return scanNode(ctx, nodes[0].client, prefix, visit)
 	}
 
 	scanCtx, cancel := context.WithCancel(ctx)
@@ -372,14 +373,24 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 
 			defer func() { <-gate }()
 
-			scanErr := scanNode(scanCtx, node, prefix, func(keys []string) error {
-				select {
-				case pages <- keys:
-					return nil
-				case <-scanCtx.Done():
-					return fmt.Errorf("scan stopped: %w", scanCtx.Err())
-				}
+			var scanErr error
+
+			// a panic of the client in this goroutine would end the process, which may be the host of the writer SDK:
+			// it is the error of the scan, and the other nodes are stopped like for any other error
+			panicErr := panicguard.Call(scanCtx, "scan of node "+node.name, func() {
+				scanErr = scanNode(scanCtx, node.client, prefix, func(keys []string) error {
+					select {
+					case pages <- keys:
+						return nil
+					case <-scanCtx.Done():
+						return fmt.Errorf("scan stopped: %w", scanCtx.Err())
+					}
+				})
 			})
+			if panicErr != nil {
+				scanErr = panicErr
+			}
+
 			if scanErr != nil {
 				fail(scanErr)
 			}
@@ -406,6 +417,12 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	}
 
 	return first
+}
+
+// masterNode is a master of the cluster, by the address that names it in an error.
+type masterNode struct {
+	client valkey.Client
+	name   string
 }
 
 // scanNode reads the keys of one node.
@@ -630,21 +647,21 @@ func (s *Store) Announce(ctx context.Context, guard *segmentadmin.Guard, key, va
 }
 
 // masters are the nodes that hold keys: the client itself, or every master of a cluster.
-func (s *Store) masters(ctx context.Context) ([]valkey.Client, error) {
+func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 	if s.client.Mode() != valkey.ClientModeCluster {
-		return []valkey.Client{s.client}, nil
+		return []masterNode{{name: "single", client: s.client}}, nil
 	}
 
-	var nodes []valkey.Client
+	var nodes []masterNode
 
-	for _, node := range s.client.Nodes() {
+	for addr, node := range s.client.Nodes() {
 		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
 		if err != nil {
 			return nil, storeErr("ROLE", err)
 		}
 
 		if name, _ := role[0].ToString(); name == "master" {
-			nodes = append(nodes, node)
+			nodes = append(nodes, masterNode{name: addr, client: node})
 		}
 	}
 

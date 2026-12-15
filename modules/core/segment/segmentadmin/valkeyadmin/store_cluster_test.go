@@ -1,6 +1,8 @@
 package valkeyadmin_test
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // keyA is a key under the prefix of the scans.
@@ -124,4 +127,76 @@ func TestStore_EachKey_nodeError(t *testing.T) {
 	}
 
 	assert.Equal(t, []int{1, 0, 0}, scans, "the held nodes never ran their scan")
+}
+
+// panicSecret is in the value of the panic of panicClient: it must reach neither the error nor the log.
+const panicSecret = "panic-value-with-a-secret"
+
+// panicClient is a node of a cluster whose client panics when it is asked to SCAN.
+type panicClient struct {
+	valkey.Client
+}
+
+func (c panicClient) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
+	if cmd.Commands()[0] == "SCAN" {
+		panic(panicSecret)
+	}
+
+	return c.Client.Do(ctx, cmd)
+}
+
+// panicCluster is a cluster client whose first node (by address) panics on SCAN.
+type panicCluster struct {
+	valkey.Client
+}
+
+func (c panicCluster) Nodes() map[string]valkey.Client {
+	nodes := c.Client.Nodes()
+	first := slices.Min(slices.Collect(maps.Keys(nodes)))
+	out := make(map[string]valkey.Client, len(nodes))
+
+	for addr, node := range nodes {
+		out[addr] = node
+
+		if addr == first {
+			out[addr] = panicClient{Client: node}
+		}
+	}
+
+	return out
+}
+
+// TestStore_EachKey_nodePanic: a panic of the client in the scan of one master is the error of the scan, which names
+// the node and never shows the value of the panic. The other masters, held by their server, are stopped and joined, no
+// page reaches visit, and the process lives.
+func TestStore_EachKey_nodePanic(t *testing.T) {
+	t.Parallel()
+
+	nodes := admintest.StartStubCluster(t, 3)
+
+	for i, node := range nodes {
+		_, err := node.Seed(t.Context(), []string{keyA, keyB, keyC}[i], []string{"m"}, 0)
+		require.NoError(t, err)
+
+		node.HoldScan(t)
+	}
+
+	client, err := valkey.NewClient(valkey.ClientOption{InitAddress: []string{nodes[0].Addr()}, DisableCache: true})
+	require.NoError(t, err)
+
+	store := valkeyadmin.New(panicCluster{Client: client})
+	t.Cleanup(store.Close)
+
+	calls := 0
+
+	err = store.EachKey(t.Context(), "p:", func([]string) error {
+		calls++
+
+		return nil
+	})
+
+	require.ErrorIs(t, err, panicguard.ErrPanic)
+	require.ErrorContains(t, err, "scan of node 127.0.0.1:")
+	assert.NotContains(t, err.Error(), panicSecret)
+	assert.Zero(t, calls, "no page of a scan that failed")
 }

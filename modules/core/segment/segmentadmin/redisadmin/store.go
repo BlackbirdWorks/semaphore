@@ -12,6 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // ErrUnsupportedClient is returned for a go-redis client that is neither a node nor a cluster: it cannot be scanned.
@@ -332,12 +333,23 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	var mu sync.Mutex
 
 	each := func(ctx context.Context, node *redis.Client) error {
-		return scanRedis(ctx, node, prefix, func(keys []string) error {
-			mu.Lock()
-			defer mu.Unlock()
+		var scanErr error
 
-			return visit(keys)
+		// on a cluster this runs in a goroutine of the client library: a panic there would end the process, which may be
+		// the host of the writer SDK. It is the error of the scan (the library stops the others on the first error).
+		panicErr := panicguard.Call(ctx, "scan of node "+node.Options().Addr, func() {
+			scanErr = scanRedis(ctx, node, prefix, func(keys []string) error {
+				mu.Lock()
+				defer mu.Unlock()
+
+				return visit(keys)
+			})
 		})
+		if panicErr != nil {
+			return panicErr
+		}
+
+		return scanErr
 	}
 
 	var err error
