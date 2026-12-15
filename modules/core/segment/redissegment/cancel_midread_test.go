@@ -26,6 +26,11 @@ import (
 // itself gives up after its read timeout, so the bound is never reached by a client that behaves.
 const reactionBound = 5 * time.Second
 
+// clientPatience is every timeout of the client and of the provider, and the context of the lookups that no mode cuts.
+// It is far beyond what a healthy exchange takes, so that a starved runner cannot end a whole reply (the cut lookups
+// end by their own event).
+const clientPatience = time.Minute
+
 const (
 	midReadPrefix  = "mid:"
 	midReadSegment = "people"
@@ -49,6 +54,8 @@ type midReadStub struct {
 	// halves counts the replies that were cut in two, by the mode of the lookup (the index of mode, see modeOf).
 	halves   [3]atomic.Int64
 	accepted atomic.Int64
+	// lost is the error of the first whole reply that did not answer.
+	lost atomic.Value
 	mu       sync.Mutex
 }
 
@@ -244,12 +251,13 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	stub := newMidReadStub(t)
 	client := redis.NewClient(&redis.Options{
 		Addr: stub.address, PoolSize: poolSize, PipelinePoolSize: poolSize, ContextTimeoutEnabled: true, Protocol: 2,
-		DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second,
+		DialTimeout: clientPatience, ReadTimeout: clientPatience, WriteTimeout: clientPatience, PoolTimeout: clientPatience,
 	})
 
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 	provider, err := redissegment.New(client, &redissegment.Options{
+		Timeout: clientPatience,
 		Segments: map[string]redissegment.SegmentOptions{
 			midReadSegment: {Layout: redissegment.LayoutKeys, Key: midReadPrefix},
 		},
@@ -290,7 +298,10 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	// the whole replies all answered right, the cut ones never answered wrong and some were cut in the reply
 	whole := &outcomes[2]
 
-	assert.EqualValues(t, (lookupsTotal+1)/3, whole[outcomeAnswered].Load(), "every whole reply answered right")
+	assert.EqualValues(
+		t, (lookupsTotal+1)/3, whole[outcomeAnswered].Load(), "every whole reply answered right (first loss: %v)",
+		stub.lost.Load(),
+	)
 
 	for mode := range outcomes {
 		assert.Zero(t, outcomes[mode][outcomeWrong].Load(), "lookups of mode %d answered with another answer", mode)
@@ -348,7 +359,7 @@ func (s *midReadStub) lookupOnce(provider *redissegment.Provider, number int64) 
 	mode := [...]string{"c", "d", "n"}[number%3]
 	id := fmt.Sprintf("%d:%s", number, mode)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), clientPatience)
 	defer cancel()
 
 	switch mode {
@@ -367,6 +378,10 @@ func (s *midReadStub) lookupOnce(provider *redissegment.Provider, number int64) 
 
 	switch {
 	case lookups[0].State == segment.Unknown:
+		if mode == "n" && err != nil {
+			s.lost.CompareAndSwap(nil, err.Error())
+		}
+
 		return outcomeUnknown
 	case lookups[0].State != memberState(midReadMember(midReadPrefix+id)) || err != nil:
 		return outcomeWrong
