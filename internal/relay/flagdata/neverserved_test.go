@@ -22,15 +22,16 @@ func TestConsumer_Handle_ABadFlagSetFileThatWasNeverServedLeavesTheOthers(t *tes
 	)
 
 	tests := []struct {
-		name     string
-		wantKind string
-		bad      flagsource.Event
+		name      string
+		wantKind  string
+		bad       flagsource.Event
+		wantFirst int
 	}{
 		{
-			name: "a read that failed", bad: unreadableAt(fileBad), wantKind: "unreadable",
+			name: "a read that failed", bad: unreadableAt(fileBad), wantKind: "unreadable", wantFirst: 1,
 		},
 		{
-			name: "a file that does not parse", bad: setEvent(fileBad, brokenA, nil), wantKind: "invalid",
+			name: "a file that does not parse", bad: setEvent(fileBad, brokenA, nil), wantKind: "invalid", wantFirst: 0,
 		},
 	}
 
@@ -51,7 +52,7 @@ func TestConsumer_Handle_ABadFlagSetFileThatWasNeverServedLeavesTheOthers(t *tes
 			prob := invalid(t, &status, fileBad)
 			assert.Equal(t, tt.wantKind, string(prob.Kind))
 			assert.False(t, prob.KeptPrevious)
-			assert.Equal(t, 1, logs.warnings(t), "told once")
+			assert.Equal(t, tt.wantFirst, logs.warnings(t), "invalid content waits for a second pass, the rest is told")
 
 			// the same state at every later pass is not told again
 			rig.feed(tt.bad, pass(fileGood, fileBad), pass(fileGood, fileBad))
