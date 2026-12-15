@@ -28,3 +28,15 @@ object-flag:
         - b
   defaultRule:
     variation: Default
+rules-with-metadata:
+  variations:
+    Default: default
+    "On": "on"
+  targeting:
+    - name: never
+      query: 'plan eq "never"'
+      variation: "On"
+  defaultRule:
+    variation: Default
+  metadata:
+    owner: team-c

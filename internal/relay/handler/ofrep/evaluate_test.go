@@ -1108,6 +1108,19 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			wantCachedMetadata: map[string]any{metaOwner: "team-b"},
 		},
 		{
+			name:       "default rule of a flag with metadata and rules",
+			flagKey:    "rules-with-metadata",
+			wantValue:  "default",
+			wantReason: flagdef.ReasonTargetingMatch,
+			wantMetadata: map[string]any{
+				metaOwner:                 "team-c",
+				metaCacheable:             true,
+				metaLegacyCacheable:       true,
+				ofrep.MetadataDefaultRule: true,
+			},
+			wantCachedMetadata: map[string]any{metaOwner: "team-c"},
+		},
+		{
 			name:    "flag without metadata",
 			flagKey: "object-flag",
 			wantValue: map[string]any{
