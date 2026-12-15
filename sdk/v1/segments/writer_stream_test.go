@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -499,7 +501,9 @@ func TestWriter_streams_callbackPanic(t *testing.T) {
 			mem := segmentstest.NewMemory()
 			writer := newWriter(t, mem, segments.WithBatchSize(4), segments.WithConcurrency(tt.concurrency))
 
-			rep, err := writer.AddStream(instantCtx(t), tt.segment, list(numbered(0, 400)),
+			quiet := logctx.With(instantCtx(t), slog.New(slog.DiscardHandler))
+
+			rep, err := writer.AddStream(quiet, tt.segment, list(numbered(0, 400)),
 				segments.WithOnBatch(func(segments.BatchResult) { panic("callback") }))
 			require.ErrorIs(t, err, panicguard.ErrPanic)
 			require.ErrorIs(t, err, segments.ErrPartial)
@@ -602,7 +606,7 @@ func TestWriter_streams_storeFailures(t *testing.T) {
 				mem.Hold(ref, otherToken)
 			}
 
-			writer := newWriter(t, mem, segments.WithBatchSize(2))
+			writer := newWriter(t, mem, segments.WithBatchSize(2), segments.WithConcurrency(1))
 
 			var opts []segments.CallOption
 			if tt.dry {
