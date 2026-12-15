@@ -80,6 +80,34 @@ topic for every consumer. A producer set to a Kafka version before 0.11 has no m
 header. With tracing off there is no span and no header. A send that is cut because the relay stops is not an error
 span.
 
+## Reading the traces
+
+One evaluation request is one trace. Checked against the relay binary with a Collector (debug exporter), an S3 flag
+source and a Valkey lookup segment:
+
+```text
+POST /ofrep/v1/evaluate/flags/{flagKey}      (server span, semaphore.work=request)
+  flagEvaluation                              (the evaluation; bulk requests: AllFlagsState)
+    segmentLookups                            (only when the flag uses a segment)
+      MULTI SMISMEMBER EXEC                   (client span of the store, only when the store was asked)
+```
+
+- Whether the store was asked is on the `flagEvaluation` span: `semaphore.segment.cache_hits` (answered from the
+  cache), `semaphore.segment.store_lookups`, `semaphore.segment.store_calls` (round trips: each has a client span) and
+  `semaphore.segment.error_class` when the call failed. A request answered from the cache has `store_calls` 0 and no
+  client span. A store that could not be reached has one client span (`valkey lookup`, status Error, attribute
+  `error.type` with the class) so the failure is in the trace.
+- A request with a wrong key (401) or a body the relay cannot read (400) is refused before an evaluation runs: its trace
+  is the server span alone.
+- A poll, a flush, a segment check and the start-up connection check are separate traces by design, each with its own
+  root span (`flagsource poll`, `exporter flush`, `segments store check`, `segments version check`,
+  `segments hold refresh`, and the client spans of the stores they use). Filter on `semaphore.work` to tell them apart
+  from requests. They arrive every poll interval or flush interval, which is why a quiet relay still shows traces.
+- The trace of a caller continues in the relay only with `observability.tracing.trustedCaller: true`. Without it the
+  `traceparent` of a request is a span link of a new trace: the trace of your gateway then has no relay spans under it,
+  and the relay's trace has a link back. If you look for the relay's spans under the span of your gateway, set
+  `trustedCaller: true` when the gateway is a proxy you control.
+
 ## Span attributes
 
 Put chosen request headers and flag metadata on the spans.
