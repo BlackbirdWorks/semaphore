@@ -141,7 +141,7 @@ func one(ctx context.Context, target *Target) Result {
 
 		panicErr := panicguard.Call(checkCtx, "connection check "+target.Name, func() { err = target.Check(checkCtx) })
 		if panicErr != nil {
-			err = Fail(ClassOther)
+			err = FailBecause(ClassOther, panicErr)
 		}
 
 		done <- err
@@ -185,9 +185,14 @@ func one(ctx context.Context, target *Target) Result {
 		res.Class = ClassTimeout
 	}
 
+	cause := Cause(res.Class)
+	if detail := Detail(err); res.Class == ClassOther && detail != "" {
+		cause += " (" + detail + ")"
+	}
+
 	log.LogAttrs(ctx, slog.LevelWarn, "connection check failed",
 		append(base, slog.Duration("duration", res.Duration),
-			slog.String("error", string(res.Class)), slog.String("cause", Cause(res.Class)))...)
+			slog.String("error", string(res.Class)), slog.String("cause", cause))...)
 
 	return res
 }

@@ -74,7 +74,7 @@ func valkeyCheck(dial func() (valkey.Client, error)) func(ctx context.Context) e
 		}
 
 		if err != nil {
-			return connectcheck.Fail(connectcheck.ClassOf(err))
+			return connectcheck.FailBecause(connectcheck.ClassOf(err), err)
 		}
 
 		defer client.Close()
@@ -91,14 +91,14 @@ func valkeyReplyClass(ctx context.Context, err error) error {
 	}
 
 	if reply, ok := valkey.IsValkeyErr(err); ok {
-		return connectcheck.Fail(connectcheck.OfReplyCode(replycode.Of(reply.Error())))
+		return connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(reply.Error())), err)
 	}
 
 	if ctx.Err() != nil {
 		return connectcheck.Fail(connectcheck.ClassTimeout)
 	}
 
-	return connectcheck.Fail(connectcheck.Classify(err))
+	return connectcheck.FailBecause(connectcheck.Classify(err), err)
 }
 
 // redisCheck is the check of a redis exporter: it dials with the dialer of the exporter and sends PING, which proves
@@ -111,7 +111,7 @@ func redisCheck(dial func() (redis.UniversalClient, error)) func(ctx context.Con
 		}
 
 		if err != nil {
-			return connectcheck.Fail(connectcheck.ClassOf(err))
+			return connectcheck.FailBecause(connectcheck.ClassOf(err), err)
 		}
 
 		defer reader.Close()
@@ -122,12 +122,12 @@ func redisCheck(dial func() (redis.UniversalClient, error)) func(ctx context.Con
 		case res.err == nil:
 			return nil
 		case res.replied:
-			return connectcheck.Fail(connectcheck.OfReplyCode(replycode.Of(res.replyText)))
+			return connectcheck.FailBecause(connectcheck.OfReplyCode(replycode.Of(res.replyText)), res.err)
 		case ctx.Err() != nil:
 			return connectcheck.Fail(connectcheck.ClassTimeout)
 		}
 
-		return connectcheck.Fail(connectcheck.Classify(res.err))
+		return connectcheck.FailBecause(connectcheck.Classify(res.err), res.err)
 	}
 }
 

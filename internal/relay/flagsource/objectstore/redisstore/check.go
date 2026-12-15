@@ -28,8 +28,8 @@ func (s *Store) Check(ctx context.Context) error {
 			return connectcheck.Fail(connectcheck.ClassAuth)
 		}
 
-		return connectcheck.Fail(connectcheck.ClassOther)
+		return connectcheck.FailBecause(connectcheck.ClassOther, err)
 	}
 
-	return connectcheck.Fail(connectcheck.Classify(err))
+	return connectcheck.FailBecause(connectcheck.Classify(err), err)
 }

@@ -86,7 +86,17 @@ func TestRunOutcomes(t *testing.T) {
 		},
 		"other": {
 			check: func(context.Context) error { return errors.New("dial " + secret) },
-			want:  `error=other`,
+			want:  `error=other cause="the check failed (error type *errors.errorString)"`,
+		},
+		"other with a reply code": {
+			check: func(context.Context) error {
+				return connectcheck.FailBecause(connectcheck.ClassOther, errors.New("MOVED 3999 "+secret+":6380"))
+			},
+			want: `error=other cause="the check failed (reply MOVED)"`,
+		},
+		"other from an adapter without detail": {
+			check: func(context.Context) error { return connectcheck.Fail(connectcheck.ClassOther) },
+			want:  `error=other cause="the check failed"`,
 		},
 		"panic": {
 			check: func(context.Context) error { panic(secret) },

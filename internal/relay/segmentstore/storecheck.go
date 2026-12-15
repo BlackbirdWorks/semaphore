@@ -158,7 +158,7 @@ func failure(err error) error {
 		return connectcheck.Fail(connectcheck.ClassAuth)
 	}
 
-	return connectcheck.Fail(connectcheck.ClassOf(err))
+	return connectcheck.FailBecause(connectcheck.ClassOf(err), err)
 }
 
 // observe tells the state changes of the connection from the result of a call (a lookup, a snapshot pull): the first

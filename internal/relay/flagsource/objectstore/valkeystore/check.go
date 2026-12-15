@@ -38,12 +38,12 @@ func (s *Store) Check(ctx context.Context) error {
 			return connectcheck.Fail(connectcheck.ClassAuth)
 		}
 
-		return connectcheck.Fail(connectcheck.ClassOther)
+		return connectcheck.FailBecause(connectcheck.ClassOther, err)
 	}
 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return connectcheck.Fail(connectcheck.ClassTimeout)
 	}
 
-	return connectcheck.Fail(connectcheck.Classify(err))
+	return connectcheck.FailBecause(connectcheck.Classify(err), err)
 }

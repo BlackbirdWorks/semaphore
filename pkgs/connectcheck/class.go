@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"syscall"
 )
 
@@ -58,6 +59,7 @@ func Cause(class Class) string {
 type Error struct {
 	wrapped error
 	class   Class
+	detail  string
 }
 
 // Error implements error.
@@ -69,15 +71,67 @@ func (e *Error) Unwrap() error { return e.wrapped }
 // Fail returns the failure of class.
 func Fail(class Class) error { return &Error{class: class} }
 
+// FailBecause returns the failure of class that raw caused. Only a description of raw is kept (see [Describe]): its
+// text never is.
+func FailBecause(class Class, raw error) error { return &Error{class: class, detail: Describe(raw)} }
+
+// replyCodes are the code words of the error replies of a Redis-compatible server that may be named: a fixed list, so
+// that the first word of any other text is never shown.
+var replyCodes = map[string]struct{}{
+	"ERR": {}, "MOVED": {}, "ASK": {}, "LOADING": {}, "BUSY": {}, "READONLY": {}, "MASTERDOWN": {}, "CLUSTERDOWN": {},
+	"TRYAGAIN": {}, "NOSCRIPT": {}, "WRONGTYPE": {}, "EXECABORT": {}, "OOM": {}, "NOREPLICAS": {}, "CROSSSLOT": {},
+	"NOPERM": {}, "WRONGPASS": {}, "NOAUTH": {}, "NOTBUSY": {}, "UNBLOCKED": {},
+}
+
+// Describe says what kind of error raw is without showing its text: the code word of a server reply when it is one of a
+// fixed list ("reply ERR"), else the Go type of the innermost error ("error type *net.OpError").
+func Describe(raw error) string {
+	if raw == nil {
+		return ""
+	}
+
+	word, _, _ := strings.Cut(raw.Error(), " ")
+	if _, ok := replyCodes[word]; ok {
+		return "reply " + word
+	}
+
+	root := raw
+
+	for {
+		next := errors.Unwrap(root)
+		if next == nil {
+			break
+		}
+
+		root = next
+	}
+
+	return fmt.Sprintf("error type %T", root)
+}
+
+// Detail is the description that the failure carries ([Describe]), empty when it has none.
+func Detail(err error) string {
+	if carrier, ok := errors.AsType[*tagged](err); ok {
+		return carrier.detail
+	}
+
+	if own, ok := errors.AsType[*Error](err); ok {
+		return own.detail
+	}
+
+	return Describe(err)
+}
+
 // Tag returns sentinel with the class of raw attached: errors.Is still matches sentinel and its text is unchanged, so
 // the adapters keep their sanitised errors and the check can still tell refused from dns from tls. raw is read, never
 // kept.
 func Tag(sentinel, raw error) error {
-	return &tagged{sentinel: sentinel, class: Classify(raw)}
+	return &tagged{sentinel: sentinel, class: Classify(raw), detail: Describe(raw)}
 }
 
 type tagged struct {
 	sentinel error
+	detail   string
 	class    Class
 }
 
@@ -87,7 +141,7 @@ func (t *tagged) Unwrap() error { return t.sentinel }
 // Wrap returns err with class attached: errors.Is still matches what err wraps and its text is unchanged, so a caller
 // that knows the class (the first dial of a store failed as refused) keeps it for [ClassOf].
 func Wrap(err error, class Class) error {
-	return &tagged{sentinel: err, class: class}
+	return &tagged{sentinel: err, class: class, detail: Describe(err)}
 }
 
 // ClassOf is the class of err: the one an adapter attached, else the one of the typed errors of the standard library.

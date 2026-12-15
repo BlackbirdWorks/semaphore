@@ -19,7 +19,7 @@ import (
 func (s *Store) Check(ctx context.Context) error {
 	client, err := s.provider.S3(ctx, s.connection)
 	if err != nil {
-		return connectcheck.Fail(connectcheck.ClassOther)
+		return connectcheck.FailBecause(connectcheck.ClassOther, err)
 	}
 
 	_, err = client.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(s.bucket)})
@@ -27,7 +27,7 @@ func (s *Store) Check(ctx context.Context) error {
 		return nil
 	}
 
-	return connectcheck.Fail(classOf(err))
+	return connectcheck.FailBecause(classOf(err), err)
 }
 
 func classOf(err error) connectcheck.Class {
