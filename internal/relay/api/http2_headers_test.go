@@ -54,6 +54,8 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 
 	get := func(t *testing.T, h2 bool, method, path, body string, headers map[string]string) wireAnswer {
+		t.Helper()
+
 		client := &http.Client{Transport: &http.Transport{
 			TLSClientConfig: tlstest.ClientConfig(pair), Protocols: clientProtocols(h2),
 		}}
