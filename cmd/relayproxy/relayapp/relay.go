@@ -57,9 +57,10 @@ type Options struct {
 	// Stdout receives the version and the banner, Stderr the logs.
 	Stdout io.Writer
 	Stderr io.Writer
-	// OnDraining is called with the context of the shutdown once the readiness answers shutting-down and before the
-	// drain delay starts.
-	OnDraining func(ctx context.Context)
+	// WithExporterWindow bounds the drain of the exporters, like [context.WithTimeout]: its timeout is the longest
+	// drain deadline of the exporters, and its parent is not the stop context of the servers. A test replaces it
+	// with a context that it ends itself.
+	WithExporterWindow func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
 	// ShutdownContext returns the context of the shutdown, which must not be derived from the cancelled context of
 	// the run. It ends when the relay is told to stop hard (the second signal). The context of a new signal
 	// watcher when nil.
@@ -70,27 +71,26 @@ type Options struct {
 	// WithTimeout bounds the stop that follows the drain delay, like [context.WithTimeout]; a test replaces it
 	// with a context that it ends itself.
 	WithTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	// WithExporterWindow bounds the drain of the exporters, like [context.WithTimeout]: its timeout is the longest
-	// drain deadline of the exporters, and its parent is not the stop context of the servers. A test replaces it
-	// with a context that it ends itself.
-	WithExporterWindow func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	// OnDraining is called with the context of the shutdown once the readiness answers shutting-down and before the
+	// drain delay starts.
+	OnDraining func(ctx context.Context)
 	// Reload asks for a reload of the bootstrap file (SIGHUP).
 	Reload <-chan struct{}
-	// Load reads the file and the environment.
-	Load bootstrap.LoadOptions
-	// Deps are the injected dependencies of the core (a test scheduler, a cache directory file system); the logger,
-	// the metrics registry, the secrets and the broadcast of the streams are set by [run].
-	Deps relaycore.Deps
 	// RouteLibraryLogs receives the logger of the relay once, as soon as it is built, so that the process can route the
 	// logs of a library that logs through a global (client-go logs through klog) into it. Nil routes nothing: the
 	// process sets it with [WithKlog], a test leaves it alone, so that no test changes a global.
 	RouteLibraryLogs func(*slog.Logger)
 	// Build is the version, commit and date stamped by the linker.
 	Build Build
+	// Load reads the file and the environment.
+	Load bootstrap.LoadOptions
 	// Args are the command line arguments, without the program name.
 	Args []string
 	// ServerOptions are added to the options of the API server (a test gives it its listeners).
 	ServerOptions []api.Option
+	// Deps are the injected dependencies of the core (a test scheduler, a cache directory file system); the logger,
+	// the metrics registry, the secrets and the broadcast of the streams are set by [run].
+	Deps relaycore.Deps
 }
 
 // Option changes the [Options] of a run of [Main].
