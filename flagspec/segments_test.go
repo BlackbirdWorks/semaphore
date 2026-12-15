@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -314,6 +315,41 @@ segments:
 	assert.NotNil(t, back.Segments[0].Members, "an empty list stays a static segment with no member")
 	assert.Nil(t, back.Segments[1].Members)
 	assert.Empty(t, back.Segments[1].Mode)
+}
+
+// A static segment with no member written as JSON keeps its empty list: without it the text reads as a segment that
+// is neither static nor dynamic and no longer validates.
+func TestSegmentsDocumentJSONKeepsAnEmptyList(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		want    string
+		members flagspec.MemberList
+	}{
+		{name: "empty list", members: flagspec.MemberList{}, want: `"members":[]`},
+		{name: "one member", members: flagspec.MemberList{"a"}, want: `"members":["a"]`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := &flagspec.SegmentsDocument{
+				APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindSegments,
+				Segments: []flagspec.SegmentDefinition{{Name: "a", Members: tt.members}},
+			}
+
+			text, err := jsonkit.Marshal(doc)
+			require.NoError(t, err)
+			assert.Contains(t, string(text), tt.want)
+
+			back, _, err := flagspec.UnmarshalSegments(text)
+			require.NoError(t, err)
+			require.NoError(t, flagspec.ValidateSegments(back))
+			assert.Equal(t, tt.members, back.Segments[0].Members)
+		})
+	}
 }
 
 func TestUnmarshalSegmentsStrictErrorsNameThePath(t *testing.T) {
