@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -66,10 +67,12 @@ const (
 
 // joinRig is a relay on the real chain with lookup segments on stub stores, and the spans it exports.
 type joinRig struct {
-	rig    *v2
-	sink   *tracetest.InMemoryExporter
-	tracer *sdktrace.TracerProvider
-	stores []*dialtest.Stub
+	// release ends the wait of a stalled store.
+	release chan struct{}
+	rig     *v2
+	sink    *tracetest.InMemoryExporter
+	tracer  *sdktrace.TracerProvider
+	stores  []*dialtest.Stub
 }
 
 func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
@@ -80,7 +83,7 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
-	out := &joinRig{sink: sink, tracer: provider}
+	out := &joinRig{sink: sink, tracer: provider, release: make(chan struct{})}
 
 	doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" + lru
 
@@ -104,7 +107,12 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 
 			require.NoError(t, closed.Close())
 		case storeStalled:
-			stub.Before("SMISMEMBER", func() { <-t.Context().Done() })
+			stub.Before("SMISMEMBER", func() {
+				select {
+				case <-out.release:
+				case <-t.Context().Done():
+				}
+			})
 		case storeUp:
 		}
 
@@ -445,6 +453,21 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 
 	rig.sink.Reset()
 	rig.request(t, bulk, tt.flag, cmpKey(tt.warm))
+
+	if tt.mode == storeStalled {
+		// the call of the client ends when the store answers or the client gives up: the span of the call is exported then
+		close(rig.release)
+
+		require.Eventually(t, func() bool {
+			for _, span := range rig.sink.GetSpans() {
+				if span.Name == joinClient {
+					return true
+				}
+			}
+
+			return false
+		}, waitBound, 10*time.Millisecond)
+	}
 
 	want := make([]shape, 0, 3+len(tt.wantExtra))
 	want = append(want,

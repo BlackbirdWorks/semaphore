@@ -208,6 +208,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 		return fmt.Errorf("initializing OTel resources: %w", err)
 	}
 
+	exporter = withExportState(ctx, exporter)
 	s.otelExporter = exporter
 
 	tpOpts := []sdktrace.TracerProviderOption{
