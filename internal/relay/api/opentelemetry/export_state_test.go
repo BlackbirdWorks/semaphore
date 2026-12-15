@@ -31,7 +31,7 @@ func (e *flakyExporter) ExportSpans(context.Context, []sdktrace.ReadOnlySpan) er
 	return nil
 }
 
-func (e *flakyExporter) Shutdown(context.Context) error { return nil }
+func (*flakyExporter) Shutdown(context.Context) error { return nil }
 
 // The export of the spans is told when its state changes: the first delivered batch once, the failure once however many
 // batches fail (with the gRPC status code name, which is not a secret), the recovery once.
@@ -73,5 +73,4 @@ func TestExportStateLines(t *testing.T) {
 
 	assert.Len(t, logs.FilterMessage("trace export recovered").All(), 1)
 	assert.Empty(t, logs.FilterMessage("trace export delivered its first batch").All(), "recovery is not a first batch")
-
 }

@@ -455,18 +455,7 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 	rig.request(t, bulk, tt.flag, cmpKey(tt.warm))
 
 	if tt.mode == storeStalled {
-		// the call of the client ends when the store answers or the client gives up: the span of the call is exported then
-		close(rig.release)
-
-		require.Eventually(t, func() bool {
-			for _, span := range rig.sink.GetSpans() {
-				if span.Name == joinClient {
-					return true
-				}
-			}
-
-			return false
-		}, waitBound, 10*time.Millisecond)
+		rig.releaseAndWait(t)
 	}
 
 	want := make([]shape, 0, 3+len(tt.wantExtra))
@@ -524,3 +513,22 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 
 // segAttr is the name of an attribute of the lookups span.
 func segAttr(name string) string { return "semaphore.segment." + name }
+
+// releaseAndWait ends the stall of the store and waits for the client span of the call: it is exported when the call
+// ends, which is after the request was answered.
+func (j *joinRig) releaseAndWait(t *testing.T) {
+	t.Helper()
+
+	close(j.release)
+
+	require.Eventually(t, func() bool {
+		spans := j.sink.GetSpans()
+		for i := range spans {
+			if spans[i].Name == joinClient {
+				return true
+			}
+		}
+
+		return false
+	}, waitBound, 10*time.Millisecond)
+}

@@ -2,6 +2,7 @@ package opentelemetry
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,7 +11,6 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // exportRemindEvery is the time after which an export that keeps failing logs a reminder.
@@ -30,9 +30,9 @@ type stateExporter struct {
 	failing  bool
 }
 
-// withExportState wraps exporter; the logger is the one of ctx.
-func withExportState(ctx context.Context, exporter sdktrace.SpanExporter) sdktrace.SpanExporter {
-	return &stateExporter{SpanExporter: exporter, log: logctx.From(ctx)}
+// withExportState wraps exporter; the lines go to log.
+func withExportState(log *slog.Logger, exporter sdktrace.SpanExporter) *stateExporter {
+	return &stateExporter{SpanExporter: exporter, log: log}
 }
 
 // ExportSpans implements [sdktrace.SpanExporter].
@@ -41,7 +41,11 @@ func (e *stateExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOn
 
 	e.note(ctx, len(spans), err)
 
-	return err
+	if err != nil {
+		return fmt.Errorf("export spans: %w", err)
+	}
+
+	return nil
 }
 
 func (e *stateExporter) note(ctx context.Context, spans int, err error) {
