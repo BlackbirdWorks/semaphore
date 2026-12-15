@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	// maxSlot is the number of hash slots of a cluster.
-	maxSlot = 16384
 	// rangeParts is the least parts of a range of CLUSTER SLOTS: from, to and the primary.
 	rangeParts = 3
 	// nodeParts is the least parts of a node of CLUSTER SLOTS: host and port.
@@ -100,19 +98,19 @@ func (p *Provider) loadShards(ctx context.Context) {
 
 	builder := p.client.B()
 
+	// one command, one result (a client that returns none leaves the table as it was)
 	results := p.client.DoMulti(callCtx, builder.ClusterSlots().Build())
-	if len(results) != 1 {
-		return
-	}
 
-	msg, err := results[0].ToMessage()
-	if err != nil {
-		return
-	}
+	for _, res := range results[:min(len(results), 1)] {
+		msg, err := res.ToMessage()
+		if err != nil {
+			return
+		}
 
-	table, err := parseShards(msg)
-	if err == nil {
-		p.shards.Store(table)
+		table, err := parseShards(msg)
+		if err == nil {
+			p.shards.Store(table)
+		}
 	}
 }
 
@@ -127,12 +125,7 @@ func (p *Provider) shardsOf(cmds []valkey.Completed) (downShards, bool) {
 	out := downShards{}
 
 	for i := range cmds {
-		slot := cmds[i].Slot()
-		if slot >= maxSlot {
-			return nil, false
-		}
-
-		shard, ok := table.shardOf(slot)
+		shard, ok := table.shardOf(cmds[i].Slot()) // a command with no slot is past the last range
 		if !ok {
 			return nil, false
 		}
@@ -146,12 +139,9 @@ func (p *Provider) shardsOf(cmds []valkey.Completed) (downShards, bool) {
 // needs reports whether the commands need a shard whose connection is being opened again.
 func (p *Provider) needs(run *revival, cmds []valkey.Completed) bool {
 	down := run.down.Load()
-	if down == nil {
-		return true
-	}
-
 	need, known := p.shardsOf(cmds)
-	if !known {
+
+	if down == nil || !known {
 		return true
 	}
 

@@ -371,6 +371,14 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 
 			return nil
 		}, want: wantHeld},
+		{name: "exists", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			_, err := prov.Exists(ctx, []string{segBeta})
+
+			return fmt.Errorf("exists: %w", err)
+		}, want: wantHeld},
+		{name: "refresh metadata", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+			return prov.RefreshMeta(ctx)
+		}, want: wantHeld},
 		{name: "init call", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			return prov.Init(ctx)
 		}, want: wantHeld},
@@ -390,6 +398,7 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 				opts.Segments[segBeta] = valkeysegment.SegmentOptions{
 					Key: keyBeta, Snapshot: true, VersionKey: "ver:beta",
 				}
+				opts.Segments[segGhost] = valkeysegment.SegmentOptions{Key: keyGhost, MetaVersion: true}
 
 				prov, err := valkeysegment.Dial(rig.clientOpt, opts)
 				require.NoError(t, err)

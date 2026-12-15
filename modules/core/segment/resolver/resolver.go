@@ -341,11 +341,9 @@ type segAccs struct {
 // fault records that the store failed a lookup of the call; led is true when the call started the flight that failed.
 func (a *segAccs) fault(led bool) {
 	a.storeFault = true
-	a.led(led)
+	a.ledFault = a.ledFault || led
 }
 
-// led records that a flight that the call started failed.
-func (a *segAccs) led(failed bool) { a.ledFault = a.ledFault || failed }
 
 func (a *segAccs) of(name string) *segAcc {
 	for i := range a.n {
@@ -440,7 +438,6 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], storeErrs, waitErrs)
 			accs.storeFault = accs.storeFault || len(storeErrs) > 0 || len(waitErrs) > caused
-			accs.led(ledFailed(pend[i+1:]))
 
 			return joinCauses(storeErrs, waitErrs)
 		}
@@ -492,26 +489,6 @@ func keepAnswered(lookups []segment.Lookup, rest []pending, storeErrs, waitErrs 
 	}
 
 	return storeErrs, waitErrs
-}
-
-// ledFailed reports whether a flight that the call started, among rest, is already over with an error of the store or
-// is out of time with its call.
-func ledFailed(rest []pending) bool {
-	for i := range rest {
-		flt := rest[i].flt
-		if flt == nil || !rest[i].leader {
-			continue
-		}
-
-		failed := isDone(flt) && flt.err != nil && !errors.Is(flt.err, context.Canceled)
-		overdue := !isDone(flt) && flt.call.ctx.Err() != nil
-
-		if failed || overdue {
-			return true
-		}
-	}
-
-	return false
 }
 
 // flightVerdict is how the wait for one flight ended.
