@@ -303,6 +303,78 @@ s:
 	}
 }
 
+// Two ticks that find a step each while a swap is on its way are composed: the change keeps the stamp of the later tick,
+// for dates in the range of 64-bit nanoseconds and for dates outside it (the text of those is not a count).
+func TestEngine_ScheduleTick_TwoTicksKeepTheLaterStamp(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		year int
+	}{
+		{name: "dates in range", year: 2030},
+		{name: "dates after the range of 64-bit nanoseconds", year: 2600},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			day := func(d, hour, minute int) time.Time {
+				return time.Date(tt.year, time.January, d, hour, minute, 0, 0, time.UTC)
+			}
+
+			flags := fmt.Sprintf(`
+s:
+  variations: {a: 1, b: 2, c: 3}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: %s
+      defaultRule: {variation: b}
+    - date: %s
+      defaultRule: {variation: c}
+`, day(1, 12, 0).Format(time.RFC3339), day(2, 12, 0).Format(time.RFC3339))
+
+			var (
+				armed  atomic.Bool
+				holder atomic.Pointer[rig]
+			)
+
+			r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+				if armed.CompareAndSwap(true, false) {
+					holder.Load().eng.ScheduleTick(day(1, 12, 30))
+					holder.Load().eng.ScheduleTick(day(2, 12, 30))
+				}
+
+				return nil
+			}})
+			holder.Store(r)
+			r.start()
+
+			objects := objs{
+				"f":      obj(flagruntime.KindFlags, []byte(flags)),
+				setsName: setsObj(t, fset("a", src("f"), keyA)),
+			}
+
+			r.feed(content(1, objects))
+			require.Equal(t, "a", r.nextChange().FlagSet)
+			require.Zero(t, r.eng.ScheduleTick(day(1, 11, 0)))
+
+			armed.Store(true)
+			r.feed(content(2, objects.with(objs{"f": obj(flagruntime.KindFlags, []byte(flags+extraFlag))})))
+
+			change := r.nextChange()
+			assert.Empty(t, r.eng.Changes(), "one change, not several")
+
+			set, ok := r.holder.Load().FlagSetByName("a")
+			require.True(t, ok)
+			require.NotNil(t, change.Config)
+			assert.Equal(t, set.Stamp(day(2, 12, 30)), change.Config.Stamp, "the stamp of the later tick")
+			assert.NotEqual(t, set.Stamp(day(1, 12, 30)), change.Config.Stamp)
+		})
+	}
+}
+
 // The stamp of a flag set names the dates that have passed: empty before the first, another text after each, and the
 // same for every flag set with the same dates.
 func TestFlagSet_Stamp(t *testing.T) {
