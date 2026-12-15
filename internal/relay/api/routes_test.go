@@ -151,7 +151,7 @@ func Test_CORS_SimpleRequest(t *testing.T) {
 				assert.Equal(t, tt.wantAllowOrigin, resp.Header.Get(accessControlAllowOrigin))
 				assert.Contains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
 				assert.Empty(t, resp.Header.Get("Access-Control-Allow-Credentials"))
-				assert.Empty(t, resp.Header.Get("Access-Control-Expose-Headers"))
+				assert.Equal(t, "ETag, Retry-After", resp.Header.Get("Access-Control-Expose-Headers"))
 			})
 
 			t.Run("without Origin header", func(t *testing.T) {
@@ -205,8 +205,8 @@ func Test_CORS_Preflight(t *testing.T) {
 	}
 }
 
-// Test_CORS_MonitoringPort checks that the CORS middleware is also active on the monitoring
-// server when it runs on a dedicated port.
+// Test_CORS_MonitoringPort checks that the monitoring server has no CORS layer: a page of another origin gets no
+// grant, and no Vary: Origin is added.
 func Test_CORS_MonitoringPort(t *testing.T) {
 	t.Parallel()
 
@@ -218,8 +218,8 @@ func Test_CORS_MonitoringPort(t *testing.T) {
 	})
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "*", resp.Header.Get(accessControlAllowOrigin))
-	assert.Contains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
+	assert.Empty(t, resp.Header.Get(accessControlAllowOrigin))
+	assert.NotContains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
 }
 
 func TestPprofEndpointsStarts(t *testing.T) {
