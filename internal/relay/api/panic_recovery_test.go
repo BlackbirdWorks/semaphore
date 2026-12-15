@@ -20,24 +20,48 @@ const (
 	panicsMetric          = "semaphore_http_panics_recovered_total"
 )
 
-// TestServer_PanicRecovery: a handler that panics is answered with a 500 that does not show the panic, is logged at
-// the error level without the query string, and is counted for its listener; a handler that does not panic leaves no
-// count and no record.
+// panicOutcome is what a request to a handler that may panic leaves: the answer, the count of the listener, the
+// series of the panics counter and the records of the panic.
+type panicOutcome struct {
+	body      string
+	panicLogs []slog.Level
+	series    map[string]float64
+	status    int
+}
+
+// TestServer_PanicRecovery: a handler that panics is answered with a 500 that does not show the panic (unless the
+// debug level is on, which puts it in the error field of the body), is logged at the error level without the query
+// string or the key, and is counted for its listener; a handler that does not panic leaves no count and no record.
 func TestServer_PanicRecovery(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		monitoring   service.Monitoring
-		name         string
-		wantPanics   float64
-		wantStatus   int
-		wantPanicLog int
+		monitoring service.Monitoring
+		want       panicOutcome
+		name       string
+		debug      bool
 	}{
 		{
-			name: "panic", monitoring: panicMonitoring{}, wantStatus: http.StatusInternalServerError,
-			wantPanics: 1, wantPanicLog: 1,
+			name: "panic, details off", monitoring: panicMonitoring{},
+			want: panicOutcome{
+				status: http.StatusInternalServerError, body: `{"message":"Internal Server Error"}` + "\n",
+				panicLogs: []slog.Level{slog.LevelError}, series: map[string]float64{"api": 0, "ops": 1},
+			},
 		},
-		{name: "no panic", monitoring: okMonitoring{}, wantStatus: http.StatusOK},
+		{
+			name: "panic, details on", monitoring: panicMonitoring{}, debug: true,
+			want: panicOutcome{
+				status: http.StatusInternalServerError,
+				body:   `{"message":"Internal Server Error","error":"panic: boom"}` + "\n",
+				panicLogs: []slog.Level{slog.LevelError}, series: map[string]float64{"api": 0, "ops": 1},
+			},
+		},
+		{
+			name: "no panic", monitoring: okMonitoring{},
+			want: panicOutcome{
+				status: http.StatusOK, body: `{"initialized":true}` + "\n", series: map[string]float64{"api": 0, "ops": 0},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -50,6 +74,7 @@ func TestServer_PanicRecovery(t *testing.T) {
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)
 			conf.settings.MonitoringPort = 1
+			conf.settings.Debug = tt.debug
 			srv := newTestServer(t, conf, &service.Services{MonitoringService: tt.monitoring, Metrics: metrics}, logger)
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, healthPath+"?token=SECRET-MARKER", nil)
@@ -58,27 +83,16 @@ func TestServer_PanicRecovery(t *testing.T) {
 			rec := httptest.NewRecorder()
 			srv.OpsHandler().ServeHTTP(rec, req)
 
-			assert.Equal(t, tt.wantStatus, rec.Code)
-			assert.NotContains(t, rec.Body.String(), "boom")
+			got := panicOutcome{status: rec.Code, body: rec.Body.String(), series: panicSeries(t, metrics.Registry)}
 
-			series := panicSeries(t, metrics.Registry)
-			assert.InDelta(t, tt.wantPanics, series["ops"], 0)
-			assert.Len(t, series, 2, "every listener is present from the start")
+			for _, entry := range logs.FilterMessage(panicRecoveredMessage).All() {
+				got.panicLogs = append(got.panicLogs, entry.Level)
 
-			var panicLogs int
-
-			for _, entry := range logs.All() {
-				if entry.Message == panicRecoveredMessage {
-					panicLogs++
-
-					assert.NotContains(t, fmt.Sprint(entry.Attrs), "SECRET-MARKER", entry.Message)
-					assert.NotContains(t, fmt.Sprint(entry.Attrs), "KEY-MARKER", entry.Message)
-
-					assert.Equal(t, slog.LevelError, entry.Level)
-				}
+				assert.NotContains(t, fmt.Sprint(entry.Attrs), "SECRET-MARKER", entry.Message)
+				assert.NotContains(t, fmt.Sprint(entry.Attrs), "KEY-MARKER", entry.Message)
 			}
 
-			assert.Equal(t, tt.wantPanicLog, panicLogs)
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
