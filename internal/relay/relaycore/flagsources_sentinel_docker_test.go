@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -87,7 +86,6 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			dep.FreezeReplica(t)
 
 			failuresBefore := harness.core.Status().FlagSources.Source.Failures
-			stopped := time.Now()
 
 			dep.StopMaster(t)
 			harness.poll(t)
@@ -109,14 +107,16 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			newMaster := dep.AwaitNewMaster(t, oldMaster)
 			assert.NotEqual(t, oldMaster, newMaster)
 
-			require.Eventually(t, func() bool {
-				return admin.Set(context.Background(), "flags/a.yaml", flagsYAML(10), 0).Err() == nil
-			}, waitBound, 100*time.Millisecond, "the new master takes the write")
+			dep.AwaitWrite(t, admin, "flags/a.yaml", flagsYAML(10))
 
 			// the relay reads the new master by its polls, with no restart, and the value never goes back
 			var seen []int
 
-			for begin := time.Now(); time.Since(begin) < waitBound; {
+			// each poll is a pass that the core hands back when it is done; the bound only fails a stuck test
+			stuck, stop := context.WithTimeout(ctx, stuckBound)
+			defer stop()
+
+			for stuck.Err() == nil {
 				harness.poll(t)
 
 				got, _ = harness.value("key-one")
@@ -130,8 +130,6 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 					break
 				}
 			}
-
-			t.Logf("%s: the reads failed until %s after the master stopped", tt.name, time.Since(stopped))
 
 			assert.Equal(t, 10, seen[len(seen)-1], "the newer state is served after the failover")
 			assert.IsIncreasing(t, append([]int{0}, dedupe(seen)...), "an older state is never served")

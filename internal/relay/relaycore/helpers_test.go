@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -35,11 +36,15 @@ import (
 const (
 	// waitBound bounds every wait of the tests; it is a failure bound, never a pause.
 	waitBound = 30 * time.Second
-	connName  = "control"
-	flagName  = "f"
-	objA      = "flags-a"
-	objB      = "flags-b"
-	hookEnv   = "HOOK_URL"
+
+	// stuckBound guards a test that waits for an event of the core: it fails a stuck test and never decides a result.
+	stuckBound = time.Minute
+
+	connName = "control"
+	flagName = "f"
+	objA     = "flags-a"
+	objB     = "flags-b"
+	hookEnv  = "HOOK_URL"
 )
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
@@ -409,15 +414,42 @@ func (r *rig) poll(t *testing.T) {
 		require.FailNow(t, "the change source is not waiting for a tick")
 	}
 
-	r.sched.tick()
-	r.settle(t)
+	r.refresh(t)
+}
 
-	// the end of the pass is handled by the flag data on its own goroutine
-	require.Eventually(t, func() bool {
-		status := r.core.Status().FlagSources
+// refresh asks the sources for a pass through [relaycore.Core.Refresh], which returns when the flag data has handled
+// the end of the pass and the engine decided on what it left: the wait is on the events of the core, never on a
+// clock. The bound is a guard against a stuck test, not part of the property.
+func (r *rig) refresh(t *testing.T) {
+	t.Helper()
 
-		return status.Data.PassesSeen >= status.Source.Passes
-	}, waitBound, time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), stuckBound)
+	defer cancel()
+
+	_, err := r.core.Refresh(ctx)
+	require.NoError(t, err, "the pass that the test asked for did not end and was not decided")
+}
+
+// awaitServes waits until the key is served from the route with the value, on the rounds of the engine: each round
+// that ends is an event, and the value is looked at after each. The bound only fails a stuck test.
+func (r *rig) awaitServes(t *testing.T, key string, route flagruntime.Route, want any) {
+	t.Helper()
+
+	stuck := time.After(stuckBound)
+
+	for {
+		got, gotRoute := r.value(key)
+		if gotRoute == route && assert.ObjectsAreEqualValues(want, got) {
+			return
+		}
+
+		select {
+		case <-r.rounds:
+		case <-stuck:
+			require.FailNow(t, "the key was not served as awaited",
+				"key %q: want route %v value %v, have route %v value %v", key, route, want, gotRoute, got)
+		}
+	}
 }
 
 // awaitGeneration waits for the engine to apply the generation.
@@ -437,9 +469,9 @@ func (r *rig) awaitFirstPull(t *testing.T) uint64 {
 		synctest.Wait()
 		require.True(t, r.core.Status().FlagSources.Data.Ready, "every source reported once")
 	} else {
-		require.Eventually(
-			t, func() bool { return r.core.Status().FlagSources.Data.Ready }, waitBound, time.Millisecond,
-		)
+		// a pass that the core hands back once the flag data handled it: after it every source has reported
+		r.refresh(t)
+		require.True(t, r.core.Status().FlagSources.Data.Ready, "every source reported once")
 	}
 
 	gen := r.core.Status().FlagSources.Data.Generation

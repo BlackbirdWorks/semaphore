@@ -2,8 +2,6 @@ package events_test
 
 import (
 	"context"
-	"net"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,77 +10,30 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// silentServer is a server that takes connections and never answers, and counts them.
-type silentServer struct {
-	accepted chan struct{}
-	addr     string
-	count    atomic.Int64
-}
+// stuckBound is a backstop for a test that is stuck, never a time that a passing test waits for.
+const stuckBound = time.Minute
 
-func startSilentServer(t *testing.T) *silentServer {
-	t.Helper()
-
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
-
-	srv := &silentServer{addr: listener.Addr().String(), accepted: make(chan struct{}, 16)}
-
-	go func() {
-		for {
-			conn, acceptErr := listener.Accept()
-			if acceptErr != nil {
-				return
-			}
-
-			srv.count.Add(1)
-
-			srv.accepted <- struct{}{}
-
-			go func() {
-				defer conn.Close()
-
-				<-t.Context().Done()
-			}()
-		}
-	}()
-
-	return srv
-}
-
-// openUsage opens the usage reader of the exporter and cancels the open once the server named got the connection.
-func openUsage(t *testing.T, defs []events.ExporterDef, reached *silentServer) {
+// openUsage opens the usage reader of the exporter against two stores that answer, and shows that the reader reached
+// the store it should and that the other one never saw a connection. The open returns when the ping of the reader was
+// answered by the store it dialled, so no wait on a clock is needed.
+func openUsage(t *testing.T, defs []events.ExporterDef, reached, other *valkeyfake.Store) {
 	t.Helper()
 
 	require.NotNil(t, defs[0].Usage)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	failed := make(chan error, 1)
-
-	go func() {
-		_, _, openErr := defs[0].Usage.Open(ctx)
-		failed <- openErr
-	}()
-
-	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, stop := context.WithTimeout(t.Context(), stuckBound)
 	defer stop()
 
-	select {
-	case <-reached.accepted:
-	case <-bound.Done():
-		require.FailNow(t, "the reader did not connect to the server that it should")
-	}
+	_, closer, err := defs[0].Usage.Open(ctx)
+	require.NoError(t, err, "the open of the usage reader, which awaits the answer of the store it should dial")
 
-	cancel()
+	defer closer.Close()
 
-	select {
-	case openErr := <-failed:
-		require.ErrorIs(t, openErr, context.Canceled)
-	case <-bound.Done():
-		require.FailNow(t, "the open did not end with its context")
-	}
+	require.NoError(t, reached.WaitOpenConns(ctx, 1), "the reader holds one connection to the store it should")
+	require.NoError(t, other.WaitOpenConns(ctx, 0), "and none to the other one")
 }
 
 // The usage reader dials the readConnection when the exporter names one, and the connection of the exporter when it
@@ -104,10 +55,10 @@ func TestBuilder_ValkeyExporter_ReadConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			primary, local := startSilentServer(t), startSilentServer(t)
+			primary, local := valkeyfake.Start(t, time.Now), valkeyfake.Start(t, time.Now)
 
-			body := "version: 2\nconnections:\n  primary: {type: valkey, addresses: [\"" + primary.addr + "\"]}\n" +
-				"  local: {type: valkey, addresses: [\"" + local.addr + "\"]}\n" +
+			body := "version: 2\nconnections:\n  primary: {type: valkey, addresses: [\"" + primary.Addr() + "\"]}\n" +
+				"  local: {type: valkey, addresses: [\"" + local.Addr() + "\"]}\n" +
 				"exporters:\n  e: {kind: valkey, connection: primary, eventType: usage"
 
 			if tt.readConnection != "" {
@@ -124,10 +75,7 @@ func TestBuilder_ValkeyExporter_ReadConnection(t *testing.T) {
 				reached, other = local, primary
 			}
 
-			openUsage(t, defs, reached)
-
-			assert.Equal(t, int64(1), reached.count.Load(), "the reader dialled the server it should")
-			assert.Zero(t, other.count.Load(), "and no other one")
+			openUsage(t, defs, reached, other)
 		})
 	}
 }
@@ -182,10 +130,10 @@ func TestBuilder_RedisExporter_ReadConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			primary, local := startSilentServer(t), startSilentServer(t)
+			primary, local := valkeyfake.Start(t, time.Now), valkeyfake.Start(t, time.Now)
 
-			body := "version: 2\nconnections:\n  primary: {type: redis, addresses: [\"" + primary.addr + "\"]}\n" +
-				"  local: {type: redis, addresses: [\"" + local.addr + "\"]}\n" +
+			body := "version: 2\nconnections:\n  primary: {type: redis, addresses: [\"" + primary.Addr() + "\"]}\n" +
+				"  local: {type: redis, addresses: [\"" + local.Addr() + "\"]}\n" +
 				"exporters:\n  e: {kind: redis, connection: primary, eventType: usage"
 
 			if tt.readConnection != "" {
@@ -202,30 +150,7 @@ func TestBuilder_RedisExporter_ReadConnection(t *testing.T) {
 				reached, other = local, primary
 			}
 
-			require.NotNil(t, defs[0].Usage)
-
-			ctx, cancel := context.WithCancel(t.Context())
-			failed := make(chan error, 1)
-
-			go func() {
-				_, _, openErr := defs[0].Usage.Open(ctx)
-				failed <- openErr
-			}()
-
-			bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
-			defer stop()
-
-			select {
-			case <-reached.accepted:
-			case <-bound.Done():
-				require.FailNow(t, "the reader did not connect to the server that it should")
-			}
-
-			cancel()
-
-			require.ErrorIs(t, <-failed, context.Canceled)
-
-			assert.Zero(t, other.count.Load(), "no other server was dialled")
+			openUsage(t, defs, reached, other)
 		})
 	}
 }

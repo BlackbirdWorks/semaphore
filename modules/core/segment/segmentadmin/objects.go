@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // DefaultMaxObjects is the most objects of a prefix that an import reads when no bound is given.
@@ -19,7 +20,8 @@ const DefaultMaxObjects = 1000
 var (
 	// ErrObjectURL is returned for a source that is not s3://bucket/key or s3://bucket/prefix/.
 	ErrObjectURL = errors.New(
-		"the source must be s3://<bucket>/<key>, or s3://<bucket>/<prefix>/ for every object under it",
+		"the source must be s3://<bucket>/<key>, or s3://<bucket>/<prefix>/ for every object under it, " +
+			"with no user name, port, query (a ?versionId= is not supported) or fragment; write a ? or # of a key as %3F or %23",
 	)
 	// ErrObjectMissing is returned when the object of a source does not exist.
 	ErrObjectMissing = errors.New("the source object does not exist")
@@ -44,10 +46,15 @@ type ObjectRef struct {
 	Prefix bool
 }
 
-// ParseObjectURL reads s3://bucket/key and s3://bucket/prefix/.
+// ParseObjectURL reads s3://bucket/key and s3://bucket/prefix/. The key is the percent-decoded path, kept as it is: no
+// dot segment is resolved and no slash is merged, so two different keys stay different and a prefix cannot be left
+// through "..". A literal "?", "#" or "%" in a key is written %3F, %23, %25. A query, a fragment (even an empty one),
+// a user name, a port and a bucket with a character other than a letter, a digit, a dot, a dash or an underscore are
+// refused: a "?versionId=" would be dropped without a word, and a user name would be ignored.
 func ParseObjectURL(raw string) (ObjectRef, error) {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Scheme != "s3" || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" {
+	if err != nil || parsed.Scheme != "s3" || !validBucket(parsed.Host) || parsed.User != nil ||
+		strings.ContainsAny(raw, "?#") {
 		return ObjectRef{}, ErrObjectURL
 	}
 
@@ -55,6 +62,14 @@ func ParseObjectURL(raw string) (ObjectRef, error) {
 	prefix := key == "" || strings.HasSuffix(key, "/")
 
 	return ObjectRef{Bucket: parsed.Host, Key: key, Prefix: prefix}, nil
+}
+
+func validBucket(name string) bool {
+	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		ok := r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_')
+
+		return !ok
+	})
 }
 
 // ObjectInfo is what a listing or a HEAD says about an object.

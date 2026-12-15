@@ -99,11 +99,7 @@ func TestE2E_FlagSourcesMongoDBRealWatch(t *testing.T) {
 	// although the flag file was missing a moment ago
 	realWrite(t, srv, mongoCollection, flagDoc(20))
 
-	require.Eventually(t, func() bool {
-		got, _ = harness.value("")
-
-		return assert.ObjectsAreEqualValues(20, got)
-	}, waitBound, time.Millisecond)
+	harness.awaitServes(t, "", flagruntime.RouteFlagSet, 20)
 
 	require.Eventually(t, func() bool { return len(harness.core.Status().FlagSources.Data.Invalid) == 0 },
 		waitBound, time.Millisecond)

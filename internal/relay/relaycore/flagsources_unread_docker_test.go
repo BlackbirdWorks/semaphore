@@ -30,10 +30,9 @@ func unreadStatus(t *testing.T, harness *rig) flagdata.Status {
 	t.Helper()
 
 	harness.settle(t)
+	harness.refresh(t)
 
-	require.Eventually(t, func() bool {
-		return len(harness.core.Status().FlagSources.Data.Incomplete) > 0
-	}, waitBound, time.Millisecond)
+	require.NotEmpty(t, harness.core.Status().FlagSources.Data.Incomplete, "a source that could not be listed is told")
 
 	return harness.core.Status().FlagSources.Data
 }
@@ -96,12 +95,8 @@ func TestE2E_FlagSourceS3EmptyBucketIsRead(t *testing.T) {
 
 	harness.settle(t)
 
-	require.Eventually(
-		t,
-		func() bool { return harness.core.Status().FlagSources.Data.Ready },
-		waitBound,
-		time.Millisecond,
-	)
+	harness.refresh(t)
+	require.True(t, harness.core.Status().FlagSources.Data.Ready, "every source reported once")
 	assert.Empty(t, harness.core.Status().FlagSources.Data.Incomplete)
 }
 
