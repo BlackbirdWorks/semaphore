@@ -652,6 +652,9 @@ func (m *Memory) ClearPending(ctx context.Context, lease *store.Lease, key, id s
 	return nil
 }
 
+// Concurrency implements [store.Store]: no preference, the writer decides.
+func (*Memory) Concurrency() int { return 0 }
+
 // Meta implements [store.Store].
 func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
 	defer m.runAfter("META")

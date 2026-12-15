@@ -386,3 +386,8 @@ func (s *Store) repairMeta(
 
 	return s.sendMeta(ctx, lease, name, meta, members, known, old+1)
 }
+
+// Concurrency implements [store.Store]: one batch at a time by default. Two batches of one call can both read a member
+// as absent before either writes, and DynamoDB cancels transactions that touch the same item, so the counts and the
+// writes of a call are only right when the batches run one after the other; [segments.WithConcurrency] raises it.
+func (*Store) Concurrency() int { return 1 }

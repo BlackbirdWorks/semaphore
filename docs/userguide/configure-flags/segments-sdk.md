@@ -268,7 +268,7 @@ rep, err = writer.RemoveStream(ctx, "cats", segments.Lines(gone, 0)) // the ids 
 ```go
 writer, err := segments.New(store, defs,
 	segments.WithBatchSize(1000), // ids in one batch, default 1000
-	segments.WithConcurrency(4),  // batches at once, default 4, 1 runs them one after the other
+	segments.WithConcurrency(4),  // batches at once, default 4 (1 on DynamoDB), 1 runs them one after the other
 )
 
 f, err := os.Open("members.txt") // one id on each line

@@ -1358,3 +1358,11 @@ func TestStore_AddStream_refused(t *testing.T) {
 	assert.Zero(t, rep.Added)
 	assert.Empty(t, u.members(t, segSet))
 }
+
+// TestStore_Concurrency: the store asks for one batch at a time, because batches that run together can conflict and
+// count a repeated member twice.
+func TestStore_Concurrency(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, 1, newUnit(t).store.Concurrency())
+}
