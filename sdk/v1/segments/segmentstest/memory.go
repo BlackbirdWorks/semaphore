@@ -43,6 +43,7 @@ type Memory struct {
 	failFrom map[string]int
 	seen     map[string]int
 	after    map[string]func()
+	before   map[string]func()
 	linked   func(ref *store.Ref) (string, bool)
 	calls    []string
 	shapes   [][]int
@@ -61,6 +62,7 @@ func NewMemory() *Memory {
 		lockTTLs: map[string]time.Duration{}, values: map[string]string{},
 		metas: map[string]store.Meta{}, lost: map[string]int{}, failures: map[string]int{}, failFrom: map[string]int{},
 		seen: map[string]int{}, after: map[string]func(){},
+		before: map[string]func(){},
 	}
 }
 
@@ -88,6 +90,25 @@ func (m *Memory) AfterCall(op string, fn func()) {
 	defer m.mu.Unlock()
 
 	m.after[op] = fn
+}
+
+// BeforeCall runs fn at the start of a write call ("APPLY", "PUT"), before the store takes its own lock and so
+// without it held: a test blocks the call there, to see how many calls are in flight at once.
+func (m *Memory) BeforeCall(op string, fn func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.before[op] = fn
+}
+
+func (m *Memory) runBefore(op string) {
+	m.mu.Lock()
+	fn := m.before[op]
+	m.mu.Unlock()
+
+	if fn != nil {
+		fn()
+	}
 }
 
 // WithPageSize makes a scan answer at most n ids a page, and with twice every page a second time, as a SCAN may do.
@@ -416,6 +437,8 @@ func (m *Memory) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]
 
 // Apply implements [store.Store]: every batch is one step, and a lock that is not the token's ends it.
 func (m *Memory) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
+	m.runBefore("APPLY")
+
 	defer m.runAfter("APPLY")
 
 	if change.Token == "" {

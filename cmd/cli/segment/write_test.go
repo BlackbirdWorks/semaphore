@@ -275,6 +275,25 @@ func writeEditCases() []writeCase {
 			wantMeta:   store.Meta{Version: 2, Layout: store.LayoutSet, Mode: modeLookup, Members: 1, HasMembers: true},
 		},
 		{
+			name: "add in batches of two prints a block for each batch with --verbose", segment: segFlags,
+			steps: []step{{stdin: "a\nb\nc\nd\ne\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-",
+				"--batch-size", "2", "--concurrency", "1", "--verbose")}},
+			wantMembers: []string{"a", "b", "c", "d", "e"}, wantMetaKnown: true,
+			wantOut:  []string{"batch: 0\nsize: 2", "batch: 1\nsize: 2", "batch: 2\nsize: 1", "added: 5"},
+			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 5, HasMembers: true},
+		},
+		{
+			name: "remove in batches without --verbose prints the totals only", segment: segFlags,
+			steps: []step{
+				{stdin: "a\nb\nc\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-")},
+				{stdin: "a\nb\nz\n", args: cmdArgs(cmdRemove, segFlags, flagFrom, "-", "--batch-size", "2")},
+			},
+			wantMembers: []string{"c"}, wantMetaKnown: true,
+			wantOut:    []string{"removed: 2", wantUnchanged1},
+			wantNotOut: []string{"batch:"},
+			wantMeta:   store.Meta{Version: 2, Layout: store.LayoutKeys, Mode: modeLookup, Members: 1, HasMembers: true},
+		},
+		{
 			name: "add from standard input on a keys layout", segment: segFlags,
 			steps:       []step{{stdin: "q\nr\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-")}},
 			wantMembers: []string{"q", "r"}, wantMetaKnown: true, wantOut: []string{wantAdded2},

@@ -2,6 +2,7 @@ package segment
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
@@ -16,6 +17,10 @@ type AddCmd struct {
 	From    string        `help:"${helpSegFrom}" name:"from"`
 	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
 	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
+
+	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
+	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
+	Verbose     bool `help:"${helpSegVerbose}"                    name:"verbose"`
 }
 
 // RemoveCmd removes ids.
@@ -25,18 +30,24 @@ type RemoveCmd struct {
 	From    string        `help:"${helpSegFrom}" name:"from"`
 	IDs     []string      `arg:""                help:"${helpSegIDs}"     name:"id"       optional:""`
 	LockTTL time.Duration `default:"1m"          help:"${helpSegLockTTL}" name:"lock-ttl"`
+
+	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
+	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
+	Verbose     bool `help:"${helpSegVerbose}"                    name:"verbose"`
 }
 
 // Run adds the ids.
 func (cmd *AddCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
-	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL}
+	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, batch: cmd.BatchSize,
+		workers: cmd.Concurrency, verbose: cmd.Verbose}
 
 	return edit(ctx, args, parent.Debug, streams, deps)
 }
 
 // Run removes the ids.
 func (cmd *RemoveCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
-	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, remove: true}
+	args := &editArgs{com: &cmd.Common, from: cmd.From, ids: cmd.IDs, lockTTL: cmd.LockTTL, batch: cmd.BatchSize,
+		workers: cmd.Concurrency, verbose: cmd.Verbose, remove: true}
 
 	return edit(ctx, args, parent.Debug, streams, deps)
 }
@@ -47,6 +58,9 @@ type editArgs struct {
 	from    string
 	ids     []string
 	lockTTL time.Duration
+	batch   int
+	workers int
+	verbose bool
 	remove  bool
 }
 
@@ -67,22 +81,19 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 	defer sess.close()
 
 	sess.lockTTL = args.lockTTL
+	sess.concurrency = args.workers
 
-	writer, err := sess.writer(0)
+	writer, err := sess.writer(args.batch)
 	if err != nil {
 		return wrapErr(err)
 	}
 
-	var rep *segments.Report
-
 	verb := verbAdd
-
 	if remove {
 		verb = verbRemove
-		rep, err = writer.RemoveFrom(ctx, com.Segment, idStream(src))
-	} else {
-		rep, err = writer.AddFrom(ctx, com.Segment, idStream(src))
 	}
+
+	rep, err := apply(ctx, sess, args, writer, src)
 
 	if rep != nil {
 		reportErr := sess.reportWrite(ctx, com.Segment, verb, rep)
@@ -92,4 +103,34 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 	}
 
 	return wrapErr(sess.hint(ctx, err))
+}
+
+// apply writes the ids. A store that can write without a lock gets the streamed calls: batches of --batch-size ids,
+// --concurrency of them at once, no lock while they run. DynamoDB cannot, so it keeps the locked call.
+func apply(
+	ctx context.Context, sess *session, args *editArgs, writer *segments.Writer, src *inputSource,
+) (*segments.Report, error) {
+	name, ids := args.com.Segment, idStream(src)
+
+	if sess.res.conn.Cloud.DynamoDB() != nil {
+		if args.remove {
+			return writer.RemoveFrom(ctx, name, ids)
+		}
+
+		return writer.AddFrom(ctx, name, ids)
+	}
+
+	var opts []segments.CallOption
+	if args.verbose {
+		opts = append(opts, segments.WithOnBatch(func(res segments.BatchResult) {
+			fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index, res.Size,
+				res.Present, res.Missing, res.Err != nil)
+		}))
+	}
+
+	if args.remove {
+		return writer.RemoveStream(ctx, name, ids, opts...)
+	}
+
+	return writer.AddStream(ctx, name, ids, opts...)
 }

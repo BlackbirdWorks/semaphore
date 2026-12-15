@@ -166,9 +166,14 @@ written. It raises the metadata version: a relay on Valkey or DynamoDB whose def
 segment within one interval, and one that watches a `version.key` sees the change when its cached answers expire.
 
 - The ids are normalised like an import.
-- An edit of a set is refused while an import of the segment holds the lock (exit 3). The check and the write are one
-  step on the server, so an edit is never lost at the swap while the command says it worked. Edit the segment before
-  or after the import.
+- An edit of a set is refused while an import of the segment holds the lock (exit 3): the lock is taken at the start,
+  so an edit is never lost at the swap while the command says it worked. Edit the segment before or after the import.
+- On Valkey and Redis the ids are read as a stream and written in batches (`--batch-size`, default 1000), with
+  `--concurrency` batches at once (default 4). The command never holds the file in memory, and holds no lock while the
+  batches run: two writers on one segment at the same time each leave the members as the last of them wrote them.
+  If a batch fails the command stops and exits `4`; run it again, every batch can be repeated. `--verbose` prints one
+  block of counts (`batch`, `size`, `present`, `missing`, `failed`) for each batch before the totals. DynamoDB keeps the
+  locked write of one id after the other, and takes neither flag.
 - Without `--from`, the ids are the arguments. Each argument is one id (an id with a line break or another control
   character is rejected and counted, as in a file).
 - If a batch fails after it was sent, the command announces what was applied (a snapshot segment) and exits non-zero with

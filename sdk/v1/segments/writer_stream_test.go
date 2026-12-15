@@ -277,6 +277,40 @@ func TestWriter_AddFrom_concurrent(t *testing.T) {
 	}
 }
 
+// TestWriter_AddFrom_inFlight: with a concurrency of two, two batches are in the store at the same time.
+func TestWriter_AddFrom_inFlight(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	arrived, release := make(chan struct{}, 2), make(chan struct{})
+
+	mem.BeforeCall("APPLY", func() {
+		arrived <- struct{}{}
+
+		<-release
+	})
+
+	writer := newWriter(t, mem, segments.WithBatchSize(2), segments.WithConcurrency(2))
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := writer.AddFrom(instantCtx(t), segPlain, list(numbered(0, 8)))
+		done <- err
+	}()
+
+	for range 2 { // a serial writer never gets a second arrival: it would end the call first or hang the test
+		select {
+		case <-arrived:
+		case err := <-done:
+			require.Fail(t, "the call ended before two batches were in flight", "%v", err)
+		}
+	}
+
+	close(release)
+	require.NoError(t, <-done)
+	assert.Equal(t, numbered(0, 8), mem.Members(refOf(segPlain)))
+}
+
 const fourBytes = "abcd"
 
 // TestLines: ids one on each line, trimmed, blank lines skipped, a line over the bound ends the input.
