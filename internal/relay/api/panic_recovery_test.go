@@ -37,8 +37,8 @@ func TestServer_PanicRecovery(t *testing.T) {
 
 	tests := []struct {
 		monitoring service.Monitoring
-		want       panicOutcome
 		name       string
+		want       panicOutcome
 		debug      bool
 	}{
 		{

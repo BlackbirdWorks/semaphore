@@ -19,9 +19,9 @@ import (
 const (
 	secFetchSite   = "Sec-Fetch-Site"
 	crossSiteValue = "cross-site"
-	refusedSite   = `{"message":"Cross-site requests are refused"}` + "\n"
-	pprofCmdline  = "/debug/pprof/cmdline"
-	pprofSampling = "/debug/pprof/profile?seconds=1"
+	refusedSite    = `{"message":"Cross-site requests are refused"}` + "\n"
+	pprofCmdline   = "/debug/pprof/cmdline"
+	pprofSampling  = "/debug/pprof/profile?seconds=1"
 )
 
 // outcome is what a page or a client gets from the ops listener: the status, nosniff and, for a refusal, its body.
