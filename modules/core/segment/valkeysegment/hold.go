@@ -21,6 +21,8 @@ const (
 	nodeParts = 2
 	// slotCount is the number of hash slots of a cluster.
 	slotCount = 16384
+	// wordBits is the number of slots in one word of a slotSet.
+	wordBits = 64
 )
 
 // errHeld is the error of a call that waited for a reconnect for its whole timeout: the store did not answer in time.
@@ -53,7 +55,7 @@ func (t *shardTable) shardOf(slot uint16) (string, bool) {
 }
 
 // slotSet is a set of the hash slots of a cluster, one bit each.
-type slotSet [slotCount / 64]uint64
+type slotSet [slotCount / wordBits]uint64
 
 // claim adds the slots from to last to the set; false when a slot is out of the cluster, the range is backwards or a
 // slot of it is in the set already.
@@ -63,7 +65,7 @@ func (s *slotSet) claim(from, last int64) bool {
 	}
 
 	for slot := from; slot <= last; slot++ {
-		word, bit := slot/64, uint64(1)<<(slot%64)
+		word, bit := slot/wordBits, uint64(1)<<(slot%wordBits)
 		if s[word]&bit != 0 {
 			return false
 		}

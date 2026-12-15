@@ -354,9 +354,10 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 		// denyMeta makes the user refuse HMGET at Init, so that RefreshMeta tries the read again (the re-probe)
 		denyMeta bool
 	}{
-		{name: "metadata re-probe after a denial", denyMeta: true, call: func(ctx context.Context, prov *valkeysegment.Provider) error {
-			return prov.RefreshMeta(ctx)
-		}, want: want{within: true}},
+		{
+			name: "metadata re-probe after a denial", denyMeta: true, want: want{within: true},
+			call: func(ctx context.Context, prov *valkeysegment.Provider) error { return prov.RefreshMeta(ctx) },
+		},
 		{name: "size", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			_, err := prov.Size(ctx, segBeta)
 

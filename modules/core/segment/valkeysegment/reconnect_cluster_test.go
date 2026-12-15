@@ -104,9 +104,9 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 	return rig
 }
 
-// close closes the client and lets the delayed refreshes of its topology run out on the clock of the bubble, so that no
-// goroutine outlives the test. valkey-go sleeps up to 5 s before a refresh and a refresh that fails can ask for the next
-// one, so one wait of two delays left a refresh asleep in about one run in two thousand: the wait covers five.
+// close closes the client and lets the delayed refreshes of its topology run out on the clock of the bubble, so that
+// no goroutine outlives the test. valkey-go sleeps up to 5 s before a refresh and a refresh that fails can ask for the
+// next one, so one wait of two delays left a refresh asleep in about one run in two thousand: the wait covers five.
 func (r *shardRig) close() {
 	r.client.Close()
 
