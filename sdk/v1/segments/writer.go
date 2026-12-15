@@ -24,7 +24,8 @@ var (
 	ErrWriterRunning = errors.New(
 		"segments: another writer of this segment is running (a dead writer's lock expires by its ttl)",
 	)
-	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not written.
+	// ErrLockLost is returned when the lock of the writer was taken by another while it wrote: the rest was not
+	// written.
 	ErrLockLost = errors.New("segments: the lock of the segment is held by another writer: the rest was not written")
 	// ErrEmptyInput is returned for a list without a valid member, unless [WithAllowEmpty] is given: applying it
 	// would empty the segment.
@@ -41,9 +42,9 @@ var (
 	// an id.
 	ErrStore = segmentadmin.ErrStore
 	// ErrPartial is returned when a change was applied only in part (the connection broke, the context ended). The
-	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a step
-	// fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes the work,
-	// except [Diff.Apply]: its plan is stale after a partial write, so compute a new [Diff] and apply that.
+	// call then tries to tell the relays (a snapshot segment with a version key) and to write the metadata; when a
+	// step fails too, the error also matches [ErrNotAnnounced] or [ErrMetaNotWritten]. The same call again finishes
+	// the work, except [Diff.Apply]: its plan is stale after a partial write, so compute a new [Diff] and apply that.
 	ErrPartial = segmentadmin.ErrPartial
 	// ErrNotAnnounced is returned when the members were changed and the version key could not be written: call
 	// [Writer.Bump].
@@ -62,10 +63,10 @@ var (
 	ErrMetaUnreadable = errors.New(
 		"segments: the metadata could not be read: nothing was written after the failed read",
 	)
-	// ErrMetaKeyType is returned when the key of the metadata of a segment holds a value that is not a hash. The writer
-	// cannot repair it without destroying that value, so it writes nothing (not the metadata, not the version key) and
-	// every call returns this error until an operator removes the key by hand. It does not match [ErrMetaNotWritten]:
-	// a retry loop must not repeat it.
+	// ErrMetaKeyType is returned when the key of the metadata of a segment holds a value that is not a hash. The
+	// writer cannot repair it without destroying that value, so it writes nothing (not the metadata, not the version
+	// key) and every call returns this error until an operator removes the key by hand. It does not match
+	// [ErrMetaNotWritten]: a retry loop must not repeat it.
 	ErrMetaKeyType = errors.New("segments: the key of the segment metadata holds a value that is not a hash")
 	// ErrNotMarked is returned when the mark could not be set: nothing was written.
 	ErrNotMarked = errors.New("segments: the pending mark was not set: nothing was written")
@@ -116,10 +117,12 @@ type Report struct {
 	Announced string
 	// MetaEpoch is the identity of the metadata record that MetaWritten (or, for a call that wrote none, MetaSeen)
 	// names: a random id that the first write of the record sets and no later write changes, so a record that was lost
-	// and created again has another one. A caller that records something about the state it looked at (the CLI
-	// keeps a stamp of the source it imported) keeps the epoch with the version. Empty when the call saw no record, or
-	// could not read the epoch after its write.
-	MetaEpoch  string
+	// and created again has another one. A caller that records something about the state it looked at (the CLI keeps a
+	// stamp of the source it imported) keeps the epoch with the version. Empty when the call saw no record, or could
+	// not read the epoch after its write.
+	MetaEpoch string
+	// Path is the way that a streamed call wrote; empty for the other calls.
+	Path       Path
 	Rejected   Rejections
 	Read       int64
 	Accepted   int64
@@ -188,10 +191,10 @@ func WithMaxIDBytes(limit int) Option { return func(c *config) { c.maxID = limit
 // WithBatchSize sets the members of one command, 1 to 100000 (default [DefaultBatchSize]).
 func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } }
 
-// WithConcurrency sets how many batches of a streamed call ([Writer.CheckStream], [Writer.AddStream], [Writer.RemoveStream], [Writer.AddFrom], [Writer.RemoveFrom])
-// run at once, 1 to 256 (default [DefaultConcurrency]); 1 runs them one after the other. A streamed call holds at most
-// [WithBatchSize] times (concurrency plus one) members of its input in memory at a time: one batch for each worker and
-// the one that the reader is filling.
+// WithConcurrency sets how many batches of a streamed call ([Writer.CheckStream], [Writer.AddStream],
+// [Writer.RemoveStream], [Writer.AddFrom], [Writer.RemoveFrom]) run at once, 1 to 256 (default [DefaultConcurrency]);
+// 1 runs them one after the other. A streamed call holds at most [WithBatchSize] times (concurrency plus one) members
+// of its input in memory at a time: one batch for each worker and the one that the reader is filling.
 func WithConcurrency(workers int) Option { return func(c *config) { c.concurrency = workers } }
 
 // WithPipeline sets how many commands go out in one round trip, 1 to 1024 (default [DefaultPipeline]).
@@ -224,8 +227,8 @@ func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = t
 func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 
 // WithOnBatch makes a streamed call ([Writer.CheckStream], [Writer.AddStream], [Writer.RemoveStream]) hand the result
-// of each batch to fn as the batch ends. Under concurrency the results arrive out of order (see [BatchResult.Index]), but
-// fn is never called by two batches at once, so it needs no lock of its own. A slow fn holds back the workers that
+// of each batch to fn as the batch ends. Under concurrency the results arrive out of order (see [BatchResult.Index]),
+// but fn is never called by two batches at once, so it needs no lock of its own. A slow fn holds back the workers that
 // wait to report.
 func WithOnBatch(fn func(BatchResult)) CallOption { return func(c *callConfig) { c.onBatch = fn } }
 
@@ -254,8 +257,8 @@ func (seg *segment) unreadable(what string, err error) error {
 	return fmt.Errorf("%w: %s: %w", ErrMetaUnreadable, what, err)
 }
 
-// markFailure is the cause of a pending mark that could not be set: [ErrMetaKeyType] when the key holds a value that is
-// not a hash, else the error itself with what failed.
+// markFailure is the cause of a pending mark that could not be set: [ErrMetaKeyType] when the key holds a value that
+// is not a hash, else the error itself with what failed.
 func (seg *segment) markFailure(err error) error {
 	if errors.Is(err, segmentadmin.ErrWrongType) {
 		return seg.unreadable("set the pending mark", err)
@@ -366,8 +369,8 @@ func (cfg *config) check() error {
 }
 
 // NewFromDocument returns a writer of the dynamic segments of a segments document that are on a connection (see
-// [DefinitionsOf]): connection is the name of the connection that the store belongs to. A call for a segment of another
-// connection is [ErrUnknownSegment]. The connection may be empty when the document uses only one.
+// [DefinitionsOf]): connection is the name of the connection that the store belongs to. A call for a segment of
+// another connection is [ErrUnknownSegment]. The connection may be empty when the document uses only one.
 func NewFromDocument(
 	backend Store, doc *flagspec.SegmentsDocument, connection string, opts ...Option,
 ) (*Writer, error) {
@@ -486,7 +489,8 @@ func newToken(size int) (string, error) {
 }
 
 // answered tells that the error is an answer, not a lost reply, so that sending the step again changes nothing: a
-// refusal by the lock, by a read-only endpoint (which does not become writable in a moment), or by the ACL of the user.
+// refusal by the lock, by a read-only endpoint (which does not become writable in a moment), or by the ACL of the
+// user.
 func answered(err error) bool {
 	return errors.Is(err, store.ErrLockNotHeld) || errors.Is(err, ErrReadOnly) || errors.Is(err, ErrNoPermission)
 }

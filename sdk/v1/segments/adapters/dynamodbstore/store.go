@@ -2,8 +2,8 @@
 // table of the relay (the one of the flags, see the user guide) with the layouts "set" and "keys". The writer never
 // closes the client. Give it a client that is instrumented and every request is a client span.
 //
-// Resend safety of the requests, for the retryer that the caller configured on the client (the adapter adds no retry of
-// its own, except for the unprocessed items of a batch):
+// Resend safety of the requests, for the retryer that the caller configured on the client (the adapter adds no retry
+// of its own, except for the unprocessed items of a batch):
 //
 //	conditional lock update (take, renew, release)  safe: the owner token makes it idempotent
 //	UpdateItem ADD ids / DELETE ids, BatchWriteItem puts and deletes, TransactWriteItems of a replacement  safe
@@ -111,7 +111,8 @@ func New(client API, table string) (*Store, error) {
 	return out, nil
 }
 
-// Put implements [store.Store]: this store has no write without a lock, so a streamed write is [store.ErrNoUnlockedWrite].
+// Put implements [store.Store]: this store has no write without a lock, so a streamed write is
+// [store.ErrNoUnlockedWrite].
 func (*Store) Put(context.Context, *store.Ref, []string, bool) (int64, error) {
 	return 0, store.ErrNoUnlockedWrite
 }

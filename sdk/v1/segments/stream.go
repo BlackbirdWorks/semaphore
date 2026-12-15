@@ -30,8 +30,8 @@ type BatchResult struct {
 	MissingIDs []string
 	// Duration is how long the batch took, from its check to its end.
 	Duration time.Duration
-	// Index is the number of the batch, from zero, in the order the input was cut. Under concurrency results arrive out
-	// of order.
+	// Index is the number of the batch, from zero, in the order the input was cut. Under concurrency results arrive
+	// out of order.
 	Index int
 	// Size is the number of ids that the batch was cut with, repeated ids included.
 	Size int
@@ -41,17 +41,18 @@ type BatchResult struct {
 }
 
 // CheckStream says, for a list that is too large to hold, which of its ids are members of the segment, and writes
-// nothing: no lock, no mark, no write, only reads, so it works on a read-only replica too. The input is read once and cut
-// into batches of [WithBatchSize] ids (default [DefaultBatchSize]); up to [WithConcurrency] batches run at once, and each
-// one asks the store in one pipelined round trip. Give [WithOnBatch] to get the result of each batch as it ends.
+// nothing: no lock, no mark, no write, only reads, so it works on a read-only replica too. The input is read once and
+// cut into batches of [WithBatchSize] ids (default [DefaultBatchSize]); up to [WithConcurrency] batches run at once,
+// and each one asks the store in one pipelined round trip. Give [WithOnBatch] to get the result of each batch as it
+// ends.
 //
 // At most batch size times (concurrency plus one) ids are in memory at a time: one batch for each worker and the one
 // that is being read. The Report holds counts only: Unchanged is the ids that are members, Added is the ids that
 // [Writer.AddStream] would add, and Rejected the lines that were not ids. An id that the list names twice in one batch
 // is checked once there (and counted in Duplicates); in two batches it is checked twice.
 //
-// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with the
-// totals of what was done. The call writes nothing, so it can simply be run again.
+// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with
+// the totals of what was done. The call writes nothing, so it can simply be run again.
 //
 // Errors: [ErrUnknownSegment], [ErrStore], [ErrBadReply], and the error of the input.
 func (w *Writer) CheckStream(
@@ -64,14 +65,14 @@ func (w *Writer) CheckStream(
 // pipelined round trip) and the missing ids are added (another one), so it reports for each batch which ids were new.
 // It works as [Writer.CheckStream] for the input, the batches, the concurrency, the memory bound and [WithOnBatch].
 //
-// Here, unlike [Writer.AddFrom] and the other writes, the writer holds no lock while the batches run: two writers on one
-// segment at the same time interleave, and each member ends as the last of them left it. Re-running converges. The lock
-// is taken for a moment at the start (to set the pending mark) and at the end, to announce: a snapshot segment is
+// Here, unlike [Writer.AddFrom] and the other writes, the writer holds no lock while the batches run: two writers on
+// one segment at the same time interleave, and each member ends as the last of them left it. Re-running converges. The
+// lock is taken for a moment at the start (to set the pending mark) and at the end, to announce: a snapshot segment is
 // announced once, at the end, and only when something changed; a lookup segment is not announced. When the end cannot
 // take the lock the error matches [ErrNotAnnounced]: call [Writer.Bump].
 //
-// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with the
-// totals so far, after it has announced what was written (the error then matches [ErrPartial]). Every batch is
+// When a batch fails, no new batch is started, the batches that run finish, and the call returns the first error with
+// the totals so far, after it has announced what was written (the error then matches [ErrPartial]). Every batch is
 // idempotent, so the same call again finishes the work. A store that cannot write without a lock (DynamoDB) returns
 // [store.ErrNoUnlockedWrite]: use [Writer.AddFrom] there. With [WithDryRun] the call is [Writer.CheckStream].
 //
@@ -83,9 +84,10 @@ func (w *Writer) AddStream(
 	return w.streamed(ctx, name, members, opts, streamAdd)
 }
 
-// RemoveStream removes the ids of a list that is too large to hold from the segment: each batch is checked in the store
-// and the ids that are members are removed. It is [Writer.AddStream] the other way: the same batches, concurrency, no
-// lock while the batches run, announcement and errors. Report.Removed counts the members that were removed.
+// RemoveStream removes the ids of a list that is too large to hold from the segment: each batch is checked in the
+// store and the ids that are members are removed. It is [Writer.AddStream] the other way: the same batches,
+// concurrency, no lock while the batches run, announcement and errors. Report.Removed counts the members that were
+// removed.
 //
 // Errors: as [Writer.AddStream].
 func (w *Writer) RemoveStream(
@@ -157,6 +159,7 @@ func (r *run) endStream(ctx context.Context, runErr error) error {
 	}
 
 	err := r.locked(ctx, r.complete) // nothing was written: the mark is dropped, nothing is announced
+
 	if runErr != nil {
 		return runErr
 	}
@@ -170,30 +173,30 @@ func (r *run) endStream(ctx context.Context, runErr error) error {
 
 // locked runs fn under the lock of the segment, taken for the moment: a lock that another writer holds is tried again a
 // few times, as a streamed call holds none while its batches run.
-func (r *run) locked(ctx context.Context, fn func(context.Context) error) error {
-	var (
-		lockCtx context.Context
-		err     error
-	)
-
-	for try := range lockTries {
-		lockCtx, err = r.start(ctx)
-		if err == nil || !errors.Is(err, ErrWriterRunning) || try == lockTries-1 {
-			break
-		}
-
-		if segseam.Wait(ctx, retryDelay<<try) != nil {
-			break
-		}
-	}
-
+func (r *run) locked(ctx context.Context, step func(context.Context) error) error {
+	lockCtx, err := r.takeLock(ctx)
 	if err != nil {
 		return err
 	}
 
 	defer func() { _ = r.unlock(lockCtx) }()
 
-	return fn(lockCtx)
+	return step(lockCtx)
+}
+
+func (r *run) takeLock(ctx context.Context) (context.Context, error) {
+	for try := range lockTries {
+		lockCtx, err := r.start(ctx)
+		if err == nil {
+			return lockCtx, nil
+		}
+
+		if !errors.Is(err, ErrWriterRunning) || try == lockTries-1 || segseam.Wait(ctx, retryDelay<<try) != nil {
+			return ctx, err
+		}
+	}
+
+	return ctx, ErrWriterRunning
 }
 
 // runBatch checks one batch and, for an add or a remove, writes what differs.
@@ -413,16 +416,16 @@ func (r *run) fan(
 // does for the set layout and as [Writer.AddStream] does for the keys layout. Read the difference first.
 //
 // Set layout: the list is read once, a batch at a time, into a fresh key of this run (a name made of the run's own
-// token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a reader sees
-// the old list or the new one, never a part. When the call fails or its context ends the fresh key is removed and the
-// live segment is untouched. This one needs the lock of the segment for the whole run (the swap checks it), so it is
-// one writer at a time and its batches run one after the other; there are no per-batch results, and the Report holds
-// Read, Accepted and Swapped (the number of members that the swap added and removed is not known). A snapshot segment is
-// announced once, at the end; a lookup segment is not.
+// token, in the slot of the segment, with a ttl), and one atomic swap puts it on the segment at the end, so a reader
+// sees the old list or the new one, never a part. When the call fails or its context ends the fresh key is removed and
+// the live segment is untouched. This one needs the lock of the segment for the whole run (the swap checks it), so it
+// is one writer at a time and its batches run one after the other; there are no per-batch results, and the Report
+// holds Read, Accepted and Swapped (the number of members that the swap added and removed is not known). A snapshot
+// segment is announced once, at the end; a lookup segment is not.
 //
 // Keys layout: there is no atomic swap, so the call is [Writer.AddStream]: it adds the members that are missing and
-// does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream] from a list of the ids
-// that you know are gone.
+// does NOT remove the members that the list does not name. Remove those with [Writer.RemoveStream] from a list of the
+// ids that you know are gone.
 //
 // Errors: as [Writer.Set] for the set layout, as [Writer.AddStream] for the keys layout.
 func (w *Writer) SetStream(
@@ -463,7 +466,47 @@ func (w *Writer) SetStream(
 func (r *run) streamSwap(ctx context.Context, src source) error {
 	var readErr error
 
-	ids := func(yield func(string) bool) {
+	ids := r.acceptedIDs(ctx, src, &readErr)
+
+	err := r.markPending(ctx)
+	if err != nil {
+		return err
+	}
+
+	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
+		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
+		AllowEmpty: r.call.allowEmpty,
+	})
+	r.rep.Writes = writes
+
+	if readErr != nil {
+		r.dropPending(ctx)
+
+		return readErr
+	}
+
+	if errors.Is(err, store.ErrMaybeChanged) {
+		r.out.sent, r.hold.unproven = true, true
+
+		return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
+	}
+
+	if err != nil {
+		r.dropPending(ctx)
+
+		return fmt.Errorf("replace the members: %w", err)
+	}
+
+	r.rep.Swapped = true
+	r.pend.inherited = true // a swap is always announced: what it changed is not known
+
+	return r.signal(ctx)
+}
+
+// acceptedIDs gives the accepted ids of the input one at a time; an error of the input ends the sequence and is kept in
+// failed.
+func (r *run) acceptedIDs(ctx context.Context, src source, failed *error) iter.Seq[string] {
+	return func(yield func(string) bool) {
 		for {
 			rec, err := r.nextRecord(ctx, src)
 			if errors.Is(err, io.EOF) {
@@ -471,7 +514,7 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 			}
 
 			if err != nil {
-				readErr = err
+				*failed = err
 
 				return
 			}
@@ -492,45 +535,4 @@ func (r *run) streamSwap(ctx context.Context, src source) error {
 			}
 		}
 	}
-
-	if r.call.dryRun {
-		for range ids {
-		}
-
-		return readErr
-	}
-
-	err := r.markPending(ctx)
-	if err != nil {
-		return err
-	}
-
-	writes, err := r.writer.store.Replace(ctx, &r.seg.ref, &store.Replacement{
-		IDs: ids, Token: r.token, BatchSize: r.writer.cfg.batch, TTL: r.writer.cfg.lockTTL,
-		AllowEmpty: r.call.allowEmpty,
-	})
-	r.rep.Writes = writes
-
-	if readErr != nil {
-		r.dropPending(ctx)
-
-		return readErr
-	}
-
-	if err != nil {
-		if errors.Is(err, store.ErrMaybeChanged) {
-			r.out.sent, r.hold.unproven = true, true
-
-			return r.partial(ctx, fmt.Errorf("replace the members: %w", err))
-		}
-
-		r.dropPending(ctx)
-
-		return fmt.Errorf("replace the members: %w", err)
-	}
-
-	r.rep.Swapped = true
-	r.pend.inherited = true // a swap is always announced: what it changed is not known
-
-	return r.signal(ctx)
 }

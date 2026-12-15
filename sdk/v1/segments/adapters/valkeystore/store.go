@@ -466,8 +466,8 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}, true, nil
 }
 
-// Put implements [store.Store]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check of
-// the lock.
+// Put implements [store.Store]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check
+// of the lock.
 func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
@@ -538,9 +538,9 @@ var errCounted = errors.New("counted")
 const keysChunk = 500
 
 // applyKeys writes the member keys in chunks of [keysChunk], each preceded by a strict check of the lock with its own
-// script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than each
-// other), and a script may only touch keys of one slot, so no single step covers both. The window that is left is the
-// one request in flight.
+// script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than
+// each other), and a script may only touch keys of one slot, so no single step covers both. The window that is left is
+// the one request in flight.
 func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
 	lock, err := keysOf(ref, change.Token)
 	if err != nil {
@@ -612,8 +612,8 @@ func (s *Store) writeKeys(ctx context.Context, keys []string, remove bool) (int6
 	return created, nil
 }
 
-// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one slot
-// in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
+// guard is the guard of a mutating call whose write touches the key target. The lock key and the target lie in one
+// slot in the key layout of the writer, and then the script of the write checks the lock itself. When they do not (a
 // segment whose set key and metadata key were given other hash tags) no script can span them: the lock is renewed
 // strictly with a command of its own right before the write, which leaves a window of that one command.
 func (s *Store) guard(ctx context.Context, lease *store.Lease, target string) (*segmentadmin.Guard, error) {

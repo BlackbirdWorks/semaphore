@@ -701,6 +701,22 @@ func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove b
 	return changed, nil
 }
 
+// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
+func (m *Memory) Writes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	count := 0
+
+	for _, call := range m.calls {
+		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
+			count++
+		}
+	}
+
+	return count
+}
+
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.
 func (m *Memory) takeLost(operation string) error {
 	left := m.lost[operation]
@@ -866,20 +882,4 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	m.metas[key] = rec
 
 	return rec.Version
-}
-
-// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
-func (m *Memory) Writes() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	count := 0
-
-	for _, call := range m.calls {
-		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
-			count++
-		}
-	}
-
-	return count
 }

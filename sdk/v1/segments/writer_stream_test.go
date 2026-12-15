@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
+// keepMember is a member that no streamed call of these tests names.
+const keepMember = "keep"
+
 func numbered(from, to int) []string {
 	out := make([]string, 0, to-from)
 
@@ -50,7 +53,7 @@ func TestWriter_streams(t *testing.T) {
 					t.Parallel()
 
 					mem := segmentstest.NewMemory()
-					mem.Seed(refOf(segment), "keep")
+					mem.Seed(refOf(segment), keepMember)
 
 					writer := newWriter(t, mem, segments.WithBatchSize(batch), segments.WithConcurrency(workers))
 					input := numbered(0, size)
@@ -61,7 +64,7 @@ func TestWriter_streams(t *testing.T) {
 
 					rep, err := writer.CheckStream(instantCtx(t), segment, list(input), sink)
 					require.NoError(t, err)
-					assert.Equal(t, []string{"keep"}, mem.Members(refOf(segment)), "a check writes nothing")
+					assert.Equal(t, []string{keepMember}, mem.Members(refOf(segment)), "a check writes nothing")
 					assert.Zero(t, mem.Writes())
 					assert.Equal(t, [3]int64{wantBatches, want, 0}, [3]int64{rep.Batches, rep.Missing, rep.Unchanged})
 					assert.Len(t, results(), int(wantBatches))
@@ -71,7 +74,7 @@ func TestWriter_streams(t *testing.T) {
 					rep, err = writer.AddStream(instantCtx(t), segment, list(input), sink)
 					require.NoError(t, err)
 					assert.Equal(t, [3]int64{wantBatches, want, 0}, [3]int64{rep.Batches, rep.Added, rep.Unchanged})
-					assert.Equal(t, slices.Concat(input, []string{"keep"}), mem.Members(refOf(segment)))
+					assert.Equal(t, slices.Concat(input, []string{keepMember}), mem.Members(refOf(segment)))
 					assert.Equal(t, want > 0 && segment == segVIP, rep.Announced != "", "one bump, for a snapshot segment")
 
 					var changed, missing int64
@@ -93,7 +96,7 @@ func TestWriter_streams(t *testing.T) {
 					rep, err = writer.RemoveStream(instantCtx(t), segment, list(input))
 					require.NoError(t, err)
 					assert.Equal(t, want, rep.Removed)
-					assert.Equal(t, []string{"keep"}, mem.Members(refOf(segment)))
+					assert.Equal(t, []string{keepMember}, mem.Members(refOf(segment)))
 
 					rep, err = writer.CheckStream(instantCtx(t), segment, list(input))
 					require.NoError(t, err)

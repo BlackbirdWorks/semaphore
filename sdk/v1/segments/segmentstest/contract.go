@@ -345,7 +345,7 @@ func casePut(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref
 	// no lock is taken: the write is not guarded
 	changed, err := backend.Put(ctx, ref, []string{"a", "b", "b"}, false)
 	require.NoError(t, err)
-	assert.Equal(t, int64(2), changed)
+	assert.Equal(t, int64(len("ab")), changed)
 
 	changed, err = backend.Put(ctx, ref, []string{"b", "c"}, false)
 	require.NoError(t, err)
@@ -630,7 +630,8 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 					t.Context(),
 					t,
 					&harness{
-						Store: backend, expire: expire, replaceWrites: cfg.replaceWrites, noUnlockedWrite: cfg.noUnlockedWrite,
+						Store: backend, expire: expire, replaceWrites: cfg.replaceWrites,
+						noUnlockedWrite: cfg.noUnlockedWrite,
 					},
 					refOf(t, layout),
 				)
