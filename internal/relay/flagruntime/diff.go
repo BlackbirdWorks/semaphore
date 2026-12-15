@@ -292,23 +292,19 @@ func stampAfter(a, b string) bool {
 
 // stampTime is the date of a stamp, false for no stamp (or one that is no stamp).
 func stampTime(stamp string) (time.Time, bool) {
-	if text, ok := strings.CutPrefix(stamp, "~"); ok {
-		secText, nanoText, found := strings.Cut(text, ".")
+	text, extreme := strings.CutPrefix(stamp, "~")
+	secText, nanoText, _ := strings.Cut(text, ".")
 
-		seconds, errSec := strconv.ParseInt(secText, stampBase, 64)
-		nanos, errNano := strconv.ParseInt(nanoText, stampBase, 64)
-
-		if !found || errSec != nil || errNano != nil || nanos < 0 || nanos >= int64(time.Second) {
-			return time.Time{}, false
-		}
-
-		return time.Unix(seconds, nanos).UTC(), true
+	if !extreme {
+		secText, nanoText = "0", text // a count of nanoseconds
 	}
 
-	nanos, err := strconv.ParseInt(stamp, stampBase, 64)
-	if err != nil {
+	seconds, errSec := strconv.ParseInt(secText, stampBase, 64)
+	nanos, errNano := strconv.ParseInt(nanoText, stampBase, 64)
+
+	if errSec != nil || errNano != nil {
 		return time.Time{}, false
 	}
 
-	return time.Unix(0, nanos).UTC(), true
+	return time.Unix(seconds, nanos).UTC(), true
 }
