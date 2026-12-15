@@ -236,6 +236,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 
 	collectorLimit := bootstrap.ByteSize(32 << 20)
 	jsonLimit, yamlLimit := bootstrap.ByteSize(2<<20), bootstrap.ByteSize(100*kib)
+	tomlLimit := bootstrap.ByteSize(50 * kib)
 
 	apiOnly := bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}
 
@@ -272,11 +273,15 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			},
 		},
 		{
-			name:       "limits set",
-			wantLimits: controller.ValidateFlagsLimits{MaxJSONBodySize: 2 << 20, MaxYAMLBodySize: 100 * kib},
+			name: "limits set",
+			wantLimits: controller.ValidateFlagsLimits{
+				MaxJSONBodySize: 2 << 20, MaxYAMLBodySize: 100 * kib, MaxTOMLBodySize: 50 * kib,
+			},
 			server: bootstrap.Server{
-				Listeners:     []bootstrap.Listener{apiOnly},
-				ValidateFlags: bootstrap.ValidateFlags{MaxJSONBodySize: &jsonLimit, MaxYAMLBodySize: &yamlLimit},
+				Listeners: []bootstrap.Listener{apiOnly},
+				ValidateFlags: bootstrap.ValidateFlags{
+					MaxJSONBodySize: &jsonLimit, MaxYAMLBodySize: &yamlLimit, MaxTOMLBodySize: &tomlLimit,
+				},
 			},
 		},
 		{
