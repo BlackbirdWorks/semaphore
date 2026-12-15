@@ -8,11 +8,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
 
+const ownKey = "labels"
+
 // WithDefaultRule adds the key to a copy: the map of an answer can be shared by every answer of its flag.
 func TestWithDefaultRule(t *testing.T) {
 	t.Parallel()
 
-	shared := map[string]any{"labels": "zeta"}
+	shared := map[string]any{ownKey: "v"}
 
 	tests := []struct {
 		metadata map[string]any
@@ -25,7 +27,7 @@ func TestWithDefaultRule(t *testing.T) {
 		},
 		{
 			name: "metadata of the flag is kept", metadata: shared,
-			want: map[string]any{"labels": "zeta", flagstate.MetadataDefaultRule: true},
+			want: map[string]any{ownKey: "v", flagstate.MetadataDefaultRule: true},
 		},
 	}
 
@@ -37,5 +39,5 @@ func TestWithDefaultRule(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, map[string]any{"labels": "zeta"}, shared, "the shared map is not changed")
+	assert.Equal(t, map[string]any{ownKey: "v"}, shared, "the shared map is not changed")
 }
