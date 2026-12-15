@@ -73,7 +73,8 @@ type Options struct {
 	Atomic *bool
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
-	// MissingKey is what a missing set key means. Empty means MissingNotMember.
+	// MissingKey is what a missing set key means for a segment whose SegmentOptions.MissingKey is empty. Empty means
+	// MissingNotMember. Segments that differ in it are served by one provider, in one call.
 	MissingKey MissingKey
 	// MaxIDBytes is the longest id, in bytes, that the provider looks up. A longer id stays Unknown, is not sent to
 	// the store and is counted in Observation.Oversized. Zero means DefaultMaxIDBytes.

@@ -115,7 +115,8 @@ type Options struct {
 	Reconnects *ReconnectStats
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
-	// MissingKey is what a missing set key means. Empty means MissingNotMember.
+	// MissingKey is what a missing set key means for a segment whose SegmentOptions.MissingKey is empty. Empty means
+	// MissingNotMember. Segments that differ in it are served by one provider, in one call.
 	MissingKey MissingKey
 	// Pipelining is PipeliningAlways (default) or PipeliningAuto: see their documentation.
 	Pipelining Pipelining
