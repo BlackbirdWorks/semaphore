@@ -27,9 +27,10 @@ func FuzzServeWire(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 
-	addr := respfake.Serve(f, "%1\r\n+ok\r\n", ":1\r\n")
-
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// one stub for each input: it keeps its connections, and an input must reproduce alone
+		addr := respfake.Serve(t, "%1\r\n+ok\r\n", ":1\r\n")
+
 		exchange(t, addr, data)
 	})
 }
@@ -62,8 +63,9 @@ func TestServeHostileLengths(t *testing.T) {
 	}
 }
 
-// exchange writes data to the stub, closes its side, and reads the connection to its end. A stub that drops a client
-// with bytes unread resets the connection: that is an end too; only a stall (the deadline) is a failure.
+// exchange writes data to the stub from a goroutine while it reads the replies, closes its side, and reads the connection
+// to its end. A stub that drops a client with bytes unread resets the connection, and a write that meets the reset
+// fails: those are ends too; only a stall (the deadline) is a failure.
 func exchange(t *testing.T, addr string, data []byte) {
 	t.Helper()
 
@@ -74,16 +76,25 @@ func exchange(t *testing.T, addr string, data []byte) {
 
 	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
-	_, err = conn.Write(data)
-	require.NoError(t, err)
-
 	tcp, ok := conn.(*net.TCPConn)
 	require.True(t, ok)
-	require.NoError(t, tcp.CloseWrite())
 
-	_, err = io.Copy(io.Discard, conn)
+	sent := make(chan error, 1)
 
-	var netErr net.Error
+	go func() {
+		_, writeErr := tcp.Write(data)
+		if writeErr == nil {
+			writeErr = tcp.CloseWrite()
+		}
 
-	require.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
+		sent <- writeErr
+	}()
+
+	_, readErr := io.Copy(io.Discard, conn)
+
+	for _, got := range []error{readErr, <-sent} {
+		var netErr net.Error
+
+		require.False(t, errors.As(got, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
+	}
 }

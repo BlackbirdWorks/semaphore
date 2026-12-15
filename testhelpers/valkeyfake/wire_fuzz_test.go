@@ -1,12 +1,14 @@
 package valkeyfake_test
 
 import (
+	"bufio"
 	"errors"
 	"io"
 	"net"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
@@ -69,8 +71,9 @@ func TestStoreHostileLengths(t *testing.T) {
 	}
 }
 
-// exchange writes data to the stub, closes its side, and reads the connection to its end. A stub that drops a client
-// with bytes unread resets the connection: that is an end too; only a stall (the deadline) is a failure.
+// exchange writes data to the stub from a goroutine while it reads the replies, closes its side, and reads the connection
+// to its end. A stub that drops a client with bytes unread resets the connection, and a write that meets the reset
+// fails: those are ends too; only a stall (the deadline) is a failure.
 func exchange(t *testing.T, addr string, data []byte) {
 	t.Helper()
 
@@ -81,16 +84,64 @@ func exchange(t *testing.T, addr string, data []byte) {
 
 	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
-	_, err = conn.Write(data)
-	require.NoError(t, err)
-
 	tcp, ok := conn.(*net.TCPConn)
 	require.True(t, ok)
-	require.NoError(t, tcp.CloseWrite())
 
-	_, err = io.Copy(io.Discard, conn)
+	sent := make(chan error, 1)
 
-	var netErr net.Error
+	go func() {
+		_, writeErr := tcp.Write(data)
+		if writeErr == nil {
+			writeErr = tcp.CloseWrite()
+		}
 
-	require.False(t, errors.As(err, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
+		sent <- writeErr
+	}()
+
+	_, readErr := io.Copy(io.Discard, conn)
+
+	for _, got := range []error{readErr, <-sent} {
+		var netErr net.Error
+
+		require.False(t, errors.As(got, &netErr) && netErr.Timeout(), "the stub did not end the exchange of %q", data)
+	}
+}
+
+// A command with too few arguments is refused and changes nothing: the key it named does not exist afterwards.
+func TestStoreRefusedArityChangesNothing(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"SET with no value":    "*2\r\n$3\r\nSET\r\n$1\r\nk\r\n",
+		"HINCRBY with no step": "*3\r\n$7\r\nHINCRBY\r\n$1\r\nk\r\n$1\r\nf\r\n",
+		"ZADD with no member":  "*3\r\n$4\r\nZADD\r\n$1\r\nk\r\n$1\r\n1\r\n",
+	}
+
+	for name, wire := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store := valkeyfake.Start(t, time.Now)
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
+			require.NoError(t, err)
+
+			defer func() { _ = conn.Close() }()
+
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = io.WriteString(conn, wire+"*2\r\n$6\r\nEXISTS\r\n$1\r\nk\r\n")
+			require.NoError(t, err)
+
+			reader := bufio.NewReader(conn)
+
+			refusal, err := reader.ReadString('\n')
+			require.NoError(t, err)
+			assert.Contains(t, refusal, "wrong number of arguments")
+
+			exists, err := reader.ReadString('\n')
+			require.NoError(t, err)
+			assert.Equal(t, ":0\r\n", exists)
+		})
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -56,6 +57,7 @@ func FuzzSegmentsDocument(f *testing.F) {
 		"  - {name: a, members: [\"\"]}\n",
 		"  - {name: a, members: [~]}\n",
 		"  - {<<: {name: a}, members: [x]}\n",
+		"  - {name: a, connection: c, version: {value: !!binary " + strings.Repeat("/", 228) + "}}\n",
 		"  - {name: a, members: [&m x" + strings.Repeat(", *m", 2000) + "]}\n",
 		"  - {name: a, members: " + strings.Repeat("[", 60) + "x" + strings.Repeat("]", 60) + "}\n",
 	} {
@@ -73,7 +75,7 @@ func FuzzSegmentsDocument(f *testing.F) {
 		}
 
 		doc, _, readErr := flagspec.UnmarshalSegments(data)
-		if readErr != nil || flagspec.ValidateSegments(doc) != nil {
+		if readErr != nil || flagspec.ValidateSegments(doc) != nil || !jsonText(doc) {
 			return
 		}
 
@@ -105,4 +107,26 @@ func FuzzSegmentsDocument(f *testing.F) {
 			}
 		}
 	})
+}
+
+// jsonText reports whether every string of the document is valid UTF-8: a YAML binary scalar can hold other bytes, and
+// JSON cannot carry them (the writer replaces each with U+FFFD), so such a document has no JSON round trip.
+func jsonText(doc *flagspec.SegmentsDocument) bool {
+	for i := range doc.Segments {
+		seg := &doc.Segments[i]
+		texts := append([]string{seg.Name, seg.Connection, seg.Mode, seg.Key, seg.Layout, seg.MissingKey, seg.OnError},
+			seg.Members...)
+
+		if seg.Version != nil {
+			texts = append(texts, seg.Version.Value, seg.Version.Key, seg.Version.Interval)
+		}
+
+		for _, text := range texts {
+			if !utf8.ValidString(text) {
+				return false
+			}
+		}
+	}
+
+	return true
 }

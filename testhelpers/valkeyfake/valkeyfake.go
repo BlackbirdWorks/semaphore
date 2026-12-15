@@ -748,6 +748,11 @@ func (s *Store) step(name string, args []string) faultReply {
 func (s *Store) applySafely(name string, args []string) string {
 	reply := "-ERR wrong number of arguments for '" + strings.ToLower(name) + "' command\r\n"
 
+	// a command with fewer arguments than its handler reads is refused before the handler can change any state
+	if len(args) < minArgs(name) {
+		return reply
+	}
+
 	func() {
 		defer func() { _ = recover() }()
 
@@ -755,6 +760,20 @@ func (s *Store) applySafely(name string, args []string) string {
 	}()
 
 	return reply
+}
+
+// minArgs is the fewest words (the command included) that the command of the stub takes, as a server counts them.
+func minArgs(name string) int {
+	switch name {
+	case "GET", "EXISTS", "PERSIST":
+		return 2
+	case "SET", "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
+		return 3
+	case "HINCRBY", "ZADD", "ZREMRANGEBYSCORE", "ZRANGEBYSCORE", "ZRANGE", "ZCOUNT":
+		return 4
+	default:
+		return 1
+	}
 }
 
 func (s *Store) roleReply() string {
