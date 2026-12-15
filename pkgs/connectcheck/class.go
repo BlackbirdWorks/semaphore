@@ -34,25 +34,28 @@ const (
 	ClassOther Class = "other"
 )
 
-// causes are the fixed phrases of the log line: what the class means, never the text of a client.
-var causes = map[Class]string{
-	ClassRefused:    "nothing listens at the address: check the host, the port and the firewall",
-	ClassTimeout:    "no answer within the bound: check the route to the address, the firewall and the connect timeout",
-	ClassDNS:        "the name does not resolve: check the host name and the DNS of the relay",
-	ClassTLS:        "the TLS handshake failed: check tls.enable, the CA bundle and the server name",
-	ClassAuth:       "the credentials were refused: check the user, the password or the key",
-	ClassNotFound:   "the bucket, table or database does not exist: check its name and the region",
-	ClassPermission: "the identity may not run the check: check the ACL or the policy",
-	ClassOther:      "the check failed",
-}
-
-// Cause is the fixed phrase of a class.
+// Cause is the fixed phrase of a class: what the class means, never the text of a client.
 func Cause(class Class) string {
-	if text, ok := causes[class]; ok {
-		return text
+	switch class {
+	case ClassRefused:
+		return "nothing listens at the address: check the host, the port and the firewall"
+	case ClassTimeout:
+		return "no answer within the bound: check the route to the address, the firewall and the connect timeout"
+	case ClassDNS:
+		return "the name does not resolve: check the host name and the DNS of the relay"
+	case ClassTLS:
+		return "the TLS handshake failed: check tls.enable, the CA bundle and the server name"
+	case ClassAuth:
+		return "the credentials were refused: check the user, the password or the key"
+	case ClassNotFound:
+		return "the bucket, table or database does not exist: check its name and the region"
+	case ClassPermission:
+		return "the identity may not run the check: check the ACL or the policy"
+	case ClassOther:
+		return "the check failed"
 	}
 
-	return causes[ClassOther]
+	return "the check failed"
 }
 
 // Error is a failure with its class. Its text is the class: it never holds a secret.
@@ -69,29 +72,34 @@ func (e *Error) Error() string { return string(e.class) }
 func (e *Error) Unwrap() error { return e.wrapped }
 
 // Fail returns the failure of class.
-func Fail(class Class) error { return &Error{class: class} }
+func Fail(class Class) *Error { return &Error{class: class} }
 
 // FailBecause returns the failure of class that raw caused. Only a description of raw is kept (see [Describe]): its
 // text never is.
-func FailBecause(class Class, raw error) error { return &Error{class: class, detail: Describe(raw)} }
+func FailBecause(class Class, raw error) *Error { return &Error{class: class, detail: Describe(raw)} }
 
-// replyCodes are the code words of the error replies of a Redis-compatible server that may be named: a fixed list, so
-// that the first word of any other text is never shown.
-var replyCodes = map[string]struct{}{
-	"ERR": {}, "MOVED": {}, "ASK": {}, "LOADING": {}, "BUSY": {}, "READONLY": {}, "MASTERDOWN": {}, "CLUSTERDOWN": {},
-	"TRYAGAIN": {}, "NOSCRIPT": {}, "WRONGTYPE": {}, "EXECABORT": {}, "OOM": {}, "NOREPLICAS": {}, "CROSSSLOT": {},
-	"NOPERM": {}, "WRONGPASS": {}, "NOAUTH": {}, "NOTBUSY": {}, "UNBLOCKED": {},
+// namedReplyCode tells whether word is one of the code words of the error replies of a Redis-compatible server that may
+// be named: a fixed list, so that the first word of any other text is never shown.
+func namedReplyCode(word string) bool {
+	switch word {
+	case "ERR", "MOVED", "ASK", "LOADING", "BUSY", "READONLY", "MASTERDOWN", "CLUSTERDOWN", "TRYAGAIN", "NOSCRIPT",
+		"WRONGTYPE", "EXECABORT", "OOM", "NOREPLICAS", "CROSSSLOT", "NOPERM", "WRONGPASS", "NOAUTH", "NOTBUSY",
+		"UNBLOCKED":
+		return true
+	}
+
+	return false
 }
 
 // Describe says what kind of error raw is without showing its text: the code word of a server reply when it is one of a
-// fixed list ("reply ERR"), else the Go type of the innermost error ("error type *net.OpError").
+// fixed list ("reply ERR"), else the Go type of the innermost error ("error type" and the type name).
 func Describe(raw error) string {
 	if raw == nil {
 		return ""
 	}
 
 	word, _, _ := strings.Cut(raw.Error(), " ")
-	if _, ok := replyCodes[word]; ok {
+	if namedReplyCode(word) {
 		return "reply " + word
 	}
 
@@ -122,7 +130,7 @@ func Detail(err error) string {
 	return Describe(err)
 }
 
-// Tag returns sentinel with the class of raw attached: errors.Is still matches sentinel and its text is unchanged, so
+// Tag returns sentinel with the class of raw attached: [errors.Is] still matches sentinel and its text is unchanged, so
 // the adapters keep their sanitised errors and the check can still tell refused from dns from tls. raw is read, never
 // kept.
 func Tag(sentinel, raw error) error {
@@ -138,7 +146,7 @@ type tagged struct {
 func (t *tagged) Error() string { return t.sentinel.Error() }
 func (t *tagged) Unwrap() error { return t.sentinel }
 
-// Wrap returns err with class attached: errors.Is still matches what err wraps and its text is unchanged, so a caller
+// Wrap returns err with class attached: [errors.Is] still matches what err wraps and its text is unchanged, so a caller
 // that knows the class (the first dial of a store failed as refused) keeps it for [ClassOf].
 func Wrap(err error, class Class) error {
 	return &tagged{sentinel: err, class: class, detail: Describe(err)}
@@ -186,7 +194,7 @@ func Classify(err error) Class {
 	return ClassOther
 }
 
-// String implements fmt.Stringer.
+// String implements [fmt.Stringer].
 func (c Class) String() string { return string(c) }
 
 var _ fmt.Stringer = Class("")

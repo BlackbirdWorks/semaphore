@@ -1,12 +1,12 @@
 package segmentstore
 
 import (
-	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -39,27 +39,12 @@ type Env struct {
 
 // Plan is how one connection is connected and bounded.
 type Plan struct {
-	// Dial connects the connection. Nil means that the connection cannot be dialled.
-	Dial Dialer
-	// Accelerator (optional) reads the state of the cache in front of the store of the connection (DAX for DynamoDB):
-	// /info and the metrics show it. A kind that has no such concept leaves it nil. It must be cheap and safe for
-	// concurrent use.
-	Accelerator func() segment.AcceleratorStatus
-	// Reconnects (optional) reads the counts of the background reconnects of the connection: the metrics show them. A kind
-	// that does not reopen a lost connection itself leaves it nil. It must be cheap and safe for concurrent use.
-	Reconnects func() segment.Reconnects
-	// DialBound ends a dial attempt that does not return. Zero means [dialkit.DefaultDialBound].
-	DialBound time.Duration
-	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means
-	// [bootstrap.DefaultLookupTimeout].
-	LookupBound time.Duration
-	// InitClass (optional) classifies the error of the provider's Init for the startup check: a command that the user may
-	// not run is a permission. Nil leaves the class to [connectcheck.ClassOf].
-	InitClass func(error) connectcheck.Class
-	// Endpoint is host:port of the store, as the startup check names it: built from typed fields, never a URL with
-	// credentials. Empty for a kind that has no startup check.
-	Endpoint string
-	// MetaForUncached is true for a connection whose store has a cache of its own: see
-	// [segment.StoreCapabilities.MetaForUncached].
+	Dial            Dialer
+	Accelerator     func() segment.AcceleratorStatus
+	Reconnects      func() segment.Reconnects
+	InitClass       func(error) connectcheck.Class
+	Endpoint        string
+	DialBound       time.Duration
+	LookupBound     time.Duration
 	MetaForUncached bool
 }

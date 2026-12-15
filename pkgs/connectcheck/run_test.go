@@ -22,8 +22,8 @@ import (
 )
 
 type syncBuffer struct {
-	mu  sync.Mutex
 	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
@@ -135,7 +135,10 @@ func TestRunHangPastBound(t *testing.T) {
 
 	connectcheck.Run(logged(buf), []connectcheck.Target{{
 		Name: "slow", Kind: "s3", Bound: 20 * time.Millisecond,
-		Check: func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+		Check: func(ctx context.Context) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
 	}}, func(r connectcheck.Result) { got = append(got, r) })
 
 	require.Len(t, got, 1)
@@ -158,7 +161,11 @@ func TestRunShutdownIsPromptAndSilent(t *testing.T) {
 
 		connectcheck.Run(ctx, []connectcheck.Target{{
 			Name: "hang", Kind: "valkey", Bound: time.Hour,
-			Check: func(ctx context.Context) error { close(started); <-ctx.Done(); return ctx.Err() },
+			Check: func(ctx context.Context) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			},
 		}}, nil)
 	}()
 

@@ -34,12 +34,10 @@ type storeCheck struct {
 	err      error
 	done     chan struct{}
 	segments map[string]struct{}
+	failed   atomic.Int64
 	once     sync.Once
-	// failed counts the calls that failed since the state changed.
-	failed atomic.Int64
-	mu     sync.Mutex
-	// state is the state change that the log last told: the success path of a call reads it once.
-	state atomic.Int32
+	mu       sync.Mutex
+	state    atomic.Int32
 }
 
 // resolve records the first outcome of the check, once.
@@ -164,13 +162,13 @@ func failure(err error) error {
 // observe tells the state changes of the connection from the result of a call (a lookup, a snapshot pull): the first
 // success, the first failure after a success or a start, and the recovery. A call that did not fail because of the
 // store (its caller left) changes nothing. The success path of a working store is one atomic load.
-func (c *connection) observe(err error) {
+func (c *connection) observe(ctx context.Context, err error) {
 	if err == nil {
 		if c.check.state.Load() == stateWorking {
 			return
 		}
 
-		c.succeeded()
+		c.succeeded(ctx)
 
 		return
 	}
@@ -179,10 +177,10 @@ func (c *connection) observe(err error) {
 		return
 	}
 
-	c.failedCall(err)
+	c.failedCall(ctx, err)
 }
 
-func (c *connection) succeeded() {
+func (c *connection) succeeded(ctx context.Context) {
 	check := &c.check
 
 	previous := check.state.Swap(stateWorking)
@@ -193,7 +191,7 @@ func (c *connection) succeeded() {
 	log := c.owner.log
 
 	if previous == stateNone {
-		log.LogAttrs(context.Background(), slog.LevelInfo, "a segment store answered its first lookup",
+		log.LogAttrs(ctx, slog.LevelInfo, "a segment store answered its first lookup",
 			slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint))
 
 		return
@@ -203,12 +201,22 @@ func (c *connection) succeeded() {
 	since := check.failedAt
 	check.mu.Unlock()
 
-	log.LogAttrs(context.Background(), slog.LevelInfo, "a segment store recovered",
-		slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint),
-		slog.Int64("failed", check.failed.Swap(0)), slog.Duration("duration", time.Since(since).Round(time.Millisecond)))
+	log.LogAttrs(
+		ctx,
+		slog.LevelInfo,
+		"a segment store recovered",
+		slog.String("connection", c.name),
+		slog.String("kind", c.kind),
+		slog.String("endpoint", c.endpoint),
+		slog.Int64(
+			"failed",
+			check.failed.Swap(0),
+		),
+		slog.Duration("duration", time.Since(since).Round(time.Millisecond)),
+	)
 }
 
-func (c *connection) failedCall(err error) {
+func (c *connection) failedCall(ctx context.Context, err error) {
 	check := &c.check
 	check.failed.Add(1)
 
@@ -225,7 +233,7 @@ func (c *connection) failedCall(err error) {
 		class = connectcheck.ClassAuth
 	}
 
-	c.owner.log.LogAttrs(context.Background(), slog.LevelWarn,
+	c.owner.log.LogAttrs(ctx, slog.LevelWarn,
 		"a segment store is failing: its segments answer STORE_ERROR and each flag follows the onError of its segment",
 		slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint),
 		slog.String("error", string(class)), slog.String("cause", connectcheck.Cause(class)))

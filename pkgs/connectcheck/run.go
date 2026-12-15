@@ -31,22 +31,13 @@ var ErrNotUsed = errors.New("nothing uses the connection")
 
 // Target is one connection to check.
 type Target struct {
-	// Check is the cheapest authenticated read-only round trip of the kind, through the client the relay uses. It must
-	// honour its context. Nil means the kind has no safe check: the connection is reported as skipped.
-	Check func(ctx context.Context) error
-	// Name is the name in the bootstrap file, Kind its type.
-	Name string
-	Kind string
-	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
+	Check    func(ctx context.Context) error
+	After    func() []slog.Attr
+	Name     string
+	Kind     string
 	Endpoint string
-	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
-	Bound time.Duration
-	// After (optional) gives attributes that are known only when the check ended (what was bound meanwhile); they follow
-	// the others in the line. Never a secret.
-	After func() []slog.Attr
-	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
-	// proves; they come first in every line of the target. Never a secret.
-	Attrs []slog.Attr
+	Attrs    []slog.Attr
+	Bound    time.Duration
 }
 
 // Result is the outcome of one check.
@@ -60,7 +51,8 @@ type Result struct {
 	Duration time.Duration
 }
 
-// Run checks the targets at the same time and logs one line for each and a summary line when every check ended. A failure
+// Run checks the targets at the same time and logs one line for each and a summary line when every check ended. A
+// failure
 // is a warning and never an error of Run. The logger is the one of ctx. record, when not nil, gets each result. Run
 // returns when every check ended or ctx is done; it logs nothing after ctx is done.
 func Run(ctx context.Context, targets []Target, record func(Result)) {
@@ -78,6 +70,7 @@ func Run(ctx context.Context, targets []Target, record func(Result)) {
 			}
 
 			mu.Lock()
+
 			results = append(results, res)
 			mu.Unlock()
 
@@ -112,6 +105,7 @@ func Run(ctx context.Context, targets []Target, record func(Result)) {
 
 func one(ctx context.Context, target *Target) Result {
 	log := logctx.From(ctx)
+
 	base := append(slices.Clone(target.Attrs),
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
 		slog.String("endpoint", target.Endpoint))
@@ -120,6 +114,7 @@ func one(ctx context.Context, target *Target) Result {
 
 	if target.Check == nil {
 		res.Result = ResultSkipped
+
 		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: checked on first use", base...)
 
 		return res
@@ -165,36 +160,52 @@ func one(ctx context.Context, target *Target) Result {
 		base = append(base, target.After()...)
 	}
 
-	if errors.Is(err, ErrNotUsed) {
-		res.Result = ResultSkipped
-		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: nothing uses the connection", base...)
+	return conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
+}
 
-		return res
+// outcome is what a check ended with.
+type outcome struct {
+	err   error
+	attrs []slog.Attr
+	// bound is true when the bound of the check ended before the check did.
+	bound bool
+}
+
+// conclude logs the result of a check that ended and fills res.
+func conclude(ctx context.Context, res *Result, out *outcome) Result {
+	log := logctx.From(ctx)
+
+	if errors.Is(out.err, ErrNotUsed) {
+		res.Result = ResultSkipped
+
+		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: nothing uses the connection", out.attrs...)
+
+		return *res
 	}
 
-	if err == nil {
+	if out.err == nil {
 		res.Result = ResultPassed
 		log.LogAttrs(ctx, slog.LevelInfo, "connection check passed",
-			append(base, slog.Duration("duration", res.Duration))...)
+			append(out.attrs, slog.Duration("duration", res.Duration))...)
 
-		return res
+		return *res
 	}
 
-	res.Result, res.Class = ResultFailed, ClassOf(err)
-	if checkCtx.Err() != nil && res.Class == ClassOther {
+	res.Result, res.Class = ResultFailed, ClassOf(out.err)
+	if out.bound && res.Class == ClassOther {
 		res.Class = ClassTimeout
 	}
 
 	cause := Cause(res.Class)
-	if detail := Detail(err); res.Class == ClassOther && detail != "" {
+	if detail := Detail(out.err); res.Class == ClassOther && detail != "" {
 		cause += " (" + detail + ")"
 	}
 
 	log.LogAttrs(ctx, slog.LevelWarn, "connection check failed",
-		append(base, slog.Duration("duration", res.Duration),
+		append(out.attrs, slog.Duration("duration", res.Duration),
 			slog.String("error", string(res.Class)), slog.String("cause", cause))...)
 
-	return res
+	return *res
 }
 
 // Join returns the addresses as one endpoint text.

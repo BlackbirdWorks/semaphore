@@ -196,6 +196,7 @@ func (c *Core) newEngine(
 	}
 
 	c.segWait = deps.SegmentWait
+
 	c.noChecks = deps.NoConnectionChecks
 	if c.segWait == nil {
 		c.segWait = ctxwait.Sleep

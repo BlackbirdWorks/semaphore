@@ -6,11 +6,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
-
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -245,7 +244,11 @@ func (c *countingExporter) logFailure(ctx context.Context, count, attempts int, 
 	}
 
 	if class := failureClass(err); class != connectcheck.ClassOther {
-		attrs = append(attrs, slog.String("connectionError", string(class)), slog.String("cause", connectcheck.Cause(class)))
+		attrs = append(
+			attrs,
+			slog.String("connectionError", string(class)),
+			slog.String("cause", connectcheck.Cause(class)),
+		)
 	}
 
 	verdict := c.failures.note(class, err.Error(), c.clockNow())

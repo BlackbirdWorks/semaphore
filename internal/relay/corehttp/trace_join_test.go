@@ -4,7 +4,7 @@ import (
 	"context"
 	"net"
 	"net/http"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,14 +21,22 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	joinSingleServer = "POST /ofrep/v1/evaluate/flags/{flagKey}"
-	joinBulkServer   = "POST /ofrep/v1/evaluate/flags"
-	joinClient       = "MULTI SMISMEMBER EXEC"
-	joinFlags        = `
+	spanFlagEvaluation = "flagEvaluation"
+	spanAllFlagsState  = "AllFlagsState"
+	spanLookups        = "segmentLookups"
+	flagOne            = "one-flag"
+	kindClient         = "client"
+	kindInternal       = "internal"
+	resultAnswered     = "answered"
+	joinSingleServer   = "POST /ofrep/v1/evaluate/flags/{flagKey}"
+	joinBulkServer     = "POST /ofrep/v1/evaluate/flags"
+	joinClient         = "MULTI SMISMEMBER EXEC"
+	joinFlags          = `
 one-flag:
   variations: {on: true, off: false}
   targeting:
@@ -60,8 +68,8 @@ const (
 type joinRig struct {
 	rig    *v2
 	sink   *tracetest.InMemoryExporter
-	stores []*dialtest.Stub
 	tracer *sdktrace.TracerProvider
+	stores []*dialtest.Stub
 }
 
 func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
@@ -76,6 +84,8 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	conns := ""
 	doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" + lru
 
+	var connsSb79 strings.Builder
+	var docSb79 strings.Builder
 	for i := range stores {
 		stub := dialtest.StartStub(t, nil, nil)
 		stub.PutSet("aud", "alice")
@@ -96,15 +106,17 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 		case storeUp:
 		}
 
-		name := "audiences"
+		name := staleConnectionName
 		if i > 0 {
 			name = "others"
-			doc += "  - name: other\n    connection: others\n    mode: lookup\n    key: aud\n" + lru
+			docSb79.WriteString("  - name: other\n    connection: others\n    mode: lookup\n    key: aud\n" + lru)
 		}
 
-		conns += "  " + name + ": {type: valkey, addresses: [\"" + address +
-			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n"
+		connsSb79.WriteString("  " + name + ": {type: valkey, addresses: [\"" + address +
+			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n")
 	}
+	conns += connsSb79.String()
+	doc += docSb79.String()
 
 	rig := newV2With(t, &v2Options{tracer: provider, connections: conns, extra: resolverSection, cold: true})
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
@@ -179,16 +191,14 @@ func requestShape(t *testing.T, spans tracetest.SpanStubs, serverName, evaluatio
 
 		got = append(got, shape{spans[i].Name, names[spans[i].Parent.SpanID()], spans[i].SpanKind.String()})
 
-		if spans[i].Name == "segmentLookups" || spans[i].Name == evaluation {
-			for _, kv := range spans[i].Attributes {
-				attrs[string(kv.Key)] = kv.Value
+		if spans[i].Name == spanLookups || spans[i].Name == evaluation {
+			for _, attr := range spans[i].Attributes {
+				attrs[string(attr.Key)] = attr.Value
 			}
 		}
 	}
 
-	sort.Slice(got, func(a, b int) bool {
-		return got[a].name+got[a].parent < got[b].name+got[b].parent
-	})
+	slices.SortFunc(got, func(a, b shape) int { return strings.Compare(a.name+a.parent, b.name+b.parent) })
 
 	return got, attrs, background
 }
@@ -198,144 +208,75 @@ func requestShape(t *testing.T, spans tracetest.SpanStubs, serverName, evaluatio
 func TestRequestTraceIsOneTraceFromServerToStore(t *testing.T) {
 	t.Parallel()
 
-	type attrs = map[string]any
-
-	tests := []struct {
-		name       string
-		lru        string
-		flag       string
-		stores     int
-		down       bool
-		mode       storeMode
-		warm       bool
-		wantAttrs  attrs
-		wantExtra  []shape
-		wantClient *clientSpan
-	}{
+	tests := []joinRow{
 		{
-			name: "cache miss", lru: joinNoCache, flag: "one-flag", stores: 1,
+			name: "cache miss", lru: joinNoCache, flag: flagOne, stores: 1,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 0,
-				"semaphore.segment.result": "answered",
+				segAttr("lookups"): 1, segAttr("cache_hits"): 0, segAttr("store_lookups"): 1,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 1, segAttr("unanswered"): 0,
+				segAttr("result"): resultAnswered,
 			},
-			wantExtra: []shape{{joinClient, "segmentLookups", "client"}},
+			wantExtra: []shape{{joinClient, spanLookups, kindClient}},
 		},
 		{
-			name: "cache hit", lru: joinCache, flag: "one-flag", stores: 1, warm: true,
+			name: "cache hit", lru: joinCache, flag: flagOne, stores: 1, warm: true,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 1, "semaphore.segment.store_lookups": 0,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 0, "semaphore.segment.unanswered": 0,
-				"semaphore.segment.result": "answered",
+				segAttr("lookups"): 1, segAttr("cache_hits"): 1, segAttr("store_lookups"): 0,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 0, segAttr("unanswered"): 0,
+				segAttr("result"): resultAnswered,
 			},
 		},
 		{
 			name: "two connections", lru: joinNoCache, flag: "two-flag", stores: 2,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 2, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 2,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 2, "semaphore.segment.unanswered": 0,
-				"semaphore.segment.result": "answered",
+				segAttr("lookups"): 2, segAttr("cache_hits"): 0, segAttr("store_lookups"): 2,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 2, segAttr("unanswered"): 0,
+				segAttr("result"): resultAnswered,
 			},
-			wantExtra: []shape{{joinClient, "segmentLookups", "client"}, {joinClient, "segmentLookups", "client"}},
+			wantExtra: []shape{{joinClient, spanLookups, kindClient}, {joinClient, spanLookups, kindClient}},
 		},
 		{
-			name: "store down", lru: joinNoCache, flag: "one-flag", stores: 1, down: true, warm: true,
+			name: "store down", lru: joinNoCache, flag: flagOne, stores: 1, down: true, warm: true,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 1,
-				"semaphore.segment.result": "failed", "semaphore.segment.error_class": "other",
+				segAttr("lookups"): 1, segAttr("cache_hits"): 0, segAttr("store_lookups"): 1,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 1, segAttr("unanswered"): 1,
+				segAttr("result"): "failed", segAttr("error_class"): string(connectcheck.ClassOther),
 			},
-			wantExtra: []shape{{joinClient, "segmentLookups", "client"}},
+			wantExtra: []shape{{joinClient, spanLookups, kindClient}},
 		},
 		{
-			name: "store never connected", lru: joinNoCache, flag: "one-flag", stores: 1, mode: storeRefused,
+			name: "store never connected", lru: joinNoCache, flag: flagOne, stores: 1, mode: storeRefused,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 1,
-				"semaphore.segment.result": "failed", "semaphore.segment.error_class": "refused",
+				segAttr("lookups"): 1, segAttr("cache_hits"): 0, segAttr("store_lookups"): 1,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 1, segAttr("unanswered"): 1,
+				segAttr("result"): "failed", segAttr("error_class"): string(connectcheck.ClassRefused),
 			},
-			wantExtra:  []shape{{"valkey lookup", "segmentLookups", "client"}},
-			wantClient: &clientSpan{"valkey lookup", "refused"},
+			wantExtra:  []shape{{"valkey lookup", spanLookups, kindClient}},
+			wantClient: &clientSpan{"valkey lookup", string(connectcheck.ClassRefused)},
 		},
 		{
-			name: "store stalled", lru: joinNoCache, flag: "one-flag", stores: 1, mode: storeStalled,
+			name: "store stalled", lru: joinNoCache, flag: flagOne, stores: 1, mode: storeStalled,
 			wantAttrs: attrs{
-				"semaphore.segment.lookups": 1, "semaphore.segment.cache_hits": 0, "semaphore.segment.store_lookups": 1,
-				"semaphore.segment.coalesced": 0, "semaphore.segment.store_calls": 1, "semaphore.segment.unanswered": 1,
-				"semaphore.segment.result": "timeout", "semaphore.segment.error_class": "timeout",
+				segAttr("lookups"): 1, segAttr("cache_hits"): 0, segAttr("store_lookups"): 1,
+				segAttr("coalesced"): 0, segAttr("store_calls"): 1, segAttr("unanswered"): 1,
+				segAttr("result"): "timeout", segAttr("error_class"): string(connectcheck.ClassTimeout),
 			},
-			wantExtra:  []shape{{joinClient, "segmentLookups", "client"}},
+			wantExtra:  []shape{{joinClient, spanLookups, kindClient}},
 			wantClient: &clientSpan{joinClient, ""},
 		},
 	}
 
 	for _, bulk := range []bool{false, true} {
 		for _, tt := range tests {
-			name, server, evaluation := "single "+tt.name, joinSingleServer, "flagEvaluation"
+			name := "single " + tt.name
 			if bulk {
-				name, server, evaluation = "bulk "+tt.name, joinBulkServer, "AllFlagsState"
+				name = "bulk " + tt.name
 			}
 
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 
-				rig := newJoinRig(t, tt.lru, tt.stores, tt.mode)
-
-				if tt.warm {
-					rig.request(t, bulk, tt.flag, "warm")
-				}
-
-				if tt.down {
-					for _, stub := range rig.stores {
-						stub.Answer("")
-					}
-				}
-
-				rig.sink.Reset()
-				rig.request(t, bulk, tt.flag, cmpKey(tt.warm))
-
-				want := []shape{{server, "", "server"}, {evaluation, server, "internal"}, {"segmentLookups", evaluation, "internal"}}
-				want = append(want, tt.wantExtra...)
-
-				got, attrs, background := requestShape(t, rig.sink.GetSpans(), server, evaluation)
-
-				sort.Slice(want, func(a, b int) bool { return want[a].name+want[a].parent < want[b].name+want[b].parent })
-				assert.Equal(t, want, got)
-
-				gotAttrs := map[string]any{}
-
-				for key, value := range attrs {
-					if !strings.HasPrefix(key, "semaphore.segment.") || key == "semaphore.segment.connections" {
-						continue
-					}
-
-					gotAttrs[key] = value.AsInterface()
-				}
-
-				wantAttrs := map[string]any{}
-
-				for key, value := range tt.wantAttrs {
-					if number, ok := value.(int); ok {
-						value = int64(number)
-					}
-
-					wantAttrs[key] = value
-				}
-
-				assert.Equal(t, wantAttrs, gotAttrs)
-
-				if tt.wantClient != nil {
-					assertErrorClient(t, rig.sink.GetSpans(), tt.wantClient)
-				}
-
-				// the work of the relay itself is its own trace, never under the request: a background span is never in the trace of
-				// the server span, and a parent it has is in its own trace
-				for i := range background {
-					if background[i].Parent.IsValid() {
-						assert.Equal(t, background[i].SpanContext.TraceID(), background[i].Parent.TraceID(), background[i].Name)
-					}
-				}
-
+				tt.run(t, bulk)
 			})
 		}
 	}
@@ -388,16 +329,16 @@ func TestRequestTraceCallerTraceparent(t *testing.T) {
 			headers := keyHeader(tenantKey)
 			headers.Set("Traceparent", "00-"+joinCallerTrace+"-00f067aa0e0e0e0e-01")
 
-			code, _, body := do(t, http.MethodPost, url+pathOFREPOne+"one-flag",
+			code, _, body := do(t, http.MethodPost, url+pathOFREPOne+flagOne,
 				`{"context":{"targetingKey":"fresh"}}`, headers)
 			require.Equal(t, http.StatusOK, code, string(body))
 
-			got, _, _ := requestShape(t, rig.sink.GetSpans(), joinSingleServer, "flagEvaluation")
+			got, _, _ := requestShape(t, rig.sink.GetSpans(), joinSingleServer, spanFlagEvaluation)
 			assert.Equal(t, []shape{
-				{joinClient, "segmentLookups", "client"},
+				{joinClient, spanLookups, kindClient},
 				{joinSingleServer, "", "server"},
-				{"flagEvaluation", joinSingleServer, "internal"},
-				{"segmentLookups", "flagEvaluation", "internal"},
+				{spanFlagEvaluation, joinSingleServer, kindInternal},
+				{spanLookups, spanFlagEvaluation, kindInternal},
 			}, sortedShapes(got))
 
 			var server tracetest.SpanStub
@@ -423,7 +364,7 @@ func TestRequestTraceCallerTraceparent(t *testing.T) {
 }
 
 func sortedShapes(in []shape) []shape {
-	sort.Slice(in, func(a, b int) bool { return in[a].name+in[a].parent < in[b].name+in[b].parent })
+	slices.SortFunc(in, func(a, b shape) int { return strings.Compare(a.name+a.parent, b.name+b.parent) })
 
 	return in
 }
@@ -443,13 +384,13 @@ func assertErrorClient(t *testing.T, spans tracetest.SpanStubs, want *clientSpan
 
 		assert.Equal(t, codes.Error, spans[i].Status.Code, "the client span failed")
 
-		for _, kv := range spans[i].Attributes {
+		for _, attr := range spans[i].Attributes {
 			if want.class != "" {
-				assert.NotContains(t, kv.Value.Emit(), "127.0.0.1", "no address on the span of the relay")
+				assert.NotContains(t, attr.Value.String(), "127.0.0.1", "no address on the span of the relay")
 			}
 
-			if want.class != "" && kv.Key == "error.type" {
-				assert.Equal(t, want.class, kv.Value.AsString())
+			if want.class != "" && attr.Key == "error.type" {
+				assert.Equal(t, want.class, attr.Value.AsString())
 			}
 		}
 
@@ -458,3 +399,100 @@ func assertErrorClient(t *testing.T, spans tracetest.SpanStubs, want *clientSpan
 
 	assert.Failf(t, "no client span", "%s", want.name)
 }
+
+// attrs are the attributes of the lookups span that a row expects.
+type attrs = map[string]any
+
+// joinRow is one row of the table of the trace of a request: what the store does, and the spans and the attributes that
+// follow.
+type joinRow struct {
+	wantAttrs  attrs
+	wantClient *clientSpan
+	name       string
+	lru        string
+	flag       string
+	wantExtra  []shape
+	stores     int
+	mode       storeMode
+	down       bool
+	warm       bool
+}
+
+// run sends a request to a rig built for the row and checks the spans of its trace.
+func (tt joinRow) run(t *testing.T, bulk bool) {
+	t.Helper()
+
+	server, evaluation := joinSingleServer, spanFlagEvaluation
+	if bulk {
+		server, evaluation = joinBulkServer, spanAllFlagsState
+	}
+
+	rig := newJoinRig(t, tt.lru, tt.stores, tt.mode)
+
+	if tt.warm {
+		rig.request(t, bulk, tt.flag, "warm")
+	}
+
+	if tt.down {
+		for _, stub := range rig.stores {
+			stub.Answer("")
+		}
+	}
+
+	rig.sink.Reset()
+	rig.request(t, bulk, tt.flag, cmpKey(tt.warm))
+
+	want := []shape{
+		{server, "", "server"},
+		{evaluation, server, kindInternal},
+		{spanLookups, evaluation, kindInternal},
+	}
+	want = append(want, tt.wantExtra...)
+
+	got, attrs, background := requestShape(t, rig.sink.GetSpans(), server, evaluation)
+
+	slices.SortFunc(want, func(a, b shape) int { return strings.Compare(a.name+a.parent, b.name+b.parent) })
+	assert.Equal(t, want, got)
+
+	gotAttrs := map[string]any{}
+
+	for key, value := range attrs {
+		if !strings.HasPrefix(key, "semaphore.segment.") || key == segAttr("connections") {
+			continue
+		}
+
+		gotAttrs[key] = value.AsInterface()
+	}
+
+	wantAttrs := map[string]any{}
+
+	for key, value := range tt.wantAttrs {
+		if number, ok := value.(int); ok {
+			value = int64(number)
+		}
+
+		wantAttrs[key] = value
+	}
+
+	assert.Equal(t, wantAttrs, gotAttrs)
+
+	if tt.wantClient != nil {
+		assertErrorClient(t, rig.sink.GetSpans(), tt.wantClient)
+	}
+
+	// the work of the relay itself is its own trace, never under the request: a background span is never in the trace of
+	// the server span, and a parent it has is in its own trace
+	for i := range background {
+		if background[i].Parent.IsValid() {
+			assert.Equal(
+				t,
+				background[i].SpanContext.TraceID(),
+				background[i].Parent.TraceID(),
+				background[i].Name,
+			)
+		}
+	}
+}
+
+// segAttr is the name of an attribute of the lookups span.
+func segAttr(name string) string { return "semaphore.segment." + name }

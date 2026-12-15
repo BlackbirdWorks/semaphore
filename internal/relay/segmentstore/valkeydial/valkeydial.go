@@ -456,7 +456,10 @@ func Dialer(
 				return nil, fmt.Errorf("valkey: %w", dialkit.ErrCredentials)
 			}
 
-			return nil, fmt.Errorf("valkey: %w", connectcheck.Tag(dialkit.DialClass(err, valkeysegment.ErrUnavailable), err))
+			return nil, fmt.Errorf(
+				"valkey: %w",
+				connectcheck.Tag(dialkit.DialClass(err, valkeysegment.ErrUnavailable), err),
+			)
 		}
 
 		return client, nil

@@ -33,16 +33,14 @@ const (
 // failureLog throttles the lines of a failure that goes on: one line for a new class, one when the message changes
 // (at most one a minute), a reminder every fifteen minutes, and nothing else. A flush that passes ends the run.
 type failureLog struct {
-	lineAt time.Time
-	// runAt is when the failure run began; runFailed the failed flushes of the whole run.
+	lineAt    time.Time
 	runAt     time.Time
-	runFailed int
 	class     ErrorClass
 	text      string
+	runFailed int
+	failed    int
 	mu        sync.Mutex
-	// failed is the number of failed flushes since the last line, the one that is judged included.
-	failed int
-	active bool
+	active    bool
 }
 
 // failureVerdict is the answer of [failureLog.note].
@@ -88,11 +86,9 @@ func (f *failureLog) note(class ErrorClass, message string, now time.Time) failu
 
 // failureEnd is the run of failures that a passing flush ended.
 type failureEnd struct {
-	// Told is true when a line had told the failure.
-	told bool
-	// failed is the number of failed flushes of the run, since is when it began.
-	failed int
 	since  time.Time
+	failed int
+	told   bool
 }
 
 // end ends the run of a failure and says whether a line had told it, how many flushes failed and since when.

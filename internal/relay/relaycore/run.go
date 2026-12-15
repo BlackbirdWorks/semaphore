@@ -62,6 +62,7 @@ func (c *Core) Run(ctx context.Context) error {
 	if !c.noChecks {
 		loops.Go(func() { c.runConnectionChecks(runCtx) })
 	}
+
 	loops.Go(func() { c.engine.Run(runCtx) })
 	loops.Go(func() { c.runSchedule(runCtx) })
 	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
@@ -254,7 +255,8 @@ func (c *Core) release(ctx context.Context) {
 	})
 }
 
-func (c *Core) releaseAll(ctx context.Context) {
+// unregisterMetrics removes the collectors of the core from the registry.
+func (c *Core) unregisterMetrics() {
 	if c.collector != nil && c.registry != nil {
 		c.registry.Unregister(c.collector)
 	}
@@ -278,6 +280,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 	if c.s3Metrics != nil {
 		c.registry.Unregister(c.s3Metrics)
 	}
+}
+
+func (c *Core) releaseAll(ctx context.Context) {
+	c.unregisterMetrics()
 
 	if c.events != nil {
 		_, _ = c.events.Shutdown(ctx)

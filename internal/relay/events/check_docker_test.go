@@ -24,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
 )
 
-// the documented ACL line of the exporter user (docs/userguide/integrations/exporters/valkey.md)
+// the documented ACL line of the exporter user (docs/userguide/integrations/exporters/valkey.md).
 const exporterACL = "~semaphore:usage:* -@all +multi +exec +discard +hincrby +expireat +zadd +zremrangebyscore " +
 	"+persist +set +get"
 

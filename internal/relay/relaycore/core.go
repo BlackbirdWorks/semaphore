@@ -44,62 +44,27 @@ import (
 
 // Deps are the injected dependencies of a [Core]. Every field is optional.
 type Deps struct {
-	// Logger receives the logs of every part; nil discards them.
-	Logger *slog.Logger
-	// Registerer receives the collector of the events; nil registers nothing.
-	Registerer prometheus.Registerer
-	// Scheduler replaces the timer of the polling loop of the change source (tests drive the passes with it).
-	Scheduler polling.Scheduler
-	// NoConnectionChecks turns the startup connection checks off: a caller that runs the relay on a clock that is not
-	// the real one (a test bubble) cannot wait for a real network dial.
+	Tracing            tracing.Providers
+	Hooks              flagruntime.Hooks
+	StateFS            statedir.FS
+	Registerer         prometheus.Registerer
+	Scheduler          polling.Scheduler
+	HTTPTransport      http.RoundTripper
+	ScheduleWait       poller.Waiter
+	Jitter             func() float64
+	NewManager         events.NewManagerFunc
+	Now                func() time.Time
+	Logger             *slog.Logger
+	UsageTicks         <-chan time.Time
+	Broadcast          func(flagruntime.Change)
+	TunePolling        func(*polling.Config)
+	MongoDialer        func(ctx context.Context, network, address string) (net.Conn, error)
+	TuneAccelerator    func(*eventaccel.Config)
+	SegmentWait        segmentruntime.Wait
+	Secrets            bootstrap.LoadOptions
+	Connection         []connection.Option
+	SegmentKinds       []segmentstore.Kind
 	NoConnectionChecks bool
-	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
-	SegmentWait segmentruntime.Wait
-	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
-	Jitter func() float64
-	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
-	TunePolling func(*polling.Config)
-	// StateFS is the file system of the cache directory; nil is the real one.
-	StateFS statedir.FS
-	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
-	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
-	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
-	Now func() time.Time
-	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
-	// [poller.Wait]. A test drives the ticks with it.
-	ScheduleWait poller.Waiter
-	// UsageTicks ends a usage window at each value received instead of at the flush interval of the exporters of usage
-	// records, see [events.RuntimeConfig.UsageTicks]; a test drives the windows with it.
-	UsageTicks <-chan time.Time
-	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
-	Broadcast func(flagruntime.Change)
-	// Hooks are the hooks of the reconcile engine.
-	Hooks flagruntime.Hooks
-	// Secrets reads the secrets of the file (environment and files).
-	Secrets bootstrap.LoadOptions
-	// TuneAccelerator changes the configuration of the event accelerator after it was made from the bootstrap file (a
-	// test replaces its timer and its jitter source).
-	TuneAccelerator func(*eventaccel.Config)
-	// Tracing are the OpenTelemetry providers that the clients of the core are built with (the AWS clients, the
-	// segment stores, the poll passes and the event accelerator). The zero value is tracing off: nothing is
-	// instrumented.
-	Tracing tracing.Providers
-	// Connection options for the factory (an HTTP client or round tripper, an observer).
-	Connection []connection.Option
-	// HTTPTransport is the transport under the requests of the http, github, gitlab, bitbucket, googleStorage,
-	// azureBlobStorage and kubernetesConfigMap flag sources and of the webhook notifier and exporter. It is for tests
-	// (they serve the calls from memory): no setting of the bootstrap file reaches it, and it replaces the transport of
-	// each client with its TLS, proxy, dial and pool settings, so the operator settings of those connections do not apply
-	// while it is set. The tracing wrapper stays around it. Nil, the production value, is the transport of each client,
-	// as it was.
-	HTTPTransport http.RoundTripper
-	// MongoDialer opens connections for the mongodb flag source. It is for tests (they connect over an in-memory pipe
-	// inside a synctest bubble). Nil, the production value, uses the default dialer of the MongoDB driver.
-	MongoDialer func(ctx context.Context, network, address string) (net.Conn, error)
-	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
-	// type fail [New] with [segmentstore.ErrDuplicateKind].
-	SegmentKinds []segmentstore.Kind
 }
 
 // Status is the status of a core: the joined status of the change source, the flag data and the engine, the one of the
@@ -175,100 +140,63 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	hooks cachestate.Hooks
-	// src is the change source; poll is the same source as the polling implementation, for what only it can do
-	// (set its sources on a reload).
-	src         flagsource.Source
-	registry    prometheus.Registerer
-	shutdownErr error
-	collector   prometheus.Collector
-	// writer hands the cache directory what the runtime serves; nil without a cache directory.
-	writer *statewriter.Writer
-	// segObs counts what the resolvers of the dynamic segments do, for each connection.
-	segObs *segmentobs.Observers
-	holder *flagruntime.Holder
-	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
-	// its first request, and nothing holds it after the start. Zero is none.
-	startDeadline time.Time
-	// startErr is the cause of a start that failed: a flag source was never read when the start deadline passed. Run
-	// returns it. It is guarded by mu.
-	startErr error
-	engine   *flagruntime.Engine
-	eval     *flagruntime.Evaluator
-	// released is closed when the cleanup ran, exactly once, after the loops ended.
-	released chan struct{}
-	poll     *polling.Source
-	// data is the flag data, fed by the events of the source on the channel between them.
-	data    *flagdata.Consumer
-	feed    chan flagsource.Event
-	factory *connection.Factory
-	// finished is closed when the first Shutdown did its work, with its error in shutdownErr (written before the
-	// close).
-	finished chan struct{}
-	// accel is the event accelerator of the change source, nil when the file does not ask for it.
-	accel  *eventaccel.Accelerator
-	events *events.Runtime
-	// usage counts the answers that hold each flag; the HTTP layer counts on it, the events runtime exports it.
-	usage *usage.Ledger
-	state *statedir.Store
-	// watched are the ConfigMap stores that [Core.Run] watches, by connection name.
-	watched map[string]*configmapstore.Store
-	// configMaps are all the ConfigMap stores, by connection name.
-	configMaps map[string]*configmapstore.Store
-	// mongos are all the MongoDB stores by connection name, mongoWatched the ones whose watch is on.
-	mongos       map[string]*mongostore.Store
-	mongoWatched map[string]*mongostore.Store
-	// incremental are the stores that read only what changed, by connection name.
-	incremental map[string]incrementalStore
-	// limits are the request limits of the connections that have one, by connection name.
-	limits map[string]*ratelimit.Store
-	log    *slog.Logger
-	// segs owns the stores of the dynamic segments.
-	segs *segmentstore.Connections
-	svc  *flagdef.Service
-	// scheduleWait, now and tracing are the timer, the clock and the providers of the loop of the schedule ticks.
-	scheduleWait poller.Waiter
-	now          func() time.Time
-	tracing      tracing.Providers
-	// segWait is the timer of the watcher of the version keys.
-	segWait segmentruntime.Wait
-	// jitter is the serialized source of Deps.Jitter, nil when there is none.
-	jitter func() float64
-	// segJitter spreads the first poll of each binding of the dynamic segments.
-	segJitter func(time.Duration) time.Duration
-	// flagMetrics is the collector of the flag sources, registered when there is a registry.
-	flagMetrics  *metric.FlagSource
-	accelMetrics *adaptermetric.EventAccelerator
-	// s3Metrics counts the requests of the S3 clients of the factory, registered when there is a registry.
-	s3Metrics *adaptermetric.S3Requests
-	// connChecks are the startup checks of the connections, and their metric (nil without a registry).
-	connChecks  []connectcheck.Target
-	noChecks    bool
-	checkMetric *adaptermetric.ConnectionChecks
-	cancel      context.CancelFunc
-	// runDone is closed when the loops of Run ended and the cache directory was flushed.
-	runDone       chan struct{}
-	unknownFields unknownTracker
-	// unresolved is what the log told of the unresolved segment names.
-	unresolved unresolvedTracker
-	// unusedDAX is the connections that the warning of an unused daxEndpoint was written for.
-	unusedDAX     unusedTracker
-	ready         readyTracker
-	stateDisabled string
-	// stores are the object stores of the connections, in the order of their names: when the core is released their
-	// idle connections are closed, then their clients (a store without either does nothing).
-	stores  []objectstore.ObjectStore
-	reloads reloadstats.Counter
-	// refreshing counts the refresh calls that wait.
-	refreshing atomic.Int64
-	// releaseOnce runs the cleanup once.
-	releaseOnce sync.Once
-	// mu guards phase and cancel: the one place the lifecycle is decided.
-	mu sync.Mutex
-	// shutdownStarted lets the first Shutdown do the work.
-	shutdownStarted atomic.Bool
-	phase           phase
-	// segObsRegistered is true when segObs is registered with the registry.
+	tracing          tracing.Providers
+	startDeadline    time.Time
+	hooks            cachestate.Hooks
+	src              flagsource.Source
+	registry         prometheus.Registerer
+	shutdownErr      error
+	collector        prometheus.Collector
+	startErr         error
+	log              *slog.Logger
+	writer           *statewriter.Writer
+	engine           *flagruntime.Engine
+	eval             *flagruntime.Evaluator
+	released         chan struct{}
+	poll             *polling.Source
+	data             *flagdata.Consumer
+	feed             chan flagsource.Event
+	factory          *connection.Factory
+	finished         chan struct{}
+	accel            *eventaccel.Accelerator
+	events           *events.Runtime
+	usage            *usage.Ledger
+	state            *statedir.Store
+	watched          map[string]*configmapstore.Store
+	configMaps       map[string]*configmapstore.Store
+	mongos           map[string]*mongostore.Store
+	mongoWatched     map[string]*mongostore.Store
+	incremental      map[string]incrementalStore
+	limits           map[string]*ratelimit.Store
+	segObs           *segmentobs.Observers
+	segs             *segmentstore.Connections
+	svc              *flagdef.Service
+	scheduleWait     poller.Waiter
+	now              func() time.Time
+	holder           *flagruntime.Holder
+	segWait          segmentruntime.Wait
+	jitter           func() float64
+	segJitter        func(time.Duration) time.Duration
+	flagMetrics      *metric.FlagSource
+	accelMetrics     *adaptermetric.EventAccelerator
+	s3Metrics        *adaptermetric.S3Requests
+	runDone          chan struct{}
+	cancel           context.CancelFunc
+	checkMetric      *adaptermetric.ConnectionChecks
+	unusedDAX        unusedTracker
+	stateDisabled    string
+	unknownFields    unknownTracker
+	ready            readyTracker
+	unresolved       unresolvedTracker
+	connChecks       []connectcheck.Target
+	stores           []objectstore.ObjectStore
+	reloads          reloadstats.Counter
+	refreshing       atomic.Int64
+	releaseOnce      sync.Once
+	mu               sync.Mutex
+	shutdownStarted  atomic.Bool
+	noChecks         bool
+	phase            phase
 	segObsRegistered bool
 }
 

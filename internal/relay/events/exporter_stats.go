@@ -217,8 +217,16 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 	logger := logctx.From(ctx)
 
 	if ended := c.failures.end(); ended.told {
-		logger.LogAttrs(ctx, slog.LevelInfo, "the exporter exports again: the failure that was logged has ended",
-			slog.Int("failedFlushes", ended.failed), slog.Duration("failedFor", c.clockNow().Sub(ended.since).Round(time.Second)))
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"the exporter exports again: the failure that was logged has ended",
+			slog.Int(
+				"failedFlushes",
+				ended.failed,
+			),
+			slog.Duration("failedFor", c.clockNow().Sub(ended.since).Round(time.Second)),
+		)
 	}
 
 	if c.delivered.CompareAndSwap(false, true) {

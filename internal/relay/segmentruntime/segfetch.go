@@ -78,7 +78,6 @@ func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err e
 		attribute.Int("semaphore.segment.unanswered", unanswered),
 		attribute.String("semaphore.segment.result", result),
 	)
-
 }
 
 // describeStore tells on the span of the evaluation whether the store was asked: the lookups answered from the cache,

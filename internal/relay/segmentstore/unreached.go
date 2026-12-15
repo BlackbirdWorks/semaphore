@@ -46,7 +46,8 @@ func (c *connection) unreachedClass(ctx context.Context, cause error) connectche
 	default:
 	}
 
-	if errors.Is(cause, context.Canceled) && ctx.Err() != nil && !errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
+	if errors.Is(cause, context.Canceled) && ctx.Err() != nil &&
+		!errors.Is(context.Cause(ctx), context.DeadlineExceeded) {
 		return connectcheck.ClassOther
 	}
 

@@ -6,11 +6,10 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-
 	"github.com/redis/go-redis/v9"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
@@ -48,7 +47,12 @@ func checkTargets(defs []ExporterDef) []connectcheck.Target {
 		out = append(out, connectcheck.Target{
 			Name: check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
 			Attrs: []slog.Attr{
-				slog.String("use", "exporter"), slog.String("exporter", defs[i].Name), slog.String("exporterKind", defs[i].Kind),
+				slog.String(
+					"use",
+					"exporter",
+				),
+				slog.String("exporter", defs[i].Name),
+				slog.String("exporterKind", defs[i].Kind),
 				slog.String("checked", check.Proves),
 			},
 		})

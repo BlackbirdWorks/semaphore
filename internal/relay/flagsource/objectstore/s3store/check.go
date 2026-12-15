@@ -37,7 +37,11 @@ func classOf(err error) connectcheck.Class {
 			return connectcheck.ClassNotFound
 		case "AccessDenied", "Forbidden":
 			return connectcheck.ClassPermission
-		case "InvalidAccessKeyId", "SignatureDoesNotMatch", "InvalidToken", "ExpiredToken", "AuthorizationHeaderMalformed":
+		case "InvalidAccessKeyId",
+			"SignatureDoesNotMatch",
+			"InvalidToken",
+			"ExpiredToken",
+			"AuthorizationHeaderMalformed":
 			return connectcheck.ClassAuth
 		}
 	}

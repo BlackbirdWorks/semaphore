@@ -12,8 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
+)
+
+const (
+	checkFailed = "connection check failed"
+	checkPassed = "connection check passed"
 )
 
 // storeLoginB64 is the login text of the store, in base64: the text itself never appears in the source.
@@ -28,7 +34,7 @@ func storeLogin(t *testing.T) string {
 	return string(raw)
 }
 
-// storeLogRig is a relay with one lookup segment on the connection "audiences", and the logs of its core.
+// storeLogRig is a relay with one lookup segment on the connection staleConnectionName, and the logs of its core.
 func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.ObservedLogs) {
 	t.Helper()
 
@@ -56,10 +62,10 @@ func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.Obser
 	return rig, logs
 }
 
-// lineOf is the one line of the connection "audiences" with the message: a connection is checked once for each use.
+// lineOf is the one line of the connection staleConnectionName with the message: a connection is checked once for each use.
 func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
 	for _, entry := range logs.FilterMessage(message).All() {
-		if fields := entry.ContextMap(); fields["connection"] == "audiences" {
+		if fields := entry.ContextMap(); fields["connection"] == staleConnectionName {
 			return fields
 		}
 	}
@@ -79,32 +85,39 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 
 	require.NoError(t, closed.Close())
 
-	tests := []struct {
-		name      string
-		tune      func(*dialtest.Stub)
-		address   func(t *testing.T) string
-		wantLine  string
-		wantError string
-		tls       bool
-	}{
-		{name: "working", wantLine: "connection check passed"},
+	tests := []storeRow{
+		{name: "working", wantLine: checkPassed},
 		{
-			name: "no permission to read", wantLine: "connection check failed", wantError: "permission",
+			name: "no permission to read", wantLine: checkFailed, wantError: "permission",
 			tune: func(stub *dialtest.Stub) {
-				stub.FailCommand("SMISMEMBER", "-NOPERM this user has no permissions to run the 'smismember' command\r\n")
+				stub.FailCommand(
+					"SMISMEMBER",
+					"-NOPERM this user has no permissions to run the 'smismember' command\r\n",
+				)
 			},
 		},
-		{name: "refused", address: func(*testing.T) string { return refused }, wantLine: "connection check failed", wantError: "refused"},
+		{
+			name:      "refused",
+			address:   func(*testing.T) string { return refused },
+			wantLine:  checkFailed,
+			wantError: string(connectcheck.ClassRefused),
+		},
 		{
 			name: "dns", address: func(*testing.T) string { return "no-such-host.invalid:6379" },
-			wantLine: "connection check failed", wantError: "dns",
+			wantLine: checkFailed, wantError: "dns",
 		},
 		{
-			name: "certificate the client does not trust", wantLine: "connection check failed", wantError: "tls", tls: true,
-			address: func(t *testing.T) string { t.Helper(); return untrustedtls.Serve(t) },
+			name:      "certificate the client does not trust",
+			wantLine:  checkFailed,
+			wantError: "tls",
+			tls:       true,
+			address: func(t *testing.T) string {
+				t.Helper()
+				return untrustedtls.Serve(t)
+			},
 		},
 		{
-			name: "wrong credentials", wantLine: "connection check failed", wantError: "auth",
+			name: "wrong credentials", wantLine: checkFailed, wantError: "auth",
 			address: func(t *testing.T) string {
 				t.Helper()
 
@@ -120,64 +133,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			address := ""
-
-			if tt.address != nil {
-				address = tt.address(t)
-			} else {
-				stub := dialtest.StartStub(t, nil, nil)
-				stub.PutSet("aud", "alice")
-
-				if tt.tune != nil {
-					tt.tune(stub)
-				}
-
-				address = stub.Address()
-			}
-
-			rig, logs := storeLogRig(t, address, tt.tls)
-
-			// the first evaluation makes the connection needed
-			ofrepValue(t, rig, "one-flag", "alice")
-
-			require.Eventually(t, func() bool { return lineOf(logs, tt.wantLine) != nil }, waitBound, 20*time.Millisecond)
-
-			got := lineOf(logs, tt.wantLine)
-			delete(got, "duration")
-
-			want := map[string]any{
-				"component": "connectioncheck", "connection": "audiences", "kind": "valkey", "endpoint": address, "checked": "connect,login,commands", "use": "segments",
-				"segments": "audience", "segmentsBound": int64(1),
-			}
-
-			if tt.wantError != "" {
-				want["error"] = tt.wantError
-				want["cause"] = got["cause"]
-				assert.NotEmpty(t, got["cause"])
-			}
-
-			assert.Equal(t, want, got)
-
-			// a connection that only segments use has one check line, not one of the flag source as well
-			total := 0
-
-			for _, message := range []string{"connection check passed", "connection check failed"} {
-				for _, entry := range logs.FilterMessage(message).All() {
-					if entry.ContextMap()["connection"] == "audiences" {
-						total++
-					}
-				}
-			}
-
-			assert.Equal(t, 1, total)
-
-			for _, entry := range logs.All() {
-				assert.NotContains(t, entry.Message, storeLogin(t))
-
-				for _, value := range entry.ContextMap() {
-					assert.NotContains(t, fmt.Sprint(value), storeLogin(t))
-				}
-			}
+			tt.run(t)
 		})
 	}
 }
@@ -207,7 +163,7 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	require.Len(t, warns, 1)
 
 	got := warns[0].ContextMap()
-	assert.Equal(t, "audiences", got["connection"])
+	assert.Equal(t, staleConnectionName, got["connection"])
 	assert.Equal(t, "other", got["error"])
 
 	stub.FailInExec("SMISMEMBER", "")
@@ -217,4 +173,89 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	require.Len(t, recovered, 1)
 	assert.Equal(t, int64(failures), recovered[0].ContextMap()["failed"])
 	assert.Len(t, logs.FilterMessageSnippet("a segment store is failing").All(), 1)
+}
+
+// storeRow is one row of the table of the check line of a segment store.
+type storeRow struct {
+	name      string
+	tune      func(*dialtest.Stub)
+	address   func(t *testing.T) string
+	wantLine  string
+	wantError string
+	tls       bool
+}
+
+// run starts a relay with a store as the row says and checks the line of its check.
+func (tt storeRow) run(t *testing.T) {
+	t.Helper()
+
+	address := ""
+
+	if tt.address != nil {
+		address = tt.address(t)
+	} else {
+		stub := dialtest.StartStub(t, nil, nil)
+		stub.PutSet("aud", "alice")
+
+		if tt.tune != nil {
+			tt.tune(stub)
+		}
+
+		address = stub.Address()
+	}
+
+	rig, logs := storeLogRig(t, address, tt.tls)
+
+	// the first evaluation makes the connection needed
+	ofrepValue(t, rig, "one-flag", "alice")
+
+	require.Eventually(
+		t,
+		func() bool { return lineOf(logs, tt.wantLine) != nil },
+		waitBound,
+		20*time.Millisecond,
+	)
+
+	got := lineOf(logs, tt.wantLine)
+	delete(got, "duration")
+
+	want := map[string]any{
+		"component":     "connectioncheck",
+		"connection":    staleConnectionName,
+		"kind":          "valkey",
+		"endpoint":      address,
+		"checked":       "connect,login,commands",
+		"use":           "segments",
+		"segments":      "audience",
+		"segmentsBound": int64(1),
+	}
+
+	if tt.wantError != "" {
+		want["error"] = tt.wantError
+		want["cause"] = got["cause"]
+		assert.NotEmpty(t, got["cause"])
+	}
+
+	assert.Equal(t, want, got)
+
+	// a connection that only segments use has one check line, not one of the flag source as well
+	total := 0
+
+	for _, message := range []string{checkPassed, checkFailed} {
+		for _, entry := range logs.FilterMessage(message).All() {
+			if entry.ContextMap()["connection"] == staleConnectionName {
+				total++
+			}
+		}
+	}
+
+	assert.Equal(t, 1, total)
+
+	for _, entry := range logs.All() {
+		assert.NotContains(t, entry.Message, storeLogin(t))
+
+		for _, value := range entry.ContextMap() {
+			assert.NotContains(t, fmt.Sprint(value), storeLogin(t))
+		}
+	}
 }
