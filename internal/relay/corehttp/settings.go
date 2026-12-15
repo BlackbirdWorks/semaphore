@@ -48,6 +48,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 			OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
 			ServiceName:  cfg.Observability.Tracing.ServiceName,
 			Sampler:      cfg.Observability.Tracing.Sampler,
+			TrustCaller:  cfg.Observability.Tracing.TrustCaller,
 		},
 	}
 

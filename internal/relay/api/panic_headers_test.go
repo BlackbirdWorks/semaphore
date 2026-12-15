@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -34,14 +35,14 @@ func (headerSettingStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 
 // TestServer_PanicAnswerHeaders: the 500 of a recovered panic carries the headers that the middleware outside the
 // recovery set (CORS, the version, nosniff, the request id) and the ones of the recovery itself, and none of the
-// handler (huma-middleware v0.5.0 keeps only the headers that were on the response when the request entered the
+// handler (huma-middleware v0.6.0 keeps only the headers that were on the response when the request entered the
 // recovery). The recovery is the innermost middleware of both listeners, so a browser SDK can read the 500, and the
 // connection stays usable for the next request.
 func TestServer_PanicAnswerHeaders(t *testing.T) {
 	t.Parallel()
 
 	const (
-		origin  = "https://app.example"
+		origin  = appOrigin
 		version = "v-test"
 	)
 
@@ -106,7 +107,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 					"Cache-Control":               {"no-store"},
 					"Content-Length":              {"36"},
 					"Content-Type":                {"application/json"},
-					"Vary":                        {"Origin"},
+					"Vary":                        {protocol.HeaderOrigin},
 					"X-Content-Type-Options":      {"nosniff"},
 					"X-Gofeatureflag-Version":     {version},
 					"X-Semaphore-Version":         {version},

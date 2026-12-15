@@ -186,6 +186,7 @@ func TestIsQuietPath(t *testing.T) {
 		{name: "metrics encoded letter", path: "/%6detrics", want: true},
 		{name: "info encoded parent", path: "/x/%2e%2e/info", want: true},
 		{name: "slash after metrics", path: "/metrics/", want: false},
+		{name: "a broken escape stays as written, it is no endpoint", path: "/metrics%zz", want: false},
 		{name: "root", path: "/", want: false},
 		{name: "an evaluation", path: "/v1/allflags", want: false},
 	}

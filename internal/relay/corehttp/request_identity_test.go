@@ -185,10 +185,13 @@ func identityKeyValues(out *strings.Builder, attrs []attribute.KeyValue, format 
 	}
 }
 
+// volatile keys hold values that differ in every run. The trace id is one: the trace of a request is new (the caller is
+// untrusted), and the span lines say it is not the one of the caller.
 func volatile(key string) bool {
 	switch key {
 	case "latency",
 		"span_id",
+		"trace_id",
 		"stack",
 		"server.port",
 		"connection",
