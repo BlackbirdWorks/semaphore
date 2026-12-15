@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
@@ -100,40 +101,10 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 		counts  [3]atomic.Int64
 		cycles  atomic.Int64
 		first   = make(chan struct{})
-		once    sync.Once
 		failed  = make(chan error, 1)
 	)
 
-	written.Go(func() {
-		ctx := context.Background()
-
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-
-			err := client.Do(ctx, client.B().Sadd().Key(mixedKey).Member(mixedID).Build()).Error()
-			if err == nil {
-				err = client.Do(ctx, client.B().Del().Key(mixedKey).Build()).Error()
-			}
-
-			if err != nil {
-				select {
-				case failed <- err:
-				default:
-				}
-
-				once.Do(func() { close(first) })
-
-				return
-			}
-
-			cycles.Add(1)
-			once.Do(func() { close(first) })
-		}
-	})
+	written.Go(func() { churn(client, stop, &cycles, first, failed) })
 
 	<-first // the lookups start after one full delete and recreate cycle
 
@@ -174,4 +145,41 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 	assert.Positive(t, cycles.Load(), "the key was deleted and recreated while the lookups ran")
 	assert.Equal(t, [3]int64{0, mixedLoop, 0}, [3]int64{counts[0].Load(), counts[1].Load(), counts[2].Load()},
 		"NotMember for the unknown segment, Member or Unknown, errors")
+}
+
+// churn deletes and recreates the key until stop closes. first closes after the first full cycle (or the failure that
+// ended the loop), cycles counts the full cycles, and the first failure goes to failed.
+func churn(
+	client valkey.Client, stop <-chan struct{}, cycles *atomic.Int64, first chan struct{}, failed chan<- error,
+) {
+	ctx := context.Background()
+
+	var once sync.Once
+
+	defer once.Do(func() { close(first) })
+
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+
+		err := client.Do(ctx, client.B().Sadd().Key(mixedKey).Member(mixedID).Build()).Error()
+		if err == nil {
+			err = client.Do(ctx, client.B().Del().Key(mixedKey).Build()).Error()
+		}
+
+		if err != nil {
+			select {
+			case failed <- err:
+			default:
+			}
+
+			return
+		}
+
+		cycles.Add(1)
+		once.Do(func() { close(first) })
+	}
 }
