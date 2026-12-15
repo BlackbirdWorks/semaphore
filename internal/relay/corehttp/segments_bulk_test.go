@@ -34,6 +34,9 @@ static-flag:
 
 const storeErrorMeta = `"metadata":{"semaphore_segmentStatus":"STORE_ERROR"}`
 
+// storeErrorDefaultMeta is the metadata of an answer that the default rule gave after a failed lookup.
+const storeErrorDefaultMeta = `"metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"STORE_ERROR"}`
+
 // One segment lookup that times out must not hold the whole bulk or all flags answer past one bound, and must not
 // spoil the flags that do not use it: the endpoints answer 200, the flags whose rules asked the store answer by their
 // default with the status STORE_ERROR, and the others answer as they always do. The lookups of all the flags go out
@@ -53,9 +56,9 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 		{
 			name: "bulk", path: pathOFREPBulk, body: plainBody, wantTag: true,
 			wantBody: `{"flags":[` +
-				`{"key":"dyn-a","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
-				`{"key":"dyn-b","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
-				`{"key":"dyn-c","value":false,"reason":"STATIC","variant":"off",` + storeErrorMeta + `},` +
+				`{"key":"dyn-a","value":false,"reason":"TARGETING_MATCH","variant":"off",` + storeErrorDefaultMeta + `},` +
+				`{"key":"dyn-b","value":false,"reason":"TARGETING_MATCH","variant":"off",` + storeErrorDefaultMeta + `},` +
+				`{"key":"dyn-c","value":false,"reason":"TARGETING_MATCH","variant":"off",` + storeErrorDefaultMeta + `},` +
 				`{"key":"static-flag","value":true,"reason":"STATIC","variant":"on"}]}`,
 		},
 		{

@@ -174,11 +174,14 @@
     "key": "targeted_string",
     "value": "free-plan",
     "variant": "free",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
-   "basis": "the engine reason of a default rule is DEFAULT, mapped to STATIC because DEFAULT is not in the pinned reason enum"
+   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, and the metadata key semaphore_defaultRule tells it from a rule match"
   },
   {
    "name": "targeting without the attribute",
@@ -191,11 +194,14 @@
     "key": "targeted_string",
     "value": "free-plan",
     "variant": "free",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
-   "basis": "the engine reason of a default rule is DEFAULT, mapped to STATIC because DEFAULT is not in the pinned reason enum"
+   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, and the metadata key semaphore_defaultRule tells it from a rule match"
   },
   {
    "name": "percentage rollout, first key",
@@ -296,11 +302,14 @@
     "key": "targeted_rollout",
     "value": "fallback",
     "variant": "fallback",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
-   "basis": "reason SPLIT is in the enum; which variant a key gets is the hashing of the engine"
+   "basis": "the default rule gave a fixed variation after the rule missed: TARGETING_MATCH with the key semaphore_defaultRule"
   },
   {
    "name": "disabled flag",
@@ -522,9 +531,12 @@
     "key": "attr_number",
     "value": "missed",
     "variant": "miss",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -574,9 +586,12 @@
     "key": "attr_boolean",
     "value": "missed",
     "variant": "miss",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -626,9 +641,12 @@
     "key": "attr_string",
     "value": "missed",
     "variant": "miss",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -682,9 +700,12 @@
     "key": "attr_nested",
     "value": "missed",
     "variant": "miss",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -734,9 +755,12 @@
     "key": "attr_datetime",
     "value": "missed",
     "variant": "miss",
-    "reason": "STATIC"
+    "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
+   "metadata": {
+    "semaphore_defaultRule": true
+   },
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   }

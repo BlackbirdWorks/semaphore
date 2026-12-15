@@ -571,7 +571,7 @@ func TestExpectation_Reason(t *testing.T) {
 		wantOFREP string
 	}{
 		{reason: fleet.ReasonStatic, wantOFREP: "STATIC"},
-		{reason: fleet.ReasonDefault, wantOFREP: "STATIC"},
+		{reason: fleet.ReasonDefault, wantOFREP: "TARGETING_MATCH"},
 		{reason: fleet.ReasonSplit, wantOFREP: "SPLIT"},
 		{reason: fleet.ReasonTargetingMatch, wantOFREP: "TARGETING_MATCH"},
 		{reason: fleet.ReasonTargetingMatchSplit, wantOFREP: "SPLIT"},
