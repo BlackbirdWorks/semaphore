@@ -194,8 +194,9 @@ func WithBatchSize(size int) Option { return func(c *config) { c.batch = size } 
 
 // WithConcurrency sets how many batches of a streamed call ([Writer.CheckStream], [Writer.AddStream],
 // [Writer.RemoveStream], [Writer.AddFrom], [Writer.RemoveFrom]) run at once, 1 to 256 (default [DefaultConcurrency], or
-// what the store asks for: 1 for DynamoDB); 1 runs them one after the other. A streamed call holds at most [WithBatchSize] times (concurrency plus one) members
-// of its input in memory at a time: one batch for each worker and the one that the reader is filling.
+// what the store asks for: 1 for DynamoDB); 1 runs them one after the other. A streamed call holds at most
+// [WithBatchSize] times (concurrency plus one) members of its input in memory at a time: one batch for each worker and
+// the one that the reader is filling.
 func WithConcurrency(workers int) Option { return func(c *config) { c.concurrency = workers } }
 
 // WithPipeline sets how many commands go out in one round trip, 1 to 1024 (default [DefaultPipeline]).

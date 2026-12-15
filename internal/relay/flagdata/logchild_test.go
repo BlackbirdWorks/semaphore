@@ -127,8 +127,8 @@ func TestLogs_AFileProblemOfAFlagSetNamesTheSetAndWhatIsServed(t *testing.T) {
 
 	rig, logs := newLoggedRig(t)
 	complete := logPass(nil, nil, setOne)
-	rig.feed(partialSet(flagsource.ReasonNotFound, "flags src/flags/a.yaml: the object does not exist", 2), pass(setOne),
-		partialSet(flagsource.ReasonNotFound, "flags src/flags/a.yaml: the object does not exist", 2), complete)
+	missing := partialSet(flagsource.ReasonNotFound, "flags src/flags/a.yaml: the object does not exist", 2)
+	rig.feed(missing, pass(setOne), missing, complete)
 
 	lines := logs.lines(failingLog)
 	require.Len(t, lines, 1)
