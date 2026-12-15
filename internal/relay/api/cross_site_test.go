@@ -1,0 +1,169 @@
+package api_test
+
+import (
+	"log/slog"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+const (
+	secFetchSite  = "Sec-Fetch-Site"
+	refusedSite   = `{"message":"Cross-site requests are refused"}` + "\n"
+	pprofCmdline  = "/debug/pprof/cmdline"
+	pprofSampling = "/debug/pprof/profile?seconds=1"
+)
+
+// outcome is what a page or a client gets from the ops listener: the status, nosniff and, for a refusal, its body.
+type outcome struct {
+	noSniff string
+	refusal string
+	status  int
+}
+
+func outcomeOf(resp reply) outcome {
+	got := outcome{status: resp.status, noSniff: resp.header.Get(headerNoSniff)}
+	if resp.status == http.StatusForbidden {
+		got.refusal = resp.body
+	}
+
+	return got
+}
+
+// TestOpsListener_RefusesCrossSiteRequests: a browser marks the requests of a page of another site with
+// Sec-Fetch-Site: cross-site. The ops listener refuses those for every route family and every method (a GET to the
+// profiler costs CPU although the page reads nothing), and answers as before the requests that carry no such header
+// (curl, Prometheus, the probes), the same-origin ones (the Swagger UI), the same-site ones and the typed addresses.
+func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
+	t.Parallel()
+
+	type route struct {
+		headers map[string]string
+		method  string
+		path    string
+		status  int
+	}
+
+	routes := map[string]route{
+		"admin": {
+			method: http.MethodPost, path: adminV1Retriever, headers: map[string]string{apiKeyHeader: adminKey},
+			status: http.StatusOK,
+		},
+		"metrics":         {method: http.MethodGet, path: metricsPath, status: http.StatusOK},
+		"info":            {method: http.MethodGet, path: info, status: http.StatusOK},
+		"profiler index":  {method: http.MethodGet, path: debugPprof, status: http.StatusOK},
+		"profiler sample": {method: http.MethodGet, path: pprofCmdline, status: http.StatusOK},
+		"swagger page":    {method: http.MethodGet, path: swaggerIndexHTML, status: http.StatusOK},
+		"probe":           {method: http.MethodGet, path: healthPath, status: http.StatusOK},
+		"readiness":       {method: http.MethodGet, path: readyzPath, status: http.StatusServiceUnavailable},
+	}
+
+	refused := outcome{status: http.StatusForbidden, noSniff: nosniff, refusal: refusedSite}
+
+	for name, rt := range routes {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := corsServer(t, 1, nil).OpsHandler()
+			unchanged := outcome{status: rt.status, noSniff: nosniff}
+
+			sites := map[string]outcome{
+				"no header":   unchanged,
+				"same-origin": unchanged,
+				"same-site":   unchanged,
+				"none":        unchanged,
+				"cross-site":  refused,
+			}
+
+			for site, want := range sites {
+				t.Run(site, func(t *testing.T) {
+					t.Parallel()
+
+					headers := map[string]string{}
+					for k, v := range rt.headers {
+						headers[k] = v
+					}
+
+					if site != "no header" {
+						headers[secFetchSite] = site
+					}
+
+					got := outcomeOf(serve(t, handler, rt.method, rt.path, "", headers))
+					assert.Equal(t, want, got)
+				})
+			}
+
+			t.Run("cross-site, whatever the method", func(t *testing.T) {
+				t.Parallel()
+
+				for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodOptions, http.MethodHead} {
+					got := outcomeOf(serve(t, handler, method, rt.path, "", map[string]string{
+						secFetchSite: "cross-site", apiKeyHeader: adminKey,
+					}))
+
+					want := refused
+					if method == http.MethodHead {
+						want.refusal = ""
+					}
+
+					assert.Equal(t, want, got, method)
+				}
+			})
+		})
+	}
+
+	t.Run("the profiler sample is refused before it starts", func(t *testing.T) {
+		t.Parallel()
+
+		got := outcomeOf(serve(t, corsServer(t, 1, nil).OpsHandler(), http.MethodGet, pprofSampling, "",
+			map[string]string{secFetchSite: "cross-site"}))
+		assert.Equal(t, refused, got)
+	})
+}
+
+// A refusal is an answer like any other: it is counted by its code and the access log has its record, and the main
+// listener, which browsers are the clients of, ignores the header.
+func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t *testing.T) {
+	t.Parallel()
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	conf := testConfig(t)
+	conf.settings.MonitoringPort = 1
+	conf.settings.Pprof = true
+	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.flags = newDefaultFlags(t, nil)
+	srv := newTestServer(t, conf, &service.Services{
+		Metrics: metrics,
+		MonitoringService: &probeService{
+			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+		},
+	}, logger)
+
+	crossSite := map[string]string{secFetchSite: "cross-site"}
+
+	main := outcomeOf(serve(t, srv.Handler(), http.MethodGet, healthPath, "", crossSite))
+	assert.Equal(t, outcome{status: http.StatusOK, noSniff: nosniff}, main)
+	assert.Equal(t, map[string]float64{"200": 1}, requestsByCode(t, metrics.Registry))
+
+	ops := outcomeOf(serve(t, srv.OpsHandler(), http.MethodGet, pprofCmdline, "", crossSite))
+	assert.Equal(t, outcome{status: http.StatusForbidden, noSniff: nosniff, refusal: refusedSite}, ops)
+	assert.Equal(t, map[string]float64{"200": 1, "403": 1}, requestsByCode(t, metrics.Registry))
+
+	access := logs.FilterMessage("Client error").All()
+	require.Len(t, access, 1, "one access record")
+	assert.Equal(t, slog.LevelWarn, access[0].Level)
+	assert.EqualValues(t, http.StatusForbidden, access[0].ContextMap()["status"])
+	assert.Equal(t, "GET "+pprofCmdline, access[0].ContextMap()["request"])
+
+}
