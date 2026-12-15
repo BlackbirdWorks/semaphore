@@ -61,8 +61,8 @@ import (
 // The health and probe endpoints of the main listener are not traced; the access log and
 // the HTTP metrics see them like any request (the access log skips /health unless the debug level is on).
 //
-// The ops listener has the same chain without the CORS layer, with the tracing of the admin API only (the other
-// endpoints are not traced).
+// The ops listener has the same chain without the CORS layer and with the refusal of cross-site requests, with the
+// tracing of the admin API only (the other endpoints are not traced).
 // The authentication and the ETag are per route: they are middleware of the operations.
 
 // browserPolicy is the CORS policy of the main listener. The ops listener has none: no web page has a reason to call
@@ -342,7 +342,8 @@ func (s *Server) httpMetrics() middleware.Func {
 }
 
 // monitoringChain wraps the mux of the ops listener: the request log, the access log, the HTTP metrics (the admin
-// API is measured there) and the recovery of a panic. No CORS: a browser has no reason to call this listener, and
+// API is measured there), the refusal of cross-site requests ([middleware.RefuseCrossSite]; it is logged and counted
+// like any answer) and the recovery of a panic. No CORS: a browser has no reason to call this listener, and
 // the Swagger UI it serves calls it from its own origin.
 func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
 	var chain []middleware.Func
@@ -361,5 +362,5 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, s.recovery(metric.ListenerOps))...)
+	return middleware.Chain(mux, append(chain, middleware.RefuseCrossSite(), s.recovery(metric.ListenerOps))...)
 }
