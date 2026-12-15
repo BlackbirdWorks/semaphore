@@ -322,6 +322,35 @@ func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 	assert.Equal(t, deadlines[0], deadlines[1], "one timeout for the whole of Init")
 }
 
+// The plain script probe that follows a refused read-only one is sent for the sets that say unknown only.
+func TestInitScriptFallbackProbesTheSetsThatSayUnknown(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{unknown: map[string]bool{cmdEvalRO: true}}
+	prov := newProvider(t, store, &redissegment.Options{
+		Script: true,
+		Segments: map[string]redissegment.SegmentOptions{
+			"a": {Key: "audience:{a}", MissingKey: redissegment.MissingNotMember},
+			"s": {Key: "restricted:{s}", MissingKey: redissegment.MissingUnknown},
+		},
+	})
+
+	require.NoError(t, prov.Init(boundedCtx(t)))
+
+	want := [][]string{
+		{
+			cmdPing, "smismember audience:{a} init-probe",
+			"eval_ro " + redissegment.Script + " 1 restricted:{s} init-probe",
+			"evalsha_ro " + redissegment.ScriptSHA + " 1 restricted:{s} init-probe",
+		},
+		{
+			"eval " + redissegment.Script + " 1 restricted:{s} init-probe",
+			"evalsha " + redissegment.ScriptSHA + " 1 restricted:{s} init-probe",
+		},
+	}
+	assert.Equal(t, want, store.commands())
+}
+
 func TestOversizedIDsAreNeverSent(t *testing.T) {
 	t.Parallel()
 
