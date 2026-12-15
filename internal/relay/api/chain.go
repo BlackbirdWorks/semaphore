@@ -104,7 +104,7 @@ func (s *Server) tracingOptions() []tracing.Option {
 	// metrics go. Nothing is process-wide: the provider is given where it is used.
 	// every server span is marked as the work of a request: the root spans of the background passes carry the other value
 	opts := []tracing.Option{tracing.WithSpanOptions(reltracing.RequestSpanOptions()...)}
-	if s.settings.Telemetry.TrustCaller {
+	if s.settings.Telemetry.TrustedCaller {
 		// the default is the library's: every caller is untrusted (its traceparent is a span link of a new trace)
 		opts = append(opts, tracing.WithTrustedCaller())
 	}
