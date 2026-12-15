@@ -78,6 +78,29 @@ Etag: "266-44a9224b2be19d48459c617726c385b89e97c0f9"
 The `eventStreams` entry appears only when `server.ofrepEventStream.baseUrl` is set in the bootstrap file, see
 [client caching](client-caching.md). Its URL holds the API key, so treat it as a secret.
 
+## The `reason` of an answer
+
+`reason` is always one of these five values, the closed list of the OFREP schema:
+
+| `reason` | When the relay sends it |
+|---|---|
+| `STATIC` | the flag has no targeting rules and its default rule gives one fixed variation |
+| `TARGETING_MATCH` | a targeting rule matched, or the flag has rules, none matched and the default rule gave one fixed variation |
+| `SPLIT` | a percentage (a rollout, in a rule or in the default rule) picked the variation |
+| `DISABLED` | the flag is disabled: no `value`, variant `SdkDefault` |
+| `UNKNOWN` | the relay cannot say why |
+
+When the default rule answers after the rules of the flag were evaluated, the answer is `TARGETING_MATCH` and its
+`metadata` has `"semaphore_defaultRule": true`; it is absent in every other answer. A different user can get another
+variation from the same rules, so `STATIC` would be wrong there.
+
+```json
+{"key":"new-checkout","value":false,"reason":"TARGETING_MATCH","variant":"disabled","metadata":{"semaphore_defaultRule":true}}
+```
+
+- `semaphore_defaultRule` is a Semaphore key: `disableSemaphoreMetadata` keeps it out of the answer.
+- The routes that follow GO Feature Flag (`/v1/feature/<flag>/eval`, `/v1/allflags`) keep its values: they send `DEFAULT` for this case.
+
 ## Errors a client sees
 
 The error body is JSON with an `errorCode`. Example, an unknown flag (`404`):
