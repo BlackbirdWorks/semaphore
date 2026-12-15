@@ -32,9 +32,9 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 const spanName = "segmentLookups"
 
 // describeSpan describes the span of a batch. The attributes are the connections (names of the bootstrap file) and
-// counts, never a segment, an identifier or the text of an error. A batch that a deadline ended has the result "timeout"
-// and the status description "timeout": the bound of the connection, the deadline of the call, the own timeout of the
-// store client, or the deadline of the context of the caller (the label does not tell which of them it was).
+// counts, never a segment, an identifier or the text of an error. A batch that a deadline ended has the result
+// "timeout" and the status description "timeout": the bound of the connection, the deadline of the call, the own
+// timeout of the store client, or the deadline of the context of the caller (the label does not tell which one).
 func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err error) {
 	if !span.IsRecording() {
 		return

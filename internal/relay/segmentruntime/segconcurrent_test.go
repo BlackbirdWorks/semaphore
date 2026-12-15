@@ -2,8 +2,8 @@ package segmentruntime_test
 
 import (
 	"context"
-	"fmt"
 	"errors"
+	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
 	"os"
@@ -37,15 +37,20 @@ type connStore struct {
 	// release ends a stalled call that the resolver left running when its bound fired (a client that ignores its
 	// context).
 	release chan struct{}
-	delay   time.Duration
-	trips   atomic.Int64
 	// fail is the error of a store that answers with one.
 	fail  error
+	delay time.Duration
+	trips atomic.Int64
 	stall bool
 	boom  bool
 }
 
-const resultAnswered = "answered"
+var errStoreRefused = errors.New("the store refused")
+
+const (
+	resultAnswered = "answered"
+	resultTimeout  = "timeout"
+)
 
 // isMember is the data of every store: a pure function, so the expected answer needs no copy of a store.
 func isMember(name, id string) bool {
@@ -462,27 +467,27 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 		name            string
 		wantResult      string
 		wantDescription string
-		wantStatus      codes.Code
 		storeErr        error
+		wantStatus      codes.Code
 		stall           bool
 	}{
 		{
 			name:            "the bound fired",
 			stall:           true,
-			wantResult:      "timeout",
+			wantResult:      resultTimeout,
 			wantStatus:      codes.Error,
-			wantDescription: "timeout",
+			wantDescription: resultTimeout,
 		},
 		{
 			name:            "the store gave up at its own deadline",
 			storeErr:        fmt.Errorf("read tcp: %w", os.ErrDeadlineExceeded),
-			wantResult:      "timeout",
+			wantResult:      resultTimeout,
 			wantStatus:      codes.Error,
-			wantDescription: "timeout",
+			wantDescription: resultTimeout,
 		},
 		{
 			name:            "another failure of the store",
-			storeErr:        errors.New("the store refused"),
+			storeErr:        errStoreRefused,
 			wantResult:      "failed",
 			wantStatus:      codes.Error,
 			wantDescription: "segment lookups failed",
