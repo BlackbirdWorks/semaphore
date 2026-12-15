@@ -369,12 +369,12 @@ func TestOFREPResponses_MarshalWireLine(t *testing.T) {
 		{
 			name: "single relay default rule only",
 			target: &model.OFREPEvaluateRelayResponse{
-				Key: "k5", Value: stored, Reason: "TARGETING_MATCH", Variant: "off",
+				Key: "k5", Value: stored, Reason: flagdef.ReasonTargetingMatch, Variant: variantOff,
 				Metadata: &model.RelayMetadata{DefaultRule: true},
 			},
 			marshal: func() ([]byte, error) {
 				return (&model.OFREPEvaluateRelayResponse{
-					Key: "k5", Value: stored, Reason: "TARGETING_MATCH", Variant: "off",
+					Key: "k5", Value: stored, Reason: flagdef.ReasonTargetingMatch, Variant: variantOff,
 					Metadata: &model.RelayMetadata{DefaultRule: true},
 				}).MarshalWireLine()
 			},

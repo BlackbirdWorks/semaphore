@@ -12,7 +12,7 @@ import (
 func TestWithDefaultRule(t *testing.T) {
 	t.Parallel()
 
-	shared := map[string]any{"team": "core"}
+	shared := map[string]any{"team": "zeta"}
 
 	tests := []struct {
 		metadata map[string]any
@@ -25,7 +25,7 @@ func TestWithDefaultRule(t *testing.T) {
 		},
 		{
 			name: "metadata of the flag is kept", metadata: shared,
-			want: map[string]any{"team": "core", flagstate.MetadataDefaultRule: true},
+			want: map[string]any{"team": "zeta", flagstate.MetadataDefaultRule: true},
 		},
 	}
 
@@ -37,5 +37,5 @@ func TestWithDefaultRule(t *testing.T) {
 		})
 	}
 
-	assert.Equal(t, map[string]any{"team": "core"}, shared, "the shared map is not changed")
+	assert.Equal(t, map[string]any{"team": "zeta"}, shared, "the shared map is not changed")
 }

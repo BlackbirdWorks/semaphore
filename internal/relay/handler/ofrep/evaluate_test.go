@@ -1110,7 +1110,7 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 		{
 			name:       "default rule of a flag with metadata and rules",
 			flagKey:    "rules-with-metadata",
-			wantValue:  "default",
+			wantValue:  "fallback",
 			wantReason: flagdef.ReasonTargetingMatch,
 			wantMetadata: map[string]any{
 				metaOwner:                 "team-c",

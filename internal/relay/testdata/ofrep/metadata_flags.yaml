@@ -30,7 +30,7 @@ object-flag:
     variation: Default
 rules-with-metadata:
   variations:
-    Default: default
+    Default: fallback
     "On": "on"
   targeting:
     - name: never
