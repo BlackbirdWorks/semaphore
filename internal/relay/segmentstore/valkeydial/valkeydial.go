@@ -484,7 +484,6 @@ func valkeyTracing(providers tracing.Providers) []valkeyotel.Option {
 
 // Bind implements [segmentstore.Handle].
 func (h *valkeyHandle) Bind(
-	missing segment.MissingKey,
 	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]valkeysegment.SegmentOptions, len(defs))
@@ -493,11 +492,12 @@ func (h *valkeyHandle) Bind(
 			Layout:     valkeysegment.Layout(def.Layout),
 			Key:        def.Key,
 			VersionKey: def.VersionKey, MetaVersion: def.MetaVersion,
+			MissingKey: valkeysegment.MissingKey(def.Missing),
 		}
 	}
 
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
-		Segments: segs, KeyPrefix: h.prefix, MissingKey: valkeysegment.MissingKey(missing), Timeout: h.timeout,
+		Segments: segs, KeyPrefix: h.prefix, Timeout: h.timeout,
 		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect, Reconnects: h.reconnects, Logger: h.logger,
 	})
 	if err != nil {

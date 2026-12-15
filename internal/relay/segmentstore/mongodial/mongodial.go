@@ -213,7 +213,7 @@ func classify(ctx context.Context, err error) error {
 // read as the policy says: a collection that is not there is a failure that keeps what was loaded (see
 // [ErrCollectionMissing]).
 func (h *handle) Bind(
-	_ segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]segmentOptions, len(defs))
 

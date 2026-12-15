@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -29,7 +28,7 @@ func TestConnectionsRunWithTheVersionFailing(t *testing.T) {
 		},
 	})
 
-	binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	binding, err := conns.Bind(connCache, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -80,7 +79,7 @@ func TestConnectionsRunAfterADialerPanics(t *testing.T) {
 		},
 	})
 
-	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	_, err := conns.Bind(connCache, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())

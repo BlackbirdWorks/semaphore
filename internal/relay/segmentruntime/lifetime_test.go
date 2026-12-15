@@ -381,7 +381,7 @@ func (p gatedProvider) Contains(ctx context.Context, lookups []segment.Lookup) e
 }
 
 func (b *gatedBinder) Bind(
-	_ string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	_ string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: gatedProvider{owner: b}, Versioner: b.source, Source: b.source}, nil
 }
@@ -740,7 +740,7 @@ type freshBinder struct {
 }
 
 func (b *freshBinder) Bind(
-	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source := lifeSource()
 
@@ -793,9 +793,9 @@ type layoutBinder struct {
 }
 
 func (b *layoutBinder) Bind(
-	connection string, missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	connection string, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
-	binding, err := b.inner.Bind(connection, missing, defs)
+	binding, err := b.inner.Bind(connection, defs)
 	if err != nil {
 		return nil, err
 	}

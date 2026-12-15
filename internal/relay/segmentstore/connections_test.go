@@ -62,7 +62,7 @@ type fakeHandle struct {
 	failSize    bool
 }
 
-func (h *fakeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+func (h *fakeHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	h.binds.Add(1)
 
 	if h.bindErr != nil {
@@ -140,7 +140,7 @@ func TestConnectionsBind(t *testing.T) {
 			t.Parallel()
 
 			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t)})
-			binding, err := conns.Bind(tt.conn, "", nil)
+			binding, err := conns.Bind(tt.conn, nil)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -185,7 +185,7 @@ connections:
 			t.Parallel()
 
 			conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(t)})
-			binding, bindErr := conns.Bind(tt.conn, segment.MissingNotMember, nil)
+			binding, bindErr := conns.Bind(tt.conn, nil)
 
 			require.NoError(t, bindErr)
 			assert.Equal(t, tt.wantBound, binding.LookupBound)
@@ -220,7 +220,6 @@ func TestConnectionsRun(t *testing.T) {
 
 	binding, err := conns.Bind(
 		connCache,
-		segment.MissingNotMember,
 		[]segmentruntime.BoundDefinition{{Name: segAudience}},
 	)
 	require.NoError(t, err)
@@ -293,7 +292,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 	})
 
 	// a connection that fails shows that the first pass of the loop ran
-	_, err := conns.Bind(connFast, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	_, err := conns.Bind(connFast, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -314,7 +313,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 		"the first pass ran, and the other connection was idle")
 	require.Equal(t, "idle", stateOf(conns, connCache))
 
-	_, err = conns.Bind(connCache, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	_, err = conns.Bind(connCache, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool { return stateOf(conns, connCache) == stateConnected }, waitFor, tick,
@@ -370,7 +369,7 @@ func TestConnectionsDialThatBlocks(t *testing.T) {
 				},
 			})
 
-			_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			_, err := conns.Bind(connCache, nil)
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -550,7 +549,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 				},
 			})
 
-			binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			binding, err := conns.Bind(connCache, nil)
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -613,7 +612,7 @@ func TestConnectionsDialInParallel(t *testing.T) {
 	})
 
 	for _, name := range []string{connCache, connFast} {
-		_, err := conns.Bind(name, segment.MissingNotMember, nil)
+		_, err := conns.Bind(name, nil)
 		require.NoError(t, err)
 	}
 
@@ -654,7 +653,7 @@ func TestConnectionsMembersBeforeTheConnectionIsUp(t *testing.T) {
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t)})
 
-	binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	binding, err := conns.Bind(connCache, nil)
 	require.NoError(t, err)
 
 	var errs []error
@@ -736,10 +735,10 @@ func gatedRig(
 		},
 	})
 
-	_, err := conns.Bind(connFast, segment.MissingNotMember, nil)
+	_, err := conns.Bind(connFast, nil)
 	require.NoError(t, err)
 
-	binding, err := conns.Bind(conn, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind(conn, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	start := func() {
@@ -909,7 +908,6 @@ func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 
 	binding, err := conns.Bind(
 		connCache,
-		segment.MissingNotMember,
 		[]segmentruntime.BoundDefinition{{Name: segAudience}},
 	)
 	require.NoError(b, err)
@@ -1106,7 +1104,7 @@ connections:
 		dialerDone.Wait()
 	})
 
-	_, err = conns.Bind("slow", segment.MissingNotMember, nil)
+	_, err = conns.Bind("slow", nil)
 	require.NoError(t, err)
 	awaitSignal(t, entered)
 
@@ -1163,7 +1161,7 @@ func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
 		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
 	})
 
-	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	_, err := conns.Bind(connCache, nil)
 	require.NoError(t, err)
 
 	pending := func() bool {
@@ -1221,7 +1219,7 @@ func TestNewConnections_Plan(t *testing.T) {
 		assert.Equal(t, "secret", password)
 	}
 
-	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	_, err := conns.Bind(connCache, nil)
 	require.ErrorIs(t, err, segmentstore.ErrCannotServe, "the plan has no dialer")
 
 	replaced := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
@@ -1231,7 +1229,7 @@ func TestNewConnections_Plan(t *testing.T) {
 		},
 	})
 
-	_, err = replaced.Bind(connCache, segment.MissingNotMember, nil)
+	_, err = replaced.Bind(connCache, nil)
 	require.NoError(t, err, "the options replace the dialer")
 }
 
@@ -1241,7 +1239,7 @@ func TestNewConnections_NilOptions(t *testing.T) {
 
 	conns := segmentstore.NewConnections(parseDoc(t), nil)
 
-	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	_, err := conns.Bind(connCache, nil)
 	require.ErrorIs(t, err, segmentstore.ErrCannotServe)
 	assert.Empty(t, conns.States())
 }

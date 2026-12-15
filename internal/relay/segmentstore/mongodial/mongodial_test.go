@@ -101,7 +101,7 @@ func bound(t *testing.T, handle *dialed, names ...string) *segmentruntime.Bindin
 		defs = append(defs, segmentruntime.BoundDefinition{Name: name, VersionKey: versionsCollection + "/" + name})
 	}
 
-	binding, err := handle.Bind("", defs)
+	binding, err := handle.Bind(defs)
 	require.NoError(t, err)
 
 	return binding
@@ -458,7 +458,7 @@ func TestSource_Version_NoKey(t *testing.T) {
 	handle, err := dialOn(t, newStore(t).srv.URI(), "")
 	require.NoError(t, err)
 
-	binding, err := handle.Bind("", []segmentruntime.BoundDefinition{{Name: segBeta}})
+	binding, err := handle.Bind([]segmentruntime.BoundDefinition{{Name: segBeta}})
 	require.NoError(t, err)
 
 	_, err = binding.Versioner.Version(t.Context(), segBeta)
@@ -498,7 +498,7 @@ func TestHandle_Bind(t *testing.T) {
 			handle, err := dialOn(t, newStore(t).srv.URI(), "")
 			require.NoError(t, err)
 
-			binding, err := handle.Bind("", []segmentruntime.BoundDefinition{tt.def})
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{tt.def})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 

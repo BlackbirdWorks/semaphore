@@ -107,6 +107,12 @@ func (o *Options) validate() error {
 			return fmt.Errorf("%w: %w: %q", ErrInvalidOptions, errInvalidName, name)
 		}
 
+		switch seg.MissingKey {
+		case "", MissingUnknown, MissingNotMember:
+		default:
+			return fmt.Errorf("%w: %q: %w, got %q", ErrInvalidOptions, name, errInvalidMissing, seg.MissingKey)
+		}
+
 		switch seg.Layout {
 		case "", LayoutSet, LayoutKeys:
 		default:

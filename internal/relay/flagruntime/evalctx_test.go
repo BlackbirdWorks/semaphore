@@ -87,7 +87,7 @@ func (g *holdStore) open() { g.once.Do(func() { close(g.release) }) }
 type holdBinder struct{ store *holdStore }
 
 func (b holdBinder) Bind(
-	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	if connection != connAudiences {
 		return nil, errNoConnection

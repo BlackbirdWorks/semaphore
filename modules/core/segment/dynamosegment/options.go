@@ -79,6 +79,9 @@ type SegmentOptions struct {
 	// MetaVersion makes Version follow the metadata item of the writer: it is set for a snapshot segment, and for a
 	// lookup segment with a cache, whose definition declares no version.
 	MetaVersion bool
+	// MissingKey is what a set segment that has no item becomes: empty means the MissingKey of the options, and then
+	// notMember. It is a property of the segment: segments that differ in it are served by one provider.
+	MissingKey MissingKey
 }
 
 // Options configures a [Provider].
@@ -103,7 +106,8 @@ type Options struct {
 	Wait func(ctx context.Context, d time.Duration) error
 	// Jitter (optional) is the draw in [0, 1) that scales that wait; nil means the random source of the system.
 	Jitter func() float64
-	// MissingKey is what a set segment that has no item becomes (an empty set has none): empty means notMember.
+	// MissingKey is what a set segment that has no item becomes (an empty set has none) when its SegmentOptions say
+	// nothing: empty means notMember.
 	MissingKey MissingKey
 	// Table is the table of the connection (the table of the flags too). It is required.
 	Table string
@@ -141,6 +145,10 @@ func (o *Options) validate() error {
 	for name, seg := range o.Segments {
 		if seg.Layout != "" && seg.Layout != LayoutSet && seg.Layout != LayoutKeys {
 			return fmt.Errorf("%w: segment %q: layout must be set or keys", ErrInvalidOptions, name)
+		}
+
+		if seg.MissingKey != "" && seg.MissingKey != MissingNotMember && seg.MissingKey != MissingUnknown {
+			return fmt.Errorf("%w: segment %q: missing key must be unknown or notMember", ErrInvalidOptions, name)
 		}
 	}
 

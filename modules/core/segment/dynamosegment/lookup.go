@@ -203,7 +203,7 @@ func (p *Provider) stateOf(each *slot, res *fetched) segment.State {
 		return segment.NotMember
 	case found && slices.Contains(held.ids, each.id):
 		return segment.Member
-	case found, p.missing != MissingUnknown:
+	case found, each.cfg.missing != MissingUnknown:
 		return segment.NotMember
 	}
 

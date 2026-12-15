@@ -43,6 +43,9 @@ func ProbeKeys(segs map[string]SegmentOptions) ([]string, []string) {
 		}
 
 		id := string(cfg.Layout) + "|" + namespace
+		if cfg.Layout != LayoutKeys {
+			id += "|" + string(cfg.MissingKey) // the check of the key is made for the sets that say unknown only
+		}
 		if seen[id] || len(sets)+len(members) >= MaxInitProbes {
 			continue
 		}

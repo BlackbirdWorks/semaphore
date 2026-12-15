@@ -51,7 +51,7 @@ func (s *failStore) Contains(_ context.Context, lookups []segment.Lookup) error 
 type failBinder struct{ stores map[string]*failStore }
 
 func (b *failBinder) Bind(
-	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source := segmenttest.NewMemorySource(nil)
 
@@ -148,7 +148,7 @@ func (s *clientStore) Contains(ctx context.Context, lookups []segment.Lookup) er
 type clientBinder struct{ stores map[string]*clientStore }
 
 func (b *clientBinder) Bind(
-	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source := segmenttest.NewMemorySource(nil)
 

@@ -171,6 +171,12 @@ func (o *Options) validate() error {
 		default:
 			return fmt.Errorf("%w: %q: %w, got %q", ErrInvalidOptions, name, errInvalidLayout, seg.Layout)
 		}
+
+		switch seg.MissingKey {
+		case "", MissingUnknown, MissingNotMember:
+		default:
+			return fmt.Errorf("%w: %q: %w, got %q", ErrInvalidOptions, name, errInvalidMissing, seg.MissingKey)
+		}
 	}
 
 	return nil

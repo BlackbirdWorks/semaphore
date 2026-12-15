@@ -46,7 +46,7 @@ func (k memoryKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.
 
 type memoryHandle struct{ source *segmenttest.MemorySource }
 
-func (h memoryHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+func (h memoryHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: h.source}, nil
 }
 

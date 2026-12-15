@@ -98,7 +98,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, handle.Close()) })
 
-			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 				{Name: "audience", Key: segmentKey, VersionKey: segmentVersion, Layout: segment.LayoutSet},
 			})
 			require.NoError(t, err)

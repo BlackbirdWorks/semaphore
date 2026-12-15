@@ -128,7 +128,7 @@ func runRefused(t *testing.T, suite Suite) {
 func bind(t *testing.T, handle segmentstore.Handle) *segmentruntime.Binding {
 	t.Helper()
 
-	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 		{Name: segName, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)

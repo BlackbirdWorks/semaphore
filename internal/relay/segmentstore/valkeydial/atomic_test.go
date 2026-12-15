@@ -57,7 +57,7 @@ func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { assert.NoError(t, handle.Close()) })
 
-			binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet},
 			})
 			require.NoError(t, err)

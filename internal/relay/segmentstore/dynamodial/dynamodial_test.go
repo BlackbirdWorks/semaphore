@@ -182,7 +182,7 @@ func bindOne(
 	handle, err := plan.Dial(t.Context())
 	require.NoError(t, err)
 
-	bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{*def})
+	bind, err := handle.Bind([]segmentruntime.BoundDefinition{*def})
 	require.NoError(t, err)
 
 	return bind
@@ -245,7 +245,7 @@ func TestKind_Dial(t *testing.T) {
 		handle, err := plan.Dial(t.Context())
 		require.NoError(t, err)
 
-		bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segName}})
+		bind, err := handle.Bind([]segmentruntime.BoundDefinition{{Name: segName}})
 		require.NoError(t, err)
 
 		contains(t, bind)
@@ -362,7 +362,7 @@ func TestHandle_BindRefusesAnInvalidSegment(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			bind, bindErr := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
+			bind, bindErr := handle.Bind([]segmentruntime.BoundDefinition{tt.def})
 
 			require.ErrorIs(t, bindErr, dynamosegment.ErrInvalidOptions)
 			assert.Nil(t, bind)
@@ -425,7 +425,6 @@ func TestHandle_LookupTimeout(t *testing.T) {
 				require.NoError(t, err)
 
 				bind, err := handle.Bind(
-					segment.MissingNotMember,
 					[]segmentruntime.BoundDefinition{{Name: segName, Mode: segment.ModeLookup}},
 				)
 				require.NoError(t, err)
@@ -515,7 +514,7 @@ func TestKind_Dial_DAX(t *testing.T) {
 
 			require.NoError(t, err)
 
-			bind, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{tt.def})
+			bind, err := handle.Bind([]segmentruntime.BoundDefinition{tt.def})
 			require.NoError(t, err)
 
 			contains(t, bind)
