@@ -131,13 +131,13 @@ var ErrLineTooLong = errors.New("segments: a line of the input is longer than th
 // [Writer.RemoveFrom] without holding more than one line: it trims the white space around each line (a CRLF ends a line
 // too) and skips the blank ones. A line longer than maxLine bytes (zero or less means [DefaultMaxLine]) ends the input
 // with [ErrLineTooLong]; so does an error of the reader, with its own text.
-func Lines(in io.Reader, maxLine int) iter.Seq2[string, error] {
+func Lines(reader io.Reader, maxLine int) iter.Seq2[string, error] {
 	if maxLine <= 0 {
 		maxLine = DefaultMaxLine
 	}
 
 	return func(yield func(string, error) bool) {
-		scan := bufio.NewScanner(in)
+		scan := bufio.NewScanner(reader)
 		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine)
 
 		for scan.Scan() {

@@ -38,7 +38,7 @@ const stagingTTL = time.Hour
 // the segment, as a write does) and the report holds the counts (Added, Removed, Unchanged). To list the ids, give
 // [WithOnAdded] and [WithOnRemoved]. A call is safe to run again after a failure or a cancel: it ends in the same state.
 //
-// The first error of a batch ends the call; the report holds what was done until then. A store that has no staging set
+// The first error of a batch ends the call; the report holds what was done until then. A store with no staging set
 // (DynamoDB) returns [store.ErrNoStaging]. An input that yields an error ends the call with it, except [Reject].
 //
 // Errors: as [Writer.Set], [ErrStagingLost] and the error of the input.
@@ -53,7 +53,7 @@ func (w *Writer) SetStream(
 		return nil, err
 	}
 
-	r.streamed = true
+	r.kind.streamed = true
 
 	ctx, err = r.start(ctx)
 	if err != nil {
@@ -157,13 +157,13 @@ func (r *run) stage(ctx context.Context, ids []string) error {
 // compareBatch handles a batch of the second phase. With remove false the ids are staged ids: those that the segment
 // lacks are added. With remove true they are members of the segment: those that are not staged are removed.
 func (r *run) compareBatch(ctx context.Context, ids []string, staging *store.Ref, remove bool) error {
-	in := &r.seg.ref
+	against := &r.seg.ref
 
 	if remove {
-		in = staging
+		against = staging
 	}
 
-	found, err := r.writer.store.Contains(ctx, in, ids)
+	found, err := r.writer.store.Contains(ctx, against, ids)
 	if err != nil {
 		return fmt.Errorf("look up: %w", err)
 	}
@@ -228,19 +228,19 @@ func (r *run) stagingAlive(ctx context.Context, staging *store.Ref) error {
 
 // report hands ids to the callback of the call, one batch at a time.
 func (r *run) report(ids []string, remove bool) error {
-	fn := r.call.onAdded
+	hook := r.call.onAdded
 	if remove {
-		fn = r.call.onRemoved
+		hook = r.call.onRemoved
 	}
 
-	if fn == nil {
+	if hook == nil {
 		return nil
 	}
 
 	r.cbMu.Lock()
 	defer r.cbMu.Unlock()
 
-	err := fn(ids)
+	err := hook(ids)
 	if err != nil {
 		return fmt.Errorf("report the ids: %w", err)
 	}
@@ -276,6 +276,7 @@ func (r *run) inputBatches(ctx context.Context, src source) func(emit func([]str
 			}
 
 			r.rep.Accepted++
+
 			batch = append(batch, id)
 
 			if len(batch) < size {

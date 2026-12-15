@@ -12,7 +12,7 @@ import (
 // start takes the lock (not for a dry run: nothing is written) and starts the keeper that renews it while the call
 // works. The context that it returns ends when the keeper finds the lock lost: the call uses it from here on.
 func (r *run) start(ctx context.Context) (context.Context, error) {
-	if r.call.dryRun && !r.streamed {
+	if r.call.dryRun && !r.kind.streamed {
 		return ctx, nil
 	}
 

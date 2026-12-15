@@ -669,6 +669,80 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	return meta, meta.Version > 0, nil
 }
 
+// stagingKey is the key of the staging set of a token: it lies beside the segment, as the Valkey adapter's does.
+func stagingKey(ref *store.Ref, token string) string { return ref.Key + ":stage:" + token }
+
+// Stage implements [store.Store]: the ids go to the staging set of the token, under the check of the lock.
+func (m *Memory) Stage(ctx context.Context, lease *store.Lease, ids []string, _ time.Duration) error {
+	defer m.runAfter("STAGE")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "STAGE", lease.Ref.Name)
+	if err != nil {
+		return err
+	}
+
+	err = m.guard(lease)
+	if err != nil {
+		return err
+	}
+
+	set := m.set(&store.Ref{Key: stagingKey(lease.Ref, lease.Token)})
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+
+	m.push(lease.Ref, lease.TTL)
+
+	return nil
+}
+
+// Staging implements [store.Store].
+func (*Memory) Staging(ref *store.Ref, token string) (*store.Ref, error) {
+	return &store.Ref{Name: ref.Name, Key: stagingKey(ref, token), Layout: store.LayoutSet}, nil
+}
+
+// StagingMembers returns the sorted members of the staging set of a token: empty when it does not exist.
+func (m *Memory) StagingMembers(ref *store.Ref, token string) []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.sorted(&store.Ref{Key: stagingKey(ref, token)})
+}
+
+// StagingKeys returns how many staging sets exist, whoever's they are.
+func (m *Memory) StagingKeys() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	count := 0
+
+	for key := range m.members {
+		if strings.Contains(key, ":stage:") {
+			count++
+		}
+	}
+
+	return count
+}
+
+// Unstage implements [store.Store].
+func (m *Memory) Unstage(ctx context.Context, ref *store.Ref, token string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	err := m.enter(ctx, "UNSTAGE", ref.Name)
+	if err != nil {
+		return err
+	}
+
+	delete(m.members, stagingKey(ref, token))
+
+	return nil
+}
+
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.
 func (m *Memory) takeLost(operation string) error {
 	left := m.lost[operation]
@@ -834,78 +908,4 @@ func (m *Memory) writeMetaLocked(key string, meta *store.MetaWrite) int64 {
 	m.metas[key] = rec
 
 	return rec.Version
-}
-
-// stagingKey is the key of the staging set of a token: it lies beside the segment, as the Valkey adapter's does.
-func stagingKey(ref *store.Ref, token string) string { return ref.Key + ":stage:" + token }
-
-// Stage implements [store.Store]: the ids go to the staging set of the token, under the check of the lock.
-func (m *Memory) Stage(ctx context.Context, lease *store.Lease, ids []string, _ time.Duration) error {
-	defer m.runAfter("STAGE")
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	err := m.enter(ctx, "STAGE", lease.Ref.Name)
-	if err != nil {
-		return err
-	}
-
-	err = m.guard(lease)
-	if err != nil {
-		return err
-	}
-
-	set := m.set(&store.Ref{Key: stagingKey(lease.Ref, lease.Token)})
-	for _, id := range ids {
-		set[id] = struct{}{}
-	}
-
-	m.push(lease.Ref, lease.TTL)
-
-	return nil
-}
-
-// Staging implements [store.Store].
-func (m *Memory) Staging(ref *store.Ref, token string) (*store.Ref, error) {
-	return &store.Ref{Name: ref.Name, Key: stagingKey(ref, token), Layout: store.LayoutSet}, nil
-}
-
-// StagingMembers returns the sorted members of the staging set of a token: empty when it does not exist.
-func (m *Memory) StagingMembers(ref *store.Ref, token string) []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	return m.sorted(&store.Ref{Key: stagingKey(ref, token)})
-}
-
-// StagingKeys returns how many staging sets exist, whoever's they are.
-func (m *Memory) StagingKeys() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	count := 0
-
-	for key := range m.members {
-		if strings.Contains(key, ":stage:") {
-			count++
-		}
-	}
-
-	return count
-}
-
-// Unstage implements [store.Store].
-func (m *Memory) Unstage(ctx context.Context, ref *store.Ref, token string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	err := m.enter(ctx, "UNSTAGE", ref.Name)
-	if err != nil {
-		return err
-	}
-
-	delete(m.members, stagingKey(ref, token))
-
-	return nil
 }

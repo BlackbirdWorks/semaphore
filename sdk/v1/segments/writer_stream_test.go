@@ -3,7 +3,6 @@ package segments_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"iter"
 	"slices"
@@ -208,13 +207,13 @@ func TestWriter_SetStream_dryRun(t *testing.T) {
 func TestWriter_SetStream_failures(t *testing.T) {
 	t.Parallel()
 
-	errInput := errors.New("the file broke")
+	errInput := segments.ErrLineTooLong
 
 	tests := []struct {
 		prepare func(mem *segmentstest.Memory, cancel context.CancelFunc)
 		input   func() iter.Seq2[string, error]
-		name    string
 		wantErr error
+		name    string
 	}{
 		{
 			name:    "a failed stage batch",
@@ -343,18 +342,20 @@ func TestLines(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		input    string
-		maxLine  int
-		want     []string
-		wantErr  error
-		wantNone bool
+		want    []string
+		wantErr error
+		name    string
+		input   string
+		maxLine int
 	}{
 		{name: "plain", input: "a\nb\nc", want: []string{"a", "b", "c"}},
 		{name: "blank lines and spaces", input: "\n a \n\n\t\nb\n", want: []string{"a", "b"}},
 		{name: "crlf", input: "a\r\nb\r\n", want: []string{"a", "b"}},
 		{name: "empty", input: "", want: nil},
-		{name: "a line over the bound", input: "ab\nabcdefgh\nzz\n", maxLine: 4, want: []string{"ab"}, wantErr: segments.ErrLineTooLong},
+		{
+			name: "a line over the bound", input: "ab\nabcdefgh\nzz\n", maxLine: 4, want: []string{"ab"},
+			wantErr: segments.ErrLineTooLong,
+		},
 	}
 
 	for _, tt := range tests {
@@ -362,14 +363,11 @@ func TestLines(t *testing.T) {
 			t.Parallel()
 
 			var (
-				got     []string
-				gotErr  error
-				visited int
+				got    []string
+				gotErr error
 			)
 
 			for id, err := range segments.Lines(strings.NewReader(tt.input), tt.maxLine) {
-				visited++
-
 				if err != nil {
 					gotErr = err
 
@@ -386,8 +384,6 @@ func TestLines(t *testing.T) {
 			} else {
 				require.NoError(t, gotErr)
 			}
-
-			_ = visited
 		})
 	}
 }
@@ -398,7 +394,9 @@ func TestLines_stop(t *testing.T) {
 
 	var got []string
 
-	for id := range segments.Lines(strings.NewReader("a\nb\nc\n"), 0) {
+	for id, err := range segments.Lines(strings.NewReader("a\nb\nc\n"), 0) {
+		require.NoError(t, err)
+
 		got = append(got, id)
 
 		break

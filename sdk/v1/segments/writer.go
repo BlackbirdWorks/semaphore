@@ -196,10 +196,10 @@ type CallOption func(*callConfig)
 
 type callConfig struct {
 	beforeWrite func(ctx context.Context) error
-	allowEmpty  bool
-	dryRun      bool
 	onAdded     func(ids []string) error
 	onRemoved   func(ids []string) error
+	allowEmpty  bool
+	dryRun      bool
 }
 
 // WithAllowEmpty lets an empty list empty the segment.
@@ -208,10 +208,10 @@ func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = t
 // WithDryRun reads, plans and writes nothing: the report says what would change.
 func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 
-// WithOnAdded makes a streamed call ([Writer.SetStream]) hand the ids that it adds (or, for a dry run, would add) to fn,
-// batch by batch, as the call goes: nothing accumulates, so a list of any size can be written to a file. The ids are
-// normalised. fn is never called by two batches at once; its slice is the call's own, so fn must copy what it keeps.
-// An error of fn ends the call. See [LinesTo].
+// WithOnAdded makes a streamed call ([Writer.SetStream]) hand the ids that it adds (or, for a dry run, would add) to
+// fn, batch by batch, as the call goes: nothing accumulates, so a list of any size can be written to a file. The ids
+// are normalised. fn is never called by two batches at once; its slice is the call's own, so fn must copy what it
+// keeps. An error of fn ends the call. See [LinesTo].
 func WithOnAdded(fn func(ids []string) error) CallOption {
 	return func(c *callConfig) { c.onAdded = fn }
 }

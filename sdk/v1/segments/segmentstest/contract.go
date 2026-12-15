@@ -329,6 +329,9 @@ func replacement(token string, allowEmpty bool, members ...string) *store.Replac
 	}
 }
 
+// stagingLimit is the limit that the staging cases give to Count: above the members they stage.
+const stagingLimit = 100
+
 func caseStaging(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
 	t.Helper()
 
@@ -349,6 +352,8 @@ func caseStaging(ctx context.Context, t *testing.T, backend *harness, ref *store
 
 	add(ctx, t, backend, ref, "live")
 
+	staged := []string{"a", "b", "c"}
+
 	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), []string{"a", "b"}, time.Minute))
 	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), []string{"b", "c"}, time.Minute)) // a set: b once
 	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), nil, time.Minute))
@@ -357,9 +362,9 @@ func caseStaging(ctx context.Context, t *testing.T, backend *harness, ref *store
 	require.NoError(t, err)
 	assert.Equal(t, []bool{true, true, true, false}, found)
 
-	count, _, err := backend.Count(ctx, staging, 100)
+	count, _, err := backend.Count(ctx, staging, stagingLimit)
 	require.NoError(t, err)
-	assert.Equal(t, int64(3), count)
+	assert.Equal(t, int64(len(staged)), count)
 	assert.Equal(t, []string{"live"}, scanned(ctx, t, backend, ref), "the segment is untouched")
 
 	err = backend.Stage(ctx, leaseOf(ref, lockerB), []string{"z"}, time.Minute)
@@ -368,7 +373,7 @@ func caseStaging(ctx context.Context, t *testing.T, backend *harness, ref *store
 	require.NoError(t, backend.Unstage(ctx, ref, lockerA))
 	require.NoError(t, backend.Unstage(ctx, ref, lockerA), "again is no error")
 
-	count, _, err = backend.Count(ctx, staging, 100)
+	count, _, err = backend.Count(ctx, staging, stagingLimit)
 	require.NoError(t, err)
 	assert.Zero(t, count)
 }

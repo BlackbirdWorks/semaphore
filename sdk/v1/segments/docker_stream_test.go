@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 )
 
-// TestDocker_setStream: a streamed Set of 50,000 members on a real Valkey, for both layouts, in batches that run at once.
+// TestDocker_setStream: a streamed Set of 50,000 members on a real Valkey, for both layouts.
 func TestDocker_setStream(t *testing.T) {
 	t.Parallel()
 
@@ -20,8 +20,8 @@ func TestDocker_setStream(t *testing.T) {
 
 	client := valkeyOf(t)
 
-	backend, err := valkeystore.New(client)
-	require.NoError(t, err)
+	backend, newErr := valkeystore.New(client)
+	require.NoError(t, newErr)
 
 	for _, segment := range []string{segVIP, segCats} {
 		t.Run(segment, func(t *testing.T) {
@@ -49,6 +49,7 @@ func TestDocker_setStream(t *testing.T) {
 			stat, err := writer.Stat(instantCtx(t), segment)
 			require.NoError(t, err)
 			assert.GreaterOrEqual(t, stat.Count, int64(1))
+
 			if !stat.AtLeast {
 				assert.Equal(t, int64(40_000), stat.Count)
 			}
