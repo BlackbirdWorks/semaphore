@@ -28,9 +28,10 @@ func FuzzStoreWire(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 
-	store := valkeyfake.Start(f, time.Now)
-
 	f.Fuzz(func(t *testing.T, data []byte) {
+		// one stub for each input: a command may change what the stub does next, and an input must reproduce alone
+		store := valkeyfake.Start(t, time.Now)
+
 		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
 		require.NoError(t, err)
 
