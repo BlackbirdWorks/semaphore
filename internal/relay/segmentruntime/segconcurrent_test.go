@@ -81,9 +81,9 @@ func (s *connStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	return nil
 }
 
-// wait is a round trip of length. A sleep shorter than a millisecond lasts about a millisecond on some hosts (the timer of
-// the poller), so a short round trip yields the processor until its time has passed: the other calls run meanwhile, as
-// they do while a real connection waits.
+// wait is a round trip of length. A sleep shorter than a millisecond lasts about a millisecond on some hosts (the timer
+// of the poller), so a short round trip yields the processor until its time has passed: the other calls run meanwhile,
+// as they do while a real connection waits.
 func wait(length time.Duration) {
 	if length >= time.Millisecond {
 		time.Sleep(length)

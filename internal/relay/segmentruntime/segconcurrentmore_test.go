@@ -202,7 +202,9 @@ func TestView_Fetch_EveryConnectionKeepsTheSpanAndTheContext(t *testing.T) {
 	require.Len(t, clients, 3, "a client span for each connection")
 
 	for name, span := range clients {
-		assert.Equal(t, lookupsSpan.SpanContext().SpanID(), span.Parent().SpanID(), "%s: a child of the lookups span", name)
+		assert.Equal(
+			t, lookupsSpan.SpanContext().SpanID(), span.Parent().SpanID(), "%s: a child of the lookups span", name,
+		)
 		assert.Equal(t, lookupsSpan.SpanContext().TraceID(), span.SpanContext().TraceID(), name)
 		assert.Equal(t, "request logger", <-stores[name].seen, "%s: the values of the request context", name)
 	}
