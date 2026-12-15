@@ -8,7 +8,7 @@ There are two kinds:
 
 | | [Static](segments-static.md) | [Dynamic](segments-dynamic.md) |
 |---|---|---|
-| Members live in | a `Segments` file next to the flags | Redis, Valkey or MongoDB |
+| Members live in | a `Segments` file next to the flags | Redis, Valkey, DynamoDB or MongoDB |
 | Use it for | small lists that rarely change | large or fast changing audiences |
 
 ## Use a segment in a rule

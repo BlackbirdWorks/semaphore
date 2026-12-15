@@ -66,6 +66,8 @@ and build information.
 | `semaphore_flagsource_rereads_total` | Reads of one object that a `valkey` or `redis` connection repeated because the value changed while it was read (`retry.attempts`). A rising value means writers change a flag set faster than the relay reads it: raise `attempts` or add `backoff` |
 | `semaphore_flagsource_rereads_exhausted_total` | Object reads that ended because the value kept changing through every try (once for each object and pass). The flags stay as they were and the log says `the key kept changing while it was read`. Alert on a steady increase |
 | `semaphore_flagsource_incomplete_sources` | Places the last pass could not list. Their flag sets stay as they were: alert when it is above 0 |
+| `semaphore_segment_reconnects_total` | By `connection` and `result` (`started`, `succeeded`, `failed`), for `valkey` connections: reconnects that the relay runs in the background after a cut connection, under `timeouts.connect`. Lookups meanwhile end unknown at `lookupTimeout`; in a cluster only lookups for the shard that reopens wait. Alert on a rising `failed` |
+| `semaphore_segment_unknown_total` | By `connection` and `reason` (for example `timeout`, `store`, `circuit_open`): lookups of dynamic segments that stayed unknown. A rise in `timeout` means the store is slower than `lookupTimeout` |
 | `semaphore_config_reload_total` | Rounds by `result`: `applied`, `rejected`, `ignored` |
 | `semaphore_flags_rejected` | Flags rejected in the running state, by `reason` |
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
