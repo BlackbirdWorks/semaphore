@@ -1,6 +1,7 @@
 package segmentstore
 
 import (
+	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -26,6 +27,9 @@ type Kind interface {
 type Env struct {
 	// Connection is the name of the connection that the plan is for.
 	Connection string
+	// Logger (optional) is the logger of the relay: a kind that works off the request path (a reconnect) writes its
+	// lines to it. Nil means the default logger.
+	Logger *slog.Logger
 	// Tracing are the OpenTelemetry providers that the client is built with; the zero value is tracing off.
 	Tracing tracing.Providers
 	// Secrets reads the secrets and the files of the connection.
@@ -40,6 +44,9 @@ type Plan struct {
 	// /info and the metrics show it. A kind that has no such concept leaves it nil. It must be cheap and safe for
 	// concurrent use.
 	Accelerator func() segment.AcceleratorStatus
+	// Reconnects (optional) reads the counts of the background reconnects of the connection: the metrics show them. A kind
+	// that does not reopen a lost connection itself leaves it nil. It must be cheap and safe for concurrent use.
+	Reconnects func() segment.Reconnects
 	// DialBound ends a dial attempt that does not return. Zero means [dialkit.DefaultDialBound].
 	DialBound time.Duration
 	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means

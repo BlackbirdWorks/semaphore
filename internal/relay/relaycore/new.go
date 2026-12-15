@@ -229,6 +229,7 @@ func (c *Core) newEngine(
 	}
 
 	c.segObs.SetAccelerators(c.acceleratorStates)
+	c.segObs.SetReconnects(c.reconnectCounts)
 
 	return flagruntime.NewEngine(c.log, c.svc, c.holder,
 		flagruntime.WithHooks(hooks),
@@ -437,6 +438,19 @@ func (c *Core) acceleratorStates() map[string]segment.AcceleratorStatus {
 	for _, store := range c.segs.States() {
 		if store.Accelerator != nil && store.Accelerator.Configured {
 			out[store.Name] = *store.Accelerator
+		}
+	}
+
+	return out
+}
+
+// reconnectCounts is the count of the background reconnects of each connection that reopens a lost connection, by name.
+func (c *Core) reconnectCounts() map[string]segment.Reconnects {
+	out := map[string]segment.Reconnects{}
+
+	for _, store := range c.segs.States() {
+		if store.Reconnects != nil {
+			out[store.Name] = *store.Reconnects
 		}
 	}
 

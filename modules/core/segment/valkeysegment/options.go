@@ -99,7 +99,8 @@ type Options struct {
 	// one node, the primary, and only the calls without a transaction read from replicas. [New] cannot see the
 	// replica reads of its client: it defaults to on.
 	Atomic *bool
-	// Logger (optional) receives the INFO line of the replica default of Atomic. Nil discards.
+	// Logger (optional) receives the INFO line of the replica default of Atomic and the lines of the background
+	// reconnects. Nil discards the first, and the second go to the logger of the context (the default logger).
 	Logger *slog.Logger
 	// Tracing (optional) is the tracer provider of the relay. The provider starts the work that it does for itself, off
 	// the evaluation that causes it (the try of the transaction), as the root span of a background pass, never as a
@@ -109,6 +110,9 @@ type Options struct {
 	// transaction) is tried again, see Status. It is an elapsed-time reading, which a step of the system clock does not
 	// move. Nil means [clock.Mono].
 	Now func() time.Time
+	// Reconnects (optional) counts the background reconnects of the provider. Providers that share one client can share
+	// it, so that the counts are those of the connection. Nil means a count of its own: see [Provider.Reconnects].
+	Reconnects *ReconnectStats
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
 	// MissingKey is what a missing set key means. Empty means MissingNotMember.
@@ -131,6 +135,12 @@ type Options struct {
 	// timeout does not. Zero keeps the ConnWriteTimeout of the client option, and when that is zero too uses
 	// DefaultConnWriteTimeout(Timeout). Otherwise it is from MinConnWriteTimeout to MaxConnWriteTimeout.
 	ConnWriteTimeout time.Duration
+	// ConnectTimeout bounds the reconnect that follows a lookup that failed for a store that did not answer or was not
+	// reachable: valkey-go opens a lost connection under the context of the lookup, which a lookup timeout shorter than
+	// the handshake would cancel for ever, so the provider repeats the lookup once in the background under this bound.
+	// [Dial] takes it from the client option (Dialer.Timeout) when zero; [New] cannot see its client and uses the
+	// default of valkey-go (DefaultDialTimeout), which the client bounds the handshake with anyway.
+	ConnectTimeout time.Duration
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.
 	Retry bool

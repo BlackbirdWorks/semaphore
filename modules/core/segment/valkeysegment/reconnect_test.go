@@ -1,0 +1,328 @@
+package valkeysegment_test
+
+import (
+	"context"
+	"crypto/tls"
+	"fmt"
+	"net"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+)
+
+// reconnectRig is a store whose connections open slowly once it has cut the first one: the dial takes handshake, as a
+// TLS login to a managed store does, and ends when its context does.
+type reconnectRig struct {
+	srv       *stubServer
+	clientOpt *valkey.ClientOption
+	slow      atomic.Bool
+	dials     atomic.Int64
+	// refuse is the number of dials, while slow, that fail at once; connected is the number of dials that went through.
+	refuse    atomic.Int64
+	connected atomic.Int64
+}
+
+func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
+	tb.Helper()
+
+	rig := &reconnectRig{srv: newInMemoryStubServer(tb)}
+	rig.srv.setMembers(keyBeta, idAlice, idCarol)
+	rig.srv.setKey(flagPrefix + idAlice)
+
+	rig.clientOpt = rig.srv.clientOption()
+	dial := rig.clientOpt.DialCtxFn
+
+	rig.clientOpt.DialCtxFn = func(
+		ctx context.Context, addr string, dialer *net.Dialer, cfg *tls.Config,
+	) (net.Conn, error) {
+		rig.dials.Add(1)
+
+		if rig.slow.Load() {
+			if rig.refuse.Add(-1) >= 0 {
+				return nil, fmt.Errorf("dial: %w", net.ErrClosed)
+			}
+
+			select {
+			case <-time.After(handshake):
+			case <-ctx.Done():
+				return nil, fmt.Errorf("handshake: %w", ctx.Err())
+			}
+		}
+
+		conn, err := dial(ctx, addr, dialer, cfg)
+		if err == nil {
+			rig.connected.Add(1)
+		}
+
+		return conn, err
+	}
+
+	return rig
+}
+
+// A connection that is cut under traffic comes back whatever the lookup timeout. valkey-go opens a lost connection in
+// the first call that needs it, under the context of that call, so with a lookup timeout shorter than the handshake
+// every lookup used to cancel the dial and the store stayed down for ever although it was up. The rows run the call
+// path of the relay (a client made apart and given to New) and of Dial, in every pipelining mode, with and without
+// the transaction (which sends the call to a pooled connection).
+func TestProvider_Contains_AConnectionCutUnderTrafficComesBackUnderATightTimeout(t *testing.T) {
+	t.Parallel()
+
+	const (
+		lookupBound = 10 * time.Millisecond
+		handshake   = 3 * lookupBound
+		every       = 2 * time.Millisecond // 500 lookups a second
+		window      = 2 * time.Second
+	)
+
+	type want struct {
+		answeredWithin time.Duration
+		maxLatency     time.Duration
+		maxDials       int64
+	}
+
+	wantAll := want{answeredWithin: 4 * handshake, maxLatency: lookupBound, maxDials: 6}
+
+	tests := []struct {
+		name       string
+		pipelining valkeysegment.Pipelining
+		atomic     bool
+		owned      bool
+		want       want
+	}{
+		{name: "dial always", pipelining: valkeysegment.PipeliningAlways, owned: true, want: wantAll},
+		{
+			name: "dial always atomic", pipelining: valkeysegment.PipeliningAlways, atomic: true, owned: true,
+			want: wantAll,
+		},
+		{name: "dial auto", pipelining: valkeysegment.PipeliningAuto, owned: true, want: wantAll},
+		{
+			name: "dial auto atomic", pipelining: valkeysegment.PipeliningAuto, atomic: true, owned: true,
+			want: wantAll,
+		},
+		{name: "dial default", owned: true, want: wantAll},
+		{name: "new always", pipelining: valkeysegment.PipeliningAlways, want: wantAll},
+		{name: "new always atomic", pipelining: valkeysegment.PipeliningAlways, atomic: true, want: wantAll},
+		{name: "new auto", pipelining: valkeysegment.PipeliningAuto, want: wantAll},
+		{name: "new auto atomic", pipelining: valkeysegment.PipeliningAuto, atomic: true, want: wantAll},
+		{name: "new default", want: wantAll},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReconnectRig(t, handshake)
+				opts := baseOptions(nil)
+				opts.Atomic = &tt.atomic
+				opts.Pipelining = tt.pipelining
+				opts.Timeout = lookupBound
+
+				var prov *valkeysegment.Provider
+
+				if tt.owned {
+					var err error
+
+					prov, err = valkeysegment.Dial(rig.clientOpt, opts)
+					require.NoError(t, err)
+				} else {
+					client, err := valkey.NewClient(valkeysegment.ClientOption(rig.clientOpt, opts))
+					require.NoError(t, err)
+
+					defer client.Close()
+
+					prov, err = valkeysegment.New(client, opts)
+					require.NoError(t, err)
+				}
+
+				ask := func() (segment.State, time.Duration) {
+					lookups := []segment.Lookup{lk(segBeta, idAlice)}
+					started := time.Now()
+					_ = prov.Contains(t.Context(), lookups)
+
+					return lookups[0].State, time.Since(started)
+				}
+
+				got, _ := ask()
+				require.Equal(t, segment.Member, got, "the connection is warm")
+
+				rig.srv.Fail()
+				ask() // the store drops the connection at this command
+				rig.srv.Heal()
+				rig.slow.Store(true)
+				before := rig.dials.Load()
+
+				var (
+					slowest  time.Duration
+					answered time.Duration
+				)
+
+				begun := time.Now()
+
+				for time.Since(begun) < window && answered == 0 {
+					state, took := ask()
+					slowest = max(slowest, took)
+
+					if state == segment.Member {
+						answered = time.Since(begun)
+					}
+
+					time.Sleep(every)
+				}
+
+				assert.Positive(t, answered, "the lookups answer again once the store accepts a connection")
+				assert.LessOrEqual(t, answered, tt.want.answeredWithin)
+				assert.LessOrEqual(t, slowest, tt.want.maxLatency, "no lookup is held past its bound")
+				assert.LessOrEqual(t, rig.dials.Load()-before, tt.want.maxDials, "the dials are few")
+
+				require.NoError(t, prov.Shutdown(context.Background()))
+			})
+		})
+	}
+}
+
+// A reconnect that is still opening the connection when the provider shuts down ends with it: Shutdown does not wait
+// for the connect timeout, and nothing of the provider or its client is left running (the bubble of synctest fails
+// the test for a goroutine that outlives it).
+func TestProvider_Shutdown_EndsTheReconnectInFlight(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		owned bool
+	}{
+		{name: "dial", owned: true},
+		{name: "new"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReconnectRig(t, time.Hour)
+				opts := baseOptions(nil)
+				opts.Timeout = 10 * time.Millisecond
+				opts.ConnectTimeout = time.Hour
+
+				var prov *valkeysegment.Provider
+
+				if tt.owned {
+					var err error
+
+					prov, err = valkeysegment.Dial(rig.clientOpt, opts)
+					require.NoError(t, err)
+				} else {
+					client, err := valkey.NewClient(valkeysegment.ClientOption(rig.clientOpt, opts))
+					require.NoError(t, err)
+
+					defer client.Close()
+
+					prov, err = valkeysegment.New(client, opts)
+					require.NoError(t, err)
+				}
+
+				lookups := []segment.Lookup{lk(segBeta, idAlice)}
+				require.NoError(t, prov.Contains(t.Context(), lookups))
+
+				rig.srv.Fail()
+
+				_ = prov.Contains(t.Context(), lookups)
+
+				rig.srv.Heal()
+				rig.slow.Store(true)
+
+				for range 3 { // two failures in a row start the reconnect, which waits for a dial that takes an hour
+					_ = prov.Contains(t.Context(), lookups)
+				}
+
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+
+				assert.NoError(t, prov.Shutdown(ctx))
+			})
+		})
+	}
+}
+
+// A caller that gives up while a reconnect runs is told so: the lookup ends as cancelled by the deadline of the caller,
+// not as a timeout of the store, and starts no dial of its own.
+func TestProvider_Contains_ACallerThatLeavesDuringAReconnectEndsAsCancelled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReconnectRig(t, time.Hour)
+		opts := baseOptions(nil)
+		opts.Timeout = 10 * time.Millisecond
+		opts.ConnectTimeout = time.Hour
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		lookups := []segment.Lookup{lk(segBeta, idAlice)}
+		require.NoError(t, prov.Contains(t.Context(), lookups))
+
+		rig.srv.Fail()
+
+		_ = prov.Contains(t.Context(), lookups)
+
+		rig.srv.Heal()
+		rig.slow.Store(true)
+
+		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+
+		caller, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+
+		var lookupErr *valkeysegment.LookupError
+
+		require.ErrorAs(t, prov.Contains(caller, lookups), &lookupErr)
+		assert.Equal(t, valkeysegment.ClassCanceled, lookupErr.Class)
+
+		require.NoError(t, prov.Shutdown(context.Background()))
+	})
+}
+
+// A reconnect that fails is made again until it connects or its time is up: a lookup that started the dial that the
+// reconnect joins can end it with its own, shorter deadline, and when the lookups have stopped (an open breaker holds
+// them back) nobody else would make the next try.
+func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		rig := newReconnectRig(t, 3*time.Millisecond)
+		opts := baseOptions(nil)
+		opts.Timeout = 10 * time.Millisecond
+		opts.ConnectTimeout = time.Minute
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		lookups := []segment.Lookup{lk(segBeta, idAlice)}
+		require.NoError(t, prov.Contains(t.Context(), lookups))
+
+		rig.srv.Fail()
+
+		_ = prov.Contains(t.Context(), lookups)
+
+		rig.srv.Heal()
+		rig.slow.Store(true)
+		rig.refuse.Store(3) // the dial of each of the two lookups, and the first dial of the reconnect, fail at once
+
+		before := rig.connected.Load()
+
+		_ = prov.Contains(t.Context(), lookups)
+		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+
+		time.Sleep(10 * time.Second) // no lookup after this: the reconnect alone must connect
+
+		assert.Greater(t, rig.connected.Load(), before, "the reconnect repeated itself until the store accepted it")
+
+		require.NoError(t, prov.Shutdown(context.Background()))
+	})
+}

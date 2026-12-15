@@ -34,6 +34,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
@@ -673,8 +674,9 @@ func TestSegmentsSectionIsServedLazily(t *testing.T) {
 		&relaycore.Deps{Secrets: opts, Jitter: func() float64 { return 0 }})
 	require.NoError(t, err)
 
-	assert.Equal(t, []segmentstore.ConnectionState{{Name: "segstore", Kind: "valkey", State: "idle"}},
-		core.Status().Segments.Stores)
+	assert.Equal(t, []segmentstore.ConnectionState{{
+		Name: "segstore", Kind: "valkey", State: "idle", Reconnects: &segment.Reconnects{},
+	}}, core.Status().Segments.Stores)
 	require.NoError(t, core.Shutdown(t.Context()))
 }
 

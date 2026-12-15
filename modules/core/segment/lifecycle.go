@@ -27,6 +27,10 @@ type Capabilities struct {
 	Atomic AtomicExistencer
 	// Stale is set for a provider that can answer from data that is older than it should be.
 	Stale StaleReporter
+	// Reconnect is set for a provider whose connection to the store is opened again in the background after a loss: it
+	// counts those reconnects. A caller that guards the provider (the circuit breaker of the resolver) learns from it
+	// that the store answers again.
+	Reconnect ReconnectReporter
 	// AnswersFromMemory is true for a provider that can answer from memory after the context of the request has ended:
 	// the evaluation calls it then too (the other providers are not called), and a lookup that it could not answer
 	// stays Unknown.
@@ -149,4 +153,22 @@ type HealthReporter interface {
 // [StatusStale] for the evaluations that it served while Stale is true; the answers are still used.
 type StaleReporter interface {
 	Stale() bool
+}
+
+// Reconnects counts the reconnects that a provider runs in the background to open a lost connection to the store. The
+// counts only grow.
+type Reconnects struct {
+	// Started is the number of reconnects that began.
+	Started uint64 `json:"started"`
+	// Succeeded is the number of reconnects that ended with a real answer of the store: the store answers again.
+	Succeeded uint64 `json:"succeeded"`
+	// Failed is the number of reconnects that ended without one (the connect timeout, or the stop of the relay).
+	Failed uint64 `json:"failed"`
+}
+
+// ReconnectReporter is implemented by a provider that reopens a lost connection in the background.
+type ReconnectReporter interface {
+	// Reconnects returns the counts of the reconnects of the connection of the provider. The counts of a connection
+	// that several providers share are the sum of all of them.
+	Reconnects() Reconnects
 }

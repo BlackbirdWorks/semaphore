@@ -230,3 +230,78 @@ func TestState_String(t *testing.T) {
 		})
 	}
 }
+
+// Revive lets an open breaker probe before its cool-down, once; it does nothing for a breaker that is not open, and a
+// failed probe opens the breaker for a whole cool-down again.
+func TestBreaker_Revive(t *testing.T) {
+	t.Parallel()
+
+	type want struct {
+		allowedOpen   bool
+		allowedClosed bool
+		probeState    breaker.State
+		againAllowed  bool
+	}
+
+	tests := []struct {
+		name    string
+		revive  bool
+		probeOK bool
+		want    want
+	}{
+		{name: "not revived", want: want{probeState: breaker.Open}},
+		{name: "revived, the probe fails", revive: true, want: want{allowedOpen: true, probeState: breaker.Open}},
+		{
+			name: "revived, the probe succeeds", revive: true, probeOK: true,
+			want: want{allowedOpen: true, allowedClosed: true, probeState: breaker.Closed, againAllowed: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			brk := breaker.New(threshold, cooldown)
+
+			var gen uint64
+
+			for range threshold {
+				_, gen, _ = brk.Allow(base())
+				brk.Record(gen, breaker.Failure, base())
+			}
+
+			if tt.revive {
+				brk.Revive()
+			}
+
+			var got want
+
+			got.allowedOpen, gen, _ = brk.Allow(base().Add(time.Second))
+
+			if got.allowedOpen {
+				outcome := breaker.Failure
+				if tt.probeOK {
+					outcome = breaker.Success
+				}
+
+				brk.Record(gen, outcome, base().Add(time.Second))
+			}
+
+			got.probeState, _ = brk.Snapshot()
+			got.allowedClosed = got.probeState == breaker.Closed
+			got.againAllowed, _, _ = brk.Allow(base().Add(2 * time.Second))
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+
+	t.Run("a closed breaker is unchanged", func(t *testing.T) {
+		t.Parallel()
+
+		brk := breaker.New(threshold, cooldown)
+		brk.Revive()
+
+		state, _ := brk.Snapshot()
+		assert.Equal(t, breaker.Closed, state)
+	})
+}
