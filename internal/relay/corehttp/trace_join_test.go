@@ -471,25 +471,7 @@ func (tt *joinRow) run(t *testing.T, bulk bool) {
 	slices.SortFunc(want, func(a, b shape) int { return strings.Compare(a.name+a.parent, b.name+b.parent) })
 	assert.Equal(t, want, got)
 
-	gotAttrs := map[string]any{}
-
-	for key, value := range attrs {
-		if !strings.HasPrefix(key, "semaphore.segment.") || key == segAttr("connections") {
-			continue
-		}
-
-		gotAttrs[key] = value.AsInterface()
-	}
-
-	wantAttrs := map[string]any{}
-
-	for key, value := range tt.wantAttrs {
-		if number, ok := value.(int); ok {
-			value = int64(number)
-		}
-
-		wantAttrs[key] = value
-	}
+	gotAttrs, wantAttrs := segmentAttributes(attrs), expectedSegmentAttributes(tt.wantAttrs)
 
 	assert.Equal(t, wantAttrs, gotAttrs)
 
@@ -531,4 +513,34 @@ func (j *joinRig) releaseAndWait(t *testing.T) {
 
 		return false
 	}, waitBound, 10*time.Millisecond)
+}
+
+// segmentAttributes are the semaphore.segment.* attributes of the lookups span, but the connections.
+func segmentAttributes(attrs map[string]attribute.Value) map[string]any {
+	got := map[string]any{}
+
+	for key, value := range attrs {
+		if !strings.HasPrefix(key, "semaphore.segment.") || key == segAttr("connections") {
+			continue
+		}
+
+		got[key] = value.AsInterface()
+	}
+
+	return got
+}
+
+// expectedSegmentAttributes are the wanted attributes with the numbers as the SDK keeps them (int64).
+func expectedSegmentAttributes(want map[string]any) map[string]any {
+	out := map[string]any{}
+
+	for key, value := range want {
+		if number, ok := value.(int); ok {
+			value = int64(number)
+		}
+
+		out[key] = value
+	}
+
+	return out
 }
