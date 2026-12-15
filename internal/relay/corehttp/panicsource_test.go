@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,8 +16,9 @@ import (
 func noPanicValue(t *testing.T, rig *v2, msg string) {
 	t.Helper()
 
-	for _, path := range []string{"/readyz", "/startz", "/livez", "/info"} {
-		_, body := rig.probe(t, path)
+	for _, path := range []string{"/readyz", "/startupz", "/livez", "/info"} {
+		code, body := rig.probe(t, path)
+		assert.NotEqual(t, http.StatusNotFound, code, msg+" "+path+" is a route of the server")
 		assert.NotContains(t, body, panicMarker, msg+" "+path)
 	}
 
@@ -35,6 +37,11 @@ func TestProbes_SourcePanicsBeforeAGoodRead(t *testing.T) {
 	for range 3 {
 		rig.tick(t)
 	}
+
+	// the pass of the reader ends before the flag data handles the failed read: wait until it is in the status
+	require.Eventually(t, func() bool {
+		return len(rig.core.Status().FlagSources.Data.Unread) > 0
+	}, waitBound, time.Millisecond, "the failed read of the source is not in the status")
 
 	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, `{"ready":false,"reason":"flag-source-unread"}`)
 	rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
