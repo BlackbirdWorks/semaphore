@@ -31,7 +31,7 @@ func FuzzUnmarshal(f *testing.F) {
 		var first any
 
 		err := yamlsafe.Unmarshal(data, &first)
-		assert.NotErrorIs(t, err, yamlsafe.ErrPanic, "the YAML reader panicked")
+		require.NotErrorIs(t, err, yamlsafe.ErrPanic, "the YAML reader panicked")
 
 		if err != nil {
 			return
