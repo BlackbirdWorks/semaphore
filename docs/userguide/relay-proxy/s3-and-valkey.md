@@ -64,6 +64,14 @@ segments:
     lru: {ttl: 60s, negativeTtl: 10s}
 ```
 
+Save the three files as `checkout.yaml`, `shop.yaml` and `segments.yaml`, and copy them into the bucket:
+
+```shell
+aws s3 cp checkout.yaml s3://acme-flags/flags/checkout.yaml
+aws s3 cp shop.yaml s3://acme-flags/flagsets/shop.yaml
+aws s3 cp segments.yaml s3://acme-flags/segments/audiences.yaml
+```
+
 - `beta` is one Valkey set. `trial` is one Valkey key for each member: the key is the prefix plus the id.
 - `mode: lookup` asks Valkey and keeps the answers in an LRU cache: `ttl` for a member, `negativeTtl` for a non-member.
   The defaults are `30s` and `5s`. See [cache of lookup segments](../configure-flags/segments-dynamic.md#cache-of-lookup-segments).
@@ -77,7 +85,7 @@ empty set, so with `unknown` a segment that you emptied looks missing.
 
 ## 3. The bootstrap file
 
-The relay reads the bucket and the Valkey server named here. Nothing else is stored: no disk is needed.
+Save this as `bootstrap.yaml`. The relay reads the bucket and the Valkey server named here. Nothing else is stored: no disk is needed.
 
 ```yaml
 version: 2
@@ -197,12 +205,29 @@ Prometheus scrapes `/metrics` on the ops listener. Start with these:
 |---|---|
 | `semaphore_flagsource_pass_failures_total` | It rises: a pass over the bucket failed and the previous flags stay served |
 | `semaphore_config_age_seconds` | It keeps growing: nothing was read for longer than your `pollInterval` |
-| `semaphore_segment_unknown_total{connection,reason}` | It rises. `reason="timeout"` is a Valkey that answers too slowly for `lookupTimeout`; `store` is an error; `circuit_open` is the breaker holding lookups back |
+| `semaphore_segment_unknown_total{connection,reason}` | It rises. `reason="timeout"` is a Valkey that answers too slowly for `lookupTimeout`; `store` is an error; `unanswered` is a missing set with `missingKey: unknown`; `circuit_open` is the breaker holding lookups back |
 | `semaphore_segment_reconnects_total{connection,result}` | `failed` rises: after a cut connection the relay reopens it in the background under `timeouts.connect`, and it cannot. Lookups meanwhile end unknown at `lookupTimeout`. In a Valkey Cluster only the lookups for the shard that is reopening wait |
 | `semaphore_requests_total{code}` | `5xx` rises. Labels include `code`, `method` and `url` |
 
 `semaphore_segment_lookups_total{connection,result}` (`hit` is the cache) shows how much the cache saves. All names are
 in [probes and metrics](probes-and-metrics.md#metrics).
+
+## If it does not work
+
+- `/readyz` stays `503` with `flag-source-unread`: the relay cannot read the bucket (wrong `bucket` or `region`, or no
+  `s3:ListBucket`). The log names the source and says the pass failed. Check the bucket name and the identity.
+- A flag set is missing and the log says "a flag set file is not usable": the file is refused and the others go on. A
+  flag set file named `default` is refused (`default` is the flag set of the `flags` section of the bootstrap file), and
+  so is a name that is not lowercase letters, digits and `-`. Name the file `shop.yaml`.
+- Every evaluation of a segment rule answers as `onError` says and carries `"semaphore_segmentStatus":"STORE_ERROR"`:
+  Valkey is unreachable (`semaphore_segment_unknown_total{reason="store"}` rises, then `timeout` for a slow server;
+  `semaphore_segment_reconnects_total{result="failed"}` while the relay cannot reopen). `/readyz` stays `200`. Check
+  `addresses`, `tls` and the ACL of the user.
+- A member is not found, and the answer is `false`: a missing key is `notMember` by default, so the rule does not
+  match and nothing is counted. With `missingKey: unknown` the lookup is unanswered (`reason="unanswered"`) and
+  `onError` decides. Check the key and the prefix in the segments file with `semaphore-cli segment stat`.
+- `401` on every request: the flag set has `apiKeys` and no flag set is public. Send `X-API-Key`, or add a flag set
+  without `apiKeys` (see [public flag sets](public-flag-sets.md)). A wrong key is `401` too.
 
 ## Next steps
 
