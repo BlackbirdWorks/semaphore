@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// exporting starts the service against the receiver that the environment names, as the relay does (environment, Init, Install),
+// exporting starts the service against the receiver that the environment names, as the relay does (Init, Install),
 // and returns the function that ends one span and flushes it, and the log.
 func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
 	t.Helper()
