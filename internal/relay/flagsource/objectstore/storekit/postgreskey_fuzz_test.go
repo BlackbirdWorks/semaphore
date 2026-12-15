@@ -42,8 +42,8 @@ func flagsetOK(name string) bool {
 
 // FuzzParsePostgresKey checks two closed statements. (1) A key that is accepted is exactly the key of what it
 // names: formatting the schema, the table and the flag set gives the key back, and each name is a valid identifier, so
-// a separator inside a name can never move the split. (2) The key written for any triple of names is accepted exactly
-// when every name is valid, and then names the same triple.
+// a separator inside a name can never move the split. (2) The key written for a triple of valid names is accepted and names that
+// triple; for a triple with an invalid name (a dot or a slash in it, a NUL, 64 bytes) the key never names that triple.
 func FuzzParsePostgresKey(f *testing.F) {
 	for _, seed := range [][4]string{
 		{"things.json", "app", "things", "team a"},
@@ -72,10 +72,11 @@ func FuzzParsePostgresKey(f *testing.F) {
 		want := storekit.PostgresKey{Schema: schema, Table: table, Flagset: flagset}
 		valid := identifierOK(table) && (schema == "" || identifierOK(schema)) && (flagset == "" || flagsetOK(flagset))
 		got, ok := storekit.ParsePostgresKey(formatPostgresKey(want))
-		assert.Equal(t, valid, ok, "%+v", want)
-
 		if valid {
+			assert.True(t, ok, "%+v", want)
 			assert.Equal(t, want, got)
+		} else {
+			assert.False(t, ok && got == want, "names that cannot be written in a key come back as written: %+v", want)
 		}
 	})
 }

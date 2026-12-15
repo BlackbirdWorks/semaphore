@@ -51,7 +51,8 @@ func FuzzParseObjectURL(f *testing.F) {
 			assert.Equal(t, segmentadmin.ErrObjectURL.Error(), err.Error(), "the text repeats nothing of the input")
 		} else {
 			assert.True(t, strings.HasPrefix(strings.ToLower(raw), "s3://"), "scheme of %q", raw)
-			assert.NotContains(t, raw, "@", "a user name is refused")
+			authority, _, _ := strings.Cut(raw[len("s3://"):], "/")
+			assert.NotContains(t, authority, "@", "a user name is refused")
 			assert.False(t, strings.ContainsAny(raw, "?#"), "a query or fragment of %q", raw)
 			assert.NotContains(t, raw, "\x00")
 			assert.NotEmpty(t, got.Bucket)
