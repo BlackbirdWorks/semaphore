@@ -98,6 +98,10 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 		stop    = make(chan struct{})
 		written sync.WaitGroup
 		counts  [3]atomic.Int64
+		cycles  atomic.Int64
+		first   = make(chan struct{})
+		once    sync.Once
+		failed  = make(chan error, 1)
 	)
 
 	written.Go(func() {
@@ -110,10 +114,28 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 			default:
 			}
 
-			_ = client.Do(ctx, client.B().Sadd().Key(mixedKey).Member(mixedID).Build()).Error()
-			_ = client.Do(ctx, client.B().Del().Key(mixedKey).Build()).Error()
+			err := client.Do(ctx, client.B().Sadd().Key(mixedKey).Member(mixedID).Build()).Error()
+			if err == nil {
+				err = client.Do(ctx, client.B().Del().Key(mixedKey).Build()).Error()
+			}
+
+			if err != nil {
+				select {
+				case failed <- err:
+				default:
+				}
+
+				once.Do(func() { close(first) })
+
+				return
+			}
+
+			cycles.Add(1)
+			once.Do(func() { close(first) })
 		}
 	})
+
+	<-first // the lookups start after one full delete and recreate cycle
 
 	var lookers sync.WaitGroup
 
@@ -143,6 +165,13 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 	close(stop)
 	written.Wait()
 
+	select {
+	case err := <-failed:
+		require.NoError(t, err, "the writer could not change the key")
+	default:
+	}
+
+	assert.Positive(t, cycles.Load(), "the key was deleted and recreated while the lookups ran")
 	assert.Equal(t, [3]int64{0, mixedLoop, 0}, [3]int64{counts[0].Load(), counts[1].Load(), counts[2].Load()},
 		"NotMember for the unknown segment, Member or Unknown, errors")
 }
