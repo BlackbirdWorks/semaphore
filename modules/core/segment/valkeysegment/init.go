@@ -88,12 +88,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		}
 	}
 
-	err = p.finishInit(ctx, callCtx, &res)
-	if err == nil {
-		p.loadShards(ctx) // which shard serves a slot: the calls that wait for a reconnect need it
-	}
-
-	return err
+	return p.finishInit(ctx, callCtx, &res)
 }
 
 // checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
@@ -121,6 +116,7 @@ func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
 	}
 
 	p.record(ClassNone)
+	p.loadShards(ctx) // which shard serves a slot: the calls that wait for a reconnect need it
 
 	return nil
 }

@@ -348,19 +348,19 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 	wantHeld := want{timeout: true, within: true}
 
 	tests := []struct {
-		name string
 		call func(ctx context.Context, prov *valkeysegment.Provider) error
+		name string
 		want want
 	}{
 		{name: "size", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			_, err := prov.Size(ctx, segBeta)
 
-			return err
+			return fmt.Errorf("size: %w", err)
 		}, want: wantHeld},
 		{name: "version", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			_, err := prov.Version(ctx, segBeta)
 
-			return err
+			return fmt.Errorf("version: %w", err)
 		}, want: wantHeld},
 		{name: "members", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			for _, err := range prov.Members(ctx, segBeta) {
@@ -371,7 +371,7 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 
 			return nil
 		}, want: wantHeld},
-		{name: "init", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
+		{name: "init call", call: func(ctx context.Context, prov *valkeysegment.Provider) error {
 			return prov.Init(ctx)
 		}, want: wantHeld},
 		{name: "contains", call: func(ctx context.Context, prov *valkeysegment.Provider) error {

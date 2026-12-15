@@ -75,10 +75,10 @@ type Provider struct {
 	logger *slog.Logger
 	// reconnects counts the reconnects, see reviveAfter.
 	reconnects *ReconnectStats
-	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
-	revive reconnectState
 	// shards maps the slots of a cluster to its shards, see holdBack; nil until read.
 	shards atomic.Pointer[shardTable]
+	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
+	revive reconnectState
 
 	txTries   atomic.Uint64
 	timeout   time.Duration

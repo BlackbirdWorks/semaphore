@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,19 +21,22 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
-const shardCount = 3
+const (
+	shardCount   = 3
+	clusterSlots = 16384
+)
 
 // shardRig is a cluster of three shards (one stub each, no replicas) whose nodes are in memory: a bubble of synctest
 // can run it. The first shard can be made to open its connections slowly.
 type shardRig struct {
 	stubs  [shardCount]*stubServer
-	addrs  [shardCount]string
-	slow   atomic.Bool  // the dial of the first shard takes handshake
-	refuse atomic.Int64 // the number of dials of the first shard, while slow, that fail at once
-	dials  [shardCount]atomic.Int64
 	client valkey.Client
 	opt    *valkey.ClientOption
+	addrs  [shardCount]string
 	names  [shardCount]string // one segment on each shard
+	dials  [shardCount]atomic.Int64
+	slow   atomic.Bool  // the dial of the first shard takes handshake
+	refuse atomic.Int64 // the number of dials of the first shard, while slow, that fail at once
 }
 
 func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
@@ -44,12 +48,10 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 
 	_, _ = ranges.WriteString("*" + strconv.Itoa(shardCount) + "\r\n")
 
-	const slots = 16384
-
 	for i := range rig.stubs {
 		rig.stubs[i] = newInMemoryStubServer(tb)
 		rig.addrs[i] = "10.0.0." + strconv.Itoa(i+1) + ":6379"
-		first, last := i*slots/shardCount, (i+1)*slots/shardCount-1
+		first, last := i*clusterSlots/shardCount, (i+1)*clusterSlots/shardCount-1
 
 		_, _ = ranges.WriteString("*3\r\n:" + strconv.Itoa(first) + "\r\n:" + strconv.Itoa(last) + "\r\n")
 		_, _ = ranges.WriteString("*4\r\n$8\r\n10.0.0." + strconv.Itoa(i+1) + "\r\n:6379\r\n$2\r\nid\r\n*0\r\n")
@@ -67,29 +69,7 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 		DisableRetry:      true,
 		PipelineMultiplex: -1,
 		DialCtxFn: func(ctx context.Context, addr string, _ *net.Dialer, _ *tls.Config) (net.Conn, error) {
-			for i, want := range rig.addrs {
-				if addr != want {
-					continue
-				}
-
-				rig.dials[i].Add(1)
-
-				if i == 0 && rig.slow.Load() {
-					if rig.refuse.Add(-1) >= 0 {
-						return nil, fmt.Errorf("dial %s: %w", addr, net.ErrClosed)
-					}
-
-					select {
-					case <-time.After(handshake):
-					case <-ctx.Done():
-						return nil, fmt.Errorf("handshake: %w", ctx.Err())
-					}
-				}
-
-				return rig.stubs[i].dialInMemory(ctx)
-			}
-
-			return nil, fmt.Errorf("dial %s: %w", addr, net.ErrClosed)
+			return rig.dial(ctx, addr, handshake)
 		},
 	}
 
@@ -98,27 +78,7 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 
 	rig.client = client
 
-	// one segment name for the slots of each shard
-	builder := client.B()
-
-	for i := 0; ; i++ {
-		name := "s" + strconv.Itoa(i)
-		cmd := builder.Exists().Key("seg:{" + name + "}").Build()
-		slot := int(cmd.Slot())
-
-		shard := 0
-		for slot > (shard+1)*slots/shardCount-1 {
-			shard++
-		}
-
-		if rig.names[shard] == "" {
-			rig.names[shard] = name
-		}
-
-		if rig.names[0] != "" && rig.names[1] != "" && rig.names[2] != "" {
-			break
-		}
-	}
+	rig.nameShards()
 
 	for i, name := range rig.names {
 		rig.stubs[i].setMembers("seg:{"+name+"}", idAlice)
@@ -132,6 +92,50 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 func (r *shardRig) close() {
 	r.client.Close()
 	time.Sleep(5 * time.Second)
+}
+
+// dial opens the connection to a node: in memory, and on the first shard slowly (or not at all) when it is told to.
+func (r *shardRig) dial(ctx context.Context, addr string, handshake time.Duration) (net.Conn, error) {
+	shard := slices.Index(r.addrs[:], addr)
+	if shard < 0 {
+		return nil, fmt.Errorf("dial %s: %w", addr, net.ErrClosed)
+	}
+
+	r.dials[shard].Add(1)
+
+	if shard == 0 && r.slow.Load() {
+		if r.refuse.Add(-1) >= 0 {
+			return nil, fmt.Errorf("dial %s: %w", addr, net.ErrClosed)
+		}
+
+		select {
+		case <-time.After(handshake):
+		case <-ctx.Done():
+			return nil, fmt.Errorf("handshake: %w", ctx.Err())
+		}
+	}
+
+	return r.stubs[shard].dialInMemory(ctx)
+}
+
+// nameShards finds one segment name for the slots of each shard.
+func (r *shardRig) nameShards() {
+	builder := r.client.B()
+
+	for i := 0; slices.Contains(r.names[:], ""); i++ {
+		name := "s" + strconv.Itoa(i)
+		cmd := builder.Exists().Key("seg:{" + name + "}").Build()
+		slot := int(cmd.Slot())
+
+		shard := 0
+		for slot > (shard+1)*clusterSlots/shardCount-1 {
+			shard++
+		}
+
+		if r.names[shard] == "" {
+			r.names[shard] = name
+		}
+	}
 }
 
 func (r *shardRig) options(timeout time.Duration) *valkeysegment.Options {
@@ -256,7 +260,10 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 			name: "a range that is no numbers: " + waits, init: true,
 			slots: "*1\r\n*3\r\n$1\r\na\r\n:1\r\n*2\r\n$1\r\nh\r\n:1\r\n", want: held,
 		},
-		{name: "a node with no port: " + waits, init: true, slots: "*1\r\n*3\r\n:0\r\n:1\r\n*1\r\n$1\r\nh\r\n", want: held},
+		{
+			name: "a node with no port: " + waits, init: true,
+			slots: "*1\r\n*3\r\n:0\r\n:1\r\n*1\r\n$1\r\nh\r\n", want: held,
+		},
 		{name: "not an array: " + waits, init: true, slots: ":1\r\n", want: held},
 		{name: "an error reply: " + waits, init: true, slots: "-ERR no\r\n", want: held},
 	}

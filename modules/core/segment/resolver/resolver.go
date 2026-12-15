@@ -338,6 +338,12 @@ type segAccs struct {
 	ledFault bool
 }
 
+// fault records that the store failed a lookup of the call; led is true when the call started the flight that failed.
+func (a *segAccs) fault(led bool) {
+	a.storeFault = true
+	a.ledFault = a.ledFault || led
+}
+
 func (a *segAccs) of(name string) *segAcc {
 	for i := range a.n {
 		if a.items[i].name == name {
@@ -395,8 +401,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 				storeErrs = appendOnce(storeErrs, pnd.flt.err)
 			case pnd.flt.err != nil:
-				accs.storeFault = true
-				accs.ledFault = accs.ledFault || pnd.leader
+				accs.fault(pnd.leader)
 
 				if isTimeout(pnd.flt.err) {
 					accs.of(pnd.sst.name).mark(ReasonTimeout) // the store gave up at its own deadline
@@ -409,8 +414,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 				accs.of(pnd.sst.name).mark(ReasonUnanswered) // the store replied without an answer for it
 			}
 		case flightTimedOut:
-			accs.storeFault = true
-			accs.ledFault = accs.ledFault || pnd.leader
+			accs.fault(pnd.leader)
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
@@ -424,8 +428,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			// the caller is gone: what is already known of the others is kept, and so are the causes, whatever the order
 			if pnd.flt.call.ctx.Err() != nil {
-				accs.storeFault = true
-				accs.ledFault = accs.ledFault || pnd.leader
+				accs.fault(pnd.leader)
 
 				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
 			}
@@ -497,7 +500,10 @@ func ledFailed(rest []pending) bool {
 			continue
 		}
 
-		if isDone(flt) && flt.err != nil && !errors.Is(flt.err, context.Canceled) || !isDone(flt) && flt.call.ctx.Err() != nil {
+		failed := isDone(flt) && flt.err != nil && !errors.Is(flt.err, context.Canceled)
+		overdue := !isDone(flt) && flt.call.ctx.Err() != nil
+
+		if failed || overdue {
 			return true
 		}
 	}

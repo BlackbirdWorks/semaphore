@@ -37,8 +37,8 @@ type shardTable struct {
 }
 
 type shardRange struct {
-	from, to int64
 	shard    string
+	from, to int64
 }
 
 // shardOf returns the shard of a slot, false when the table does not know the slot.
