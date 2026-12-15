@@ -385,7 +385,7 @@ func TestValueEncoding_TagsOfARollingUpgrade(t *testing.T) {
 		},
 		{
 			name: "every flag, a context without a tier", body: `{"context":{"targetingKey":"u2"}}`,
-			wantTag: `"1596-c47ab5b8e21f04b0ffc8d7d1823055c2166eede5"`,
+			wantTag: `"1647-a6e07695ef65d29e35b908c961b48441d6658fae"`,
 		},
 		{
 			name:    "three flags",

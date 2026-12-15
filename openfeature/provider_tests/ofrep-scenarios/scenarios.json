@@ -177,11 +177,11 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
-   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, and the metadata key semaphore_defaultRule tells it from a rule match"
+   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, the key semaphore_defaultRule that tells it from a rule match is a Semaphore key, so these relays (disableSemaphoreMetadata) leave it out"
   },
   {
    "name": "targeting without the attribute",
@@ -197,11 +197,11 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
-   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, and the metadata key semaphore_defaultRule tells it from a rule match"
+   "basis": "the engine reason of a default rule of a flag with rules is DEFAULT, which is not in the pinned reason enum; the answer is the result of a dynamic evaluation, so TARGETING_MATCH, the key semaphore_defaultRule that tells it from a rule match is a Semaphore key, so these relays (disableSemaphoreMetadata) leave it out"
   },
   {
    "name": "percentage rollout, first key",
@@ -305,11 +305,11 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
-   "basis": "the default rule gave a fixed variation after the rule missed: TARGETING_MATCH with the key semaphore_defaultRule"
+   "basis": "the default rule gave a fixed variation after the rule missed: TARGETING_MATCH (the key semaphore_defaultRule is left out by disableSemaphoreMetadata)"
   },
   {
    "name": "disabled flag",
@@ -534,9 +534,9 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -589,9 +589,9 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -644,9 +644,9 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -703,9 +703,9 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   },
@@ -758,9 +758,9 @@
     "reason": "TARGETING_MATCH"
    },
    "bulk": "same",
-   "metadata": {
-    "semaphore_defaultRule": true
-   },
+   "absentMetadata": [
+    "semaphore_defaultRule"
+   ],
    "source": "relay",
    "basis": "how a query reads an attribute type is engine behaviour that the protocol does not define (the reason is the spec's)"
   }
