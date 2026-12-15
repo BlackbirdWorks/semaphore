@@ -277,8 +277,8 @@ func newerConfig(first, second *ConfigIdentity) *ConfigIdentity {
 // 36 or, for a date outside what 64 bits of nanoseconds hold, "~" seconds "." nanoseconds ([stampOf]). No stamp (or
 // one that is no stamp) is before every date.
 func stampAfter(a, b string) bool {
-	ta, okA := stampTime(a)
-	tb, okB := stampTime(b)
+	dateA, okA := stampTime(a)
+	dateB, okB := stampTime(b)
 
 	switch {
 	case !okA:
@@ -287,7 +287,7 @@ func stampAfter(a, b string) bool {
 		return true
 	}
 
-	return ta.After(tb)
+	return dateA.After(dateB)
 }
 
 // stampTime is the date of a stamp, false for no stamp (or one that is no stamp).

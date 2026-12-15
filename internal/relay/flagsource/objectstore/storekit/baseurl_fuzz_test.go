@@ -84,9 +84,9 @@ func TestParseBaseURL_hostileShapes(t *testing.T) {
 	}
 }
 
-// baseURLMessages returns the refusals of ParseBaseURL: fixed texts, none of them made of the input, so that a password in
-// the URL cannot be in the message (the text of an input may be a word of a message, which a substring test would
-// take for a leak).
+// baseURLMessages returns the refusals of ParseBaseURL: fixed texts, none of them made of the input, so that a
+// password in the URL cannot be in the message (the text of an input may be a word of a message, which a substring
+// test would take for a leak).
 func baseURLMessages() []string {
 	prefix := objectstore.ErrInvalidConfig.Error() + ": "
 
