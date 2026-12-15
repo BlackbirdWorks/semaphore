@@ -14,15 +14,15 @@ func TestTracing_TrustCaller(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		doc       string
-		want      bool
-		wantError bool
+		name    string
+		doc     string
+		wantErr string
+		want    bool
 	}{
 		{name: "left out", doc: "version: 2\n"},
 		{name: "disabled", doc: "version: 2\nobservability: {tracing: {trustCaller: false}}\n"},
 		{name: "on", doc: "version: 2\nobservability: {tracing: {trustCaller: true}}\n", want: true},
-		{name: "a string", doc: "version: 2\nobservability: {tracing: {trustCaller: \"yes\"}}\n", wantError: true},
+		{name: "a string", doc: "version: 2\nobservability: {tracing: {trustCaller: \"yes\"}}\n", wantErr: "observability.tracing.trustCaller (line 2): invalid value: expected a boolean"},
 	}
 
 	for _, tt := range tests {
@@ -30,8 +30,8 @@ func TestTracing_TrustCaller(t *testing.T) {
 			t.Parallel()
 
 			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
-			if tt.wantError {
-				require.Error(t, err)
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
 
 				return
 			}

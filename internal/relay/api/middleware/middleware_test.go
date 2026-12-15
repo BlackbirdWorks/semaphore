@@ -674,3 +674,26 @@ const (
 	headerUpper = "X-API-Key"
 	headerLower = "x-api-key"
 )
+
+// The documentation of an operation says whether its key is optional: that is the AllowAnonymous of the configuration.
+func TestKeyAuth_AllowsAnonymous(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		anonymous bool
+	}{
+		{name: "a key is required"},
+		{name: "a request without a key reaches the validator", anonymous: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{AllowAnonymous: tt.anonymous})
+
+			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
+		})
+	}
+}

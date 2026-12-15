@@ -63,13 +63,13 @@ import (
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced).
 // The authentication and the ETag are per route: they are middleware of the operations.
 
-// browserAccess is the CORS policy of both listeners: any origin may read the answers (no credentials are granted, so
-// that is safe), a preflight is answered for the methods the API uses and for the headers the browser asks for (names
-// that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer carries no
-// Access-Control-Max-Age. The policy is a constant: the library refuses a configuration at construction only, and this
-// one is valid.
-func browserAccess() middleware.Func {
-	handler, err := cors.Handler(
+// browserAccess builds the CORS middleware of both listeners: any origin may read the answers (no credentials are
+// granted, so that is safe), a preflight is answered for the methods the API uses and for the headers the browser
+// asks for (names that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer
+// carries no Access-Control-Max-Age. The policy is a constant and the middleware is built once, when the server is
+// built; the error is the library's refusal of an option, returned to the caller of [New].
+func browserAccess() (middleware.Func, error) {
+	return cors.Handler(
 		cors.WithAnyOrigin(),
 		cors.WithMethods(
 			http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete,
@@ -77,11 +77,6 @@ func browserAccess() middleware.Func {
 		cors.WithAnyHeader(),
 		cors.WithMaxAge(0),
 	)
-	if err != nil {
-		panic("api: the constant CORS policy is refused: " + err.Error())
-	}
-
-	return handler
 }
 
 // tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):
@@ -308,7 +303,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, browserAccess(), s.recovery(metric.ListenerAPI))...)
+	return middleware.Chain(mux, append(chain, s.browser, s.recovery(metric.ListenerAPI))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -359,5 +354,5 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, browserAccess(), s.recovery(metric.ListenerOps))...)
+	return middleware.Chain(mux, append(chain, s.browser, s.recovery(metric.ListenerOps))...)
 }

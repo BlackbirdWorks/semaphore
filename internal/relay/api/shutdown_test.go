@@ -145,10 +145,13 @@ func newHeldRig(t *testing.T) *heldRig {
 	monitor := &heldMonitoring{
 		HealthResponse: model.HealthResponse{Initialized: true}, gate: rig.gate}
 
-	rig.srv = api.New(&conf.settings, service.NewAPIKeysFrom(heldKeys{gate: rig.gate}),
+	var err error
+
+	rig.srv, err = api.New(&conf.settings, service.NewAPIKeysFrom(heldKeys{gate: rig.gate}),
 		&service.Services{MonitoringService: monitor, Metrics: &metric.Metrics{}}, logger,
 		api.WithListener(apiListener), api.WithMonitoringListener(monitoringListener),
 		api.WithFlagSetResolver(flags))
+	require.NoError(t, err)
 
 	go rig.srv.StartWithContext(context.Background())
 

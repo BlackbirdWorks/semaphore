@@ -28,10 +28,12 @@ func BenchmarkServer_FlagSetKeyAuth(b *testing.B) {
 
 	b.Cleanup(flags.Close)
 
-	srv := api.New(&api.Settings{Mode: api.ServerModeHTTP},
+	srv, err := api.New(&api.Settings{Mode: api.ServerModeHTTP},
 		service.NewAPIKeysFrom(mock.Keys{Evaluation: []string{apiKey}}),
 		&service.Services{MonitoringService: mock.NewMonitoring(flags), Metrics: &metric.Metrics{}},
 		slog.New(slog.DiscardHandler), api.WithFlagSetResolver(flags))
+	require.NoError(b, err)
+
 	handler := srv.Handler()
 
 	b.ReportAllocs()

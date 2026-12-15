@@ -1,11 +1,15 @@
 package corehttp_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -80,11 +85,25 @@ type trustRig struct {
 	opsURL     string
 }
 
-func newTrustRig(t *testing.T, trustCaller bool) *trustRig {
+// trustRigOptions shape a [trustRig]: whether the relay trusts its callers, the sampler of the tracer provider (nil
+// samples everything) and the logger of the server (nil discards the logs).
+type trustRigOptions struct {
+	sampler     sdktrace.Sampler
+	logger      *slog.Logger
+	trustCaller bool
+}
+
+func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	t.Helper()
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	providerOpts := []sdktrace.TracerProviderOption{sdktrace.WithSpanProcessor(sink)}
+
+	if opts.sampler != nil {
+		providerOpts = append(providerOpts, sdktrace.WithSampler(opts.sampler))
+	}
+
+	provider := sdktrace.NewTracerProvider(providerOpts...)
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -109,9 +128,9 @@ func newTrustRig(t *testing.T, trustCaller bool) *trustRig {
 
 	srv, err := corehttp.New(source, &corehttp.Config{
 		Settings: &api.Settings{
-			MonitoringPort: opsPort, Telemetry: opentelemetry.Settings{TrustCaller: trustCaller},
+			MonitoringPort: opsPort, Telemetry: opentelemetry.Settings{TrustCaller: opts.trustCaller},
 		},
-		Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Streams: rig.streams, Metrics: metrics, Readiness: rig.ready, Logger: opts.logger,
 	}, api.WithTracing(provider, providers.Propagator))
 	require.NoError(t, err)
 
@@ -183,7 +202,7 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newTrustRig(t, tt.trustCaller)
+			rig := newTrustRig(t, &trustRigOptions{trustCaller: tt.trustCaller})
 			target, key := rig.mainURL+pathOFREPBulk, tenantKey
 
 			if tt.ops {
@@ -234,6 +253,94 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			assert.NotContains(t, sent, callerTraceID, "the call is not in the trace of the caller")
 			assert.Empty(t, down.header[textproto.CanonicalMIMEHeaderKey("Baggage")], "no baggage of the caller")
 			assert.Empty(t, down.header.Get("Tracestate"), "no tracestate of the caller")
+		})
+	}
+}
+
+// sampleRecorder is a sampler that remembers what it decided for each span that serves a request (the server spans), in order.
+type sampleRecorder struct {
+	inner     sdktrace.Sampler
+	decisions chan sdktrace.SamplingDecision
+}
+
+func (s *sampleRecorder) ShouldSample(p sdktrace.SamplingParameters) sdktrace.SamplingResult {
+	res := s.inner.ShouldSample(p)
+
+	if p.Kind != trace.SpanKindServer {
+		return res // the passes of the core in the background share the provider
+	}
+
+	select {
+	case s.decisions <- res.Decision:
+	default:
+	}
+
+	return res
+}
+
+func (s *sampleRecorder) Description() string { return "recorder of " + s.inner.Description() }
+
+// logSink is a writer that the logger of the server and the test share.
+type logSink struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (l *logSink) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.Write(p)
+}
+
+func (l *logSink) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
+}
+
+// A caller that sends a sampled traceparent cannot make the relay sample (and so cannot raise the volume and the cost
+// of the traces) unless trustCaller says that the caller is a gateway of the operator; and the trace id of the log
+// line of the request is the one of its own trace, never an id the caller chose (unless it is trusted and the trace
+// is the joined one).
+func TestTracing_CallerSampling(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		wantDecision  sdktrace.SamplingDecision
+		trustCaller   bool
+		wantCallerLog bool
+	}{
+		{name: "untrusted caller", wantDecision: sdktrace.Drop},
+		{name: "trusted caller", trustCaller: true, wantDecision: sdktrace.RecordAndSample, wantCallerLog: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sampler := &sampleRecorder{
+				inner:     sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0)),
+				decisions: make(chan sdktrace.SamplingDecision, 16),
+			}
+			logs := &logSink{}
+
+			logger, err := slogkit.New("json", "debug", slogkit.WithWriter(logs))
+			require.NoError(t, err)
+
+			rig := newTrustRig(t, &trustRigOptions{trustCaller: tt.trustCaller, sampler: sampler, logger: logger.Slog})
+
+			code, _, _ := do(t, http.MethodPost, rig.mainURL+pathOFREPBulk, plainBody, callerHeaders(tenantKey))
+			require.Equal(t, http.StatusOK, code)
+
+			assert.Equal(t, tt.wantDecision, <-sampler.decisions, "the decision for the span of the request")
+
+			require.Eventually(t, func() bool { return strings.Contains(logs.String(), `"msg":"Success"`) },
+				waitBound, tracePoll, "the access log line")
+			assert.Equal(t, tt.wantCallerLog, strings.Contains(logs.String(), callerTraceID),
+				"the trace id of the caller is in the log only when the caller is trusted")
 		})
 	}
 }

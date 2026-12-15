@@ -157,7 +157,10 @@ func newTestServer(
 		keys = conf.live
 	}
 
-	return api.New(&conf.settings, service.NewAPIKeysFrom(keys), &svc, logger, all...)
+	srv, err := api.New(&conf.settings, service.NewAPIKeysFrom(keys), &svc, logger, all...)
+	require.NoError(t, err)
+
+	return srv
 }
 
 // waitForServer blocks until the server accepts connections on baseURL. Binding a listener is

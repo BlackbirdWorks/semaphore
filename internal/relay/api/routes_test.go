@@ -825,8 +825,9 @@ func TestProbeRoutes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := api.New(&api.Settings{MonitoringPort: 1}, service.APIKeys{},
+			srv, err := api.New(&api.Settings{MonitoringPort: 1}, service.APIKeys{},
 				&service.Services{MonitoringService: tt.monitor}, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
 
 			rec := httptest.NewRecorder()
 			srv.OpsHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tt.path, nil))
