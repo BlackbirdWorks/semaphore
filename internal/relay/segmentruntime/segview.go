@@ -414,8 +414,8 @@ type batch struct {
 func containsAll(ctx context.Context, batches []batch) {
 	waiting := 0
 
-	for n := range batches {
-		one := &batches[n]
+	for pos := range batches {
+		one := &batches[pos]
 
 		one.inflight, one.err = one.group.bind.res.Begin(ctx, one.sub)
 		if one.inflight != nil {
@@ -426,9 +426,9 @@ func containsAll(ctx context.Context, batches []batch) {
 	switch waiting {
 	case 0:
 	case 1:
-		for n := range batches {
-			if batches[n].inflight != nil {
-				waitOne(ctx, &batches[n])
+		for pos := range batches {
+			if batches[pos].inflight != nil {
+				waitOne(ctx, &batches[pos])
 			}
 		}
 	default:
@@ -442,14 +442,14 @@ func waitAll(ctx context.Context, batches []batch) {
 
 	first := -1
 
-	for n := range batches {
-		one := &batches[n]
+	for pos := range batches {
+		one := &batches[pos]
 		if one.inflight == nil {
 			continue
 		}
 
 		if first < 0 {
-			first = n
+			first = pos
 
 			continue
 		}

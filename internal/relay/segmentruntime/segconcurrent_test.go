@@ -18,8 +18,8 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -132,15 +132,15 @@ func objectsView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmen
 	objects := objs{"f1": obj(flagruntime.KindFlags, []byte(viewFlagsYAML))}
 	names := make([]string, 0, 2*conns)
 
-	for c := range conns {
-		name := fmt.Sprintf("c%d", c)
+	for conn := range conns {
+		name := fmt.Sprintf("c%d", conn)
 		table[name] = segmentruntime.Store{Kind: kindRedis, Capabilities: bothStore()}
 
 		for k := range 2 {
-			object := fmt.Sprintf("object%d", 2*c+k)
+			object := fmt.Sprintf("object%d", 2*conn+k)
 			names = append(names, object)
 			objects[object] = segObj(segHeader + fmt.Sprintf(
-				"  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*c+k, name))
+				"  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*conn+k, name))
 		}
 	}
 
@@ -405,13 +405,13 @@ func BenchmarkViewContains(b *testing.B) {
 
 			b.ReportAllocs()
 
-			for n := 0; b.Loop(); n++ {
+			for iter := 0; b.Loop(); iter++ {
 				if bench.hits {
-					n = 0
+					iter = 0
 				}
 
 				for k := range lookups {
-					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", n, k)}
+					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", iter, k)}
 				}
 
 				_ = view.Contains(context.Background(), lookups)
@@ -503,11 +503,11 @@ func TestViewContains_WarmConnectionsCostNoRoundTrip(t *testing.T) {
 	const delay = 3 * time.Millisecond
 
 	tests := []struct {
-		name       string
 		build      func(testing.TB, int, segmentruntime.Binder) *segmentruntime.View
+		wantTrips  map[string]int64
 		warm       []segment.Lookup
 		ask        []segment.Lookup
-		wantTrips  map[string]int64
+		name       string
 		wantWaited time.Duration
 	}{
 		{

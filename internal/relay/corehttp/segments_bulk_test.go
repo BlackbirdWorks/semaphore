@@ -114,7 +114,7 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			require.Equal(t, http.StatusOK, code, string(body))
 			assert.JSONEq(t, tt.wantBody, string(body))
 			assert.GreaterOrEqual(t, waited, bound, "the answer waited for the lookup")
-			assert.Len(t, store.held, 2, "one command for each segment, sent together: one bound for every flag, not one for each")
+			assert.Len(t, store.held, 2, "one command for each segment, sent together")
 
 			if !tt.wantTag {
 				return

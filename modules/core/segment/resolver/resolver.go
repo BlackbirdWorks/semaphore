@@ -357,6 +357,88 @@ func (r *Resolver) Contains(ctx context.Context, lookups []segment.Lookup) error
 	return r.lookup(ctx, lookups)
 }
 
+// Inflight is a call of [Resolver.Begin] that waits for the store.
+type Inflight struct {
+	start   time.Time
+	obs     CallObservation
+	res     *Resolver
+	refusal error
+	lookups []segment.Lookup
+	pend    []pending
+	accs    segAccs
+}
+
+// Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
+// store for the others, without waiting for it. It returns nil when the call
+// does not wait (every lookup was answered, or the call failed before the store): the call is complete and the error
+// is its result. Otherwise the Inflight is the rest of the call: Wait ends it and returns its result, and must be
+// called once, with the same context. Starting the
+// calls of several resolvers first and waiting for them afterwards makes the wait the longest of the calls, not their
+// sum, and a call that every cache answered costs no goroutine. The lookups are not empty.
+func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflight, error) {
+	start := r.now()
+
+	// a state that the caller left in the slice never survives a failure
+	for i := range lookups {
+		lookups[i].State = segment.Unknown
+	}
+
+	obs := CallObservation{Lookups: len(lookups)}
+
+	var accs segAccs
+
+	r.admit.RLock()
+
+	if r.closed {
+		r.admit.RUnlock()
+
+		return nil, ErrClosed
+	}
+
+	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
+
+	r.admit.RUnlock()
+
+	if err == nil && len(pend) > 0 {
+		return &Inflight{
+			res: r, start: start, lookups: lookups, pend: pend, refusal: refusal, obs: obs, accs: accs,
+		}, nil
+	}
+
+	if r.observer != nil {
+		r.report(lookups, &obs, &accs, err, start)
+	}
+
+	return nil, err
+}
+
+// Wait is the second half of [Resolver.Contains]: it waits for the store and returns the result of the call.
+func (in *Inflight) Wait(ctx context.Context) error {
+	err := waitFor(ctx, in.lookups, in.pend, &in.accs)
+	if err == nil && in.refusal != nil {
+		err = in.refusal
+	}
+
+	if in.res.observer != nil {
+		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start)
+	}
+
+	return err
+}
+
+func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
+	if len(lookups) == 0 {
+		return nil
+	}
+
+	in, err := r.Begin(ctx, lookups)
+	if in == nil {
+		return err
+	}
+
+	return in.Wait(ctx)
+}
+
 // decision is what the breaker of a segment said to this call.
 type decision struct {
 	sst *segState
@@ -1347,87 +1429,6 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 	}
 }
 
-func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
-	in, err := r.Begin(ctx, lookups)
-	if in == nil {
-		return err
-	}
-
-	return in.Wait(ctx)
-}
-
-// Inflight is a call of [Resolver.Begin] that waits for the store.
-type Inflight struct {
-	start   time.Time
-	res     *Resolver
-	lookups []segment.Lookup
-	pend    []pending
-	refusal error
-	obs     CallObservation
-	accs    segAccs
-}
-
-// Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
-// store for the others, without waiting for it. It returns nil when the call
-// does not wait (every lookup was answered, or the call failed before the store): the call is complete and the error
-// is its result. Otherwise the Inflight is the rest of the call: Wait ends it and returns its result, and must be
-// called once, with the same context. Starting the
-// calls of several resolvers first and waiting for them afterwards makes the wait the longest of the calls, not their
-// sum, and a call that every cache answered costs no goroutine.
-func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflight, error) {
-	start := r.now()
-
-	if len(lookups) == 0 {
-		return nil, nil
-	}
-
-	// a state that the caller left in the slice never survives a failure
-	for i := range lookups {
-		lookups[i].State = segment.Unknown
-	}
-
-	obs := CallObservation{Lookups: len(lookups)}
-
-	var accs segAccs
-
-	r.admit.RLock()
-
-	if r.closed {
-		r.admit.RUnlock()
-
-		return nil, ErrClosed
-	}
-
-	pend, refusal, err := r.prepare(ctx, lookups, start, &obs, &accs)
-
-	r.admit.RUnlock()
-
-	if err == nil && len(pend) > 0 {
-		return &Inflight{
-			res: r, start: start, lookups: lookups, pend: pend, refusal: refusal, obs: obs, accs: accs,
-		}, nil
-	}
-
-	if r.observer != nil {
-		r.report(lookups, &obs, &accs, err, start)
-	}
-
-	return nil, err
-}
-
-// Wait is the second half of [Resolver.Contains]: it waits for the store and returns the result of the call.
-func (in *Inflight) Wait(ctx context.Context) error {
-	err := waitFor(ctx, in.lookups, in.pend, &in.accs)
-	if err == nil && in.refusal != nil {
-		err = in.refusal
-	}
-
-	if in.res.observer != nil {
-		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start)
-	}
-
-	return err
-}
 
 func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time) {
 	for i := range lookups {
