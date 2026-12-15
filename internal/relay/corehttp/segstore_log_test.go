@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
 )
 
 // storeLoginB64 is the login text of the store, in base64: the text itself never appears in the source.
@@ -28,14 +29,19 @@ func storeLogin(t *testing.T) string {
 }
 
 // storeLogRig is a relay with one lookup segment on the connection "audiences", and the logs of its core.
-func storeLogRig(t *testing.T, address string) (*v2, *slogutil.ObservedLogs) {
+func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.ObservedLogs) {
 	t.Helper()
+
+	tlsText := ""
+	if tlsOn {
+		tlsText = ", tls: {enable: true}"
+	}
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 	rig := newV2With(t, &v2Options{
 		logger: logger, extra: resolverSection, cold: true,
 		connections: "  audiences: {type: valkey, addresses: [\"" + address +
-			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}" + tlsText + "}\n",
 	})
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
 	rig.segments = map[string][]byte{
@@ -79,6 +85,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 		address   func(t *testing.T) string
 		wantLine  string
 		wantError string
+		tls       bool
 	}{
 		{name: "working", wantLine: "connection check passed"},
 		{
@@ -91,6 +98,10 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 		{
 			name: "dns", address: func(*testing.T) string { return "no-such-host.invalid:6379" },
 			wantLine: "connection check failed", wantError: "dns",
+		},
+		{
+			name: "certificate the client does not trust", wantLine: "connection check failed", wantError: "tls", tls: true,
+			address: func(t *testing.T) string { t.Helper(); return untrustedtls.Serve(t) },
 		},
 		{
 			name: "wrong credentials", wantLine: "connection check failed", wantError: "auth",
@@ -124,7 +135,7 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 				address = stub.Address()
 			}
 
-			rig, logs := storeLogRig(t, address)
+			rig, logs := storeLogRig(t, address, tt.tls)
 
 			// the first evaluation makes the connection needed
 			ofrepValue(t, rig, "one-flag", "alice")
@@ -181,7 +192,7 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.PutSet("aud", "alice")
 
-	rig, logs := storeLogRig(t, stub.Address())
+	rig, logs := storeLogRig(t, stub.Address(), false)
 
 	ofrepValue(t, rig, "one-flag", "alice")
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)

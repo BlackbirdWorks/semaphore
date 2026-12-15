@@ -3,11 +3,11 @@
 package redisdial
 
 import (
-	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"strings"
 	"time"
 

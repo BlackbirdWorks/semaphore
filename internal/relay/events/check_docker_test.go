@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
 )
 
 // the documented ACL line of the exporter user (docs/userguide/integrations/exporters/valkey.md)
@@ -51,6 +52,11 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 		user      string
 		password  string
 		wantClass connectcheck.Class
+		// kind is valkey unless set; tls turns TLS on for the connection; untrusted serves a certificate the client does
+		// not trust instead of the container
+		kind      string
+		tls       bool
+		untrusted bool
 	}{
 		{name: "working", addr: server.Addrs[0], user: "relay", password: password},
 		{
@@ -60,6 +66,19 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 		{
 			name: "acl without transactions", addr: server.Addrs[0], user: "pingonly", password: password,
 			wantClass: connectcheck.ClassPermission,
+		},
+		{name: "redis exporter working", addr: server.Addrs[0], user: "relay", password: password, kind: "redis"},
+		{
+			name: "redis exporter wrong password", addr: server.Addrs[0], user: "relay", password: password + "x",
+			kind: "redis", wantClass: connectcheck.ClassAuth,
+		},
+		{
+			name: "plaintext server answered by a tls client", addr: server.Addrs[0], user: "relay", password: password,
+			tls: true, wantClass: connectcheck.ClassTLS,
+		},
+		{
+			name: "certificate the client does not trust", user: "relay", password: password, tls: true,
+			untrusted: true, wantClass: connectcheck.ClassTLS,
 		},
 		{
 			name: "refused", addr: "127.0.0.1:1", user: "relay", password: password,
@@ -75,12 +94,26 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			if tt.untrusted {
+				tt.addr = untrustedtls.Serve(t)
+			}
+
+			kind := "valkey"
+			if tt.kind != "" {
+				kind = tt.kind
+			}
+
+			tlsText := ""
+			if tt.tls {
+				tlsText = ", tls: {enable: true}"
+			}
+
 			cfg, opts := parseDoc(t, fmt.Sprintf(`version: 2
 connections:
-  store: {type: valkey, addresses: ["%s"], username: %s, password: {fromEnv: VK_PASS}, forceSingleClient: true}
+  store: {type: %[5]s, addresses: ["%[1]s"], username: %[2]s, password: {fromEnv: VK_PASS}%[4]s%[6]s}
 exporters:
-  usage-out: {kind: valkey, connection: store, eventType: usage}
-`, tt.addr, tt.user), map[string]string{"VK_PASS": tt.password})
+  usage-out: {kind: %[5]s, connection: store, eventType: usage}
+`, tt.addr, tt.user, "", tlsText, kind, singleClient(kind)), map[string]string{"VK_PASS": tt.password})
 
 			runtime := events.NewRuntime(&events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
 			_, err := runtime.Reload(t.Context(), events.SpecsFrom(cfg))
@@ -104,8 +137,8 @@ exporters:
 			delete(attrs, "duration")
 
 			want := map[string]any{
-				"exporter": "usage-out", "exporterKind": "valkey", "checked": "connect,transactions",
-				"connection": "store", "kind": "valkey", "endpoint": tt.addr,
+				"use": "exporter", "exporter": "usage-out", "exporterKind": kind, "checked": checkedOf(kind),
+				"connection": "store", "kind": kind, "endpoint": tt.addr,
 			}
 
 			if tt.wantClass == "" {
@@ -185,4 +218,20 @@ exporters:
 
 	again := logs.FilterMessageSnippet("exports again").All()[0].ContextMap()
 	assert.Equal(t, int64(1000), again["failedFlushes"])
+}
+
+func singleClient(kind string) string {
+	if kind == "valkey" {
+		return ", forceSingleClient: true"
+	}
+
+	return ""
+}
+
+func checkedOf(kind string) string {
+	if kind == "redis" {
+		return "connect"
+	}
+
+	return "connect,transactions"
 }
