@@ -153,6 +153,19 @@ client sees it:
 A single evaluation over OFREP of a flag that is not found carries the request
 headers of the bootstrap `requestHeaders` on its span. It has no flag metadata and none of the flag's own entries.
 
+## No traces in your backend
+
+The relay says at the start whether tracing is on (the `OpenTelemetry` line: `enabled`, the protocol, the host and port of the endpoint, the sampler, `trusted_caller` and the names, never the values, of the OTLP headers). When it warns `tracing is configured but no span can leave the relay`, the line gives the reason. Then it logs `trace export delivered its first batch`, or `trace export is failing` once, with the class of the failure and the gRPC status code or the HTTP status number the receiver answered with, and `trace export recovered` when it works again. Check, in this order:
+
+1. Tracing is enabled: the start line says `enabled=true`.
+2. The endpoint and the protocol match the receiver: gRPC is usually port 4317, HTTP port 4318.
+3. The receiving agent accepts OTLP. An agent such as the Datadog Agent has to have its OTLP receiver switched on: check this in its own documentation.
+4. The endpoint is reachable from the pod: use the address of the node agent or the collector service, not `localhost`.
+5. TLS matches: an `https` endpoint needs a receiver with TLS, and a plain receiver needs `http`.
+6. The sampler is not 0 (`always_off`, a ratio of 0).
+7. The trace of the caller continues only with `observability.tracing.trustedCaller: true`; otherwise the relay starts its own trace and links it to the caller.
+8. The background passes (flag source reads, segment refreshes) are separate traces by design, not children of a request.
+
 ## Limits
 
 - With no endpoint and no `OTEL_*` variable, nothing is sent.

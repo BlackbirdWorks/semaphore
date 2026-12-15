@@ -249,7 +249,7 @@ const (
 func headerNames() []string {
 	var names []string
 
-	for _, pair := range strings.Split(firstEnv(envTracesHeaders, envHeaders), ",") {
+	for pair := range strings.SplitSeq(firstEnv(envTracesHeaders, envHeaders), ",") {
 		name, _, found := strings.Cut(pair, "=")
 		if name = strings.TrimSpace(name); found && name != "" {
 			names = append(names, name)

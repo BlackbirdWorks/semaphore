@@ -304,8 +304,7 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 	)
 
 	return otel.ErrorHandlerFunc(func(err error) {
-		var told *toldFailure
-		if errors.As(err, &told) {
+		if _, ok := errors.AsType[*toldFailure](err); ok {
 			return
 		}
 
