@@ -86,7 +86,9 @@ func TestSegmentsThatDifferInMissingKeyAreOnePipeline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
+			store := &fakeStore{
+				sets: map[string]map[string]bool{}, keys: map[string]bool{}, scripts: map[string]bool{redissegment.ScriptSHA: true},
+			}
 			segs := map[string]redissegment.SegmentOptions{}
 			lookups := make([]segment.Lookup, len(every))
 			want := make([]segment.State, len(every))

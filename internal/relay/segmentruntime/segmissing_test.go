@@ -179,17 +179,17 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 	}{
 		{
 			name: "notMember to unknown", first: "    missingKey: notMember\n", second: "    missingKey: unknown\n",
-			want:      [2][]segment.State{{segment.NotMember, segment.Unknown}, {segment.Unknown, segment.Unknown}},
+			want:      [2][]segment.State{{segment.NotMember, segment.Member}, {segment.Unknown, segment.Member}},
 			wantCalls: [3]int32{1, 1, 2},
 		},
 		{
 			name: "unknown to notMember", first: "    missingKey: unknown\n", second: "    missingKey: notMember\n",
-			want:      [2][]segment.State{{segment.Unknown, segment.Unknown}, {segment.NotMember, segment.Unknown}},
-			wantCalls: [3]int32{1, 1, 2},
+			want:      [2][]segment.State{{segment.Unknown, segment.Member}, {segment.NotMember, segment.Member}},
+			wantCalls: [3]int32{1, 2, 3}, // an Unknown answer is not cached: it is asked again
 		},
 		{
-			name: "a reload that changes nothing", first: "    missingKey: unknown\n", second: "    missingKey: unknown\n",
-			want:      [2][]segment.State{{segment.Unknown, segment.Unknown}, {segment.Unknown, segment.Unknown}},
+			name: "a reload that changes nothing", first: "    missingKey: notMember\n", second: "    missingKey: notMember\n",
+			want:      [2][]segment.State{{segment.NotMember, segment.Member}, {segment.NotMember, segment.Member}},
 			wantCalls: [3]int32{1, 1, 1},
 		},
 	}
@@ -198,7 +198,7 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := newRuleStore(map[string][]string{})
+			store := newRuleStore(map[string][]string{"neighbour": {memberAlice}})
 			builder := viewBuilderWith(t, &segmentruntime.Env{Binder: &ruleBinder{store: store}})
 			view := buildAndCommit(t, builder, viewContent(t, doc(tt.first))).Runtime.FlagSets["a"].Segments.View
 
