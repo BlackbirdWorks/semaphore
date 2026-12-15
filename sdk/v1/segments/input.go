@@ -1,10 +1,12 @@
 package segments
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"io"
 	"iter"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -118,3 +120,44 @@ func (s *seqSource) Next() (segmentadmin.Record, error) {
 
 // resolver is the name of the normalization in the resolver of the relay.
 func (n Normalization) resolver() resolver.Normalization { return resolver.Normalization(n) }
+
+// DefaultMaxLine is the longest line, in bytes, that [Lines] reads when it is given no bound: 64 KiB.
+const DefaultMaxLine = 64 * 1024
+
+// ErrLineTooLong is yielded by [Lines] for a line over its bound; the input ends there.
+var ErrLineTooLong = errors.New("segments: a line of the input is longer than the bound")
+
+// Lines turns a reader of ids, one on each line, into an input for [Writer.SetStream], [Writer.AddFrom] and
+// [Writer.RemoveFrom] without holding more than one line: it trims the white space around each line (a CRLF ends a line
+// too) and skips the blank ones. A line longer than maxLine bytes (zero or less means [DefaultMaxLine]) ends the input
+// with [ErrLineTooLong]; so does an error of the reader, with its own text.
+func Lines(in io.Reader, maxLine int) iter.Seq2[string, error] {
+	if maxLine <= 0 {
+		maxLine = DefaultMaxLine
+	}
+
+	return func(yield func(string, error) bool) {
+		scan := bufio.NewScanner(in)
+		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine)
+
+		for scan.Scan() {
+			line := strings.TrimSpace(scan.Text())
+			if line == "" {
+				continue
+			}
+
+			if !yield(line, nil) {
+				return
+			}
+		}
+
+		err := scan.Err()
+		if errors.Is(err, bufio.ErrTooLong) {
+			err = ErrLineTooLong
+		}
+
+		if err != nil {
+			yield("", fmt.Errorf("read the input: %w", err))
+		}
+	}
+}

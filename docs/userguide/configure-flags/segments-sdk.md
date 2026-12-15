@@ -137,7 +137,7 @@ For a segment named `vip` with the default key prefix `semaphore:segment:`:
 
 | Call | What it does |
 |---|---|
-| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`) |
+| `Set(ctx, name, members)` | Makes the members exactly your list. `SetFrom` takes a stream of ids (an `iter.Seq2[string, error]`); `SetStream` does the same for a list too large for memory (see [Large lists](#large-lists)) |
 | `Diff(ctx, name, members)` | Computes what `Set` would do and writes nothing (no lock, no mark, only reads: it works on a read-only replica). Returns a `*Diff`: `Apply(ctx)` does it |
 | `Add`, `Remove` | Change only the ids you give, in place. `AddFrom` and `RemoveFrom` take a stream of ids |
 | `Bump(ctx, name)` | Writes the version key (a `snapshot` segment, or a `lookup` segment that declares `version.key`) and counts the metadata, without a change of members. Use it after `ErrNotAnnounced`, or after `ErrMetaNotWritten` when you no longer have the list |
@@ -237,6 +237,51 @@ segment resolver:
 |---|---|
 | `segments.NormalizeNone` | The id is kept as it is. This is the default |
 | `segments.NormalizeTrimLower` | The white space around the id is cut and the id is lowered. `" Ada "` is written as `ada` |
+
+## Large lists
+
+For a list that is too large to read into memory (a file of 100 MB of ids), use `SetStream`, `AddFrom` and `RemoveFrom`
+with `segments.Lines`. The writer reads the list once, a batch at a time, and never loads the segment whole either.
+
+```go
+writer, err := segments.New(store, defs,
+	segments.WithBatchSize(1000), // ids in one batch and one round trip, default 1000
+	segments.WithConcurrency(4),  // batches at once, default 4, 1 runs them one after the other
+)
+
+f, err := os.Open("members.txt") // one id on each line
+if err != nil {
+	return err
+}
+defer f.Close()
+
+// look first: counts only, and the ids go to files, a batch at a time
+added, _ := os.Create("added.txt")
+removed, _ := os.Create("removed.txt")
+
+rep, err := writer.SetStream(ctx, "vip", segments.Lines(f, 0), segments.WithDryRun(),
+	segments.WithOnAdded(segments.LinesTo(added)), segments.WithOnRemoved(segments.LinesTo(removed)))
+fmt.Println(rep.Added, rep.Removed, rep.Unchanged)
+
+// then do it: open the file again and run the same call without WithDryRun
+```
+
+- What stays in memory: one batch for each worker, plus the one being read: at most `BatchSize` times (`Concurrency` + 1) ids.
+  The report holds counts only, never ids.
+- `segments.Lines` trims each line, skips blank lines and accepts CRLF. A line over the bound (64 KiB by default) ends the
+  input with `ErrLineTooLong`.
+- `SetStream` works in two phases:
+  - It records the list in one temporary key (a staging set) in the slot of the segment, one round trip for each batch.
+  - It then compares the segment with it page by page: it adds what is missing first, then removes what is not listed.
+- The temporary key expires after an hour at most and is removed at the end of the call, also when the call fails or its
+  context ends. A dry run uses it too, so a dry run takes the lock of the segment.
+- What readers see while it runs:
+  - A listed member that is in the segment stays there: adds come before removes.
+  - A `lookup` segment changes in place, batch by batch.
+  - A `snapshot` segment is announced once, at the end, and only when something changed.
+- A call that fails or is cancelled can be run again: it ends in the same state. The first error stops the other batches
+  and is returned with the counts of what was done.
+- DynamoDB has no staging set: `SetStream` returns `store.ErrNoStaging` there. `AddFrom` and `RemoveFrom` work.
 
 ## What a call returns
 
@@ -566,6 +611,7 @@ every command is a client span.
 - Against a real Valkey and a real Valkey cluster (container tests): the store contract for both layouts, and a relay
   resolver and provider reading what the writer wrote. A lookup change and a snapshot change are seen within one
   metadata interval (5 s); a hand edit needs the version raised, or waits for the cache time.
+- Streamed calls (`SetStream`): against the in-memory store; the staging set against the store contract of Valkey, a Valkey cluster and Redis; a 50,000-member `SetStream` of both layouts against a real Valkey node.
 - Against an in-memory store and a stub server that speaks the Valkey protocol: failure cases such as a lost lock and a cancelled context.
 - Against a real Redis node (container tests): the same store contract, through go-redis. A Redis cluster and a
   Redis sentinel set are not tested.

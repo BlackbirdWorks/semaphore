@@ -47,6 +47,7 @@ type harness struct {
 
 	expire        ExpireFunc
 	replaceWrites int
+	noStaging     bool
 }
 
 // metaKeyOf is the metadata key of the segment of a reference, as the writer makes it.
@@ -55,7 +56,13 @@ func metaKeyOf(ref *store.Ref) string { return redisproto.MetaKey("contract:", r
 // ContractOption changes what [RunContract] expects of a store.
 type ContractOption func(*contractConfig)
 
-type contractConfig struct{ replaceWrites int }
+type contractConfig struct {
+	replaceWrites int
+	noStaging     bool
+}
+
+// WithoutStaging says that the store has no staging set: [store.Store.Stage] must answer [store.ErrNoStaging].
+func WithoutStaging() ContractOption { return func(c *contractConfig) { c.noStaging = true } }
 
 // WithReplaceWrites sets the commands that a replacement of three members in batches of two reports (default 3: two
 // staged batches and the swap). A store that swaps in one request reports 1.
@@ -164,6 +171,7 @@ func cases() []contractCase {
 		{name: "a prefix with pattern characters matches only itself", run: caseGlob},
 		{name: "count counts and stops at its limit", run: caseCount},
 		{name: "reserved keys are not members", run: caseReserved},
+		{name: "a staging set takes ids under the lock of its token and is removed on request", run: caseStaging},
 	}
 }
 
@@ -319,6 +327,50 @@ func replacement(token string, allowEmpty bool, members ...string) *store.Replac
 		IDs: slices.Values(members), Token: token, BatchSize: batchOf, TTL: lockTTL,
 		AllowEmpty: allowEmpty,
 	}
+}
+
+func caseStaging(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
+	t.Helper()
+
+	lock(ctx, t, backend, ref)
+
+	if backend.noStaging {
+		err := backend.Stage(ctx, leaseOf(ref, lockerA), []string{"a"}, time.Minute)
+		require.ErrorIs(t, err, store.ErrNoStaging)
+
+		_, err = backend.Staging(ref, lockerA)
+		require.ErrorIs(t, err, store.ErrNoStaging)
+
+		return
+	}
+
+	staging, err := backend.Staging(ref, lockerA)
+	require.NoError(t, err)
+
+	add(ctx, t, backend, ref, "live")
+
+	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), []string{"a", "b"}, time.Minute))
+	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), []string{"b", "c"}, time.Minute)) // a set: b once
+	require.NoError(t, backend.Stage(ctx, leaseOf(ref, lockerA), nil, time.Minute))
+
+	found, err := backend.Contains(ctx, staging, []string{"a", "b", "c", "live"})
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true, true, true, false}, found)
+
+	count, _, err := backend.Count(ctx, staging, 100)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), count)
+	assert.Equal(t, []string{"live"}, scanned(ctx, t, backend, ref), "the segment is untouched")
+
+	err = backend.Stage(ctx, leaseOf(ref, lockerB), []string{"z"}, time.Minute)
+	require.ErrorIs(t, err, store.ErrLockNotHeld, "another token is refused")
+
+	require.NoError(t, backend.Unstage(ctx, ref, lockerA))
+	require.NoError(t, backend.Unstage(ctx, ref, lockerA), "again is no error")
+
+	count, _, err = backend.Count(ctx, staging, 100)
+	require.NoError(t, err)
+	assert.Zero(t, count)
 }
 
 func caseReplace(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref) {
@@ -588,7 +640,7 @@ func RunContract(t *testing.T, newStore func(t *testing.T) (store.Store, ExpireF
 				tt.run(
 					t.Context(),
 					t,
-					&harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites},
+					&harness{Store: backend, expire: expire, replaceWrites: cfg.replaceWrites, noStaging: cfg.noStaging},
 					refOf(t, layout),
 				)
 			})

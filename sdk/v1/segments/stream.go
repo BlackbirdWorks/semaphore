@@ -175,7 +175,7 @@ func (r *run) compareBatch(ctx context.Context, ids []string, staging *store.Ref
 	todo := make([]string, 0, len(ids))
 
 	for i, id := range ids {
-		if found[i] == remove { // not in the segment (add), or not staged (remove)
+		if !found[i] { // not in the segment (add), or not staged (remove)
 			todo = append(todo, id)
 		}
 	}

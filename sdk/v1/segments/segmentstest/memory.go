@@ -841,6 +841,8 @@ func stagingKey(ref *store.Ref, token string) string { return ref.Key + ":stage:
 
 // Stage implements [store.Store]: the ids go to the staging set of the token, under the check of the lock.
 func (m *Memory) Stage(ctx context.Context, lease *store.Lease, ids []string, _ time.Duration) error {
+	defer m.runAfter("STAGE")
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
