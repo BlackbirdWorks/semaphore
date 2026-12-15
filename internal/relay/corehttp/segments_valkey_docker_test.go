@@ -1163,15 +1163,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 						eventually, poll, "the dial error is logged")
 
 					out := logs.String()
-					// the line of the startup connection check names the endpoint on purpose; no other line does
-					for line := range strings.SplitSeq(out, "\n") {
-						if strings.Contains(line, `"component":"connectioncheck"`) {
-							continue
-						}
-
-						assert.NotContains(t, line, address, "the address is never logged with the error")
-					}
-
+					assertAddressOnlyInChecks(t, out, address)
 					assert.NotContains(t, out, "certificate signed by unknown authority", "no raw TLS error text")
 
 					assert.Contains(t, out, tt.wantClass, "the dial error is classified")
@@ -1188,4 +1180,18 @@ func tlsClientConfig(pool *x509.CertPool, host string) *tls.Config {
 // letter is the lower case letter that follows "a" by i, as part of a name or a body.
 func letter(i int) string {
 	return string(rune(min(max('a'+i, math.MinInt32), math.MaxInt32)))
+}
+
+// assertAddressOnlyInChecks asserts that no line of the log names the address of the store but the line of the startup
+// connection check, which names the endpoint on purpose.
+func assertAddressOnlyInChecks(t *testing.T, out, address string) {
+	t.Helper()
+
+	for line := range strings.SplitSeq(out, "\n") {
+		if strings.Contains(line, `"component":"connectioncheck"`) {
+			continue
+		}
+
+		assert.NotContains(t, line, address, "the address is never logged with the error")
+	}
 }
