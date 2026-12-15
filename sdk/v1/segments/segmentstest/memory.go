@@ -101,16 +101,6 @@ func (m *Memory) BeforeCall(op string, fn func()) {
 	m.before[op] = fn
 }
 
-func (m *Memory) runBefore(op string) {
-	m.mu.Lock()
-	fn := m.before[op]
-	m.mu.Unlock()
-
-	if fn != nil {
-		fn()
-	}
-}
-
 // WithPageSize makes a scan answer at most n ids a page, and with twice every page a second time, as a SCAN may do.
 func (m *Memory) WithPageSize(n int, twice bool) {
 	m.mu.Lock()
@@ -806,6 +796,16 @@ func (m *Memory) enter(ctx context.Context, opName, name string) error {
 	}
 
 	return nil
+}
+
+func (m *Memory) runBefore(op string) {
+	m.mu.Lock()
+	fn := m.before[op]
+	m.mu.Unlock()
+
+	if fn != nil {
+		fn()
+	}
 }
 
 func (m *Memory) runAfter(op string) {

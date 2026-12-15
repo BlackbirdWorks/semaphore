@@ -43,6 +43,7 @@ const (
 	modeLookup     = "lookup"
 	modeSnapshot   = "snapshot"
 	idsAB          = "a\nb\n"
+	idsFive        = "a\nb\nc\nd\ne\n"
 	wantUnchanged1 = "unchanged: 1"
 	wantNotSwapped = "swapped: false"
 	wantRemoved1   = "removed: 1"
@@ -276,14 +277,14 @@ func writeEditCases() []writeCase {
 		},
 		{
 			name: "add in batches of two prints a block for each batch with --verbose", segment: segFlags,
-			steps: []step{{stdin: "a\nb\nc\nd\ne\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-",
+			steps: []step{{stdin: idsFive, args: cmdArgs(cmdAdd, segFlags, flagFrom, "-",
 				"--batch-size", "2", "--concurrency", "1", "--verbose")}},
 			wantMembers: []string{"a", "b", "c", "d", "e"}, wantMetaKnown: true,
 			wantOut:  []string{"batch: 0\nsize: 2", "batch: 1\nsize: 2", "batch: 2\nsize: 1", "added: 5"},
 			wantMeta: store.Meta{Version: 1, Layout: store.LayoutKeys, Mode: modeLookup, Members: 5, HasMembers: true},
 		},
 		{
-			name: "remove in batches without --verbose prints the totals only", segment: segFlags,
+			name: "remove without --verbose prints the totals only", segment: segFlags,
 			steps: []step{
 				{stdin: "a\nb\nc\n", args: cmdArgs(cmdAdd, segFlags, flagFrom, "-")},
 				{stdin: "a\nb\nz\n", args: cmdArgs(cmdRemove, segFlags, flagFrom, "-", "--batch-size", "2")},

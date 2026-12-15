@@ -331,7 +331,7 @@ func TestRun_swapRecordsTheMetadata(t *testing.T) {
 func assertSwapRecords(t *testing.T, connect connectFunc) {
 	t.Helper()
 
-	big := "a\nb\nc\nd\ne\n"
+	big := idsFive
 
 	statOf := func() string {
 		got := runOn(t, connect, "", cmdArgs(cmdStat, segSnap)...)

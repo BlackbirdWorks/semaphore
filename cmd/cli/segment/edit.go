@@ -20,7 +20,7 @@ type AddCmd struct {
 
 	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
 	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
-	Verbose     bool `help:"${helpSegVerbose}"                    name:"verbose"`
+	Verbose     bool `help:"${helpSegVerbose}" name:"verbose"`
 }
 
 // RemoveCmd removes ids.
@@ -33,7 +33,7 @@ type RemoveCmd struct {
 
 	BatchSize   int  `default:"1000" help:"${helpSegBatch}"       name:"batch-size"`
 	Concurrency int  `default:"4"    help:"${helpSegConcurrency}" name:"concurrency"`
-	Verbose     bool `help:"${helpSegVerbose}"                    name:"verbose"`
+	Verbose     bool `help:"${helpSegVerbose}" name:"verbose"`
 }
 
 // Run adds the ids.
@@ -109,28 +109,29 @@ func edit(ctx context.Context, args *editArgs, debug bool, streams *helper.Strea
 // --concurrency of them at once, no lock while they run. DynamoDB cannot, so it keeps the locked call.
 func apply(
 	ctx context.Context, sess *session, args *editArgs, writer *segments.Writer, src *inputSource,
-) (*segments.Report, error) {
+) (rep *segments.Report, err error) {
 	name, ids := args.com.Segment, idStream(src)
 
-	if sess.res.conn.Cloud.DynamoDB() != nil {
-		if args.remove {
-			return writer.RemoveFrom(ctx, name, ids)
-		}
-
-		return writer.AddFrom(ctx, name, ids)
-	}
-
 	var opts []segments.CallOption
-	if args.verbose {
+
+	locked := sess.res.conn.Cloud.DynamoDB() != nil
+	if args.verbose && !locked {
 		opts = append(opts, segments.WithOnBatch(func(res segments.BatchResult) {
-			fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index, res.Size,
-				res.Present, res.Missing, res.Err != nil)
+			_, _ = fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index,
+				res.Size, res.Present, res.Missing, res.Err != nil)
 		}))
 	}
 
-	if args.remove {
-		return writer.RemoveStream(ctx, name, ids, opts...)
+	switch {
+	case locked && args.remove:
+		rep, err = writer.RemoveFrom(ctx, name, ids)
+	case locked:
+		rep, err = writer.AddFrom(ctx, name, ids)
+	case args.remove:
+		rep, err = writer.RemoveStream(ctx, name, ids, opts...)
+	default:
+		rep, err = writer.AddStream(ctx, name, ids, opts...)
 	}
 
-	return writer.AddStream(ctx, name, ids, opts...)
+	return rep, err
 }

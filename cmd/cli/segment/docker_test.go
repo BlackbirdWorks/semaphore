@@ -140,7 +140,7 @@ func TestDocker_swapWithABumpBetweenReleaseAndRecord(t *testing.T) {
 	run := func(t *testing.T, connect connectFunc) {
 		t.Helper()
 
-		big := "a\nb\nc\nd\ne\n"
+		big := idsFive
 
 		require.NoError(t, runOn(t, connect, idsAB, cmdArgs(cmdImport, segSnap, flagFrom, "-", flagDiff)...).err)
 
