@@ -658,7 +658,10 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
 		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
-		res.err = fmt.Errorf("%w: the dial did not end within %s or the start timeout", ErrUnavailable, conn.dialBound)
+		res.err = connectcheck.Wrap(
+			fmt.Errorf("%w: the dial did not end within %s or the start timeout", ErrUnavailable, conn.dialBound),
+			connectcheck.ClassTimeout,
+		)
 	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody

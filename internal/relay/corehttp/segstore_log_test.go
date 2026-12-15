@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"cmp"
 	"encoding/base64"
 	"fmt"
 	"log/slog"
@@ -35,7 +36,7 @@ func storeLogin(t *testing.T) string {
 }
 
 // storeLogRig is a relay with one lookup segment on the connection staleConnectionName, and the logs of its core.
-func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.ObservedLogs) {
+func storeLogRig(t *testing.T, address string, tlsOn bool, connect string) (*v2, *slogutil.ObservedLogs) {
 	t.Helper()
 
 	tlsText := ""
@@ -47,7 +48,7 @@ func storeLogRig(t *testing.T, address string, tlsOn bool) (*v2, *slogutil.Obser
 	rig := newV2With(t, &v2Options{
 		logger: logger, extra: resolverSection, cold: true,
 		connections: "  audiences: {type: valkey, addresses: [\"" + address +
-			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}" + tlsText + "}\n",
+			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: " + connect + "}" + tlsText + "}\n",
 	})
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
 	rig.segments = map[string][]byte{
@@ -119,6 +120,19 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 			},
 		},
 		{
+			// the dial bound ends a dial that nobody answers: the class is timeout, not other
+			name: "server that never answers", wantLine: checkFailed, wantError: "timeout", connect: "200ms",
+			address: func(t *testing.T) string {
+				t.Helper()
+
+				silent, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+				require.NoError(t, listenErr)
+				t.Cleanup(func() { _ = silent.Close() })
+
+				return silent.Addr().String()
+			},
+		},
+		{
 			name: "wrong credentials", wantLine: checkFailed, wantError: "auth",
 			address: func(t *testing.T) string {
 				t.Helper()
@@ -150,7 +164,7 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.PutSet("aud", "alice")
 
-	rig, logs := storeLogRig(t, stub.Address(), false)
+	rig, logs := storeLogRig(t, stub.Address(), false, "10s")
 
 	ofrepValue(t, rig, "one-flag", "alice")
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
@@ -179,16 +193,17 @@ func TestSegmentStoreStateLines(t *testing.T) {
 
 // storeRow is one row of the table of the check line of a segment store.
 type storeRow struct {
-	name      string
 	tune      func(*dialtest.Stub)
 	address   func(t *testing.T) string
+	name      string
 	wantLine  string
 	wantError string
+	connect   string
 	tls       bool
 }
 
 // run starts a relay with a store as the row says and checks the line of its check.
-func (tt storeRow) run(t *testing.T) {
+func (tt *storeRow) run(t *testing.T) {
 	t.Helper()
 
 	var address string
@@ -206,7 +221,7 @@ func (tt storeRow) run(t *testing.T) {
 		address = stub.Address()
 	}
 
-	rig, logs := storeLogRig(t, address, tt.tls)
+	rig, logs := storeLogRig(t, address, tt.tls, cmp.Or(tt.connect, "10s"))
 
 	// the first evaluation makes the connection needed
 	ofrepValue(t, rig, "one-flag", "alice")
