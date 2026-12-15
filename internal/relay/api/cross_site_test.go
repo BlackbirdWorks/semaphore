@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"log/slog"
+	"maps"
 	"net/http"
 	"testing"
 
@@ -88,9 +89,7 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 					t.Parallel()
 
 					headers := map[string]string{}
-					for k, v := range rt.headers {
-						headers[k] = v
-					}
+					maps.Copy(headers, rt.headers)
 
 					if site != "no header" {
 						headers[secFetchSite] = site
