@@ -120,11 +120,11 @@ func PlanProbes(
 ) ([]string, []string, []SnapshotProbe) {
 	// a lookup probe always runs: it detects the script commands; a set of each missing key rule keeps its place, so
 	// that the probe of the sets that check their key is never crowded out
-	rules := map[MissingKey]bool{}
+	rules := map[string]bool{}
 
 	for _, cfg := range segs {
 		if cfg.Layout != LayoutKeys {
-			rules[cfg.MissingKey] = true
+			rules[string(cfg.MissingKey)] = true
 		}
 	}
 
