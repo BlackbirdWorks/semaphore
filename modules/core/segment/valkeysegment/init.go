@@ -49,7 +49,9 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		cmds[i] = probes[i].cmd
 	}
 
-	callCtx, cancel, heldErr := p.heldContext(ctx, cmds...)
+	// PING has no slot, so a cluster client sends it to any node: it waits for a reconnect as every call does, or it
+	// would dial the shard that the reconnect opens, under its own timeout
+	callCtx, cancel, heldErr := p.heldContext(ctx, append([]valkey.Completed{pingCmd}, cmds...)...)
 	if heldErr != nil {
 		return p.initFailed(ctx, nil, ClassTimeout, "")
 	}

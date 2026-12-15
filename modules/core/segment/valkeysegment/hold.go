@@ -195,11 +195,13 @@ func (p *Provider) needs(run *revival, cmds []valkey.Completed) bool {
 // time, and every other command waits for it, whatever its own context): the dial that the call starts ends at its
 // timeout and the connection never opens. A call that the wait cannot let go on in time ends as a timeout, as it would
 // behind the dial, and starts no dial of its own. On a cluster only the calls of the shard that is opening again wait:
-// the others go straight to their nodes. The second result is true when the call ended its wait as a timeout.
-func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.Duration, bool) {
+// the others go straight to their nodes. The second result says how the wait ended when it did not let the call go on:
+// as a timeout, or because Shutdown began (the reconnect ends with it and the shard stays down: the call must not go on
+// to wait out its timeout in front of a Shutdown that waits for it).
+func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.Duration, holdEnd) {
 	run := p.revive.run.Load()
 	if run == nil || len(cmds) == 0 || !p.needs(run, cmds) {
-		return p.timeout, false
+		return p.timeout, heldNot
 	}
 
 	started := clock.Start()
@@ -208,19 +210,39 @@ func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.
 	defer cancel()
 
 	select {
+	case <-p.revive.stop:
+		return p.timeout, heldStopped
 	case <-run.done:
-		return max(p.timeout-clock.Since(started), time.Nanosecond), false
+		select {
+		case <-p.revive.stop: // the reconnect ended because Shutdown began: both are ready, the stop is the cause
+			return p.timeout, heldStopped
+		default:
+		}
+
+		return max(p.timeout-clock.Since(started), time.Nanosecond), heldNot
 	case <-waitCtx.Done():
 	}
 
 	// the caller left: the call says so. The end of the budget of the relay is no caller: it is a timeout.
 	ctxErr := ctx.Err()
 	if ctxErr != nil && (!segment.IsBudget(ctx) || !redisproto.CallerDeadline(ctxErr)) {
-		return p.timeout, false
+		return p.timeout, heldNot
 	}
 
-	return 0, true
+	return 0, heldTimeout
 }
+
+// holdEnd tells how the wait of [Provider.holdBack] ended.
+type holdEnd int
+
+const (
+	// heldNot: the call goes on.
+	heldNot holdEnd = iota
+	// heldTimeout: the wait used the whole timeout.
+	heldTimeout
+	// heldStopped: Shutdown began during the wait.
+	heldStopped
+)
 
 // heldContext is the context of a store call that sends cmds: [Provider.callContext] after the wait of holdBack, so
 // that every call of the provider (lookups, snapshot reads, metadata, probes) stays off the connection that a reconnect
@@ -228,12 +250,15 @@ func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.
 func (p *Provider) heldContext(
 	ctx context.Context, cmds ...valkey.Completed,
 ) (context.Context, context.CancelFunc, error) {
-	bound, held := p.holdBack(ctx, cmds)
-	if held {
+	bound, end := p.holdBack(ctx, cmds)
+	if end == heldTimeout {
 		return nil, nil, errHeld
 	}
 
 	callCtx, cancel := p.callContextFor(ctx, bound)
+	if end == heldStopped {
+		cancel() // the call ends as canceled, as one that Shutdown cancels: it is not sent
+	}
 
 	return callCtx, cancel, nil
 }

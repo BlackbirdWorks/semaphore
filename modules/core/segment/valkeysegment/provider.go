@@ -1507,9 +1507,16 @@ func (p *Provider) awaitReconnect(
 		return p.timeout, nil
 	}
 
-	left, held := p.holdBack(ctx, p.commands(lookups, steps))
-	if !held {
+	left, end := p.holdBack(ctx, p.commands(lookups, steps))
+
+	switch end {
+	case heldNot:
 		return left, nil
+	case heldStopped:
+		obs.Unknown, obs.Failure = len(lookups), ClassCanceled
+
+		return 0, &LookupError{Class: ClassCanceled, Failed: len(lookups), Total: len(lookups)}
+	case heldTimeout:
 	}
 
 	obs.Unknown, obs.Failure = len(lookups), ClassTimeout
