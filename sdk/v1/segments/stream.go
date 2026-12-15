@@ -296,6 +296,7 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 
 		return fmt.Errorf("write a batch: %w", err)
 	}
+
 	if kind == streamRemove {
 		res.Removed = changed
 	} else {
@@ -389,9 +390,10 @@ func (r *run) inputBatches(src source) func(ctx context.Context, emit func([]str
 }
 
 // fan runs produce, which hands batches to emit, and gives each batch to one of the workers of the writer, which run
-// work up to the concurrency of the writer at once. produce gets a context that ends when a worker fails. emit waits for a free worker, so the producer is held back and at
-// most one batch for each worker plus the one it fills are in memory. The first error of a worker stops the producer
-// (no new batch is fed); the batches that run finish, and the error is returned.
+// work up to the concurrency of the writer at once. produce gets a context that ends when a worker fails. emit waits
+// for a free worker, so the producer is held back and at most one batch for each worker plus the one it fills are in
+// memory. The first error of a worker stops the producer (no new batch is fed); the batches that run finish, and the
+// error is returned.
 func (r *run) fan(
 	ctx context.Context,
 	produce func(ctx context.Context, emit func([]string) error) error,
@@ -461,7 +463,12 @@ func (r *run) fan(
 	}
 
 	// a call that ended while the input still had batches ends with the cause, never as a success that dropped them
-	return context.Cause(cctx)
+	cause := context.Cause(cctx)
+	if cause != nil {
+		return fmt.Errorf("stopped: %w", cause)
+	}
+
+	return nil
 }
 
 // SetStream makes the members of the segment the given list, for a list that is too large to hold, as [Writer.Set]

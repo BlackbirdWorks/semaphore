@@ -274,6 +274,8 @@ func TestWriter_AddFrom_concurrent(t *testing.T) {
 	}
 }
 
+const fourBytes = "abcd"
+
 // TestLines: ids one on each line, trimmed, blank lines skipped, a line over the bound ends the input.
 func TestLines(t *testing.T) {
 	t.Parallel()
@@ -289,9 +291,9 @@ func TestLines(t *testing.T) {
 		{name: "blank lines and spaces", input: "\n a \n\n\t\nb\n", want: []string{"a", "b"}},
 		{name: "crlf", input: "a\r\nb\r\n", want: []string{"a", "b"}},
 		{name: "empty", input: "", want: nil},
-		{name: "a line of the bound itself", input: "abcd\nab", maxLine: 4, want: []string{"abcd", "ab"}},
-		{name: "the bound itself, crlf", input: "abcd\r\nab\r\n", maxLine: 4, want: []string{"abcd", "ab"}},
-		{name: "the bound itself, no break at the end", input: "ab\nabcd", maxLine: 4, want: []string{"ab", "abcd"}},
+		{name: "a line of the bound itself", input: "abcd\nab", maxLine: 4, want: []string{fourBytes, "ab"}},
+		{name: "the bound itself, crlf", input: "abcd\r\nab\r\n", maxLine: 4, want: []string{fourBytes, "ab"}},
+		{name: "the bound itself, no break at the end", input: "ab\nabcd", maxLine: 4, want: []string{"ab", fourBytes}},
 		{
 			name: "one byte over the bound at the end", input: "ab\nabcde", maxLine: 4, want: []string{"ab"},
 			wantErr: segments.ErrLineTooLong,

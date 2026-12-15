@@ -121,6 +121,9 @@ func (s *seqSource) Next() (segmentadmin.Record, error) {
 // resolver is the name of the normalization in the resolver of the relay.
 func (n Normalization) resolver() resolver.Normalization { return resolver.Normalization(n) }
 
+// lineBreakRoom is the room that the scanner needs after a line for its break (CR LF).
+const lineBreakRoom = 2
+
 // DefaultMaxLine is the longest line, in bytes, that [Lines] reads when it is given no bound: 64 KiB.
 const DefaultMaxLine = 64 * 1024
 
@@ -141,7 +144,7 @@ func Lines(reader io.Reader, maxLine int) iter.Seq2[string, error] {
 		scan := bufio.NewScanner(reader)
 		// the scanner needs room for the line break after a line of maxLine bytes (CR LF is two): the bound itself is
 		// checked on the line
-		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine+2)
+		scan.Buffer(make([]byte, 0, min(maxLine, bufio.MaxScanTokenSize)), maxLine+lineBreakRoom)
 
 		for scan.Scan() {
 			if len(scan.Bytes()) > maxLine {
