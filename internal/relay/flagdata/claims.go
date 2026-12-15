@@ -85,7 +85,7 @@ func pick(claimants []*claimant) *picked {
 				got.invalid,
 				Problem{
 					File: claim.unt.label, Reason: claim.reason, Kind: claim.kind,
-					KeptPrevious: chosen != nil && !chosen.stub,
+					KeptPrevious: chosen != nil && !chosen.stub, bytesRead: claim.unt.defRead,
 				},
 			)
 		}

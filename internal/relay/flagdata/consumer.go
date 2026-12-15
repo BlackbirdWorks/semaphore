@@ -1195,6 +1195,8 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 		fresh = append(fresh, prob)
 	}
 
+	c.keepToldInvalid(next)
+
 	var more int
 
 	for _, prob := range fresh {
@@ -1222,6 +1224,29 @@ func (c *Consumer) noteInvalid(ctx context.Context) {
 	c.noteRecoveredFiles(ctx)
 }
 
+// keepToldInvalid keeps the told marker of an invalid file that has another problem in this pass (it cannot be read
+// for one pass): the marker goes when the file is valid or gone, so the recovery is told.
+func (c *Consumer) keepToldInvalid(next map[string]struct{}) {
+	for key := range c.loggedInval {
+		file, rest, _ := strings.Cut(key, "\x00")
+		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) {
+			continue
+		}
+
+		if !c.hasInvalid(file) || c.hasInvalidKind(file) {
+			continue
+		}
+
+		next[key] = struct{}{}
+	}
+}
+
+func (c *Consumer) hasInvalidKind(file string) bool {
+	return slices.ContainsFunc(c.lastInvalid, func(p Problem) bool {
+		return p.File == file && p.Kind == ProblemInvalid
+	})
+}
+
 // keepHeld copies the entries of the files in a place that is not complete: they are not judged, what was known about
 // them stays.
 func (c *Consumer) keepHeld(from map[string]struct{}, size int) map[string]struct{} {
@@ -1236,10 +1261,10 @@ func (c *Consumer) keepHeld(from map[string]struct{}, size int) map[string]struc
 	return out
 }
 
-// stillSettling records that this pass saw the invalid content of the problem, and says whether that is the first pass
+// stillSettling records that this pass saw the invalid content, or the missing flag file of a flag set file that was read, of the problem, and says whether that is the first pass
 // that did: then it is not told yet.
 func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]struct{}) bool {
-	if prob.Kind != ProblemInvalid {
+	if prob.Kind != ProblemInvalid && (prob.Kind != ProblemMissing || !prob.settles()) {
 		return false
 	}
 
@@ -1254,7 +1279,7 @@ func (c *Consumer) stillSettling(prob *Problem, key string, settling map[string]
 func (c *Consumer) noteSetsValidAgain(ctx context.Context, next map[string]struct{}) {
 	for key := range c.loggedInval {
 		file, rest, _ := strings.Cut(key, "\x00")
-		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) {
+		if kind, _, _ := strings.Cut(rest, "\x00"); kind != string(ProblemInvalid) && kind != string(ProblemMissing) {
 			continue
 		}
 
@@ -1287,9 +1312,18 @@ func (c *Consumer) hasUnit(file string) bool {
 func (c *Consumer) noteRecoveredFiles(ctx context.Context) {
 	now := map[string]flagsource.Ref{}
 
+	told := make(map[string]struct{}, len(c.loggedInval))
+	for key := range c.loggedInval {
+		file, _, _ := strings.Cut(key, "\x00")
+		told[file] = struct{}{}
+	}
+
+	// only a problem that was told can be told as recovered: one that is still settling, or past the named ones, is not
 	for ref, unt := range c.units {
 		for i := range unt.fileProblems {
-			now[unt.fileProblems[i].File] = ref
+			if _, ok := told[unt.fileProblems[i].File]; ok {
+				now[unt.fileProblems[i].File] = ref
+			}
 		}
 	}
 
@@ -1322,7 +1356,7 @@ func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
 	}
 
 	for _, unt := range c.units {
-		if unt.label == prob.File && unt.claims != nil && unt.claims.name != "" {
+		if ownedBy(prob.File, unt.label) && unt.claims != nil && unt.claims.name != "" {
 			attrs = append(attrs, slog.String("flagSet", unt.claims.name))
 		}
 	}
@@ -1339,6 +1373,14 @@ func (c *Consumer) tellProblem(ctx context.Context, prob *Problem) {
 
 // servingOf says what the relay does with the flag set while its file is not usable.
 func servingOf(prob *Problem) string {
+	if prob.child {
+		if prob.KeptPrevious {
+			return "the file keeps serving its last good content, the other files of the flag set are served"
+		}
+
+		return "the file is not served until it is fixed, the other files of the flag set are served"
+	}
+
 	if prob.KeptPrevious {
 		return "the flag set keeps serving its last good version"
 	}
@@ -1346,10 +1388,25 @@ func servingOf(prob *Problem) string {
 	return "the flag set is not served until the file is fixed"
 }
 
+// isHeld says whether a file, or the flag set file that owns it, is in a place that is not complete.
 func (c *Consumer) isHeld(file string) bool {
-	_, held := c.held[file]
+	if _, held := c.held[file]; held {
+		return true
+	}
 
-	return held
+	for label := range c.held {
+		if ownedBy(file, label) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ownedBy says whether a problem file is the flag set file with that label or one of the files it names (their label
+// is the label of the set, then " / ", then the file).
+func ownedBy(file, label string) bool {
+	return file == label || strings.HasPrefix(file, label+" / ")
 }
 
 // failed records a pass that could not be turned into a generation. The previous generation stays.

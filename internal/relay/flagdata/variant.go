@@ -504,7 +504,7 @@ func fileProblem(
 ) *Problem {
 	return &Problem{
 		File:   unt.label + " / " + string(kind) + " " + flagsource.Label(ref.String()),
-		Reason: reason, Kind: pk, KeptPrevious: kept,
+		Reason: reason, Kind: pk, KeptPrevious: kept, child: true,
 	}
 }
 
