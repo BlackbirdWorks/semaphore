@@ -446,8 +446,8 @@ func (r *rig) awaitServes(t *testing.T, key string, route flagruntime.Route, wan
 		select {
 		case <-r.rounds:
 		case <-stuck:
-			require.FailNow(t, "the key was not served as awaited", "key %q: want route %v value %v, have route %v value %v",
-				key, route, want, gotRoute, got)
+			require.FailNow(t, "the key was not served as awaited",
+				"key %q: want route %v value %v, have route %v value %v", key, route, want, gotRoute, got)
 		}
 	}
 }
