@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -426,4 +427,62 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A reconnect starts at most one at a time and at least a gap after the last one ended, however many calls fail at
+// once: two calls that fail together start one, and a call that fails right after a reconnect ended starts none until
+// the gap has passed (a store that refuses at once is tried about four times a second, not once for each lookup).
+func TestProvider_Contains_ReconnectsAreOneAtATimeAndAGapApart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			bound   = 10 * time.Millisecond
+			connect = 20 * time.Millisecond
+		)
+
+		rig := newReconnectRig(t, time.Hour)
+		opts := baseOptions(nil)
+		opts.Timeout = bound
+		opts.ConnectTimeout = connect
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		ask := func() {
+			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+		}
+
+		ask()
+		rig.srv.Fail()
+		ask()
+		rig.srv.Heal()
+		rig.slow.Store(true) // the store accepts connections, but the handshake never ends in time
+
+		// two calls that fail together: the second failure in a row of each starts a reconnect, one claim wins
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() { ask(); ask() })
+		}
+
+		wg.Wait()
+		synctest.Wait()
+		assert.Equal(t, uint64(1), prov.Reconnects().Started, "two claimants start one reconnect")
+
+		time.Sleep(connect) // the reconnect ends at the connect timeout
+		synctest.Wait()
+		require.Equal(t, uint64(1), prov.Reconnects().Failed)
+
+		ask()
+		ask()
+		synctest.Wait()
+		assert.Equal(t, uint64(1), prov.Reconnects().Started, "no reconnect inside the gap that follows one")
+
+		time.Sleep(300 * time.Millisecond) // the gap is 250 ms
+		ask()
+		ask()
+		synctest.Wait()
+		assert.Equal(t, uint64(2), prov.Reconnects().Started, "the next reconnect starts when the gap has passed")
+
+		require.NoError(t, prov.Shutdown(context.Background()))
+	})
 }
