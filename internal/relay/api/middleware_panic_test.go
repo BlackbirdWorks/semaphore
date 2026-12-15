@@ -132,5 +132,5 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, map[string]float64{"api": 0, "ops": 0}, panicSeries(t, metrics.Registry))
+	assert.Equal(t, map[string]float64{nameAPI: 0, nameOps: 0}, panicSeries(t, metrics.Registry))
 }

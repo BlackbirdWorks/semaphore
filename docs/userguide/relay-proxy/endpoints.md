@@ -68,7 +68,12 @@ Keep the ops listener on a private address: `/info` and `/metrics` need no key. 
 
 The ops listener sends no CORS headers: a web page on another origin can not read its answers, so a page on any website
 can not read `/metrics`, `/info` or the profiler of a relay that the visitor's browser can reach. Call it from `curl`,
-a scraper or the Swagger UI the listener serves itself.
+a scraper or the Swagger UI the listener serves itself. The listener also answers `403` to a request that the browser
+marks as sent by a page of another site (`Sec-Fetch-Site: cross-site`), whatever the method, so such a page can not make
+it run work such as a profile either. Clients that send no such header (`curl`, Prometheus, probes) are not affected. A link from another site to
+the ops listener is refused too: open the address directly in the browser. Browsers send this header only to `https`
+addresses and to `localhost`, so the guard works when the ops listener serves TLS or is on loopback; on a cleartext
+listener at a network address it does nothing, so keep that listener private.
 
 ```shell
 curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh
