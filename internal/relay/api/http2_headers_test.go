@@ -53,7 +53,7 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 
-	get := func(h2 bool, method, path, body string, headers map[string]string) wireAnswer {
+	get := func(t *testing.T, h2 bool, method, path, body string, headers map[string]string) wireAnswer {
 		client := &http.Client{Transport: &http.Transport{
 			TLSClientConfig: tlstest.ClientConfig(pair), Protocols: clientProtocols(h2),
 		}}
@@ -119,8 +119,8 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			viaH1 := get(false, tt.method, tt.path, tt.body, tt.headers)
-			viaH2 := get(true, tt.method, tt.path, tt.body, tt.headers)
+			viaH1 := get(t, false, tt.method, tt.path, tt.body, tt.headers)
+			viaH2 := get(t, true, tt.method, tt.path, tt.body, tt.headers)
 
 			assert.Equal(t, 1, viaH1.protoMajor)
 			assert.Equal(t, 2, viaH2.protoMajor)
