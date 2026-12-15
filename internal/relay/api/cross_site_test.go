@@ -19,11 +19,20 @@ import (
 const (
 	secFetchSite   = "Sec-Fetch-Site"
 	crossSiteValue = "cross-site"
-	refusedSite    = `{"message":"Cross-site requests are refused: open this address directly in the browser ` +
-		`(not from a link of another site) or call it with curl"}` + "\n"
 	pprofCmdline   = "/debug/pprof/cmdline"
 	pprofSampling  = "/debug/pprof/profile?seconds=1"
+
+	siteSameOrigin = "same-origin"
+	siteNone       = "none"
+	fetchMode      = "Sec-Fetch-Mode"
+	fetchDest      = "Sec-Fetch-Dest"
+	fetchUser      = "Sec-Fetch-User"
+	fetchNavigate  = "navigate"
+	fetchDocument  = "document"
 )
+
+const refusedSite = `{"message":"Cross-site requests are refused: open this address directly in the browser ` +
+	`(not from a link of another site) or call it with curl"}` + "\n"
 
 // outcome is what a page or a client gets from the ops listener: the status, nosniff and, for a refusal, its body.
 type outcome struct {
@@ -80,9 +89,9 @@ func TestOpsListener_RefusesCrossSiteRequests(t *testing.T) {
 
 			sites := map[string]outcome{
 				"no header":    unchanged,
-				"same-origin":  unchanged,
+				siteSameOrigin: unchanged,
 				"same-site":    unchanged,
-				"none":         unchanged,
+				siteNone:       unchanged,
 				crossSiteValue: refused,
 			}
 

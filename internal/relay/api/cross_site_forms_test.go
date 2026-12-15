@@ -21,29 +21,29 @@ func TestOpsListener_CrossSiteHeaderForms(t *testing.T) {
 		want   outcome
 		values []string
 	}{
-		"the token a browser sends": {values: []string{"cross-site"}, want: refused},
+		"the token a browser sends": {values: []string{crossSiteValue}, want: refused},
 		"upper case":                {values: []string{"Cross-Site"}, want: refused},
 		"padded with spaces":        {values: []string{"  cross-site  "}, want: refused},
 		"a list":                    {values: []string{"cross-site, same-origin"}, want: refused},
 		"two lines, same-origin first": {
-			values: []string{"same-origin", "cross-site"}, want: refused,
+			values: []string{siteSameOrigin, crossSiteValue}, want: refused,
 		},
-		"two lines, cross-site first": {values: []string{"cross-site", "same-origin"}, want: refused},
+		"two lines, cross-site first": {values: []string{crossSiteValue, siteSameOrigin}, want: refused},
 		"unknown value":               {values: []string{"foo"}, want: served},
 		"empty value":                 {values: []string{""}, want: served},
 	}
 
-	for name, tc := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, pprofCmdline, http.NoBody)
-			req.Header[secFetchSite] = tc.values
+			req.Header[secFetchSite] = tt.values
 
 			rec := httptest.NewRecorder()
 			corsServer(t, 1, nil).OpsHandler().ServeHTTP(rec, req)
 
-			assert.Equal(t, tc.want, outcomeOf(reply{status: rec.Code, header: rec.Header(), body: rec.Body.String()}))
+			assert.Equal(t, tt.want, outcomeOf(reply{status: rec.Code, header: rec.Header(), body: rec.Body.String()}))
 		})
 	}
 }
@@ -61,7 +61,7 @@ func TestOpsListener_CrossSiteRefusalComesFirstAndIncludesNavigations(t *testing
 		want    outcome
 	}{
 		"admin without a key, same-origin": {
-			method: http.MethodPost, path: adminV1Retriever, headers: map[string]string{secFetchSite: "same-origin"},
+			method: http.MethodPost, path: adminV1Retriever, headers: map[string]string{secFetchSite: siteSameOrigin},
 			want: outcome{status: http.StatusUnauthorized, noSniff: nosniff},
 		},
 		"admin without a key, cross-site": {
@@ -71,33 +71,33 @@ func TestOpsListener_CrossSiteRefusalComesFirstAndIncludesNavigations(t *testing
 		"link from another site to the profiler": {
 			method: http.MethodGet, path: pprofSampling,
 			headers: map[string]string{
-				secFetchSite: crossSiteValue, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document",
-				"Sec-Fetch-User": "?1",
+				secFetchSite: crossSiteValue, fetchMode: fetchNavigate, fetchDest: fetchDocument,
+				fetchUser: "?1",
 			},
 			want: outcome{status: http.StatusForbidden, noSniff: nosniff, refusal: refusedSite},
 		},
 		"link from another site to the metrics": {
 			method: http.MethodGet, path: metricsPath,
 			headers: map[string]string{
-				secFetchSite: crossSiteValue, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document",
+				secFetchSite: crossSiteValue, fetchMode: fetchNavigate, fetchDest: fetchDocument,
 			},
 			want: outcome{status: http.StatusForbidden, noSniff: nosniff, refusal: refusedSite},
 		},
 		"address typed in the browser": {
 			method: http.MethodGet, path: metricsPath,
 			headers: map[string]string{
-				secFetchSite: "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1",
+				secFetchSite: siteNone, fetchMode: fetchNavigate, fetchDest: fetchDocument, fetchUser: "?1",
 			},
 			want: outcome{status: http.StatusOK, noSniff: nosniff},
 		},
 	}
 
-	for name, tc := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			got := outcomeOf(serve(t, corsServer(t, 1, nil).OpsHandler(), tc.method, tc.path, "", tc.headers))
-			assert.Equal(t, tc.want, got)
+			got := outcomeOf(serve(t, corsServer(t, 1, nil).OpsHandler(), tt.method, tt.path, "", tt.headers))
+			assert.Equal(t, tt.want, got)
 		})
 	}
 }
