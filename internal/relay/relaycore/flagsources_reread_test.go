@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -191,12 +190,8 @@ func TestCore_FlagSourceMetrics_Rereads(t *testing.T) {
 			assert.InDelta(t, tt.wantExhausted, gotExhausted, 0)
 
 			// the old flags stay served when the read gave up
-			// (the lanes apply their flag sets one after the other, so the value is awaited)
-			require.Eventually(t, func() bool {
-				got, route := harness.value("key-one")
-
-				return route == flagruntime.RouteFlagSet && got == tt.wantServed
-			}, waitBound, time.Millisecond)
+			// (the lanes apply their flag sets one after the other, so the value is awaited on the rounds of the engine)
+			harness.awaitServes(t, "key-one", flagruntime.RouteFlagSet, tt.wantServed)
 		})
 	}
 }
