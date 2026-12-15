@@ -222,6 +222,11 @@ in [probes and metrics](probes-and-metrics.md#metrics).
 - A flag set is missing and the log says "a flag set file is not usable": the file is refused and the others go on. A
   flag set file named `default` is refused (`default` is the flag set of the `flags` section of the bootstrap file), and
   so is a name that is not lowercase letters, digits and `-`. Name the file `shop.yaml`.
+- The log reports a flag set file with invalid content once, after the same problem was found in the file on two complete passes in a row, whatever the content of the
+  file is in between (a tool that rewrites it on every cycle is told once, not on every cycle). Write
+  the flag set file and its flag files in any order: a pass that falls between the two writes logs nothing. The log
+  line names the file, the flag set, the rule and what the relay serves meanwhile (the last good version, or nothing
+  for a file that was never valid). When the content is fixed, one `info` line says so.
 - Every evaluation of a segment rule answers as `onError` says and carries `"semaphore_segmentStatus":"STORE_ERROR"`:
   Valkey is unreachable (`semaphore_segment_unknown_total{reason="store"}` rises, then `timeout` for a slow server;
   `semaphore_segment_reconnects_total{result="failed"}` while the relay cannot reopen). `/readyz` stays `200`. Check
