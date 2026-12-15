@@ -91,12 +91,22 @@ func countMix(every []mixSegment) mixCounts {
 	return counts
 }
 
+// mixRig is the store, the options, the lookups and the answers of seedMix.
+type mixRig struct {
+	store   *fakeStore
+	segs    map[string]redissegment.SegmentOptions
+	lookups []segment.Lookup
+	want    []segment.State
+}
+
 // seedMix is the store that holds the segments, their options, one lookup of each and the answers they owe.
 func seedMix(
 	every []mixSegment,
-) (*fakeStore, map[string]redissegment.SegmentOptions, []segment.Lookup, []segment.State) {
+) mixRig {
 	store := &fakeStore{
-		sets: map[string]map[string]bool{}, keys: map[string]bool{}, scripts: map[string]bool{redissegment.ScriptSHA: true},
+		sets:    map[string]map[string]bool{},
+		keys:    map[string]bool{},
+		scripts: map[string]bool{redissegment.ScriptSHA: true},
 	}
 	segs := map[string]redissegment.SegmentOptions{}
 	lookups := make([]segment.Lookup, len(every))
@@ -119,7 +129,7 @@ func seedMix(
 		}
 	}
 
-	return store, segs, lookups, want
+	return mixRig{store: store, segs: segs, lookups: lookups, want: want}
 }
 
 // Segments of one provider that read a missing key differently are one pipeline (one transaction, or one script
@@ -145,17 +155,18 @@ func TestSegmentsThatDifferInMissingKeyAreOnePipeline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, segs, lookups, want := seedMix(every)
+			rig := seedMix(every)
+			store, lookups := rig.store, rig.lookups
 			counts := countMix(every)
 
 			opts := tt.opts
-			opts.Segments = segs
+			opts.Segments = rig.segs
 
 			prov, err := redissegment.New(store, &opts)
 			require.NoError(t, err)
 
 			require.NoError(t, prov.Contains(context.Background(), lookups))
-			assert.Equal(t, want, states(lookups))
+			assert.Equal(t, rig.want, states(lookups))
 			require.Len(t, store.commands(), 1, "one pipeline")
 			assert.Equal(t, tt.wantTx, store.txs, "transactions")
 

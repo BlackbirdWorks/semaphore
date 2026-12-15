@@ -93,7 +93,7 @@ func lookupsOf(segs []modelSegment) ([]segment.Lookup, []segment.State) {
 	return lookups, want
 }
 
-// everyCombination is one segment for each layout, rule and state of the store (a keys segment has no non-member state).
+// everyCombination is one segment for each layout, rule and state of the store (a keys segment has no non-member).
 func everyCombination() []modelSegment {
 	var every []modelSegment
 
@@ -114,7 +114,12 @@ func everyCombination() []modelSegment {
 	return every
 }
 
-func newModelSegment(name string, layout valkeysegment.Layout, missing valkeysegment.MissingKey, held keyState) modelSegment {
+func newModelSegment(
+	name string,
+	layout valkeysegment.Layout,
+	missing valkeysegment.MissingKey,
+	held keyState,
+) modelSegment {
 	seg := modelSegment{name: name, key: "m:{" + name + "}", layout: layout, missing: missing, held: held}
 	if layout == valkeysegment.LayoutKeys {
 		seg.key = "k:" + name + ":"
@@ -132,9 +137,9 @@ func TestSegmentsThatDifferInMissingKeyAreOneRoundTrip(t *testing.T) {
 	every := everyCombination()
 
 	tests := []struct {
-		name   string
 		atomic *bool
 		pick   func(segs []modelSegment) []modelSegment
+		name   string
 	}{
 		{name: "every combination, transaction", pick: func(s []modelSegment) []modelSegment { return s }},
 		{
@@ -198,7 +203,7 @@ func TestSegmentsOfOneKeyEachReadAMissingKeyTheirWay(t *testing.T) {
 		held keyState
 		want []segment.State
 	}{
-		{name: "absent", held: holdsNothing, want: []segment.State{segment.NotMember, segment.Unknown}},
+		{name: "no key", held: holdsNothing, want: []segment.State{segment.NotMember, segment.Unknown}},
 		{name: "a set without the id", held: holdsOther, want: []segment.State{segment.NotMember, segment.NotMember}},
 		{name: "a set with the id", held: holdsMember, want: []segment.State{segment.Member, segment.Member}},
 	}
@@ -251,8 +256,8 @@ func TestSegmentsThatDifferInMissingKeyFailTogether(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
 }
 
-// 2,000 random configurations of one provider (one to six segments of either layout, each with a missing key rule of its
-// own or the default of the options, a random state of the store) answer as the model says, in one round trip each.
+// 2,000 random configurations of one provider (one to six segments of either layout, each with a missing key rule of
+// its own or the default of the options, a random state of the store) answer as the model says, in one round trip each.
 func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 	t.Parallel()
 
@@ -288,7 +293,11 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 
 // randomConfig seeds the store with one to six segments of either layout, each with a rule of its own or the default of
 // the options, in a random state, and returns the model of them, their options, and the default rule of the options.
-func randomConfig(rng *rand.Rand, srv *stubServer, prefix string) ([]modelSegment, map[string]valkeysegment.SegmentOptions, valkeysegment.MissingKey) {
+func randomConfig(
+	rng *rand.Rand,
+	srv *stubServer,
+	prefix string,
+) ([]modelSegment, map[string]valkeysegment.SegmentOptions, valkeysegment.MissingKey) {
 	layouts := []valkeysegment.Layout{valkeysegment.LayoutSet, valkeysegment.LayoutKeys}
 	rules := []valkeysegment.MissingKey{missingDefault, valkeysegment.MissingNotMember, valkeysegment.MissingUnknown}
 	held := []keyState{holdsMember, holdsOther, holdsNothing}

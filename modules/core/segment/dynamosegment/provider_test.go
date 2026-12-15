@@ -162,9 +162,9 @@ func TestProvider_Contains(t *testing.T) {
 			name: "segments that read a missing item differently: one call, each answers by its own rule",
 			opts: dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{
 				segLenient: {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
-				"strict":  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+				"strict":   {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
 				segPlain:   {Layout: dynamosegment.LayoutSet},
-				"keyed":   {MissingKey: dynamosegment.MissingUnknown},
+				"keyed":    {MissingKey: dynamosegment.MissingUnknown},
 				segHeld:    {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
 			}},
 			setup: func(f *fakeClient) { f.set(segHeld, "b") },
@@ -180,10 +180,13 @@ func TestProvider_Contains(t *testing.T) {
 		},
 		{
 			name: "the missing key of a segment wins over the one of the options",
-			opts: dynamosegment.Options{MissingKey: dynamosegment.MissingUnknown, Segments: map[string]dynamosegment.SegmentOptions{
-				segLenient:  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
-				"inherits": {Layout: dynamosegment.LayoutSet},
-			}},
+			opts: dynamosegment.Options{
+				MissingKey: dynamosegment.MissingUnknown,
+				Segments: map[string]dynamosegment.SegmentOptions{
+					segLenient: {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+					"inherits": {Layout: dynamosegment.LayoutSet},
+				},
+			},
 			setup:     func(*fakeClient) {},
 			lookups:   []segment.Lookup{{Segment: segLenient, ID: "a"}, {Segment: "inherits", ID: "a"}},
 			want:      []segment.State{segment.NotMember, segment.Unknown},

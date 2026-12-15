@@ -379,7 +379,14 @@ func (e *Env) bindObject(
 	out.arm(segs, binding)
 	out.followMeta(defs, binding, segs)
 
-	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key], missing: snapMissing})
+	out.build(
+		e,
+		binding,
+		key,
+		segs,
+		values,
+		&buildCarry{holders: reuse, lookup: carried.lookups[key], missing: snapMissing},
+	)
 
 	return out, nil
 }

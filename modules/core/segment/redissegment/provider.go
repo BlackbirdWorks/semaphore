@@ -133,7 +133,11 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 	out := make(map[string]redisproto.SegmentOptions, len(segs))
 	for name, cfg := range segs {
 		out[name] = redisproto.SegmentOptions{
-			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot, MissingKey: cfg.missing,
+			Layout:     cfg.layout,
+			Key:        cfg.key,
+			VersionKey: cfg.versionKey,
+			Snapshot:   cfg.snapshot,
+			MissingKey: cfg.missing,
 		}
 	}
 
@@ -940,9 +944,9 @@ func (p *Provider) probe(ctx context.Context) error {
 
 	pipe := p.client.Pipeline()
 	ping := pipe.Do(callCtx, "ping")
-	checks := []initCheck{{ping, "PING", shapeNone}}
-
 	sets, keys, snaps := p.probePlan()
+	checks := make([]initCheck, 1, 1+2*len(sets)+len(keys))
+	checks[0] = initCheck{ping, "PING", shapeNone}
 
 	checks, scripts := p.probeSetCommands(callCtx, pipe, sets, checks)
 
