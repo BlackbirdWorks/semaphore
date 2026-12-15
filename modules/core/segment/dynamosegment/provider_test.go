@@ -153,6 +153,37 @@ func TestProvider_Contains(t *testing.T) {
 			wantTrips: 1,
 		},
 		{
+			name: "segments that read a missing item differently: one call, each answers by its own rule",
+			opts: dynamosegment.Options{Segments: map[string]dynamosegment.SegmentOptions{
+				"lenient": {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+				"strict":  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+				"plain":   {Layout: dynamosegment.LayoutSet},
+				"keyed":   {MissingKey: dynamosegment.MissingUnknown},
+				"held":    {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingUnknown},
+			}},
+			setup: func(f *fakeClient) { f.set("held", "b") },
+			lookups: []segment.Lookup{
+				{Segment: "lenient", ID: "a"}, {Segment: "strict", ID: "a"}, {Segment: "plain", ID: "a"},
+				{Segment: "keyed", ID: "a"}, {Segment: "held", ID: "a"}, {Segment: "held", ID: "b"},
+			},
+			want: []segment.State{
+				segment.NotMember, segment.Unknown, segment.NotMember, segment.NotMember, segment.NotMember,
+				segment.Member,
+			},
+			wantTrips: 1,
+		},
+		{
+			name: "the missing key of a segment wins over the one of the options",
+			opts: dynamosegment.Options{MissingKey: dynamosegment.MissingUnknown, Segments: map[string]dynamosegment.SegmentOptions{
+				"lenient":  {Layout: dynamosegment.LayoutSet, MissingKey: dynamosegment.MissingNotMember},
+				"inherits": {Layout: dynamosegment.LayoutSet},
+			}},
+			setup:     func(*fakeClient) {},
+			lookups:   []segment.Lookup{{Segment: "lenient", ID: "a"}, {Segment: "inherits", ID: "a"}},
+			want:      []segment.State{segment.NotMember, segment.Unknown},
+			wantTrips: 1,
+		},
+		{
 			name:    "empty and broken ids are not members and cost no request",
 			opts:    dynamosegment.Options{Segments: keysOnly(segBeta)},
 			setup:   func(*fakeClient) {},
@@ -481,6 +512,9 @@ func TestNew(t *testing.T) {
 			Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"A#": {}},
 		}},
 		{name: "bad missing key", opts: &dynamosegment.Options{Table: testTable, MissingKey: "x"}},
+		{name: "bad missing key of a segment", opts: &dynamosegment.Options{
+			Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"a": {MissingKey: "x"}},
+		}},
 		{name: "negative timeout", opts: &dynamosegment.Options{Table: testTable, Timeout: -1}},
 	}
 

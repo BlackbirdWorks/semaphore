@@ -808,6 +808,12 @@ func TestOptionsValidation(t *testing.T) {
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
+			name: "bad missing key of a segment", client: &fakeStore{}, opts: &redissegment.Options{
+				Segments: map[string]redissegment.SegmentOptions{"a": {MissingKey: "x"}},
+			},
+			wantErr: redissegment.ErrInvalidOptions,
+		},
+		{
 			name:   "bad segment name",
 			client: &fakeStore{},
 			opts: &redissegment.Options{
