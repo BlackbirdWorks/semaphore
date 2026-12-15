@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // TestParseUTC_extremeDates: the edges of the years that the text forms write, and what is not a date. A date is
@@ -89,7 +90,7 @@ func readForms(t *testing.T, text string) map[string]formRead {
 	read.err = read.when.UnmarshalYAML(&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: text})
 	out["YAML"] = read
 
-	quoted, err := json.Marshal(text)
+	quoted, err := json.Marshal(text, jsonkit.Wire())
 	require.NoError(t, err)
 
 	read = formRead{}
