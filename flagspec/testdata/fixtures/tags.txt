@@ -38,7 +38,7 @@ Flag.SpanAttributes *flagspec.SpanAttributes json="spanAttributes,omitzero" yaml
 Rule.Name *string json="name,omitzero" yaml="name,omitempty"
 Rule.Query *string json="query,omitzero" yaml="query,omitempty"
 Rule.Variation *string json="variation,omitzero" yaml="variation,omitempty"
-Rule.Percentage map[string]float64 json="percentage,omitempty" yaml="percentage,omitempty"
+Rule.Percentage map[string]float64 json="percentage,omitzero" yaml="percentage,omitempty"
 Rule.ProgressiveRollout *flagspec.ProgressiveRollout json="progressiveRollout,omitzero" yaml="progressiveRollout,omitempty"
 Rule.Disable *bool json="disable,omitempty" yaml="disable,omitempty"
 Rule.OnError *string json="onError,omitzero" yaml="onError,omitempty"
