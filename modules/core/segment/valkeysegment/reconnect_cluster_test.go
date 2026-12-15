@@ -128,7 +128,8 @@ const lazyRefreshMax = time.Second
 // So the rig stops what makes a dial fail, and lets the refreshes run out while the connections are open: with every
 // dial answered at once, a refresh that is already asleep, or that a dial in flight fails and starts, ends in one
 // that succeeds and starts none, so the wait of one handshake, at most the connect timeout of the dialer (the dial
-// in flight) and one longest sleep (the refresh that it starts) is the end of them all. Then the client is closed, with nothing in flight.
+// in flight) and one longest sleep (the refresh that it starts) is the end of them all. Then the client is closed,
+// with nothing in flight.
 func (r *shardRig) close() {
 	r.slow.Store(false)
 	r.refuse.Store(0)
