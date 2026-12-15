@@ -2,11 +2,13 @@ package segmentruntime_test
 
 import (
 	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,6 +34,15 @@ type ruleStore struct {
 	rules map[string]segment.MissingKey
 	mu    sync.Mutex
 	calls atomic.Int32
+	// closes counts Close: the runtime does not own the client of a connection, so it must never be called.
+	closes atomic.Int32
+}
+
+// Close counts the call; a store that is closed while the runtime still serves it is a defect of the runtime.
+func (s *ruleStore) Close() error {
+	s.closes.Add(1)
+
+	return nil
 }
 
 func newRuleStore(held map[string][]string) *ruleStore {
@@ -212,4 +223,102 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 			assert.Equal(t, tt.wantCalls[2], store.calls.Load(), "after the reload")
 		})
 	}
+}
+
+// Evaluations that run while the missingKey of one segment is flipped, over and over, never answer by a rule older
+// than the one in force when they started, the neighbour keeps its answer, and the shared client is never closed. The
+// reloader counts a reload as done only after Build and Commit returned and the new view is published; an evaluation
+// reads that count before it takes the view, so the rule of that generation is the oldest one it may answer by, and
+// any reload that began before it ended is a later one it may answer by too.
+func TestReloadOfMissingKeyUnderLoad(t *testing.T) {
+	t.Parallel()
+
+	const (
+		workers     = 8
+		evaluations = 20000
+		reloads     = 50
+		perReload   = evaluations/reloads - 20 // evaluations that pass between two reloads: the last reload is reached
+	)
+
+	doc := func(rule string) string {
+		return missDoc(missSeg(missLenient, rule), missSeg(missStrict, ruleStrict))
+	}
+	// the generations alternate: 0 is lenient, 1 strict, 2 lenient, ...
+	rule := func(gen int64) string {
+		if gen%2 == 0 {
+			return ruleLenient
+		}
+
+		return ruleStrict
+	}
+	answerOf := func(gen int64) segment.State {
+		if gen%2 == 0 {
+			return segment.NotMember
+		}
+
+		return segment.Unknown
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newRuleStore(map[string][]string{})
+		binder := &ruleBinder{store: store}
+		builder := viewBuilderWith(t, &segmentruntime.Env{Binder: binder})
+
+		var (
+			current           atomic.Pointer[segmentruntime.View]
+			done, began       atomic.Int64 // reloads finished and reloads started
+			total, violations atomic.Int64
+			neighbour         atomic.Int64 // answers of the neighbour that are not Unknown
+			wg                sync.WaitGroup
+		)
+
+		current.Store(buildAndCommit(t, builder, viewContent(t, doc(rule(0)))).Runtime.FlagSets["a"].Segments.View)
+
+		for range workers {
+			wg.Go(func() {
+				for total.Add(1) <= evaluations {
+					first := done.Load()
+					view := current.Load()
+					lookups := []segment.Lookup{
+						{Segment: missLenient, ID: memberAlice}, {Segment: missStrict, ID: memberAlice},
+					}
+					err := view.Contains(t.Context(), lookups)
+					last := began.Load()
+
+					if lookups[1].State != segment.Unknown {
+						neighbour.Add(1)
+					}
+
+					// no reload began meanwhile: the rule of the generation it started with is the only one
+					if last == first && lookups[0].State != answerOf(first) {
+						violations.Add(1)
+					}
+
+					if err != nil {
+						violations.Add(1)
+					}
+				}
+			})
+		}
+
+		for n := int64(1); n <= reloads; n++ {
+			for total.Load() < n*perReload {
+				runtime.Gosched()
+			}
+
+			began.Add(1)
+
+			built := buildAndCommit(t, builder, revisionContent(t, uint64(n)+1, doc(rule(n))))
+			current.Store(built.Runtime.FlagSets["a"].Segments.View)
+			done.Add(1)
+		}
+
+		wg.Wait()
+
+		assert.Zero(t, violations.Load(), "evaluations that answered by a rule older than the one they started with")
+		assert.Zero(t, neighbour.Load(), "answers of the neighbour that changed")
+		assert.Equal(t, int64(reloads), done.Load())
+		assert.Equal(t, int32(reloads+1), binder.binds.Load(), "one binding for the file and for each reload")
+		assert.Zero(t, store.closes.Load(), "the client of the connection is not closed by a reload")
+	})
 }

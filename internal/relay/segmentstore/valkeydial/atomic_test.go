@@ -18,7 +18,8 @@ const cmdMulti = "MULTI"
 
 // A user without MULTI or EXEC: the check that the segment poll runs (Init of the provider) turns the transaction off
 // for a connection that did not set atomic, and the lookups answer; with atomic: true the check fails and names the
-// way out. The binding is the one the relay builds from the connection.
+// way out. The binding is the one the relay builds from the connection. The test asserts permissions, not speed: the
+// lookup timeout (100ms when unset, and the bound of Init too) is a minute, so a loaded machine cannot fail it.
 func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 	t.Parallel()
 
@@ -49,7 +50,7 @@ func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 			}
 
 			plan := valkeydial.New().Plan(
-				valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`+tt.atomic),
+				valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true, lookupTimeout: 1m`+tt.atomic),
 				&segmentstore.Env{},
 			)
 
