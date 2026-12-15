@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -438,7 +439,7 @@ func (r *rig) awaitServes(t *testing.T, key string, route flagruntime.Route, wan
 
 	for {
 		got, gotRoute := r.value(key)
-		if gotRoute == route && got == want {
+		if gotRoute == route && assert.ObjectsAreEqualValues(want, got) {
 			return
 		}
 
