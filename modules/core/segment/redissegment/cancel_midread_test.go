@@ -39,8 +39,10 @@ func midReadMember(key string) bool {
 // then the rest. The id of a lookup says what happens in the pause: "c" the caller cancels its context, "d" nothing
 // (the deadline of the call ends in the pause), "n" no pause.
 type midReadStub struct {
-	cancels  map[string]context.CancelFunc
-	address  string
+	cancels map[string]context.CancelFunc
+	address string
+	// halves counts the replies that were cut in two, by the mode of the lookup (the index of mode, see modeOf).
+	halves   [3]atomic.Int64
 	accepted atomic.Int64
 	mu       sync.Mutex
 }
@@ -136,6 +138,8 @@ func (s *midReadStub) exists(conn net.Conn, key string) {
 	case "c":
 		_, _ = io.WriteString(conn, reply[:1])
 
+		s.halves[0].Add(1)
+
 		s.cancel(id)
 
 		time.Sleep(2 * time.Millisecond)
@@ -143,6 +147,8 @@ func (s *midReadStub) exists(conn net.Conn, key string) {
 		_, _ = io.WriteString(conn, reply[1:])
 	default:
 		_, _ = io.WriteString(conn, reply[:1])
+
+		s.halves[1].Add(1)
 
 		time.Sleep(30 * time.Millisecond)
 
@@ -241,7 +247,7 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	require.NoError(t, err)
 
 	var (
-		outcomes       [3]atomic.Int64
+		outcomes       [3][3]atomic.Int64 // by mode (number % 3), then outcome
 		maxConns, next atomic.Int64
 		wg             sync.WaitGroup
 	)
@@ -254,8 +260,8 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 					return
 				}
 
-				outcomes[stub.lookupOnce(provider, number)].Add(1)
-				maxConns.Store(max(maxConns.Load(), int64(client.PoolStats().TotalConns)))
+				outcomes[number%3][stub.lookupOnce(provider, number)].Add(1)
+				raiseTo(&maxConns, int64(client.PoolStats().TotalConns))
 			}
 		})
 	}
@@ -271,16 +277,40 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 		assert.Equal(t, memberState(midReadMember(midReadPrefix+id)), after[0].State)
 	}
 
-	wrong, answered, failed := outcomes[outcomeWrong].Load(), outcomes[outcomeAnswered].Load(),
-		outcomes[outcomeUnknown].Load()
+	// the whole replies all answered right, the cut ones never answered wrong and some were cut in the reply
+	whole := &outcomes[2]
 
-	assert.Zero(t, wrong, "lookups that answered with the answer of another one")
-	assert.EqualValues(t, lookupsTotal, wrong+answered+failed)
-	assert.Positive(t, answered, "the whole replies answered")
-	assert.Positive(t, failed, "the interrupted lookups were Unknown")
+	assert.EqualValues(t, (lookupsTotal+1)/3, whole[outcomeAnswered].Load(), "every whole reply answered right")
+
+	for mode := range outcomes {
+		assert.Zero(t, outcomes[mode][outcomeWrong].Load(), "lookups of mode %d answered with another answer", mode)
+	}
+
+	// a cancel without a deadline does not end the socket read (go-redis reads under the deadline of the context), so
+	// those lookups read their whole reply and answer; a deadline in the reply ends the read: Unknown, connection dropped
+	for mode := range 2 {
+		assert.Positive(t, stub.halves[mode].Load(), "replies of mode %d were cut in the middle", mode)
+	}
+
+	assert.Positive(
+		t,
+		outcomes[1][outcomeUnknown].Load(),
+		"lookups that reached their deadline in the reply were Unknown",
+	)
+	assert.Positive(t, outcomes[0][outcomeAnswered].Load(), "cancelled lookups still read a whole reply")
+
 	assert.LessOrEqual(t, maxConns.Load(), int64(poolSize), "the pool never grows past its size")
-	t.Log("answered", answered, "unknown", failed, "wrong", wrong,
-		"connections accepted", stub.accepted.Load())
+	t.Log("connections accepted", stub.accepted.Load())
+}
+
+// raiseTo lifts the maximum to value unless another worker lifted it higher.
+func raiseTo(maximum *atomic.Int64, value int64) {
+	for {
+		current := maximum.Load()
+		if value <= current || maximum.CompareAndSwap(current, value) {
+			return
+		}
+	}
 }
 
 const (
@@ -295,7 +325,7 @@ func (s *midReadStub) lookupOnce(provider *redissegment.Provider, number int64) 
 	mode := [...]string{"c", "d", "n"}[number%3]
 	id := fmt.Sprintf("%d:%s", number, mode)
 
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	switch mode {
