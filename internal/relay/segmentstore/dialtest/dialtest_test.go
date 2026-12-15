@@ -87,6 +87,11 @@ func TestStub(t *testing.T) {
 		{name: "unknown command", raw: "*1\r\n$3\r\nFOO\r\n", want: "-ERR unknown command"},
 		{name: "not a command", raw: "garbage\r\n", want: ""},
 		{name: "an argument that is too long", raw: "*1\r\n$99999999\r\n", want: ""},
+		{name: "a length without its marker", raw: "*1\r\n4\r\nPING\r\n", want: ""},
+		{name: "a count that is signed", raw: "*+1\r\n$4\r\nPING\r\n", want: "+PONG\r\n"},
+		{name: "a negative length", raw: "*1\r\n$-1\r\n", want: ""},
+		{name: "a count that is too large", raw: "*99999999999999999999\r\n", want: ""},
+		{name: "no argument", raw: "*0\r\n", want: ""},
 		{name: "a cut argument", raw: "*1\r\n$4\r\nab", want: ""},
 	}
 
@@ -105,6 +110,32 @@ func TestStub(t *testing.T) {
 			assert.True(t, strings.HasPrefix(got, tt.want), "got %q, want a prefix %q", got, tt.want)
 		})
 	}
+}
+
+// A peer that never ends its line is not read to the end: the stub closes the connection once the line is longer than
+// its buffer, so a writer that sends megabytes is refused long before them.
+func TestStub_endlessLine(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
+	require.NoError(t, err)
+
+	defer conn.Close()
+
+	chunk := []byte(strings.Repeat("a", 1<<20))
+
+	var writeErr error
+
+	for range 64 {
+		_, writeErr = conn.Write(chunk)
+		if writeErr != nil {
+			break
+		}
+	}
+
+	require.Error(t, writeErr, "64 MiB with no end of line were taken")
 }
 
 // Answer replaces every reply, and an empty reply closes the connection.
