@@ -54,6 +54,15 @@ func TestParseObjectURL(t *testing.T) {
 		{name: "another scheme", url: "https://bkt/x", wantErr: segmentadmin.ErrObjectURL},
 		{name: "no bucket", url: "s3:///x", wantErr: segmentadmin.ErrObjectURL},
 		{name: "a query", url: "s3://bkt/x?versionId=1", wantErr: segmentadmin.ErrObjectURL},
+		{name: "an empty query", url: "s3://bkt/x?", wantErr: segmentadmin.ErrObjectURL},
+		{name: "an empty fragment", url: "s3://bkt/x#", wantErr: segmentadmin.ErrObjectURL},
+		{name: "a user name", url: "s3://user@bkt/x", wantErr: segmentadmin.ErrObjectURL},
+		{name: "a port", url: "s3://bkt:9000/x", wantErr: segmentadmin.ErrObjectURL},
+		{name: "a bucket with a percent escape", url: "s3://b%41/x", wantErr: segmentadmin.ErrObjectURL},
+		{
+			name: "dot segments and slashes are kept", url: "s3://bkt/a//b/../c%2Fd+e%20f",
+			want: segmentadmin.ObjectRef{Bucket: bucket, Key: "a//b/../c/d+e f"},
+		},
 		{name: "not a url", url: "s3://bk t/%zz", wantErr: segmentadmin.ErrObjectURL},
 	}
 
@@ -67,6 +76,17 @@ func TestParseObjectURL(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// A user who pins an object version with ?versionId= is told that it is not supported, and how a ? of a key is written.
+func TestParseObjectURL_versionIDIsNamed(t *testing.T) {
+	t.Parallel()
+
+	_, err := segmentadmin.ParseObjectURL("s3://bkt/x?versionId=1")
+
+	require.ErrorIs(t, err, segmentadmin.ErrObjectURL)
+	assert.Contains(t, err.Error(), "?versionId= is not supported")
+	assert.Contains(t, err.Error(), "%3F")
 }
 
 // TestObjectSourceImport covers the object and prefix sources of an import.

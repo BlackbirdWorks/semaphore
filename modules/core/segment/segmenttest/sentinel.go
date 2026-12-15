@@ -419,6 +419,17 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 	return got
 }
 
+// AwaitWrite waits until admin can write key on the new master: a promoted replica takes writes only after the
+// sentinels made it the master, and the client finds it by asking them. It counts its budget like
+// [Sentinel.AwaitNewMaster].
+func (s *Sentinel) AwaitWrite(tb testing.TB, admin *redis.Client, key string, value any) {
+	tb.Helper()
+
+	s.awaitHealthy(tb, func() bool {
+		return admin.Set(context.Background(), key, value, 0).Err() == nil
+	}, "the new master did not take the write of "+key)
+}
+
 // awaitHealthy polls cond until it holds. It fails the test when sentinelFailoverWithin of healthy time has passed: a
 // poll counts toward it only when no sentinel reports TILT mode at its start and end, and at most sentinelChargeCap per
 // poll. A sentinel in TILT takes no decision for 30 s after each stall of its host (a timer that runs more than 2 s
