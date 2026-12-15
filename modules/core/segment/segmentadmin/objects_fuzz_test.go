@@ -64,7 +64,9 @@ func FuzzParseObjectURL(f *testing.F) {
 			return
 		}
 
-		want := segmentadmin.ObjectRef{Bucket: "my-bkt.v2_x", Key: key, Prefix: key == "" || strings.HasSuffix(key, "/")}
+		want := segmentadmin.ObjectRef{
+			Bucket: "my-bkt.v2_x", Key: key, Prefix: key == "" || strings.HasSuffix(key, "/"),
+		}
 		again, err := segmentadmin.ParseObjectURL("s3://" + want.Bucket + "/" + escapeKey(key))
 		require.NoError(t, err, "key %q", key)
 		assert.Equal(t, want, again)

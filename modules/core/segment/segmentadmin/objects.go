@@ -65,7 +65,9 @@ func ParseObjectURL(raw string) (ObjectRef, error) {
 
 func validBucket(name string) bool {
 	return name != "" && !strings.ContainsFunc(name, func(r rune) bool {
-		return r > unicode.MaxASCII || !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_')
+		ok := r <= unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '.' || r == '-' || r == '_')
+
+		return !ok
 	})
 }
 

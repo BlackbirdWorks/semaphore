@@ -13,19 +13,17 @@ import (
 
 // formatPostgresKey writes the key of a flag set, the inverse of storekit.ParsePostgresKey.
 func formatPostgresKey(got storekit.PostgresKey) string {
-	var key strings.Builder
+	key := got.Table
 
 	if got.Schema != "" {
-		key.WriteString(got.Schema + ".")
+		key = got.Schema + "." + key
 	}
-
-	key.WriteString(got.Table)
 
 	if got.Flagset != "" {
-		key.WriteString("/" + got.Flagset)
+		key += "/" + got.Flagset
 	}
 
-	return key.String() + ".json"
+	return key + ".json"
 }
 
 // identifierOK states, apart from the code under test, what a name in a key must be: UTF-8, no NUL, 1 to 63 bytes
@@ -40,17 +38,18 @@ func flagsetOK(name string) bool {
 	return name != "" && utf8.ValidString(name) && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
-// FuzzParsePostgresKey checks two closed statements. (1) A key that is accepted is exactly the key of what it
-// names: formatting the schema, the table and the flag set gives the key back, and each name is a valid identifier, so
-// a separator inside a name can never move the split. (2) The key written for a triple of valid names is accepted and names that
-// triple; for a triple with an invalid name (a dot or a slash in it, a NUL, 64 bytes) the key never names that triple.
+// FuzzParsePostgresKey checks two closed statements. (1) A key that is accepted is exactly the key of what it names:
+// formatting the schema, the table and the flag set gives the key back, and each name is a valid identifier, so a
+// separator inside a name can never move the split. (2) The key written for a triple of valid names is accepted and
+// names that triple; for a triple with an invalid name (a dot or a slash in it, a NUL, 64 bytes) the key never names
+// that triple.
 func FuzzParsePostgresKey(f *testing.F) {
 	for _, seed := range [][4]string{
-		{"things.json", "app", "things", "team a"},
+		{"things.json", "sch1", "things", "team a"},
 		{"app.things/m/n.json", "", "t", "m/n"},
-		{"things/fä.json", "my app", "my-flags", "fä"},
+		{"things/fä.json", "my app", "tbl-dash", "fä"},
 		{"flags; DROP TABLE x --.json", "", `fl"ags`, ""},
-		{"a.b.c.json", "a.b", "c", "x"},
+		{"a.b.c.json", "x.y", "c", "x"},
 		{"a.json/b.json", "a", "json", "b"},
 		{"th\x00ings.json", "", "th\x00ings", "f\x00"},
 		{strings.Repeat("t", 64) + ".json", strings.Repeat("s", 63), strings.Repeat("t", 63), ""},
@@ -72,6 +71,7 @@ func FuzzParsePostgresKey(f *testing.F) {
 		want := storekit.PostgresKey{Schema: schema, Table: table, Flagset: flagset}
 		valid := identifierOK(table) && (schema == "" || identifierOK(schema)) && (flagset == "" || flagsetOK(flagset))
 		got, ok := storekit.ParsePostgresKey(formatPostgresKey(want))
+
 		if valid {
 			assert.True(t, ok, "%+v", want)
 			assert.Equal(t, want, got)

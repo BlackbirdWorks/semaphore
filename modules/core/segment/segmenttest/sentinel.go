@@ -419,8 +419,9 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 	return got
 }
 
-// AwaitWrite waits until admin can write key on the new master: a promoted replica takes writes only after the sentinels
-// made it the master, and the client finds it by asking them. It counts its budget like [Sentinel.AwaitNewMaster].
+// AwaitWrite waits until admin can write key on the new master: a promoted replica takes writes only after the
+// sentinels made it the master, and the client finds it by asking them. It counts its budget like
+// [Sentinel.AwaitNewMaster].
 func (s *Sentinel) AwaitWrite(tb testing.TB, admin *redis.Client, key string, value any) {
 	tb.Helper()
 
