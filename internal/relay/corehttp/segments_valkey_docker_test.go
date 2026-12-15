@@ -1163,7 +1163,15 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 						eventually, poll, "the dial error is logged")
 
 					out := logs.String()
-					assert.NotContains(t, out, address, "the address is never logged with the error")
+					// the line of the startup connection check names the endpoint on purpose; no other line does
+					for line := range strings.SplitSeq(out, "\n") {
+						if strings.Contains(line, `"component":"connectioncheck"`) {
+							continue
+						}
+
+						assert.NotContains(t, line, address, "the address is never logged with the error")
+					}
+
 					assert.NotContains(t, out, "certificate signed by unknown authority", "no raw TLS error text")
 
 					assert.Contains(t, out, tt.wantClass, "the dial error is classified")
