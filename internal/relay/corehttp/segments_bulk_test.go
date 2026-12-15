@@ -59,7 +59,7 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 				`{"key":"static-flag","value":true,"reason":"STATIC","variant":"on"}]}`,
 		},
 		{
-			name: "allflags", path: pathAllFlags, body: `{"evaluationContext":{"key":"alice"}}`,
+			name: nameAllFlags, path: pathAllFlags, body: `{"evaluationContext":{"key":"alice"}}`,
 			wantBody: `{"flags":{` +
 				`"dyn-a":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,` +
 				`"errorCode":"","reason":"DEFAULT",` + storeErrorMeta + `},` +

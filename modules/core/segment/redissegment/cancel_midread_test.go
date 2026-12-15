@@ -22,7 +22,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
-const midReadPrefix = "mid:"
+const (
+	midReadPrefix  = "mid:"
+	midReadSegment = "people"
+)
 
 // midReadMember is the data of the stub: whether the key of the member exists, a pure function of the key.
 func midReadMember(key string) bool {
@@ -32,14 +35,14 @@ func midReadMember(key string) bool {
 	return h.Sum32()%2 == 0
 }
 
-// midReadStub is a store that answers every EXISTS in two parts: the first byte of the integer reply, then a pause, then
-// the rest. The id of a lookup says what happens in the pause: "c" the caller cancels its context, "d" nothing (the
-// deadline of the call ends in the pause), "n" no pause.
+// midReadStub is a store that answers every EXISTS in two parts: the first byte of the integer reply, then a pause,
+// then the rest. The id of a lookup says what happens in the pause: "c" the caller cancels its context, "d" nothing
+// (the deadline of the call ends in the pause), "n" no pause.
 type midReadStub struct {
-	mu       sync.Mutex
 	cancels  map[string]context.CancelFunc
-	accepted atomic.Int64
 	address  string
+	accepted atomic.Int64
+	mu       sync.Mutex
 }
 
 func newMidReadStub(tb testing.TB) *midReadStub {
@@ -112,7 +115,8 @@ func (s *midReadStub) serve(conn net.Conn) {
 			reply = "-ERR unsupported\r\n"
 		}
 
-		if _, err = io.WriteString(conn, reply); err != nil {
+		_, err = io.WriteString(conn, reply)
+		if err != nil {
 			return
 		}
 	}
@@ -121,7 +125,7 @@ func (s *midReadStub) serve(conn net.Conn) {
 func (s *midReadStub) exists(conn net.Conn, key string) {
 	reply := ":0\r\n"
 	if midReadMember(key) {
-		reply = ":1\r\n"
+		reply = ":" + "1\r\n"
 	}
 
 	id := strings.TrimPrefix(key, midReadPrefix)
@@ -195,7 +199,9 @@ func readWords(reader *bufio.Reader) ([]string, error) {
 		}
 
 		word := make([]byte, size+2)
-		if _, readErr = io.ReadFull(reader, word); readErr != nil {
+
+		_, readErr = io.ReadFull(reader, word)
+		if readErr != nil {
 			return nil, fmt.Errorf("word: %w", readErr)
 		}
 
@@ -205,11 +211,11 @@ func readWords(reader *bufio.Reader) ([]string, error) {
 	return words, nil
 }
 
-// A lookup that is cancelled, or that reaches its deadline, while its reply is being read must not leave the unread rest
-// of the reply on a connection that another lookup then reads: go-redis drops such a connection. 20,000 lookups with
-// distinct answers per key (a third cancelled in the middle of the reply, a third ended by their deadline in the middle
-// of it, a third whole), 16 at a time on a pool of 4: no lookup answers wrongly, the pool never holds more connections
-// than its size, and it still answers afterwards.
+// A lookup that is cancelled, or that reaches its deadline, while its reply is being read must not leave the unread
+// rest of the reply on a connection that another lookup then reads: go-redis drops such a connection. 20,000 lookups
+// with distinct answers per key (a third cancelled in the middle of the reply, a third ended by their deadline in the
+// middle of it, a third whole), 16 at a time on a pool of 4: no lookup answers wrongly, the pool never holds more
+// connections than its size, and it still answers afterwards.
 func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	t.Parallel()
 
@@ -229,56 +235,27 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 
 	provider, err := redissegment.New(client, &redissegment.Options{
 		Segments: map[string]redissegment.SegmentOptions{
-			"people": {Layout: redissegment.LayoutKeys, Key: midReadPrefix},
+			midReadSegment: {Layout: redissegment.LayoutKeys, Key: midReadPrefix},
 		},
 	})
 	require.NoError(t, err)
 
 	var (
-		wrong, answered, failed, maxConns atomic.Int64
-		next                              atomic.Int64
-		wg                                sync.WaitGroup
+		outcomes       [3]atomic.Int64
+		maxConns, next atomic.Int64
+		wg             sync.WaitGroup
 	)
 
 	for range workers {
 		wg.Go(func() {
 			for {
-				n := next.Add(1)
-				if n > lookupsTotal {
+				number := next.Add(1)
+				if number > lookupsTotal {
 					return
 				}
 
-				mode := [...]string{"c", "d", "n"}[n%3]
-				id := fmt.Sprintf("%d:%s", n, mode)
-				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-
-				if mode == "d" {
-					cancel()
-
-					ctx, cancel = context.WithTimeout(context.Background(), 5*time.Millisecond)
-				}
-
-				if mode == "c" {
-					stub.remember(id, cancel)
-				}
-
-				lookups := []segment.Lookup{{Segment: "people", ID: id}}
-				callErr := provider.Contains(ctx, lookups)
-
-				cancel()
-				stub.forget(id)
+				outcomes[stub.lookupOnce(provider, number)].Add(1)
 				maxConns.Store(max(maxConns.Load(), int64(client.PoolStats().TotalConns)))
-
-				want := memberState(midReadMember(midReadPrefix + id))
-
-				switch {
-				case lookups[0].State == segment.Unknown:
-					failed.Add(1)
-				case lookups[0].State != want || callErr != nil:
-					wrong.Add(1)
-				default:
-					answered.Add(1)
-				}
 			}
 		})
 	}
@@ -286,18 +263,60 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	wg.Wait()
 
 	// the pool still serves a plain lookup
-	after := []segment.Lookup{{Segment: "people", ID: "after:n"}}
+	after := []segment.Lookup{{Segment: midReadSegment, ID: "after:n"}}
 	require.NoError(t, provider.Contains(t.Context(), after))
 	assert.Equal(t, memberState(midReadMember(midReadPrefix+"after:n")), after[0].State)
 
-	assert.Zero(t, wrong.Load(), "lookups that answered with the answer of another one")
-	assert.EqualValues(t, lookupsTotal, wrong.Load()+answered.Load()+failed.Load())
-	assert.Positive(t, answered.Load(), "the whole replies answered")
-	assert.Positive(t, failed.Load(), "the interrupted lookups were Unknown")
+	wrong, answered, failed := outcomes[outcomeWrong].Load(), outcomes[outcomeAnswered].Load(),
+		outcomes[outcomeUnknown].Load()
+
+	assert.Zero(t, wrong, "lookups that answered with the answer of another one")
+	assert.EqualValues(t, lookupsTotal, wrong+answered+failed)
+	assert.Positive(t, answered, "the whole replies answered")
+	assert.Positive(t, failed, "the interrupted lookups were Unknown")
 	assert.LessOrEqual(t, maxConns.Load(), int64(poolSize), "the pool never grows past its size")
 	assert.Positive(t, client.PoolStats().TotalConns, "the pool does not shrink to nothing")
-	t.Log("answered", answered.Load(), "unknown", failed.Load(), "wrong", wrong.Load(),
+	t.Log("answered", answered, "unknown", failed, "wrong", wrong,
 		"connections accepted", stub.accepted.Load(), "pool", client.PoolStats().TotalConns)
+}
+
+const (
+	outcomeAnswered = iota
+	outcomeUnknown
+	outcomeWrong
+)
+
+// lookupOnce runs the lookup of one id under the context its mode asks for and says how it ended: answered right,
+// Unknown, or answered with a state that is not the one of its key.
+func (s *midReadStub) lookupOnce(provider *redissegment.Provider, number int64) int {
+	mode := [...]string{"c", "d", "n"}[number%3]
+	id := fmt.Sprintf("%d:%s", number, mode)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	switch mode {
+	case "d":
+		cancel()
+
+		ctx, cancel = context.WithTimeout(context.Background(), 5*time.Millisecond)
+		defer cancel()
+	case "c":
+		s.remember(id, cancel)
+		defer s.forget(id)
+	}
+
+	lookups := []segment.Lookup{{Segment: midReadSegment, ID: id}}
+	err := provider.Contains(ctx, lookups)
+
+	switch {
+	case lookups[0].State == segment.Unknown:
+		return outcomeUnknown
+	case lookups[0].State != memberState(midReadMember(midReadPrefix+id)) || err != nil:
+		return outcomeWrong
+	}
+
+	return outcomeAnswered
 }
 
 func memberState(member bool) segment.State {

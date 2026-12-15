@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -24,18 +25,21 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// connStore is the store client of one connection: it answers after delay (the clock of the bubble) and counts its round
-// trips; a stalled one answers nothing until its context ends; a panicking one panics.
+// connStore is the store client of one connection: it answers after delay (the clock of the bubble) and counts its
+// round trips; a stalled one answers nothing until its context ends; a panicking one panics.
 type connStore struct {
 	segment.NoCapabilities
 
-	delay time.Duration
-	trips atomic.Int64
-	stall bool
-	boom  bool
-	// release ends a stalled call that the resolver left running when its bound fired (a client that ignores its context).
+	// release ends a stalled call that the resolver left running when its bound fired (a client that ignores its
+	// context).
 	release chan struct{}
+	delay   time.Duration
+	trips   atomic.Int64
+	stall   bool
+	boom    bool
 }
+
+const resultAnswered = "answered"
 
 // isMember is the data of every store: a pure function, so the expected answer needs no copy of a store.
 func isMember(name, id string) bool {
@@ -91,10 +95,10 @@ func (b *multiBinder) Bind(
 }
 
 // multiView is a view of the segments s0..s(2n-1): s(2k) and s(2k+1) are on connection c<k>.
-func multiView(t testing.TB, conns int, binder segmentruntime.Binder) *segmentruntime.View {
-	t.Helper()
+func multiView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmentruntime.View {
+	tb.Helper()
 
-	doc := segHeader
+	doc := append(make([]string, 0, 1+2*conns), segHeader)
 	table := segmentruntime.StoreTable{}
 
 	for c := range conns {
@@ -102,16 +106,16 @@ func multiView(t testing.TB, conns int, binder segmentruntime.Binder) *segmentru
 		table[name] = segmentruntime.Store{Kind: kindRedis, Capabilities: bothStore()}
 
 		for k := range 2 {
-			doc += fmt.Sprintf("  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*c+k, name)
+			doc = append(doc, fmt.Sprintf("  - name: s%d\n    connection: %s\n    mode: lookup\n", 2*c+k, name))
 		}
 	}
 
-	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+	builder := flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{
 		SegmentStores: table, Segments: &segmentruntime.Env{Binder: binder},
 	})
 
-	built, err := builder.Build(context.Background(), viewContent(t, doc))
-	require.NoError(t, err)
+	built, err := builder.Build(context.Background(), viewContent(tb, strings.Join(doc, "")))
+	require.NoError(tb, err)
 
 	builder.Commit(built)
 
@@ -148,8 +152,8 @@ func statesOf(lookups []segment.Lookup) []segment.State {
 	return out
 }
 
-// The lookups of one evaluation that reach two connections are asked at the same time: a healthy pair costs the longer of
-// the two round trips, not their sum; a stalled connection costs its own bound and leaves the answer of the other one.
+// The lookups of one evaluation that reach two connections are asked at the same time: a healthy pair costs the longer
+// of the two round trips, not their sum; a stalled connection costs its own bound and leaves the answer of the other.
 func TestViewContains_ConnectionsAtTheSameTime(t *testing.T) {
 	t.Parallel()
 
@@ -158,9 +162,9 @@ func TestViewContains_ConnectionsAtTheSameTime(t *testing.T) {
 	tests := []struct {
 		name       string
 		delays     [2]time.Duration
-		stalled    int // 1 + index, 0 for none
 		cancelAt   time.Duration
 		wantWaited time.Duration
+		stalled    int // 1 + index, 0 for none
 		wantC1     segment.State
 		wantC0     segment.State
 		wantErr    bool
@@ -191,6 +195,7 @@ func TestViewContains_ConnectionsAtTheSameTime(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				stores := newStores(2, 0)
 				stores["c0"].delay, stores["c1"].delay = tt.delays[0], tt.delays[1]
+
 				for _, store := range stores {
 					t.Cleanup(func() { close(store.release) })
 				}
@@ -201,9 +206,12 @@ func TestViewContains_ConnectionsAtTheSameTime(t *testing.T) {
 				view := multiView(t, 2, &multiBinder{stores: stores, bound: bound})
 
 				// both ids are members of their segment
-				lookups := []segment.Lookup{{Segment: "s0", ID: findMember("s0")}, {Segment: "s2", ID: findMember("s2")}}
+				lookups := []segment.Lookup{
+					{Segment: "s0", ID: findMember("s0")}, {Segment: "s2", ID: findMember("s2")},
+				}
 
 				ctx := t.Context()
+
 				if tt.cancelAt > 0 {
 					var cancel context.CancelFunc
 
@@ -250,9 +258,46 @@ func TestViewContains_PanicOfOneConnection(t *testing.T) {
 	})
 }
 
+func tripsOf(stores map[string]*connStore) map[string]int64 {
+	out := map[string]int64{}
+	for name, store := range stores {
+		out[name] = store.trips.Load()
+	}
+
+	return out
+}
+
+// tripsSince is the connections whose round trips grew since before, with how much.
+func tripsSince(stores map[string]*connStore, before map[string]int64) map[string]int64 {
+	out := map[string]int64{}
+
+	for name, store := range stores {
+		if grown := store.trips.Load() - before[name]; grown != 0 {
+			out[name] = grown
+		}
+	}
+
+	return out
+}
+
+// randomCase is the lookups of one case of the differential test, each with an id of its own (so no cache answers), and
+// the connections that they reach.
+func randomCase(rng *rand.Rand, number, conns int) ([]segment.Lookup, map[string]int64) {
+	lookups := make([]segment.Lookup, 1+rng.IntN(6))
+	reached := map[string]int64{}
+
+	for k := range lookups {
+		seg := rng.IntN(2 * conns)
+		lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", seg), ID: fmt.Sprintf("u%d-%d", number, k)}
+		reached[fmt.Sprintf("c%d", seg/2)] = 1
+	}
+
+	return lookups, reached
+}
+
 // The answer of the concurrent path is the answer of the lookups taken one connection at a time: random lookups over
-// two or three connections, every case with its own ids (so no cache answers), one round trip for each connection that
-// the case reaches and none for the others.
+// two or three connections, every case with its own ids, one round trip for each connection that the case reaches and
+// none for the others.
 func TestViewContains_DifferentialAgainstTheModel(t *testing.T) {
 	t.Parallel()
 
@@ -267,31 +312,17 @@ func TestViewContains_DifferentialAgainstTheModel(t *testing.T) {
 
 				var wrong, badTrips int
 
-				for n := range 2000 {
-					lookups := make([]segment.Lookup, 1+rng.IntN(6))
-					reached := map[string]int{}
+				for number := range 2000 {
+					lookups, reached := randomCase(rng, number, conns)
+					before := tripsOf(stores)
+					err := view.Contains(t.Context(), lookups)
 
-					for k := range lookups {
-						seg := rng.IntN(2 * conns)
-						lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", seg), ID: fmt.Sprintf("u%d-%d", n, k)}
-						reached[fmt.Sprintf("c%d", seg/2)] = 1
-					}
-
-					before := map[string]int64{}
-					for name, s := range stores {
-						before[name] = s.trips.Load()
-					}
-
-					want := wantStates(lookups)
-
-					if err := view.Contains(t.Context(), lookups); err != nil || !assert.ObjectsAreEqual(want, statesOf(lookups)) {
+					if err != nil || !assert.ObjectsAreEqual(wantStates(lookups), statesOf(lookups)) {
 						wrong++
 					}
 
-					for name, s := range stores {
-						if s.trips.Load()-before[name] != int64(reached[name]) {
-							badTrips++
-						}
+					if !assert.ObjectsAreEqual(reached, tripsSince(stores, before)) {
+						badTrips++
 					}
 				}
 
@@ -301,7 +332,6 @@ func TestViewContains_DifferentialAgainstTheModel(t *testing.T) {
 		})
 	}
 }
-
 
 // BenchmarkViewContains is the cost of the lookups of one evaluation: on one connection (the common path) and on two,
 // with a round trip of a fixed time on each store (the delay is real time here).
@@ -317,7 +347,8 @@ func BenchmarkViewContains(b *testing.B) {
 		{name: "two connections 1ms", conns: 2, delay: time.Millisecond},
 	} {
 		b.Run(bench.name, func(b *testing.B) {
-			view := multiView(b, bench.conns, &multiBinder{stores: newStores(bench.conns, bench.delay), bound: time.Second})
+			binder := &multiBinder{stores: newStores(bench.conns, bench.delay), bound: time.Second}
+			view := multiView(b, bench.conns, binder)
 			lookups := make([]segment.Lookup, 2*bench.conns)
 
 			b.ReportAllocs()
@@ -334,20 +365,25 @@ func BenchmarkViewContains(b *testing.B) {
 }
 
 // The span of a batch whose lookup hit its bound has the status Error with the description "timeout" and the result
-// "timeout"; a batch that failed for another reason says "failed". The span of the request that holds it keeps its status:
-// a degraded answer is still a 200.
+// "timeout". The span of the request that holds it keeps its status: a degraded answer is still a 200.
 func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name            string
-		stall           bool
 		wantResult      string
-		wantStatus      codes.Code
 		wantDescription string
+		wantStatus      codes.Code
+		stall           bool
 	}{
-		{name: "the bound fired", stall: true, wantResult: "timeout", wantStatus: codes.Error, wantDescription: "timeout"},
-		{name: "answered", wantResult: "answered", wantStatus: codes.Unset},
+		{
+			name:            "the bound fired",
+			stall:           true,
+			wantResult:      "timeout",
+			wantStatus:      codes.Error,
+			wantDescription: "timeout",
+		},
+		{name: resultAnswered, wantResult: resultAnswered, wantStatus: codes.Unset},
 	}
 
 	for _, tt := range tests {
@@ -367,7 +403,10 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 					Binder: &multiBinder{stores: stores, bound: 10 * time.Millisecond}, Traced: true,
 					Tracing: tracing.Providers{TracerProvider: provider},
 				}
-				builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: table, Segments: env})
+				builder := flagruntime.NewBuilder(
+					newService(t),
+					flagruntime.BuilderOptions{SegmentStores: table, Segments: env},
+				)
 				built, err := builder.Build(
 					t.Context(), viewContent(t, segHeader+"  - name: s0\n    connection: c0\n    mode: lookup\n"),
 				)
