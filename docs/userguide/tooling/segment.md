@@ -40,6 +40,13 @@ dry run: nothing written
 | `stat` | Show whether the segment exists, its member count, version, time to live and the metadata |
 | `bump` | Announce the segment again: write its version key (relays read the set, or drop cached answers) and count the metadata up |
 
+`add` and `remove` read a big `--from` file as a stream: batches of `--batch-size` ids, `--concurrency` of them at once,
+and no lock while they run. Run the command again after a failure, every batch can be repeated.
+
+```shell
+semaphore-cli segment add --config relay.yaml --segments segments.yaml --segment vip --from vip-ids.txt --batch-size 5000 --concurrency 8 --verbose
+```
+
 `add`, `remove` and `bump` follow the mode of the segment, as the [Go package](../configure-flags/segments-sdk.md) does:
 
 - A `snapshot` segment with `version.key` is announced after the change: the version key gets a new value.
@@ -187,6 +194,8 @@ ACL SETUSER segwriter on ><password> ~semaphore:segment:* ~{semaphore:segment:* 
 | `--source-connection` | string | none | S3 connection to read from, when there is more than one |
 | `--max-objects` | int | `1000` | Most objects under an S3 prefix. More is an error |
 | `--batch-size` | int | `1000` | Ids in one write |
+| `--concurrency` | int | `4` | `add`, `remove`: batches written at once (not DynamoDB) |
+| `--verbose` | bool | `false` | `add`, `remove`: print counts for each batch before the totals (not DynamoDB) |
 | `--max-line-bytes` | int | `65536` | Longest line |
 | `--temp-ttl` | duration | `1h` | Life of the temporary key (the atomic swap); every batch renews it. The writer lock has its own life, see `--lock-ttl` |
 | `--lock-ttl` | duration | `1m` | `import`, `sync`, `add`, `remove`: life of the writer lock. The command renews it while it reads and writes, so a killed command blocks the segment for this long at most. One second or more: a smaller value is refused with `segments.ErrBadOptions` and nothing is written. The SDK option is `segments.WithLockTTL` |

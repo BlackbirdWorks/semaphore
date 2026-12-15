@@ -30,6 +30,7 @@ const (
 	idsXY       = "x\ny\n"
 	opWriteMeta = "WRITEMETA"
 	opApply     = "APPLY"
+	opPut       = "PUT"
 )
 
 // cutInput is the ids that a stream gives before it fails.
@@ -330,7 +331,7 @@ func TestRun_swapRecordsTheMetadata(t *testing.T) {
 func assertSwapRecords(t *testing.T, connect connectFunc) {
 	t.Helper()
 
-	big := "a\nb\nc\nd\ne\n"
+	big := idsFive
 
 	statOf := func() string {
 		got := runOn(t, connect, "", cmdArgs(cmdStat, segSnap)...)
@@ -445,7 +446,7 @@ func TestRun_hints(t *testing.T) {
 			wantFile: "hint_meta_not_written.txt",
 		},
 		{
-			name: "a change that was applied in part", inject: map[string]int{opApply: 1},
+			name: "a change that was applied in part", inject: map[string]int{opPut: 1},
 			args:     cmdArgs(cmdAdd, segFlags, "a"),
 			wantCode: helper.ExitTransport,
 			wantFile: "hint_applied_in_part.txt",

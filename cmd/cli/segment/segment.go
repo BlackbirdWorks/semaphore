@@ -48,15 +48,17 @@ func HelpVars() kong.Vars {
 			"added, removed and unchanged ids. The store decides in place or swap; a lookup segment is always in place",
 		"helpSegFrom": "File of ids, - for standard input, or s3://bucket/key " +
 			"(s3://bucket/prefix/ for every object under it)",
-		"helpSegConfig":  "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
-		"helpSegDoc":     "Segments file (YAML or JSON) that defines the segment; required",
-		"helpSegName":    "Name of the segment in the document",
-		"helpSegDebug":   "Log each step to stderr (counts only, never an id)",
-		"helpSegFormat":  "Input format: lines or csv",
-		"helpSegColumn":  "CSV column of the id, from 1",
-		"helpSegBatch":   "Ids of one SADD",
-		"helpSegMaxLine": "Longest line; a longer one is rejected",
-		"helpSegTTL":     "Life of the temporary key, refreshed by each batch",
+		"helpSegConfig":      "Bootstrap file with the connections (or SEMAPHORE_CONFIG)",
+		"helpSegDoc":         "Segments file (YAML or JSON) that defines the segment; required",
+		"helpSegName":        "Name of the segment in the document",
+		"helpSegDebug":       "Log each step to stderr (counts only, never an id)",
+		"helpSegFormat":      "Input format: lines or csv",
+		"helpSegColumn":      "CSV column of the id, from 1",
+		"helpSegBatch":       "Ids of one SADD",
+		"helpSegConcurrency": "Batches written at once (add and remove, not DynamoDB)",
+		"helpSegVerbose":     "Print one line group for each batch (add and remove, not DynamoDB)",
+		"helpSegMaxLine":     "Longest line; a longer one is rejected",
+		"helpSegTTL":         "Life of the temporary key, refreshed by each batch",
 		"helpSegLockTTL": "Life of the writer lock, renewed while the command works; " +
 			"a command that dies holds the segment this long (one second or more)",
 		"helpSegEmpty": "Accept an input with no id: the segment is emptied",
@@ -105,6 +107,8 @@ type session struct {
 	warn   io.Writer
 	// lockTTL is the life of the writer lock; zero means the default of the writer.
 	lockTTL time.Duration
+	// concurrency is how many batches of a streamed call run at once; zero means the default of the writer.
+	concurrency int
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {
@@ -475,6 +479,10 @@ func (s *session) writer(batch int) (*segments.Writer, error) {
 	}
 	if batch != 0 { // zero is the default; a negative size is refused by the writer
 		opts = append(opts, segments.WithBatchSize(batch))
+	}
+
+	if s.concurrency != 0 {
+		opts = append(opts, segments.WithConcurrency(s.concurrency)) // a bad number is refused by the writer
 	}
 
 	if s.lockTTL != 0 {

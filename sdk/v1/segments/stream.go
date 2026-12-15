@@ -172,7 +172,9 @@ func (r *run) endStream(ctx context.Context, runErr error) error {
 		return runErr
 	}
 
-	if err != nil && r.rep.Added+r.rep.Removed > 0 {
+	told := errors.Is(err, ErrNotAnnounced) || errors.Is(err, ErrMetaNotWritten) // the error already says so
+
+	if err != nil && r.rep.Added+r.rep.Removed > 0 && !told {
 		return fmt.Errorf("%w: %w", ErrNotAnnounced, err)
 	}
 
