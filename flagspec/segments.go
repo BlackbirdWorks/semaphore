@@ -63,7 +63,7 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	// Connection names a connection of the relay bootstrap file: a dynamic segment.
 	Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
 	// Members are the members of a static segment. An empty list is a static segment with no member.
-	Members MemberList `json:"members,omitempty" yaml:"members,omitempty"`
+	Members MemberList `json:"members,omitzero" yaml:"members,omitempty"`
 	// Mode is "snapshot" (default) or "lookup" (dynamic only).
 	Mode string `json:"mode,omitempty" yaml:"mode,omitempty"`
 	// Key is the key of the set (layout set) or the prefix of the member keys (layout keys) in the store.
