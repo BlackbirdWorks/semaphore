@@ -51,11 +51,11 @@ func midReadMember(key string) bool {
 type midReadStub struct {
 	cancels map[string]context.CancelFunc
 	address string
+	// lost is the error of the first whole reply that did not answer.
+	lost atomic.Value
 	// halves counts the replies that were cut in two, by the mode of the lookup (the index of mode, see modeOf).
 	halves   [3]atomic.Int64
 	accepted atomic.Int64
-	// lost is the error of the first whole reply that did not answer.
-	lost atomic.Value
 	mu       sync.Mutex
 }
 
@@ -250,8 +250,9 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 
 	stub := newMidReadStub(t)
 	client := redis.NewClient(&redis.Options{
-		Addr: stub.address, PoolSize: poolSize, PipelinePoolSize: poolSize, ContextTimeoutEnabled: true, Protocol: 2,
-		DialTimeout: clientPatience, ReadTimeout: clientPatience, WriteTimeout: clientPatience, PoolTimeout: clientPatience,
+		Addr: stub.address, PoolSize: poolSize, PipelinePoolSize: poolSize, ContextTimeoutEnabled: true,
+		Protocol: 2, DialTimeout: clientPatience, ReadTimeout: clientPatience, WriteTimeout: clientPatience,
+		PoolTimeout: clientPatience,
 	})
 
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
