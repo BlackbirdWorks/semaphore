@@ -49,10 +49,10 @@ func midReadMember(key string) bool {
 // follows when the cancel has returned), "d" the deadline of the call ends and the client reacts (it drops the
 // connection, or it sends its next command on it: the rest follows then), "n" no event, the reply is whole.
 type midReadStub struct {
+	// lost is the error of the first whole reply that did not answer.
+	lost    atomic.Value
 	cancels map[string]context.CancelFunc
 	address string
-	// lost is the error of the first whole reply that did not answer.
-	lost atomic.Value
 	// halves counts the replies that were cut in two, by the mode of the lookup (the index of mode, see modeOf).
 	halves   [3]atomic.Int64
 	accepted atomic.Int64
