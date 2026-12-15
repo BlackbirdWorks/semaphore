@@ -20,6 +20,16 @@ Without an `ops` listener, an ops-only path on the main listener answers `404`, 
 The relay logs one `INFO` line at start that names what is not served. The API document is served by the ops listener
 and describes both listeners, the health and the probes included.
 
+### Browsers
+
+The main listener answers a page of any origin: any origin may read the answers (no cookies or credentials are
+granted), a preflight is answered, and a script may read the response headers `ETag` (send it back in `If-None-Match`
+on the next bulk evaluation to get a `304`) and `Retry-After` (the delay of a stream that the replica refuses) besides
+the ones every browser can read. The `ops` listener has no CORS rules at all: no answer of it, a preflight included,
+carries an `Access-Control-*` header, so a page on another origin can not read the metrics, the info or the profiler
+of a relay that the visitor's browser reaches. The Swagger UI of the `ops` listener calls the listener from its own
+origin, so it works as before.
+
 ### Main listener: client APIs
 
 | Method and path                         | Usage                                                                  |

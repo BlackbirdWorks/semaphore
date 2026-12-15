@@ -31,6 +31,10 @@ The legacy API is the one of the earlier relay proxy that existing clients call.
 
 An evaluation body is at most 1 MiB. A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
+A web page of any origin can call the main listener (no cookies are granted). A script can read `ETag` (send it back
+in `If-None-Match` to get a `304` from a bulk evaluation) and `Retry-After` (on a stream the replica refuses with `503`)
+besides the headers every browser can read.
+
 ## Change streams
 
 A client can follow flag changes instead of polling. The key selects the flag set, so open one connection for each
@@ -61,6 +65,10 @@ parameter. A server-sent event carries an `id`. After a reconnect, send it as `L
 | `GET /health`, `/livez`, `/readyz`, `/startupz` | The same probes as on the main listener | None |
 
 Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
+
+The ops listener sends no CORS headers: a web page on another origin can not read its answers, so a page on any website
+can not read `/metrics`, `/info` or the profiler of a relay that the visitor's browser can reach. Call it from `curl`,
+a scraper or the Swagger UI the listener serves itself.
 
 ```shell
 curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" http://localhost:1032/admin/v1/retriever/refresh

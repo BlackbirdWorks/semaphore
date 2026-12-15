@@ -40,7 +40,8 @@ import (
 //     carries them, the 500 of a recovered panic included;
 //  6. the HTTP metrics (API listener only);
 //  7. CORS (the library's, see [browserPolicy]; it answers the preflight requests, so these are logged, traced and
-//     counted too, and it is outside the recovery, so the 500 of a panic carries the grant);
+//     counted too, and it is outside the recovery, so the 500 of a panic carries the grant). The main listener only:
+//     the ops listener has no CORS layer at all;
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
 //     above (access log, spans, metrics) then see like any other 500. A panic after the response started cannot be
 //     answered: the recovery logs it and raises http.ErrAbortHandler, so the connection is aborted and the client
@@ -60,14 +61,18 @@ import (
 // The health and probe endpoints of the main listener are not traced; the access log and
 // the HTTP metrics see them like any request (the access log skips /health unless the debug level is on).
 //
-// The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced).
+// The ops listener has the same chain without the CORS layer, with the tracing of the admin API only (the other
+// endpoints are not traced).
 // The authentication and the ETag are per route: they are middleware of the operations.
 
-// browserPolicy is the CORS policy of both listeners: any origin may read the answers (no credentials are granted, so
-// that is safe), a preflight is answered for the methods the API uses and for the headers the browser asks for (names
-// that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer carries no
-// Access-Control-Max-Age. The policy is a constant; [New] builds the middleware of it once and returns the refusal of
-// the library, if there ever is one.
+// browserPolicy is the CORS policy of the main listener. The ops listener has none: no web page has a reason to call
+// it, and a grant would let a page on any website read /metrics, /info and the profiler of a relay that the
+// visitor's browser can reach. Any origin may read the answers (no credentials are granted, so that is safe). A
+// script may read the headers ETag (the validator of a bulk evaluation, sent back as If-None-Match) and Retry-After
+// (the delay of a refused stream) besides the safelisted ones: an explicit list, never `*`. A preflight is answered
+// for the methods the API uses and for the headers the browser asks for (names that are not valid tokens, more than
+// 64 of them or more than 4 KiB are refused), and the answer carries no Access-Control-Max-Age. The policy is a
+// constant; [New] builds the middleware of it once and returns the refusal of the library, if there ever is one.
 func browserPolicy() []cors.Option {
 	return []cors.Option{
 		cors.WithAnyOrigin(),
@@ -75,6 +80,7 @@ func browserPolicy() []cors.Option {
 			http.MethodGet, http.MethodHead, http.MethodPut, http.MethodPatch, http.MethodPost, http.MethodDelete,
 		),
 		cors.WithAnyHeader(),
+		cors.WithExposeHeaders("ETag", "Retry-After"),
 		cors.WithMaxAge(0),
 	}
 }
@@ -336,7 +342,8 @@ func (s *Server) httpMetrics() middleware.Func {
 }
 
 // monitoringChain wraps the mux of the ops listener: the request log, the access log, the HTTP metrics (the admin
-// API is measured there), the CORS rules and the recovery of a panic.
+// API is measured there) and the recovery of a panic. No CORS: a browser has no reason to call this listener, and
+// the Swagger UI it serves calls it from its own origin.
 func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
 	var chain []middleware.Func
 	if s.tracingEnabled() {
@@ -354,5 +361,5 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, s.browser, s.recovery(metric.ListenerOps))...)
+	return middleware.Chain(mux, append(chain, s.recovery(metric.ListenerOps))...)
 }

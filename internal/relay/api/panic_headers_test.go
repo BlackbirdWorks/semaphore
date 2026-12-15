@@ -3,6 +3,7 @@ package api_test
 import (
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -49,9 +50,18 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	tests := []struct {
 		name string
 		path string
+		// cors is the CORS headers of the listener: the ops listener has none.
+		cors http.Header
 		ops  bool
 	}{
-		{name: "main listener", path: streamV1Sse},
+		{
+			name: "main listener", path: streamV1Sse,
+			cors: http.Header{
+				"Access-Control-Allow-Origin":   {"*"},
+				"Access-Control-Expose-Headers": {"ETag, Retry-After"},
+				"Vary":                          {protocol.HeaderOrigin},
+			},
+		},
 		{name: "ops listener", path: healthPath, ops: true},
 	}
 
@@ -102,16 +112,16 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 				assert.Equal(t, strconv.Itoa(len(body)), resp.Header.Get("Content-Length"), "the length of the body")
 
 				resp.Header.Del("Date")
-				assert.Equal(t, http.Header{
-					"Access-Control-Allow-Origin": {"*"},
-					"Cache-Control":               {"no-store"},
-					"Content-Length":              {"36"},
-					"Content-Type":                {"application/json"},
-					"Vary":                        {protocol.HeaderOrigin},
-					"X-Content-Type-Options":      {"nosniff"},
-					"X-Gofeatureflag-Version":     {version},
-					"X-Semaphore-Version":         {version},
-				}, resp.Header)
+				want := http.Header{
+					"Cache-Control":           {"no-store"},
+					"Content-Length":          {"36"},
+					"Content-Type":            {"application/json"},
+					"X-Content-Type-Options":  {"nosniff"},
+					"X-Gofeatureflag-Version": {version},
+					"X-Semaphore-Version":     {version},
+				}
+				maps.Copy(want, tt.cors)
+				assert.Equal(t, want, resp.Header)
 			}
 
 			assert.Equal(t, []bool{false, true}, reused, "the connection serves the next request")
