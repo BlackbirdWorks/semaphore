@@ -99,6 +99,13 @@ func (b *multiBinder) Bind(
 func multiView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmentruntime.View {
 	tb.Helper()
 
+	return multiViewEnv(tb, conns, &segmentruntime.Env{Binder: binder})
+}
+
+// multiViewEnv is [multiView] with the whole environment of the segments (to trace, for one).
+func multiViewEnv(tb testing.TB, conns int, env *segmentruntime.Env) *segmentruntime.View {
+	tb.Helper()
+
 	doc := append(make([]string, 0, 1+2*conns), segHeader)
 	table := segmentruntime.StoreTable{}
 
@@ -112,7 +119,7 @@ func multiView(tb testing.TB, conns int, binder segmentruntime.Binder) *segmentr
 	}
 
 	builder := flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{
-		SegmentStores: table, Segments: &segmentruntime.Env{Binder: binder},
+		SegmentStores: table, Segments: env,
 	})
 
 	built, err := builder.Build(context.Background(), viewContent(tb, strings.Join(doc, "")))
