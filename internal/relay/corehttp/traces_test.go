@@ -1,11 +1,11 @@
 package corehttp_test
 
 import (
-	"slices"
 	"bufio"
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,9 +179,10 @@ func webSocket(t *testing.T, rig *v2, traceparent string) int {
 	return resp.StatusCode
 }
 
-// Every request that the relay answers has one server span, whatever its answer: the span is a new trace that links the incoming
-// traceparent (a caller is untrusted), its name is the route pattern (never a flag key), and its status is the status of the answer. A request
-// that the relay answers from its own memory (a 304, a static segment) is traced like any other, and calls no store.
+// Every request that the relay answers has one server span, whatever its answer: the span is a new trace that links
+// the incoming traceparent (the caller is untrusted), its name is the route pattern (never a flag key), and its status
+// is the status of the answer. A request that the relay answers from its own memory (a 304, a static segment) is
+// traced like any other, and calls no store.
 func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 	t.Parallel()
 

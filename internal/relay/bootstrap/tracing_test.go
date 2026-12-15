@@ -20,7 +20,7 @@ func TestTracing_TrustCaller(t *testing.T) {
 		wantError bool
 	}{
 		{name: "left out", doc: "version: 2\n"},
-		{name: "off", doc: "version: 2\nobservability: {tracing: {trustCaller: false}}\n"},
+		{name: "disabled", doc: "version: 2\nobservability: {tracing: {trustCaller: false}}\n"},
 		{name: "on", doc: "version: 2\nobservability: {tracing: {trustCaller: true}}\n", want: true},
 		{name: "a string", doc: "version: 2\nobservability: {tracing: {trustCaller: \"yes\"}}\n", wantError: true},
 	}

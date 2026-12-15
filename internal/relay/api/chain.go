@@ -68,9 +68,7 @@ import (
 // that are not valid tokens, more than 64 of them or more than 4 KiB are refused), and the answer carries no
 // Access-Control-Max-Age. The policy is a constant: the library refuses a configuration at construction only, and this
 // one is valid.
-var browserAccess = newBrowserAccess()
-
-func newBrowserAccess() middleware.Func {
+func browserAccess() middleware.Func {
 	handler, err := cors.Handler(
 		cors.WithAnyOrigin(),
 		cors.WithMethods(
@@ -310,7 +308,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, browserAccess, s.recovery(metric.ListenerAPI))...)
+	return middleware.Chain(mux, append(chain, browserAccess(), s.recovery(metric.ListenerAPI))...)
 }
 
 // httpMetrics is the middleware of the HTTP metrics, shared by the listeners (the collectors register once), nil
@@ -361,5 +359,5 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		chain = append(chain, httpMetrics)
 	}
 
-	return middleware.Chain(mux, append(chain, browserAccess, s.recovery(metric.ListenerOps))...)
+	return middleware.Chain(mux, append(chain, browserAccess(), s.recovery(metric.ListenerOps))...)
 }

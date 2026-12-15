@@ -63,7 +63,12 @@ func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, e
 
 	_ = resp.Body.Close()
 
-	return s.Source.Refresh(ctx)
+	result, err := s.Source.Refresh(ctx)
+	if err != nil {
+		return result, fmt.Errorf("refresh: %w", err)
+	}
+
+	return result, nil
 }
 
 // trustRig is a relay behind a real HTTP server, with an in-memory span recorder and a downstream server that records
@@ -124,8 +129,8 @@ func callerHeaders(key string) http.Header {
 	return header
 }
 
-// serverSpan is the one ended server span, waited for.
-func (r *trustRig) serverSpan(t *testing.T) sdktrace.ReadOnlySpan {
+// serverSpans waits for the ended server spans of the rig, and requires exactly one.
+func (r *trustRig) serverSpans(t *testing.T) []sdktrace.ReadOnlySpan {
 	t.Helper()
 
 	var found []sdktrace.ReadOnlySpan
@@ -143,7 +148,7 @@ func (r *trustRig) serverSpan(t *testing.T) sdktrace.ReadOnlySpan {
 	}, waitBound, tracePoll, "the request has a server span")
 	require.Len(t, found, 1, "exactly one server span")
 
-	return found[0]
+	return found
 }
 
 func clientAddress(span sdktrace.ReadOnlySpan) string {
@@ -164,9 +169,9 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		wantClient  string
 		trustCaller bool
 		ops         bool
-		wantClient  string
 	}{
 		{name: "main listener untrusted caller", wantClient: peer},
 		{name: "main listener trusted caller", trustCaller: true, wantClient: lastForwarded},
@@ -188,7 +193,7 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			code, _, _ := do(t, http.MethodPost, target, plainBody, callerHeaders(key))
 			require.Equal(t, http.StatusOK, code)
 
-			server := rig.serverSpan(t)
+			server := rig.serverSpans(t)[0]
 			assert.Equal(t, tt.wantClient, clientAddress(server), "the address of the client")
 
 			if tt.trustCaller {
@@ -217,7 +222,7 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			}
 
 			sent := down.header.Get("Traceparent")
-			assert.Contains(t, sent, server.SpanContext().TraceID().String(), "the call is in the trace of the server span")
+			assert.Contains(t, sent, server.SpanContext().TraceID().String(), "the call is in the trace of the server")
 
 			if tt.trustCaller {
 				assert.Equal(t, callerBaggage, down.header.Get("Baggage"), "the baggage of the caller flows")

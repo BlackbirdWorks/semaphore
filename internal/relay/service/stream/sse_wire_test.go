@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/nosniff"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/huma-middleware/middleware/nosniff"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
