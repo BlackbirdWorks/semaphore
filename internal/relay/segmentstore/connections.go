@@ -114,29 +114,43 @@ type Connections struct {
 }
 
 type connection struct {
-	accelerator     func() segment.AcceleratorStatus
-	reconnects      func() segment.Reconnects
-	owner           *Connections
-	dial            Dialer
-	handle          atomic.Pointer[handleBox]
-	callStart       atomic.Pointer[time.Time]
-	gaveUp          chan struct{}
-	initClass       func(error) connectcheck.Class
-	first           chan struct{}
-	kind            string
-	name            string
-	endpoint        string
-	check           storeCheck
-	wait            time.Duration
-	dialBound       time.Duration
-	gaveUpOnce      sync.Once
-	firstOnce       sync.Once
-	closeMu         sync.Mutex
-	failed          atomic.Bool
-	stuckLogged     atomic.Bool
-	dialing         atomic.Bool
-	calling         atomic.Bool
-	needed          atomic.Bool
+	// accelerator reads the state of the cache in front of the store, nil for none.
+	accelerator func() segment.AcceleratorStatus
+	// reconnects reads the counts of the background reconnects, nil for none.
+	reconnects func() segment.Reconnects
+	owner      *Connections
+	dial       Dialer
+	handle     atomic.Pointer[handleBox]
+	// callStart is when the running dialer call started.
+	callStart atomic.Pointer[time.Time]
+	// gaveUp is closed when a lookup has waited its bound for the first dial: nobody waits for it any more.
+	gaveUp    chan struct{}
+	initClass func(error) connectcheck.Class
+	// first is closed when the first dial of the connection ended, with a client or with an error. A lookup that
+	// finds the connection not connected waits for it, and only until it is closed: once the first dial has ended,
+	// connected or failed, nobody waits any more.
+	first    chan struct{}
+	kind     string
+	name     string
+	endpoint string
+	check    storeCheck
+	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
+	wait time.Duration
+	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
+	dialBound  time.Duration
+	gaveUpOnce sync.Once
+	firstOnce  sync.Once
+	closeMu    sync.Mutex
+	failed     atomic.Bool
+	// stuckLogged is true once the warning for the running dialer call is written.
+	stuckLogged atomic.Bool
+	dialing     atomic.Bool
+	// calling is true while a call of the dialer is running, even one that its attempt gave up on: a dialer that
+	// ignores its context is called again only after it returned, so a blackholed store holds one goroutine, not one
+	// for each retry.
+	calling atomic.Bool
+	needed  atomic.Bool
+	// metaForUncached is true when the store has a cache of its own (see [Plan.MetaForUncached]).
 	metaForUncached bool
 	closed          bool
 }

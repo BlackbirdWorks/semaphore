@@ -31,13 +31,22 @@ var ErrNotUsed = errors.New("nothing uses the connection")
 
 // Target is one connection to check.
 type Target struct {
-	Check    func(ctx context.Context) error
-	After    func() []slog.Attr
-	Name     string
-	Kind     string
+	// Check is the cheapest authenticated read-only round trip of the kind, through the client the relay uses. It must
+	// honour its context. Nil means the kind has no safe check: the connection is reported as skipped.
+	Check func(ctx context.Context) error
+	// After (optional) gives attributes that are known only when the check ended (what was bound meanwhile); they follow
+	// the others in the line. Never a secret.
+	After func() []slog.Attr
+	// Name is the name in the bootstrap file, Kind its type.
+	Name string
+	Kind string
+	// Endpoint is host:port, or the bucket and the region: built from typed fields, never a URL with credentials.
 	Endpoint string
-	Attrs    []slog.Attr
-	Bound    time.Duration
+	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
+	// proves; they come first in every line of the target. Never a secret.
+	Attrs []slog.Attr
+	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
+	Bound time.Duration
 }
 
 // Result is the outcome of one check.

@@ -39,12 +39,23 @@ type Env struct {
 
 // Plan is how one connection is connected and bounded.
 type Plan struct {
-	Dial            Dialer
-	Accelerator     func() segment.AcceleratorStatus
-	Reconnects      func() segment.Reconnects
-	InitClass       func(error) connectcheck.Class
-	Endpoint        string
-	DialBound       time.Duration
-	LookupBound     time.Duration
+	// Dial connects the connection. Nil means that the connection cannot be dialled.
+	Dial Dialer
+	// Accelerator (optional) reads the state of the cache in front of the store of the connection (DAX for DynamoDB):
+	// /info and the metrics show it. A kind that has no such concept leaves it nil. It must be cheap and safe for
+	// concurrent use.
+	Accelerator func() segment.AcceleratorStatus
+	// Reconnects (optional) reads the counts of the background reconnects of the connection: the metrics show them. A kind
+	// that does not reopen a lost connection itself leaves it nil. It must be cheap and safe for concurrent use.
+	Reconnects func() segment.Reconnects
+	InitClass  func(error) connectcheck.Class
+	Endpoint   string
+	// DialBound ends a dial attempt that does not return. Zero means [dialkit.DefaultDialBound].
+	DialBound time.Duration
+	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means
+	// [bootstrap.DefaultLookupTimeout].
+	LookupBound time.Duration
+	// MetaForUncached is true for a connection whose store has a cache of its own: see
+	// [segment.StoreCapabilities.MetaForUncached].
 	MetaForUncached bool
 }
