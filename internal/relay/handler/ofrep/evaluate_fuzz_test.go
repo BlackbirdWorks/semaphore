@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -200,7 +201,10 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 func assertReasonsInEnum(t *testing.T, answer []byte, bulk bool) {
 	t.Helper()
 
-	enum := []string{"STATIC", "TARGETING_MATCH", "SPLIT", "DISABLED", "UNKNOWN"}
+	enum := []string{
+		flagdef.ReasonStatic, flagdef.ReasonTargetingMatch, flagdef.ReasonSplit, flagdef.ReasonDisabled,
+		flagdef.ReasonUnknown,
+	}
 
 	type item struct {
 		Reason    string `json:"reason"`
@@ -224,7 +228,7 @@ func assertReasonsInEnum(t *testing.T, answer []byte, bulk bool) {
 
 	for _, entry := range many.Flags {
 		if entry.ErrorCode != "" {
-			assert.Equal(t, "ERROR", entry.Reason, "answer: %s", answer)
+			assert.Equal(t, flagdef.ReasonError, entry.Reason, "answer: %s", answer)
 
 			continue
 		}
