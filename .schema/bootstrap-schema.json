@@ -3635,6 +3635,9 @@
                         ""
                     ]
                 },
+                "trustCaller": {
+                    "type": "boolean"
+                },
                 "spanAttributes": {
                     "$ref": "#/$defs/SpanAttributes"
                 }

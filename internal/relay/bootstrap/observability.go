@@ -39,6 +39,12 @@ type Tracing struct {
 	ServiceName string `json:"serviceName,omitempty" validate:"-" yaml:"serviceName,omitempty"`
 	// Sampler is the trace sampler; left out, OTEL_TRACES_SAMPLER applies, then parentbased_always_on.
 	Sampler string `json:"sampler,omitempty" validate:"omitempty,oneof=always_on always_off traceidratio parentbased_always_on parentbased_always_off parentbased_traceidratio" yaml:"sampler,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// TrustCaller makes the server spans join the trace of the caller: the incoming traceparent is the parent, the
+	// tracestate and the baggage are taken, and the client is the right-most X-Forwarded-For entry. Off by default: a
+	// caller on the internet is untrusted, its traceparent is a span link of a new trace, its tracestate and baggage
+	// are dropped and the client is the connection peer. Turn it on when a gateway or mesh that you control sets these
+	// headers and the relay is reachable through it only.
+	TrustCaller bool `json:"trustCaller,omitzero" validate:"-" yaml:"trustCaller,omitempty"`
 	// SpanAttributes are what the evaluation spans carry besides their own attributes: request headers
 	// (http.request.header.<lowercase name>) and keys of the flag metadata (flagEvaluation.metadata.<key>). A flag
 	// can add its own entries to these. Read when the relay starts.

@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/huma-middleware/middleware/nosniff"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -44,7 +44,7 @@ func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID st
 	t.Helper()
 
 	// the NoSniff middleware of the listeners is the one place that sets X-Content-Type-Options
-	srv := httptest.NewServer(middleware.NoSniff()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(nosniff.Handler()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if state != nil {
 			r = r.WithContext(stream.ContextWithState(r.Context(), state))
 		}

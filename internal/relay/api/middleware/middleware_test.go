@@ -433,62 +433,6 @@ func TestVersionHeader(t *testing.T) {
 	}
 }
 
-func TestCORS(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		headers     map[string]string
-		name        string
-		method      string
-		wantOrigin  string
-		wantMethods string
-		wantHeaders string
-		wantStatus  int
-	}{
-		{name: "no origin", method: http.MethodGet, wantStatus: http.StatusOK},
-		{
-			name:       "simple request",
-			method:     http.MethodGet,
-			headers:    map[string]string{protocol.HeaderOrigin: httpsAExample},
-			wantStatus: http.StatusOK,
-			wantOrigin: "*",
-		},
-		{
-			name:   "options without request method",
-			method: http.MethodOptions,
-			headers: map[string]string{
-				protocol.HeaderOrigin: httpsAExample,
-			},
-			wantStatus: http.StatusOK,
-			wantOrigin: "*",
-		},
-		{
-			name: "preflight", method: http.MethodOptions, headers: map[string]string{
-				protocol.HeaderOrigin: httpsAExample, "Access-Control-Request-Method": "POST",
-				"Access-Control-Request-Headers": headerLower,
-			}, wantStatus: http.StatusNoContent, wantOrigin: "*", wantMethods: "GET,HEAD,PUT,PATCH,POST,DELETE",
-			wantHeaders: headerLower,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/", nil)
-			for k, v := range tt.headers {
-				req.Header.Set(k, v)
-			}
-
-			rec := serve(middleware.CORS()(newOK()), req)
-			assert.Equal(t, tt.wantStatus, rec.Code)
-			assert.Equal(t, tt.wantOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
-			assert.Equal(t, tt.wantMethods, rec.Header().Get("Access-Control-Allow-Methods"))
-			assert.Equal(t, tt.wantHeaders, rec.Header().Get("Access-Control-Allow-Headers"))
-			assert.Contains(t, rec.Header().Values("Vary"), protocol.HeaderOrigin)
-		})
-	}
-}
-
 // TestDeprecatedAlias checks the headers that point to the replacement of a deprecated endpoint.
 func TestDeprecatedAlias(t *testing.T) {
 	t.Parallel()
@@ -550,40 +494,6 @@ func TestChain(t *testing.T) {
 				httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil),
 			)
 			assert.Equal(t, tt.want, order.String())
-		})
-	}
-}
-
-func TestNoSniff(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		handler    http.Handler
-		name       string
-		wantStatus int
-	}{
-		{name: "not found", handler: http.NotFoundHandler(), wantStatus: http.StatusNotFound},
-		{
-			name:       "a handler that writes nothing",
-			handler:    http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
-			wantStatus: http.StatusOK,
-		},
-		{name: "a handler that writes a body", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, "{}")
-		}), wantStatus: http.StatusOK},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			rec := httptest.NewRecorder()
-			middleware.NoSniff()(
-				tt.handler,
-			).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
-
-			assert.Equal(t, tt.wantStatus, rec.Code)
-			assert.Equal(t, protocol.NoSniff, rec.Header().Get(protocol.HeaderContentTypeOptions))
 		})
 	}
 }
