@@ -366,6 +366,7 @@ type Inflight struct {
 	start   time.Time
 	accs    segAccs
 	obs     CallObservation
+	tally   *Tally
 }
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
@@ -401,6 +402,7 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 	if err == nil && waits(pend) {
 		return &Inflight{
 			res: r, start: start, lookups: lookups, pend: pend, refusal: refusal, obs: obs, accs: accs,
+			tally: tallyOf(ctx),
 		}, nil
 	}
 
@@ -409,8 +411,8 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 		err = refusal
 	}
 
-	if r.observer != nil {
-		r.report(lookups, &obs, &accs, err, start)
+	if tally := tallyOf(ctx); r.observer != nil || tally != nil {
+		r.report(lookups, &obs, &accs, err, start, tally)
 	}
 
 	return nil, err
@@ -428,8 +430,8 @@ func (in *Inflight) Wait(ctx context.Context) error {
 		err = in.refusal
 	}
 
-	if in.res.observer != nil {
-		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start)
+	if in.res.observer != nil || in.tally != nil {
+		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start, in.tally)
 	}
 
 	return err
@@ -1438,7 +1440,9 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 	}
 }
 
-func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time) {
+func (r *Resolver) report(
+	lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time, tally *Tally,
+) {
 	for i := range lookups {
 		if lookups[i].State == segment.Unknown {
 			obs.Unknown++
@@ -1447,6 +1451,10 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	}
 
 	for i := range accs.n {
+		if r.observer == nil {
+			break
+		}
+
 		acc := &accs.items[i]
 		r.observer.ObserveSegment(SegmentObservation{
 			Segment: acc.name, Lookups: acc.lookups, Hits: acc.hits, Misses: acc.misses,
@@ -1457,7 +1465,14 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
-	r.observer.ObserveCall(*obs)
+
+	if tally != nil {
+		tally.add(obs)
+	}
+
+	if r.observer != nil {
+		r.observer.ObserveCall(*obs)
+	}
 }
 
 // prepare answers what the cache has, and sends the rest to the store: it joins the flights that exist, opens the
