@@ -263,8 +263,20 @@ func replyOnly(cfg *Config, err error) error {
 		return &replyError{prefix: cfg.ReplyPrefix, code: srv.code}
 	}
 
-	return cfg.ErrUnavailable
+	return &unavailable{base: cfg.ErrUnavailable, cause: err}
 }
+
+// unavailable is [Config.ErrUnavailable] with the error that caused it kept for [errors.Is] and [errors.As] only: its
+// text is the text of the base, so no address or message of the client reaches a log or a reply, and a caller that reads
+// the class of the failure (refused, dns, tls, timeout) still can.
+type unavailable struct {
+	base  error
+	cause error
+}
+
+func (u *unavailable) Error() string { return u.base.Error() }
+
+func (u *unavailable) Unwrap() []error { return []error{u.base, u.cause} }
 
 func refusedForGood(code string) bool {
 	switch code {
