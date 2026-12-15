@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -47,6 +48,8 @@ type Plan struct {
 	// Reconnects (optional) reads the counts of the background reconnects of the connection: the metrics show them. A kind
 	// that does not reopen a lost connection itself leaves it nil. It must be cheap and safe for concurrent use.
 	Reconnects func() segment.Reconnects
+	InitClass  func(error) connectcheck.Class
+	Endpoint   string
 	// DialBound ends a dial attempt that does not return. Zero means [dialkit.DefaultDialBound].
 	DialBound time.Duration
 	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means

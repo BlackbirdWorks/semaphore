@@ -316,8 +316,8 @@ func newDepsIn(t *testing.T, opts bootstrap.LoadOptions, bubble bool) (*relaycor
 	}
 
 	return &relaycore.Deps{
-		Scheduler: harness.sched,
-		Secrets:   opts,
+		Scheduler: harness.sched, NoConnectionChecks: bubble,
+		Secrets: opts,
 		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager {
 			return harness.exports
 		},

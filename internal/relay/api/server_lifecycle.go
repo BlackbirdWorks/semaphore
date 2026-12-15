@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/tlscert"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -72,8 +71,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	}()
 
 	// one line at the start, always: whether OpenTelemetry is on, and how
-	described := s.otelService.Describe(&s.settings.Telemetry)
-	s.logger.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", opentelemetry.LogAttrs(&described)...)
+	s.otelService.LogStart(logctx.With(ctx, s.logger), &s.settings.Telemetry)
 
 	if s.startupStep != nil {
 		s.startupStep(ctx)

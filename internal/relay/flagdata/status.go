@@ -51,7 +51,17 @@ type Problem struct {
 	Kind ProblemKind `json:"-"`
 	// KeptPrevious tells that the flag set still serves its last good version.
 	KeptPrevious bool `json:"keptPrevious"`
+
+	// child is true for a file that a flag set file names (its File is the label of the set, then the file): its
+	// fallback is that of the file, the other files of the set are served.
+	child bool
+	// bytesRead is true for a problem of a flag set file that was read: the file named something that is not there.
+	bytesRead bool
 }
+
+// settles says whether a missing object may be one that a tool has not written yet: a flag file of a flag set file
+// that is there. The log waits for a second complete pass before it tells such a problem.
+func (p *Problem) settles() bool { return p.child || p.bytesRead }
 
 // ProblemKind is the cause of a [Problem], in a closed set: the wording of a reason may change while the cause stays.
 type ProblemKind string

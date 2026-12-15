@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
@@ -103,6 +104,8 @@ type Connections struct {
 	stopped       chan struct{}
 	timer         func(time.Duration) <-chan time.Time
 	startDeadline time.Time
+	// tracing are the providers of the client spans of a lookup that found no connection (see traceUnreached).
+	tracing tracing.Providers
 	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
 	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
 	dialers  ctxwait.Group
@@ -111,27 +114,30 @@ type Connections struct {
 }
 
 type connection struct {
-	// first is closed when the first dial of the connection ended, with a client or with an error. A lookup that
-	// finds the connection not connected waits for it, and only until it is closed: once the first dial has ended,
-	// connected or failed, nobody waits any more.
-	first chan struct{}
-	// gaveUp is closed when a lookup has waited its bound for the first dial: nobody waits for it any more.
-	gaveUp chan struct{}
-	owner  *Connections
-	dial   Dialer
-	handle atomic.Pointer[handleBox]
-	// callStart is when the running dialer call started.
-	callStart atomic.Pointer[time.Time]
 	// accelerator reads the state of the cache in front of the store, nil for none.
 	accelerator func() segment.AcceleratorStatus
 	// reconnects reads the counts of the background reconnects, nil for none.
 	reconnects func() segment.Reconnects
-	name       string
-	kind       string
-	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
-	dialBound time.Duration
+	owner      *Connections
+	dial       Dialer
+	handle     atomic.Pointer[handleBox]
+	// callStart is when the running dialer call started.
+	callStart atomic.Pointer[time.Time]
+	// gaveUp is closed when a lookup has waited its bound for the first dial: nobody waits for it any more.
+	gaveUp    chan struct{}
+	initClass func(error) connectcheck.Class
+	// first is closed when the first dial of the connection ended, with a client or with an error. A lookup that
+	// finds the connection not connected waits for it, and only until it is closed: once the first dial has ended,
+	// connected or failed, nobody waits any more.
+	first    chan struct{}
+	kind     string
+	name     string
+	endpoint string
+	check    storeCheck
 	// wait is the bound of the wait for the first dial: the lookupTimeout of the connection.
-	wait       time.Duration
+	wait time.Duration
+	// dialBound ends a dial attempt that does not return: timeouts.connect of the connection (see dialBound).
+	dialBound  time.Duration
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
@@ -176,6 +182,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	}
 
 	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets, Logger: opts.Logger}
+	out.tracing = env.Tracing
 
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
@@ -208,7 +215,10 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				metaForUncached: plan.MetaForUncached,
 
 				dialBound: orDuration(plan.DialBound, dialkit.DefaultDialBound),
+				endpoint:  plan.Endpoint,
+				initClass: plan.InitClass,
 			}
+			out.conns[name].check.done = make(chan struct{})
 		}
 	}
 
@@ -235,6 +245,8 @@ func (c *Connections) Bind(
 		default: // a wake-up is already pending
 		}
 	}
+
+	conn.check.noteBound(defs)
 
 	lazy := &lazyBinding{conn: conn, defs: defs}
 
@@ -391,6 +403,8 @@ func (l *lazyBinding) Contains(ctx context.Context, lookups []segment.Lookup) er
 	}
 
 	err = b.Provider.Contains(ctx, lookups)
+	l.conn.observe(ctx, err)
+
 	if err != nil {
 		return fmt.Errorf("the segment provider: %w", err)
 	}
@@ -482,10 +496,22 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 			return
 		}
 
+		failed := false
+
 		for id, err := range b.Source.Members(ctx, name) {
+			if err != nil {
+				failed = true
+
+				l.conn.observe(ctx, err)
+			}
+
 			if !yield(id, err) {
 				return
 			}
+		}
+
+		if !failed {
+			l.conn.observe(ctx, nil)
 		}
 	}
 }
@@ -536,6 +562,8 @@ func (l *lazyBinding) Init(ctx context.Context) error {
 	}
 
 	err = init.Init(ctx)
+	l.conn.probed(err)
+
 	if err != nil {
 		return fmt.Errorf("the segment store check: %w", err)
 	}
@@ -604,6 +632,18 @@ func (c *Connections) dialContext(ctx context.Context, conn *connection) (contex
 	}
 }
 
+// logStuckDial says, once for the call, that the dialer call of an earlier attempt has not returned: no second call
+// piles up behind it. A call that runs past its bound is a dialer that ignores its context.
+func (c *Connections) logStuckDial(ctx context.Context, name string, conn *connection) {
+	start := conn.callStart.Load()
+	if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
+		conn.stuckLogged.CompareAndSwap(false, true) {
+		c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
+			slog.String("connection", name), slog.String("kind", conn.kind),
+			slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
+	}
+}
+
 // dial connects one connection and keeps the client.
 func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	dialCtx, cancel := c.dialContext(ctx, conn)
@@ -611,28 +651,27 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	res := dialUntil(dialCtx, conn)
 	if errors.Is(res.err, errDialRunning) {
-		// the dialer call of an earlier attempt has not returned: no second call piles up behind it. A call that
-		// runs past its bound is a dialer that ignores its context: say so once for that call.
-		start := conn.callStart.Load()
-		if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
-			conn.stuckLogged.CompareAndSwap(false, true) {
-			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
-				slog.String("connection", name), slog.String("kind", conn.kind),
-				slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
-		}
+		c.logStuckDial(ctx, name, conn)
 
 		return
 	}
 
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
 		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
-		res.err = fmt.Errorf("%w: the dial did not end within %s or the start timeout", ErrUnavailable, conn.dialBound)
+		res.err = connectcheck.Wrap(
+			fmt.Errorf("%w: the dial did not end within %s or the start timeout", ErrUnavailable, conn.dialBound),
+			connectcheck.ClassTimeout,
+		)
 	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
 	defer conn.firstOnce.Do(func() { close(conn.first) })
 
 	if res.err != nil {
+		if ctx.Err() == nil {
+			conn.dialFailed(res.err)
+		}
+
 		if ctx.Err() == nil && conn.failed.CompareAndSwap(false, true) {
 			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store is not reachable: its segments answer STORE_ERROR",
 				slog.String("connection", name), slog.String("kind", conn.kind), slog.Any("error", res.err))
@@ -763,14 +802,14 @@ func (l *lazyBinding) get(ctx context.Context) (*segmentruntime.Binding, error) 
 	if box == nil {
 		err := l.conn.await(ctx)
 		if err != nil {
-			return nil, err
+			return nil, l.conn.traceUnreached(ctx, err)
 		}
 
 		box = l.conn.handle.Load()
 	}
 
 	if box == nil {
-		return nil, ErrNotConnected
+		return nil, l.conn.traceUnreached(ctx, ErrNotConnected)
 	}
 
 	b, err := box.h.Bind(l.defs)

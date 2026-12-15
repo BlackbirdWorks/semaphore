@@ -80,6 +80,11 @@ func (b Builder) valkeyExporter(
 		usage:     ret.source(openValkeyStore(readDial, built.KeyPrefix), b.Now, b.tracing()),
 		readOnly:  built.ReadOnly,
 		usageLost: built.Dropped,
+		check: &Check{
+			Run: valkeyCheck(dial), Connection: exp.Connection, Kind: bootstrap.TypeValkey,
+			Endpoint: endpointOf(conn.Valkey.Sentinel.Addresses, conn.Valkey.Addresses),
+			Proves:   "connect,transactions", Bound: checkBound(valkeyConnect(conn.Valkey.Timeouts)),
+		},
 	}, nil
 }
 

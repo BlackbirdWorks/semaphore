@@ -7,8 +7,11 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -19,11 +22,17 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		return v.Contains(ctx, lookups)
 	}
 
+	// the evaluation (or the bulk evaluation) is the span that tells whether the store was asked
+	evaluation := trace.SpanFromContext(ctx)
+
 	ctx, span := v.tracing.StartSpan(ctx, spanName)
 	defer span.End()
 
-	err := v.Contains(ctx, lookups)
+	var tally resolver.Tally
+
+	err := v.Contains(resolver.WithTally(ctx, &tally), lookups)
 	describeSpan(span, v, lookups, err)
+	describeStore(evaluation, tally.Counts(), err)
 
 	return err
 }
@@ -69,4 +78,24 @@ func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err e
 		attribute.Int("semaphore.segment.unanswered", unanswered),
 		attribute.String("semaphore.segment.result", result),
 	)
+}
+
+// describeStore tells on the span of the evaluation whether the store was asked: the lookups answered from the cache,
+// asked of the store, joined to a call that was open already, and the calls to the store that the evaluation started.
+// No call means no client span of the store below it. A call that failed has the class of its error.
+func describeStore(evaluation trace.Span, counts resolver.TallyCounts, err error) {
+	if !evaluation.IsRecording() {
+		return
+	}
+
+	evaluation.SetAttributes(
+		attribute.Int("semaphore.segment.cache_hits", counts.Hits),
+		attribute.Int("semaphore.segment.store_lookups", counts.Misses),
+		attribute.Int("semaphore.segment.coalesced", counts.Coalesced),
+		attribute.Int("semaphore.segment.store_calls", counts.StoreCalls),
+	)
+
+	if err != nil {
+		evaluation.SetAttributes(attribute.String("semaphore.segment.error_class", string(connectcheck.ClassOf(err))))
+	}
 }

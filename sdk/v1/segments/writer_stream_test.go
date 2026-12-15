@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -16,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
 // keepMember is a member that no streamed call of these tests names.
@@ -756,4 +759,163 @@ func TestWriter_streams_failureStopsTheInput(t *testing.T) {
 		CheckStream(instantCtx(t), segPlain, iter.Seq2[string, error](input))
 	require.ErrorIs(t, err, segmentstest.ErrInjected)
 	assert.Less(t, pulled, tail, "the rest of the input was not read")
+}
+
+// countingStore is a store that asks for a number of batches at once and counts the most that run together.
+type countingStore struct {
+	*segmentstest.Memory
+
+	running atomic.Int64
+	most    atomic.Int64
+	ask     int
+}
+
+func (c *countingStore) Concurrency() int { return c.ask }
+
+func (c *countingStore) Apply(
+	ctx context.Context, ref *store.Ref, change *store.Change,
+) (int64, bool, error) {
+	now := c.running.Add(1)
+	defer c.running.Add(-1)
+
+	for {
+		old := c.most.Load()
+		if now <= old || c.most.CompareAndSwap(old, now) {
+			break
+		}
+	}
+
+	changed, held, err := c.Memory.Apply(ctx, ref, change)
+	if err != nil {
+		return changed, held, fmt.Errorf("apply: %w", err)
+	}
+
+	return changed, held, nil
+}
+
+// TestWriter_AddFrom_storeConcurrency: a writer with no WithConcurrency runs as many batches at once as the store
+// asks for, never more; an option of the caller wins.
+func TestWriter_AddFrom_storeConcurrency(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		opts     []segments.Option
+		ask      int
+		wantMost int64
+	}{
+		{name: "the store asks for one", ask: 1, wantMost: 1},
+		{name: "the store asks for two", ask: 2, wantMost: 2},
+		{
+			name: "the caller asks for one, the store for four", ask: 4,
+			opts: []segments.Option{segments.WithConcurrency(1)}, wantMost: 1,
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend := &countingStore{Memory: segmentstest.NewMemory(), ask: tcase.ask}
+			opts := append([]segments.Option{segments.WithBatchSize(1)}, tcase.opts...)
+			writer := newWriter(t, backend, opts...)
+
+			rep, err := writer.AddFrom(instantCtx(t), segPlain, list(numbered(0, 60)))
+			require.NoError(t, err)
+
+			assert.Equal(t, int64(60), rep.Added)
+			assert.LessOrEqual(t, backend.most.Load(), tcase.wantMost, "most batches at once")
+		})
+	}
+}
+
+// TestWriter_AddStream_twoStreamsBothAnnounce: a stream that writes after another stream ended (and announced the
+// change it saw) is announced too, so a reader of the snapshot learns of every member.
+func TestWriter_AddStream_twoStreamsBothAnnounce(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithConcurrency(1))
+
+	var (
+		aStarted = make(chan struct{})
+		bStarted = make(chan struct{})
+		aDone    = make(chan struct{})
+	)
+
+	aInput := func(yield func(string, error) bool) {
+		close(aStarted)
+		<-bStarted
+
+		yield("a1", nil)
+	}
+	bInput := func(yield func(string, error) bool) {
+		close(bStarted)
+
+		if !yield("b1", nil) {
+			return
+		}
+
+		<-aDone
+
+		yield("b2", nil)
+	}
+
+	var wait sync.WaitGroup
+
+	wait.Go(func() {
+		defer close(aDone)
+
+		_, err := writer.AddStream(instantCtx(t), segVIP, aInput)
+		assert.NoError(t, err)
+	})
+
+	<-aStarted
+
+	_, err := writer.AddStream(instantCtx(t), segVIP, bInput)
+	require.NoError(t, err)
+
+	wait.Wait()
+
+	assert.Equal(t, []string{"a1", "b1", "b2"}, mem.Members(refOf(segVIP)))
+	assert.Equal(t, 2, announces(mem), "the write of b2 came after the announcement of the first stream")
+}
+
+// TestWriter_AddStream_aStreamThatMarkedFirstAndWritesLast: the second stream replaced the pending mark of the first
+// and ended (announcing, clearing the mark) before the first wrote; the write of the first is announced too.
+func TestWriter_AddStream_aStreamThatMarkedFirstAndWritesLast(t *testing.T) {
+	t.Parallel()
+
+	mem := segmentstest.NewMemory()
+	writer := newWriter(t, mem, segments.WithBatchSize(1), segments.WithConcurrency(1))
+
+	var (
+		aStarted = make(chan struct{})
+		bDone    = make(chan struct{})
+	)
+
+	aInput := func(yield func(string, error) bool) {
+		close(aStarted)
+		<-bDone
+
+		yield("a1", nil)
+	}
+
+	var wait sync.WaitGroup
+
+	wait.Go(func() {
+		_, err := writer.AddStream(instantCtx(t), segVIP, aInput)
+		assert.NoError(t, err)
+	})
+
+	<-aStarted
+
+	_, err := writer.AddStream(instantCtx(t), segVIP, list([]string{"b1"}))
+	require.NoError(t, err)
+	close(bDone)
+
+	wait.Wait()
+
+	assert.Equal(t, []string{"a1", "b1"}, mem.Members(refOf(segVIP)))
+	assert.Equal(t, 2, announces(mem), "the write of a1 came after the announcement of the second stream")
 }

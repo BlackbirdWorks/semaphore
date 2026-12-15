@@ -26,6 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -208,6 +209,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 		return fmt.Errorf("initializing OTel resources: %w", err)
 	}
 
+	exporter = withExportState(logctx.From(ctx), exporter)
 	s.otelExporter = exporter
 
 	tpOpts := []sdktrace.TracerProviderOption{
@@ -288,13 +290,41 @@ func (s *OtelService) Install(ctx context.Context) {
 
 // newErrorHandler logs the OTel errors rather than the default log package. The handler has no context of its
 // own: it logs with the values of ctx (the logger among them), and keeps logging once ctx is cancelled (the errors of
-// the shutdown).
+// the shutdown). A failed export is left to the state lines of [stateExporter], which tell it once; any other error is
+// logged the first time of its class and then at most once every [exportRemindEvery], with the number of the errors
+// that were left out, so that a failing SDK neither goes unseen nor fills the log.
 func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 	logCtx := context.WithoutCancel(ctx)
 	logger := logctx.From(ctx)
 
+	var (
+		mu     sync.Mutex
+		last   = make(map[connectcheck.Class]time.Time)
+		missed = make(map[connectcheck.Class]int)
+	)
+
 	return otel.ErrorHandlerFunc(func(err error) {
-		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err))
+		if _, ok := errors.AsType[*toldError](err); ok {
+			return
+		}
+
+		class := connectcheck.ClassOf(err)
+
+		mu.Lock()
+
+		if when, seen := last[class]; seen && time.Since(when) < exportRemindEvery {
+			missed[class]++
+			mu.Unlock()
+
+			return
+		}
+
+		skipped := missed[class]
+		last[class], missed[class] = time.Now(), 0
+		mu.Unlock()
+
+		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err),
+			slog.String("class", string(class)), slog.Int("similarErrorsLeftOut", skipped))
 	})
 }
 

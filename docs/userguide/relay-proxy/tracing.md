@@ -80,6 +80,36 @@ topic for every consumer. A producer set to a Kafka version before 0.11 has no m
 header. With tracing off there is no span and no header. A send that is cut because the relay stops is not an error
 span.
 
+## Reading the traces
+
+One evaluation request is one trace. Checked against the relay binary with a Collector (debug exporter), an S3 flag
+source and a Valkey lookup segment:
+
+```text
+POST /ofrep/v1/evaluate/flags/{flagKey}      (server span, semaphore.work=request)
+  flagEvaluation                              (the evaluation; bulk requests: AllFlagsState)
+    segmentLookups                            (only when the flag uses a segment)
+      MULTI SMISMEMBER EXEC                   (client span of the store, only when the store was asked)
+```
+
+- Whether the store was asked is on the `flagEvaluation` span: `semaphore.segment.cache_hits` (answered from the
+  cache), `semaphore.segment.store_lookups`, `semaphore.segment.coalesced` (joined a call that was open already),
+  `semaphore.segment.store_calls` (calls that
+  this evaluation started to the store, a refused one included: each reaching the store has a client span) and
+  `semaphore.segment.error_class` when the call failed. A request that started no call has `store_calls` 0 and no
+  client span: read `cache_hits` and `coalesced` to tell a cache answer from a joined call. A store that could not be reached has one client span (`valkey lookup`, status Error, attribute
+  `error.type` with the class) so the failure is in the trace.
+- A request with a wrong key (401) or a body the relay cannot read (400) is refused before an evaluation runs: its trace
+  is the server span alone.
+- A poll, a flush and a segment check are separate traces by design, each with its own
+  root span (`flagsource poll`, `exporter flush`, `segments store check`, `segments version check`,
+  `segments hold refresh`, and the client spans of the stores they use). Filter on `semaphore.work` to tell them apart
+  from requests. The start-up connection check is a log line and a metric, not a trace. They arrive every poll interval or flush interval, which is why a quiet relay still shows traces.
+- The trace of a caller continues in the relay only with `observability.tracing.trustedCaller: true`. Without it the
+  `traceparent` of a request is a span link of a new trace: the trace of your gateway then has no relay spans under it,
+  and the relay's trace has a link back. If you look for the relay's spans under the span of your gateway, set
+  `trustedCaller: true` when the gateway is a proxy you control.
+
 ## Span attributes
 
 Put chosen request headers and flag metadata on the spans.
@@ -124,6 +154,19 @@ client sees it:
 
 A single evaluation over OFREP of a flag that is not found carries the request
 headers of the bootstrap `requestHeaders` on its span. It has no flag metadata and none of the flag's own entries.
+
+## No traces in your backend
+
+The relay says at the start whether tracing is on (the `OpenTelemetry` line: `enabled`, the protocol, the host and port of the endpoint, the sampler, `trusted_caller` and the names, never the values, of the OTLP headers). When it warns `tracing is configured but no span can leave the relay`, the line gives the reason. Then it logs `trace export delivered its first batch`, or `trace export is failing` once, with the class of the failure and the gRPC status code or the HTTP status number the receiver answered with, and `trace export recovered` when it works again. Check, in this order:
+
+1. Tracing is enabled: the start line says `enabled=true`.
+2. The endpoint and the protocol match the receiver: gRPC is usually port 4317, HTTP port 4318.
+3. The receiving agent accepts OTLP. An agent such as the Datadog Agent has to have its OTLP receiver switched on: check this in its own documentation.
+4. The endpoint is reachable from the pod: use the address of the node agent or the collector service, not `localhost`.
+5. TLS matches: an `https` endpoint needs a receiver with TLS, and a plain receiver needs `http`.
+6. The sampler is not 0 (`always_off`, a ratio of 0).
+7. The trace of the caller continues only with `observability.tracing.trustedCaller: true`; otherwise the relay starts its own trace and links it to the caller.
+8. The background passes (flag source reads, segment refreshes) are separate traces by design, not children of a request.
 
 ## Limits
 

@@ -37,6 +37,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -95,7 +96,8 @@ type Deps struct {
 	MongoDialer func(ctx context.Context, network, address string) (net.Conn, error)
 	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
 	// type fail [New] with [segmentstore.ErrDuplicateKind].
-	SegmentKinds []segmentstore.Kind
+	SegmentKinds       []segmentstore.Kind
+	NoConnectionChecks bool
 }
 
 // Status is the status of a core: the joined status of the change source, the flag data and the engine, the one of the
@@ -171,26 +173,25 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
-	hooks cachestate.Hooks
+	tracing tracing.Providers
+	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
+	// its first request, and nothing holds it after the start. Zero is none.
+	startDeadline time.Time
+	hooks         cachestate.Hooks
 	// src is the change source; poll is the same source as the polling implementation, for what only it can do
 	// (set its sources on a reload).
 	src         flagsource.Source
 	registry    prometheus.Registerer
 	shutdownErr error
 	collector   prometheus.Collector
-	// writer hands the cache directory what the runtime serves; nil without a cache directory.
-	writer *statewriter.Writer
-	// segObs counts what the resolvers of the dynamic segments do, for each connection.
-	segObs *segmentobs.Observers
-	holder *flagruntime.Holder
-	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
-	// its first request, and nothing holds it after the start. Zero is none.
-	startDeadline time.Time
 	// startErr is the cause of a start that failed: a flag source was never read when the start deadline passed. Run
 	// returns it. It is guarded by mu.
 	startErr error
-	engine   *flagruntime.Engine
-	eval     *flagruntime.Evaluator
+	log      *slog.Logger
+	// writer hands the cache directory what the runtime serves; nil without a cache directory.
+	writer *statewriter.Writer
+	engine *flagruntime.Engine
+	eval   *flagruntime.Evaluator
 	// released is closed when the cleanup ran, exactly once, after the loops ended.
 	released chan struct{}
 	poll     *polling.Source
@@ -218,14 +219,15 @@ type Core struct {
 	incremental map[string]incrementalStore
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
-	log    *slog.Logger
+	// segObs counts what the resolvers of the dynamic segments do, for each connection.
+	segObs *segmentobs.Observers
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	svc  *flagdef.Service
 	// scheduleWait, now and tracing are the timer, the clock and the providers of the loop of the schedule ticks.
 	scheduleWait poller.Waiter
 	now          func() time.Time
-	tracing      tracing.Providers
+	holder       *flagruntime.Holder
 	// segWait is the timer of the watcher of the version keys.
 	segWait segmentruntime.Wait
 	// jitter is the serialized source of Deps.Jitter, nil when there is none.
@@ -237,16 +239,18 @@ type Core struct {
 	accelMetrics *adaptermetric.EventAccelerator
 	// s3Metrics counts the requests of the S3 clients of the factory, registered when there is a registry.
 	s3Metrics *adaptermetric.S3Requests
-	cancel    context.CancelFunc
 	// runDone is closed when the loops of Run ended and the cache directory was flushed.
-	runDone       chan struct{}
-	unknownFields unknownTracker
-	// unresolved is what the log told of the unresolved segment names.
-	unresolved unresolvedTracker
+	runDone     chan struct{}
+	cancel      context.CancelFunc
+	checkMetric *adaptermetric.ConnectionChecks
 	// unusedDAX is the connections that the warning of an unused daxEndpoint was written for.
 	unusedDAX     unusedTracker
-	ready         readyTracker
 	stateDisabled string
+	unknownFields unknownTracker
+	ready         readyTracker
+	// unresolved is what the log told of the unresolved segment names.
+	unresolved unresolvedTracker
+	connChecks []connectcheck.Target
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
 	stores  []objectstore.ObjectStore
@@ -259,6 +263,7 @@ type Core struct {
 	mu sync.Mutex
 	// shutdownStarted lets the first Shutdown do the work.
 	shutdownStarted atomic.Bool
+	noChecks        bool
 	phase           phase
 	// segObsRegistered is true when segObs is registered with the registry.
 	segObsRegistered bool

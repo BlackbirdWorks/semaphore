@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
 // Client is the part of a go-redis client that the provider uses. A [redis.UniversalClient] (a single node, a
@@ -1083,7 +1084,9 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		p.record(class)
 
 		if class == ClassServer {
-			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, probe.Name, ErrServer)
+			return fmt.Errorf(
+				"%w: the command %s is not available: %w", ErrInit, probe.Name, replyCodeOf(err),
+			)
 		}
 
 		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
@@ -1134,6 +1137,9 @@ func withoutDeniedPing(ping *redis.Cmd, checks []initCheck) ([]initCheck, bool) 
 // isNoPerm reports whether the server refused a command for the ACL of the user.
 func isNoPerm(err error) bool { return err != nil && strings.HasPrefix(err.Error(), "NOPERM") }
 
+// replyCodeOf is the [ReplyError] of an error reply of the store.
+func replyCodeOf(err error) ReplyError { return ReplyError(replycode.Of(err.Error())) }
+
 // initProtocol is the error of Init for a reply that is not the one of the command.
 func (p *Provider) initProtocol() error {
 	p.record(ClassProtocol)
@@ -1158,7 +1164,9 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 		p.record(class)
 
 		if class == ClassServer {
-			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, each.name, ErrServer)
+			return fmt.Errorf(
+				"%w: the command %s is not available: %w", ErrInit, each.name, replyCodeOf(err),
+			)
 		}
 
 		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))

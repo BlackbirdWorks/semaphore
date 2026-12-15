@@ -274,6 +274,9 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 
 	deps, harness := newDeps(t, opts)
 	deps.Connection = append(deps.Connection, connection.WithRoundTripper(wire))
+	// the wire is counted request by request: the HeadBucket of the startup connection check would add a HEAD at a
+	// moment of its own (the check has its own tests)
+	deps.NoConnectionChecks = true
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
@@ -761,6 +764,13 @@ func TestE2E_FlagSourcesS3Traces(t *testing.T) {
 			}
 
 			for _, call := range calls {
+				if call.Name() == "S3.HeadBucket" {
+					// the startup connection check is background work of its own: the root of its trace, not a pass
+					assert.False(t, call.Parent().IsValid(), "the connection check is the root of its trace")
+
+					continue
+				}
+
 				pass, ok := ids[call.Parent().SpanID()]
 				require.True(t, ok, "the request %s is a child of a pass, never an orphan", call.Name())
 				assert.Equal(t, pass.SpanContext().TraceID(), call.SpanContext().TraceID())

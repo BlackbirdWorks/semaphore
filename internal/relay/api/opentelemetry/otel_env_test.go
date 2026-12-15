@@ -25,6 +25,7 @@ const (
 	envResource        = "OTEL_RESOURCE_ATTRIBUTES"
 	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
 	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	envTracesHeaders   = "OTEL_EXPORTER_OTLP_TRACES_HEADERS"
 	envTimeout         = "OTEL_EXPORTER_OTLP_TIMEOUT"
 	envTracesProtocol  = "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"
 	envMetricsProtocol = "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL"

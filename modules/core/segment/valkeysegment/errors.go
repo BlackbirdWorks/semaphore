@@ -152,3 +152,14 @@ func (e *contextError) Error() string { return e.text }
 
 // Unwrap returns the error of the context.
 func (e *contextError) Unwrap() error { return e.cause }
+
+// ReplyError is [ErrServer] with the code word of the error reply that made a command of Init fail ("NOPERM",
+// "LOADING"), so that a caller can tell a refused permission from another server error. It matches [ErrServer] and
+// reads like it: the code word is for [errors.As], never in the text, and the text of the reply is never kept.
+type ReplyError string
+
+// Error implements error.
+func (ReplyError) Error() string { return ErrServer.Error() }
+
+// Is matches [ErrServer].
+func (ReplyError) Is(target error) bool { return target == ErrServer }

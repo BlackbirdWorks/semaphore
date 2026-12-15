@@ -254,6 +254,10 @@ func TestChain_ANewUnusableFlagSetFileIsNamedOnceAndTheOldOneNotAgain(t *testing
 	chain.clk.Advance(time.Hour)
 	require.NoError(t, chain.pass(t))
 
+	// a missing flag file settles for a second complete pass before it is told
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+
 	logs := chain.logs.String()
 	assert.Equal(t, 2, strings.Count(logs, "flag data: a flag set file is not usable"), "one line for each file")
 	assert.Equal(t, 1, strings.Count(logs, first), "the first file is not named again")
@@ -495,6 +499,10 @@ func TestChain_AProblemThatComesBackIsNamedAgain(t *testing.T) {
 	require.NoError(t, chain.pass(t))
 	require.Len(t, chain.cons.Status().Invalid, 1)
 
+	// a missing flag file settles for a second complete pass before it is told
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+
 	store.remove(set)
 	chain.clk.Advance(time.Hour)
 	require.NoError(t, chain.pass(t))
@@ -504,6 +512,9 @@ func TestChain_AProblemThatComesBackIsNamedAgain(t *testing.T) {
 	chain.clk.Advance(time.Hour)
 	require.NoError(t, chain.pass(t))
 	require.Len(t, chain.cons.Status().Invalid, 1, "the status shows it at every moment")
+
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
 
 	assert.Equal(t, 2, strings.Count(chain.logs.String(), "flag data: a flag set file is not usable"),
 		"named once for each time it begins")

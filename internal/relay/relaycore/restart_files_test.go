@@ -54,7 +54,7 @@ func wantWell(t *testing.T, harness *rig) {
 func (r *rig) invalid() []flagdata.Problem {
 	synctest.Wait()
 
-	return r.core.Status().FlagSources.Data.Invalid
+	return shown(r.core.Status().FlagSources.Data.Invalid)
 }
 
 // A restart while one file of the flags section is gone: the flags that file served before are still served, and the

@@ -19,6 +19,77 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | A bootstrap change has no effect after `SIGHUP` | The setting needs a restart, or the reload was rejected (for example a `fromEnv` variable that is not set). A rejected reload can still apply changed sources | Look at `pendingRestart` and `lastRejected` in `/info` and at the log, then restart if needed |
 | `/info` says `admin-key-collision` | An admin key is also a flag set key | Give the admin key a different value |
 
+## The connection check at start
+
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, once, and writes one line for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and it is not repeated (a store that comes back is picked up by the normal reads).
+
+```text
+level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" duration=2ms
+level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey.internal:6379 duration=3.004s error=timeout cause="no answer within the bound: check the route to the address, the firewall and the connect timeout"
+level=INFO msg="connections checked" passed=1 failed=1 skipped=0
+```
+
+The check is one authenticated read-only call through the client the relay reads with: `PING` for Valkey and Redis, `HeadBucket` for S3 (it needs `s3:ListBucket`, which the flag source needs anyway). The line never holds a password, key or URL. The same result is on `/metrics` as `semaphore_connection_check{connection,kind,use,result}`. Other kinds are checked on their first read.
+
+| `error` | What to check |
+|---|---|
+| `refused` | Nothing listens at the address: host, port, firewall |
+| `timeout` | No answer within the connect timeout: route, firewall, black-holed address |
+| `dns` | The host name does not resolve from the relay |
+| `tls` | `tls.enable`, the CA bundle, the server name |
+| `auth` | The user, the password or the access key |
+| `permission` | The ACL or the policy forbids the call |
+| `not_found` | The bucket does not exist, or the region is wrong |
+| `other` | Read the log lines of the source that follow |
+
+## How do I know my exporter works
+
+A Valkey or Redis exporter is checked at the start too, through its own connection and settings, and the line names the exporter:
+
+```text
+level=INFO msg="connection check passed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=2ms
+level=WARN msg="connection check failed" exporter=usage-out exporterKind=valkey checked=connect,transactions connection=store kind=valkey endpoint=valkey.internal:6379 duration=1ms error=permission cause="the identity may not run the check: check the ACL or the policy"
+```
+
+- `checked=connect,transactions` (Valkey): the relay connected, logged in and ran `MULTI` and `DISCARD`, which the documented exporter ACL grants. No key is written.
+- `checked=connect` (Redis): the relay connected, logged in and ran `PING`.
+- The write commands (`HINCRBY`, `ZADD` and the others) are proven by the first flush, not by the check.
+
+After the start the exporter tells its state changes, never one line per flush:
+
+```text
+level=INFO msg="the exporter delivered its first batch" events=1 duration=0s
+level=WARN msg="a batch is kept for the next flush: the export failed through every attempt" events=1 attempts=1 class=other
+level=INFO msg="the exporter exports again: the failure that was logged has ended" failedFlushes=1000 failedFor=4m0s
+```
+
+- The first line comes once, after the first batch the store took. No such line after a while means nothing was delivered: read the check line and the failure line.
+- A failing exporter logs one warning (a new class is logged at once; a changed message in the same class at most once a minute; and a reminder every 15 minutes). 1,000 failing flushes are one line.
+- The events are kept and sent again while the exporter has the retry policy `keep` (the default). With `onExhausted: drop` the line says `dropped` and they are lost.
+- A failure with a known class (`auth`, `permission`, `refused`, `dns`, `tls`, `timeout`) also has `connectionError` and a fixed `cause`.
+
+## How do I know my segment store works
+
+A Valkey or Redis connection that a segment uses is checked once at start, with what the relay does anyway: the
+connect, the login and the permission probes of the store (no extra command). One line says the result:
+
+```text
+level=INFO msg="connection check passed" connection=audiences kind=valkey endpoint=valkey:6379 checked=connect,login,commands segments=audience segmentsBound=1
+level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey:6379 segments=audience segmentsBound=1 error=refused cause="..."
+```
+
+The `error` is `refused`, `dns`, `tls`, `auth`, `permission` or `timeout`. A connection that no segment uses is not
+reported. After the start the log tells state changes only, never one line for each lookup: the first answer of the
+store (INFO), the store starting to fail (one WARN, however many lookups fail; its segments answer `STORE_ERROR` and
+each flag follows the `onError` of its segment), and the store back (one INFO with the number of failed calls and how
+long it lasted).
+
+In a trace, the span of the evaluation shows whether the store was asked: `semaphore.segment.cache_hits`,
+`semaphore.segment.store_lookups`, `semaphore.segment.coalesced` and `semaphore.segment.store_calls` (zero: this evaluation
+started no store call, so there is no client span of the store below it; `cache_hits` and `coalesced` tell a cache
+answer from a joined call), and `semaphore.segment.error_class`
+when the call failed.
+
 ## A panic inside the relay
 
 A bug can make a request handler or a background task panic. The relay keeps serving.

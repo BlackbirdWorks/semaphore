@@ -375,7 +375,7 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 
 	replies := p.client.DoMulti(callCtx, p.metaProbe())
 	if len(replies) != 1 {
-		return p.initFailed(ctx, nil, ClassProtocol, "")
+		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
 
 	err := replies[0].Error()
@@ -389,5 +389,5 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 		return nil
 	}
 
-	return p.initFailed(ctx, res, res.classify(err), redisproto.CommandHMGet)
+	return p.initFailed(ctx, res, res.classify(err), redisproto.CommandHMGet, err)
 }

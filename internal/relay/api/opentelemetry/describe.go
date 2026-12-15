@@ -1,6 +1,7 @@
 package opentelemetry
 
 import (
+	"context"
 	"log/slog"
 	"net/url"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // The values that describe a signal when the operator set nothing.
@@ -236,4 +238,83 @@ func LogAttrs(info *model.OpenTelemetryInfo) []slog.Attr {
 	}
 
 	return attrs
+}
+
+const (
+	envHeaders       = "OTEL_EXPORTER_OTLP_HEADERS"
+	envTracesHeaders = "OTEL_EXPORTER_OTLP_TRACES_HEADERS"
+)
+
+// headerNames are the names of the OTLP headers the operator set, sorted. The values carry API keys and are never read
+// into the log.
+func headerNames() []string {
+	var names []string
+
+	for pair := range strings.SplitSeq(firstEnv(envTracesHeaders, envHeaders), ",") {
+		name, _, found := strings.Cut(pair, "=")
+		if name = strings.TrimSpace(name); found && name != "" {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
+}
+
+// nothingLeaves says why no span can leave the relay although tracing was asked for; empty when spans can leave.
+func nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
+	if !info.Enabled {
+		return offButAsked(cfg, info)
+	}
+
+	if info.Traces == nil {
+		return ""
+	}
+
+	if sampler := info.Traces.Sampler; keepsNothing(sampler) {
+		return "the sampler " + sampler + " keeps no trace"
+	}
+
+	return ""
+}
+
+func keepsNothing(sampler string) bool {
+	switch sampler {
+	case "always_off", "traceidratio(0)": // the parent-based ones still keep the trace of a sampled parent
+		return true
+	}
+
+	return false
+}
+
+// offButAsked is the reason of an endpoint that is set while the SDK is off.
+func offButAsked(cfg *Settings, info *model.OpenTelemetryInfo) string {
+	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || firstEnv(envEndpoint, envTracesEndpoint) != ""
+	if asked && (info.Reason == reasonSDKDisabled || info.Reason == reasonBothNone) {
+		return "an endpoint is set but " + info.Reason + ": no span is exported"
+	}
+
+	return ""
+}
+
+// LogStart logs the one line at the start that says whether OpenTelemetry is on and how (the host and port of the
+// endpoint, the protocol, the sampler, the names of the headers and trustedCaller; never a header value), and a warning
+// when tracing was asked for but no span can leave.
+func (s *OtelService) LogStart(ctx context.Context, cfg *Settings) {
+	log := logctx.From(ctx)
+
+	described := s.Describe(cfg)
+	attrs := append(LogAttrs(&described), slog.Bool("trusted_caller", cfg.TrustedCaller))
+
+	if names := headerNames(); described.Enabled && len(names) > 0 {
+		attrs = append(attrs, slog.Any("otlp_header_names", names))
+	}
+
+	log.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", attrs...)
+
+	if why := nothingLeaves(cfg, &described); why != "" {
+		log.LogAttrs(ctx, slog.LevelWarn, "tracing is configured but no span can leave the relay",
+			slog.String("reason", why))
+	}
 }

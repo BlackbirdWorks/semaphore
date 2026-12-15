@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -56,6 +57,8 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		Dial:        dial(cfg, env.Secrets, env.Tracing),
 		DialBound:   connect + read,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+		Endpoint:    connectcheck.Join(endpointAddresses(cfg.Sentinel.Addresses, cfg.Addresses)),
+		InitClass:   initClass,
 	}
 }
 
@@ -500,4 +503,28 @@ func (h *redisHandle) Close() error {
 	}
 
 	return nil
+}
+
+// initClass tells a command that the user may not run (a probe of Init the server answered with an error) from the
+// other failures of Init.
+func initClass(err error) connectcheck.Class {
+	if errors.Is(err, redissegment.ErrServer) {
+		if code, ok := errors.AsType[redissegment.ReplyError](err); ok {
+			return connectcheck.OfReplyCode(string(code))
+		}
+
+		return connectcheck.ClassOther
+	}
+
+	return connectcheck.ClassOf(err)
+}
+
+// endpointAddresses are the addresses that a check tells: the sentinels when the connection finds its master through
+// them (it has no addresses of its own then), else the nodes.
+func endpointAddresses(sentinels, nodes []string) []string {
+	if len(sentinels) > 0 {
+		return sentinels
+	}
+
+	return nodes
 }

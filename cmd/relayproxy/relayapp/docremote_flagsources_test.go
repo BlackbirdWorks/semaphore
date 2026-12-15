@@ -232,6 +232,9 @@ func runDocKeptWhileAway(t *testing.T, remote *docRemote, away, back func()) {
 	assert.True(t, problem.KeptPrevious)
 	assert.Contains(t, problem.Reason, connName+"/"+remote.flagKey)
 
+	// a missing flag file may not be written yet: the log tells it after a second complete pass
+	rig.tickRound()
+
 	require.True(t, rig.stderr.awaitContains(keptLine), "the log line of the kept flags")
 
 	for range 3 {

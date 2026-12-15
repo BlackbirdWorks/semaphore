@@ -176,6 +176,9 @@ semaphore --config bootstrap.yaml --listen 127.0.0.1:1031 --ops-listen 127.0.0.1
 until curl -sf http://127.0.0.1:1032/readyz > /dev/null; do sleep 1; done
 ```
 
+The log has one line for each connection, for example `connection check passed connection=control kind=s3` and
+`connection check passed connection=audiences kind=valkey`; a failed one says why (`error=auth`, `refused`, `dns`, `tls`,
+`timeout`, `not_found`, `permission`), see [the connection check](troubleshooting.md#the-connection-check-at-start).
 `/readyz` answers 200 only after every source was read once. A source that fails its first read (IAM, a wrong bucket)
 keeps it at 503 `flag-source-unread` and the log names the source. With `segments.waitForStores` (default `true`) it
 also waits for the first connection to each segment store (`waiting-for-segment-stores`). Once ready, it stays ready
@@ -219,9 +222,11 @@ in [probes and metrics](probes-and-metrics.md#metrics).
 - A flag set is missing and the log says "a flag set file is not usable": the file is refused and the others go on. A
   flag set file named `default` is refused (`default` is the flag set of the `flags` section of the bootstrap file), and
   so is a name that is not lowercase letters, digits and `-`. Name the file `shop.yaml`.
-- The log reports a flag set file with invalid content once, after the same problem was found in the file on two complete passes in a row, whatever the content of the
-  file is in between (a tool that rewrites it on every cycle is told once, not on every cycle). Write
-  the flag set file and its flag files in any order: a pass that falls between the two writes logs nothing. The log
+- The log reports a flag set file with invalid content, or with a flag file that is not there, once, after the same
+  problem was found on two complete passes in a row, whatever the content of the file is in between (a tool that
+  rewrites it on every cycle is told once, not on every cycle). Write the flag set file and its flag files in any
+  order: a pass that falls between the two writes logs nothing. A flag set file that is gone or cannot be read is
+  not given this wait: it is told on the first complete pass. The log
   line names the file, the flag set, the rule and what the relay serves meanwhile (the last good version, or nothing
   for a file that was never valid). When the content is fixed, one `info` line says so.
 - Every evaluation of a segment rule answers as `onError` says and carries `"semaphore_segmentStatus":"STORE_ERROR"`:

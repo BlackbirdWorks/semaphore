@@ -414,7 +414,9 @@ func TestOtelService_Install(t *testing.T) {
 			require.Len(t, got, len(tt.wantLogs))
 			assert.Equal(t, slog.LevelError, got[0].Level)
 			assert.Equal(t, tt.wantLogs[0], got[0].Message)
-			assert.Equal(t, map[string]any{"error": errTestError.Error()}, got[0].ContextMap())
+			assert.Equal(t,
+				map[string]any{"error": errTestError.Error(), "class": "other", "similarErrorsLeftOut": int64(0)},
+				got[0].ContextMap())
 			require.NoError(t, svc.Stop(t.Context()))
 		})
 	}

@@ -78,11 +78,23 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		connOpts = append(connOpts, connection.WithObserver(s3Metrics))
 	}
 
+	var checkMetric *adaptermetric.ConnectionChecks
+
+	if deps.Registerer != nil {
+		checkMetric, err = adaptermetric.NewConnectionChecks(deps.Registerer)
+		if err != nil {
+			deps.Registerer.Unregister(s3Metrics)
+
+			return nil, &BuildError{Path: pathMetrics, Err: fmt.Errorf("register the connection check metric: %w", err)}
+		}
+	}
+
 	core := &Core{
-		log:       logger,
-		factory:   connection.New(append(connOpts, deps.Connection...)...),
-		s3Metrics: s3Metrics,
-		holder:    flagruntime.NewHolder(),
+		checkMetric: checkMetric,
+		log:         logger,
+		factory:     connection.New(append(connOpts, deps.Connection...)...),
+		s3Metrics:   s3Metrics,
+		holder:      flagruntime.NewHolder(),
 		// the start deadline runs from here, once, for every component that must come up
 		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
 		registry:      deps.Registerer,
@@ -119,6 +131,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(built.stores)
+	c.connChecks = built.checks
 	c.watched, c.configMaps = built.watched, built.configMaps
 	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
 	c.incremental = built.incremental
@@ -185,6 +198,8 @@ func (c *Core) newEngine(
 	}
 
 	c.segWait = deps.SegmentWait
+
+	c.noChecks = deps.NoConnectionChecks
 	if c.segWait == nil {
 		c.segWait = ctxwait.Sleep
 	}
@@ -270,6 +285,14 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 	if err != nil {
 		return &BuildError{Path: "exporters, notifiers", Err: err}
 	}
+
+	c.connChecks = append(c.connChecks, c.events.CheckTargets()...)
+
+	if c.segs != nil {
+		c.connChecks = append(c.connChecks, c.segs.CheckTargets()...)
+	}
+
+	c.connChecks = oneCheckForEachUse(cfg, c.connChecks)
 
 	c.eval = flagruntime.NewEvaluator(c.svc, &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: cfg.Evaluation.ContextEnrichment,

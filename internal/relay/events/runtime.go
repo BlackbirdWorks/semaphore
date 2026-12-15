@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
@@ -63,6 +64,8 @@ type Runtime struct {
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
 	builder Builder
+	// checks are the startup checks of the exporters of the first reload, set before the runtime runs.
+	checks []connectcheck.Target
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }
@@ -132,6 +135,10 @@ func (r *Runtime) Reload(
 	err := errors.Join(expErr, notErr)
 	if err != nil {
 		return ReloadReport{}, err
+	}
+
+	if r.checks == nil {
+		r.checks = checkTargets(expDefs)
 	}
 
 	return r.Apply(ctx, expDefs, notDefs)

@@ -137,7 +137,7 @@ func TestCollector(t *testing.T) {
 	// the label sets are closed: no flag, no flag set, no event value
 	allowed := map[string]bool{
 		labelExporter: true,
-		"kind":        true,
+		labelKind:     true,
 		"reason":      true,
 		labelState:    true,
 		labelNotifier: true,

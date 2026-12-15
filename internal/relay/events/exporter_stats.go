@@ -170,6 +170,8 @@ type countingExporter struct {
 	flushID      uint64
 	flushMu      sync.Mutex
 	panicLogged  atomic.Bool
+	// delivered is set by the first flush of the instance that passed: it logs one line.
+	delivered atomic.Bool
 }
 
 // IsBulk implements [exporter.Exporter].
@@ -212,9 +214,24 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 		return c.scrub(err)
 	}
 
-	if c.failures.end() {
-		logctx.From(ctx).
-			LogAttrs(ctx, slog.LevelInfo, "the exporter exports again: the failure that was logged has ended")
+	logger := logctx.From(ctx)
+
+	if ended := c.failures.end(); ended.told {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"the exporter exports again: the failure that was logged has ended",
+			slog.Int(
+				"failedFlushes",
+				ended.failed,
+			),
+			slog.Duration("failedFor", c.clockNow().Sub(ended.since).Round(time.Second)),
+		)
+	}
+
+	if c.delivered.CompareAndSwap(false, true) {
+		logger.LogAttrs(ctx, slog.LevelInfo, "the exporter delivered its first batch",
+			slog.Int("events", len(events)), slog.Duration("duration", elapsed.Round(time.Millisecond)))
 	}
 
 	count := uint64(len(events))

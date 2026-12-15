@@ -425,6 +425,9 @@ func (s *Store) ClearPending(ctx context.Context, lease *store.Lease, key, id st
 	return nil
 }
 
+// Concurrency implements [store.Store]: no preference, the writer decides.
+func (*Store) Concurrency() int { return 0 }
+
 // Meta implements [store.Store].
 func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) {
 	fields, ok, err := s.admin.Fields(ctx, key)
