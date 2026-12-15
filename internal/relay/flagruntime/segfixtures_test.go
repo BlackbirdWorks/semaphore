@@ -41,12 +41,16 @@ type memBinder struct {
 }
 
 func (b *memBinder) Bind(
-	connection string, missing segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	connection string, defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	b.binds.Add(1)
 
 	b.mu.Lock()
-	b.missing = append(b.missing, missing)
+
+	for i := range defs {
+		b.missing = append(b.missing, defs[i].Missing)
+	}
+
 	b.mu.Unlock()
 
 	if b.failed || connection != connAudiences {

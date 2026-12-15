@@ -48,7 +48,7 @@ func (p initProvider) Init(context.Context) error {
 }
 
 func (b *initBinder) Bind(
-	_ string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	_ string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{
 		Provider: initProvider{MemorySource: b.source, owner: b}, Versioner: b.source, Source: b.source,
@@ -181,7 +181,7 @@ func (p accelProvider) CheckAccelerator(context.Context) string {
 }
 
 func (b *accelBinder) Bind(
-	_ string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+	_ string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{
 		Provider: accelProvider{MemorySource: b.source, owner: b}, Versioner: b.source, Source: b.source,

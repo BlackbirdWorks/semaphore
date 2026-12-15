@@ -49,7 +49,7 @@ func TestConnectionsValkeyServes(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("store", segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := conns.Bind("store", []segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)

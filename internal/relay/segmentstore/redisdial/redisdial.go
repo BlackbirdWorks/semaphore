@@ -468,23 +468,22 @@ func joinedFailure(err error) bool {
 
 // Bind implements [segmentstore.Handle].
 func (h *redisHandle) Bind(
-	missing segment.MissingKey,
 	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]redissegment.SegmentOptions, len(defs))
 	for _, def := range defs {
 		segs[def.Name] = redissegment.SegmentOptions{
 			Layout: redissegment.Layout(def.Layout), Key: def.Key, VersionKey: def.VersionKey,
+			MissingKey: redissegment.MissingKey(def.Missing),
 		}
 	}
 
 	prov, err := redissegment.New(h.client, &redissegment.Options{
-		Segments:   segs,
-		KeyPrefix:  h.prefix,
-		MissingKey: redissegment.MissingKey(missing),
-		Atomic:     h.atomic,
-		Script:     h.script,
-		Timeout:    h.timeout,
+		Segments:  segs,
+		KeyPrefix: h.prefix,
+		Atomic:    h.atomic,
+		Script:    h.script,
+		Timeout:   h.timeout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("redis provider: %w", err)

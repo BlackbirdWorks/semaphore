@@ -27,12 +27,10 @@ import (
 // ErrNoSnapshotSource is the reason of a snapshot definition on a connection that cannot read the members of a set.
 var ErrNoSnapshotSource = errors.New("the connection cannot read the members of a segment: use mode: lookup")
 
-// bindKey is what one binding serves: the definitions of one segments object on one connection with one reading of a
-// missing key.
-type bindKey struct {
-	connection string
-	missing    segment.MissingKey
-}
+// bindKey is what one binding serves: the definitions of one segments object on one connection, the name of the
+// connection. It is all that separates two bindings of one object: the missing key of a segment is a property of the
+// segment (see [BoundDefinition.Missing]), so segments that differ in it are looked up in one call.
+type bindKey string
 
 // segBinding is the dynamic segments of one segments object (one checksum) on one connection: one resolver (cache,
 // coalescing, breaker) for the lookup mode, one holder for each snapshot segment, one poll of the version keys. It is
@@ -206,7 +204,7 @@ func NewCache(
 			continue
 		}
 
-		key := bindKey{def.Connection, segment.MissingKey(def.MissingKey).Effective()}
+		key := bindKey(def.Connection)
 		cache.defs[key] = append(cache.defs[key], def)
 		cache.keyOf[def.Name] = key
 	}
@@ -296,6 +294,7 @@ func (e *Env) boundDefinitions(defs []*flagspec.SegmentDefinition) []BoundDefini
 
 		bounds = append(bounds, BoundDefinition{
 			Name: def.Name, Key: def.Key, Layout: segment.Layout(def.Layout), Mode: segment.Mode(def.Mode).Effective(),
+			Missing:     segment.MissingKey(def.MissingKey).Effective(),
 			VersionKey:  versionKey(def),
 			MetaVersion: followsMeta(def, noCache),
 			NoVersion:   !declaresVersion(def),
@@ -310,7 +309,7 @@ func (e *Env) bindObject(
 ) (*segBinding, error) {
 	segs := map[string]resolver.SegmentOptions{}
 	out := &segBinding{
-		connection:  key.connection,
+		connection:  string(key),
 		holders:     map[string]*snapshot.Holder{},
 		srcs:        map[string]*switchSource{},
 		ids:         map[string]string{},
@@ -322,10 +321,12 @@ func (e *Env) bindObject(
 	values := map[string]string{}
 	reuse := map[string]carriedHolder{}
 
-	binding, err := e.Binder.Bind(key.connection, key.missing, e.boundDefinitions(defs))
+	binding, err := e.Binder.Bind(string(key), e.boundDefinitions(defs))
 	if err != nil {
-		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
+		return nil, fmt.Errorf("bind the segments of connection %q: %w", key, err)
 	}
+
+	snapMissing := map[string]segment.MissingKey{}
 
 	for _, def := range defs {
 		interval := pollInterval(def)
@@ -339,6 +340,7 @@ func (e *Env) bindObject(
 		if isSnapshot(def) {
 			out.snapshots = append(out.snapshots, def.Name)
 			out.snapInterval = minInterval(out.snapInterval, interval)
+			snapMissing[def.Name] = segment.MissingKey(def.MissingKey)
 
 			if old, ok := carried.holders[def.Name]; ok && old.id == id {
 				reuse[def.Name] = old
@@ -351,7 +353,7 @@ func (e *Env) bindObject(
 		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = readsVersionKey(def, opts.NoCache, binding)
-		opts.Missing = key.missing
+		opts.Missing = segment.MissingKey(def.MissingKey).Effective()
 
 		// a set layout that has a cache may be held whole once the store can count and list it; that is decided after
 		// the binding is known
@@ -377,7 +379,14 @@ func (e *Env) bindObject(
 	out.arm(segs, binding)
 	out.followMeta(defs, binding, segs)
 
-	out.build(e, binding, key, segs, values, &buildCarry{holders: reuse, lookup: carried.lookups[key]})
+	out.build(
+		e,
+		binding,
+		key,
+		segs,
+		values,
+		&buildCarry{holders: reuse, lookup: carried.lookups[key], missing: snapMissing},
+	)
 
 	return out, nil
 }
@@ -468,6 +477,8 @@ func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Bindi
 type buildCarry struct {
 	holders map[string]carriedHolder
 	lookup  carriedLookup
+	// missing is what a missing key means for each snapshot segment.
+	missing map[string]segment.MissingKey
 }
 
 func (b *segBinding) build(
@@ -507,12 +518,12 @@ func (b *segBinding) build(
 			src = swap
 		}
 
-		holder, err := snapshot.New(name, src, snapshot.Options{Missing: key.missing})
+		holder, err := snapshot.New(name, src, snapshot.Options{Missing: take.missing[name]})
 		if err != nil {
 			// a store that cannot list members refuses its snapshot definitions alone: its lookups keep working
 			b.refused[name] = fmt.Errorf(
 				"the segments of connection %q: %w: %w",
-				key.connection,
+				key,
 				ErrNoSnapshotSource,
 				err,
 			)
@@ -585,7 +596,7 @@ func (b *segBinding) reuseResolver(
 func (b *segBinding) openResolver(
 	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 ) {
-	opts := env.options(key.connection)
+	opts := env.options(string(key))
 	opts.Segments = segs
 
 	// the wait for a lookup ends at the lookupTimeout of the connection even when the client library does not honour
@@ -614,7 +625,7 @@ func (b *segBinding) openResolver(
 // refuseLookups refuses the lookups of the connection; its snapshot definitions are served on their own.
 func (b *segBinding) refuseLookups(key bindKey, err error) {
 	for _, name := range b.lookups {
-		b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
+		b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key, err)
 	}
 
 	b.versioned = false

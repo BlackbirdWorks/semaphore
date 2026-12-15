@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"syscall"
 	"testing"
@@ -132,6 +134,8 @@ func TestCounters(t *testing.T) {
 func TestProbeKeys(t *testing.T) {
 	t.Parallel()
 
+	const sharedKey = "shared:{x}"
+
 	many := map[string]redisproto.SegmentOptions{}
 	for i := range redisproto.MaxInitProbes + 4 {
 		many[fmt.Sprintf("s%02d", i)] = redisproto.SegmentOptions{
@@ -165,7 +169,19 @@ func TestProbeKeys(t *testing.T) {
 			wantSets: []string{keysNS},
 			wantKeys: []string{keysNS + redisproto.ProbeID},
 		},
+		{
+			name: "one key under two rules is probed once",
+			segs: map[string]redisproto.SegmentOptions{
+				"a": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingNotMember},
+				"b": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingUnknown},
+			},
+			wantSets: []string{sharedKey},
+		},
 		{name: "capped", segs: many, wantSets: cappedSets()},
+		{
+			name: "a set that says unknown keeps its probe against the cap",
+			segs: withUnknownLast(many), wantSets: withUnknownFirstOfClass(),
+		},
 	}
 
 	for _, tt := range tests {
@@ -178,6 +194,23 @@ func TestProbeKeys(t *testing.T) {
 			assert.Equal(t, tt.wantKeys, keys)
 		})
 	}
+}
+
+// withUnknownLast adds a set that says unknown and sorts after every name of segs.
+func withUnknownLast(segs map[string]redisproto.SegmentOptions) map[string]redisproto.SegmentOptions {
+	out := maps.Clone(segs)
+	out["z"] = redisproto.SegmentOptions{
+		Layout: redisproto.LayoutSet, Key: "last:{z}", MissingKey: redisproto.MissingUnknown,
+	}
+
+	return out
+}
+
+// withUnknownFirstOfClass is the probes of withUnknownLast: the first namespace of each class goes first.
+func withUnknownFirstOfClass() []string {
+	capped := cappedSets()
+
+	return slices.Concat(capped[:1], []string{"last:{z}"}, capped[1:redisproto.MaxInitProbes-1])
 }
 
 func cappedSets() []string {
@@ -230,6 +263,17 @@ func TestSnapshotProbes(t *testing.T) {
 	}
 }
 
+// withRules adds a set that says unknown and a set that says notMember to the segments.
+func withRules(segs map[string]redisproto.SegmentOptions) map[string]redisproto.SegmentOptions {
+	out := maps.Clone(segs)
+	out["u"] = redisproto.SegmentOptions{Layout: redisproto.LayoutSet, Key: "u", MissingKey: redisproto.MissingUnknown}
+	out["n"] = redisproto.SegmentOptions{
+		Layout: redisproto.LayoutSet, Key: "n", MissingKey: redisproto.MissingNotMember,
+	}
+
+	return out
+}
+
 func TestPlanProbes(t *testing.T) {
 	t.Parallel()
 
@@ -255,6 +299,11 @@ func TestPlanProbes(t *testing.T) {
 			name: "a lookup probe keeps one place against many snapshot probes",
 			sets: []string{"a", "b"}, segs: snap,
 			wantSets: 1, wantSnaps: redisproto.MaxInitProbes - 1,
+		},
+		{
+			name: "a lookup probe keeps a place for each missing key rule",
+			sets: []string{"a", "b", "c"}, segs: withRules(snap),
+			wantSets: 3, wantSnaps: redisproto.MaxInitProbes - 3,
 		},
 		{
 			name: "snapshot probes alone", segs: snap, wantSnaps: redisproto.MaxInitProbes,

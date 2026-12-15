@@ -61,7 +61,7 @@ func TestValkey_FlagsAndSegmentsOnOneConnection(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, handle.Close()) })
 
-	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 		{Name: segBeta, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)
@@ -119,7 +119,7 @@ func TestValkey_ClientSectionsPerConnection(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, handle.Close()) })
 
-	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
+	binding, err := handle.Bind([]segmentruntime.BoundDefinition{
 		{Name: segBeta, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)

@@ -18,8 +18,10 @@ import (
 )
 
 type segmentConfig struct {
-	versionKey  string
-	layout      Layout
+	versionKey string
+	layout     Layout
+	// missing is what a set segment that has no item means for this segment, never empty.
+	missing     MissingKey
 	metaVersion bool
 }
 
@@ -41,7 +43,6 @@ type Provider struct {
 	wrongSeen  map[string]bool
 	tokens     map[string]string
 	table      string
-	missing    MissingKey
 	projection string
 	inflight   ctxwait.Group
 	maxID      int
@@ -88,7 +89,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 		table:      opts.Table,
 		consistent: opts.ConsistentRead,
 		observer:   opts.Observer,
-		missing:    opts.MissingKey,
 		timeout:    opts.Timeout,
 		lookupWait: opts.LookupTimeout,
 		maxID:      opts.MaxIDBytes,
@@ -127,10 +127,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.maxID = dynamoproto.MaxIDBytes
 	}
 
-	if prov.missing == "" {
-		prov.missing = MissingNotMember
-	}
-
 	prov.projection, prov.names = projection()
 
 	for name, seg := range opts.Segments {
@@ -139,7 +135,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 			layout = LayoutKeys
 		}
 
-		prov.segs[name] = &segmentConfig{layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion}
+		prov.segs[name] = &segmentConfig{
+			layout: layout, versionKey: seg.VersionKey, metaVersion: seg.MetaVersion,
+			missing: MissingKey(cmp.Or(string(seg.MissingKey), string(opts.MissingKey), string(MissingNotMember))),
+		}
 	}
 
 	return prov, nil

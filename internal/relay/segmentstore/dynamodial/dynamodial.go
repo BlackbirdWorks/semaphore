@@ -137,7 +137,7 @@ func layoutOf(def *segmentruntime.BoundDefinition) dynamosegment.Layout {
 
 // Bind implements [segmentstore.Handle].
 func (h *handle) Bind(
-	missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]dynamosegment.SegmentOptions, len(defs))
 	for i := range defs {
@@ -146,6 +146,7 @@ func (h *handle) Bind(
 		segs[defs[i].Name] = dynamosegment.SegmentOptions{
 			Layout: layoutOf(&defs[i]), VersionKey: defs[i].VersionKey,
 			MetaVersion: defs[i].MetaVersion || h.accelerated && defs[i].NoVersion,
+			MissingKey:  dynamosegment.MissingKey(defs[i].Missing),
 		}
 	}
 
@@ -157,7 +158,6 @@ func (h *handle) Bind(
 	prov, err := dynamosegment.New(h.client, &dynamosegment.Options{
 		Segments:           segs,
 		Table:              table,
-		MissingKey:         dynamosegment.MissingKey(missing),
 		Timeout:            h.timeout,
 		LookupTimeout:      h.lookup,
 		ConsistentRead:     h.consistent,

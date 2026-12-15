@@ -13,7 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 func TestKind_Plan_LookupBound(t *testing.T) {
@@ -104,7 +103,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 		},
 	})
 
-	binding, err := conns.Bind("db", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segBeta}})
+	binding, err := conns.Bind("db", []segmentruntime.BoundDefinition{{Name: segBeta}})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())

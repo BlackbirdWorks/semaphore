@@ -38,7 +38,7 @@ func (sizerCaps) Size(context.Context, string) (int, error) { return 0, nil }
 
 type sizedHandle struct{ source *segmenttest.MemorySource }
 
-func (h sizedHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+func (h sizedHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: h.source, Sizer: h.source}, nil
 }
 

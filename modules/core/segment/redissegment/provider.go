@@ -1,6 +1,7 @@
 package redissegment
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,8 +31,13 @@ type segmentConfig struct {
 	key        string
 	versionKey string
 	layout     Layout
-	snapshot   bool
+	// missing is what a missing key of the set means for this segment, never empty.
+	missing  MissingKey
+	snapshot bool
 }
+
+// checked reports whether the lookups of the segment check the key of the set: a set that says missingKey unknown.
+func (c *segmentConfig) checked() bool { return c.layout == LayoutSet && c.missing == MissingUnknown }
 
 // Provider is a [segment.Provider] over Redis or Valkey through go-redis. It is safe for concurrent use.
 type Provider struct {
@@ -44,7 +50,6 @@ type Provider struct {
 	closeErr  error
 	closer    func() error
 	stopStore context.CancelFunc
-	missing   MissingKey
 	probeSets []string // keys of the set segments that Init probes: one per namespace, see probeKeys
 	probeKeys []string // member keys that Init probes for the keys layout, one per namespace
 	inflight  ctxwait.Group
@@ -128,7 +133,11 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 	out := make(map[string]redisproto.SegmentOptions, len(segs))
 	for name, cfg := range segs {
 		out[name] = redisproto.SegmentOptions{
-			Layout: cfg.layout, Key: cfg.key, VersionKey: cfg.versionKey, Snapshot: cfg.snapshot,
+			Layout:     cfg.layout,
+			Key:        cfg.key,
+			VersionKey: cfg.versionKey,
+			Snapshot:   cfg.snapshot,
+			MissingKey: cfg.missing,
 		}
 	}
 
@@ -162,7 +171,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 		segs:     make(map[string]*segmentConfig, len(opts.Segments)),
 		observer: opts.Observer,
 		timeout:  opts.Timeout,
-		missing:  opts.MissingKey,
 		maxID:    opts.MaxIDBytes,
 	}
 	if prov.maxID == 0 {
@@ -173,23 +181,17 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.timeout = DefaultTimeout
 	}
 
-	if prov.missing == "" {
-		prov.missing = MissingNotMember
-	}
-
-	useTx, script := atomicMode(opts, prov.missing)
-	prov.script = script
-
-	if useTx {
-		prov.tx, _ = client.(txClient) // a client without transactions keeps the plain pipeline
-	}
-
 	_, prov.cluster = client.(clusterOptions)
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
 
+	checks := false
+
 	for name, so := range opts.Segments {
-		cfg := &segmentConfig{layout: so.Layout, key: so.Key, versionKey: so.VersionKey, snapshot: so.Snapshot}
+		cfg := &segmentConfig{
+			layout: so.Layout, key: so.Key, versionKey: so.VersionKey, snapshot: so.Snapshot,
+			missing: MissingKey(cmp.Or(string(so.MissingKey), string(opts.MissingKey), string(MissingNotMember))),
+		}
 		if cfg.layout == "" {
 			cfg.layout = LayoutSet
 		}
@@ -200,6 +202,15 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 		cfg.keyAny = cfg.key
 		prov.segs[name] = cfg
+		checks = checks || cfg.checked()
+	}
+
+	// the existence check is made for the segments that say unknown: no such segment, no transaction and no script
+	useTx, script := atomicMode(opts, checks)
+	prov.script = script
+
+	if useTx {
+		prov.tx, _ = client.(txClient) // a client without transactions keeps the plain pipeline
 	}
 
 	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
@@ -208,9 +219,10 @@ func New(client Client, opts *Options) (*Provider, error) {
 }
 
 // atomicMode tells whether the existence check of a set is made in a transaction, and whether it is the script. Neither
-// applies with Options.Atomic false and with a missing key that is a non-member, which has no existence check.
-func atomicMode(opts *Options, missing MissingKey) (bool, bool) {
-	if missing != MissingUnknown || (opts.Atomic != nil && !*opts.Atomic) {
+// applies with Options.Atomic false and when no set segment says missingKey unknown: a missing key that is a
+// non-member has no existence check.
+func atomicMode(opts *Options, checks bool) (bool, bool) {
+	if !checks || (opts.Atomic != nil && !*opts.Atomic) {
 		return false, false
 	}
 
@@ -804,6 +816,17 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 // sent), and when the client has no transactions and Options.Script is not set.
 func (p *Provider) AtomicExistence() bool { return p.tx != nil || p.script }
 
+// checksKey reports whether a set segment that lives at key says missingKey unknown: its lookups check the key.
+func (p *Provider) checksKey(key string) bool {
+	for _, cfg := range p.segs {
+		if cfg.key == key && cfg.checked() {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (p *Provider) startClose(ctx context.Context) <-chan struct{} {
 	p.closeOnce.Do(func() {
 		p.closeDone = make(chan struct{})
@@ -921,33 +944,11 @@ func (p *Provider) probe(ctx context.Context) error {
 
 	pipe := p.client.Pipeline()
 	ping := pipe.Do(callCtx, "ping")
-	checks := []initCheck{{ping, "PING", shapeNone}}
-	scripted := p.script
-
-	var scripts []initCheck
-
 	sets, keys, snaps := p.probePlan()
+	checks := make([]initCheck, 1, 1+2*len(sets)+len(keys))
+	checks[0] = initCheck{ping, "PING", shapeNone}
 
-	for _, key := range sets {
-		switch {
-		case scripted:
-			scripts = append(
-				scripts,
-				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
-				initCheck{
-					pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, redisproto.ProbeID),
-					"EVALSHA_RO",
-					scriptShape,
-				},
-			)
-		default:
-			checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
-
-			if p.missing == MissingUnknown {
-				checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
-			}
-		}
-	}
+	checks, scripts := p.probeSetCommands(callCtx, pipe, sets, checks)
 
 	for _, key := range keys {
 		checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
@@ -988,6 +989,56 @@ func (p *Provider) probe(ctx context.Context) error {
 	p.record(ClassNone)
 
 	return nil
+}
+
+// probeSetCommands adds the probes of the set segments: the script for a set that says unknown when the check is a
+// script, else SMISMEMBER and, for a set that says unknown, EXISTS. It returns the plain checks and the script ones.
+func (p *Provider) probeSetCommands(
+	callCtx context.Context, pipe redis.Pipeliner, sets []string, checks []initCheck,
+) ([]initCheck, []initCheck) {
+	var scripts []initCheck
+
+	for _, key := range sets {
+		if p.script && p.checksKey(key) {
+			if p.readsPlain(key) { // a segment of the same key that checks nothing sends the plain command
+				checks = append(
+					checks,
+					initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1},
+				)
+			}
+
+			scripts = append(
+				scripts,
+				initCheck{pipe.Do(callCtx, "eval_ro", Script, 1, key, redisproto.ProbeID), "EVAL_RO", scriptShape},
+				initCheck{
+					pipe.Do(callCtx, "evalsha_ro", ScriptSHA, 1, key, redisproto.ProbeID),
+					"EVALSHA_RO",
+					scriptShape,
+				},
+			)
+
+			continue
+		}
+
+		checks = append(checks, initCheck{pipe.Do(callCtx, "smismember", key, redisproto.ProbeID), "SMISMEMBER", 1})
+
+		if p.checksKey(key) {
+			checks = append(checks, initCheck{pipe.Do(callCtx, "exists", key), "EXISTS", shapeInt})
+		}
+	}
+
+	return checks, scripts
+}
+
+// readsPlain reports whether a set segment that lives at key does not check it: its lookups send SMISMEMBER alone.
+func (p *Provider) readsPlain(key string) bool {
+	for _, cfg := range p.segs {
+		if cfg.layout == LayoutSet && cfg.key == key && !cfg.checked() {
+			return true
+		}
+	}
+
+	return false
 }
 
 // probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].
@@ -1049,6 +1100,10 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 	}
 
 	for _, key := range sets {
+		if !p.checksKey(key) {
+			continue
+		}
+
 		members := redis.NewCmd(callCtx, "smismember", key, redisproto.ProbeID)
 		exists := redis.NewCmd(callCtx, "exists", key)
 
@@ -1132,6 +1187,10 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	var plain []initCheck
 
 	for _, key := range sets {
+		if !p.checksKey(key) {
+			continue
+		}
+
 		plain = append(plain,
 			initCheck{pipe.Do(callCtx, "eval", Script, 1, key, redisproto.ProbeID), "EVAL", scriptShape},
 			initCheck{pipe.Do(callCtx, "evalsha", ScriptSHA, 1, key, redisproto.ProbeID), "EVALSHA", scriptShape},
@@ -1255,15 +1314,15 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 func (p *Provider) build(lookups []segment.Lookup, scr *plan, obs *Observation) {
 	// SMISMEMBER takes at most MaxIDsPerCommand ids. A script does not unpack them, and it is the unit of atomicity:
 	// all the ids of a set go in one script, so a set that is deleted during the call is seen whole or not at all.
-	limit := MaxIDsPerCommand
-	if p.script {
-		limit = math.MaxInt
-	}
-
 	for i := range lookups {
 		cfg := p.segs[lookups[i].Segment]
 		if cfg == nil {
 			continue
+		}
+
+		limit := MaxIDsPerCommand
+		if p.script && cfg.checked() {
+			limit = math.MaxInt
 		}
 
 		if len(lookups[i].ID) > p.maxID {
@@ -1428,7 +1487,7 @@ func (p *Provider) queue(ctx context.Context, pipelines *pipes, lookups []segmen
 
 		start := len(scr.args)
 
-		if p.script {
+		if p.script && grp.cfg.checked() {
 			// one command that checks the key and the ids together, atomically, and that a cluster routes by its key
 			scr.args = append(scr.args, p.scriptCommand(true), ScriptSHA, 1, grp.cfg.keyAny)
 			grp.scripted = true
@@ -1442,7 +1501,7 @@ func (p *Provider) queue(ctx context.Context, pipelines *pipes, lookups []segmen
 
 		grp.members = pipelines.doSet(ctx, scr.take(start))
 
-		if p.missing == MissingUnknown && !grp.scripted {
+		if grp.cfg.checked() && !grp.scripted {
 			start = len(scr.args)
 			scr.args = append(scr.args, "exists", grp.cfg.keyAny)
 			grp.exists = pipelines.doSet(ctx, scr.take(start))

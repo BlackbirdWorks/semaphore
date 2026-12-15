@@ -222,12 +222,14 @@ func (p *Provider) probeCommands(builder *valkey.Builder) []probe {
 	sets, keys, snaps := p.probePlan()
 
 	for _, key := range sets {
+		checked := p.checksKey(key)
+
 		probes = append(probes, probe{
 			name: "SMISMEMBER", cmd: builder.Smismember().Key(key).Member(redisproto.ProbeID).Build(),
-			lone: p.missing != MissingUnknown,
+			lone: !checked,
 		})
 
-		if p.missing == MissingUnknown {
+		if checked {
 			probes = append(probes, probe{name: "EXISTS", cmd: builder.Exists().Key(key).Build()})
 		}
 	}
@@ -396,6 +398,17 @@ func (r *result) readExists(out []segment.State, slots []int, results []valkey.V
 			out[slots[i]] = segment.Member
 		}
 	}
+}
+
+// checksKey reports whether a set segment that lives at key says missingKey unknown: its lookups send the EXISTS.
+func (p *Provider) checksKey(key string) bool {
+	for _, cfg := range p.segs {
+		if cfg.layout == LayoutSet && cfg.key == key && cfg.missing == MissingUnknown {
+			return true
+		}
+	}
+
+	return false
 }
 
 // probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].

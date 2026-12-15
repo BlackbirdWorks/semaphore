@@ -915,6 +915,13 @@ func TestOptionsValidation(t *testing.T) {
 			wantErr: `valkey segment: invalid options: missing key must be unknown or notMember, got "x"`,
 		},
 		{
+			name: "bad missing key of a segment",
+			opts: &valkeysegment.Options{Segments: map[string]valkeysegment.SegmentOptions{
+				"a": {MissingKey: "x"},
+			}},
+			wantErr: `valkey segment: invalid options: "a": missing key must be unknown or notMember, got "x"`,
+		},
+		{
 			name: "bad segment name",
 			opts: &valkeysegment.Options{
 				MissingKey: valkeysegment.MissingUnknown,

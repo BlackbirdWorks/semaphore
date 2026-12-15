@@ -53,9 +53,9 @@ type metaHandle struct {
 func (h *metaHandle) Close() error { return h.inner.Close() }
 
 func (h *metaHandle) Bind(
-	missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
-	binding, err := h.inner.Bind(missing, defs)
+	binding, err := h.inner.Bind(defs)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func TestConnectionsBind_Meta(t *testing.T) {
 				},
 			})
 
-			binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			binding, err := conns.Bind(connCache, nil)
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -197,7 +197,7 @@ func TestConnectionsBind_LookupLayout(t *testing.T) {
 				Kinds: kindsOf(t, tt.kind, fakeKind{typ: kindValkey}), RetryInterval: tick,
 			})
 
-			binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+			binding, err := conns.Bind(connCache, nil)
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, binding.LookupLayout)

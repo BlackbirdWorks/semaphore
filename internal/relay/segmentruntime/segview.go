@@ -35,6 +35,10 @@ type BoundDefinition struct {
 	Layout segment.Layout
 	// Mode is how the segment is served; a store whose default layout depends on it (DynamoDB) reads it.
 	Mode segment.Mode
+	// Missing is what a segment that does not exist in the store means for this segment; empty means
+	// [segment.MissingNotMember]. A store reads it for each segment, so segments that differ in it share one binding
+	// and one call.
+	Missing segment.MissingKey
 	// MetaVersion is true for a segment (snapshot, or lookup with a cache) whose definition declares no version: a store
 	// that reads the metadata of the segment writer (see [segment.MetaWatcher]) takes the version of the segment from it.
 	MetaVersion bool
@@ -53,9 +57,9 @@ type Binding = segment.StoreCapabilities
 // of generations, and nothing here depends on a kind of store. Bind must not block and must not fail for a store that
 // is down: the lookups of such a binding are Unknown until the store is back.
 type Binder interface {
-	// Bind returns the binding of the definitions on the named connection. A missing key of the store is read as
-	// missing says.
-	Bind(connection string, missing segment.MissingKey, defs []BoundDefinition) (*Binding, error)
+	// Bind returns the binding of the definitions on the named connection. A missing key of the store is read as each
+	// definition says (BoundDefinition.Missing): the definitions of one connection are one binding whatever they say.
+	Bind(connection string, defs []BoundDefinition) (*Binding, error)
 }
 
 // View is the dynamic segments of one generation of a flag set: each served definition is bound to the binding

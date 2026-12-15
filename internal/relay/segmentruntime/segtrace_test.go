@@ -19,7 +19,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -197,7 +196,6 @@ type cutBinder struct {
 
 func (b *cutBinder) Bind(
 	string,
-	segment.MissingKey,
 	[]segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil

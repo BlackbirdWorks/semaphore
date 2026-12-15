@@ -21,6 +21,10 @@ import (
 )
 
 const (
+	keyAud       = "audience:{a}"
+	keyRes       = "restricted:{s}"
+	smisAud      = "smismember audience:{a} init-probe"
+	smisRes      = "smismember restricted:{s} init-probe"
 	atomicKey    = "seg:{late}"
 	segLate      = "late"
 	replyOne     = ":1\r\n"
@@ -378,6 +382,21 @@ func TestProviderAtomicExistence(t *testing.T) {
 			client: func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
 		},
 		{
+			name: "one segment that says unknown is enough",
+			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
+				"a": {MissingKey: redissegment.MissingNotMember}, "b": {MissingKey: unknown},
+			}},
+			wantAtomic: true,
+		},
+		{
+			name: "no segment says unknown",
+			opts: redissegment.Options{
+				MissingKey: unknown, Segments: map[string]redissegment.SegmentOptions{
+					"a": {MissingKey: redissegment.MissingNotMember}, "b": {Layout: redissegment.LayoutKeys},
+				},
+			},
+		},
+		{
 			name:       "a client without transactions can run the script",
 			opts:       redissegment.Options{MissingKey: unknown, Script: true},
 			client:     func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
@@ -392,6 +411,10 @@ func TestProviderAtomicExistence(t *testing.T) {
 			var client redissegment.Client = atomicData()
 			if tt.client != nil {
 				client = tt.client(atomicData())
+			}
+
+			if tt.opts.Segments == nil {
+				tt.opts.Segments = map[string]redissegment.SegmentOptions{"a": {}}
 			}
 
 			prov, err := redissegment.New(client, &tt.opts)
@@ -638,6 +661,51 @@ func TestInitProbesTheTransaction(t *testing.T) {
 				{"smismember " + keyBeta + " init-probe", "exists " + keyBeta},
 			},
 			wantTx: 1,
+		},
+		{
+			name:  "segments that differ in the missing key: the check is probed for the sets that say unknown",
+			store: &fakeStore{},
+			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
+			}},
+			wantPipelines: [][]string{
+				{
+					cmdPing, smisAud, smisRes,
+					"exists " + keyRes,
+				},
+				{smisRes, "exists " + keyRes},
+			},
+			wantTx: 1,
+		},
+		{
+			name:  "segments that differ in the missing key: the script is probed for the sets that say unknown",
+			store: &fakeStore{},
+			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
+			}},
+			wantPipelines: [][]string{
+				{
+					cmdPing, smisAud,
+					"eval_ro " + redissegment.Script + " 1 " + keyRes + " init-probe",
+					"evalsha_ro " + redissegment.ScriptSHA + " 1 " + keyRes + " init-probe",
+				},
+			},
+		},
+		{
+			name:  "the script probe of a key that a segment reads without checking it adds the plain probe",
+			store: &fakeStore{},
+			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
+				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+				"b": {Key: keyAud, MissingKey: redissegment.MissingUnknown},
+			}},
+			wantPipelines: [][]string{
+				{
+					cmdPing, smisAud, "eval_ro " + redissegment.Script + " 1 " + keyAud + " init-probe",
+					"evalsha_ro " + redissegment.ScriptSHA + " 1 " + keyAud + " init-probe",
+				},
+			},
 		},
 		{
 			name: "atomic false probes no transaction", store: &fakeStore{},

@@ -68,7 +68,6 @@ func TestConnections_Accelerator(t *testing.T) {
 
 			binding, err := conns.Bind(
 				connCache,
-				segment.MissingNotMember,
 				[]segmentruntime.BoundDefinition{{Name: segAudience}},
 			)
 			require.NoError(t, err)

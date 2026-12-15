@@ -322,6 +322,35 @@ func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 	assert.Equal(t, deadlines[0], deadlines[1], "one timeout for the whole of Init")
 }
 
+// The plain script probe that follows a refused read-only one is sent for the sets that say unknown only.
+func TestInitScriptFallbackProbesTheSetsThatSayUnknown(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{unknown: map[string]bool{cmdEvalRO: true}}
+	prov := newProvider(t, store, &redissegment.Options{
+		Script: true,
+		Segments: map[string]redissegment.SegmentOptions{
+			"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+			"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
+		},
+	})
+
+	require.NoError(t, prov.Init(boundedCtx(t)))
+
+	want := [][]string{
+		{
+			cmdPing, smisAud,
+			"eval_ro " + redissegment.Script + " 1 " + keyRes + " init-probe",
+			"evalsha_ro " + redissegment.ScriptSHA + " 1 " + keyRes + " init-probe",
+		},
+		{
+			"eval " + redissegment.Script + " 1 " + keyRes + " init-probe",
+			"evalsha " + redissegment.ScriptSHA + " 1 " + keyRes + " init-probe",
+		},
+	}
+	assert.Equal(t, want, store.commands())
+}
+
 func TestOversizedIDsAreNeverSent(t *testing.T) {
 	t.Parallel()
 
@@ -582,15 +611,15 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 
 	const (
 		probe     = "init-probe"
-		existsAud = "exists audience:{a}"
-		existsRes = "exists restricted:{s}"
+		existsAud = "exists " + keyAud
+		existsRes = "exists " + keyRes
 	)
 
 	two := map[string]redissegment.SegmentOptions{
-		"a": {Key: "audience:{a}"}, "s": {Key: "restricted:{s}"},
+		"a": {Key: keyAud}, "s": {Key: keyRes},
 	}
 	sameNamespace := map[string]redissegment.SegmentOptions{
-		"a": {Key: "audience:{a}"}, "b": {Key: "audience:{b}"},
+		"a": {Key: keyAud}, "b": {Key: "audience:{b}"},
 	}
 	smis := func(key string) string { return "smismember " + key + " " + probe }
 	script := " " + redissegment.Script + " 1 %s " + probe
@@ -643,7 +672,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			store: &fakeStore{},
 			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
 			wantPipelines: [][]string{{
-				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
+				cmdPing, smis(keyAud), existsAud, smis(keyRes), existsRes,
 			}},
 		},
 		{
@@ -654,15 +683,15 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 				Atomic:     new(false),
 				Segments:   sameNamespace,
 			},
-			wantPipelines: [][]string{{cmdPing, smis("audience:{a}"), existsAud}},
+			wantPipelines: [][]string{{cmdPing, smis(keyAud), existsAud}},
 		},
 		{
 			name: "atomic probes the script on each namespace", store: &fakeStore{},
 			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two, Script: true},
 			wantPipelines: [][]string{{
 				cmdPing,
-				"eval_ro" + fmt.Sprintf(script, "audience:{a}"), "evalsha_ro" + fmt.Sprintf(sha, "audience:{a}"),
-				"eval_ro" + fmt.Sprintf(script, "restricted:{s}"), "evalsha_ro" + fmt.Sprintf(sha, "restricted:{s}"),
+				"eval_ro" + fmt.Sprintf(script, keyAud), "evalsha_ro" + fmt.Sprintf(sha, keyAud),
+				"eval_ro" + fmt.Sprintf(script, keyRes), "evalsha_ro" + fmt.Sprintf(sha, keyRes),
 			}},
 		},
 		{
@@ -670,7 +699,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
 			wantMsg: msgInit + "the command SMISMEMBER is not available: " + msgServer,
 			wantPipelines: [][]string{{
-				cmdPing, smis("audience:{a}"), existsAud, smis("restricted:{s}"), existsRes,
+				cmdPing, smis(keyAud), existsAud, smis(keyRes), existsRes,
 			}},
 		},
 		{

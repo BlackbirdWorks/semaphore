@@ -44,7 +44,6 @@ type stuckBinder struct {
 
 func (b *stuckBinder) Bind(
 	string,
-	segment.MissingKey,
 	[]segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	source := segmenttest.NewMemorySource(nil)
