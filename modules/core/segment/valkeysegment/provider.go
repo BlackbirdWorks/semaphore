@@ -75,6 +75,8 @@ type Provider struct {
 	logger *slog.Logger
 	// reconnects counts the reconnects, see reviveAfter.
 	reconnects *ReconnectStats
+	// shards maps the slots of a cluster to its shards, see holdBack; nil until read.
+	shards atomic.Pointer[shardTable]
 	// revive is the state of the reconnect that follows lookups that cannot open a lost connection, see reviveAfter.
 	revive reconnectState
 
@@ -1147,7 +1149,11 @@ func (p *Provider) retryTx(ctx context.Context) {
 		probes[max(slices.IndexFunc(probes, func(each probe) bool { return !each.snapshot }), 0)].cmd,
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmd...)
+	if heldErr != nil {
+		return // no answer of the store: the deferred release leaves the schedule as it was
+	}
+
 	defer cancel()
 
 	out := make([]reply, 1)
@@ -1434,6 +1440,8 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
+	p.scopeReconnect(run, lookups)
+
 	p.inflight.Add() // the call that starts it is in flight still: Shutdown waits for the reconnect, which ends with it
 
 	again := slices.Clone(lookups)                           // the caller owns the slice once Contains returns
@@ -1447,7 +1455,7 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		spanCtx, span := p.tracing.Background(own, tracing.ComponentSegments, "reconnect")
 		defer span.End()
 
-		p.reconnect(spanCtx, again)
+		p.reconnect(spanCtx, run, again)
 	})
 }
 
@@ -1468,7 +1476,12 @@ type reconnectState struct {
 }
 
 // revival is one reconnect in flight; done is closed when it has ended.
-type revival struct{ done chan struct{} }
+type revival struct {
+	done chan struct{}
+	// down is the shards whose connection the reconnect opens again, nil for every shard (not a cluster, or the shards
+	// are not known): the calls of the other shards do not wait for it.
+	down atomic.Pointer[downShards]
+}
 
 // endRevival ends the reconnect: the time of its end starts the gap, then the lookups that wait for it go on.
 func (p *Provider) endRevival(run *revival) {
@@ -1477,41 +1490,33 @@ func (p *Provider) endRevival(run *revival) {
 	close(run.done)
 }
 
-// awaitReconnect holds a lookup back while a reconnect runs, for at most the timeout of the provider, and returns what
-// is left of the timeout for the lookup. A lookup that went on would open the connection itself, under its own short
-// timeout, and win the race for it against the reconnect (valkey-go lets one dial at a time, and every other command
-// waits for it): the dial that the lookup starts ends at its timeout and the connection never opens. A lookup that
-// the wait cannot let go on in time ends as a timeout, as it would behind the dial, and starts no dial of its own.
+// awaitReconnect is [Provider.holdBack] for the commands of a lookup call; a lookup that the wait cannot let go on in
+// time ends as a timeout.
 func (p *Provider) awaitReconnect(
 	ctx context.Context,
 	lookups []segment.Lookup,
 	obs *Observation,
 ) (time.Duration, error) {
-	run := p.revive.run.Load()
-	if run == nil {
+	if p.revive.run.Load() == nil {
 		return p.timeout, nil
 	}
 
 	// a call that needs no store operation (an unknown segment, an id that is too long or empty) has nothing to wait for
-	if len(p.plan(lookups, &Observation{})) == 0 {
+	steps := p.plan(lookups, &Observation{})
+	if len(steps) == 0 {
 		return p.timeout, nil
 	}
 
-	started := clock.Start()
-	waitCtx, cancel := context.WithTimeout(ctx, p.timeout)
+	left, end := p.holdBack(ctx, p.commands(lookups, steps))
 
-	defer cancel()
+	switch end {
+	case heldNot:
+		return left, nil
+	case heldStopped:
+		obs.Unknown, obs.Failure = len(lookups), ClassCanceled
 
-	select {
-	case <-run.done:
-		return max(p.timeout-clock.Since(started), time.Nanosecond), nil
-	case <-waitCtx.Done():
-	}
-
-	// the caller left: the lookup says so. The end of the budget of the relay is no caller: it is a timeout.
-	ctxErr := ctx.Err()
-	if ctxErr != nil && (!segment.IsBudget(ctx) || !redisproto.CallerDeadline(ctxErr)) {
-		return p.timeout, nil
+		return 0, &LookupError{Class: ClassCanceled, Failed: len(lookups), Total: len(lookups)}
+	case heldTimeout:
 	}
 
 	obs.Unknown, obs.Failure = len(lookups), ClassTimeout
@@ -1523,7 +1528,7 @@ func (p *Provider) awaitReconnect(
 // open the connection that a lookup of the same shape needs. It counts the reconnect and writes one line when it starts
 // and one when it ends: it runs one at a time and at least reviveGap apart, so a store that stays down writes about
 // four lines of each a second at most while it is down (see the metric of the reconnects for the rate).
-func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
+func (p *Provider) reconnect(ctx context.Context, run *revival, lookups []segment.Lookup) {
 	log := logctx.From(ctx)
 	started := clock.Start()
 
@@ -1531,8 +1536,9 @@ func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
 	log.LogAttrs(ctx, slog.LevelInfo, "segment store: opening the lost connection again",
 		slog.Duration("bound", p.revive.bound))
 
-	if p.reconnectLoop(ctx, lookups) {
+	if p.reconnectLoop(ctx, run, lookups) {
 		p.reconnects.succeeded.Add(1)
+		p.loadShards(ctx) // the cluster may have moved while the shard was down
 		log.LogAttrs(ctx, slog.LevelInfo, "segment store: the connection is open again",
 			slog.Duration("took", clock.Since(started)))
 
@@ -1545,7 +1551,7 @@ func (p *Provider) reconnect(ctx context.Context, lookups []segment.Lookup) {
 }
 
 // reconnectLoop sends the call until the store answers it or the connect timeout ends, and reports whether it answered.
-func (p *Provider) reconnectLoop(ctx context.Context, lookups []segment.Lookup) bool {
+func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []segment.Lookup) bool {
 	reconnectCtx, cancel := context.WithTimeout(ctx, p.revive.bound)
 	defer cancel()
 
@@ -1563,10 +1569,14 @@ func (p *Provider) reconnectLoop(ctx context.Context, lookups []segment.Lookup) 
 	}
 
 	for {
-		replies, _ := p.do(reconnectCtx, p.commands(lookups, steps), p.loneOf(steps), p.tx.Load())
+		cmds := p.commands(lookups, steps)
+
+		replies, _ := p.do(reconnectCtx, cmds, p.loneOf(steps), p.tx.Load())
 		if !connectionFailed(replies) {
 			return true
 		}
+
+		p.narrowReconnect(run, cmds, replies)
 
 		// the call joined a dial that a lookup had started and that ended at the shorter deadline of that lookup, or
 		// the store refused: try again after the gap, until the connect timeout ends the reconnect

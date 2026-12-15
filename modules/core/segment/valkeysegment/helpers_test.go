@@ -44,23 +44,25 @@ type stubServer struct {
 	held     chan struct{}     // the gate of the one command that HangOne holds
 	between  func(name string) // see OnCommand
 	entered  chan struct{}
-	only     string   // when set, garbage applies to this command only
-	garbage  string   // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
-	pong     string   // the reply to PING when set
-	noCmd    string   // the name of a command that the server refuses with an error reply
-	noRaw    string   // the error reply that noCmd gets, "unknown command" when empty
-	slots    string   // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
-	seq      []string // replies to the next data commands, in order, before anything else
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	writes   atomic.Int64 // writes of the client side connections, see clientOption
-	pageSize int          // the most members of an SSCAN page, zero means the COUNT of the command
-	allow    int          // data commands still answered before the connection is cut, when cutting
-	stopOnce sync.Once
-	failed   bool
-	oneOnly  bool // see HangOne
-	cutting  bool // see CutAfter
-	stopping bool // stop has run: a connection accepted after it is closed at once
+	only     string // when set, garbage applies to this command only
+	garbage  string // the reply to SMISMEMBER and EXISTS when set: bytes written as they are
+	pong     string // the reply to PING when set
+	noCmd    string // the name of a command that the server refuses with an error reply
+	noRaw    string // the error reply that noCmd gets, "unknown command" when empty
+	slots    string // the reply to CLUSTER SLOTS when set: the stub is then a node of a cluster, see serveCluster
+	// slotsOnce is shared by the stubs of a cluster: the reply that the next CLUSTER SLOTS of any of them gets, once.
+	slotsOnce *atomic.Pointer[string]
+	seq       []string // replies to the next data commands, in order, before anything else
+	wg        sync.WaitGroup
+	mu        sync.Mutex
+	writes    atomic.Int64 // writes of the client side connections, see clientOption
+	pageSize  int          // the most members of an SSCAN page, zero means the COUNT of the command
+	allow     int          // data commands still answered before the connection is cut, when cutting
+	stopOnce  sync.Once
+	failed    bool
+	oneOnly   bool // see HangOne
+	cutting   bool // see CutAfter
+	stopping  bool // stop has run: a connection accepted after it is closed at once
 }
 
 // txState is the MULTI block of one connection.
@@ -471,8 +473,14 @@ func (s *stubServer) handshake(name string, args []string) (string, bool) {
 		return replyOK, true
 	case "CLUSTER":
 		s.mu.Lock()
-		slots := s.slots
+		slots, once := s.slots, s.slotsOnce
 		s.mu.Unlock()
+
+		if once != nil {
+			if reply := once.Swap(nil); reply != nil {
+				return *reply, true
+			}
+		}
 
 		if slots != "" {
 			return slots, true

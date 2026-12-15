@@ -961,6 +961,14 @@ func (r *Resolver) reviveBreaker(sst *segState) {
 	}
 }
 
+// storeFailed tells the observer that a call to the store failed: once for each call, from the call itself, so that it
+// counts whether or not a caller is still waiting for it.
+func (r *Resolver) storeFailed() {
+	if r.observer != nil {
+		r.observer.ObserveStoreFailure()
+	}
+}
+
 func (r *Resolver) emit(sst *segState, tr breaker.Transition) {
 	if tr.Changed && r.observer != nil {
 		r.observer.ObserveBreaker(BreakerEvent{Segment: sst.name, From: tr.From, To: tr.To})
@@ -1165,6 +1173,8 @@ func (r *Resolver) settle(
 
 	var neutral []*segmentResult
 
+	failed := false
+
 	for i := range results {
 		res := &results[i]
 		verdict := breaker.Success
@@ -1176,6 +1186,7 @@ func (r *Resolver) settle(
 			verdict = breaker.Neutral
 		case callErr != nil:
 			verdict = breaker.Failure
+			failed = true
 		case res.unknown == res.total:
 			verdict = breaker.Neutral
 
@@ -1188,11 +1199,18 @@ func (r *Resolver) settle(
 		}
 	}
 
+	// a call that was overdue was counted when it became overdue
+	if failed && !late {
+		r.storeFailed()
+	}
+
 	return neutral
 }
 
 // settleOverdue records a failure for each segment of a call that passed its timeout without returning.
 func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
+	r.storeFailed()
+
 	var seen []*segState
 
 	for i := range leaders {
@@ -1390,7 +1408,6 @@ func (r *Resolver) report(lookups []segment.Lookup, obs *CallObservation, accs *
 	obs.Duration = r.now().Sub(start)
 	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
 	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
-	obs.StoreFailed = obs.StoreCalls > 0 && accs.storeFault
 	r.observer.ObserveCall(*obs)
 }
 

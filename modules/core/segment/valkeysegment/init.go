@@ -49,7 +49,13 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		cmds[i] = probes[i].cmd
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	// PING has no slot, so a cluster client sends it to any node: it waits for a reconnect as every call does, or it
+	// would dial the shard that the reconnect opens, under its own timeout
+	callCtx, cancel, heldErr := p.heldContext(ctx, append([]valkey.Completed{pingCmd}, cmds...)...)
+	if heldErr != nil {
+		return p.initFailed(ctx, nil, ClassTimeout, "")
+	}
+
 	defer cancel()
 
 	res := newResult(ctx, callCtx, p.closed.Load())
@@ -112,6 +118,7 @@ func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
 	}
 
 	p.record(ClassNone)
+	p.loadShards(ctx) // which shard serves a slot: the calls that wait for a reconnect need it
 
 	return nil
 }
@@ -321,7 +328,13 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 		}
 	}
 
-	callCtx, cancel := p.callContext(ctx)
+	callCtx, cancel, heldErr := p.heldContext(ctx, cmds...)
+	if heldErr != nil {
+		p.record(ClassTimeout)
+
+		return &LookupError{Class: ClassTimeout, Failed: asked, Total: len(names)}
+	}
+
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmds...)

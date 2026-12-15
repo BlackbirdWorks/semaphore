@@ -88,9 +88,6 @@ type CallObservation struct {
 	// StoreCalls is the number of calls to the store that this call started: one for all its misses, zero when the
 	// cache, a flight of another caller or a refusal answered every lookup. It is what the store saw of this call.
 	StoreCalls int
-	// StoreFailed is true when the call that this one started failed a lookup: the store returned an error, or did not
-	// answer in time. The refusal of the breaker of another segment of the call does not count.
-	StoreFailed bool
 	// Failed is true when the call returned an error.
 	Failed bool
 }
@@ -123,6 +120,10 @@ type Observer interface {
 	ObserveCall(CallObservation)
 	ObserveSegment(SegmentObservation)
 	ObserveBreaker(BreakerEvent)
+	// ObserveStoreFailure is called once for each call to the store that failed: the store returned an error, or did
+	// not answer in time. It is called by the call itself, so a caller that left (or a caller that joined it) neither
+	// adds a failure nor hides one. A call that ended because its caller left is no failure of the store.
+	ObserveStoreFailure()
 }
 
 // Stats is a snapshot of the counters of [Counters].
@@ -130,7 +131,7 @@ type Stats struct {
 	// Calls .. Failed sum the fields of the observations of the same name.
 	Calls, Lookups, Hits, Misses, Coalesced, ShortCircuited, NotLoaded, Oversized, Invalid, Unknown, Failed uint64
 	// StoreCalls is the number of calls that the resolver made to the store (a lookup that the cache or the flight of
-	// another caller answered makes none), and StoreFailed the number of those whose caller got an error.
+	// another caller answered makes none), and StoreFailed the number of those that failed.
 	StoreCalls, StoreFailed uint64
 	// Duration is the sum of the durations.
 	Duration time.Duration
@@ -166,16 +167,15 @@ func (c *Counters) ObserveCall(obs CallObservation) {
 
 	if obs.StoreCalls > 0 {
 		c.storeCalls.Add(uint64(obs.StoreCalls))
-
-		if obs.StoreFailed {
-			c.storeFailed.Add(1)
-		}
 	}
 
 	if obs.Failed {
 		c.failed.Add(1)
 	}
 }
+
+// ObserveStoreFailure implements [Observer].
+func (c *Counters) ObserveStoreFailure() { c.storeFailed.Add(1) }
 
 // ObserveBreaker implements [Observer].
 func (c *Counters) ObserveBreaker(ev BreakerEvent) {
