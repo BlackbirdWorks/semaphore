@@ -29,9 +29,9 @@
     "status": 200
   },
   "[user-2|basic] ofrep bulk": {
-    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "etag": "\"561-98a619236cd8175ad4a43319d2e53c0ecd596528\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\"}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\",\"semaphore_defaultRule\":true}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
   "[user-2|basic] ofrep bulk list": {
@@ -41,7 +41,7 @@
     "status": 200
   },
   "[user-2|basic] ofrep bulk revalidated": {
-    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "etag": "\"561-98a619236cd8175ad4a43319d2e53c0ecd596528\"",
     "contentType": "",
     "status": 304
   },
@@ -58,9 +58,9 @@
     "status": 200
   },
   "[|] ofrep bulk": {
-    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "etag": "\"561-98a619236cd8175ad4a43319d2e53c0ecd596528\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\"}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\",\"semaphore_defaultRule\":true}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
   "[|] ofrep bulk list": {
@@ -70,7 +70,7 @@
     "status": 200
   },
   "[|] ofrep bulk revalidated": {
-    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "etag": "\"561-98a619236cd8175ad4a43319d2e53c0ecd596528\"",
     "contentType": "",
     "status": 304
   },

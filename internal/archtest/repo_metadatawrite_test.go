@@ -422,8 +422,8 @@ func metadataWriteAllowList() []readAllAllowed {
 		{File: "exporter/bigqueryexporter/exporter.go", Count: 1, Reason: reasonReads + " (jsonString)"},
 		{File: "exporter/redshiftexporter/exporter.go", Count: 2, Reason: reasonReads + " (Marshal, string)"},
 		{
-			File: "internal/flagstate/flag_state.go", Count: 2,
-			Reason: reasonCopies + " (WithSegmentStatus), and the write into its fresh copy",
+			File: "internal/flagstate/flag_state.go", Count: 3,
+			Reason: reasonCopies + " (WithSegmentStatus, WithDefaultRule), and the write into each fresh copy",
 		},
 		{
 			File:  "internal/relay/helper/span.go",
@@ -441,9 +441,9 @@ func metadataWriteAllowList() []readAllAllowed {
 			Reason: reasonUnrelated + " (blob metadata)",
 		},
 		{
-			File: "internal/relay/handler/ofrep/evaluate.go", Count: 6,
+			File: "internal/relay/handler/ofrep/evaluate.go", Count: 9,
 			Reason: reasonFreshCopy + " (singleMetadata, 2); " + reasonReads + " (relayKeysOnly); " + reasonCopies +
-				" (WithSegmentStatus); documentMetadata deletes only from a map that its caller owns (2)",
+				" (WithSegmentStatus, WithDefaultRule, 2); documentMetadata deletes only from a map that its caller owns (3)",
 		},
 		{
 			File: "internal/relay/handler/ofrep/metadata.go", Count: 1,

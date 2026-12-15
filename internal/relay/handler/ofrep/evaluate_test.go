@@ -610,6 +610,9 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 			} else {
 				assert.NotContains(t, resp.Metadata, ofrep.MetadataCacheable)
 			}
+
+			// number-flag has rules and none matches: the key of the default rule is a Semaphore key like the other
+			assert.Equal(t, tt.wantSemaphore, resp.Metadata[ofrep.MetadataDefaultRule] != nil)
 		})
 	}
 }
@@ -638,7 +641,7 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 			{
 				name:       "falsy non-disabled flag preserves value",
 				flagKey:    targetingKeyRule,
-				wantReason: flagdef.ReasonStatic,
+				wantReason: flagdef.ReasonTargetingMatch,
 				wantHasVal: true,
 				wantValue:  false,
 			},
@@ -752,10 +755,10 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 		wantReason string
 	}{
 		{
-			name:       "default rule maps DEFAULT to STATIC",
+			name:       "default rule maps DEFAULT to TARGETING_MATCH",
 			flagKey:    numberFlag,
 			reqBody:    string(validReq),
-			wantReason: flagdef.ReasonStatic,
+			wantReason: flagdef.ReasonTargetingMatch,
 		},
 		{
 			name:       "targeting rule split maps TARGETING_MATCH_SPLIT to SPLIT",
@@ -1103,6 +1106,19 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 				metaLegacyCacheable: true,
 			},
 			wantCachedMetadata: map[string]any{metaOwner: "team-b"},
+		},
+		{
+			name:       "default rule of a flag with metadata and rules",
+			flagKey:    "rules-with-metadata",
+			wantValue:  "fallback",
+			wantReason: flagdef.ReasonTargetingMatch,
+			wantMetadata: map[string]any{
+				metaOwner:                 "team-c",
+				metaCacheable:             true,
+				metaLegacyCacheable:       true,
+				ofrep.MetadataDefaultRule: true,
+			},
+			wantCachedMetadata: map[string]any{metaOwner: "team-c"},
 		},
 		{
 			name:    "flag without metadata",

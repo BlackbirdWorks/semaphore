@@ -13,11 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// Every combination of the four keys of the relay encodes to the bytes of the map that holds the same keys, and a
+// Every combination of the five keys of the relay encodes to the bytes of the map that holds the same keys, and a
 // result with none of them has no "metadata" member, as a result with no metadata map has none.
 const reasonStatic = "STATIC"
 
-// Every combination of the four keys is checked against the encoding of the equivalent map.
+// Every combination of the five keys is checked against the encoding of the equivalent map.
 func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 	t.Parallel()
 
@@ -26,11 +26,12 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 		status   = model.SegmentStatusStale
 	)
 
-	for combo := range 16 {
+	for combo := range 32 {
 		meta := model.RelayMetadata{
 			EvaluatedRuleName: "",
 			LegacyCacheable:   combo&2 != 0,
 			Cacheable:         combo&4 != 0,
+			DefaultRule:       combo&16 != 0,
 			SegmentStatus:     model.SegmentStatusNone,
 		}
 		asMap := map[string]any{}
@@ -46,6 +47,10 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 
 		if meta.Cacheable {
 			asMap["semaphore_cacheable"] = true
+		}
+
+		if meta.DefaultRule {
+			asMap["semaphore_defaultRule"] = true
 		}
 
 		if combo&8 != 0 {

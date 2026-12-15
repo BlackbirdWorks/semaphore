@@ -34,7 +34,8 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 
 	// answer is the whole body of the answer of an evaluation that ended with a failed lookup
 	answer := func(flag string, value bool, reason, variant, rule string) string {
-		meta := `{"semaphore_segmentStatus":"STORE_ERROR"}`
+		// no rule name: the default rule answered, after the rule failed or did not match
+		meta := `{"semaphore_defaultRule":true,"semaphore_segmentStatus":"STORE_ERROR"}`
 		if rule != "" {
 			meta = `{"evaluatedRuleName":"` + rule + `","semaphore_segmentStatus":"STORE_ERROR"}`
 		}
@@ -51,7 +52,7 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 	}{
 		{
 			name: "default is not a member", flag: parityDynFlag,
-			want: answer(parityDynFlag, false, "STATIC", "off", ""),
+			want: answer(parityDynFlag, false, "TARGETING_MATCH", "off", ""),
 		},
 		{
 			name: "member", onError: "member", flag: parityDynFlag,
@@ -59,7 +60,7 @@ func TestE2E_FailedSegmentLookupAnswersByOnErrorAndCountsOnce(t *testing.T) {
 		},
 		{
 			name: "unknown skips the rule", onError: unknownKey, flag: parityDynFlag,
-			want: answer(parityDynFlag, false, "STATIC", "off", ""),
+			want: answer(parityDynFlag, false, "TARGETING_MATCH", "off", ""),
 		},
 		{
 			name: "unknown with a rule that matches on error", onError: unknownKey, flag: "match-flag",

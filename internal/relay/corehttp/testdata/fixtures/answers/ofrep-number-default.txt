@@ -2,4 +2,4 @@ status: 200
 Content-Type: application/json
 Vary: Origin
 
-{"key":"number-flag","value":1,"reason":"STATIC","variant":"low","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true}}
+{"key":"number-flag","value":1,"reason":"TARGETING_MATCH","variant":"low","metadata":{"gofeatureflag_cacheable":true,"semaphore_cacheable":true,"semaphore_defaultRule":true}}

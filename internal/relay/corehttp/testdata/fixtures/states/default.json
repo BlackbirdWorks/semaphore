@@ -1,8 +1,8 @@
 {
   "[user-1|vip] ofrep bulk": {
-    "etag": "\"803-9fd5e565f4f916cda2c7d40c79b0a6f9ad8ac64f\"",
+    "etag": "\"854-aba7f88d80c6c246d55baea925881569d2e57f7a\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":true,\"reason\":\"TARGETING_MATCH\",\"variant\":\"enabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"evaluatedRuleName\":\"vip\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
   "[user-1|vip] ofrep bulk list": {
@@ -12,7 +12,7 @@
     "status": 200
   },
   "[user-1|vip] ofrep bulk revalidated": {
-    "etag": "\"803-9fd5e565f4f916cda2c7d40c79b0a6f9ad8ac64f\"",
+    "etag": "\"854-aba7f88d80c6c246d55baea925881569d2e57f7a\"",
     "contentType": "",
     "status": 304
   },
@@ -29,19 +29,19 @@
     "status": 200
   },
   "[user-2|basic] ofrep bulk": {
-    "etag": "\"770-10368d8b6f2ac0649ca09c33b8de7d08c091d9f3\"",
+    "etag": "\"859-89b0f2339bdebef757c0c0e65687a414f5e559c6\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"b\",\"reason\":\"SPLIT\",\"variant\":\"b\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"b\",\"reason\":\"SPLIT\",\"variant\":\"b\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
   "[user-2|basic] ofrep bulk list": {
-    "etag": "\"302-5a6668277f837494c3803418b249c143ae9181c7\"",
+    "etag": "\"340-730c5bffe9cb9cbe9ab4c16d8fd240deb2f917a8\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
   "[user-2|basic] ofrep bulk revalidated": {
-    "etag": "\"770-10368d8b6f2ac0649ca09c33b8de7d08c091d9f3\"",
+    "etag": "\"859-89b0f2339bdebef757c0c0e65687a414f5e559c6\"",
     "contentType": "",
     "status": 304
   },
@@ -58,19 +58,19 @@
     "status": 200
   },
   "[|] ofrep bulk": {
-    "etag": "\"837-a00aa25bbe181964abc1a20e5eec351f3200b633\"",
+    "etag": "\"926-77760cee22fd16380a37187fdd4e715fb6754410\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"low\"},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
   "[|] ofrep bulk list": {
-    "etag": "\"302-5a6668277f837494c3803418b249c143ae9181c7\"",
+    "etag": "\"340-730c5bffe9cb9cbe9ab4c16d8fd240deb2f917a8\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n",
     "status": 200
   },
   "[|] ofrep bulk revalidated": {
-    "etag": "\"837-a00aa25bbe181964abc1a20e5eec351f3200b633\"",
+    "etag": "\"926-77760cee22fd16380a37187fdd4e715fb6754410\"",
     "contentType": "",
     "status": 304
   },

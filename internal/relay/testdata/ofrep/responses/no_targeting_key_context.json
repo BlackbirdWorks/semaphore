@@ -43,8 +43,11 @@
     {
       "key": "targeting-key-rule",
       "value": false,
-      "reason": "STATIC",
-      "variant": "false_var"
+      "reason": "TARGETING_MATCH",
+      "variant": "false_var",
+      "metadata": {
+        "semaphore_defaultRule": true
+      }
     },
     {
       "key": "test-flag-rule-apply",

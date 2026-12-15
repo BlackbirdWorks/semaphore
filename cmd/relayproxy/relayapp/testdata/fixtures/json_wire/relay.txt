@@ -3,27 +3,27 @@ POST /ofrep/v1/evaluate/flags
 body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
 status: 200
 Content-Type: application/json
-Etag: "800-37c3ae7ae1576f5bc86c33da8c8b3d4efb9b885c"
+Etag: "838-1a786a0b5c8c936d2cd98b515691e7ecc80a39b3"
 Cache-Control: 
 
-{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","value":true,"reason":"SPLIT","variant":"on"},{"key":"scheduled-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"base"}},{"key":"str-flag","value":"café 😀","reason":"SPLIT","variant":"uni"}]}
+{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","value":true,"reason":"SPLIT","variant":"on"},{"key":"scheduled-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"base"}},{"key":"str-flag","value":"café 😀","reason":"SPLIT","variant":"uni"}]}
 
 ==== ofrep_bulk_scoped
 POST /ofrep/v1/evaluate/flags
 body sent: "{\"context\":{\"key\":\"a&b<c>\"}}"
 status: 200
 Content-Type: application/json
-Etag: "980-e815fc7bffdcfb0b4005375f5b700fd11633ccf3"
+Etag: "1018-41965552d1233d79038450f75b275cafbf609d55"
 Cache-Control: 
 
-{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team"}]}
+{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team"}]}
 
 ==== ofrep_bulk_not_modified
 POST /ofrep/v1/evaluate/flags
 body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
 status: 304
 Content-Type: 
-Etag: "800-37c3ae7ae1576f5bc86c33da8c8b3d4efb9b885c"
+Etag: "838-1a786a0b5c8c936d2cd98b515691e7ecc80a39b3"
 Cache-Control: 
 
 

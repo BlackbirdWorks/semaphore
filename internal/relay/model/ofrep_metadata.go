@@ -26,6 +26,9 @@ type RelayMetadata struct {
 	LegacyCacheable bool `json:"gofeatureflag_cacheable,omitzero"` //nolint:tagliatelle // client wire name
 	// Cacheable is the key "semaphore_cacheable".
 	Cacheable bool `json:"semaphore_cacheable,omitzero"` //nolint:tagliatelle // client wire name
+	// DefaultRule is the key "semaphore_defaultRule": the default rule answered after the targeting rules of the flag were
+	// evaluated and none matched.
+	DefaultRule bool `json:"semaphore_defaultRule,omitzero"` //nolint:tagliatelle // client wire name
 	// SegmentStatus is the key "semaphore_segmentStatus": STALE, NOT_CONFIGURED or STORE_ERROR. It is a number that
 	// writes its name, which keeps the struct free of a second string.
 	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"` //nolint:tagliatelle // client wire name
@@ -95,6 +98,15 @@ func appendRelayMetadata(dst []byte, meta *RelayMetadata) ([]byte, error) {
 		}
 
 		dst = append(dst, `"semaphore_cacheable":true`...)
+		first = false
+	}
+
+	if meta.DefaultRule {
+		if !first {
+			dst = append(dst, ',')
+		}
+
+		dst = append(dst, `"semaphore_defaultRule":true`...)
 		first = false
 	}
 

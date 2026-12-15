@@ -193,7 +193,7 @@ curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
 {"key":"new-checkout","value":true,"reason":"TARGETING_MATCH","variant":"enabled","metadata":{"evaluatedRuleName":"beta users"}}
 ```
 
-With `"targetingKey": "dave"` the reply is `{"key":"new-checkout","value":false,"reason":"STATIC","variant":"disabled"}`.
+With `"targetingKey": "dave"` no rule matches and the default rule answers: `{"key":"new-checkout","value":false,"reason":"TARGETING_MATCH","variant":"disabled","metadata":{"semaphore_defaultRule":true}}`.
 If you set `apiKeys`, send `-H 'X-API-Key: <your-api-key>'`. When Valkey cannot answer, the reply carries
 `"metadata":{"semaphore_segmentStatus":"STORE_ERROR"}` and the rule follows `onError`.
 

@@ -1,9 +1,9 @@
 {
   "[user-1|vip] ofrep bulk": {
-    "etag": "\"6329-796898eb20a691056f3b4e8727380ce1ab642555\"",
+    "etag": "\"7961-62ad876a91ca0f670bab78993201eeb977658bb5\"",
     "contentType": "application/json",
-    "sha256": "a6aad504fcfe288c07282c58906a4e1f524f34dc167f7ee304e3420047af9656",
-    "length": 6329,
+    "sha256": "48f9d44ea962498a31158c33b0e872d1cc44c898bf10da19d63847763f9f050c",
+    "length": 7961,
     "status": 200
   },
   "[user-1|vip] ofrep bulk list": {
@@ -13,7 +13,7 @@
     "status": 200
   },
   "[user-1|vip] ofrep bulk revalidated": {
-    "etag": "\"6329-796898eb20a691056f3b4e8727380ce1ab642555\"",
+    "etag": "\"7961-62ad876a91ca0f670bab78993201eeb977658bb5\"",
     "contentType": "",
     "status": 304
   },
@@ -31,20 +31,20 @@
     "status": 200
   },
   "[user-2|basic] ofrep bulk": {
-    "etag": "\"6314-a06b5f1a91f42b3b9cdf7c472522344528b20d9d\"",
+    "etag": "\"7997-0cb875f309638aaf15716cf49d72bb739c917b10\"",
     "contentType": "application/json",
-    "sha256": "0e59a66c12f011eabc8ef223969a13292a4b1e3a22086c7287c0e49f0510b52c",
-    "length": 6314,
+    "sha256": "422f5a9b5dcc1c227c9ea4ca29057e4da8666ac42882c4722d308559ac115594",
+    "length": 7997,
     "status": 200
   },
   "[user-2|basic] ofrep bulk list": {
-    "etag": "\"198-9df53f6965c44c67797a77d2771d9bc1a6029e10\"",
+    "etag": "\"249-337d6a5fa663c72351a27c79644bc4db84e35fab\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"value\":true,\"reason\":\"SPLIT\",\"variant\":\"A\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"flag-2\",\"value\":true,\"reason\":\"SPLIT\",\"variant\":\"A\"}]}\n",
     "status": 200
   },
   "[user-2|basic] ofrep bulk revalidated": {
-    "etag": "\"6314-a06b5f1a91f42b3b9cdf7c472522344528b20d9d\"",
+    "etag": "\"7997-0cb875f309638aaf15716cf49d72bb739c917b10\"",
     "contentType": "",
     "status": 304
   },
@@ -62,20 +62,20 @@
     "status": 200
   },
   "[|] ofrep bulk": {
-    "etag": "\"8480-810873d2fc9e9cea3b9bc2b37fd9345720d3718f\"",
+    "etag": "\"10163-1b865eda64afcdfbcbd4196ff5a4ef7059ebd788\"",
     "contentType": "application/json",
-    "sha256": "1758660f53b8be063b413c4e27205221b511d85f2b9e0adad8751588cbdda085",
-    "length": 8480,
+    "sha256": "2a5415720e44516d12f7c6667026e0cfab080b69ae30563aafd4f9d4ae881884",
+    "length": 10163,
     "status": 200
   },
   "[|] ofrep bulk list": {
-    "etag": "\"264-87d57251ebc2849802978077a463088f6999f12e\"",
+    "etag": "\"315-f0348770b5a3a665101a4720953d1cab6dbcf491\"",
     "contentType": "application/json",
-    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"B\"},{\"key\":\"flag-2\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"}]}\n",
+    "body": "{\"flags\":[{\"key\":\"flag-0\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"flag-1\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"flag-2\",\"reason\":\"ERROR\",\"variant\":\"\",\"errorCode\":\"TARGETING_KEY_MISSING\",\"errorDetails\":\"Error: Empty targeting key\"}]}\n",
     "status": 200
   },
   "[|] ofrep bulk revalidated": {
-    "etag": "\"8480-810873d2fc9e9cea3b9bc2b37fd9345720d3718f\"",
+    "etag": "\"10163-1b865eda64afcdfbcbd4196ff5a4ef7059ebd788\"",
     "contentType": "",
     "status": 304
   },
