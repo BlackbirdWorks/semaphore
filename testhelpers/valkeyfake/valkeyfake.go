@@ -770,7 +770,7 @@ func minArgs(name string) int {
 	case "SET", "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
 		return wordsWithKey + 1
 	case "HINCRBY", "ZADD", "ZREMRANGEBYSCORE", "ZRANGEBYSCORE", "ZRANGE", "ZCOUNT":
-		return wordsWithKey + 2
+		return wordsWithKey + wordsWithKey
 	default:
 		return 1
 	}
