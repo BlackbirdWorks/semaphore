@@ -17,6 +17,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// errStop is what a callback returns to end a scan.
+var errStop = errors.New("stop")
+
+// keyA, keyB and keyC are keys under the prefix of the scans.
+const (
+	keyA = "p:a"
+	keyB = "p:b"
+	keyC = "p:c"
+)
+
 // panicText is the value of the panic of the callback: it must not reach the error.
 const panicText = "boom from the client"
 
@@ -33,7 +43,7 @@ func TestStore_EachKey_panic(t *testing.T) {
 			t.Helper()
 
 			srv := admintest.StartStub(t, false)
-			seedKey(t, srv, "p:a")
+			seedKey(t, srv, keyA)
 
 			return redisadmin.New(redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1}))
 		}},
@@ -42,7 +52,7 @@ func TestStore_EachKey_panic(t *testing.T) {
 
 			nodes := admintest.StartStubCluster(t, 3)
 			for i, node := range nodes {
-				seedKey(t, node, []string{"p:a", "p:b", "p:c"}[i])
+				seedKey(t, node, []string{keyA, keyB, keyC}[i])
 			}
 
 			return redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{nodes[0].Addr()}}))
@@ -77,11 +87,10 @@ func seedKey(t *testing.T, srv *admintest.Stub, key string) {
 func TestStore_EachKey_firstError(t *testing.T) {
 	t.Parallel()
 
-	errStop := errors.New("stop")
 	nodes := admintest.StartStubCluster(t, 3)
 
 	for i, node := range nodes {
-		seedKey(t, node, []string{"p:a", "p:b", "p:c"}[i])
+		seedKey(t, node, []string{keyA, keyB, keyC}[i])
 	}
 
 	store := redisadmin.New(redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{nodes[0].Addr()}}))
@@ -108,7 +117,7 @@ func TestStore_EachKey_secretPanic(t *testing.T) {
 
 	secret := string(raw)
 	srv := admintest.StartStub(t, false)
-	seedKey(t, srv, "p:a")
+	seedKey(t, srv, keyA)
 
 	store := redisadmin.New(redis.NewClient(&redis.Options{Addr: srv.Addr(), MaxRetries: -1}))
 	t.Cleanup(store.Close)
