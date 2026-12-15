@@ -1,0 +1,188 @@
+package corehttp_test
+
+import (
+	"fmt"
+	"log/slog"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
+)
+
+const (
+	storeFailPassword = "cGFzc3dvcmQtb2YtdGhlLXN0b3Jl" // base64: the password text never appears in the source
+)
+
+// storeLogRig is a relay with one lookup segment on the connection "audiences", and the logs of its core.
+func storeLogRig(t *testing.T, address string) (*v2, *slogutil.ObservedLogs) {
+	t.Helper()
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	rig := newV2With(t, &v2Options{
+		logger: logger, extra: resolverSection, cold: true,
+		connections: "  audiences: {type: valkey, addresses: [\"" + address +
+			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+	})
+	rig.flags[dynFlagsObject] = []byte(joinFlags)
+	rig.segments = map[string][]byte{
+		segObjectName: []byte(segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
+			"    key: aud\n" + joinNoCache),
+	}
+	rig.sets = valkeyRigSets()
+
+	rig.publish(t)
+	rig.poll(t)
+
+	return rig, logs
+}
+
+func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
+	// the connection has a line of its own for the flag source kind of its store too: the one of the segment store
+	// names what was checked
+	for _, entry := range logs.FilterMessage(message).All() {
+		if fields := entry.ContextMap(); fields["checked"] != nil {
+			return fields
+		}
+	}
+
+	return nil
+}
+
+// The startup check of a segment store reports what the relay's own connect and probe found: one line, with the class of
+// the failure told apart (refused, dns, auth), and never the password.
+func TestSegmentStoreCheckLine(t *testing.T) {
+	t.Parallel()
+
+	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	refused := closed.Addr().String()
+
+	require.NoError(t, closed.Close())
+
+	tests := []struct {
+		name      string
+		tune      func(*dialtest.Stub)
+		address   func(t *testing.T) string
+		wantLine  string
+		wantError string
+	}{
+		{name: "working", wantLine: "connection check passed"},
+		{
+			name: "no permission to read", wantLine: "connection check failed", wantError: "permission",
+			tune: func(stub *dialtest.Stub) {
+				stub.FailCommand("SMISMEMBER", "-NOPERM this user has no permissions to run the 'smismember' command\r\n")
+			},
+		},
+		{name: "refused", address: func(*testing.T) string { return refused }, wantLine: "connection check failed", wantError: "refused"},
+		{
+			name: "dns", address: func(*testing.T) string { return "no-such-host.invalid:6379" },
+			wantLine: "connection check failed", wantError: "dns",
+		},
+		{
+			name: "wrong credentials", wantLine: "connection check failed", wantError: "auth",
+			address: func(t *testing.T) string {
+				t.Helper()
+
+				stub := dialtest.StartStub(t, nil, nil)
+				stub.RequireAuth("", storeFailPassword)
+
+				return stub.Address()
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			address := ""
+
+			if tt.address != nil {
+				address = tt.address(t)
+			} else {
+				stub := dialtest.StartStub(t, nil, nil)
+				stub.PutSet("aud", "alice")
+
+				if tt.tune != nil {
+					tt.tune(stub)
+				}
+
+				address = stub.Address()
+			}
+
+			rig, logs := storeLogRig(t, address)
+
+			// the first evaluation makes the connection needed
+			ofrepValue(t, rig, "one-flag", "alice")
+
+			require.Eventually(t, func() bool { return lineOf(logs, tt.wantLine) != nil }, waitBound, 20*time.Millisecond)
+
+			got := lineOf(logs, tt.wantLine)
+			delete(got, "duration")
+
+			want := map[string]any{
+				"component": "connectioncheck", "connection": "audiences", "kind": "valkey", "endpoint": address, "checked": "connect,login,commands",
+				"segments": "audience", "segmentsBound": int64(1),
+			}
+
+			if tt.wantError != "" {
+				want["error"] = tt.wantError
+				want["cause"] = got["cause"]
+				assert.NotEmpty(t, got["cause"])
+			}
+
+			assert.Equal(t, want, got)
+
+			for _, entry := range logs.All() {
+				assert.NotContains(t, entry.Message, storeFailPassword)
+
+				for _, value := range entry.ContextMap() {
+					assert.NotContains(t, fmt.Sprint(value), storeFailPassword)
+				}
+			}
+		})
+	}
+}
+
+// The state of a segment store is told when it changes, not for every lookup: the first answer once, a store that starts
+// failing once however many lookups fail, and its recovery once with the number of failures.
+func TestSegmentStoreStateLines(t *testing.T) {
+	t.Parallel()
+
+	const failures = 1000
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.PutSet("aud", "alice")
+
+	rig, logs := storeLogRig(t, stub.Address())
+
+	ofrepValue(t, rig, "one-flag", "alice")
+	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
+
+	stub.FailInExec("SMISMEMBER", "-ERR boom\r\n")
+
+	for i := range failures {
+		_, _ = ofrepValue(t, rig, "one-flag", fmt.Sprintf("key-%d", i))
+	}
+
+	warns := logs.FilterMessageSnippet("a segment store is failing").All()
+	require.Len(t, warns, 1)
+
+	got := warns[0].ContextMap()
+	assert.Equal(t, "audiences", got["connection"])
+	assert.Equal(t, "other", got["error"])
+
+	stub.FailInExec("SMISMEMBER", "")
+	ofrepValue(t, rig, "one-flag", "alice")
+
+	recovered := logs.FilterMessage("a segment store recovered").All()
+	require.Len(t, recovered, 1)
+	assert.Equal(t, int64(failures), recovered[0].ContextMap()["failed"])
+	assert.Len(t, logs.FilterMessageSnippet("a segment store is failing").All(), 1)
+}

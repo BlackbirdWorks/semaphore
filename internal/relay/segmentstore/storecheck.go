@@ -1,0 +1,232 @@
+package segmentstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+)
+
+// The states of a segment store, as the log tells them: nothing yet, working, failing.
+const (
+	stateNone int32 = iota
+	stateWorking
+	stateFailing
+)
+
+// maxNamedSegments bounds the segment names in the line of a check.
+const maxNamedSegments = 5
+
+// storeCheck is what the relay tells about one connection: the outcome of its first connect and probe (the dial, and
+// the PING and the permission probes of the provider's Init, which the relay runs anyway), and the state changes of its
+// lookups and snapshot pulls. It never adds a command to the store.
+type storeCheck struct {
+	failedAt time.Time
+	err      error
+	done     chan struct{}
+	segments map[string]struct{}
+	once     sync.Once
+	// failed counts the calls that failed since the state changed.
+	failed atomic.Int64
+	mu     sync.Mutex
+	// state is the state change that the log last told: the success path of a call reads it once.
+	state atomic.Int32
+}
+
+// resolve records the first outcome of the check, once.
+func (k *storeCheck) resolve(err error) {
+	k.once.Do(func() {
+		k.err = err
+
+		close(k.done)
+	})
+}
+
+func (k *storeCheck) noteBound(defs []segmentruntime.BoundDefinition) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.segments == nil {
+		k.segments = map[string]struct{}{}
+	}
+
+	for i := range defs {
+		k.segments[defs[i].Name] = struct{}{}
+	}
+}
+
+// bound is the names (at most [maxNamedSegments], sorted) and the number of the segments bound to the connection.
+func (k *storeCheck) bound() (string, int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	names := make([]string, 0, len(k.segments))
+	for name := range k.segments {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	total := len(names)
+	if total > maxNamedSegments {
+		names = append(names[:maxNamedSegments], "...")
+	}
+
+	return strings.Join(names, ","), total
+}
+
+// CheckTargets returns the startup checks of the connections that serve segments from a Valkey or Redis store, for
+// [connectcheck.Run]: each waits for what the relay does with the connection anyway (the first dial, then the Init of
+// the provider: PING and the permission probes) and reports its result. A connection that no segment uses is skipped.
+func (c *Connections) CheckTargets() []connectcheck.Target {
+	var out []connectcheck.Target
+
+	for _, name := range c.names() {
+		conn := c.conns[name]
+		if conn.kind != "valkey" && conn.kind != "redis" {
+			continue
+		}
+
+		out = append(out, connectcheck.Target{
+			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
+			Attrs: []slog.Attr{slog.String("checked", "connect,login,commands")},
+			After: func() []slog.Attr {
+				names, total := conn.check.bound()
+
+				return []slog.Attr{slog.String("segments", names), slog.Int("segmentsBound", total)}
+			},
+			Check: func(ctx context.Context) error {
+				select {
+				case <-conn.check.done:
+					return conn.check.err
+				case <-ctx.Done():
+					if !conn.needed.Load() {
+						return connectcheck.ErrNotUsed
+					}
+
+					if conn.handle.Load() != nil {
+						return nil // connected, and no provider has an Init to run (snapshots only)
+					}
+
+					return fmt.Errorf("segment store check: %w", ctx.Err())
+				}
+			},
+		})
+	}
+
+	return out
+}
+
+// dialFailed tells the check that the first dial failed: the class is the one the dialer tagged (refused, dns, tls,
+// auth, timeout).
+func (c *connection) dialFailed(err error) {
+	c.check.resolve(failure(err))
+}
+
+// probed tells the check the result of the Init of the provider.
+func (c *connection) probed(err error) {
+	if errors.Is(err, ErrNotConnected) {
+		return
+	}
+
+	if err == nil {
+		c.check.resolve(nil)
+
+		return
+	}
+
+	if c.initClass != nil && !errors.Is(err, dialkit.ErrCredentials) {
+		c.check.resolve(connectcheck.Fail(c.initClass(err)))
+
+		return
+	}
+
+	c.check.resolve(failure(err))
+}
+
+func failure(err error) error {
+	if errors.Is(err, dialkit.ErrCredentials) {
+		return connectcheck.Fail(connectcheck.ClassAuth)
+	}
+
+	return connectcheck.Fail(connectcheck.ClassOf(err))
+}
+
+// observe tells the state changes of the connection from the result of a call (a lookup, a snapshot pull): the first
+// success, the first failure after a success or a start, and the recovery. A call that did not fail because of the
+// store (its caller left) changes nothing. The success path of a working store is one atomic load.
+func (c *connection) observe(err error) {
+	if err == nil {
+		if c.check.state.Load() == stateWorking {
+			return
+		}
+
+		c.succeeded()
+
+		return
+	}
+
+	if errors.Is(err, context.Canceled) || errors.Is(err, ErrNotConnected) {
+		return
+	}
+
+	c.failedCall(err)
+}
+
+func (c *connection) succeeded() {
+	check := &c.check
+
+	previous := check.state.Swap(stateWorking)
+	if previous == stateWorking {
+		return
+	}
+
+	log := c.owner.log
+
+	if previous == stateNone {
+		log.LogAttrs(context.Background(), slog.LevelInfo, "a segment store answered its first lookup",
+			slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint))
+
+		return
+	}
+
+	check.mu.Lock()
+	since := check.failedAt
+	check.mu.Unlock()
+
+	log.LogAttrs(context.Background(), slog.LevelInfo, "a segment store recovered",
+		slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint),
+		slog.Int64("failed", check.failed.Swap(0)), slog.Duration("duration", time.Since(since).Round(time.Millisecond)))
+}
+
+func (c *connection) failedCall(err error) {
+	check := &c.check
+	check.failed.Add(1)
+
+	if check.state.Swap(stateFailing) == stateFailing {
+		return
+	}
+
+	check.mu.Lock()
+	check.failedAt = time.Now()
+	check.mu.Unlock()
+
+	class := connectcheck.ClassOf(err)
+	if errors.Is(err, dialkit.ErrCredentials) {
+		class = connectcheck.ClassAuth
+	}
+
+	c.owner.log.LogAttrs(context.Background(), slog.LevelWarn,
+		"a segment store is failing: its segments answer STORE_ERROR and each flag follows the onError of its segment",
+		slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint),
+		slog.String("error", string(class)), slog.String("cause", connectcheck.Cause(class)))
+}

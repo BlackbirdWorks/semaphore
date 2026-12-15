@@ -2,6 +2,7 @@ package connectcheck
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -25,6 +26,9 @@ const (
 	ResultSkipped = "skipped"
 )
 
+// ErrNotUsed is what a check returns when nothing uses the connection until its bound ends: the result is skipped.
+var ErrNotUsed = errors.New("nothing uses the connection")
+
 // Target is one connection to check.
 type Target struct {
 	// Check is the cheapest authenticated read-only round trip of the kind, through the client the relay uses. It must
@@ -37,6 +41,9 @@ type Target struct {
 	Endpoint string
 	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
 	Bound time.Duration
+	// After (optional) gives attributes that are known only when the check ended (what was bound meanwhile); they follow
+	// the others in the line. Never a secret.
+	After func() []slog.Attr
 	// Attrs are the attributes that name what uses the connection (an exporter, a segment store) and what the check
 	// proves; they come first in every line of the target. Never a secret.
 	Attrs []slog.Attr
@@ -149,6 +156,17 @@ func one(ctx context.Context, target *Target) Result {
 	res.Duration = time.Since(start).Round(time.Millisecond)
 
 	if ctx.Err() != nil {
+		return res
+	}
+
+	if target.After != nil {
+		base = append(base, target.After()...)
+	}
+
+	if errors.Is(err, ErrNotUsed) {
+		res.Result = ResultSkipped
+		log.LogAttrs(ctx, slog.LevelDebug, "connection check skipped: nothing uses the connection", base...)
+
 		return res
 	}
 

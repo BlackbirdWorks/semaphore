@@ -285,6 +285,10 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 
 	c.connChecks = append(c.connChecks, c.events.CheckTargets()...)
 
+	if c.segs != nil {
+		c.connChecks = append(c.connChecks, c.segs.CheckTargets()...)
+	}
+
 	c.eval = flagruntime.NewEvaluator(c.svc, &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: cfg.Evaluation.ContextEnrichment,
 		Environment:                 cfg.Evaluation.Environment,

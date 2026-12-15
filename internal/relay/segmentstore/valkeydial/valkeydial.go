@@ -63,6 +63,8 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		Reconnects:  reconnects.Snapshot,
 		DialBound:   bound,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+		Endpoint:    connectcheck.Join(cfg.Addresses),
+		InitClass:   initClass,
 	}
 }
 
@@ -513,4 +515,14 @@ func (h *valkeyHandle) Close() error {
 	h.client.Close()
 
 	return nil
+}
+
+// initClass tells a command that the user may not run (a probe of Init the server answered with an error) from the
+// other failures of Init.
+func initClass(err error) connectcheck.Class {
+	if errors.Is(err, valkeysegment.ErrServer) {
+		return connectcheck.ClassPermission
+	}
+
+	return connectcheck.ClassOf(err)
 }

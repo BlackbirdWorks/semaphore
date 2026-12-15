@@ -70,6 +70,27 @@ level=INFO msg="the exporter exports again: the failure that was logged has ende
 
 Not covered yet: segment stores log their first connection when a dynamic segment uses it; their check line and state lines are not there yet.
 
+## How do I know my segment store works
+
+A Valkey or Redis connection that a segment uses is checked once at start, with what the relay does anyway: the
+connect, the login and the permission probes of the store (no extra command). One line says the result:
+
+```text
+level=INFO msg="connection check passed" connection=audiences kind=valkey endpoint=valkey:6379 checked=connect,login,commands segments=audience segmentsBound=1
+level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey:6379 segments=audience segmentsBound=1 error=refused cause="..."
+```
+
+The `error` is `refused`, `dns`, `tls`, `auth`, `permission` or `timeout`. A connection that no segment uses is not
+reported. After the start the log tells state changes only, never one line for each lookup: the first answer of the
+store (INFO), the store starting to fail (one WARN, however many lookups fail; its segments answer `STORE_ERROR` and
+each flag follows the `onError` of its segment), and the store back (one INFO with the number of failed calls and how
+long it lasted).
+
+In a trace, the span of the evaluation shows whether the store was asked: `semaphore.segment.cache_hits`,
+`semaphore.segment.store_lookups`, `semaphore.segment.coalesced` and `semaphore.segment.store_calls` (zero: the
+answer came from the cache and there is no client span of the store below it), and `semaphore.segment.error_class`
+when the call failed.
+
 ## A panic inside the relay
 
 A bug can make a request handler or a background task panic. The relay keeps serving.

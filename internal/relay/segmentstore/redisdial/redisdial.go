@@ -3,6 +3,7 @@
 package redisdial
 
 import (
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -56,6 +57,8 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 		Dial:        dial(cfg, env.Secrets, env.Tracing),
 		DialBound:   connect + read,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+		Endpoint:    connectcheck.Join(cfg.Addresses),
+		InitClass:   initClass,
 	}
 }
 
@@ -500,4 +503,14 @@ func (h *redisHandle) Close() error {
 	}
 
 	return nil
+}
+
+// initClass tells a command that the user may not run (a probe of Init the server answered with an error) from the
+// other failures of Init.
+func initClass(err error) connectcheck.Class {
+	if errors.Is(err, redissegment.ErrServer) {
+		return connectcheck.ClassPermission
+	}
+
+	return connectcheck.ClassOf(err)
 }

@@ -1,6 +1,7 @@
 package segmentstore
 
 import (
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"log/slog"
 	"time"
 
@@ -52,6 +53,12 @@ type Plan struct {
 	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means
 	// [bootstrap.DefaultLookupTimeout].
 	LookupBound time.Duration
+	// InitClass (optional) classifies the error of the provider's Init for the startup check: a command that the user may
+	// not run is a permission. Nil leaves the class to [connectcheck.ClassOf].
+	InitClass func(error) connectcheck.Class
+	// Endpoint is host:port of the store, as the startup check names it: built from typed fields, never a URL with
+	// credentials. Empty for a kind that has no startup check.
+	Endpoint string
 	// MetaForUncached is true for a connection whose store has a cache of its own: see
 	// [segment.StoreCapabilities.MetaForUncached].
 	MetaForUncached bool

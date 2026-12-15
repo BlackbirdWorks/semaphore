@@ -1,6 +1,7 @@
 package segmentstore
 
 import (
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"context"
 	"errors"
 	"fmt"
@@ -135,6 +136,9 @@ type connection struct {
 	gaveUpOnce sync.Once
 	firstOnce  sync.Once
 	closeMu    sync.Mutex
+	check      storeCheck
+	endpoint   string
+	initClass  func(error) connectcheck.Class
 	failed     atomic.Bool
 	// stuckLogged is true once the warning for the running dialer call is written.
 	stuckLogged atomic.Bool
@@ -208,7 +212,10 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				metaForUncached: plan.MetaForUncached,
 
 				dialBound: orDuration(plan.DialBound, dialkit.DefaultDialBound),
+				endpoint:  plan.Endpoint,
+				initClass: plan.InitClass,
 			}
+			out.conns[name].check.done = make(chan struct{})
 		}
 	}
 
@@ -235,6 +242,8 @@ func (c *Connections) Bind(
 		default: // a wake-up is already pending
 		}
 	}
+
+	conn.check.noteBound(defs)
 
 	lazy := &lazyBinding{conn: conn, defs: defs}
 
@@ -391,6 +400,8 @@ func (l *lazyBinding) Contains(ctx context.Context, lookups []segment.Lookup) er
 	}
 
 	err = b.Provider.Contains(ctx, lookups)
+	l.conn.observe(err)
+
 	if err != nil {
 		return fmt.Errorf("the segment provider: %w", err)
 	}
@@ -482,10 +493,22 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 			return
 		}
 
+		failed := false
+
 		for id, err := range b.Source.Members(ctx, name) {
+			if err != nil {
+				failed = true
+
+				l.conn.observe(err)
+			}
+
 			if !yield(id, err) {
 				return
 			}
+		}
+
+		if !failed {
+			l.conn.observe(nil)
 		}
 	}
 }
@@ -536,6 +559,8 @@ func (l *lazyBinding) Init(ctx context.Context) error {
 	}
 
 	err = init.Init(ctx)
+	l.conn.probed(err)
+
 	if err != nil {
 		return fmt.Errorf("the segment store check: %w", err)
 	}
@@ -633,6 +658,10 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	defer conn.firstOnce.Do(func() { close(conn.first) })
 
 	if res.err != nil {
+		if ctx.Err() == nil {
+			conn.dialFailed(res.err)
+		}
+
 		if ctx.Err() == nil && conn.failed.CompareAndSwap(false, true) {
 			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store is not reachable: its segments answer STORE_ERROR",
 				slog.String("connection", name), slog.String("kind", conn.kind), slog.Any("error", res.err))
