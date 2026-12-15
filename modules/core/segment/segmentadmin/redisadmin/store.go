@@ -381,7 +381,7 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	return run.result(err)
 }
 
-// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock that serialises visit.
+// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock of visit.
 type keyScan struct {
 	cancel context.CancelFunc
 	first  error
