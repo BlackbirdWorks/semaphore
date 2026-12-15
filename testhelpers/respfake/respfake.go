@@ -13,6 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 const (
@@ -167,7 +169,9 @@ func readCommand(reader *bufio.Reader) ([]string, bool) {
 		}
 
 		// read what the client sends, not what it says it will send: a length that lies allocates nothing
-		word, err := io.ReadAll(io.LimitReader(reader, int64(size)+int64(len("\r\n"))))
+		want := int64(size) + int64(len("\r\n"))
+
+		word, err := boundedio.Read(io.LimitReader(reader, want), want)
 		if err != nil || len(word) != size+len("\r\n") {
 			return nil, false
 		}

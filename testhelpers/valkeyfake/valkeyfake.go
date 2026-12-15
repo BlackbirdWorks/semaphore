@@ -22,6 +22,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 const (
@@ -1353,7 +1355,7 @@ func readBulk(reader *bufio.Reader) (string, error) {
 	}
 
 	// read what the client sends, not what it says it will send: a length that lies allocates nothing
-	buf, err := io.ReadAll(io.LimitReader(reader, int64(size)+crlfLen))
+	buf, err := boundedio.Read(io.LimitReader(reader, int64(size)+crlfLen), int64(size)+crlfLen)
 	if err != nil {
 		return "", fmt.Errorf("read: %w", err)
 	}
