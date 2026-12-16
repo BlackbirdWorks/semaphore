@@ -2,7 +2,6 @@ package usage
 
 import (
 	"errors"
-	"fmt"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -40,16 +39,6 @@ const (
 	// MaxPageLimit is the largest page; a larger limit is clamped to it.
 	MaxPageLimit = store.MaxPageLimit
 )
-
-// ParseGranularity reads "hour" or "day".
-func ParseGranularity(text string) (Granularity, error) {
-	gran, err := store.ParseGranularity(text)
-	if err != nil {
-		return 0, fmt.Errorf("usage: %w", err)
-	}
-
-	return gran, nil
-}
 
 // Errors of the client; test them with [errors.Is].
 var (
