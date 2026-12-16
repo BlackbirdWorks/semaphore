@@ -566,7 +566,7 @@ func rangeOf(value string, args []string) string {
 		return ""
 	}
 
-	return value[start:min(end+1, len(value))]
+	return value[start : min(end, len(value)-1)+1]
 }
 
 // exists answers EXISTS key: one for a string or a set, zero for a key that is not there.
@@ -651,6 +651,10 @@ type scanRequest struct {
 
 // scanArgs reads SCAN cursor [MATCH pattern] [COUNT n]; the second result is the error reply of a bad command.
 func scanArgs(args []string) (scanRequest, string) {
+	if len(args) < argsOfGet {
+		return scanRequest{}, replyWrongArgs
+	}
+
 	cursor, err := strconv.Atoi(args[1])
 	if err != nil || cursor < 0 {
 		return scanRequest{}, "-ERR invalid cursor\r\n"
@@ -691,7 +695,7 @@ func (s *Stub) scan(args []string) string {
 	slices.Sort(keys)
 
 	cursor := min(req.cursor, len(keys))
-	end := min(cursor+req.count, len(keys))
+	end := cursor + min(req.count, len(keys)-cursor) // not cursor+count: a count near the integer range wraps
 	matcher := globRegexp(req.pattern)
 
 	var matched []string
