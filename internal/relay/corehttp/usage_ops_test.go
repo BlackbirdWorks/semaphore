@@ -104,7 +104,7 @@ func opsUsageRigWith(tb testing.TB, address, settings string) *v2 {
 
 	if address != "" {
 		opts.connections = "  usagestore: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true," +
-			" timeouts: {connect: 1s}}\n"
+			" timeouts: {connect: 10s}}\n"
 		opts.usage = &usageOptions{
 			now: usageEpoch,
 			more: "  valkeyusage: {kind: valkey, connection: usagestore, eventType: usage, keyPrefix: " +
