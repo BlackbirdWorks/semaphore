@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
@@ -95,7 +96,7 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 	for _, name := range c.names() {
 		conn := c.conns[name]
-		if conn.kind != "valkey" && conn.kind != "redis" {
+		if conn.kind != bootstrap.TypeValkey && conn.kind != bootstrap.TypeRedis {
 			continue
 		}
 
