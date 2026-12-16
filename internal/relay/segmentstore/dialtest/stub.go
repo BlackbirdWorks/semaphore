@@ -29,10 +29,12 @@ const (
 
 // The commands that the stub takes by name in more than one place.
 const (
-	cmdGet    = "GET"
-	cmdExists = "EXISTS"
-	cmdHello  = "HELLO"
-	cmdAuth   = "AUTH"
+	cmdGet        = "GET"
+	cmdExists     = "EXISTS"
+	cmdStrlen     = "STRLEN"
+	cmdSMIsMember = "SMISMEMBER"
+	cmdHello      = "HELLO"
+	cmdAuth       = "AUTH"
 )
 
 var errProtocol = errors.New("not a command")
@@ -210,16 +212,8 @@ func (s *Stub) reply(args []string) (string, bool) {
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
 	case "PING":
 		return "+PONG\r\n", true
-	case "SMISMEMBER":
-		var out strings.Builder
-
-		_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
-
-		for _, member := range args[beforeMembers:] {
-			_, _ = out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
-		}
-
-		return out.String(), true
+	case cmdSMIsMember:
+		return s.smismember(args), true
 	case "SSCAN", "HMGET":
 		return s.collection(args), true
 	case cmdGet:
@@ -235,6 +229,23 @@ func (s *Stub) reply(args []string) (string, bool) {
 	}
 
 	return "-ERR unknown command\r\n", true
+}
+
+// smismember answers SMISMEMBER key member...: one flag for each member.
+func (s *Stub) smismember(args []string) string {
+	if len(args) <= beforeMembers {
+		return replyWrongArgs
+	}
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
+
+	for _, member := range args[beforeMembers:] {
+		_, _ = out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
+	}
+
+	return out.String()
 }
 
 // collection answers the commands that read a set or a hash.
