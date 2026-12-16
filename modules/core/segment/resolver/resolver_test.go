@@ -175,6 +175,25 @@ func TestContainsCaching(t *testing.T) {
 			wantCalls: [][]string{},
 		},
 		{
+			// An empty id (a non-bucketing flag evaluated with an empty targeting key) is the same under every
+			// normalisation: the store is asked, and the adapters answer not a member without a request.
+			name: "an empty id goes to the store, normalised or not",
+			opts: &resolver.Options{
+				Segments: map[string]resolver.SegmentOptions{segBeta: {Normalize: resolver.NormalizeTrimLower}},
+			},
+			steps: []step{
+				{lookups: []segment.Lookup{lk(segBeta, "")}, wantStates: []segment.State{segment.NotMember}},
+			},
+			wantCalls: [][]string{{"beta:"}},
+		},
+		{
+			name: "an empty id goes to the store with no normalisation",
+			steps: []step{
+				{lookups: []segment.Lookup{lk(segBeta, "")}, wantStates: []segment.State{segment.NotMember}},
+			},
+			wantCalls: [][]string{{"beta:"}},
+		},
+		{
 			name:  "the answers of a segment are kept apart from another segment",
 			store: &fakeStore{data: members(map[string][]string{segBeta: {idAlice}, segGamma: {}})},
 			steps: []step{
