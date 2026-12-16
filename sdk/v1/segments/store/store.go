@@ -247,7 +247,7 @@ type Store interface {
 // the keys layout. Every adapter returns this one value.
 var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
 
-// ErrNoUnlockedWrite is returned by a store that cannot write without a lock (see [Writer.Put]): a streamed
+// ErrNoUnlockedWrite is returned by a store that cannot write without a lock (see [Store.Add] and [Store.Remove]): a streamed
 // [segments.Writer.ApplyFrom] needs it, the other calls do not.
 var ErrNoUnlockedWrite = errors.New("segments: this store cannot write without a lock, so it cannot stream a list")
 
