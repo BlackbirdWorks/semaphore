@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
@@ -17,26 +18,26 @@ func TestEvaluator_BulkAnswersEveryNumberTypeOfAFlagFile(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantValue any
 		name      string
 		format    string
 		text      string
-		wantValue any
 	}{
 		{
 			name:      "toml integer",
-			format:    "toml",
+			format:    flagspec.FormatTOML,
 			text:      "[t]\n[t.variations]\na = 5\nb = 2\n[t.defaultRule]\nvariation = \"a\"\n",
 			wantValue: int64(5),
 		},
 		{
 			name:      "yaml integer above int64",
-			format:    "yaml",
+			format:    flagspec.FormatYAML,
 			text:      "t:\n  variations: {a: 18446744073709551615, b: 1}\n  defaultRule: {variation: a}\n",
 			wantValue: uint64(18446744073709551615),
 		},
 		{
 			name:      "yaml integer",
-			format:    "yaml",
+			format:    flagspec.FormatYAML,
 			text:      "t:\n  variations: {a: 5, b: 2}\n  defaultRule: {variation: a}\n",
 			wantValue: 5,
 		},
@@ -59,7 +60,7 @@ func TestEvaluator_BulkAnswersEveryNumberTypeOfAFlagFile(t *testing.T) {
 
 			assert.Equal(t, tt.wantValue, single.Value)
 			assert.Equal(t, tt.wantValue, bulk.Value)
-			assert.Equal(t, "", bulk.ErrorCode)
+			assert.Empty(t, bulk.ErrorCode)
 			assert.Equal(t, single.Reason, bulk.Reason)
 		})
 	}
