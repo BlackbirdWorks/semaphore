@@ -20,9 +20,11 @@ import (
 // The relay promises that a ready relay has had the outcome of the first dial of its stores, so a healthy store is
 // connected at that point and no request answers STORE_ERROR because the connection is missing (a connection that is
 // dialled at the next retry tick is covered by the segmentstore test of the loop). It does not promise that a store
-// call ends within the lookup timeout when the machine is starved: a call that is overdue answers STORE_ERROR, and
-// the relay counts it as a failed store call. The test therefore asserts that every STORE_ERROR of the burst is
-// accounted for by a failed store call, and logs how many there were.
+// call ends within the lookup timeout when the machine is starved: a request whose wait for the store ended first
+// answers STORE_ERROR with the reason "waiting" or "timeout" of semaphore_segment_unknown_total, and the call it
+// waited for may still end well, so no failed call is counted. The test therefore asserts that every STORE_ERROR of
+// the burst is an unknown lookup, and that one with any other reason (the store failed, the breaker, a missing
+// connection) comes with a failed store call. It logs how many there were.
 func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 	t.Setenv(serialMarker, "1")
 
@@ -46,6 +48,8 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 	require.Equal(t, "connected", state, "a ready relay with a healthy store has its connection up")
 
 	failedBefore, _ := r.metric(t, "semaphore_segment_store_failed_calls_total", nil)
+	unknownBefore, _ := r.metric(t, unknownMetric, nil)
+	waitEndedBefore := r.waitEndedUnknown(t)
 
 	const burst = 100
 
@@ -75,6 +79,8 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 		time.Since(started).Round(time.Millisecond), storeErrs.Load(), failed.Load())
 
 	failedAfter, _ := r.metric(t, "semaphore_segment_store_failed_calls_total", nil)
+	unknownAfter, _ := r.metric(t, unknownMetric, nil)
+	waitEndedAfter := r.waitEndedUnknown(t)
 
 	require.Eventually(t, func() bool {
 		got, err := r.eval(lookupFlag, "alice")
@@ -84,8 +90,32 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 
 	assert.Zero(t, failed.Load(), "no request failed")
 
-	if storeErrs.Load() > 0 {
+	assert.GreaterOrEqual(t, unknownAfter-unknownBefore, float64(storeErrs.Load()),
+		"every STORE_ERROR is a lookup that stayed unknown, with a reason")
+
+	// the caller left (waiting) or the shared call ran past its bound (timeout) without a failed call of the store: a
+	// loaded machine. Any other reason is the store, the breaker or a missing connection, and a call failed for it.
+	if unknownAfter-unknownBefore-(waitEndedAfter-waitEndedBefore) > 0 {
 		assert.Greater(t, failedAfter, failedBefore,
-			"a STORE_ERROR of a healthy, connected store is a store call that ended overdue, not a missing connection")
+			"an unknown lookup of a healthy, connected store, apart from a wait that ended, is a failed store call")
 	}
+}
+
+const unknownMetric = "semaphore_segment_unknown_total"
+
+// waitEndedUnknown is the number of lookups that stayed unknown because a wait ended: the caller left or the call of
+// the store was not back in time.
+func (r *rig) waitEndedUnknown(tb testing.TB) float64 {
+	tb.Helper()
+
+	return r.unknownBy(tb, "waiting") + r.unknownBy(tb, "timeout")
+}
+
+// unknownBy is the number of lookups that stayed unknown for one reason.
+func (r *rig) unknownBy(tb testing.TB, reason string) float64 {
+	tb.Helper()
+
+	n, _ := r.metric(tb, unknownMetric, map[string]string{"reason": reason})
+
+	return n
 }

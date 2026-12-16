@@ -384,3 +384,42 @@ func TestRunVersions_AcceleratorWaitRunsFromTheEndOfTheCheck(t *testing.T) {
 
 	assert.Equal(t, []int{1, 10}, binder.checks, "the ticks of the checks")
 }
+
+// A check of the cache that does not answer does not delay the next pass of the connection: the passes of the next
+// ticks run while the check is held.
+func TestRunVersions_AcceleratorCheckDoesNotHoldBackThePass(t *testing.T) {
+	t.Parallel()
+
+	binder := &accelBinder{
+		script: []string{segment.AcceleratorOK}, tick: new(atomic.Int32),
+		reached: make(chan struct{}), release: make(chan struct{}),
+	}
+
+	rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.Providers{},
+		func(source *segmenttest.MemorySource) segmentruntime.Binder {
+			binder.source = source
+
+			return binder
+		}, plainLogger)
+
+	rig.source.Set(audienceSegmentName, []string{memberAlice})
+
+	binder.tick.Add(1)
+	rig.tick.step(t, 1)
+	<-binder.reached
+
+	before := rig.tick.passes(connAudiences)
+
+	binder.tick.Add(3)
+	rig.tick.step(t, 3)
+
+	assert.Greater(t, rig.tick.passes(connAudiences), before, "a pass started while the check is held")
+
+	close(binder.release)
+	rig.tick.joined(t, 0)
+
+	binder.mu.Lock()
+	defer binder.mu.Unlock()
+
+	assert.Len(t, binder.checks, 1, "the check that is held is not started again")
+}
