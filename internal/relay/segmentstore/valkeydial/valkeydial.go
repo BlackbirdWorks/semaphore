@@ -17,7 +17,7 @@ import (
 
 	"github.com/valkey-io/valkey-go"
 	"github.com/valkey-io/valkey-go/valkeyotel"
-	metricnoop "go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -499,7 +499,7 @@ func refusedLogin(text string) bool {
 func valkeyTracing(providers tracing.Providers) []valkeyotel.Option {
 	meter := providers.MeterProvider
 	if meter == nil {
-		meter = metricnoop.NewMeterProvider()
+		meter = noop.NewMeterProvider()
 	}
 
 	return []valkeyotel.Option{

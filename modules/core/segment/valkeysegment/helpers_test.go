@@ -42,6 +42,7 @@ type stubServer struct {
 	gate     chan struct{}
 	hello    chan struct{}     // see HangHandshake
 	held     chan struct{}     // the gate of the one command that HangOne holds
+	closed   chan struct{}     // a value for each close of a client side connection, see ClientClosed
 	between  func(name string) // see OnCommand
 	entered  chan struct{}
 	only     string // when set, garbage applies to this command only
@@ -103,6 +104,9 @@ func (s *stubServer) FailSegment(name string) {
 
 	s.failSeg[name] = true
 }
+
+// ClientClosed gets a value each time the client closes one of its connections to the server.
+func (s *stubServer) ClientClosed() <-chan struct{} { return s.closed }
 
 // Hang holds every command until Release. The channel gets a value for each command that waits.
 func (s *stubServer) Hang() <-chan struct{} {
@@ -666,6 +670,23 @@ type countingConn struct {
 	net.Conn
 
 	writes *atomic.Int64
+	closed chan<- struct{} // optional: gets a value when the client closes the connection
+}
+
+func (c *countingConn) Close() error {
+	if c.closed != nil {
+		select {
+		case c.closed <- struct{}{}:
+		default:
+		}
+	}
+
+	err := c.Conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 func (c *countingConn) Write(buf []byte) (int, error) {
@@ -697,7 +718,7 @@ func (s *stubServer) clientOption() *valkey.ClientOption {
 				return nil, fmt.Errorf("dial context: %w", err)
 			}
 
-			return &countingConn{Conn: conn, writes: &s.writes}, nil
+			return &countingConn{Conn: conn, writes: &s.writes, closed: s.closed}, nil
 		},
 	}
 }
@@ -726,7 +747,7 @@ func (s *stubServer) dialInMemory(ctx context.Context) (net.Conn, error) {
 
 	go s.serve(serverConn)
 
-	return &countingConn{Conn: clientConn, writes: &s.writes}, nil
+	return &countingConn{Conn: clientConn, writes: &s.writes, closed: s.closed}, nil
 }
 
 // get answers GET from the string keys: a bulk string, or nil for a missing key.
@@ -873,6 +894,7 @@ func initStubServer(tb testing.TB, ln net.Listener) *stubServer {
 		counts:  map[string]int{},
 		failSeg: map[string]bool{},
 		conns:   map[net.Conn]struct{}{},
+		closed:  make(chan struct{}, maxEntered),
 	}
 
 	tb.Cleanup(srv.stop)

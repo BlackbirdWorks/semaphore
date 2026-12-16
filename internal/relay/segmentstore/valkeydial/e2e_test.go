@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -27,7 +27,7 @@ import (
 func TestConnectionsValkeyServes(t *testing.T) {
 	t.Parallel()
 
-	container, err := testcontainerredis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
+	container, err := redis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
 	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
 
@@ -98,7 +98,7 @@ func TestConnectionsValkeyServes(t *testing.T) {
 func TestRingScaleEachConn_RealServer(t *testing.T) {
 	t.Parallel()
 
-	container, err := testcontainerredis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
+	container, err := redis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
 	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
 
