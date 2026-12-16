@@ -16,21 +16,51 @@ const closeRaceRuns = 10
 
 // A send that its context cut is still in flight: the broker holds its produce request. Close must not close the
 // producer under it (sarama closes its input channel, the send writes to it: a data race under -race); it returns
-// after the broker let go. The context is cut before Export starts, so the cut is certain.
+// after the broker let go. One row cuts the context before Export starts, the other while the broker holds the request.
 func TestExporter_Close_CutSendInFlight(t *testing.T) {
 	t.Parallel()
 
-	for range closeRaceRuns {
-		exp, leader := hungExporter(t)
+	tests := []struct {
+		name         string
+		cutBeforeRun bool
+	}{
+		{name: "the context is cut before Export starts", cutBeforeRun: true},
+		{name: "the context is cut while the broker holds the produce request", cutBeforeRun: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		cut, cancel := context.WithCancel(t.Context())
-		cancel()
+			for range closeRaceRuns {
+				exp, leader := hungExporter(t)
 
-		require.ErrorIs(t, exp.Export(cut, oneEvent()), context.Canceled)
+				cut, cancel := context.WithCancel(t.Context())
+				t.Cleanup(cancel)
 
-		leader.release()
+				if tt.cutBeforeRun {
+					cancel()
+				}
 
-		require.NoError(t, exp.Close())
+				exportErr := make(chan error, 1)
+
+				go func() { exportErr <- exp.Export(cut, oneEvent()) }()
+
+				if !tt.cutBeforeRun {
+					awaitConn(t, leader.reached, "the produce request")
+					cancel()
+				}
+
+				require.ErrorIs(t, awaitErr(t, exportErr, "the end of Export"), context.Canceled)
+
+				closed := make(chan error, 1)
+
+				go func() { closed <- exp.Close() }()
+
+				leader.release()
+
+				require.NoError(t, awaitErr(t, closed, "the end of Close"))
+			}
+		})
 	}
 }
 

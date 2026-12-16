@@ -185,16 +185,21 @@ func (s sendSpan) finish(ctx context.Context, err error) {
 
 // send hands the messages to the producer and waits for the answer, or for the end of the context.
 func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage) error {
-	e.sending.RLock()
-	defer e.sending.RUnlock()
-
+	// The read lock is taken under mu, after the check of closed: Close sets closed under mu before it asks for the
+	// write lock, so a send that finds closed unset cannot wait behind a Close that drains the producer.
 	e.mu.Lock()
 	producer, closed := e.sender, e.closed
-	e.mu.Unlock()
 
 	if closed || producer == nil {
+		e.mu.Unlock()
+
 		return ErrClosed
 	}
+
+	e.sending.RLock()
+	e.mu.Unlock()
+
+	defer e.sending.RUnlock()
 
 	err := producer.SendMessagesContext(ctx, messages)
 	if err != nil {

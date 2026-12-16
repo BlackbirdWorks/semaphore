@@ -384,6 +384,33 @@ func TestNewPool(t *testing.T) {
 			wantMax: 2,
 		},
 		{
+			name: "pool_max_conns with blanks around the equal sign stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zID0gMg==",
+				)),
+			},
+			wantMax: 2,
+		},
+		{
+			name: "pool_max_conns inside a quoted value is no setting",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIGFwcGxpY2F0aW9uX25hbWU9J3ggcG9vbF9tYXhfY29ubnM9Mic=",
+				)),
+			},
+			wantMax: 4,
+		},
+		{
+			name: "pool_max_conns inside a quoted value of a URL is no setting",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9hcHBsaWNhdGlvbl9uYW1lPXglMjBwb29sX21heF9jb25ucyUzRDI=",
+				)),
+			},
+			wantMax: 4,
+		},
+		{
 			name: "the client section is checked against pool_max_conns of the URI",
 			cfg: postgresstore.Config{
 				URI: storekit.NewSecret(testsecret.Decode(

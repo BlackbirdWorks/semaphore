@@ -126,6 +126,12 @@ func ApplyClient(poolCfg *pgxpool.Config, raw map[string]any) error {
 func CheckSettings(poolCfg *pgxpool.Config, raw map[string]any) error {
 	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
 
+	// A section without maxConns meets the maximum of the URI at start-up (pool_max_conns), which is not known here: the
+	// comparison of the minimums with it is left to the start; the bounds of each field are checked.
+	if _, set := raw["maxConns"]; !set {
+		poolCfg.MaxConns = poolMax
+	}
+
 	return ApplyClient(poolCfg, raw)
 }
 
