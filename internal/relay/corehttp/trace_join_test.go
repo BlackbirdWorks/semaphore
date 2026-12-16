@@ -140,7 +140,29 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 
 	out.rig = rig
 
+	if mode == storeUp {
+		awaitStoresConnected(t, rig, stores)
+	}
+
 	return out
+}
+
+// awaitStoresConnected waits until every store of the rig is connected, as /info tells: a request that finds a store
+// still dialing is not answered, so it primes no cache and counts no store call.
+func awaitStoresConnected(t *testing.T, rig *v2, stores int) {
+	t.Helper()
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		info, code, err := tryInfo(t.Context(), rig)
+		if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, code) ||
+			!assert.NotNil(collect, info) || !assert.Len(collect, info.SegmentStores, stores) {
+			return
+		}
+
+		for i := range info.SegmentStores {
+			assert.Equal(collect, storeConnected, info.SegmentStores[i].State)
+		}
+	}, waitBound, time.Millisecond)
 }
 
 // request sends one evaluation and returns the spans it made: the server span's trace and every span exported since the

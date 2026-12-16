@@ -42,7 +42,8 @@ type Target struct {
 	// After (optional) gives attributes that are known only when the check ended (what was bound meanwhile); they follow
 	// the others in the line. Never a secret.
 	After func() []slog.Attr
-	// Attempts (optional) is the number of tries a Check that retries by itself made; nil means the runner's own count.
+	// Attempts (optional) is the number of tries a Check that retries by itself made, and it is
+	// authoritative; nil means the runner's own count (tries started).
 	Attempts func() int
 	// Last (optional) is the failure of the latest try of a Check that retries by itself, nil when none failed: the
 	// line of a check that hit its bound tells that class, not a timeout.
@@ -204,7 +205,7 @@ func one(ctx context.Context, target *Target) Result {
 
 	attempts := int(tries.Load())
 	if target.Attempts != nil {
-		attempts = max(attempts, target.Attempts())
+		attempts = target.Attempts() // the target counts its own tries (the dials it started): authoritative
 	}
 
 	base = append(base, slog.Int("attempts", max(attempts, 1)))
@@ -227,12 +228,12 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 	for {
 		var err error
 
+		tries.Add(1) // counted when the try starts, so a try still running at the bound is counted
+
 		panicErr := panicguard.Call(ctx, "connection check "+target.Name, func() { err = target.Check(ctx) })
 		if panicErr != nil {
 			return FailBecause(ClassOther, panicErr)
 		}
-
-		tries.Add(1)
 
 		if err == nil || !WaitCures(ClassOf(err)) {
 			return err

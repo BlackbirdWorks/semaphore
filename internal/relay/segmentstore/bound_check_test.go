@@ -90,7 +90,7 @@ func TestConnections_CheckTargetsNameTheSegmentsOfAFastFailure(t *testing.T) {
 		want string
 	}{
 		{name: "redis", conn: connCache, want: boundSegment},
-		{name: "valkey", conn: "fast", want: boundSegment},
+		{name: "valkey", conn: connFast, want: boundSegment},
 	}
 
 	for _, tt := range tests {

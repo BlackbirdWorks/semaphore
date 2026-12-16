@@ -144,6 +144,12 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 func (c *connection) dialFailed(err error) {
 	failed := failure(err)
 
+	// the most specific evidence wins: a plain failure (the sentinel of a client that was closed between two tries)
+	// after a network error keeps that error as the class, and the check goes on until its bound
+	if connectcheck.ClassOf(failed) == connectcheck.ClassOther && c.check.lastDial() != nil {
+		return
+	}
+
 	if !connectcheck.WaitCures(connectcheck.ClassOf(failed)) {
 		c.check.resolve(failed)
 
