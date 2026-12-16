@@ -81,7 +81,7 @@ func TestStore_ErrorNames(t *testing.T) {
 
 				return wrap(err)
 			},
-			names: []error{store.ErrInvalidGranularity, usage.ErrInvalidGranularity, valkeystore.ErrBadResolution},
+			names: []error{store.ErrInvalidGranularity, usage.ErrInvalidGranularity},
 		},
 	}
 

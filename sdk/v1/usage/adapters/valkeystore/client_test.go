@@ -153,7 +153,7 @@ func TestStore_BadResolution(t *testing.T) {
 	moment := day(nowDay-1, 9)
 
 	_, err := store.Counts(t.Context(), "s", usage.Granularity(9), moment, moment.Add(time.Hour), nil)
-	require.ErrorIs(t, err, valkeystore.ErrBadResolution)
+	require.ErrorIs(t, err, usage.ErrInvalidGranularity)
 }
 
 func TestStore_Big(t *testing.T) {

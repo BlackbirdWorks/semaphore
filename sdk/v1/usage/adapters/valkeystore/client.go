@@ -38,8 +38,6 @@ var (
 	ErrUnexpectedReply = store.ErrUnexpectedReply
 	// ErrScanMoved is [store.ErrScanMoved].
 	ErrScanMoved = store.ErrScanMoved
-	// ErrBadResolution is [store.ErrInvalidGranularity].
-	ErrBadResolution = store.ErrInvalidGranularity
 )
 
 // Store implements [store.Store] on a Valkey client. It is safe for concurrent use.

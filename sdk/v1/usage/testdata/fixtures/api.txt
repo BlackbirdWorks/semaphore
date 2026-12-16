@@ -326,8 +326,6 @@ var (
 	ErrUnexpectedReply	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrUnexpectedReply
 
 	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
-
-	ErrBadResolution	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrInvalidGranularity
 )
 
 ## sdk/v1/usage/replycode
