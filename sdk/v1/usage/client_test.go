@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -398,11 +399,11 @@ func TestClient_SeriesAndRetention(t *testing.T) {
 		_, err = r.client.SeriesBetween(t.Context(), at(16, 0, 0), at(15, 0, 0), usage.Hour, flag("a", "f"))
 		require.ErrorIs(t, err, usage.ErrInvalidPeriod)
 
-		_, err = usage.ParseGranularity("week")
+		_, err = store.ParseGranularity("week")
 		require.ErrorIs(t, err, usage.ErrInvalidGranularity)
 
 		for _, name := range []string{"hour", "day"} {
-			gran, parseErr := usage.ParseGranularity(name)
+			gran, parseErr := store.ParseGranularity(name)
 			require.NoError(t, parseErr)
 			assert.Equal(t, name, gran.String())
 		}
