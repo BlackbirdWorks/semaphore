@@ -669,7 +669,20 @@ const (
 // connection is free for the next pass, so that a cache that does not answer delays neither; the check is bound by the
 // pull timeout.
 func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) {
-	if b.accel == nil || b.needsProbe() || now.UnixNano() < b.accelNext.Load() {
+	if b.accel == nil || b.needsProbe() {
+		return
+	}
+
+	// the check runs beside the next pass: one owner takes the whole decision (the deadline, the eligibility, the
+	// check and the next deadline), so an overlapping pass neither starts a second check right after the first set a
+	// future deadline nor replaces the retry wait of a failure
+	if !b.accelRunning.CompareAndSwap(false, true) {
+		return
+	}
+
+	defer b.accelRunning.Store(false)
+
+	if now.UnixNano() < b.accelNext.Load() {
 		return
 	}
 
@@ -680,13 +693,6 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 
 		return
 	}
-
-	// the check runs beside the next pass, so a check that is still running is not started twice
-	if !b.accelRunning.CompareAndSwap(false, true) {
-		return
-	}
-
-	defer b.accelRunning.Store(false)
 
 	env.alive()
 
