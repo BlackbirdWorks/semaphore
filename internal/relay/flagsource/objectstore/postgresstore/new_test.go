@@ -386,7 +386,9 @@ func TestNewPool(t *testing.T) {
 		{
 			name: "the client section is checked against pool_max_conns of the URI",
 			cfg: postgresstore.Config{
-				URI:    storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y")),
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y",
+				)),
 				Client: map[string]any{"minConns": 3},
 			},
 			wantErr: objectstore.ErrInvalidConfig,
