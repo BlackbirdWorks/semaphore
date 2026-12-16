@@ -143,8 +143,13 @@ func (s *Stub) transaction(sess *session, name string, args []string) (string, b
 // segmentReadLocked answers the two commands that a segment lookup queues in its transaction: SMISMEMBER and EXISTS.
 // The caller holds the lock of the store.
 func (s *Stub) segmentReadLocked(name string, args []string) (string, bool) {
+	// a command that is cut short is refused when it runs, as a store refuses it
+	if len(args) < argsOfGet || name == cmdSMIsMember && len(args) <= beforeMembers {
+		return replyWrongArgs, name == cmdSMIsMember || name == cmdExists
+	}
+
 	switch name {
-	case "SMISMEMBER":
+	case cmdSMIsMember:
 		_, isString := s.values[args[1]]
 		_, isZSet := s.zsets[args[1]]
 

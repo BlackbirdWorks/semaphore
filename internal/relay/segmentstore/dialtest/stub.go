@@ -29,11 +29,12 @@ const (
 
 // The commands that the stub takes by name in more than one place.
 const (
-	cmdGet    = "GET"
-	cmdExists = "EXISTS"
-	cmdStrlen = "STRLEN"
-	cmdHello  = "HELLO"
-	cmdAuth   = "AUTH"
+	cmdGet        = "GET"
+	cmdExists     = "EXISTS"
+	cmdStrlen     = "STRLEN"
+	cmdSMIsMember = "SMISMEMBER"
+	cmdHello      = "HELLO"
+	cmdAuth       = "AUTH"
 )
 
 var errProtocol = errors.New("not a command")
@@ -211,7 +212,7 @@ func (s *Stub) reply(args []string) (string, bool) {
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
 	case "PING":
 		return "+PONG\r\n", true
-	case "SMISMEMBER":
+	case cmdSMIsMember:
 		return s.smismember(args), true
 	case "SSCAN", "HMGET":
 		return s.collection(args), true

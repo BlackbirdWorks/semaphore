@@ -26,6 +26,7 @@ func FuzzStubWire(f *testing.F) {
 		"*1\r\n:4\r\nPING\r\n", "*1\r\n$3\r\nGET\r\n", "*1\r\n$10\r\nSMISMEMBER\r\n",
 		"*1\r\n$4\r\nSCAN\r\n", "*4\r\n$4\r\nSCAN\r\n$1\r\n1\r\n$5\r\nCOUNT\r\n$19\r\n9223372036854775807\r\n",
 		"*4\r\n$8\r\nGETRANGE\r\n$1\r\nk\r\n$1\r\n0\r\n$19\r\n9223372036854775807\r\n",
+		"*1\r\n$5\r\nMULTI\r\n*1\r\n$6\r\nEXISTS\r\n*1\r\n$10\r\nSMISMEMBER\r\n*1\r\n$4\r\nEXEC\r\n",
 		"*2\r\n$10\r\nSMISMEMBER\r\n$1\r\ns\r\n",
 		"*1\r\n$5\r\nSSCAN\r\n", "*1\r\n$5\r\nHMGET\r\n", "*2\r\n$5\r\nHMGET\r\n$1\r\nh\r\n", "*1\r\n$4\r\nAUTH\r\n",
 		"*2\r\n$3\r\nGET\r\n$1\r\nk\r\n*1\r\n$4\r\nPING\r\n", "garbage\r\n", "*+1\r\n$4\r\nPING\r\n",
