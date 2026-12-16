@@ -280,6 +280,10 @@ func (b Builder) exporter(
 	def.UsageLost = built.usageLost
 	def.Check = built.check
 
+	if wrapper := def.wrapper(); wrapper != nil && built.check != nil {
+		wrapper.checking = &built.check.pending
+	}
+
 	return def, nil
 }
 

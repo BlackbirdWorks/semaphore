@@ -44,6 +44,9 @@ func (c *connection) unreachedClass(ctx context.Context, cause error) connectche
 			return connectcheck.ClassOf(c.check.err)
 		}
 	default:
+		if err := c.check.lastDial(); err != nil {
+			return connectcheck.ClassOf(err) // a dial that failed and is tried again
+		}
 	}
 
 	if errors.Is(cause, context.Canceled) && ctx.Err() != nil &&

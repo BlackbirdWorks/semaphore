@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -15,6 +16,9 @@ import (
 
 // DefaultBound bounds a check whose connection has no connect timeout of its own.
 const DefaultBound = 5 * time.Second
+
+// DefaultRetryEvery is the pause between two tries of a check that failed because the address is not yet routeable.
+const DefaultRetryEvery = 250 * time.Millisecond
 
 // The results.
 const (
@@ -37,6 +41,14 @@ type Target struct {
 	// After (optional) gives attributes that are known only when the check ended (what was bound meanwhile); they follow
 	// the others in the line. Never a secret.
 	After func() []slog.Attr
+	// Attempts (optional) is the number of tries a Check that retries by itself made; nil means the runner's own count.
+	Attempts func() int
+	// Last (optional) is the failure of the latest try of a Check that retries by itself, nil when none failed: the
+	// line of a check that hit its bound tells that class, not a timeout.
+	Last func() error
+	// Settled (optional) is called once the line of the target is written. Until then the lines that tell the state
+	// changes of the same connection stay quiet: the check is still retrying the failure.
+	Settled func()
 	// Name is the name in the bootstrap file, Kind its type.
 	Name string
 	Kind string
@@ -47,6 +59,9 @@ type Target struct {
 	Attrs []slog.Attr
 	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
 	Bound time.Duration
+	// RetryEvery is the pause before a new try of a check that failed with a class that can pass later (refused, dns,
+	// timeout): [DefaultRetryEvery] when zero. Only one line is written, when the check passes or its bound ends.
+	RetryEvery time.Duration
 }
 
 // Result is the outcome of one check.
@@ -140,15 +155,13 @@ func one(ctx context.Context, target *Target) Result {
 	start := time.Now()
 	done := make(chan error, 1)
 
+	var (
+		tries atomic.Int32
+		last  atomic.Pointer[error]
+	)
+
 	go func() {
-		var err error
-
-		panicErr := panicguard.Call(checkCtx, "connection check "+target.Name, func() { err = target.Check(checkCtx) })
-		if panicErr != nil {
-			err = FailBecause(ClassOther, panicErr)
-		}
-
-		done <- err
+		done <- retry(checkCtx, target, &tries, &last)
 	}()
 
 	var err error
@@ -157,6 +170,12 @@ func one(ctx context.Context, target *Target) Result {
 	case err = <-done:
 	case <-checkCtx.Done():
 		err = checkCtx.Err()
+		// the last failure tells more than the bound: a refused address stays refused
+		if lastErr := last.Load(); lastErr != nil && ClassOf(*lastErr) != ClassOther {
+			err = *lastErr
+		} else if target.Last != nil && target.Last() != nil {
+			err = target.Last()
+		}
 	}
 
 	res.Duration = time.Since(start).Round(time.Millisecond)
@@ -169,7 +188,58 @@ func one(ctx context.Context, target *Target) Result {
 		base = append(base, target.After()...)
 	}
 
-	return conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
+	attempts := int(tries.Load())
+	if target.Attempts != nil {
+		attempts = max(attempts, target.Attempts())
+	}
+
+	base = append(base, slog.Int("attempts", max(attempts, 1)))
+
+	out := conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
+	if target.Settled != nil {
+		target.Settled()
+	}
+
+	return out
+}
+
+// retry runs the check until it passes, fails with a class that no waiting cures, or ctx ends. It writes nothing.
+func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomic.Pointer[error]) error {
+	pause := target.RetryEvery
+	if pause <= 0 {
+		pause = DefaultRetryEvery
+	}
+
+	for {
+		var err error
+
+		panicErr := panicguard.Call(ctx, "connection check "+target.Name, func() { err = target.Check(ctx) })
+		if panicErr != nil {
+			return FailBecause(ClassOther, panicErr)
+		}
+
+		tries.Add(1)
+
+		if err == nil || !waitCures(ClassOf(err)) {
+			return err
+		}
+
+		last.Store(&err)
+
+		timer := time.NewTimer(pause)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+
+			return err
+		case <-timer.C:
+		}
+	}
+}
+
+// waitCures is true for the classes of a store that is not routeable yet.
+func waitCures(class Class) bool {
+	return class == ClassRefused || class == ClassDNS || class == ClassTimeout
 }
 
 // outcome is what a check ended with.

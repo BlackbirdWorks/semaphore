@@ -146,6 +146,8 @@ type countingExporter struct {
 	// failures throttles the log of a failure that goes on: a line for a new class or a changed message, a reminder
 	// now and then, not one line for each flush.
 	failures failureLog
+	// checking (optional) is true while the start check of the connection still retries: no failure line meanwhile.
+	checking *atomic.Bool
 	// flushAt is when the flush number flushID made its first attempt.
 	flushAt time.Time
 	inner   exporter.Exporter

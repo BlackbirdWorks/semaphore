@@ -674,7 +674,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 			conn.dialFailed(res.err)
 		}
 
-		if ctx.Err() == nil && conn.failed.CompareAndSwap(false, true) {
+		if ctx.Err() == nil && !conn.check.checking.Load() && conn.failed.CompareAndSwap(false, true) {
 			c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store is not reachable: its segments answer STORE_ERROR",
 				slog.String("connection", name), slog.String("kind", conn.kind), slog.Any("error", res.err))
 		}

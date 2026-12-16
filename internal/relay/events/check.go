@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -32,6 +33,9 @@ type Check struct {
 	Proves string
 	// Bound is the longest the check may take; zero takes [connectcheck.DefaultBound].
 	Bound time.Duration
+	// pending is true from the time the targets are built until the check wrote its line: the failure lines of the
+	// flushes stay quiet meanwhile, as the check still retries the same failure.
+	pending atomic.Bool
 }
 
 // checkTargets turns the checks of the definitions into targets of [connectcheck.Run], in name order. An exporter kind
@@ -45,8 +49,11 @@ func checkTargets(defs []ExporterDef) []connectcheck.Target {
 			continue
 		}
 
+		check.pending.Store(true)
+
 		out = append(out, connectcheck.Target{
-			Name: check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
+			Settled: func() { check.pending.Store(false) },
+			Name:    check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
 			Attrs: []slog.Attr{
 				slog.String(
 					"use",

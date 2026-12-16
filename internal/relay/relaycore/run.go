@@ -72,6 +72,7 @@ func (c *Core) Run(ctx context.Context) error {
 
 		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
+			Settling: c.segs.Settling,
 		})
 	})
 	loops.Go(func() {

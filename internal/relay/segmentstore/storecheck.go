@@ -34,7 +34,12 @@ type storeCheck struct {
 	err      error
 	done     chan struct{}
 	segments map[string]struct{}
+	dialErr  error
 	failed   atomic.Int64
+	dials    atomic.Int32
+	// checking is true from the moment the start check of the connection is built until it wrote its line: the check
+	// is still retrying the failure, so the state lines stay quiet.
+	checking atomic.Bool
 	once     sync.Once
 	mu       sync.Mutex
 	state    atomic.Int32
@@ -94,9 +99,14 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 			continue
 		}
 
+		conn.check.checking.Store(true)
+
 		out = append(out, connectcheck.Target{
 			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
 			Attrs: []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
+			Last:     conn.check.lastDial,
+			Settled:  func() { conn.check.checking.Store(false) },
+			Attempts: func() int { return int(conn.check.dials.Load()) + 1 },
 			After: func() []slog.Attr {
 				names, total := conn.check.bound()
 
@@ -115,6 +125,10 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 						return nil // connected, and no provider has an Init to run (snapshots only)
 					}
 
+					if err := conn.check.lastDial(); err != nil {
+						return err // the bound ended while the dials kept failing: the class of the last one
+					}
+
 					return fmt.Errorf("segment store check: %w", ctx.Err())
 				}
 			},
@@ -124,10 +138,29 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 	return out
 }
 
-// dialFailed tells the check that the first dial failed: the class is the one the dialer tagged (refused, dns, tls,
-// auth, timeout).
+// dialFailed tells the check that a dial failed: the class is the one the dialer tagged (refused, dns, tls, auth,
+// timeout). A store that is not routeable yet (refused, dns, timeout) is dialled again until the bound of the check
+// ends; any other class ends the check at once.
 func (c *connection) dialFailed(err error) {
-	c.check.resolve(failure(err))
+	failed := failure(err)
+
+	switch connectcheck.ClassOf(failed) {
+	case connectcheck.ClassRefused, connectcheck.ClassDNS, connectcheck.ClassTimeout:
+		c.check.dials.Add(1)
+		c.check.mu.Lock()
+		c.check.dialErr = failed
+		c.check.mu.Unlock()
+	default:
+		c.check.resolve(failed)
+	}
+}
+
+// lastDial is the failure of the last dial that failed, nil when none did.
+func (k *storeCheck) lastDial() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	return k.dialErr
 }
 
 // probed tells the check the result of the Init of the provider.
@@ -222,6 +255,10 @@ func (c *connection) failedCall(ctx context.Context, err error) {
 	check := &c.check
 	check.failed.Add(1)
 
+	if check.checking.Load() {
+		return // the start check still retries this failure and tells it once
+	}
+
 	if check.state.Load() == stateFailing {
 		return
 	}
@@ -246,4 +283,11 @@ func (c *connection) failedCall(ctx context.Context, err error) {
 		"a segment store is failing: its segments answer STORE_ERROR and each flag follows the onError of its segment",
 		slog.String("connection", c.name), slog.String("kind", c.kind), slog.String("endpoint", c.endpoint),
 		slog.String("error", string(class)), slog.String("cause", connectcheck.Cause(class)))
+}
+
+// Settling tells whether the start check of the connection still retries it.
+func (c *Connections) Settling(name string) bool {
+	conn := c.conns[name]
+
+	return conn != nil && conn.check.checking.Load()
 }
