@@ -239,14 +239,16 @@ func (c *Connections) Bind(
 		return nil, fmt.Errorf("%q: %w", connection, ErrUnknownConnection)
 	}
 
+	// the segments are noted before the connection becomes needed: the first dial, which can fail at once, ends the
+	// check, and the line of the check names the segments bound by then
+	conn.check.noteBound(defs)
+
 	if !conn.needed.Swap(true) {
 		select {
 		case c.wake <- struct{}{}:
 		default: // a wake-up is already pending
 		}
 	}
-
-	conn.check.noteBound(defs)
 
 	lazy := &lazyBinding{conn: conn, defs: defs}
 
