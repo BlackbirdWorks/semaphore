@@ -356,12 +356,37 @@ func TestNewPool(t *testing.T) {
 		wantErr error
 		name    string
 		cfg     postgresstore.Config
+		wantMax int32
 	}{
 		{
 			name: "a valid setting",
 			cfg: postgresstore.Config{
 				URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw==")),
 			},
+			wantMax: 4,
+		},
+		{
+			name:    "pool_max_conns of the URI stands",
+			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y"))},
+			wantMax: 2,
+		},
+		{
+			name:    "pool_max_conns of a key value string stands",
+			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zPTI="))},
+			wantMax: 2,
+		},
+		{
+			name: "the client section is checked against pool_max_conns of the URI",
+			cfg: postgresstore.Config{
+				URI:    storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y")),
+				Client: map[string]any{"minConns": 3},
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+		{
+			name:    "pool_max_conns of the URI over the bound",
+			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0yMDA="))},
+			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
 			name: "the client section is applied",
@@ -371,6 +396,7 @@ func TestNewPool(t *testing.T) {
 				),
 				Client: map[string]any{"maxConns": 3},
 			},
+			wantMax: 3,
 		},
 		{name: "no URI", cfg: postgresstore.Config{}, wantErr: objectstore.ErrInvalidConfig},
 		{
@@ -407,9 +433,7 @@ func TestNewPool(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, pool)
 
-			if tt.cfg.Client != nil {
-				assert.Equal(t, int32(3), pool.Config().MaxConns)
-			}
+			assert.Equal(t, tt.wantMax, pool.Config().MaxConns)
 
 			pool.Close()
 		})

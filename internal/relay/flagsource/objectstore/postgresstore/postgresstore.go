@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -234,6 +236,24 @@ func NewPool(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// uriHas tells whether a connection string (URL or key/value form) sets the parameter. The value is not read here: the
+// driver parses it.
+func uriHas(uri, name string) bool {
+	if strings.HasPrefix(uri, "postgres://") || strings.HasPrefix(uri, "postgresql://") {
+		parsed, err := url.Parse(uri)
+
+		return err == nil && parsed.Query().Has(name)
+	}
+
+	for field := range strings.FieldsSeq(uri) {
+		if strings.HasPrefix(field, name+"=") {
+			return true
+		}
+	}
+
+	return false
+}
+
 // poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so
 // one Get is one statement. The statements are sent in the extended protocol without a prepared statement, so that a
 // connection pooler in front of the server can serve them.
@@ -243,7 +263,20 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 		return nil, ErrURI
 	}
 
-	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
+	uri := c.URI.Reveal()
+
+	// the pool sizes of the URI (pool_max_conns, pool_min_conns) stand; the client section is applied over them
+	if !uriHas(uri, "pool_max_conns") {
+		poolCfg.MaxConns = maxConns
+	}
+
+	if !uriHas(uri, "pool_min_conns") {
+		poolCfg.MinConns = 0
+	}
+
+	if poolCfg.MaxConns > poolMax || poolCfg.MinConns > poolMax {
+		return nil, fmt.Errorf("%w: the pool sizes of the URI are over %d", objectstore.ErrInvalidConfig, poolMax)
+	}
 
 	conn := poolCfg.ConnConfig
 	conn.DefaultQueryExecMode = pgx.QueryExecModeExec
