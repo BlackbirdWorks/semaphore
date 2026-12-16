@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
@@ -83,18 +84,18 @@ type rig struct {
 }
 
 func newRig(opts ...usage.Option) rig {
-	store := usagetest.NewStore()
-	count := &counting{Store: store}
+	backend := usagetest.NewStore()
+	count := &counting{Store: backend}
 
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 9, 5), 5)
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 10, 0), 2)
-	store.Add(usage.Flag{FlagSet: "a", Key: "g"}, at(14, 3, 0), 3)
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(16, 2, 0), 4)
-	store.Add(usage.Flag{FlagSet: "b", Key: "x"}, at(16, 1, 0), 8)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 9, 5), 5)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 10, 0), 2)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "g"}, at(14, 3, 0), 3)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(16, 2, 0), 4)
+	backend.Add(usage.Flag{FlagSet: "b", Key: "x"}, at(16, 1, 0), 8)
 
 	all := append([]usage.Option{usage.WithClock(now)}, opts...)
 
-	return rig{store: store, count: count, client: usage.New(count, all...)}
+	return rig{store: backend, count: count, client: usage.New(count, all...)}
 }
 
 // failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
@@ -398,11 +399,11 @@ func TestClient_SeriesAndRetention(t *testing.T) {
 		_, err = r.client.SeriesBetween(t.Context(), at(16, 0, 0), at(15, 0, 0), usage.Hour, flag("a", "f"))
 		require.ErrorIs(t, err, usage.ErrInvalidPeriod)
 
-		_, err = usage.ParseGranularity("week")
+		_, err = store.ParseGranularity("week")
 		require.ErrorIs(t, err, usage.ErrInvalidGranularity)
 
 		for _, name := range []string{"hour", "day"} {
-			gran, parseErr := usage.ParseGranularity(name)
+			gran, parseErr := store.ParseGranularity(name)
 			require.NoError(t, parseErr)
 			assert.Equal(t, name, gran.String())
 		}

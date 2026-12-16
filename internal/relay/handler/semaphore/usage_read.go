@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
 // The paging of the list of unused flags.
@@ -323,7 +324,7 @@ func (h *UsageRead) parse(win *UsageWindow) (usageSpan, error) {
 	}
 
 	if win.Granularity != "" {
-		span.gran, err = usage.ParseGranularity(win.Granularity)
+		span.gran, err = store.ParseGranularity(win.Granularity)
 		if err != nil {
 			return span, badRequest("granularity must be hour or day")
 		}
