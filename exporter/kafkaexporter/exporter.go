@@ -185,11 +185,13 @@ func (s sendSpan) finish(ctx context.Context, err error) {
 
 // send hands the messages to the producer and waits for the answer, or for the end of the context.
 func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage) error {
-	producer, err := e.enter()
+	e.sending.RLock()
+	defer e.sending.RUnlock()
+
+	producer, err := e.current()
 	if err != nil {
 		return err
 	}
-	defer e.sending.RUnlock()
 
 	err = producer.SendMessagesContext(ctx, messages)
 	if err != nil {
@@ -215,17 +217,12 @@ func (e *Exporter) ensureProducer() error {
 	return e.initializeProducer()
 }
 
-// enter registers a send in flight (the caller releases e.sending) and returns the producer; it refuses once Close
-// began.
-func (e *Exporter) enter() (sarama.SyncProducerContext, error) {
-	e.sending.RLock()
-
+// current returns the producer; it refuses once Close began.
+func (e *Exporter) current() (sarama.SyncProducerContext, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	if e.closed || e.sender == nil {
-		e.sending.RUnlock()
-
 		return nil, ErrClosed
 	}
 
