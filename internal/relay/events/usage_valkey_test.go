@@ -99,6 +99,10 @@ func withoutMarker(t *testing.T, snap map[string]valkeyfake.Entry) map[string]va
 	markers := 0
 
 	for key, entry := range snap {
+		if key == valkeyexporter.DefaultKeyPrefix+":v1:retention" {
+			continue // the retentions note has its own tests
+		}
+
 		if strings.Contains(key, "}:m:") {
 			markers++
 

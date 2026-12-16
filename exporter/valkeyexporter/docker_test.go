@@ -49,8 +49,8 @@ func readAll(t *testing.T, client valkey.Client, prefix string) map[string]entry
 	out := map[string]entry{}
 
 	for _, key := range keys {
-		if strings.Contains(key, "}:m:") {
-			// the idempotency markers are checked by their own tests
+		if key == prefix+":v1:retention" || strings.Contains(key, "}:m:") {
+			// the retentions note and the idempotency markers are checked by their own tests
 			continue
 		}
 
