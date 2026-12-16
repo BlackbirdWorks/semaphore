@@ -90,6 +90,33 @@ started no store call, so there is no client span of the store below it; `cache_
 answer from a joined call), and `semaphore.segment.error_class`
 when the call failed.
 
+## Reading the flag file log
+
+A relay that serves flags writes a few lines about its flag files. The examples are the output of the relay with
+`--log-format text`, without the `ts` and `caller` fields. The default format is JSON with the same fields.
+
+```text
+level=info msg="runtime reload" component=engine outcome=applied code=applied generation=1 snapshot=1 flagsets.created=2 flagsets.updated=0 flagsets.deleted=0 flags.created=2 flags.updated=0 flags.deleted=0 objects.ok=2 objects.stale=0 objects.missing=0 objects.pending=0 objects.invalid=0 rejected=0 duration=0.000175128
+level=info msg="flag data: a flag set is ready" flagSet=default
+level=warn msg="flag data: a flag set file is not usable" file="the flags section of the bootstrap file" reason="flags files/flags/a.yaml: the object is not a valid document: decode error at line 1" keptPrevious=true serving="the flag set keeps serving its last good version" flagSet=default
+level=info msg="flag data: a flag set file that was reported is valid again" file="the flags section of the bootstrap file"
+```
+
+- `runtime reload` is one line for each pass that changed something, with the number of flag sets and flags created,
+  updated and deleted, and the state of the files (`objects.ok`, `stale`, `missing`, `pending`, `invalid`). A poll that
+  changed nothing writes no line. `outcome=applied` is the normal case. A rejected pass is a `warn` line with a `code`
+  and a `detail`, and the relay keeps the previous version.
+- `a flag set file is not usable` is a problem of one file. `reason` says why, `keptPrevious=true` says that the last
+  good content is still served, and `serving` says what the relay does meanwhile. The line comes once, after the next
+  complete pass that sees the same problem (a file that is only half written is not reported), not at every poll.
+- `a flag set file that was reported is valid again` comes once when a reported file loads again. Nothing is logged for
+  a file that was never reported.
+- `a file of a flag set is not failing any more` is the same for one file of a flag set that names several files.
+- `a flag set file lost a name, API key or public flag key to another file` is an `error`: two files claim the same
+  flag set name, API key or public flag key. The source listed first keeps it and the other file is not served (see [flag sources](flag-sources.md)). Change one of them.
+- `bootstrap settings changed that need a restart` (`warn`, with the names of the settings, never the values) comes once
+  when you change such a setting and send `SIGHUP`. See [run, reload and stop](run-reload-stop.md).
+
 ## A panic inside the relay
 
 A bug can make a request handler or a background task panic. The relay keeps serving.
