@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -37,12 +37,12 @@ const (
 type metadataFlagSet struct {
 	service.FlagSet
 
-	result coremodel.RawVarResult
+	result model.RawVarResult
 }
 
 func (s *metadataFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
-) (coremodel.RawVarResult, error) {
+) (model.RawVarResult, error) {
 	return s.result, nil
 }
 
@@ -124,7 +124,7 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 			t.Parallel()
 
 			before := maps.Clone(tt.metadata)
-			set := &metadataFlagSet{result: coremodel.RawVarResult{
+			set := &metadataFlagSet{result: model.RawVarResult{
 				MetadataOwned: false,
 				TrackEvents:   false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
 				ErrorCode: "", ErrorDetails: "", Value: true,
@@ -213,7 +213,7 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			set := &metadataFlagSet{result: coremodel.RawVarResult{
+			set := &metadataFlagSet{result: model.RawVarResult{
 				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status, MetadataOwned: false,
@@ -253,7 +253,7 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 			t.Parallel()
 
 			metadata := map[string]any{metaTeam: metaCore}
-			set := &metadataFlagSet{result: coremodel.RawVarResult{
+			set := &metadataFlagSet{result: model.RawVarResult{
 				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
 				ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true,
 				Metadata: metadata, SegmentStatus: segment.StatusNone, MetadataOwned: tt.owned,
@@ -316,7 +316,7 @@ func TestEvaluate_TypedAnswerIsCountedOnceForUsage(t *testing.T) {
 			usage := &usageRecorder{}
 			inner := &metadataFlagSet{}
 			set := &usageMetadataFlagSet{metadataFlagSet: inner, usage: usage}
-			inner.result = coremodel.RawVarResult{
+			inner.result = model.RawVarResult{
 				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.StatusNone, MetadataOwned: false,

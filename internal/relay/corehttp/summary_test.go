@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -43,10 +43,10 @@ func (g *gatedStatus) Status() relaycore.Status {
 }
 
 // summariesBuilt reads the counter of the summaries from the registry of the collector.
-func summariesBuilt(t *testing.T, col prom.Collector) float64 {
+func summariesBuilt(t *testing.T, col prometheus.Collector) float64 {
 	t.Helper()
 
-	reg := prom.NewPedanticRegistry()
+	reg := prometheus.NewPedanticRegistry()
 	require.NoError(t, reg.Register(col))
 
 	families, err := reg.Gather()
@@ -103,7 +103,7 @@ func TestNewConfigCollectorSharing_Concurrent(t *testing.T) {
 						return
 					}
 
-					out := make(chan prom.Metric, 64)
+					out := make(chan prometheus.Metric, 64)
 					col.Collect(out)
 				})
 			}

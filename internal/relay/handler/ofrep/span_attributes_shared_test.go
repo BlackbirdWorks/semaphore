@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
@@ -37,8 +37,8 @@ type sharedAnswerSet struct {
 
 func (s *sharedAnswerSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
-) (coremodel.RawVarResult, error) {
-	return coremodel.RawVarResult{
+) (model.RawVarResult, error) {
+	return model.RawVarResult{
 		TrackEvents: false, VariationType: "on", Failed: false, Version: "", Reason: reasonStatic,
 		ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true, Metadata: s.shared,
 		SegmentStatus: segment.StatusNone, MetadataOwned: false,

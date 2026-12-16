@@ -13,14 +13,14 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
-	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
+	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
 
 func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	pools := rr.NewPoolRegistry()
+	pools := postgresqlretriever.NewPoolRegistry()
 
 	// Setup Container
 	req := testcontainers.ContainerRequest{

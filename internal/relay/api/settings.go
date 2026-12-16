@@ -7,7 +7,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // ServerMode is the mode the server runs in.
@@ -75,7 +75,7 @@ type Settings struct {
 	// Telemetry is the OpenTelemetry configuration.
 	Telemetry opentelemetry.Settings
 	// ValidateFlags are the body size limits of the validate flags endpoint.
-	ValidateFlags controller.ValidateFlagsLimits
+	ValidateFlags semaphore.ValidateFlagsLimits
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
 	// [controller.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64

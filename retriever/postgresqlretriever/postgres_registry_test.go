@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
-	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
+	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
 
 const (
@@ -41,7 +41,7 @@ func TestPoolRegistry_GetPoolFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			pools := rr.NewPoolRegistry()
+			pools := postgresqlretriever.NewPoolRegistry()
 			pool, err := pools.GetPool(t.Context(), tt.uri)
 
 			require.ErrorContains(t, err, tt.wantErr)
@@ -55,21 +55,21 @@ func TestPoolRegistry_GetPoolFailure(t *testing.T) {
 func TestRetriever_SharesTheRegistryOfTheCaller(t *testing.T) {
 	t.Parallel()
 
-	pools := rr.NewPoolRegistry()
+	pools := postgresqlretriever.NewPoolRegistry()
 
 	tests := []struct {
-		r       *rr.Retriever
+		r       *postgresqlretriever.Retriever
 		name    string
 		wantErr string
 		// wantShared is whether the retriever has the registry of the caller after Init, or a registry of its own
 		wantShared bool
 	}{
 		{
-			name: "with the registry of the caller", r: &rr.Retriever{URI: notAPostgresURI, Pools: pools},
+			name: "with the registry of the caller", r: &postgresqlretriever.Retriever{URI: notAPostgresURI, Pools: pools},
 			wantShared: true, wantErr: wantParseErr,
 		},
 		{
-			name: "with its own registry", r: &rr.Retriever{URI: notAPostgresURI},
+			name: "with its own registry", r: &postgresqlretriever.Retriever{URI: notAPostgresURI},
 			wantShared: false, wantErr: wantParseErr,
 		},
 	}

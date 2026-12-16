@@ -12,7 +12,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -24,8 +24,8 @@ import (
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
 	t.Parallel()
 
-	ctrl := controller.NewForceFlagsRefresh(nil, &metric.Metrics{})
-	_, handlerErr := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+	ctrl := semaphore.NewForceFlagsRefresh(nil, &metric.Metrics{})
+	_, handlerErr := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 	require.Error(t, handlerErr)
 	assert.Equal(
 		t,
@@ -51,8 +51,8 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 
 		ctl.StepWall(time.Second)
 
-		ctrl := controller.NewForceFlagsRefresh(flagsetManager, &metric.Metrics{})
-		_, handlerErr := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+		ctrl := semaphore.NewForceFlagsRefresh(flagsetManager, &metric.Metrics{})
+		_, handlerErr := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 		require.NoError(t, handlerErr)
 
 		assert.Equal(t, previousRefresh.Add(time.Second), defaultFlagset.CacheRefreshDate())
@@ -69,9 +69,9 @@ func Test_retriever_refresh_Handler_span(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
-	ctrl := controller.NewForceFlagsRefresh(
-		mock.NewDefault(t, &cfg), &metric.Metrics{}, controller.WithTracing(tracing.New(provider, nil, nil)))
-	_, err := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+	ctrl := semaphore.NewForceFlagsRefresh(
+		mock.NewDefault(t, &cfg), &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
+	_, err := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 	require.NoError(t, err)
 
 	spans := recorder.Ended()
@@ -98,7 +98,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantBody controller.RetrieverRefreshResponse
+		wantBody semaphore.RetrieverRefreshResponse
 		name     string
 		wantErr  string
 		resolver refresherResolver
@@ -108,7 +108,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
 				Result: service.PollUpdated, Generation: 4, Changed: true, Applied: true, AppliedGeneration: 4,
 			}},
-			wantBody: controller.RetrieverRefreshResponse{
+			wantBody: semaphore.RetrieverRefreshResponse{
 				Result: service.PollUpdated, Generation: 4, Changed: true, Refreshed: true, Reason: "",
 				Applied: new(true), AppliedGeneration: 4,
 				Rejection: "",
@@ -119,7 +119,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 			resolver: refresherResolver{outcome: service.RefreshOutcome{
 				Result: service.PollNotModified, Generation: 4, Applied: true, AppliedGeneration: 4,
 			}},
-			wantBody: controller.RetrieverRefreshResponse{
+			wantBody: semaphore.RetrieverRefreshResponse{
 				Result: service.PollNotModified, Generation: 4, Refreshed: true, Reason: "", Changed: false,
 				Applied: new(true), AppliedGeneration: 4,
 				Rejection: "",
@@ -131,7 +131,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 				Result: service.PollError, Reason: "timeout", Generation: 4, Applied: true,
 				AppliedGeneration: 3,
 			}},
-			wantBody: controller.RetrieverRefreshResponse{
+			wantBody: semaphore.RetrieverRefreshResponse{
 				Result: service.PollError, Reason: "timeout", Generation: 4,
 				Refreshed: false, Changed: false, Applied: new(true), AppliedGeneration: 3,
 				Rejection: "",
@@ -143,7 +143,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 				Result: service.PollUpdated, Generation: 5, Changed: true, Applied: false, AppliedGeneration: 5,
 				Rejection: codeBuildFailed,
 			}},
-			wantBody: controller.RetrieverRefreshResponse{
+			wantBody: semaphore.RetrieverRefreshResponse{
 				Result: service.PollUpdated, Generation: 5, Changed: true, Refreshed: true, Reason: "",
 				Applied: new(false), AppliedGeneration: 5, Rejection: codeBuildFailed,
 			},
@@ -164,9 +164,9 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := controller.NewForceFlagsRefresh(&tt.resolver, &metric.Metrics{})
+			ctrl := semaphore.NewForceFlagsRefresh(&tt.resolver, &metric.Metrics{})
 
-			out, err := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+			out, err := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 
@@ -183,7 +183,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 func Test_retriever_refresh_answer_field_names(t *testing.T) {
 	t.Parallel()
 
-	body := controller.RetrieverRefreshResponse{
+	body := semaphore.RetrieverRefreshResponse{
 		Result: service.PollUpdated, Reason: "r", Generation: 3, Changed: true, Refreshed: true,
 		Applied: new(false), AppliedGeneration: 2, Rejection: codeBuildFailed,
 	}

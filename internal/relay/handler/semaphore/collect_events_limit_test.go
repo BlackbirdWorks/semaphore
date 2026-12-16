@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -236,10 +236,10 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			}
 
 			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: tt.public}
-			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, tt.maxEvents)
+			ctrl := semaphore.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, tt.maxEvents)
 
-			out, err := ctrl.Handle(t.Context(), &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
+			out, err := ctrl.Handle(t.Context(), &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
 			})
 
 			assert.Equal(t, tt.wantAccepted, set.accepted, "events handed to the flag set")
@@ -285,9 +285,9 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 	for _, bench := range benches {
 		b.Run(bench.name, func(b *testing.B) {
 			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}}
-			ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 10000)
-			input := &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(bench.body),
+			ctrl := semaphore.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 10000)
+			input := &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(bench.body),
 			}
 
 			b.ReportAllocs()

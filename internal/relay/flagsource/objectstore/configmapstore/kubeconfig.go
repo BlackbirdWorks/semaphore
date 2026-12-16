@@ -12,7 +12,7 @@ import (
 	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
+	"k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -103,7 +103,7 @@ func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
 var ErrServerScheme = errors.New("the server must be an https URL (http only on a loopback address)")
 
 // checkServer refuses the server of the cluster of the context when it has no scheme.
-func checkServer(raw *clientcmdapi.Config, name string) error {
+func checkServer(raw *api.Config, name string) error {
 	cluster := raw.Clusters[raw.Contexts[name].Cluster]
 	if cluster == nil || !strings.Contains(cluster.Server, "://") {
 		return ErrServerScheme

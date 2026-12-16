@@ -7,7 +7,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
-	restclient "k8s.io/client-go/rest"
+	"k8s.io/client-go/rest"
 )
 
 var (
@@ -16,7 +16,7 @@ var (
 
 // Retriever is a configuration struct for a Kubernetes retriever.
 type Retriever struct {
-	ClientConfig  restclient.Config
+	ClientConfig  rest.Config
 	client        kubernetes.Interface
 	Namespace     string
 	ConfigMapName string

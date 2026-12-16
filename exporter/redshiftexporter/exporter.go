@@ -19,7 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata/types"
 	"github.com/aws/smithy-go"
-	smithyjson "github.com/aws/smithy-go/encoding/json"
+	"github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
@@ -901,7 +901,7 @@ func paramsSize(params []types.SqlParameter) int {
 }
 
 func jsonStringSize(s string) int {
-	enc := smithyjson.NewEncoder()
+	enc := json.NewEncoder()
 	enc.Value.String(s)
 
 	return len(enc.Bytes())

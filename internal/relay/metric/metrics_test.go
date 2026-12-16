@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -439,14 +439,14 @@ func TestMetrics_Gatherer(t *testing.T) {
 
 // countingCollector exposes a gauge that increases at every collection, like a collector with a side effect.
 type countingCollector struct {
-	desc  *prom.Desc
+	desc  *prometheus.Desc
 	calls atomic.Int64
 }
 
-func (c *countingCollector) Describe(ch chan<- *prom.Desc) { ch <- c.desc }
+func (c *countingCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }
 
-func (c *countingCollector) Collect(ch chan<- prom.Metric) {
-	ch <- prom.MustNewConstMetric(c.desc, prom.GaugeValue, float64(c.calls.Add(1)))
+func (c *countingCollector) Collect(ch chan<- prometheus.Metric) {
+	ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(c.calls.Add(1)))
 }
 
 func TestMetrics_GathererCollectsOnce(t *testing.T) {
@@ -466,7 +466,7 @@ func TestMetrics_GathererCollectsOnce(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			collector := &countingCollector{desc: prom.NewDesc("semaphore_counting", "a collection counter", nil, nil)}
+			collector := &countingCollector{desc: prometheus.NewDesc("semaphore_counting", "a collection counter", nil, nil)}
 			require.NoError(t, metrics.Registry.Register(collector))
 
 			families, err := metrics.Gatherer(tt.exposeLegacy).Gather()

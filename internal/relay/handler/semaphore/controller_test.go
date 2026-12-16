@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -53,7 +53,7 @@ func TestRequest_Resolve(t *testing.T) {
 				req.Header.Set(k, v)
 			}
 
-			var got controller.Request
+			var got semaphore.Request
 
 			errs := got.Resolve(humatest.NewContext(&huma.Operation{}, req, httptest.NewRecorder()))
 
@@ -94,7 +94,7 @@ func TestBodyOpts(t *testing.T) {
 			t.Parallel()
 
 			operation := &huma.Operation{}
-			controller.BodyOpts(operation, tt.readTimeout, tt.maxBody)
+			semaphore.BodyOpts(operation, tt.readTimeout, tt.maxBody)
 
 			assert.Equal(t, tt.want, operation.BodyReadTimeout)
 			assert.Equal(t, tt.wantBody, operation.MaxBodyBytes)
@@ -140,7 +140,7 @@ func TestAllFlags_Handler_InvalidRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := controller.NewAllFlags(&mock.Resolver{}, &metric.Metrics{})
+			ctrl := semaphore.NewAllFlags(&mock.Resolver{}, &metric.Metrics{})
 			req := httptest.NewRequestWithContext(
 				t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(tt.body))
 			req.Header.Set(protocol.HeaderContentType, tt.contentType)

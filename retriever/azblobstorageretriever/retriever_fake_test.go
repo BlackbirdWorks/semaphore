@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/retriever"
-	azblobretriever "github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
+	"github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
@@ -80,7 +80,7 @@ func TestRetriever_Retrieve(t *testing.T) {
 
 			serviceURL := newFake(t)
 
-			r := azblobretriever.Retriever{
+			r := azblobstorageretriever.Retriever{
 				Container: tt.container, Object: tt.object, AccountName: cloudfake.AzureAccount,
 				AccountKey: cloudfake.AzureKey(), ServiceURL: serviceURL,
 			}
@@ -110,29 +110,29 @@ func TestRetriever_Init(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		retriever  azblobretriever.Retriever
+		retriever  azblobstorageretriever.Retriever
 		wantErr    string
 		wantStatus retriever.Status
 	}{
 		{
 			name:       "a shared key gives a ready retriever",
-			retriever:  azblobretriever.Retriever{AccountName: account, AccountKey: cloudfake.AzureKey()},
+			retriever:  azblobstorageretriever.Retriever{AccountName: account, AccountKey: cloudfake.AzureKey()},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
 			name:       "no key uses the default credential chain",
-			retriever:  azblobretriever.Retriever{AccountName: account},
+			retriever:  azblobstorageretriever.Retriever{AccountName: account},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
 			name:       "no account name is refused",
-			retriever:  azblobretriever.Retriever{AccountKey: cloudfake.AzureKey()},
+			retriever:  azblobstorageretriever.Retriever{AccountKey: cloudfake.AzureKey()},
 			wantErr:    "\"AccountName\" cannot be empty",
 			wantStatus: "",
 		},
 		{
 			name:       "a key that is not base64 is refused",
-			retriever:  azblobretriever.Retriever{AccountName: account, AccountKey: "%%%"},
+			retriever:  azblobstorageretriever.Retriever{AccountName: account, AccountKey: "%%%"},
 			wantErr:    "create Azure shared key credential",
 			wantStatus: retriever.RetrieverError,
 		},
@@ -178,7 +178,7 @@ func TestRetriever_Retrieve_CutBody(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	r := azblobretriever.Retriever{
+	r := azblobstorageretriever.Retriever{
 		AccountName: account, AccountKey: cloudfake.AzureKey(), ServiceURL: srv.URL,
 		Container: cloudfake.AzureContainer, Object: blobName,
 	}
@@ -192,7 +192,7 @@ func TestRetriever_Shutdown(t *testing.T) {
 	t.Parallel()
 
 	serviceURL := newFake(t)
-	r := azblobretriever.Retriever{
+	r := azblobstorageretriever.Retriever{
 		Container: cloudfake.AzureContainer, Object: blobName, AccountName: cloudfake.AzureAccount,
 		AccountKey: cloudfake.AzureKey(), ServiceURL: serviceURL,
 	}

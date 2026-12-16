@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"time"
 
-	awsconf "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/redis/go-redis/v9"
 	"k8s.io/client-go/rest"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
 	"github.com/blackbirdworks/semaphore/retriever"
-	azblobretriever "github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
+	"github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
 	"github.com/blackbirdworks/semaphore/retriever/bitbucketretriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/retriever/gcstorageretriever"
@@ -179,7 +179,7 @@ func createFileRetriever(c *retrieverconf.RetrieverConf, _ time.Duration) (*file
 }
 
 func createS3Retriever(conf *retrieverconf.RetrieverConf, _ time.Duration) (*s3retrieverv2.Retriever, error) {
-	awsConfig, err := awsconf.LoadDefaultConfig(context.Background())
+	awsConfig, err := config.LoadDefaultConfig(context.Background())
 	if err != nil {
 		return nil, fmt.Errorf("load AWS default config: %w", err)
 	}
@@ -252,8 +252,8 @@ func createRedisRetriever(conf *retrieverconf.RetrieverConf, _ time.Duration) (*
 
 func createAzBlobStorageRetriever(
 	conf *retrieverconf.RetrieverConf, _ time.Duration,
-) (*azblobretriever.Retriever, error) {
-	return &azblobretriever.Retriever{
+) (*azblobstorageretriever.Retriever, error) {
+	return &azblobstorageretriever.Retriever{
 		Container:   conf.Container,
 		Object:      conf.Object,
 		AccountName: conf.AccountName,

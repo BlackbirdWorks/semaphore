@@ -1,7 +1,7 @@
 package corehttp
 
 import (
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // The series of the dynamic segments. Labels are the connection (a name of the bootstrap file, a handful), the kind of
@@ -42,14 +42,16 @@ func SegmentMetricNames() []string {
 type SegmentCollector struct {
 	src StatusSource
 
-	calls, failed, breaker, stores, dynamic, sets, members, bindings, breakerState *prom.Desc
+	calls, failed, breaker, stores, dynamic, sets, members, bindings, breakerState *prometheus.Desc
 }
 
-var _ prom.Collector = (*SegmentCollector)(nil)
+var _ prometheus.Collector = (*SegmentCollector)(nil)
 
 // NewSegmentCollector returns the collector of the dynamic segments of src.
 func NewSegmentCollector(src StatusSource) *SegmentCollector {
-	desc := func(name, help string, labels ...string) *prom.Desc { return prom.NewDesc(name, help, labels, nil) }
+	desc := func(name, help string, labels ...string) *prometheus.Desc {
+		return prometheus.NewDesc(name, help, labels, nil)
+	}
 
 	return &SegmentCollector{
 		src: src,
@@ -83,8 +85,8 @@ func NewSegmentCollector(src StatusSource) *SegmentCollector {
 }
 
 // Describe implements [prom.Collector].
-func (c *SegmentCollector) Describe(out chan<- *prom.Desc) {
-	all := []*prom.Desc{
+func (c *SegmentCollector) Describe(out chan<- *prometheus.Desc) {
+	all := []*prometheus.Desc{
 		c.calls,
 		c.failed,
 		c.breaker,
@@ -102,12 +104,12 @@ func (c *SegmentCollector) Describe(out chan<- *prom.Desc) {
 }
 
 // Collect implements [prom.Collector].
-func (c *SegmentCollector) Collect(out chan<- prom.Metric) {
+func (c *SegmentCollector) Collect(out chan<- prometheus.Metric) {
 	status := c.src.Status().Segments
 	stats := status.Resolver
 
-	counter := func(d *prom.Desc, v uint64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.CounterValue, float64(v), labels...)
+	counter := func(d *prometheus.Desc, v uint64, labels ...string) {
+		out <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, float64(v), labels...)
 	}
 
 	counter(c.calls, stats.StoreCalls)
@@ -125,7 +127,7 @@ func (c *SegmentCollector) Collect(out chan<- prom.Metric) {
 				value = 1
 			}
 
-			out <- prom.MustNewConstMetric(c.stores, prom.GaugeValue, value, store.Name, state)
+			out <- prometheus.MustNewConstMetric(c.stores, prometheus.GaugeValue, value, store.Name, state)
 		}
 	}
 
@@ -135,13 +137,13 @@ func (c *SegmentCollector) Collect(out chan<- prom.Metric) {
 		failing += set.StoreError
 	}
 
-	out <- prom.MustNewConstMetric(c.dynamic, prom.GaugeValue, float64(healthy), statusHealthy)
+	out <- prometheus.MustNewConstMetric(c.dynamic, prometheus.GaugeValue, float64(healthy), statusHealthy)
 
-	out <- prom.MustNewConstMetric(c.dynamic, prom.GaugeValue, float64(failing), statusStoreError)
+	out <- prometheus.MustNewConstMetric(c.dynamic, prometheus.GaugeValue, float64(failing), statusStoreError)
 
 	for _, counts := range status.Bindings.Breakers {
 		gauge := func(state string, n int) {
-			out <- prom.MustNewConstMetric(c.breakerState, prom.GaugeValue, float64(n), counts.Connection, state)
+			out <- prometheus.MustNewConstMetric(c.breakerState, prometheus.GaugeValue, float64(n), counts.Connection, state)
 		}
 
 		gauge(transitionOpen, counts.Open)
@@ -156,11 +158,11 @@ func (c *SegmentCollector) Collect(out chan<- prom.Metric) {
 		for state, n := range map[string]int{
 			"loaded": conn.Loaded, "stale": conn.Stale, "missing": conn.Missing, "never_loaded": conn.NeverLoaded,
 		} {
-			out <- prom.MustNewConstMetric(c.sets, prom.GaugeValue, float64(n), conn.Connection, state)
+			out <- prometheus.MustNewConstMetric(c.sets, prometheus.GaugeValue, float64(n), conn.Connection, state)
 		}
 	}
 
-	out <- prom.MustNewConstMetric(c.members, prom.GaugeValue, float64(members))
+	out <- prometheus.MustNewConstMetric(c.members, prometheus.GaugeValue, float64(members))
 
-	out <- prom.MustNewConstMetric(c.bindings, prom.GaugeValue, float64(status.Bindings.Live))
+	out <- prometheus.MustNewConstMetric(c.bindings, prometheus.GaugeValue, float64(status.Bindings.Live))
 }

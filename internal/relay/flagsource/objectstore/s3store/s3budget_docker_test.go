@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,7 +17,7 @@ import (
 )
 
 // s3Series reads the count of the series of the connection, an operation and the result ok.
-func s3Series(t *testing.T, reg *prom.Registry, operation string) float64 {
+func s3Series(t *testing.T, reg *prometheus.Registry, operation string) float64 {
 	t.Helper()
 
 	families, err := reg.Gather()
@@ -59,7 +59,7 @@ func TestS3Store_RequestBudget_Emulator(t *testing.T) {
 		srv.PutObject(t, bucket, fmt.Sprintf("sets/%05d.yaml", i), []byte("x"))
 	}
 
-	reg := prom.NewRegistry()
+	reg := prometheus.NewRegistry()
 	requests, err := adaptermetric.NewS3Requests(reg)
 	require.NoError(t, err)
 

@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -75,20 +75,22 @@ type ConfigCollector struct {
 	src  StatusSource
 	sums *summaries
 
-	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prom.Desc
-	rejected, present, objects, objectAge, summaries                        *prom.Desc
-	unknownFields, encodedBytes                                             *prom.Desc
-	refused                                                                 *prom.Desc
-	stateWaiting, stateIndexed, refreshWaiting                              *prom.Desc
-	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prom.Desc
-	queriesCompiled, queriesParsed                                          *prom.Desc
+	generation, snapshot, reloads, lastSuccess, age, counts, named, pending *prometheus.Desc
+	rejected, present, objects, objectAge, summaries                        *prometheus.Desc
+	unknownFields, encodedBytes                                             *prometheus.Desc
+	refused                                                                 *prometheus.Desc
+	stateWaiting, stateIndexed, refreshWaiting                              *prometheus.Desc
+	compiledQueries, parsedQueries, validatedQueries, scheduledFlags        *prometheus.Desc
+	queriesCompiled, queriesParsed                                          *prometheus.Desc
 }
 
-var _ prom.Collector = (*ConfigCollector)(nil)
+var _ prometheus.Collector = (*ConfigCollector)(nil)
 
 // NewConfigCollector returns the collector of the status of src.
 func NewConfigCollector(src StatusSource) *ConfigCollector {
-	desc := func(name, help string, labels ...string) *prom.Desc { return prom.NewDesc(name, help, labels, nil) }
+	desc := func(name, help string, labels ...string) *prometheus.Desc {
+		return prometheus.NewDesc(name, help, labels, nil)
+	}
 
 	return &ConfigCollector{
 		src:  src,
@@ -165,8 +167,8 @@ func NewConfigCollectorSharing(src StatusSource, ready *Readiness) *ConfigCollec
 }
 
 // Describe implements [prom.Collector].
-func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
-	for _, desc := range []*prom.Desc{
+func (c *ConfigCollector) Describe(out chan<- *prometheus.Desc) {
+	for _, desc := range []*prometheus.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
 		c.rejected, c.present, c.objects, c.objectAge, c.summaries, c.unknownFields, c.encodedBytes,
 		c.stateWaiting, c.stateIndexed, c.refreshWaiting, c.compiledQueries, c.parsedQueries, c.validatedQueries,
@@ -177,13 +179,13 @@ func (c *ConfigCollector) Describe(out chan<- *prom.Desc) {
 }
 
 // Collect implements [prom.Collector].
-func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
+func (c *ConfigCollector) Collect(out chan<- prometheus.Metric) {
 	status := c.src.Status()
-	gauge := func(d *prom.Desc, v float64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
+	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
+		out <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
 	}
-	counter := func(d *prom.Desc, v float64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.CounterValue, v, labels...)
+	counter := func(d *prometheus.Desc, v float64, labels ...string) {
+		out <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, v, labels...)
 	}
 
 	current := status.Source.Runtime
@@ -248,39 +250,39 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 // collectWork exports the work the relay does besides serving: the state writer, the refresh calls that wait, the
 // caches of the evaluation service and the requests the limits of the connections refused. They are read at scrape
 // time and take no part in an evaluation.
-func (c *ConfigCollector) collectWork(out chan<- prom.Metric, limits []relaycore.RequestLimitStatus) {
+func (c *ConfigCollector) collectWork(out chan<- prometheus.Metric, limits []relaycore.RequestLimitStatus) {
 	work := c.src.WorkStats()
 
 	eval := &work.Evaluation
 
 	for _, item := range []struct {
-		desc  *prom.Desc
-		kind  prom.ValueType
+		desc  *prometheus.Desc
+		kind  prometheus.ValueType
 		value float64
 	}{
-		{c.stateWaiting, prom.GaugeValue, float64(work.StateWriter.Waiting)},
-		{c.stateIndexed, prom.CounterValue, float64(work.StateWriter.Indexed)},
-		{c.refreshWaiting, prom.GaugeValue, float64(work.RefreshWaiting)},
-		{c.compiledQueries, prom.GaugeValue, float64(eval.CompiledQueries)},
-		{c.parsedQueries, prom.GaugeValue, float64(eval.ParsedQueries)},
-		{c.validatedQueries, prom.GaugeValue, float64(eval.ValidatedQueries)},
-		{c.scheduledFlags, prom.GaugeValue, float64(eval.ScheduledFlags)},
-		{c.queriesCompiled, prom.CounterValue, float64(eval.QueriesCompiled)},
-		{c.queriesParsed, prom.CounterValue, float64(eval.QueriesParsed)},
+		{c.stateWaiting, prometheus.GaugeValue, float64(work.StateWriter.Waiting)},
+		{c.stateIndexed, prometheus.CounterValue, float64(work.StateWriter.Indexed)},
+		{c.refreshWaiting, prometheus.GaugeValue, float64(work.RefreshWaiting)},
+		{c.compiledQueries, prometheus.GaugeValue, float64(eval.CompiledQueries)},
+		{c.parsedQueries, prometheus.GaugeValue, float64(eval.ParsedQueries)},
+		{c.validatedQueries, prometheus.GaugeValue, float64(eval.ValidatedQueries)},
+		{c.scheduledFlags, prometheus.GaugeValue, float64(eval.ScheduledFlags)},
+		{c.queriesCompiled, prometheus.CounterValue, float64(eval.QueriesCompiled)},
+		{c.queriesParsed, prometheus.CounterValue, float64(eval.QueriesParsed)},
 	} {
-		out <- prom.MustNewConstMetric(item.desc, item.kind, item.value)
+		out <- prometheus.MustNewConstMetric(item.desc, item.kind, item.value)
 	}
 
 	for _, limit := range limits {
-		out <- prom.MustNewConstMetric(c.refused, prom.CounterValue, float64(limit.Refused), limit.Connection)
+		out <- prometheus.MustNewConstMetric(c.refused, prometheus.CounterValue, float64(limit.Refused), limit.Connection)
 	}
 }
 
 func (c *ConfigCollector) collectReaderAndUnknown(
-	out chan<- prom.Metric, _ *relaycore.Status, sum *summary,
+	out chan<- prometheus.Metric, _ *relaycore.Status, sum *summary,
 ) {
-	gauge := func(d *prom.Desc, v float64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
+	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
+		out <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
 	}
 	for _, kind := range []string{flagspec.KindFlags, flagspec.KindSegments} {
 		gauge(c.unknownFields, float64(sum.unknownFields[kind]), kind)
@@ -288,13 +290,13 @@ func (c *ConfigCollector) collectReaderAndUnknown(
 }
 
 // collectRejected exports the rejected flags (the counter and the gauge of the ones present) and the objects by state.
-func (c *ConfigCollector) collectRejected(out chan<- prom.Metric, reloads *relaycore.ReloadStats, sum *summary) {
-	gauge := func(d *prom.Desc, v float64, labels ...string) {
-		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
+func (c *ConfigCollector) collectRejected(out chan<- prometheus.Metric, reloads *relaycore.ReloadStats, sum *summary) {
+	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
+		out <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
 	}
 
 	for _, reason := range []string{relaycore.RejectedKept, relaycore.RejectedDropped} {
-		out <- prom.MustNewConstMetric(c.rejected, prom.CounterValue, float64(reloads.FlagsRejected[reason]), reason)
+		out <- prometheus.MustNewConstMetric(c.rejected, prometheus.CounterValue, float64(reloads.FlagsRejected[reason]), reason)
 
 		gauge(c.present, float64(sum.rejected[reason]), reason)
 	}

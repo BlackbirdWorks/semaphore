@@ -3,7 +3,7 @@ package adaptermetric
 import (
 	"fmt"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
@@ -15,14 +15,14 @@ import (
 // what uses it
 // (flagSource, segments, exporter) and a closed set. It is a [prom.Collector] so that the core can unregister it.
 type ConnectionChecks struct {
-	gauge *prom.GaugeVec
+	gauge *prometheus.GaugeVec
 }
 
-var _ prom.Collector = (*ConnectionChecks)(nil)
+var _ prometheus.Collector = (*ConnectionChecks)(nil)
 
 // NewConnectionChecks creates the gauge and registers it on reg.
-func NewConnectionChecks(reg prom.Registerer) (*ConnectionChecks, error) {
-	gauge := prom.NewGaugeVec(prom.GaugeOpts{
+func NewConnectionChecks(reg prometheus.Registerer) (*ConnectionChecks, error) {
+	gauge := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: metric.SubSystem,
 		Name:      "connection_check",
 		Help: "Result of the check of a connection at the start of the relay, 1 for its result (passed, failed, " +
@@ -38,10 +38,10 @@ func NewConnectionChecks(reg prom.Registerer) (*ConnectionChecks, error) {
 }
 
 // Describe implements [prom.Collector].
-func (c *ConnectionChecks) Describe(ch chan<- *prom.Desc) { c.gauge.Describe(ch) }
+func (c *ConnectionChecks) Describe(ch chan<- *prometheus.Desc) { c.gauge.Describe(ch) }
 
 // Collect implements [prom.Collector].
-func (c *ConnectionChecks) Collect(ch chan<- prom.Metric) { c.gauge.Collect(ch) }
+func (c *ConnectionChecks) Collect(ch chan<- prometheus.Metric) { c.gauge.Collect(ch) }
 
 // Record sets the series of one result.
 func (c *ConnectionChecks) Record(res *connectcheck.Result) {

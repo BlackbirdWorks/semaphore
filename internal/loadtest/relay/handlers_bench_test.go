@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // invoke runs the handler once the way the router would, without any network.
@@ -57,8 +57,8 @@ func BenchmarkHandlers(b *testing.B) {
 	defer r.Close()
 
 	fm, metrics := r.FlagSets, r.Metrics
-	semEval := controller.NewFlagEval(fm, metrics)
-	semAll := controller.NewAllFlags(fm, metrics)
+	semEval := semaphore.NewFlagEval(fm, metrics)
+	semAll := semaphore.NewAllFlags(fm, metrics)
 	ofrepCtrl := ofrep.NewOFREPEvaluate(fm, metrics, ofrep.EventStream{})
 	handlers := map[relay.Endpoint]func(http.ResponseWriter, *http.Request) error{
 		relay.SemaphoreEval:     semEval.Handler,

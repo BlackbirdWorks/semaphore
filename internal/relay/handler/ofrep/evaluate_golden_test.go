@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -40,8 +40,8 @@ type goldenError string
 func (e goldenError) Error() string { return string(e) }
 
 // goldenResult is a result of the engine with every field set: the reason, then what the caller changes.
-func goldenResult(reason string, change func(*coremodel.RawVarResult)) coremodel.RawVarResult {
-	result := coremodel.RawVarResult{
+func goldenResult(reason string, change func(*model.RawVarResult)) model.RawVarResult {
+	result := model.RawVarResult{
 		TrackEvents: false, VariationType: "", Failed: false, Version: "", Reason: reason, ErrorCode: "",
 		ErrorDetails: "", Value: nil, Cacheable: false, Metadata: nil, SegmentStatus: segment.StatusNone,
 		MetadataOwned: false,
@@ -53,7 +53,7 @@ func goldenResult(reason string, change func(*coremodel.RawVarResult)) coremodel
 
 // goldenAnswer is what the stub flag set answers.
 type goldenAnswer struct {
-	result coremodel.RawVarResult
+	result model.RawVarResult
 	name   string
 }
 
@@ -90,7 +90,7 @@ func goldenValues() []goldenAnswer {
 		for _, meta := range metadatas {
 			out = append(out, goldenAnswer{
 				name: "success/" + kind.name + "/" + meta.name,
-				result: goldenResult(flagdef.ReasonTargetingMatch, func(r *coremodel.RawVarResult) {
+				result: goldenResult(flagdef.ReasonTargetingMatch, func(r *model.RawVarResult) {
 					r.VariationType, r.Value = kind.variant, kind.value
 					r.Cacheable, r.Metadata, r.SegmentStatus = meta.cacheable, meta.metadata, meta.status
 				}),
@@ -115,7 +115,7 @@ func goldenErrors() []goldenAnswer {
 	out := make([]goldenAnswer, 0, 1+len(errs))
 	out = append(out, goldenAnswer{
 		name: "success/disabled-flag",
-		result: goldenResult(flagdef.ReasonDisabled, func(r *coremodel.RawVarResult) {
+		result: goldenResult(flagdef.ReasonDisabled, func(r *model.RawVarResult) {
 			r.VariationType, r.Value = "off", false
 		}),
 	})
@@ -123,7 +123,7 @@ func goldenErrors() []goldenAnswer {
 	for _, e := range errs {
 		out = append(out, goldenAnswer{
 			name: "error/" + e.name,
-			result: goldenResult(flagdef.ReasonError, func(r *coremodel.RawVarResult) {
+			result: goldenResult(flagdef.ReasonError, func(r *model.RawVarResult) {
 				r.ErrorCode, r.Failed = e.code, true
 			}),
 		})
@@ -246,7 +246,7 @@ func TestEvaluate_SingleAnswersGolden(t *testing.T) {
 		}
 	}
 
-	ok := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+	ok := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 		r.VariationType, r.Value, r.Cacheable = "on", true, true
 	})}
 	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: ok}}}

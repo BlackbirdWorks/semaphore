@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/manifest"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -129,7 +129,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 
 			ctrl := manifest.NewManifest(flagsetManager, &metric.Metrics{})
 			out, handlerErr := ctrl.GetManifest(t.Context(), &manifest.Input{
-				Request: controller.NewRequest(tt.apiKey, ""),
+				Request: semaphore.NewRequest(tt.apiKey, ""),
 			})
 
 			if tt.want.handlerErr {

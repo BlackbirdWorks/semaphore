@@ -18,7 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -1146,7 +1146,7 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			flagsetManager := mock.NewDefault(t, &cfg)
 
 			evalCtrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
-			configCtrl := controller.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
+			configCtrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
 
 			body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 			require.NoError(t, err)
@@ -1185,8 +1185,8 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 					<-start
 
 					for range raceRounds {
-						_, pollErr := configCtrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-							Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+						_, pollErr := configCtrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+							Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 							RawBody: []byte(`{}`),
 						})
 						pollErrs[worker] = append(pollErrs[worker], pollErr)
@@ -1211,8 +1211,8 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			assert.Equal(t, tt.wantMetadata, got.Metadata)
 
 			// and the cached flag is as it was loaded: the configuration endpoint serves no cacheable key.
-			out, err := configCtrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+			out, err := configCtrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 				RawBody: []byte(`{}`),
 			})
 			require.NoError(t, err)

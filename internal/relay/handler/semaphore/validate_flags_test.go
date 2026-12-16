@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -38,7 +38,7 @@ type failingReader struct{}
 func (failingReader) Read([]byte) (int, error) { return 0, errReadFailure }
 
 // normalizeAltMessage replaces the single error message equal to alt by the expected one.
-func normalizeAltMessage(got []controller.FlagValidationError, alt string, want []controller.FlagValidationError) {
+func normalizeAltMessage(got []semaphore.FlagValidationError, alt string, want []semaphore.FlagValidationError) {
 	if alt != "" && len(got) == 1 && got[0].Message == alt {
 		got[0].Message = want[0].Message
 	}
@@ -86,7 +86,7 @@ func padTo(body, pad string, size int) string {
 // assertValidateResult checks the handler error (error statuses) or the JSON response (200 and 422).
 func assertValidateResult(
 	t *testing.T, err error, rec *httptest.ResponseRecorder,
-	wantStatus int, wantValid bool, altMessage string, wantErrors []controller.FlagValidationError,
+	wantStatus int, wantValid bool, altMessage string, wantErrors []semaphore.FlagValidationError,
 ) {
 	t.Helper()
 
@@ -105,14 +105,14 @@ func assertValidateResult(
 	require.NoError(t, err)
 	assert.Equal(t, wantStatus, rec.Code)
 
-	var got controller.FlagValidationResponse
+	var got semaphore.FlagValidationResponse
 	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 	assert.Equal(t, "v1.2.3", got.Version)
 	assert.Equal(t, wantValid, got.Valid)
 	normalizeAltMessage(got.Errors, altMessage, wantErrors)
 
 	if wantErrors == nil {
-		wantErrors = []controller.FlagValidationError{}
+		wantErrors = []semaphore.FlagValidationError{}
 	}
 
 	assert.Equal(t, wantErrors, got.Errors)
@@ -137,8 +137,8 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 		body        string
 		// altMessage is the message returned when modules/core validates the flag without panicking.
 		altMessage string
-		wantErrors []controller.FlagValidationError
-		limits     controller.ValidateFlagsLimits
+		wantErrors []semaphore.FlagValidationError
+		limits     semaphore.ValidateFlagsLimits
 		wantStatus int
 		chunked    bool
 		wantValid  bool
@@ -195,7 +195,7 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 		{
 			name: "invalid flags sorted by key", contentType: protocol.MIMEApplicationJSON, body: invalidJSON,
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "flag-a", Message: "validating the flag: missing default rule"},
 				{Flag: "flag-b", Message: "validating the flag: missing default rule"},
 			},
@@ -205,7 +205,7 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 			body:       `{"f":{"variations":{"a":true},"defaultRule":{"progressiveRollout":{}}}}`,
 			altMessage: "validating the flag: invalid progressive rollout, initial and end steps are required",
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{{
+			wantErrors: []semaphore.FlagValidationError{{
 				Flag:    "f",
 				Message: "internal validation error: flag definition could not be validated",
 			}},
@@ -281,42 +281,42 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 		},
 		{
 			name: "custom json limit, at the limit", contentType: protocol.MIMEApplicationJSON,
-			limits: controller.ValidateFlagsLimits{MaxJSONBodySize: 2048},
+			limits: semaphore.ValidateFlagsLimits{MaxJSONBodySize: 2048},
 			body:   padTo(validJSON, " ", 2048), wantStatus: http.StatusOK, wantValid: true,
 		},
 		{
 			name: "custom json limit, over the limit", contentType: protocol.MIMEApplicationJSON,
-			limits: controller.ValidateFlagsLimits{MaxJSONBodySize: 2048},
+			limits: semaphore.ValidateFlagsLimits{MaxJSONBodySize: 2048},
 			body:   padTo(validJSON, " ", 2049), wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name: "custom json limit does not change yaml", contentType: applicationYaml,
-			limits: controller.ValidateFlagsLimits{MaxJSONBodySize: 2048},
+			limits: semaphore.ValidateFlagsLimits{MaxJSONBodySize: 2048},
 			body:   padTo(validYAML, "\n", yamlBodyLimit+1), wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name: "custom yaml limit, at the limit", contentType: applicationYaml,
-			limits: controller.ValidateFlagsLimits{MaxYAMLBodySize: 128 << 10},
+			limits: semaphore.ValidateFlagsLimits{MaxYAMLBodySize: 128 << 10},
 			body:   padTo(validYAML, "\n", 128<<10), wantStatus: http.StatusOK, wantValid: true,
 		},
 		{
 			name: "custom yaml limit, over the limit", contentType: applicationYaml, chunked: true,
-			limits: controller.ValidateFlagsLimits{MaxYAMLBodySize: 128 << 10},
+			limits: semaphore.ValidateFlagsLimits{MaxYAMLBodySize: 128 << 10},
 			body:   padTo(validYAML, "\n", 128<<10+1), wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name: "custom toml limit, at the limit", contentType: applicationToml,
-			limits: controller.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
+			limits: semaphore.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
 			body:   padTo(validTOML, "\n", 1024), wantStatus: http.StatusOK, wantValid: true,
 		},
 		{
 			name: "custom toml limit, over the limit", contentType: applicationToml,
-			limits: controller.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
+			limits: semaphore.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
 			body:   padTo(validTOML, "\n", 1025), wantStatus: http.StatusRequestEntityTooLarge,
 		},
 		{
 			name: "custom toml limit smaller than the default", contentType: applicationToml,
-			limits: controller.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
+			limits: semaphore.ValidateFlagsLimits{MaxTOMLBodySize: 1024},
 			body:   padTo(validTOML, "\n", tomlBodyLimit), wantStatus: http.StatusRequestEntityTooLarge,
 		},
 	}
@@ -327,7 +327,7 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			ctrl := controller.NewValidateFlags("v1.2.3", metrics, tt.limits)
+			ctrl := semaphore.NewValidateFlags("v1.2.3", metrics, tt.limits)
 			rec := httptest.NewRecorder()
 
 			req := httptest.NewRequestWithContext(
@@ -365,7 +365,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 		name        string
 		contentType string
 		body        string
-		wantErrors  []controller.FlagValidationError
+		wantErrors  []semaphore.FlagValidationError
 		wantStatus  int
 	}{
 		{
@@ -373,7 +373,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			body: `{"f":{` + variations + `,"defaultRule":{"variation":"a"}},` +
 				`"f":{` + variations + `,"defaultRule":{"variation":"b"}}}`,
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "f", Message: "duplicate flag name, the flag is written twice (repeated at byte offset 66)"},
 			},
 		},
@@ -381,7 +381,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			name: "json member twice in a flag", contentType: protocol.MIMEApplicationJSON,
 			body:       `{"f":{` + variations + `,"defaultRule":{"variation":"a"},"metadata":{"k":1,"k":2}}}`,
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "f", Message: "duplicate name in field f.metadata.k (repeated at byte offset 83)"},
 			},
 		},
@@ -389,7 +389,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			name: "yaml member twice is reported, not an unparseable body", contentType: applicationYaml,
 			body:       "f:\n" + goodYAML + "  defaultRule: {variation: b}\n",
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "f", Message: "duplicate name in field f.defaultRule (repeated at line 4)"},
 			},
 		},
@@ -397,7 +397,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			name: "toml flag twice is reported, not an unparseable body", contentType: applicationToml,
 			body:       "[f]\n[f.variations]\na = 1\nb = 2\n[f]\n",
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "f", Message: "duplicate flag name, the flag is written twice (repeated at line 5)"},
 			},
 		},
@@ -406,7 +406,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			contentType: applicationToml,
 			body:        "[f]\n[f.variations]\na = true\nb = false\n[f.defaultRule]\nvariation = \"a\"\nVariation = \"b\"\n",
 			wantStatus:  http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{
 					Flag:    "f",
 					Message: `flag "f": the keys "variation" and "Variation" name the same field and differ only in case`,
@@ -417,7 +417,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			name: "yaml repeat and a wrongly typed flag are both reported", contentType: applicationYaml,
 			body:       "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n",
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{Flag: "g", Message: "duplicate name in field g.metadata (repeated at line 3)"},
 				{Message: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: " +
 					"flag \"h\": line 5: cannot unmarshal !!int `5` into map[string]*interface {}"},
@@ -427,7 +427,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			name: "yaml map key that JSON cannot carry in a variation", contentType: applicationYaml,
 			body:       "f:\n  variations: {a: {~: x}, b: {2.5: y}}\n  defaultRule: {variation: a}\n",
 			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
+			wantErrors: []semaphore.FlagValidationError{
 				{
 					Flag: "f",
 					Message: "validating the flag: variation a: a map key that JSON cannot carry " +
@@ -448,7 +448,7 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			ctrl := controller.NewValidateFlags("v1.2.3", metrics, controller.ValidateFlagsLimits{})
+			ctrl := semaphore.NewValidateFlags("v1.2.3", metrics, semaphore.ValidateFlagsLimits{})
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(
 				t.Context(), http.MethodPost, "/admin/v1/flags/validate", strings.NewReader(tt.body))
@@ -471,7 +471,7 @@ func TestValidateFlags_Handler_JSONRepeatAndTypeError(t *testing.T) {
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
-	ctrl := controller.NewValidateFlags("v1.2.3", metrics, controller.ValidateFlagsLimits{})
+	ctrl := semaphore.NewValidateFlags("v1.2.3", metrics, semaphore.ValidateFlagsLimits{})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(
 		t.Context(), http.MethodPost, "/admin/v1/flags/validate", strings.NewReader(body))
@@ -480,10 +480,10 @@ func TestValidateFlags_Handler_JSONRepeatAndTypeError(t *testing.T) {
 	require.NoError(t, ctrl.Handler(rec, req))
 	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
 
-	var got controller.FlagValidationResponse
+	var got semaphore.FlagValidationResponse
 	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 	require.Len(t, got.Errors, 2)
-	assert.Equal(t, controller.FlagValidationError{
+	assert.Equal(t, semaphore.FlagValidationError{
 		Flag: "g", Message: "duplicate name in field g.metadata.x (repeated at byte offset 83)",
 	}, got.Errors[0])
 	assert.Empty(t, got.Errors[1].Flag)

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	valkeygo "github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
@@ -35,11 +35,11 @@ func prefixOf(t *testing.T) string {
 }
 
 // realStore makes a store of the adapter on a real server, with the seeder that writes the way the exporter does.
-func realStore(option func() valkeygo.ClientOption) func(t *testing.T) (usage.Store, usagetest.Seeder) {
+func realStore(option func() valkey.ClientOption) func(t *testing.T) (usage.Store, usagetest.Seeder) {
 	return func(t *testing.T) (usage.Store, usagetest.Seeder) {
 		t.Helper()
 
-		client, err := valkeygo.NewClient(option())
+		client, err := valkey.NewClient(option())
 		require.NoError(t, err)
 		t.Cleanup(client.Close)
 
@@ -104,7 +104,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	}
 
 	exp := &valkeyexporter.Exporter{
-		Dial:            func() (valkeygo.Client, error) { return valkeygo.NewClient(srv.ValkeyOption()) },
+		Dial:            func() (valkey.Client, error) { return valkey.NewClient(srv.ValkeyOption()) },
 		KeyPrefix:       prefixOf(t),
 		HourlyRetention: usagefold.DefaultHourlyRetention,
 		DailyRetention:  usagefold.DefaultDailyRetention,
@@ -120,7 +120,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 		rec("other", "beta", 100, day(nowDay, 2)),
 	}))
 
-	client, err := valkeygo.NewClient(srv.ValkeyOption())
+	client, err := valkey.NewClient(srv.ValkeyOption())
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
