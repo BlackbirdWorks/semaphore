@@ -30,18 +30,15 @@ const (
 	failBound = 30 * time.Second
 )
 
-// awaitConn takes the next connection number of the channel, or fails the test with the message when none comes within
-// failBound.
-func awaitConn(tb testing.TB, ch <-chan int, what string) int {
+// awaitConn waits for the next connection number on the channel, or fails the test with the message when none comes
+// within failBound.
+func awaitConn(tb testing.TB, ch <-chan int, what string) {
 	tb.Helper()
 
 	select {
-	case value := <-ch:
-		return value
+	case <-ch:
 	case <-time.After(failBound):
 		require.FailNow(tb, "no event within the bound", what)
-
-		return 0
 	}
 }
 

@@ -366,13 +366,21 @@ func TestNewPool(t *testing.T) {
 			wantMax: 4,
 		},
 		{
-			name:    "pool_max_conns of the URI stands",
-			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y"))},
+			name: "pool_max_conns of the URI stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y",
+				)),
+			},
 			wantMax: 2,
 		},
 		{
-			name:    "pool_max_conns of a key value string stands",
-			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zPTI="))},
+			name: "pool_max_conns of a key value string stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zPTI=",
+				)),
+			},
 			wantMax: 2,
 		},
 		{
@@ -384,8 +392,12 @@ func TestNewPool(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
-			name:    "pool_max_conns of the URI over the bound",
-			cfg:     postgresstore.Config{URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0yMDA="))},
+			name: "pool_max_conns of the URI over the bound",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0yMDA=",
+				)),
+			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{

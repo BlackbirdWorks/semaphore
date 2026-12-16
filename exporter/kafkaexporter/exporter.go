@@ -188,12 +188,15 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 	e.sending.RLock()
 	defer e.sending.RUnlock()
 
-	producer, err := e.current()
-	if err != nil {
-		return err
+	e.mu.Lock()
+	producer, closed := e.sender, e.closed
+	e.mu.Unlock()
+
+	if closed || producer == nil {
+		return ErrClosed
 	}
 
-	err = producer.SendMessagesContext(ctx, messages)
+	err := producer.SendMessagesContext(ctx, messages)
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
@@ -215,18 +218,6 @@ func (e *Exporter) ensureProducer() error {
 	}
 
 	return e.initializeProducer()
-}
-
-// current returns the producer; it refuses once Close began.
-func (e *Exporter) current() (sarama.SyncProducerContext, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.closed || e.sender == nil {
-		return nil, ErrClosed
-	}
-
-	return e.sender, nil
 }
 
 // initializeProducer runs only once and creates a new producer. If the config is not populated a new
