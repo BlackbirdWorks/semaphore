@@ -25,7 +25,12 @@ func waivers() storetest.Waivers {
 // withRetry lets valkey-go send a command again when its connection was cut: a read that was cancelled while it waited
 // leaves a connection that the next read cannot use, and with the retry of the connection off (the default) that read
 // fails once and the next poll reads again.
-func withRetry(o *valkey.ClientOption) { o.DisableRetry = false }
+//
+// The write bound is short here: the cases that cancel a read end the held connection with it.
+func withRetry(o *valkey.ClientOption) {
+	o.DisableRetry = false
+	o.ConnWriteTimeout = time.Second
+}
 
 // boundedReads ends the retries of valkey-go at a deadline of the store: it retries a server that is loading until the
 // deadline.

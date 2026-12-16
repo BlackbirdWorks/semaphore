@@ -153,11 +153,16 @@ func optionOn(address string, mod func(*valkey.ClientOption)) valkey.ClientOptio
 	return optionsOn([]string{address}, mod)
 }
 
+// connBound is the dial and write bound of the test client. It only ends a hang: a test that asserts a timeout sets its
+// own short bound. A loopback dial or write must never fail on it, even when the CI runner starves the process (a 1 s
+// bound turned a refused command into "cannot be reached" there).
+const connBound = 30 * time.Second
+
 // optionsOn is the option of several addresses.
 func optionsOn(addresses []string, mod func(*valkey.ClientOption)) valkey.ClientOption {
 	opt := valkey.ClientOption{
 		InitAddress: addresses, DisableRetry: true, DisableCache: true, ForceSingleClient: true,
-		ConnWriteTimeout: time.Second, Dialer: net.Dialer{Timeout: time.Second},
+		ConnWriteTimeout: connBound, Dialer: net.Dialer{Timeout: connBound},
 	}
 	if mod != nil {
 		mod(&opt)
