@@ -13,7 +13,7 @@ import (
 // semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped),
 // absent until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file),
 // what uses it
-// (flagSource, segments, exporter) and a closed set. It is a [prom.Collector] so that the core can unregister it.
+// (flagSource, segments, exporter) and a closed set. It is a [prometheus.Collector] so that the core can unregister it.
 type ConnectionChecks struct {
 	gauge *prometheus.GaugeVec
 }
@@ -37,10 +37,10 @@ func NewConnectionChecks(reg prometheus.Registerer) (*ConnectionChecks, error) {
 	return &ConnectionChecks{gauge: gauge}, nil
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (c *ConnectionChecks) Describe(ch chan<- *prometheus.Desc) { c.gauge.Describe(ch) }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (c *ConnectionChecks) Collect(ch chan<- prometheus.Metric) { c.gauge.Collect(ch) }
 
 // Record sets the series of one result.

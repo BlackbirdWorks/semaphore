@@ -72,7 +72,7 @@ func newDescs() descs {
 	}
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (o *Observers) Describe(out chan<- *prometheus.Desc) {
 	desc := newDescs()
 	out <- desc.lookups
@@ -98,7 +98,7 @@ func (o *Observers) Describe(out chan<- *prometheus.Desc) {
 	}
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (o *Observers) Collect(out chan<- prometheus.Metric) {
 	desc := newDescs()
 	counter := func(d *prometheus.Desc, v uint64, labels ...string) {
@@ -192,9 +192,21 @@ func (o *Observers) collectReconnects(out chan<- prometheus.Metric, desc *descs)
 	for _, name := range slices.Sorted(maps.Keys(counts)) {
 		count := counts[name]
 
-		out <- prometheus.MustNewConstMetric(desc.reconnects, prometheus.CounterValue, float64(count.Started), name, "started")
+		out <- prometheus.MustNewConstMetric(
+			desc.reconnects,
+			prometheus.CounterValue,
+			float64(count.Started),
+			name,
+			"started",
+		)
 
-		out <- prometheus.MustNewConstMetric(desc.reconnects, prometheus.CounterValue, float64(count.Succeeded), name, "succeeded")
+		out <- prometheus.MustNewConstMetric(
+			desc.reconnects,
+			prometheus.CounterValue,
+			float64(count.Succeeded),
+			name,
+			"succeeded",
+		)
 
 		out <- prometheus.MustNewConstMetric(desc.reconnects, prometheus.CounterValue, float64(count.Failed), name, "failed")
 	}

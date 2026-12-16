@@ -87,7 +87,7 @@ func NewEventAccelerator(
 	return collector, nil
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (e *EventAccelerator) Describe(descs chan<- *prometheus.Desc) {
 	descs <- e.messages
 
@@ -102,12 +102,17 @@ func (e *EventAccelerator) Describe(descs chan<- *prometheus.Desc) {
 	descs <- e.up
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (e *EventAccelerator) Collect(metrics chan<- prometheus.Metric) {
 	status := e.status()
 
 	for _, result := range []string{eventaccel.ResultMatched, eventaccel.ResultSkipped, eventaccel.ResultMalformed} {
-		metrics <- prometheus.MustNewConstMetric(e.messages, prometheus.CounterValue, float64(status.Messages[result]), result)
+		metrics <- prometheus.MustNewConstMetric(
+			e.messages,
+			prometheus.CounterValue,
+			float64(status.Messages[result]),
+			result,
+		)
 	}
 
 	for _, result := range []string{eventaccel.PollRequested, eventaccel.PollUnneeded} {

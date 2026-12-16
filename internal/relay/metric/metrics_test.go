@@ -466,7 +466,9 @@ func TestMetrics_GathererCollectsOnce(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			collector := &countingCollector{desc: prometheus.NewDesc("semaphore_counting", "a collection counter", nil, nil)}
+			collector := &countingCollector{
+				desc: prometheus.NewDesc("semaphore_counting", "a collection counter", nil, nil),
+			}
 			require.NoError(t, metrics.Registry.Register(collector))
 
 			families, err := metrics.Gatherer(tt.exposeLegacy).Gather()

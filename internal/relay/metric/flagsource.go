@@ -120,7 +120,7 @@ func NewFlagSource(reg prometheus.Registerer, status func() FlagSourceStatus) (*
 	return collector, nil
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (m *FlagSource) Describe(descs chan<- *prometheus.Desc) {
 	for _, desc := range []*prometheus.Desc{
 		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.rereads, m.desc.exhausted,
@@ -132,7 +132,7 @@ func (m *FlagSource) Describe(descs chan<- *prometheus.Desc) {
 	}
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (m *FlagSource) Collect(metrics chan<- prometheus.Metric) {
 	status := m.status()
 

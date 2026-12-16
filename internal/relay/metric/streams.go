@@ -55,7 +55,7 @@ func NewStreams(reg prometheus.Registerer, stats func() stream.Stats) (*Streams,
 	return collector, nil
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (s *Streams) Describe(descs chan<- *prometheus.Desc) {
 	descs <- s.open
 
@@ -68,7 +68,7 @@ func (s *Streams) Describe(descs chan<- *prometheus.Desc) {
 	descs <- s.stale
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 	stats := s.stats()
 
@@ -77,9 +77,19 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 	metrics <- prometheus.MustNewConstMetric(s.resumeErrors, prometheus.CounterValue, float64(stats.ResumeStateErrors))
 
 	for _, transport := range []stream.Transport{stream.TransportSSE, stream.TransportWebsocket} {
-		metrics <- prometheus.MustNewConstMetric(s.open, prometheus.GaugeValue, float64(stats.Open[transport]), transport.String())
+		metrics <- prometheus.MustNewConstMetric(
+			s.open,
+			prometheus.GaugeValue,
+			float64(stats.Open[transport]),
+			transport.String(),
+		)
 
-		metrics <- prometheus.MustNewConstMetric(s.stale, prometheus.CounterValue, float64(stats.Stale[transport]), transport.String())
+		metrics <- prometheus.MustNewConstMetric(
+			s.stale,
+			prometheus.CounterValue,
+			float64(stats.Stale[transport]),
+			transport.String(),
+		)
 
 		for _, reason := range []stream.Reason{stream.ReasonCap, stream.ReasonDraining} {
 			metrics <- prometheus.MustNewConstMetric(s.refused, prometheus.CounterValue,
@@ -149,7 +159,7 @@ func NewWebsocketBroadcast(reg prometheus.Registerer, stats func() stream.Websoc
 	return collector, nil
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (s *WebsocketBroadcast) Describe(descs chan<- *prometheus.Desc) {
 	descs <- s.writes
 
@@ -168,7 +178,7 @@ func (s *WebsocketBroadcast) Describe(descs chan<- *prometheus.Desc) {
 	descs <- s.visited
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (s *WebsocketBroadcast) Collect(metrics chan<- prometheus.Metric) {
 	stats := s.stats()
 
@@ -186,7 +196,12 @@ func (s *WebsocketBroadcast) Collect(metrics chan<- prometheus.Metric) {
 
 	metrics <- prometheus.MustNewConstMetric(s.visited, prometheus.CounterValue, float64(stats.Visited))
 
-	metrics <- prometheus.MustNewConstMetric(s.closed, prometheus.CounterValue, float64(stats.WriteTimeouts), "write_timeout")
+	metrics <- prometheus.MustNewConstMetric(
+		s.closed,
+		prometheus.CounterValue,
+		float64(stats.WriteTimeouts),
+		"write_timeout",
+	)
 
 	metrics <- prometheus.MustNewConstMetric(s.closed, prometheus.CounterValue, float64(stats.WriteErrors), "write_error")
 

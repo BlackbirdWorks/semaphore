@@ -77,10 +77,10 @@ type Settings struct {
 	// ValidateFlags are the body size limits of the validate flags endpoint.
 	ValidateFlags semaphore.ValidateFlagsLimits
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
-	// [controller.DefaultCollectorMaxBodyBytes].
+	// [semaphore.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
-	// [controller.DefaultCollectorMaxEvents].
+	// [semaphore.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
 	// WebsocketPingInterval is the period of the keep-alive pings of the websocket change stream; zero or less is the
 	// default of one second. Tests that need a stream no ping can reach set an hour.

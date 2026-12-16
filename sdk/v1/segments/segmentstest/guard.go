@@ -31,7 +31,18 @@ func mutatingMethods() []string {
 // or they are Add and Remove, the write of a streamed call, which holds no lock while its batches run.
 func lockFreeMethods() []string {
 	return []string{
-		"Add", "Check", "Concurrency", "Contains", "Count", "Lock", "Meta", "Remove", "Renew", "Scan", "Unlock", "Value",
+		"Add",
+		"Check",
+		"Concurrency",
+		"Contains",
+		"Count",
+		"Lock",
+		"Meta",
+		"Remove",
+		"Renew",
+		"Scan",
+		"Unlock",
+		"Value",
 	}
 }
 

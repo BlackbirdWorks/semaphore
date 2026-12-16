@@ -84,7 +84,7 @@ func NewSegmentCollector(src StatusSource) *SegmentCollector {
 	}
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (c *SegmentCollector) Describe(out chan<- *prometheus.Desc) {
 	all := []*prometheus.Desc{
 		c.calls,
@@ -103,7 +103,7 @@ func (c *SegmentCollector) Describe(out chan<- *prometheus.Desc) {
 	}
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (c *SegmentCollector) Collect(out chan<- prometheus.Metric) {
 	status := c.src.Status().Segments
 	stats := status.Resolver

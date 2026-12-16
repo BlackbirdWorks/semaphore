@@ -473,8 +473,13 @@ func TestProvider_module_IntEvaluation(t *testing.T) {
 	t.Parallel()
 
 	kind := numberKind[int64]{
-		flag: "integer_key", disabledFlag: "disabled_int", typeWord: "integer", nameWord: ofrepFloat, flagType: openfeature.Int,
-		defaultValue: 123, flagValue: 100,
+		flag:         "integer_key",
+		disabledFlag: "disabled_int",
+		typeWord:     "integer",
+		nameWord:     ofrepFloat,
+		flagType:     openfeature.Int,
+		defaultValue: 123,
+		flagValue:    100,
 	}
 
 	for _, tt := range numberCases(kind) {

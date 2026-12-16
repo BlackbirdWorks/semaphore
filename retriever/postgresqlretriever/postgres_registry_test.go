@@ -65,8 +65,10 @@ func TestRetriever_SharesTheRegistryOfTheCaller(t *testing.T) {
 		wantShared bool
 	}{
 		{
-			name: "with the registry of the caller", r: &postgresqlretriever.Retriever{URI: notAPostgresURI, Pools: pools},
-			wantShared: true, wantErr: wantParseErr,
+			name:       "with the registry of the caller",
+			r:          &postgresqlretriever.Retriever{URI: notAPostgresURI, Pools: pools},
+			wantShared: true,
+			wantErr:    wantParseErr,
 		},
 		{
 			name: "with its own registry", r: &postgresqlretriever.Retriever{URI: notAPostgresURI},

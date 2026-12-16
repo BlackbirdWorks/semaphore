@@ -479,8 +479,8 @@ func (s *Store) Remove(ctx context.Context, ref *store.Ref, ids []string) (int64
 	return s.put(ctx, ref, ids, true)
 }
 
-// put does the write of [Store.Add] and [Store.Remove]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check
-// of the lock.
+// put does the write of [Store.Add] and [Store.Remove]: SADD or SREM of the ids, or the creation or removal of the
+// member keys, with no check of the lock.
 func (s *Store) put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil

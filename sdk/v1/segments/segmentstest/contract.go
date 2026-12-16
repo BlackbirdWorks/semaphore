@@ -61,8 +61,8 @@ type contractConfig struct {
 	noUnlockedWrite bool
 }
 
-// WithoutUnlockedWrite says that the store cannot write without a lock: [store.Store.Add] and [store.Store.Remove] must answer
-// [store.ErrNoUnlockedWrite].
+// WithoutUnlockedWrite says that the store cannot write without a lock: [store.Store.Add] and [store.Store.Remove]
+// must answer [store.ErrNoUnlockedWrite].
 func WithoutUnlockedWrite() ContractOption {
 	return func(c *contractConfig) { c.noUnlockedWrite = true }
 }

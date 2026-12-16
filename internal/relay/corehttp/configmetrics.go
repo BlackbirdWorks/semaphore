@@ -166,7 +166,7 @@ func NewConfigCollectorSharing(src StatusSource, ready *Readiness) *ConfigCollec
 	return col
 }
 
-// Describe implements [prom.Collector].
+// Describe implements [prometheus.Collector].
 func (c *ConfigCollector) Describe(out chan<- *prometheus.Desc) {
 	for _, desc := range []*prometheus.Desc{
 		c.generation, c.snapshot, c.reloads, c.lastSuccess, c.age, c.counts, c.named, c.pending,
@@ -178,7 +178,7 @@ func (c *ConfigCollector) Describe(out chan<- *prometheus.Desc) {
 	}
 }
 
-// Collect implements [prom.Collector].
+// Collect implements [prometheus.Collector].
 func (c *ConfigCollector) Collect(out chan<- prometheus.Metric) {
 	status := c.src.Status()
 	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
@@ -296,7 +296,12 @@ func (c *ConfigCollector) collectRejected(out chan<- prometheus.Metric, reloads 
 	}
 
 	for _, reason := range []string{relaycore.RejectedKept, relaycore.RejectedDropped} {
-		out <- prometheus.MustNewConstMetric(c.rejected, prometheus.CounterValue, float64(reloads.FlagsRejected[reason]), reason)
+		out <- prometheus.MustNewConstMetric(
+			c.rejected,
+			prometheus.CounterValue,
+			float64(reloads.FlagsRejected[reason]),
+			reason,
+		)
 
 		gauge(c.present, float64(sum.rejected[reason]), reason)
 	}
