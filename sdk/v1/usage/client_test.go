@@ -84,18 +84,18 @@ type rig struct {
 }
 
 func newRig(opts ...usage.Option) rig {
-	store := usagetest.NewStore()
-	count := &counting{Store: store}
+	backend := usagetest.NewStore()
+	count := &counting{Store: backend}
 
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 9, 5), 5)
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 10, 0), 2)
-	store.Add(usage.Flag{FlagSet: "a", Key: "g"}, at(14, 3, 0), 3)
-	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(16, 2, 0), 4)
-	store.Add(usage.Flag{FlagSet: "b", Key: "x"}, at(16, 1, 0), 8)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 9, 5), 5)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(15, 10, 0), 2)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "g"}, at(14, 3, 0), 3)
+	backend.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(16, 2, 0), 4)
+	backend.Add(usage.Flag{FlagSet: "b", Key: "x"}, at(16, 1, 0), 8)
 
 	all := append([]usage.Option{usage.WithClock(now)}, opts...)
 
-	return rig{store: store, count: count, client: usage.New(count, all...)}
+	return rig{store: backend, count: count, client: usage.New(count, all...)}
 }
 
 // failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
