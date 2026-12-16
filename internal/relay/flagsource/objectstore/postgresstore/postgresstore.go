@@ -274,10 +274,6 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 		poolCfg.MinConns = 0
 	}
 
-	if poolCfg.MaxConns > poolMax || poolCfg.MinConns > poolMax {
-		return nil, fmt.Errorf("%w: the pool sizes of the URI are over %d", objectstore.ErrInvalidConfig, poolMax)
-	}
-
 	conn := poolCfg.ConnConfig
 	conn.DefaultQueryExecMode = pgx.QueryExecModeExec
 
@@ -297,6 +293,12 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 	err = ApplyClient(poolCfg, c.Client)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
+	}
+
+	// the sizes are checked as they stand after the client section: its values win over the URI
+	if poolCfg.MinConns < 0 || poolCfg.MinConns > poolCfg.MaxConns || poolCfg.MaxConns > poolMax {
+		return nil, fmt.Errorf("%w: the pool sizes are not between 0 and %d, or the minimum is over the maximum",
+			objectstore.ErrInvalidConfig, poolMax)
 	}
 
 	if c.Tracing.Enabled() {

@@ -143,6 +143,8 @@ GRANT SELECT ON go_feature_flag TO semaphore;
 - The URI is a `postgres://` URL or a string of `key=value` pairs. Its options (`sslmode`, `connect_timeout`,
   `application_name`, `target_session_attrs`, ...) are the ones of the PostgreSQL driver. The driver also takes what the
   URI leaves out from the usual `PG...` environment variables of the relay.
+- `pool_max_conns` and `pool_min_conns` in the URI are honoured: the defaults are 4 and 0, and the maximum is 64. The
+  `maxConns` and `minConns` of the client section win over the URI.
 - The default `sslmode` is `prefer`: TLS if the server offers it, and a connection without TLS if not. For a database
   that is not on the same host, set `sslmode=verify-full` in the URI, or give a `tls.caBundleFile`: with a bundle the
   relay uses TLS only, checks the certificate against the bundle and the name of the server, and does not fall back.
