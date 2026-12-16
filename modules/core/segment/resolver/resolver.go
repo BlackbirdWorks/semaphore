@@ -1499,6 +1499,10 @@ func (r *Resolver) prepare(
 		}
 
 		key, reason := sst.normalize(lookups[i].ID)
+		if reason == ReasonNone && key == "" && lookups[i].ID != "" {
+			reason = ReasonInvalid // an id that trims to nothing names no member; the store is not asked for ""
+		}
+
 		if reason != ReasonNone {
 			obs.Invalid++
 
