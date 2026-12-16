@@ -3,6 +3,7 @@ package valkeydial_test
 import (
 	"context"
 	"math"
+	"net"
 	"testing"
 	"time"
 
@@ -18,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -399,6 +402,36 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 			require.ErrorIs(t, err, valkeysegment.ErrTimeout)
 			assert.Less(t, elapsed, connectionTimeout/2, "the bound of the lookup ended the call, not the connection")
 			assert.Equal(t, []segment.State{segment.Unknown}, []segment.State{lookups[0].State})
+		})
+	}
+}
+
+// A client that cannot dial says why in the class of the dial: a closed port is refused, with and without forceSingleClient
+// (the first dial error is the one that is told, never a plain error of the client after it).
+func TestDialer_RefusedDialIsClassified(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"forced single client": ", forceSingleClient: true",
+		"detected topology":    "",
+	}
+
+	for name, extra := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+
+			addr := listener.Addr().String()
+
+			require.NoError(t, listener.Close())
+
+			conn := valkeyConn(t, `addresses: ["`+addr+`"]`+extra)
+
+			_, dialErr := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			require.Error(t, dialErr)
+			assert.Equal(t, connectcheck.ClassRefused, connectcheck.ClassOf(dialErr))
 		})
 	}
 }

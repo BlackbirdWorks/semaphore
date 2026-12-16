@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -436,6 +438,12 @@ func Dialer(
 
 		var client valkey.Client
 
+		// the first dial error of the client: valkey-go keeps one error slot for the connection, and a command
+		// or a closing client can overwrite it with a plain error (closing, canceled) before NewClient returns it,
+		// which would hide that the connection was refused
+		dialled := &firstDialError{}
+		opt.DialCtxFn = dialled.wrap(opt.DialCtxFn)
+
 		if providers.Enabled() {
 			client, err = valkeyotel.NewClient(opt, valkeyTracing(providers)...)
 		} else {
@@ -443,6 +451,8 @@ func Dialer(
 		}
 
 		if err != nil {
+			err = dialled.prefer(err)
+
 			// a secret that the connection could not read (a password file that is empty now) is a setting to fix,
 			// not an outage: it is named by its setting, never by its value
 			_, secretErr := ResolveCredentials(conn, secrets)
@@ -542,4 +552,49 @@ func endpointAddresses(sentinels, nodes []string) []string {
 	}
 
 	return nodes
+}
+
+// firstDialError remembers the first error of the network dial of a client.
+type firstDialError struct{ err atomic.Pointer[error] }
+
+// wrap returns a dial function that does what the client does (the function given, else a plain or TLS dial of the
+// options) and notes the first error.
+func (f *firstDialError) wrap(
+	next func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error),
+) func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+	return func(ctx context.Context, dst string, dialer *net.Dialer, cfg *tls.Config) (net.Conn, error) {
+		var (
+			conn net.Conn
+			err  error
+		)
+
+		switch {
+		case next != nil:
+			conn, err = next(ctx, dst, dialer, cfg)
+		case cfg != nil:
+			conn, err = (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, "tcp", dst)
+		default:
+			conn, err = dialer.DialContext(ctx, "tcp", dst)
+		}
+
+		if err != nil {
+			f.err.CompareAndSwap(nil, &err)
+		}
+
+		return conn, err
+	}
+}
+
+// prefer is the first dial error when there is one, else err: a refused dial says refused, whatever the client returns
+// after it.
+func (f *firstDialError) prefer(err error) error {
+	if _, replied := errors.AsType[*valkey.ValkeyError](err); replied {
+		return err // the server answered: a login or a command it refused
+	}
+
+	if first := f.err.Load(); first != nil {
+		return *first
+	}
+
+	return err
 }

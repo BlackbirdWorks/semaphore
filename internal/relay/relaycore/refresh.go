@@ -2,9 +2,11 @@ package relaycore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
@@ -56,14 +58,18 @@ func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
 
 	poll := PollResult{Result: service.PollNotModified}
 
-	if passErr == nil {
-		// the end of the pass is handled by the flag data on its own goroutine: wait for it
+	if passErr != nil {
+		poll = PollResult{Result: service.PollError, Reason: "error"}
+	}
+
+	// the end of the pass is handled by the flag data on its own goroutine: wait for it, also when a place of the pass
+	// failed (the pass was delivered, and what it left incomplete is what the status says); a stopped source delivers
+	// nothing more
+	if !errors.Is(passErr, polling.ErrStopped) {
 		err := c.data.Await(ctx, c.src.Stats().Passes)
 		if err != nil {
 			return RefreshResult{}, fmt.Errorf("refresh: %w", err)
 		}
-	} else {
-		poll = PollResult{Result: service.PollError, Reason: "error"}
 	}
 
 	status := c.data.Status()
