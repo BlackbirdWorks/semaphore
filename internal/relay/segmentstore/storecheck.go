@@ -101,20 +101,11 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 		out = append(out, connectcheck.Target{
 			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
-			Attrs:   []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
-			Started: func() { conn.check.checking.Store(true) },
-			Last:    conn.check.lastDial,
-			Settled: func() {
-				conn.check.failed.Store(0) // the failures of the start are told by the check line, not by a later outage
-				conn.check.checking.Store(false)
-			},
-			Attempts: func() int {
-				if conn.handle.Load() != nil {
-					return int(conn.check.dials.Load()) + 1 // the failed dials and the one that connected
-				}
-
-				return int(conn.check.dials.Load())
-			},
+			Attrs:    []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
+			Started:  func() { conn.check.checking.Store(true) },
+			Last:     conn.check.lastDial,
+			Settled:  conn.settled,
+			Attempts: conn.attempts,
 			After: func() []slog.Attr {
 				names, total := conn.check.bound()
 
@@ -300,4 +291,22 @@ func (c *Connections) Settling(name string) bool {
 	conn := c.conns[name]
 
 	return conn != nil && conn.check.checking.Load()
+}
+
+// settled runs when the start check wrote its line: the failures of the start are told by that line, not by a later
+// outage, and the state lines speak again.
+func (c *connection) settled() {
+	c.check.failed.Store(0)
+	c.check.checking.Store(false)
+}
+
+// attempts is the number of dials the start check saw: the failed ones and, for a connection that is up, the one that
+// connected.
+func (c *connection) attempts() int {
+	dials := int(c.check.dials.Load())
+	if c.handle.Load() != nil {
+		return dials + 1
+	}
+
+	return dials
 }
