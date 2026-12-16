@@ -42,6 +42,6 @@ func FuzzDecodeJSON(f *testing.F) {
 		var second map[string]any
 
 		require.NoError(t, helper.DecodeJSON(data, &second))
-		assert.Len(t, second, len(first))
+		assert.Equal(t, first, second)
 	})
 }

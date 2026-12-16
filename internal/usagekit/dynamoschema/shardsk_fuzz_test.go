@@ -1,6 +1,7 @@
 package dynamoschema_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -29,6 +30,7 @@ func FuzzParseAggShardSK(f *testing.F) {
 		}
 
 		assert.Len(t, shard, 2)
+		assert.Empty(t, strings.Trim(shard, "0123456789abcdef"), "the shard is not lower-case hex")
 		assert.GreaterOrEqual(t, part, 0)
 		assert.Equal(t, sortKey, dynamoschema.AggShardSK(shard, part), "the key does not round trip")
 	})
