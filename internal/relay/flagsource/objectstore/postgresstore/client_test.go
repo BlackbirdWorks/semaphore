@@ -251,3 +251,37 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 	assert.NotContains(t, err.Error(), "hunter2")
 	assert.Nil(t, store)
 }
+
+func TestCheckSettings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		raw     map[string]any
+		name    string
+		wantErr bool
+	}{
+		{name: "minConns without maxConns waits for the URI", raw: map[string]any{keyMinConns: 6}},
+		{name: "minIdleConns without maxConns waits for the URI", raw: map[string]any{keyMinIdle: 6}},
+		{
+			name:    "minConns over an explicit maxConns",
+			raw:     map[string]any{keyMaxConns: 4, keyMinConns: 6},
+			wantErr: true,
+		},
+		{name: "minConns over its bound", raw: map[string]any{keyMinConns: 65}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := postgresstore.CheckSettings(parsed(t), tt.raw)
+			if tt.wantErr {
+				require.ErrorIs(t, err, optyaml.ErrSetting)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}

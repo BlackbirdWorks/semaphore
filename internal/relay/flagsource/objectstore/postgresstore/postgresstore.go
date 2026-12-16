@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -243,7 +244,21 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 		return nil, ErrURI
 	}
 
-	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
+	// the pool sizes of the URI (pool_max_conns, pool_min_conns) stand; the client section is applied over them. The
+	// driver of the pool takes both out of the parameters it parses, so the connection parser tells whether the URI set
+	// them, in either form and whatever the blanks or the quotes.
+	parsed, err := pgconn.ParseConfig(c.URI.Reveal())
+	if err != nil {
+		return nil, ErrURI
+	}
+
+	if _, set := parsed.RuntimeParams["pool_max_conns"]; !set {
+		poolCfg.MaxConns = maxConns
+	}
+
+	if _, set := parsed.RuntimeParams["pool_min_conns"]; !set {
+		poolCfg.MinConns = 0
+	}
 
 	conn := poolCfg.ConnConfig
 	conn.DefaultQueryExecMode = pgx.QueryExecModeExec
@@ -264,6 +279,12 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 	err = ApplyClient(poolCfg, c.Client)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
+	}
+
+	// the sizes are checked as they stand after the client section: its values win over the URI
+	if poolCfg.MinConns < 0 || poolCfg.MinConns > poolCfg.MaxConns || poolCfg.MaxConns > poolMax {
+		return nil, fmt.Errorf("%w: the pool sizes are not between 0 and %d, or the minimum is over the maximum",
+			objectstore.ErrInvalidConfig, poolMax)
 	}
 
 	if c.Tracing.Enabled() {

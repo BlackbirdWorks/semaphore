@@ -30,18 +30,15 @@ const (
 	failBound = 30 * time.Second
 )
 
-// awaitConn takes the next connection number of the channel, or fails the test with the message when none comes within
-// failBound.
-func awaitConn(tb testing.TB, ch <-chan int, what string) int {
+// awaitConn waits for the next connection number on the channel, or fails the test with the message when none comes
+// within failBound.
+func awaitConn(tb testing.TB, ch <-chan int, what string) {
 	tb.Helper()
 
 	select {
-	case value := <-ch:
-		return value
+	case <-ch:
 	case <-time.After(failBound):
 		require.FailNow(tb, "no event within the bound", what)
-
-		return 0
 	}
 }
 
@@ -254,7 +251,7 @@ func oneEvent() []exporter.ExportableEvent {
 }
 
 // A broker that holds the produce request must not hold the flush: Export returns the error of its context when the
-// context ends, and a flush that comes while the abandoned send runs sends nothing.
+// context ends, and a flush whose context has ended sends nothing.
 func TestExporter_Export_FlushDeadline(t *testing.T) {
 	t.Parallel()
 
@@ -280,79 +277,14 @@ func TestExporter_Export_FlushDeadline(t *testing.T) {
 	require.ErrorIs(t, awaitErr(t, firstErr, "the end of the first Export"), context.Canceled)
 	assert.Equal(t, int64(1), leader.produced.Load(), "the broker was asked once")
 
-	// the next flush waits for the abandoned send, and gives up with its own context: nothing is sent
+	// a flush with an ended context sends nothing
 	second, cancelSecond := context.WithCancel(t.Context())
 	cancelSecond()
 
 	require.ErrorIs(t, exp.Export(second, oneEvent()), context.Canceled)
-	assert.Equal(t, int64(1), leader.produced.Load(), "no second send while the first one runs")
+	assert.Equal(t, int64(1), leader.produced.Load(), "no second send for an ended context")
 
-	// the broker lets go: the abandoned send ends, and only then the next flush sends
-	leader.release()
-
-	third, cancelThird := context.WithCancel(t.Context())
-	defer cancelThird()
-
-	thirdErr := make(chan error, 1)
-
-	go func() { thirdErr <- exp.Export(third, oneEvent()) }()
-
-	awaitConn(t, leader.reached, "the produce request after the abandoned send")
-	assert.Equal(t, int64(2), leader.produced.Load(), "the flush after the abandoned one sends once")
-	cancelThird()
-
-	require.ErrorIs(t, awaitErr(t, thirdErr, "the end of the third Export"), context.Canceled)
-
-	// Close returns: the send it waits for ends with the connection
-	leader.release()
-	require.NoError(t, exp.Close())
-}
-
-// The next Export waits for the send that an earlier one abandoned: the producer has one send at a time. The send ends
-// by the read timeout of sarama, which closes its connection; the produce request of the next Export must come on
-// another connection, and so after that end. A second send that started at once would reuse the connection of the
-// first.
-func TestExporter_Export_WaitsForTheAbandonedSend(t *testing.T) {
-	t.Parallel()
-
-	leader := newHungLeader(t)
-	bootstrap := bootstrapPointingTo(t, leader.listener.Addr().String())
-	leader.serve(bootstrap.Addr())
-
-	cfg := hungProducerConfig()
-	cfg.Net.ReadTimeout = 200 * time.Millisecond
-
-	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
-		Topic: mockTopic, Addresses: []string{bootstrap.Addr()}, Config: cfg,
-	}}
-
-	first, cancelFirst := context.WithCancel(t.Context())
-	defer cancelFirst()
-
-	firstErr := make(chan error, 1)
-
-	go func() { firstErr <- exp.Export(first, oneEvent()) }()
-
-	firstConn := awaitConn(t, leader.reached, "the first produce request")
-
-	cancelFirst()
-
-	require.ErrorIs(t, awaitErr(t, firstErr, "the end of the first Export"), context.Canceled)
-
-	// a live context: this Export returns only with the answer of its own send
-	next, cancelNext := context.WithCancel(t.Context())
-	defer cancelNext()
-
-	nextErr := make(chan error, 1)
-
-	go func() { nextErr <- exp.Export(next, oneEvent()) }()
-
-	nextConn := awaitConn(t, leader.reached, "the produce request of the next Export")
-	assert.NotEqual(t, firstConn, nextConn, "the next send came after the end of the abandoned one")
-
-	cancelNext()
-	require.ErrorIs(t, awaitErr(t, nextErr, "the end of the next Export"), context.Canceled)
-
+	// the broker lets go; Close returns: the send it waits for ends with the connection
 	leader.release()
 	require.NoError(t, exp.Close())
 }

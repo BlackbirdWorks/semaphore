@@ -121,9 +121,16 @@ func ApplyClient(poolCfg *pgxpool.Config, raw map[string]any) error {
 }
 
 // CheckSettings checks a client section as the store does when it starts, on the pool setting that the store starts
-// from, with no URI, secret or connection. It is for the check of a file before the relay starts.
+// from (the defaults of the store; the pool sizes of a URI are checked when the store starts), with no URI, secret or
+// connection. It is for the check of a file before the relay starts.
 func CheckSettings(poolCfg *pgxpool.Config, raw map[string]any) error {
 	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
+
+	// A section without maxConns meets the maximum of the URI at start-up (pool_max_conns), which is not known here: the
+	// comparison of the minimums with it is left to the start; the bounds of each field are checked.
+	if _, set := raw["maxConns"]; !set {
+		poolCfg.MaxConns = poolMax
+	}
 
 	return ApplyClient(poolCfg, raw)
 }

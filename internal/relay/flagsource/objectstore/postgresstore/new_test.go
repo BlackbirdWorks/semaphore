@@ -356,12 +356,116 @@ func TestNewPool(t *testing.T) {
 		wantErr error
 		name    string
 		cfg     postgresstore.Config
+		wantMax int32
 	}{
 		{
 			name: "a valid setting",
 			cfg: postgresstore.Config{
 				URI: storekit.NewSecret(testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw==")),
 			},
+			wantMax: 4,
+		},
+		{
+			name: "pool_max_conns of the URI stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y",
+				)),
+			},
+			wantMax: 2,
+		},
+		{
+			name: "pool_max_conns of a key value string stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zPTI=",
+				)),
+			},
+			wantMax: 2,
+		},
+		{
+			name: "pool_max_conns with blanks around the equal sign stands",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIHBvb2xfbWF4X2Nvbm5zID0gMg==",
+				)),
+			},
+			wantMax: 2,
+		},
+		{
+			name: "pool_max_conns inside a quoted value is no setting",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"aG9zdD0xMjcuMC4wLjEgZGJuYW1lPWZsYWdzIGFwcGxpY2F0aW9uX25hbWU9J3ggcG9vbF9tYXhfY29ubnM9Mic=",
+				)),
+			},
+			wantMax: 4,
+		},
+		{
+			name: "pool_max_conns inside a quoted value of a URL is no setting",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9hcHBsaWNhdGlvbl9uYW1lPXglMjBwb29sX21heF9jb25ucyUzRDI=",
+				)),
+			},
+			wantMax: 4,
+		},
+		{
+			name: "the client section is checked against pool_max_conns of the URI",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y",
+				)),
+				Client: map[string]any{"minConns": 3},
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+		{
+			name: "pool_max_conns of the URI over the bound",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0yMDA=",
+				)),
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+		{
+			name: "pool_min_conns of the URI below zero",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21pbl9jb25ucz0tMw==",
+				)),
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+		{
+			name: "pool_min_conns of the URI over pool_max_conns",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21pbl9jb25ucz05JnBvb2xfbWF4X2Nvbm5zPTQ=",
+				)),
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+		},
+		{
+			name: "pool_max_conns of the URI over the bound is replaced by the client section",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0xMDA=",
+				)),
+				Client: map[string]any{keyMaxConns: 3},
+			},
+			wantMax: 3,
+		},
+		{
+			name: "the client section over the bound",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(testsecret.Decode(
+					"cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncz9wb29sX21heF9jb25ucz0y",
+				)),
+				Client: map[string]any{keyMaxConns: 100},
+			},
+			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
 			name: "the client section is applied",
@@ -369,8 +473,9 @@ func TestNewPool(t *testing.T) {
 				URI: storekit.NewSecret(
 					testsecret.Decode("cG9zdGdyZXM6Ly8xMjcuMC4wLjE6NTQzMi9mbGFncw=="),
 				),
-				Client: map[string]any{"maxConns": 3},
+				Client: map[string]any{keyMaxConns: 3},
 			},
+			wantMax: 3,
 		},
 		{name: "no URI", cfg: postgresstore.Config{}, wantErr: objectstore.ErrInvalidConfig},
 		{
@@ -407,9 +512,7 @@ func TestNewPool(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, pool)
 
-			if tt.cfg.Client != nil {
-				assert.Equal(t, int32(3), pool.Config().MaxConns)
-			}
+			assert.Equal(t, tt.wantMax, pool.Config().MaxConns)
 
 			pool.Close()
 		})
