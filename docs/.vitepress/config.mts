@@ -1,5 +1,5 @@
 import { execSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { withMermaid } from 'vitepress-plugin-mermaid';
 
@@ -50,16 +50,24 @@ export default withMermaid({
   srcExclude: ['**/node_modules/**'],
   ignoreDeadLinks: [/^https?:\/\/localhost/],
 
-  // The old /relay-proxy/ address (the section had an index page) goes to the quick start.
+  // Old site addresses with a new home: redirects.json maps old path to new path.
+  // One small meta-refresh page per entry (the site is static, so no server redirects).
   buildEnd(siteConfig) {
-    const dir = path.join(siteConfig.outDir, 'relay-proxy');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      path.join(dir, 'index.html'),
-      '<!doctype html><meta charset="utf-8"><title>Relay proxy</title>' +
-        '<meta http-equiv="refresh" content="0; url=./getting-started">' +
-        '<a href="./getting-started">Getting started</a>\n',
+    const redirects: Record<string, string> = JSON.parse(
+      readFileSync(path.join(__dirname, 'redirects.json'), 'utf8'),
     );
+    for (const [from, to] of Object.entries(redirects)) {
+      const dir = path.join(siteConfig.outDir, from);
+      mkdirSync(dir, { recursive: true });
+      const target = `${base}${to}`;
+      writeFileSync(
+        path.join(dir, 'index.html'),
+        '<!doctype html><meta charset="utf-8"><title>Moved</title>' +
+          `<link rel="canonical" href="${target}">` +
+          `<meta http-equiv="refresh" content="0; url=${target}">` +
+          `<a href="${target}">Moved here</a>\n`,
+      );
+    }
   },
 
   rewrites: {
