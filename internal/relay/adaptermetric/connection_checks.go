@@ -45,5 +45,5 @@ func (c *ConnectionChecks) Collect(ch chan<- prometheus.Metric) { c.gauge.Collec
 
 // Record sets the series of one result.
 func (c *ConnectionChecks) Record(res *connectcheck.Result) {
-	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, res.Result).Set(1)
+	c.gauge.WithLabelValues(res.Name, res.Kind, res.Use, string(res.Result)).Set(1)
 }

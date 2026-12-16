@@ -21,14 +21,17 @@ const DefaultBound = 5 * time.Second
 // DefaultRetryEvery is the pause between two tries of a check that failed because the address is not yet routeable.
 const DefaultRetryEvery = 250 * time.Millisecond
 
+// Verdict is what a check came to: one of the Result constants. Its text is what the log and the metric label show.
+type Verdict string
+
 // The results.
 const (
 	// ResultPassed is a check that ended without an error.
-	ResultPassed = "passed"
+	ResultPassed Verdict = "passed"
 	// ResultFailed is a check that ended with an error, a panic or at its bound.
-	ResultFailed = "failed"
+	ResultFailed Verdict = "failed"
 	// ResultSkipped is a connection with no safe check: it is checked on its first use.
-	ResultSkipped = "skipped"
+	ResultSkipped Verdict = "skipped"
 )
 
 // ErrNotUsed is what a check returns when nothing uses the connection until its bound ends: the result is skipped.
@@ -75,7 +78,7 @@ type Result struct {
 	Kind string
 	// Use is the value of the "use" attribute of the target (flagSource, segments, exporter), empty when it has none.
 	Use      string
-	Result   string
+	Result   Verdict
 	Class    Class
 	Duration time.Duration
 }
