@@ -42,6 +42,7 @@ type stubServer struct {
 	gate     chan struct{}
 	hello    chan struct{}     // see HangHandshake
 	held     chan struct{}     // the gate of the one command that HangOne holds
+	closed   chan struct{}     // a value for each close of a client side connection, see ClientClosed
 	between  func(name string) // see OnCommand
 	entered  chan struct{}
 	only     string // when set, garbage applies to this command only
@@ -60,10 +61,9 @@ type stubServer struct {
 	allow     int          // data commands still answered before the connection is cut, when cutting
 	stopOnce  sync.Once
 	failed    bool
-	oneOnly   bool          // see HangOne
-	closed    chan struct{} // a value for each close of a client side connection, see ClientClosed
-	cutting   bool          // see CutAfter
-	stopping  bool          // stop has run: a connection accepted after it is closed at once
+	oneOnly   bool // see HangOne
+	cutting   bool // see CutAfter
+	stopping  bool // stop has run: a connection accepted after it is closed at once
 }
 
 // txState is the MULTI block of one connection.

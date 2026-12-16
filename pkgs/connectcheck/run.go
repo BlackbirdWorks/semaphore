@@ -136,7 +136,7 @@ func Run(ctx context.Context, targets []Target, record func(*Result)) {
 			passed++
 		case ResultFailed:
 			failed++
-		default:
+		case ResultSkipped:
 			skipped++
 		}
 	}

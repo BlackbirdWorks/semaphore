@@ -180,10 +180,11 @@ func TestProvider_Lookups_RepeatedSilenceLeavesNoGoroutines(t *testing.T) {
 
 // One command that the store never answers, on a store that is otherwise healthy, is the case the connection timeout
 // is for. The first lookup ends at its call timeout in both modes. What the second does depends on the mode, and this
-// is what an evaluation sees right after: with auto the timeout closed the connection, so once the client has closed it
-// (the test waits for that close, not for a time) the second lookup is answered on a new one at the first attempt; with always the stuck command still holds the ring of the connection,
-// so the second lookup is queued behind it and ends at its own timeout too, until the connection closes about 1.5 times
-// ConnWriteTimeout after the command was written. The wait for the connection to close is a bounded loop, not a sleep.
+// is what an evaluation sees right after: with auto the timeout closes the connection, so once the client has closed it
+// (the test waits for that close, not for a time) the second lookup is answered on a new one at the first attempt;
+// with always the stuck command still holds the ring of the connection, so the second lookup is queued behind it and
+// ends at its own timeout too, until the connection closes about 1.5 times ConnWriteTimeout after the command was
+// written. The wait for the connection to close is a bounded loop, not a sleep.
 func TestProvider_Lookups_AfterOneStalledCommand(t *testing.T) {
 	t.Parallel()
 
