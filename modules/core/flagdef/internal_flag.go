@@ -510,9 +510,6 @@ func (f *InternalFlag) RequiresBucketing() bool {
 // GetBucketingKeyValue return the value of the bucketing key from the context
 // If requiresBucketing is false, it allows empty keys for flags that don't need them.
 func (f *InternalFlag) GetBucketingKeyValue(ctx ffcontext.Context) (string, error) {
-	// Cache the bucketing requirement check to avoid multiple calls
-	requiresBucketing := f.RequiresBucketing()
-
 	// Check if custom bucketing key is provided
 	if f.BucketingKey != nil {
 		key := f.GetBucketingKey()
@@ -528,7 +525,7 @@ func (f *InternalFlag) GetBucketingKeyValue(ctx ffcontext.Context) (string, erro
 		switch str := value.(type) {
 		case string:
 			if str == "" {
-				return f.requiresBucketingCheck(requiresBucketing, "bucketing")
+				return f.requiresBucketingCheck("bucketing")
 			}
 
 			return str, nil
@@ -539,7 +536,7 @@ func (f *InternalFlag) GetBucketingKeyValue(ctx ffcontext.Context) (string, erro
 
 	// Check if targeting key is required for this flag
 	if ctx.GetKey() == "" {
-		return f.requiresBucketingCheck(requiresBucketing, "targeting")
+		return f.requiresBucketingCheck("targeting")
 	}
 
 	return ctx.GetKey(), nil
@@ -835,9 +832,10 @@ func (f *InternalFlag) defaultRuleRequiresBucketing() bool {
 	return f.DefaultRule != nil && f.DefaultRule.RequiresBucketing()
 }
 
-// requiresBucketingCheck checks if the bucketing is required and returns the appropriate error.
-func (*InternalFlag) requiresBucketingCheck(requiresBucketing bool, key string) (string, error) {
-	if requiresBucketing {
+// requiresBucketingCheck is called for an empty key only: it checks if the flag needs one and returns the
+// appropriate error. The rules are scanned here, not for every evaluation.
+func (f *InternalFlag) requiresBucketingCheck(key string) (string, error) {
+	if f.RequiresBucketing() {
 		return "", &internalerror.EmptyBucketingKeyError{Message: fmt.Sprintf("Empty %s key", key)}
 	}
 

@@ -112,7 +112,7 @@ func fromEvaluation(evaluatedAt time.Time, key string, evaluationCtx ffcontext.C
 	}
 
 	switch v := flagValue; v.(type) {
-	case int, float64, bool, string, []any, map[string]any:
+	case int, int64, uint64, float64, bool, string, []any, map[string]any:
 		return FlagState{
 			Value:         v,
 			Timestamp:     evaluatedAt.Unix(),

@@ -165,6 +165,16 @@ func TestContainsCaching(t *testing.T) {
 			wantCalls: [][]string{{callAlice}},
 		},
 		{
+			name: "an id that trims to nothing is not asked",
+			opts: &resolver.Options{
+				Segments: map[string]resolver.SegmentOptions{segBeta: {Normalize: resolver.NormalizeTrimLower}},
+			},
+			steps: []step{
+				{lookups: []segment.Lookup{lk(segBeta, "  \t")}, wantStates: []segment.State{segment.Unknown}},
+			},
+			wantCalls: [][]string{},
+		},
+		{
 			name:  "the answers of a segment are kept apart from another segment",
 			store: &fakeStore{data: members(map[string][]string{segBeta: {idAlice}, segGamma: {}})},
 			steps: []step{

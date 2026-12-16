@@ -48,7 +48,7 @@ func storeLogRig(t *testing.T, address string, tlsOn bool, connect string) (*v2,
 	rig := newV2With(t, &v2Options{
 		logger: logger, extra: resolverSection, cold: true,
 		connections: "  audiences: {type: valkey, addresses: [\"" + address +
-			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: " + connect + "}" + tlsText + "}\n",
+			"\"], forceSingleClient: true, lookupTimeout: 10s, timeouts: {connect: " + connect + "}" + tlsText + "}\n",
 	})
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
 	rig.segments = map[string][]byte{

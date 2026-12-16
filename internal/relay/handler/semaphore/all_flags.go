@@ -66,14 +66,12 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	// the span of a request that answers many flags has the request headers of the bootstrap
 	helper.SpanRequestHeaders(span, flagset, r)
 
+	flagList := evaluationCtx.ExtractProtectedFields().FlagList
+
 	var allFlags flagstate.AllFlags
-	if len(evaluationCtx.ExtractProtectedFields().FlagList) > 0 {
+	if len(flagList) > 0 {
 		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
-		allFlags = flagset.GetFlagStates(
-			ctx,
-			evaluationCtx,
-			evaluationCtx.ExtractProtectedFields().FlagList,
-		)
+		allFlags = flagset.GetFlagStates(ctx, evaluationCtx, flagList)
 	} else {
 		allFlags = flagset.AllFlagsState(ctx, evaluationCtx)
 	}
@@ -82,7 +80,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		h.countBulk(flagset, allFlags.GetFlags())
 
 		if usage := flagset.Capabilities().Usage; usage != nil {
-			usage.CountUsageList(evaluationCtx.ExtractProtectedFields().FlagList)
+			usage.CountUsageList(flagList)
 		}
 	}
 

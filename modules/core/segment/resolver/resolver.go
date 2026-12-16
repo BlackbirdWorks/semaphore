@@ -117,7 +117,7 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 // normalize returns the key of an id, see [NormalizeID].
 func (s *segState) normalize(id string) (string, Reason) {
 	key, ok := NormalizeID(s.opts.Normalize, id)
-	if !ok {
+	if !ok || key == "" && id != "" { // an id that trims to nothing names no member: the store is not asked for ""
 		return "", ReasonInvalid
 	}
 
