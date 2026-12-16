@@ -712,6 +712,8 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 		return dialed{err: errDialRunning}
 	}
 
+	conn.check.dials.Add(1)
+
 	started := time.Now()
 	conn.callStart.Store(&started)
 	conn.stuckLogged.Store(false)

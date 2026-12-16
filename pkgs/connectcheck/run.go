@@ -47,7 +47,8 @@ type Target struct {
 	// Last (optional) is the failure of the latest try of a Check that retries by itself, nil when none failed: the
 	// line of a check that hit its bound tells that class, not a timeout.
 	Last func() error
-	// Started (optional) is called when [Run] starts, before the first try: the state lines of the connection wait.
+	// Started (optional) is called by [Start], before the first try and before anything uses the connection: the state
+	// lines of the connection wait.
 	Started func()
 	// Settled (optional) is called once the line of the target is written. Until then the lines that tell the state
 	// changes of the same connection stay quiet: the check is still retrying the failure.
@@ -78,6 +79,16 @@ type Result struct {
 	Duration time.Duration
 }
 
+// Start calls Started of each target that has a check. The caller runs it before anything that can use the
+// connections, then [Run]: a failure that comes first is already quiet.
+func Start(targets []Target) {
+	for i := range targets {
+		if targets[i].Started != nil && targets[i].Check != nil {
+			targets[i].Started()
+		}
+	}
+}
+
 // Run checks the targets at the same time and logs one line for each and a summary line when every check ended. A
 // failure
 // is a warning and never an error of Run. The logger is the one of ctx. record, when not nil, gets each result. Run
@@ -88,12 +99,6 @@ func Run(ctx context.Context, targets []Target, record func(*Result)) {
 		mu      sync.Mutex
 		results = make([]Result, 0, len(targets))
 	)
-
-	for i := range targets {
-		if targets[i].Started != nil && targets[i].Check != nil {
-			targets[i].Started()
-		}
-	}
 
 	for i := range targets {
 		wg.Go(func() {
@@ -204,13 +209,12 @@ func one(ctx context.Context, target *Target) Result {
 
 	base = append(base, slog.Int("attempts", max(attempts, 1)))
 
-	out := conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
-
+	// settled first: whoever sees the line sees the state settled
 	if target.Settled != nil {
 		target.Settled()
 	}
 
-	return out
+	return conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
 }
 
 // retry runs the check until it passes, fails with a class that no waiting cures, or ctx ends. It writes nothing.

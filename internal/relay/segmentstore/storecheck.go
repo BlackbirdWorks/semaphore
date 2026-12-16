@@ -150,7 +150,6 @@ func (c *connection) dialFailed(err error) {
 		return
 	}
 
-	c.check.dials.Add(1)
 	c.check.mu.Lock()
 	c.check.dialErr = failed
 	c.check.mu.Unlock()
@@ -254,11 +253,18 @@ func (c *connection) succeeded(ctx context.Context) {
 
 func (c *connection) failedCall(ctx context.Context, err error) {
 	check := &c.check
+
+	// one lock with settled: a failure counted here is never left to a later outage
+	check.mu.Lock()
 	check.failed.Add(1)
 
 	if check.checking.Load() {
+		check.mu.Unlock()
+
 		return // the start check still retries this failure and tells it once
 	}
+
+	check.mu.Unlock()
 
 	if check.state.Load() == stateFailing {
 		return
@@ -296,17 +302,12 @@ func (c *Connections) Settling(name string) bool {
 // settled runs when the start check wrote its line: the failures of the start are told by that line, not by a later
 // outage, and the state lines speak again.
 func (c *connection) settled() {
+	c.check.mu.Lock()
+	defer c.check.mu.Unlock()
+
 	c.check.failed.Store(0)
 	c.check.checking.Store(false)
 }
 
-// attempts is the number of dials the start check saw: the failed ones and, for a connection that is up, the one that
-// connected.
-func (c *connection) attempts() int {
-	dials := int(c.check.dials.Load())
-	if c.handle.Load() != nil {
-		return dials + 1
-	}
-
-	return dials
-}
+// attempts is the number of dials the start check saw, whatever their outcome.
+func (c *connection) attempts() int { return int(c.check.dials.Load()) }
