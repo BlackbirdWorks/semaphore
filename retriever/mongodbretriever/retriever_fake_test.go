@@ -16,6 +16,8 @@ import (
 const (
 	fakeDatabase   = "flagdb"
 	fakeCollection = "flags"
+	fieldID        = "_id"
+	fieldFlag      = "flag"
 )
 
 func TestRetriever_FakeServer_Retrieve(t *testing.T) {
@@ -23,16 +25,16 @@ func TestRetriever_FakeServer_Retrieve(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		want    string
+		wantErr string
 		docs    []bson.D
 		fault   mongofake.Fault
 		cancel  bool
-		want    string
-		wantErr string
 	}{
 		{
 			name: "a document becomes a flag named by its flag field",
 			docs: []bson.D{{
-				{Key: "_id", Value: "a"}, {Key: "flag", Value: "f1"},
+				{Key: fieldID, Value: "a"}, {Key: fieldFlag, Value: "f1"},
 				{Key: "variations", Value: bson.D{{Key: "on", Value: true}}},
 			}},
 			want: `{"f1":{"_id":"a","variations":{"on":true}}}`,
@@ -44,15 +46,15 @@ func TestRetriever_FakeServer_Retrieve(t *testing.T) {
 		{
 			name: "documents without a string flag field are ignored",
 			docs: []bson.D{
-				{{Key: "_id", Value: "a"}, {Key: "other", Value: 1}},
-				{{Key: "_id", Value: "b"}, {Key: "flag", Value: 7}},
-				{{Key: "_id", Value: "c"}, {Key: "flag", Value: "ok"}},
+				{{Key: fieldID, Value: "a"}, {Key: "other", Value: 1}},
+				{{Key: fieldID, Value: "b"}, {Key: fieldFlag, Value: 7}},
+				{{Key: fieldID, Value: "c"}, {Key: fieldFlag, Value: "ok"}},
 			},
 			want: `{"ok":{"_id":"c"}}`,
 		},
 		{
 			name:    "a failing find is an error",
-			docs:    []bson.D{{{Key: "_id", Value: "a"}, {Key: "flag", Value: "f"}}},
+			docs:    []bson.D{{{Key: fieldID, Value: "a"}, {Key: fieldFlag, Value: "f"}}},
 			fault:   mongofake.FaultError,
 			wantErr: "find MongoDB documents",
 		},
