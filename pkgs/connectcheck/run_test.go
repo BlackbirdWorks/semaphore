@@ -174,7 +174,8 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 			)
 
 			connectcheck.Run(logged(buf), []connectcheck.Target{{
-				Name: "c", Kind: kindValkey, Endpoint: "h:1", Bound: 100 * time.Millisecond, RetryEvery: time.Millisecond,
+				Name: "c", Kind: kindValkey, Endpoint: "h:1", Bound: 100 * time.Millisecond,
+				RetryEvery: time.Millisecond,
 				Settled: func() { settled++ },
 				Check: func(context.Context) error {
 					tries++
