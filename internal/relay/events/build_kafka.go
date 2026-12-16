@@ -51,8 +51,8 @@ const (
 )
 
 // deriveKafkaBounds sets the timeouts and the retries of one send from the flush deadline, so that the produce request
-// to a broker that does not answer ends with an error of sarama before the deadline instead of being abandoned by the
-// exporter. A value
+// to a broker that does not answer ends with an error of sarama before the deadline instead of running past it
+// (the send is cut by its context at the deadline). A value
 // the block sets is never changed, and a derived value is never longer than the sarama default.
 //
 // The budget of one send is three quarters of the deadline. One attempt needs a dial, a write and the read of the
@@ -73,7 +73,7 @@ const (
 // value short enough to bound a send for any number of brokers and retries leaves a dial of about 1.4 s (the budget
 // shared by the produce attempts and about three refreshes), and a healthy broker behind TLS and SASL on a WAN link
 // would fail the start-up. An existing deployment that worked must keep working, so the bound of a send that includes
-// the metadata refresh is the abandon path of the exporter at the flush deadline, and a block that needs more
+// the metadata refresh is cut by the context at the flush deadline, and a block that needs more
 // can set the metadata values itself.
 func deriveKafkaBounds(cfg *sarama.Config, spec *bootstrap.KafkaSettings, deadline time.Duration) {
 	var (

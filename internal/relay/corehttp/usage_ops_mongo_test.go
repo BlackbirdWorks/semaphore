@@ -18,10 +18,12 @@ const opsMongoEnv = "OPS_USAGE_MONGO_URI"
 func opsMongoUsageRig(tb testing.TB, uri string) *v2 {
 	tb.Helper()
 
+	// no request bound: the default applies (30s, bootstrap.DefaultRequestTimeout). The first read dials the server
+	// inside that bound, and a tighter one (5s) was overrun on a loaded runner.
 	return buildV2(tb, &v2Options{
 		flags: loadtest.ManyFlagsYAML(3),
 		connections: "  usagestore: {type: mongodb, uri: {fromEnv: " + opsMongoEnv +
-			"}, database: usagedb, timeouts: {request: 5s}}\n",
+			"}, database: usagedb}\n",
 		secrets: bootstrap.LoadOptions{
 			LookupEnv: func(name string) (string, bool) { return uri, name == opsMongoEnv },
 		},
