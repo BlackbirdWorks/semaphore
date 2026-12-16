@@ -48,58 +48,18 @@ func classify(err error) ErrorClass {
 	}
 }
 
-const (
-	classNone int32 = iota
-	classTimeout
-	classCanceled
-	classPanic
-	classOther
-	classReadOnly
-)
+// lastError is an atomically readable [ErrorClass]. The zero value reads as [ErrorNone].
+type lastError struct{ v atomic.Value }
 
-// classIndex and classOf map the closed set of classes to a number that fits an atomic.
-func classIndex(class ErrorClass) int32 {
-	switch class {
-	case ErrorNone:
-		return classNone
-	case ErrorTimeout:
-		return classTimeout
-	case ErrorCanceled:
-		return classCanceled
-	case ErrorPanic:
-		return classPanic
-	case ErrorReadOnly:
-		return classReadOnly
-	case ErrorOther:
-		return classOther
+func (l *lastError) set(class ErrorClass) { l.v.Store(class) }
+
+func (l *lastError) get() ErrorClass {
+	if class, ok := l.v.Load().(ErrorClass); ok {
+		return class
 	}
 
-	return classOther
+	return ErrorNone
 }
-
-func classOf(index int32) ErrorClass {
-	switch index {
-	case classNone:
-		return ErrorNone
-	case classTimeout:
-		return ErrorTimeout
-	case classCanceled:
-		return ErrorCanceled
-	case classPanic:
-		return ErrorPanic
-	case classReadOnly:
-		return ErrorReadOnly
-	}
-
-	return ErrorOther
-}
-
-// lastError is an atomically readable [ErrorClass].
-type lastError struct{ v atomic.Int32 }
-
-func (l *lastError) set(class ErrorClass) { l.v.Store(classIndex(class)) }
-
-func (l *lastError) get() ErrorClass { return classOf(l.v.Load()) }
 
 // nameStats are the cumulative counters of one exporter name. They live as long as the dispatcher: a reload that
 // replaces the instance of the name does not reset them.
