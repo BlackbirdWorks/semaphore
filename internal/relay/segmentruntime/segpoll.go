@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math/big"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -38,8 +39,8 @@ type Poll struct {
 	// OnPass (optional) is called with true when the loop starts the pass of a connection and with false when the pass
 	// ends: for a test or a metric, never on the request path.
 	OnPass func(connection string, running bool)
-	// OnIdle (optional) is called after a pass ended and its connection is free to start another: for a test or a
-	// metric, never on the request path.
+	// OnIdle (optional) is called when the goroutine of a pass ended: after the connection is free to start another pass
+	// and after the checks of its caches: for a test or a metric, never on the request path.
 	OnIdle func(connection string)
 	// OnConnection (optional) is called when the store of a connection starts failing (down) or works again, never
 	// for each evaluation or poll. It is the only place that commits that state and runs on the loop, in order, from the
@@ -243,13 +244,19 @@ func (r *passRunner) start(
 	}
 
 	r.passes.Go(func() {
-		defer func() {
+		// the pass is over when its refreshes are: the checks of the caches below run beside the next pass, so a cache
+		// that does not answer cannot delay it. OnIdle comes after them, so the goroutine is over when it is told.
+		release := sync.OnceFunc(func() {
 			// the end is told before the connection is free to start another pass
 			if r.poll.OnPass != nil {
 				r.poll.OnPass(connection, false)
 			}
 
 			state.running.Store(false)
+		})
+
+		defer func() {
+			release()
 
 			if r.poll.OnIdle != nil {
 				r.poll.OnIdle(connection)
@@ -276,16 +283,24 @@ func (r *passRunner) start(
 			errs = append(errs, found...)
 		}
 
-		// the checks of the caches come after the refresh of every binding: a cache that does not answer holds none of
-		// them back in this pass
+		r.reportErrors(ctx, all, errs)
+		release()
+
+		// the checks of the caches come after the refresh of every binding and after the connection is free: a cache
+		// that does not answer holds back neither this pass nor the next one
+		checkEnv := &pollEnv{now: env.now}
+		errs = errs[:0]
+
 		for _, b := range list {
-			perr := panicguard.Call(ctx, "segment poll", func() { b.settle(ctx, now, env) })
+			perr := panicguard.Call(ctx, "segment poll", func() { b.settle(ctx, now, checkEnv) })
 			if perr != nil {
 				errs = append(errs, perr)
 			}
 		}
 
-		r.reportErrors(ctx, all, errs)
+		if len(errs) > 0 {
+			r.reportErrors(ctx, all, errs)
+		}
 	})
 }
 

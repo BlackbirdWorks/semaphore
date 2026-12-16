@@ -72,6 +72,7 @@ type segBinding struct {
 	probed         atomic.Bool
 	accelNext      atomic.Int64
 	accelWait      atomic.Int64
+	accelRunning   atomic.Bool
 	versioned      bool
 	metaLookups    bool
 }
@@ -664,8 +665,9 @@ const (
 )
 
 // checkAccelerator checks the cache when it is due, under a root span of its own (an error status when the check
-// finds the cache failing). The pass runs it after the refresh of every binding of the connection, so that a cache
-// that does not answer delays none of them in that pass; the check is bound by the pull timeout.
+// finds the cache failing). The pass runs it after the refresh of every binding of the connection and after the
+// connection is free for the next pass, so that a cache that does not answer delays neither; the check is bound by the
+// pull timeout.
 func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) {
 	if b.accel == nil || b.needsProbe() || now.UnixNano() < b.accelNext.Load() {
 		return
@@ -678,6 +680,13 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 
 		return
 	}
+
+	// the check runs beside the next pass, so a check that is still running is not started twice
+	if !b.accelRunning.CompareAndSwap(false, true) {
+		return
+	}
+
+	defer b.accelRunning.Store(false)
 
 	env.alive()
 
