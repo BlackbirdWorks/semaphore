@@ -196,6 +196,7 @@ func one(ctx context.Context, target *Target) Result {
 	base = append(base, slog.Int("attempts", max(attempts, 1)))
 
 	out := conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
+
 	if target.Settled != nil {
 		target.Settled()
 	}
@@ -220,7 +221,7 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 
 		tries.Add(1)
 
-		if err == nil || !waitCures(ClassOf(err)) {
+		if err == nil || !WaitCures(ClassOf(err)) {
 			return err
 		}
 
@@ -237,9 +238,9 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 	}
 }
 
-// waitCures is true for the classes of a store that is not routeable yet.
-func waitCures(class Class) bool {
-	return class == ClassRefused || class == ClassDNS || class == ClassTimeout
+// WaitCures is true for the classes of a store that is not routeable yet: waiting can cure them.
+func WaitCures(class Class) bool {
+	return slices.Contains([]Class{ClassRefused, ClassDNS, ClassTimeout}, class)
 }
 
 // outcome is what a check ended with.

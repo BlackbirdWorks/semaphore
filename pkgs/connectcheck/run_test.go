@@ -21,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+const kindValkey = "valkey"
+
 // testError is an error with a text that the test builds.
 type testError string
 
@@ -125,7 +127,7 @@ func TestRunOutcomes(t *testing.T) {
 			buf := &syncBuffer{}
 			connectcheck.Run(logged(buf), []connectcheck.Target{
 				{
-					Name: "c", Kind: "valkey", Endpoint: "h:1", Check: tt.check,
+					Name: "c", Kind: kindValkey, Endpoint: "h:1", Check: tt.check,
 					Bound: 50 * time.Millisecond, RetryEvery: time.Millisecond,
 				},
 			}, nil)
@@ -145,9 +147,9 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 	refused := func() error { return &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED} }
 
 	tests := map[string]struct {
-		refusals int
 		want     string
 		wantNot  string
+		refusals int
 	}{
 		"a store that connects at the fifth try": {
 			refusals: 4,
@@ -172,7 +174,7 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 			)
 
 			connectcheck.Run(logged(buf), []connectcheck.Target{{
-				Name: "c", Kind: "valkey", Endpoint: "h:1", Bound: 100 * time.Millisecond, RetryEvery: time.Millisecond,
+				Name: "c", Kind: kindValkey, Endpoint: "h:1", Bound: 100 * time.Millisecond, RetryEvery: time.Millisecond,
 				Settled: func() { settled++ },
 				Check: func(context.Context) error {
 					tries++
@@ -229,7 +231,7 @@ func TestRunShutdownIsPromptAndSilent(t *testing.T) {
 		defer close(done)
 
 		connectcheck.Run(ctx, []connectcheck.Target{{
-			Name: "hang", Kind: "valkey", Bound: time.Hour,
+			Name: "hang", Kind: kindValkey, Bound: time.Hour,
 			Check: func(ctx context.Context) error {
 				close(started)
 				<-ctx.Done()

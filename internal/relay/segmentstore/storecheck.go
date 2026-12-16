@@ -103,7 +103,7 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 		out = append(out, connectcheck.Target{
 			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
-			Attrs: []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
+			Attrs:    []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
 			Last:     conn.check.lastDial,
 			Settled:  func() { conn.check.checking.Store(false) },
 			Attempts: func() int { return int(conn.check.dials.Load()) + 1 },
@@ -125,8 +125,9 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 						return nil // connected, and no provider has an Init to run (snapshots only)
 					}
 
-					if err := conn.check.lastDial(); err != nil {
-						return err // the bound ended while the dials kept failing: the class of the last one
+					last := conn.check.lastDial()
+					if last != nil {
+						return last // the bound ended while the dials kept failing: the class of the last one
 					}
 
 					return fmt.Errorf("segment store check: %w", ctx.Err())
@@ -144,15 +145,16 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 func (c *connection) dialFailed(err error) {
 	failed := failure(err)
 
-	switch connectcheck.ClassOf(failed) {
-	case connectcheck.ClassRefused, connectcheck.ClassDNS, connectcheck.ClassTimeout:
-		c.check.dials.Add(1)
-		c.check.mu.Lock()
-		c.check.dialErr = failed
-		c.check.mu.Unlock()
-	default:
+	if !connectcheck.WaitCures(connectcheck.ClassOf(failed)) {
 		c.check.resolve(failed)
+
+		return
 	}
+
+	c.check.dials.Add(1)
+	c.check.mu.Lock()
+	c.check.dialErr = failed
+	c.check.mu.Unlock()
 }
 
 // lastDial is the failure of the last dial that failed, nil when none did.

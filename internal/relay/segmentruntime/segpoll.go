@@ -92,7 +92,10 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 		poll = &own
 	}
 
-	run := &passRunner{poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{}, muted: map[string]bool{}}
+	run := &passRunner{
+		poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{},
+		muted: map[string]bool{},
+	}
 	known := map[*segBinding]struct{}{}
 	now := time.Unix(0, 0)
 
