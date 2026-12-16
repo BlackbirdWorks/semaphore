@@ -40,6 +40,7 @@ const (
 const (
 	cmdExec    = "EXEC"
 	cmdDiscard = "DISCARD"
+	cmdSet     = "SET"
 )
 
 var errProtocol = errors.New("not a command")
@@ -724,10 +725,21 @@ func (s *Store) run(name string, args []string) (string, bool) {
 	return reply.text, reply.send
 }
 
+// isRetentionNote reports the SET of the retentions note of the usage exporter.
+func isRetentionNote(name string, args []string) bool {
+	return name == cmdSet && len(args) > 1 && strings.HasSuffix(args[1], ":v1:retention")
+}
+
 // step logs the command and answers it, with the lock held for the whole step.
 func (s *Store) step(name string, args []string) faultReply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if isRetentionNote(name, args) {
+		// the note that the usage exporter writes once for a connection is no part of a flush: it is neither logged
+		// nor faulted, so that the faults and the command lists of a test keep their place
+		return faultReply{text: s.applySafely(name, args), send: true}
+	}
 
 	s.log = append(s.log, strings.Join(args, " "))
 
@@ -767,7 +779,7 @@ func minArgs(name string) int {
 	switch name {
 	case "GET", "EXISTS", "PERSIST":
 		return wordsWithKey
-	case "SET", "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
+	case cmdSet, "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
 		return wordsWithKey + 1
 	case "HINCRBY", "ZADD", "ZREMRANGEBYSCORE", "ZRANGEBYSCORE", "ZRANGE", "ZCOUNT":
 		return wordsWithKey + wordsWithKey
@@ -821,7 +833,7 @@ func (s *Store) apply(name string, args []string) string {
 	switch name {
 	case "HINCRBY":
 		return s.hincrby(args)
-	case "SET":
+	case cmdSet:
 		return s.set(args)
 	case "EXISTS":
 		return s.exists(args)

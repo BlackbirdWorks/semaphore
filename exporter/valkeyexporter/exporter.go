@@ -125,6 +125,7 @@ func (e *Exporter) config() *kvusage.Config {
 	dial := e.Dial
 
 	return &kvusage.Config{
+		Announce: e.announce,
 		Dial: func() (kvusage.Client, error) {
 			client, err := dial()
 			if err != nil {
@@ -147,6 +148,39 @@ func (e *Exporter) config() *kvusage.Config {
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
 	}
+}
+
+// announce writes the retentions note (see [layout.Layout.RetentionKey]) on a new connection, so that a reader learns
+// them from the store. It is one SET of one key outside the flush, and it runs once for each connection.
+func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
+	vc, ok := conn.(valkeyClient)
+	if !ok {
+		return nil
+	}
+
+	client := vc.client
+
+	keys, err := layout.New(e.KeyPrefix)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	now := e.Now
+	if now == nil {
+		now = time.Now
+	}
+
+	note, err := layout.EncodeRetentions(e.HourlyRetention, e.DailyRetention, e.LastUsedRetention, now())
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	err = client.Do(ctx, client.B().Set().Key(keys.RetentionKey()).Value(note).Build()).Error()
+	if err != nil {
+		return classifyErr(err)
+	}
+
+	return nil
 }
 
 type valkeyClient struct{ client valkey.Client }

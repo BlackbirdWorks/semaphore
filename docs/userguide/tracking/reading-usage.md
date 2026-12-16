@@ -166,6 +166,19 @@ reader := usage.New(backend,
 )
 ```
 
+With the Valkey exporter you can leave this to the store. The exporter writes its retentions to the key
+`<keyPrefix>:v1:retention` when it connects, and the Valkey adapter reads them:
+
+```go
+reader := usage.New(backend, usage.WithRetentionSource(backend)) // backend is a *valkeystore.Store
+```
+
+The client reads the note once, at its first call, with the context of that call. A retention that you pass with
+`WithHourlyRetention`, `WithDailyRetention` or `WithLastUsedRetention` wins over the note. Without a note, or with one
+that cannot be read, the client behaves as if it was told nothing and returns no error. The note is written once for
+each connection, so after you change a retention of the exporter, restart the relay and create a new client. This is
+tested against the fake Valkey server of this repository, not against a real one.
+
 ## Errors
 
 Test errors with `errors.Is`. `usage.ErrNilStore` is a client built on a nil store. `usage.ErrEmptyFlagSet`,

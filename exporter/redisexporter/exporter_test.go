@@ -536,6 +536,10 @@ func withoutMarkerKeys(
 	got := map[string]struct{}{}
 
 	for key, entry := range snap {
+		if key == keys.RetentionKey() {
+			continue // only the valkey exporter writes the retentions note
+		}
+
 		if strings.Contains(key, "}:m:") {
 			assert.NotContains(t, got, hashTag(key), "one marker for each flag set")
 			got[hashTag(key)] = struct{}{}

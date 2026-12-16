@@ -36,6 +36,12 @@ semaphore:usage:{default}:d:2026-12-09        hash: flag key -> count of the day
 semaphore:usage:{default}:last                sorted set: flag key -> time of last use, in unix seconds
 ```
 
+The exporter also writes one small key, `semaphore:usage:v1:retention`, once for each connection it makes (at start and
+after a reconnect), never in a flush. It holds a JSON note with the version, the retention of each kind in seconds and
+the time of writing (UTC). A reader that is told to use it learns how long counts are kept; see
+[reading usage](../../tracking/reading-usage.md). A failed write is one warning in the log and the export goes on. The
+key is under `keyPrefix`, so the key pattern of the ACL below covers it (the exporter needs `SET`, the reader `GET`).
+
 Replicas add to the same keys, so the counts are the sum over all replicas. Read them through the usage routes of the ops
 port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/reading-usage.md).
 
@@ -101,7 +107,7 @@ exporters:
 ```
 
 - `readConnection` must name a connection of the same type (`valkey` for this kind). Unset, or the name of `connection`, keeps the single connection.
-- The reader sends read commands only (`HMGET`, `HSCAN`, `ZMSCORE`, `ZSCAN`, `ZRANGEBYSCORE`, `ZRANGE`, `ZCOUNT`, `ZSCORE`, `ZRANK`), so a read-only replica answers it. The reader has its own client, closed when the reader closes; the exporter's client is separate.
+- The reader sends read commands only (`GET` of the retentions note, `HMGET`, `HSCAN`, `ZMSCORE`, `ZSCAN`, `ZRANGEBYSCORE`, `ZRANGE`, `ZCOUNT`, `ZSCORE`, `ZRANK`), so a read-only replica answers it. The reader has its own client, closed when the reader closes; the exporter's client is separate.
 - A change of `readConnection` is a change of the `exporters` setting: it shows in `pendingRestart` in `/info` and applies at the next start, like a change of `connection`.
 - Verified against a real Valkey primary with a read-only replica: the exporter wrote to the primary, and the reader answered from the replica while the primary was not asked for the counts. How long the replica takes to hold a write is not tested here.
 

@@ -22,6 +22,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -46,7 +47,10 @@ var (
 // no other entry; the first page is one ZRANGEBYSCORE with a LIMIT and a later page ships O(limit) members however many
 // flags share one second. A page is exact or the call fails with [store.ErrScanMoved].
 type Store struct {
-	inner *kvstore.Store
+	inner   *kvstore.Store
+	client  valkey.Client
+	keys    layout.Layout
+	timeout time.Duration
 }
 
 // New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
@@ -70,7 +74,10 @@ func New(client valkey.Client, opts ...Option) (*Store, error) {
 		return nil, fmt.Errorf("usage valkey adapter: %w", err)
 	}
 
-	return &Store{inner: kvstore.New(commands{client: client}, keys, "valkey", cfg.timeout)}, nil
+	return &Store{
+		inner: kvstore.New(commands{client: client}, keys, "valkey", cfg.timeout), client: client, keys: keys,
+		timeout: cfg.timeout,
+	}, nil
 }
 
 // Counts implements [store.Store].
@@ -105,7 +112,47 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	return res, nil
 }
 
-var _ store.Store = (*Store)(nil)
+// Retentions implements [retentions.Source]: it reads the note that the exporter writes at its start (one GET of
+// the key "<prefix>:v1:retention"). ok is false when there is no note or its value is unreadable; an error is only a
+// failed read.
+func (s *Store) Retentions(ctx context.Context) (retentions.Note, bool, error) {
+	if s.timeout > 0 {
+		var cancel context.CancelFunc
+
+		ctx, cancel = context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+	}
+
+	value, err := s.client.Do(ctx, s.client.B().Get().Key(s.keys.RetentionKey()).Build()).ToString()
+	if valkey.IsValkeyNil(err) {
+		return retentions.Note{}, false, nil
+	}
+
+	if err != nil {
+		return retentions.Note{}, false, reduce(ctx, err)
+	}
+
+	return readNote(value)
+}
+
+// readNote turns the value of the note into retentions; a value that is not readable is the same as no note.
+func readNote(value string) (retentions.Note, bool, error) {
+	note, err := layout.DecodeRetentions(value)
+	if err == nil {
+		return retentions.Note{
+			Hourly:   time.Duration(note.HourlySeconds) * time.Second,
+			Daily:    time.Duration(note.DailySeconds) * time.Second,
+			LastUsed: time.Duration(note.LastUsedSeconds) * time.Second,
+		}, true, nil
+	}
+
+	return retentions.Note{}, false, nil
+}
+
+var (
+	_ store.Store       = (*Store)(nil)
+	_ retentions.Source = (*Store)(nil)
+)
 
 // Option changes how [New] builds the store.
 type Option func(*config)
