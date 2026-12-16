@@ -24,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -424,12 +424,12 @@ func BenchmarkETagRoutes(b *testing.B) {
 }
 
 // newFlagChangeRoute is the flag change handler of a flag set of many flags, on the core of the relay.
-func newFlagChangeRoute(tb testing.TB, flags int) (*controller.FlagChangeAPICtrl, *controller.FlagChangeInput) {
+func newFlagChangeRoute(tb testing.TB, flags int) (*semaphore.FlagChangeAPICtrl, *semaphore.FlagChangeInput) {
 	tb.Helper()
 
 	rig := newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
-	ctrl := controller.NewAPIFlagChange(corehttp.NewAdapter(rig.core), &metric.Metrics{})
-	input := &controller.FlagChangeInput{Request: controller.NewRequest(tenantKey, "")}
+	ctrl := semaphore.NewAPIFlagChange(corehttp.NewAdapter(rig.core), &metric.Metrics{})
+	input := &semaphore.FlagChangeInput{Request: semaphore.NewRequest(tenantKey, "")}
 
 	// the first request computes the hashes of the generation
 	out, err := ctrl.Handle(tb.Context(), input)
@@ -916,8 +916,8 @@ func valueFlagsYAML(n int, value string) string {
 
 // valueRoutes are the handlers of the evaluation endpoints on the core of the relay.
 type valueRoutes struct {
-	eval   *controller.FlagEval
-	all    *controller.AllFlags
+	eval   *semaphore.FlagEval
+	all    *semaphore.AllFlags
 	ofrep  ofrephandler.EvaluateCtrl
 	status int
 }
@@ -930,8 +930,8 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 
 	return &valueRoutes{
 		ofrep: ofrephandler.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrephandler.EventStream{}),
-		eval:  controller.NewFlagEval(adapter, &metric.Metrics{}),
-		all:   controller.NewAllFlags(adapter, &metric.Metrics{}),
+		eval:  semaphore.NewFlagEval(adapter, &metric.Metrics{}),
+		all:   semaphore.NewAllFlags(adapter, &metric.Metrics{}),
 	}
 }
 

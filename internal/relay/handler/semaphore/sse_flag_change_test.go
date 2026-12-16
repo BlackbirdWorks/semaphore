@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -152,7 +152,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 				isDefault:   true,
 			}
 
-			ctrl := controller.NewSSEFlagChange(sseService, flagsetMgr)
+			ctrl := semaphore.NewSSEFlagChange(sseService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle(getStreamV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -237,7 +237,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 				isDefault:   false,
 			}
 
-			ctrl := controller.NewSSEFlagChange(sseService, flagsetMgr)
+			ctrl := semaphore.NewSSEFlagChange(sseService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle(getStreamV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -346,7 +346,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			sseService := stream.NewSSEBroker()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
-			ctrl := controller.NewSSEFlagChange(sseService, tt.flagsetMgr)
+			ctrl := semaphore.NewSSEFlagChange(sseService, tt.flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle(getStreamV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -492,7 +492,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.Handle(
 				getStreamV1Route,
-				helper.Handle(controller.NewSSEFlagChange(sseService, tt.manager).Handler, false),
+				helper.Handle(semaphore.NewSSEFlagChange(sseService, tt.manager).Handler, false),
 			)
 
 			srv := httptest.NewServer(mux)
@@ -570,7 +570,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		mux := http.NewServeMux()
 		mux.Handle(
 			getStreamV1Route,
-			helper.Handle(controller.NewSSEFlagChange(sseService, resolver(sets, nil)).Handler, false),
+			helper.Handle(semaphore.NewSSEFlagChange(sseService, resolver(sets, nil)).Handler, false),
 		)
 
 		srv := httptest.NewServer(mux)
@@ -614,7 +614,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		mux := http.NewServeMux()
 		mux.Handle(
 			getWsV1Route,
-			helper.Handle(controller.NewWsFlagChange(websocketService, resolver(sets, nil)).Handler, false),
+			helper.Handle(semaphore.NewWsFlagChange(websocketService, resolver(sets, nil)).Handler, false),
 		)
 
 		srv := httptest.NewServer(mux)

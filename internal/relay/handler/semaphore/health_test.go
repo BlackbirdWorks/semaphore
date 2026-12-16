@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -48,11 +48,11 @@ func Test_health_Handler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var healthCtrl *controller.Health
+			var healthCtrl *semaphore.Health
 			if tt.srv != nil {
-				healthCtrl = controller.NewHealth(tt.srv)
+				healthCtrl = semaphore.NewHealth(tt.srv)
 			} else {
-				healthCtrl = controller.NewHealth(nil)
+				healthCtrl = semaphore.NewHealth(nil)
 			}
 
 			out, res := healthCtrl.Handle(t.Context(), &struct{}{})

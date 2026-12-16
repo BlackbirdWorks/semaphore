@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	testcontainerpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
+	"github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -136,7 +136,7 @@ func startPostgreSQLAndAddData(t *testing.T, files []string) string {
 	t.Helper()
 
 	ctx := context.TODO()
-	postgreSQLContainer, err := testcontainerpostgres.Run(ctx, "postgres:19-alpine")
+	postgreSQLContainer, err := postgres.Run(ctx, "postgres:19-alpine")
 	require.NoError(t, err)
 
 	connectionString, err := postgreSQLContainer.ConnectionString(ctx, "sslmode=disable")

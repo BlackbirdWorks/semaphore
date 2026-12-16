@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,7 +20,7 @@ import (
 func gather(t *testing.T, obs *segmentobs.Observers) map[string]float64 {
 	t.Helper()
 
-	reg := prom.NewPedanticRegistry()
+	reg := prometheus.NewPedanticRegistry()
 	require.NoError(t, reg.Register(obs))
 
 	families, err := reg.Gather()
@@ -127,7 +127,7 @@ func TestObservers_DurationBuckets(t *testing.T) {
 			obs := segmentobs.New(segmentobs.Options{})
 			obs.For("c").ObserveCall(resolver.CallObservation{Lookups: 1, Duration: tt.duration})
 
-			reg := prom.NewPedanticRegistry()
+			reg := prometheus.NewPedanticRegistry()
 			require.NoError(t, reg.Register(obs))
 
 			families, err := reg.Gather()
@@ -383,7 +383,7 @@ func TestObservers_Describe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ch := make(chan *prom.Desc, 16)
+			ch := make(chan *prometheus.Desc, 16)
 			segmentobs.New(tt.opts).Describe(ch)
 			close(ch)
 

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -95,7 +95,7 @@ semaphore_streams_stale_events_total{transport="websocket"} 2
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reg := prom.NewRegistry()
+			reg := prometheus.NewRegistry()
 			_, err := metric.NewStreams(reg, func() stream.Stats { return tt.stats })
 			require.NoError(t, err)
 
@@ -108,7 +108,7 @@ semaphore_streams_stale_events_total{transport="websocket"} 2
 func TestNewWebsocketBroadcast(t *testing.T) {
 	t.Parallel()
 
-	reg := prom.NewPedanticRegistry()
+	reg := prometheus.NewPedanticRegistry()
 	stats := stream.WebsocketStats{
 		Writes: 40, WriteTimeouts: 2, WriteErrors: 1, QueueFull: 3, CapDeferred: 7, Pending: 5, Writers: 4,
 		FlagSets: 6, IndexSlots: 24, Visited: 90,

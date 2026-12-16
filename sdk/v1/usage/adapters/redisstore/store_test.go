@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +23,7 @@ import (
 // seeder writes what the exporter writes: hour and day buckets, and the last use with GT.
 type seeder struct {
 	tb     testing.TB
-	client goredis.UniversalClient
+	client redis.UniversalClient
 	keys   layout.Layout
 }
 
@@ -36,7 +36,7 @@ func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
 	pipe.ZAddGT(
 		s.tb.Context(),
 		s.keys.LastKey(flag.FlagSet),
-		goredis.Z{Score: float64(moment.Unix()), Member: flag.Key},
+		redis.Z{Score: float64(moment.Unix()), Member: flag.Key},
 	)
 
 	_, err := pipe.Exec(s.tb.Context())
@@ -55,14 +55,14 @@ func failed(err error) error {
 // fakeServer is a fake server and a client of it.
 type fakeServer struct {
 	store  *valkeyfake.Store
-	client goredis.UniversalClient
+	client redis.UniversalClient
 }
 
 func newFake(t *testing.T) fakeServer {
 	t.Helper()
 
 	fake := valkeyfake.Start(t, now)
-	client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+	client := redis.NewUniversalClient(&redis.UniversalOptions{
 		Addrs: []string{fake.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 	})
 
@@ -278,7 +278,7 @@ func TestStore_ConnectionErrors(t *testing.T) {
 			require.NoError(t, err)
 
 			addr := fake.Addr()
-			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+			client := redis.NewUniversalClient(&redis.UniversalOptions{
 				Addrs: []string{addr}, Protocol: 2, DisableIdentity: true, MaxRetries: -1, DialerRetries: 1,
 			})
 
@@ -355,7 +355,7 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+			client := redis.NewUniversalClient(&redis.UniversalOptions{
 				Addrs: []string{server.store.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 				ContextTimeoutEnabled: true,
 			})

@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -33,18 +33,18 @@ type Ctrl struct {
 
 // NewManifest returns the handler that serves the flag manifest of a flagset.
 func NewManifest(
-	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...controller.Option,
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...semaphore.Option,
 ) *Ctrl {
 	return &Ctrl{
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
-		tracing:        controller.TracingOf(opts),
+		tracing:        semaphore.TracingOf(opts),
 	}
 }
 
 // Input is the request of the manifest endpoint.
 type Input struct {
-	controller.Request
+	semaphore.Request
 }
 
 // Output is the response of the manifest endpoint.

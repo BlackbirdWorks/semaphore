@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 const (
@@ -243,7 +243,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 	tests := []struct {
 		server     bootstrap.Server
 		name       string
-		wantLimits controller.ValidateFlagsLimits
+		wantLimits semaphore.ValidateFlagsLimits
 		wantBody   int64
 		// wantEvents is the limit of events per request of the collector, zero for the default of the collector.
 		wantEvents int
@@ -274,7 +274,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		},
 		{
 			name: "limits set",
-			wantLimits: controller.ValidateFlagsLimits{
+			wantLimits: semaphore.ValidateFlagsLimits{
 				MaxJSONBodySize: 2 << 20, MaxYAMLBodySize: 100 * kib, MaxTOMLBodySize: 50 * kib,
 			},
 			server: bootstrap.Server{

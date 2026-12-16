@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	tcexec "github.com/testcontainers/testcontainers-go/exec"
+	"github.com/testcontainers/testcontainers-go/exec"
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -100,7 +100,7 @@ func startCluster(t *testing.T) *cluster {
 func (kube *cluster) kubectl(t *testing.T, args ...string) string {
 	t.Helper()
 
-	code, out, err := kube.box.Exec(t.Context(), append([]string{"kubectl"}, args...), tcexec.Multiplexed())
+	code, out, err := kube.box.Exec(t.Context(), append([]string{"kubectl"}, args...), exec.Multiplexed())
 	require.NoError(t, err)
 
 	text, err := io.ReadAll(out)

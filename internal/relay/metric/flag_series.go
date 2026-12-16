@@ -5,15 +5,15 @@ import (
 	"sync"
 	"sync/atomic"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // flagEntry is the pair of series (the evaluations and the bulk counts) of one flag name, shared by every flag set
 // that holds a flag of that name. The counters are made on the first count, never before: a flag that is never
 // evaluated has no series, as it never had.
 type flagEntry struct {
-	eval atomic.Pointer[prom.Counter]
-	bulk atomic.Pointer[prom.Counter]
+	eval atomic.Pointer[prometheus.Counter]
+	bulk atomic.Pointer[prometheus.Counter]
 	name string
 	// refs is the number of retained sets that hold the entry, dead is set when it is zero: both belong to
 	// Metrics.seriesMu.
@@ -177,7 +177,7 @@ func (s *FlagSeries) CountBulk(flagName string) bool {
 
 // resolve makes the series of an entry on its first count and counts on it. An entry that was released counts
 // nothing and makes no series.
-func (m *Metrics) resolve(entry *flagEntry, slot *atomic.Pointer[prom.Counter], vec *prom.CounterVec) {
+func (m *Metrics) resolve(entry *flagEntry, slot *atomic.Pointer[prometheus.Counter], vec *prometheus.CounterVec) {
 	table := &m.series
 
 	table.mu.Lock()

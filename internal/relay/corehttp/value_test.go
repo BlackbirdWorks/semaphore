@@ -23,7 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -687,8 +687,8 @@ type answer struct {
 
 // endpoints are the handlers of the evaluation endpoints over a resolver.
 type endpoints struct {
-	eval *controller.FlagEval
-	all  *controller.AllFlags
+	eval *semaphore.FlagEval
+	all  *semaphore.AllFlags
 	bulk http.Handler
 	one  ofrephandler.EvaluateCtrl
 }
@@ -706,8 +706,8 @@ func newEndpoints(resolver service.FlagSetResolver) *endpoints {
 			}
 		}),
 		one:  ctrl,
-		eval: controller.NewFlagEval(resolver, &metric.Metrics{}),
-		all:  controller.NewAllFlags(resolver, &metric.Metrics{}),
+		eval: semaphore.NewFlagEval(resolver, &metric.Metrics{}),
+		all:  semaphore.NewAllFlags(resolver, &metric.Metrics{}),
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -60,7 +60,7 @@ func Test_info_Handler(t *testing.T) {
 			t.Parallel()
 
 			srv := &mock.MockMonitoringService{InfoResponse: tt.info}
-			infoCtrl := controller.NewInfo(srv)
+			infoCtrl := semaphore.NewInfo(srv)
 
 			out, res := infoCtrl.Handle(t.Context(), &struct{}{})
 			require.NoError(t, res)
@@ -120,7 +120,7 @@ func Test_info_Handler_Error(t *testing.T) {
 			InfoError: errFlagsetManagerIsNot,
 		}
 
-		infoCtrl := controller.NewInfo(mockMonitoring)
+		infoCtrl := semaphore.NewInfo(mockMonitoring)
 
 		_, res := infoCtrl.Handle(t.Context(), &struct{}{})
 
@@ -151,7 +151,7 @@ func Test_info_Handler_Error(t *testing.T) {
 			InfoError: errFailedToGetFlagsets,
 		}
 
-		infoCtrl := controller.NewInfo(mockMonitoring)
+		infoCtrl := semaphore.NewInfo(mockMonitoring)
 
 		_, res := infoCtrl.Handle(t.Context(), &struct{}{})
 

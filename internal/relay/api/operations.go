@@ -9,7 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/modeldocs"
@@ -307,14 +307,14 @@ func operationValidate(api huma.API) *huma.Operation {
 			"(defaults: 1 MiB for JSON, 64 KiB for YAML and TOML).",
 		RequestBody: &huma.RequestBody{Description: "The flag file to validate", Required: true, Content: content},
 		Responses: map[string]*huma.Response{
-			statusKey(http.StatusOK): jsonResponse[controller.FlagValidationResponse](
+			statusKey(http.StatusOK): jsonResponse[semaphore.FlagValidationResponse](
 				api,
 				"All the flags are valid",
 			),
 			statusKey(http.StatusBadRequest):            errorResponse(api, "Unparseable body"),
 			statusKey(http.StatusRequestEntityTooLarge): errorResponse(api, "Body too large"),
 			statusKey(http.StatusUnsupportedMediaType):  errorResponse(api, "Missing or unsupported content type"),
-			statusKey(http.StatusUnprocessableEntity): jsonResponse[controller.FlagValidationResponse](
+			statusKey(http.StatusUnprocessableEntity): jsonResponse[semaphore.FlagValidationResponse](
 				api,
 				"At least one flag is invalid",
 			),

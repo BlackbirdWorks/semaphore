@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
@@ -41,21 +41,21 @@ type FlagSource struct {
 }
 
 type flagSourceDescs struct {
-	generation   *prom.Desc
-	passes       *prom.Desc
-	passFailures *prom.Desc
-	rereads      *prom.Desc
-	exhausted    *prom.Desc
-	invalid      *prom.Desc
-	incomplete   *prom.Desc
-	flagSets     *prom.Desc
-	flags        *prom.Desc
-	lastPass     *prom.Desc
-	saves        *prom.Desc
-	restore      *prom.Desc
+	generation   *prometheus.Desc
+	passes       *prometheus.Desc
+	passFailures *prometheus.Desc
+	rereads      *prometheus.Desc
+	exhausted    *prometheus.Desc
+	invalid      *prometheus.Desc
+	incomplete   *prometheus.Desc
+	flagSets     *prometheus.Desc
+	flags        *prometheus.Desc
+	lastPass     *prometheus.Desc
+	saves        *prometheus.Desc
+	restore      *prometheus.Desc
 }
 
-var _ prom.Collector = (*FlagSource)(nil)
+var _ prometheus.Collector = (*FlagSource)(nil)
 
 // restoreResults is the closed set of the restore results.
 func restoreResults() []string {
@@ -69,10 +69,10 @@ const nanosPerSecond = 1e9
 
 // NewFlagSource registers the collector of the flag sources on reg. status is called at every scrape and must not
 // block.
-func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSource, error) {
-	name := func(suffix string) string { return prom.BuildFQName(SubSystem, "flagsource", suffix) }
-	desc := func(suffix, help string, labels ...string) *prom.Desc {
-		return prom.NewDesc(name(suffix), help, labels, nil)
+func NewFlagSource(reg prometheus.Registerer, status func() FlagSourceStatus) (*FlagSource, error) {
+	name := func(suffix string) string { return prometheus.BuildFQName(SubSystem, "flagsource", suffix) }
+	desc := func(suffix, help string, labels ...string) *prometheus.Desc {
+		return prometheus.NewDesc(name(suffix), help, labels, nil)
 	}
 
 	collector := &FlagSource{
@@ -120,9 +120,9 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 	return collector, nil
 }
 
-// Describe implements [prom.Collector].
-func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
-	for _, desc := range []*prom.Desc{
+// Describe implements [prometheus.Collector].
+func (m *FlagSource) Describe(descs chan<- *prometheus.Desc) {
+	for _, desc := range []*prometheus.Desc{
 		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.rereads, m.desc.exhausted,
 		m.desc.invalid, m.desc.incomplete,
 		m.desc.flagSets, m.desc.flags,
@@ -132,15 +132,15 @@ func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
 	}
 }
 
-// Collect implements [prom.Collector].
-func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
+// Collect implements [prometheus.Collector].
+func (m *FlagSource) Collect(metrics chan<- prometheus.Metric) {
 	status := m.status()
 
-	gauge := func(desc *prom.Desc, value float64, labels ...string) {
-		metrics <- prom.MustNewConstMetric(desc, prom.GaugeValue, value, labels...)
+	gauge := func(desc *prometheus.Desc, value float64, labels ...string) {
+		metrics <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, value, labels...)
 	}
-	counter := func(desc *prom.Desc, value float64, labels ...string) {
-		metrics <- prom.MustNewConstMetric(desc, prom.CounterValue, value, labels...)
+	counter := func(desc *prometheus.Desc, value float64, labels ...string) {
+		metrics <- prometheus.MustNewConstMetric(desc, prometheus.CounterValue, value, labels...)
 	}
 
 	last := 0.0
@@ -164,7 +164,7 @@ func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
 
 // collectState emits the series of the cache directory: the restore result when one is installed or refused, the
 // writes only when one is installed.
-func (m *FlagSource) collectState(status *FlagSourceStatus, counter func(*prom.Desc, float64, ...string)) {
+func (m *FlagSource) collectState(status *FlagSourceStatus, counter func(*prometheus.Desc, float64, ...string)) {
 	state := status.State
 	if !state.Enabled && state.Restore != cachestate.RestoreDisabled {
 		return

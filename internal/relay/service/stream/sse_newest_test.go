@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	sseclient "github.com/r3labs/sse/v2"
+	"github.com/r3labs/sse/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -353,14 +353,14 @@ func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 
 	svc.SetOnSubscribe(func(string) { close(subscribed) })
 
-	client := sseclient.NewClient(srv.URL + "?stream=" + resumeStream)
-	events := make(chan *sseclient.Event, 1)
+	client := sse.NewClient(srv.URL + "?stream=" + resumeStream)
+	events := make(chan *sse.Event, 1)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 
 	go func() {
-		done <- client.SubscribeWithContext(ctx, "", func(event *sseclient.Event) {
+		done <- client.SubscribeWithContext(ctx, "", func(event *sse.Event) {
 			// the library calls this on the goroutine that reads the response: it never waits for the test once the
 			// test is over
 			select {

@@ -1337,8 +1337,13 @@ func TestStore_Put(t *testing.T) {
 
 			u := newUnit(t)
 
-			changed, err := u.store.Put(t.Context(), &store.Ref{Name: "vip", Key: "vip", Layout: store.LayoutSet},
-				[]string{"a"}, remove)
+			write := u.store.Add
+			if remove {
+				write = u.store.Remove
+			}
+
+			changed, err := write(t.Context(), &store.Ref{Name: "vip", Key: "vip", Layout: store.LayoutSet},
+				[]string{"a"})
 			require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
 			assert.Zero(t, changed)
 		})

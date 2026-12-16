@@ -13,7 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -387,7 +387,7 @@ func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
 		)
 
 		deps, harness := newBubbleDeps(t, opts)
-		registry := prom.NewRegistry()
+		registry := prometheus.NewRegistry()
 		deps.Registerer = registry
 
 		harness.start(t, parse(t, doc, opts), deps)

@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -75,14 +75,14 @@ func serveSpanned(
 	rec := httptest.NewRecorder()
 
 	if all {
-		ctrl := controller.NewAllFlags(resolver, &metric.Metrics{}, controller.WithTracing(providers))
+		ctrl := semaphore.NewAllFlags(resolver, &metric.Metrics{}, semaphore.WithTracing(providers))
 		req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags",
 			strings.NewReader(`{"evaluationContext":{"key":"user-1"}}`))
 		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 		maps.Copy(req.Header, headers)
 		require.NoError(t, ctrl.Handler(rec, req))
 	} else {
-		ctrl := controller.NewFlagEval(resolver, &metric.Metrics{}, controller.WithTracing(providers))
+		ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(providers))
 		req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/f/eval",
 			strings.NewReader(`{"evaluationContext":{"targetingKey":"user-1"},"defaultValue":false}`))
 		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
@@ -207,7 +207,7 @@ func serveMissing(
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
 	resolver := &mock.Resolver{Set: set, Name: defaultField, Default: true}
-	ctrl := controller.NewFlagEval(resolver, &metric.Metrics{}, controller.WithTracing(tracing.New(provider, nil, nil)))
+	ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/gone/eval",
 		strings.NewReader(`{"evaluationContext":{"targetingKey":"user-1"},"defaultValue":false}`))

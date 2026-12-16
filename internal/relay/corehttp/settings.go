@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // ErrListeners is wrapped by the error of [SettingsFrom] when the listeners of the file are more than the server
@@ -261,8 +261,8 @@ func splitAddress(address string) (string, int, error) {
 
 // validateFlagsLimits returns the limits of the validate flags endpoint; a limit the file does not set is zero, which
 // the endpoint reads as its default.
-func validateFlagsLimits(file *bootstrap.ValidateFlags) controller.ValidateFlagsLimits {
-	var limits controller.ValidateFlagsLimits
+func validateFlagsLimits(file *bootstrap.ValidateFlags) semaphore.ValidateFlagsLimits {
+	var limits semaphore.ValidateFlagsLimits
 
 	if file.MaxJSONBodySize != nil {
 		limits.MaxJSONBodySize = int64(*file.MaxJSONBodySize)

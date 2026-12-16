@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 
@@ -161,7 +161,7 @@ semaphore_flagsource_events_up{connection="control"} 0
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reg := prom.NewRegistry()
+			reg := prometheus.NewRegistry()
 			_, err := adaptermetric.NewEventAccelerator(reg, "control", func() eventaccel.Status { return tt.status })
 			require.NoError(t, err)
 

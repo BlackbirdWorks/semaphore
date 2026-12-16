@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/open-feature/go-sdk-contrib/providers/ofrep"
-	of "github.com/open-feature/go-sdk/openfeature"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -57,7 +57,7 @@ func loadOFREPScenarios(t *testing.T) []ofrepScenario {
 
 // ofrepEvaluationContext builds the OpenFeature context of a scenario: a string targeting key is the targeting key,
 // every other entry (a targeting key that is not a string too) is an attribute.
-func ofrepEvaluationContext(scenarioCtx map[string]any) of.EvaluationContext {
+func ofrepEvaluationContext(scenarioCtx map[string]any) openfeature.EvaluationContext {
 	attrs := map[string]any{}
 	targetingKey := ""
 
@@ -71,19 +71,19 @@ func ofrepEvaluationContext(scenarioCtx map[string]any) of.EvaluationContext {
 		attrs[key] = value
 	}
 
-	return of.NewEvaluationContext(targetingKey, attrs)
+	return openfeature.NewEvaluationContext(targetingKey, attrs)
 }
 
 // ofrepDetails is what the OpenFeature Go SDK surfaces of an evaluation, whatever its type.
 type ofrepDetails struct {
-	metadata  of.FlagMetadata
+	metadata  openfeature.FlagMetadata
 	value     any
 	variant   string
-	reason    of.Reason
-	errorCode of.ErrorCode
+	reason    openfeature.Reason
+	errorCode openfeature.ErrorCode
 }
 
-func detailsOf(value any, details *of.EvaluationDetails) ofrepDetails {
+func detailsOf(value any, details *openfeature.EvaluationDetails) ofrepDetails {
 	return ofrepDetails{
 		metadata:  details.FlagMetadata,
 		value:     value,
@@ -95,7 +95,7 @@ func detailsOf(value any, details *of.EvaluationDetails) ofrepDetails {
 
 // evaluateOFREP evaluates the flag of the scenario through the client, with a default that differs from the expected
 // value, and returns what the SDK surfaces and that default.
-func evaluateOFREP(t *testing.T, client *of.Client, scen *ofrepScenario) (ofrepDetails, any) {
+func evaluateOFREP(t *testing.T, client *openfeature.Client, scen *ofrepScenario) (ofrepDetails, any) {
 	t.Helper()
 
 	ctx := ofrepEvaluationContext(scen.Context)
@@ -168,7 +168,7 @@ func wantOFREP(scen *ofrepScenario, fallback any) ofrepDetails {
 	body := scen.Body
 
 	if code, isErr := body["errorCode"].(string); isErr {
-		return ofrepDetails{value: fallback, reason: of.ErrorReason, errorCode: of.ErrorCode(code)}
+		return ofrepDetails{value: fallback, reason: openfeature.ErrorReason, errorCode: openfeature.ErrorCode(code)}
 	}
 
 	variant, _ := body["variant"].(string)
@@ -176,14 +176,14 @@ func wantOFREP(scen *ofrepScenario, fallback any) ofrepDetails {
 
 	value, hasValue := body["value"]
 	if !hasValue {
-		return ofrepDetails{value: fallback, variant: variant, reason: of.Reason(reason)}
+		return ofrepDetails{value: fallback, variant: variant, reason: openfeature.Reason(reason)}
 	}
 
 	if number, isNumber := value.(float64); isNumber && strings.HasSuffix(scen.Flag, "_integer") {
 		value = int64(number)
 	}
 
-	return ofrepDetails{value: value, variant: variant, reason: of.Reason(reason)}
+	return ofrepDetails{value: value, variant: variant, reason: openfeature.Reason(reason)}
 }
 
 func TestOFREPProviderScenarios(t *testing.T) {
@@ -197,9 +197,9 @@ func TestOFREPProviderScenarios(t *testing.T) {
 		return "X-API-Key", ofrepAPIKey
 	}))
 
-	require.NoError(t, of.SetNamedProviderAndWait(ofrepDomain, provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(ofrepDomain, provider))
 
-	client := of.NewClient(ofrepDomain)
+	client := openfeature.NewClient(ofrepDomain)
 	scenarios := loadOFREPScenarios(t)
 
 	var ran atomic.Int32

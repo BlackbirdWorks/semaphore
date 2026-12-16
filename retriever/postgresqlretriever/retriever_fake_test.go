@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
-	rr "github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
+	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -106,7 +106,7 @@ func TestRetriever_Retrieve_Fake(t *testing.T) {
 
 			srv.Inject(tt.fault)
 
-			r := rr.Retriever{URI: uriOf(srv), Table: tt.table, Columns: tt.columns}
+			r := postgresqlretriever.Retriever{URI: uriOf(srv), Table: tt.table, Columns: tt.columns}
 
 			require.NoError(t, r.Init(context.Background(), tt.flagset))
 			t.Cleanup(func() { assert.NoError(t, r.Shutdown(context.Background())) })
@@ -136,7 +136,7 @@ func TestRetriever_Lifecycle_Fake(t *testing.T) {
 	srv := pgfake.New(t)
 	srv.Set("", fakeTable, pgfake.JSON("a", `{}`))
 
-	r := rr.Retriever{URI: uriOf(srv), Table: fakeTable}
+	r := postgresqlretriever.Retriever{URI: uriOf(srv), Table: fakeTable}
 
 	assert.Equal(t, retriever.RetrieverNotReady, r.Status(), "before Init")
 	assert.Equal(t, "json", r.OutputFormat())
@@ -153,7 +153,7 @@ func TestRetriever_Lifecycle_Fake(t *testing.T) {
 	_, err = r.Retrieve(context.Background())
 	require.ErrorContains(t, err, "database connection pool is not initialized")
 
-	var none *rr.Retriever
+	var none *postgresqlretriever.Retriever
 
 	assert.Equal(t, retriever.RetrieverNotReady, none.Status(), "a nil retriever is not ready")
 }
@@ -163,7 +163,7 @@ func TestPoolRegistry_SharedPool_Fake(t *testing.T) {
 
 	srv := pgfake.New(t)
 	uri := uriOf(srv)
-	pools := rr.NewPoolRegistry()
+	pools := postgresqlretriever.NewPoolRegistry()
 
 	first, err := pools.GetPool(context.Background(), uri)
 	require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
 		pgfake.JSON("alpha", `{"count":1}`).InFlagset(secretFlagset),
 	)
 
-	r := rr.Retriever{
+	r := postgresqlretriever.Retriever{
 		URI:     uriOf(srv),
 		Table:   secretTable,
 		Columns: map[string]string{"flag_name": "name", "config": secretCol, colFlagset: colFlagset},

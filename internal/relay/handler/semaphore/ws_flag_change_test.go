@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -159,7 +159,7 @@ func Test_websocket_flag_change(t *testing.T) {
 				}
 			}()
 
-			ctrl := controller.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+			ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
 			e := http.NewServeMux()
 			e.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -274,7 +274,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 		}
 	}()
 
-	ctrl := controller.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+	ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
 	e := http.NewServeMux()
 	e.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -384,7 +384,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 		}
 	}()
 
-	ctrl := controller.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
+	ctrl := semaphore.NewWsFlagChange(websocketService, newDefaultFlagsetMgr())
 	e := http.NewServeMux()
 	e.Handle(getWsV1Route, helper.Handle(ctrl.LegacyHandler, false))
 
@@ -429,19 +429,19 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		handler        func(*controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error
+		handler        func(*semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error
 		wantFlag       string
 		wantAbsentFlag string
 	}{
 		{
 			name:           "handler",
-			handler:        func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
+			handler:        func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
 			wantFlag:       rightFlag,
 			wantAbsentFlag: wrongFlag,
 		},
 		{
 			name: "legacy handler",
-			handler: func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
+			handler: func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
 				return c.LegacyHandler
 			},
 			wantFlag:       rightFlag,
@@ -459,7 +459,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
-			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle("GET /ws", helper.Handle(tt.handler(ctrl), false))
 
@@ -556,31 +556,31 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		handler    func(*controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error
+		handler    func(*semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error
 		query      string
 		wantStatus int
 	}{
 		{
 			name:       "handler: no apiKey",
-			handler:    func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
+			handler:    func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "handler: apiKey not associated to a flagset",
-			handler:    func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
+			handler:    func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error { return c.Handler },
 			query:      "?apiKey=unknown",
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name: "legacy handler: no apiKey",
-			handler: func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
+			handler: func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
 				return c.LegacyHandler
 			},
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name: "legacy handler: apiKey not associated to a flagset",
-			handler: func(c *controller.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
+			handler: func(c *semaphore.WSFlagChange) func(http.ResponseWriter, *http.Request) error {
 				return c.LegacyHandler
 			},
 			query:      "?apiKey=unknown",
@@ -598,7 +598,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 				isDefault: false,
 				err:       errNoFlagSetAssociated,
 			}
-			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
 			e := http.NewServeMux()
 			e.Handle("GET /ws", helper.Handle(tt.handler(ctrl), false))
 
@@ -632,7 +632,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	defer func() { _ = websocketService.Close(context.Background()) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
-	ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
+	ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
 	mux := http.NewServeMux()
 	mux.Handle("GET /ws", helper.Handle(ctrl.Handler, false))
 
@@ -728,7 +728,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
-			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
+			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
 			ends := make(chan context.CancelFunc, 1)
 
 			mux := http.NewServeMux()
@@ -879,11 +879,11 @@ func (l recordingListener) Accept() (net.Conn, error) {
 // wsServer serves the handler on a listener that records the write deadlines, and returns a client connected to it
 // and a channel that is closed when the handler returned.
 func wsServer(
-	t *testing.T, svc stream.WebsocketService, recorder *deadlineRecorder, opts ...controller.WSOption,
+	t *testing.T, svc stream.WebsocketService, recorder *deadlineRecorder, opts ...semaphore.WSOption,
 ) (*websocket.Conn, <-chan struct{}) {
 	t.Helper()
 
-	ctrl := controller.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
+	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
 	finished := make(chan struct{})
 	mux := http.NewServeMux()
 
@@ -935,7 +935,7 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: tt.wantCount}
-			conn, _ := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
+			conn, _ := wsServer(t, svc, recorder, semaphore.WithPingInterval(tt.interval))
 
 			received, firstMsg := readFirstMessage(conn)
 
@@ -980,7 +980,7 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: -1, failWrites: tt.failWrites}
-			conn, finished := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
+			conn, finished := wsServer(t, svc, recorder, semaphore.WithPingInterval(tt.interval))
 
 			require.NoError(t, conn.Close())
 			<-finished

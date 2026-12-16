@@ -86,7 +86,7 @@ func Apply(transport *http.Transport, raw map[string]any, typed map[string]strin
 
 	err := optyaml.Decode(transport, raw, Policy(typed, root))
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return fmt.Errorf("decode http transport settings: %w", err)
 	}
 
 	return nil

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	gofeatureflag "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg"
-	of "github.com/open-feature/go-sdk/openfeature"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -172,13 +172,13 @@ func TestExtras_TrackingEvent(t *testing.T) {
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeRemote)
 	domain := t.Name()
-	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(domain, provider))
 
 	t.Cleanup(func() { shutdownProvider(t, provider) })
 
-	client := of.NewClient(domain)
-	evalCtx := of.NewEvaluationContext("go-user-1", map[string]any{attrEmail: "go@example.com", attrAge: 31})
-	details := of.NewTrackingEventDetails(99.77).Add("currencyCode", "USD").Add("items", 3)
+	client := openfeature.NewClient(domain)
+	evalCtx := openfeature.NewEvaluationContext("go-user-1", map[string]any{attrEmail: "go@example.com", attrAge: 31})
+	details := openfeature.NewTrackingEventDetails(99.77).Add("currencyCode", "USD").Add("items", 3)
 	started := time.Now()
 	checkout := fmt.Sprintf("go-checkout-%d", started.UnixNano())
 
@@ -213,14 +213,14 @@ func TestExtras_EvaluationEvent(t *testing.T) {
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeRemote)
 	domain := t.Name()
-	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(domain, provider))
 
 	t.Cleanup(func() { shutdownProvider(t, provider) })
 
-	client := of.NewClient(domain)
+	client := openfeature.NewClient(domain)
 	user := fmt.Sprintf("go-user-%d", time.Now().UnixNano())
 	value, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		of.NewEvaluationContext(user, map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext(user, map[string]any{attrTier: "vip"}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", value.Value)
 
@@ -243,18 +243,18 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 
 	provider := newExtrasProvider(t, env, gofeatureflag.EvaluationTypeInProcess)
 	domain := t.Name()
-	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(domain, provider))
 
 	t.Cleanup(func() { shutdownProvider(t, provider) })
 
-	client := of.NewClient(domain)
-	ctx := of.NewEvaluationContext("go-user-3", map[string]any{attrTier: "std"})
+	client := openfeature.NewClient(domain)
+	ctx := openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: "std"})
 
 	gotBool, err := client.BooleanValueDetails(t.Context(), "extras_bool", false, ctx)
 	require.NoError(t, err)
 	assert.True(t, gotBool.Value)
 	assert.Equal(t, "On", gotBool.Variant)
-	assert.Equal(t, of.StaticReason, gotBool.Reason)
+	assert.Equal(t, openfeature.StaticReason, gotBool.Reason)
 
 	gotString, err := client.StringValueDetails(t.Context(), "extras_string", "default", ctx)
 	require.NoError(t, err)
@@ -277,10 +277,10 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	assert.Equal(t, "config", gotObject.Variant)
 
 	vip, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		of.NewEvaluationContext("go-user-3", map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: "vip"}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", vip.Value)
-	assert.Equal(t, of.TargetingMatchReason, vip.Reason)
+	assert.Equal(t, openfeature.TargetingMatchReason, vip.Reason)
 
 	std, err := client.StringValueDetails(t.Context(), "extras_targeted", "default", ctx)
 	require.NoError(t, err)
@@ -289,7 +289,7 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	missing, err := client.StringValueDetails(t.Context(), "extras_missing", "default", ctx)
 	require.Error(t, err)
 	assert.Equal(t, "default", missing.Value)
-	assert.Equal(t, of.FlagNotFoundCode, missing.ErrorCode)
+	assert.Equal(t, openfeature.FlagNotFoundCode, missing.ErrorCode)
 }
 
 // TestExtras_FlagChange publishes a new generation of the flags and waits for the provider to tell the change (the
@@ -306,15 +306,15 @@ func TestExtras_FlagChange(t *testing.T) {
 	// the provider tells a change when it loads the configuration the first time, and for every new one
 	var changes atomic.Int32
 
-	client := of.NewClient(domain)
-	callback := func(of.EventDetails) { changes.Add(1) }
-	client.AddHandler(of.ProviderConfigChange, &callback)
+	client := openfeature.NewClient(domain)
+	callback := func(openfeature.EventDetails) { changes.Add(1) }
+	client.AddHandler(openfeature.ProviderConfigChange, &callback)
 
-	require.NoError(t, of.SetNamedProviderAndWait(domain, provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(domain, provider))
 
 	t.Cleanup(func() { shutdownProvider(t, provider) })
 
-	ctx := of.NewEvaluationContext("go-user-4", map[string]any{})
+	ctx := openfeature.NewEvaluationContext("go-user-4", map[string]any{})
 
 	require.Eventually(t, func() bool { return changes.Load() == 1 }, extrasWait, extrasPollEvery, "the first load")
 

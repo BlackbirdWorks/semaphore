@@ -289,7 +289,12 @@ func (r *run) checkBatch(ctx context.Context, ids []string, kind streamKind, res
 	r.out.sent = true // from here on, a lost reply may hide a write
 	r.mu.Unlock()
 
-	changed, err := r.writer.store.Put(ctx, &r.seg.ref, todo, kind == streamRemove)
+	write := r.writer.store.Add
+	if kind == streamRemove {
+		write = r.writer.store.Remove
+	}
+
+	changed, err := write(ctx, &r.seg.ref, todo)
 	if errors.Is(err, store.ErrNoUnlockedWrite) {
 		// a refusal, not a lost reply: nothing was sent, so there is nothing to announce or to call partial
 		r.mu.Lock()

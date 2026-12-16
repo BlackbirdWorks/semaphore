@@ -20,7 +20,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -283,7 +283,7 @@ func TestProviders_Start(t *testing.T) {
 	t.Run("off returns the context and a span that records nothing", func(t *testing.T) {
 		t.Parallel()
 
-		parent := tracenoop.Span{}
+		parent := noop.Span{}
 		ctx := trace.ContextWithSpan(t.Context(), parent)
 
 		got, span := tracing.Providers{}.Start(ctx, "scope", "name", trace.SpanKindInternal)

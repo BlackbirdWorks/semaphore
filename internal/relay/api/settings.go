@@ -7,7 +7,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // ServerMode is the mode the server runs in.
@@ -75,12 +75,12 @@ type Settings struct {
 	// Telemetry is the OpenTelemetry configuration.
 	Telemetry opentelemetry.Settings
 	// ValidateFlags are the body size limits of the validate flags endpoint.
-	ValidateFlags controller.ValidateFlagsLimits
+	ValidateFlags semaphore.ValidateFlagsLimits
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
-	// [controller.DefaultCollectorMaxBodyBytes].
+	// [semaphore.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
-	// [controller.DefaultCollectorMaxEvents].
+	// [semaphore.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
 	// WebsocketPingInterval is the period of the keep-alive pings of the websocket change stream; zero or less is the
 	// default of one second. Tests that need a stream no ping can reach set an hour.

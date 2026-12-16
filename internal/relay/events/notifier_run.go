@@ -13,6 +13,7 @@ import (
 
 // notifierName is the notifier name: the counters that survive the reloads, and its latest instance.
 type notifierName struct {
+	last   lastError
 	latest atomic.Pointer[notifierRun]
 	name   string
 	// handed counts the changes offered to an instance of the name, before they are queued or dropped.
@@ -25,7 +26,6 @@ type notifierName struct {
 	// droppedFull counts the changes a full queue refused, droppedCut the ones taken or left at a cut drain.
 	droppedFull atomic.Uint64
 	droppedCut  atomic.Uint64
-	last        lastError
 }
 
 // status reads the counters in a fixed order, each later one never below the earlier ones it is compared with

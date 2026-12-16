@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -94,15 +94,15 @@ func TestFlagConfigurationAPICtrl_Handler_DefaultMode(t *testing.T) {
 			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
 			flagsetManager := mock.NewDefault(t, &cfg)
 
-			ctrl := controller.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
+			ctrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
 
 			// read the request body from the file
 			requestBody, err := os.ReadFile(tt.requestBody)
 			require.NoError(t, err)
 
 			// Call the handler
-			out, handlerErr := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+			out, handlerErr := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 				RawBody: requestBody,
 			})
 			require.NoError(t, handlerErr)
@@ -201,15 +201,15 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				},
 			)
 
-			ctrl := controller.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
+			ctrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
 
 			// read the request body from the file
 			requestBody, err := os.ReadFile(tt.requestBody)
 			require.NoError(t, err)
 
 			// Call the handler, with the API key if provided
-			out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-				Request: controller.NewRequest(tt.apiKey, protocol.MIMEApplicationJSON),
+			out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+				Request: semaphore.NewRequest(tt.apiKey, protocol.MIMEApplicationJSON),
 				RawBody: requestBody,
 			})
 
@@ -302,9 +302,9 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			requestBody, metricsErr := os.ReadFile(tt.requestBody)
 			require.NoError(t, metricsErr)
 
-			ctrl := controller.NewAPIFlagConfiguration(tt.flagsetManager, metrics)
-			out, handlerErr := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-				Request: controller.NewRequest(tt.apiKey, protocol.MIMEApplicationJSON),
+			ctrl := semaphore.NewAPIFlagConfiguration(tt.flagsetManager, metrics)
+			out, handlerErr := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+				Request: semaphore.NewRequest(tt.apiKey, protocol.MIMEApplicationJSON),
 				RawBody: requestBody,
 			})
 
@@ -330,10 +330,10 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 	t.Parallel()
 
 	cfg := mock.LogExporter(mock.FileConfig(testdataDir + "/configuration_trackevents.yaml"))
-	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
 
-	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 		RawBody: []byte(`{}`),
 	})
 	require.NoError(t, err)
@@ -365,10 +365,10 @@ func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
 	t.Parallel()
 
 	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
 
-	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 		RawBody: []byte(`{"flags":["no-such-flag"]}`),
 	})
 	require.NoError(t, err)
@@ -382,10 +382,10 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	t.Parallel()
 
 	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := controller.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
 
-	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 		RawBody: []byte(`{not json`),
 	})
 	require.NoError(t, err)
@@ -394,7 +394,7 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	var got map[string]any
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
-	assert.Equal(t, controller.FlagConfigErrorInvalidRequest, got["errorCode"])
+	assert.Equal(t, semaphore.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
 }
@@ -517,10 +517,10 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := controller.NewAPIFlagConfiguration(&mock.Resolver{Set: tt.set}, &metric.Metrics{})
+			ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: tt.set}, &metric.Metrics{})
 
-			out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+			out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 				RawBody: []byte(`{}`),
 			})
 			require.NoError(t, err)
@@ -551,17 +551,17 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 		use:   map[string]segmentUse{"odd": {names: []string{betaFlag}}},
 	}}
 
-	ctrl := controller.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
 
-	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 		RawBody: []byte(`{}`),
 	})
 	require.NoError(t, err)
 
 	// the answer is encoded before its status is chosen: the failure is an error answer
 	assert.Equal(t, http.StatusInternalServerError, out.Status)
-	assert.Equal(t, controller.FlagConfigErrorRetrievingFlags, out.Body.ErrorCode)
+	assert.Equal(t, semaphore.FlagConfigErrorRetrievingFlags, out.Body.ErrorCode)
 
 	assert.Nil(t, out.Body.Flags)
 }
@@ -651,14 +651,14 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 				"/v1/feature/"+tt.flag+"/eval", strings.NewReader(body))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			req.SetPathValue("flagKey", tt.flag)
-			require.NoError(t, controller.NewFlagEval(manager, &metric.Metrics{}).Handler(rec, req))
+			require.NoError(t, semaphore.NewFlagEval(manager, &metric.Metrics{}).Handler(rec, req))
 			assertV1Status(t, tt.wantStatus, rec.Body.String())
 
 			all := httptest.NewRecorder()
 			allReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags",
 				strings.NewReader(`{"evaluationContext": {"key": "user"}}`))
 			allReq.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			require.NoError(t, controller.NewAllFlags(manager, &metric.Metrics{}).Handler(all, allReq))
+			require.NoError(t, semaphore.NewAllFlags(manager, &metric.Metrics{}).Handler(all, allReq))
 
 			var states struct {
 				Flags map[string]struct {

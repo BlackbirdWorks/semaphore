@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -725,14 +725,14 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 			t.Parallel()
 
 			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: tt.public}
-			ctrl := controller.NewCollectEvalData(
+			ctrl := semaphore.NewCollectEvalData(
 				publicResolver{set: set},
 				&metric.Metrics{},
-				controller.DefaultCollectorMaxEvents,
+				semaphore.DefaultCollectorMaxEvents,
 			)
 
-			out, err := ctrl.Handle(context.Background(), &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
+			out, err := ctrl.Handle(context.Background(), &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(body),
 			})
 			require.NoError(t, err)
 
@@ -827,15 +827,15 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 			t.Parallel()
 
 			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public, full: tt.full}
-			ctrl := controller.NewCollectEvalData(
+			ctrl := semaphore.NewCollectEvalData(
 				publicResolver{set: set},
 				&metric.Metrics{},
-				controller.DefaultCollectorMaxEvents,
+				semaphore.DefaultCollectorMaxEvents,
 			)
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
-			out, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{
-				Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
+			out, err := ctrl.Handle(requestContext(t, logger, "req-1"), &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON), RawBody: []byte(tt.body),
 			})
 			require.NoError(t, err)
 

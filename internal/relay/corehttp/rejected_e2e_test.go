@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -384,7 +384,7 @@ semaphore_object_status{state="stale"} %d
 				helpObjectAge, tt.wantAge,
 				tt.wantStates[0], tt.wantStates[1], tt.wantStates[2], tt.wantStates[3], tt.wantStates[4])
 
-			reg := prom.NewPedanticRegistry()
+			reg := prometheus.NewPedanticRegistry()
 			require.NoError(t, reg.Register(col))
 			require.NoError(t, testutil.GatherAndCompare(reg, strings.NewReader(want),
 				"semaphore_flag_rejected_total", "semaphore_flags_rejected", "semaphore_object_status",

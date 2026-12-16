@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/manifest"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -231,9 +231,9 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 
 	// the controllers
 	providers := s.tracingProviders()
-	traced := controller.WithTracing(providers)
-	cAllFlags := controller.NewAllFlags(s.flagSets(), s.services.Metrics, traced)
-	cFlagEval := controller.NewFlagEval(s.flagSets(), s.services.Metrics, traced)
+	traced := semaphore.WithTracing(providers)
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced)
 	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
@@ -243,14 +243,14 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		ofrep.WithConfigGate(s.configGate),
 		ofrep.WithTracing(providers),
 	)
-	cEvalDataCollector := controller.NewCollectEvalData(
+	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
 		WithLogEnabled(s.logger.Enabled)
-	cFlagChangeAPI := controller.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
-	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
-	cWsFlagChange := controller.NewWsFlagChange(
-		s.services.WebsocketService, s.flagSets(), controller.WithPingInterval(s.settings.WebsocketPingInterval))
-	cSSEFlagChange := controller.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
+	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
+	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
+	cWsFlagChange := semaphore.NewWsFlagChange(
+		s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval))
+	cSSEFlagChange := semaphore.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
 
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))
@@ -259,7 +259,7 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	routes.raw(op, "/v1/feature/{flagKey}/eval", helper.Handle(cFlagEval.Handler, debug), userAuth.HTTP())
 
 	collector := optionalKey(userAuth, operationCollector())
-	controller.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
+	semaphore.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
 	register(routes, collector, cEvalDataCollector.Handle, userAuth.Huma())
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
@@ -279,10 +279,10 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
-	controller.BodyOpts(configuration, s.readTimeout, 0)
+	semaphore.BodyOpts(configuration, s.readTimeout, 0)
 	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
 	setRequestBody(api, configuration.OperationID, jsonBody(api,
-		"List of flags to get the configuration from.", false, controller.FlagConfigurationRequest{}))
+		"List of flags to get the configuration from.", false, semaphore.FlagConfigurationRequest{}))
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
 	routes.raw(
@@ -328,9 +328,9 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	adminAuth := s.adminKeyAuth()
 	debug := s.settings.Debug
 
-	traced := controller.WithTracing(s.tracingProviders())
-	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics, traced)
-	cValidateFlags := controller.NewValidateFlags(
+	traced := semaphore.WithTracing(s.tracingProviders())
+	cRetrieverRefresh := semaphore.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics, traced)
+	cValidateFlags := semaphore.NewValidateFlags(
 		s.settings.Version, s.services.Metrics, s.settings.ValidateFlags, traced)
 	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics, traced)
 
@@ -350,9 +350,9 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	// call (the API document keeps describing them, the main listener registers the operations too).
 	s.addHealthRoutes(routes)
 
-	info := controller.NewInfo(s.services.MonitoringService)
+	info := semaphore.NewInfo(s.services.MonitoringService)
 
-	register(routes, operationInfo(), func(ctx context.Context, in *struct{}) (*controller.InfoOutput, error) {
+	register(routes, operationInfo(), func(ctx context.Context, in *struct{}) (*semaphore.InfoOutput, error) {
 		out, err := info.Handle(ctx, in)
 		if err != nil {
 			return nil, fmt.Errorf("info: %w", err)
@@ -409,7 +409,7 @@ func healthPaths() []string { return []string{"/health", "/livez", "/readyz", "/
 
 // addHealthRoutes registers the health and the probes: the routes that both listeners serve.
 func (s *Server) addHealthRoutes(routes *routeSet) {
-	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
+	register(routes, operationHealth(), semaphore.NewHealth(s.services.MonitoringService).Handle)
 	s.addProbeRoutes(routes)
 }
 
@@ -490,7 +490,7 @@ func documentedSettings() Settings { return Settings{Pprof: true, Swagger: true}
 // collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.
 func collectorLimit(configured int64) int64 {
 	if configured <= 0 {
-		return controller.DefaultCollectorMaxBodyBytes
+		return semaphore.DefaultCollectorMaxBodyBytes
 	}
 
 	return configured
@@ -500,7 +500,7 @@ func collectorLimit(configured int64) int64 {
 // not set.
 func collectorEventLimit(configured int) int {
 	if configured <= 0 {
-		return controller.DefaultCollectorMaxEvents
+		return semaphore.DefaultCollectorMaxEvents
 	}
 
 	return configured
@@ -534,7 +534,7 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 		source.now = time.Now
 	}
 
-	read := controller.NewUsageRead(source.readers, source.flags, source.now)
+	read := semaphore.NewUsageRead(source.readers, source.flags, source.now)
 
 	register(routes, operationUsageTotals(), read.Totals, adminAuth.Huma())
 	register(routes, operationUsageFlag(), read.Flag, adminAuth.Huma())

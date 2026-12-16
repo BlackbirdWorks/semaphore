@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -46,7 +46,7 @@ func TestAllFlags_UnencodableValueIsNotAnOKAnswer(t *testing.T) {
 	sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
 		return nanStates{FlagSet: engine}
 	})
-	ctrl := controller.NewAllFlags(sets, &metric.Metrics{})
+	ctrl := semaphore.NewAllFlags(sets, &metric.Metrics{})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags",
 		strings.NewReader(`{"evaluationContext":{"key":"u"}}`))
@@ -65,14 +65,14 @@ func TestFlagConfiguration_UnencodableFlagIsAnErrorAnswer(t *testing.T) {
 	t.Parallel()
 
 	set := &stubSet{flags: map[string]flagdef.Flag{"bad": stubFlag{}}}
-	ctrl := controller.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
 
-	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
-		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
+		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
 		RawBody: []byte(`{}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusInternalServerError, out.Status)
-	assert.Equal(t, controller.FlagConfigErrorRetrievingFlags, out.Body.ErrorCode)
+	assert.Equal(t, semaphore.FlagConfigErrorRetrievingFlags, out.Body.ErrorCode)
 	assert.Nil(t, out.Body.Flags)
 }

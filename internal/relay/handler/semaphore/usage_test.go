@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -78,7 +78,7 @@ func Test_flag_eval_Handler_CountsUsage(t *testing.T) {
 				http.MethodPost, "/v1/feature/"+tt.flagKey+"/eval", strings.NewReader(string(body)))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			req.SetPathValue("flagKey", tt.flagKey)
-			_ = controller.NewFlagEval(sets, metrics).Handler(httptest.NewRecorder(), req)
+			_ = semaphore.NewFlagEval(sets, metrics).Handler(httptest.NewRecorder(), req)
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))
 		})
@@ -129,7 +129,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(body))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			_ = controller.NewAllFlags(sets, metrics).Handler(httptest.NewRecorder(), req)
+			_ = semaphore.NewAllFlags(sets, metrics).Handler(httptest.NewRecorder(), req)
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))
 		})
@@ -162,25 +162,25 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 			path:   "/v1/feature/" + flagOnlyForAdmin + "/eval",
 			apiKey: unknownName,
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
-				return controller.NewFlagEval(sets, metrics).Handler
+				return semaphore.NewFlagEval(sets, metrics).Handler
 			},
 		},
 		{
 			name: "single evaluation, no key", path: "/v1/feature/" + flagOnlyForAdmin + "/eval",
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
-				return controller.NewFlagEval(sets, metrics).Handler
+				return semaphore.NewFlagEval(sets, metrics).Handler
 			},
 		},
 		{
 			name: "all flags, unknown key", path: "/v1/allflags", apiKey: unknownName,
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
-				return controller.NewAllFlags(sets, metrics).Handler
+				return semaphore.NewAllFlags(sets, metrics).Handler
 			},
 		},
 		{
 			name: "all flags, no key", path: "/v1/allflags",
 			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
-				return controller.NewAllFlags(sets, metrics).Handler
+				return semaphore.NewAllFlags(sets, metrics).Handler
 			},
 		},
 	}

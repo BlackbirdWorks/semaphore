@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
 	dto "github.com/prometheus/client_model/go"
@@ -60,129 +60,129 @@ const (
 type Metrics struct {
 	// series are the flags that the flag set generations hold, see [FlagSeries].
 	series                   seriesTable
-	flagNotFoundCounter      atomic.Pointer[prom.Counter]
-	flagConfigurationCounter prom.Counter
-	flagUpdateCounter        prom.Counter
-	getManifestCounter       prom.Counter
-	tlsReloadFailureCounter  prom.Counter
-	tlsCertExpiry            *prom.GaugeVec
-	httpPanics               *prom.CounterVec
+	flagNotFoundCounter      atomic.Pointer[prometheus.Counter]
+	flagConfigurationCounter prometheus.Counter
+	flagUpdateCounter        prometheus.Counter
+	getManifestCounter       prometheus.Counter
+	tlsReloadFailureCounter  prometheus.Counter
+	tlsCertExpiry            *prometheus.GaugeVec
+	httpPanics               *prometheus.CounterVec
 	requestLoggers           *logging.Stats
-	allFlagCounter           prom.Counter
-	bulkNotModifiedCounter   prom.Counter
-	flagDeleteCounter        prom.Counter
-	collectEvalDataCounter   prom.Counter
-	flagChange               prom.Counter
-	flagCreateCounter        prom.Counter
-	forceRefreshCounter      prom.Counter
-	typedMetadataCounter     prom.Counter
-	Registry                 *prom.Registry
-	allFlagCounterWithFlag   prom.CounterVec
-	validateFlagsCounterVec  prom.CounterVec
-	flagUpdateCounterVec     prom.CounterVec
-	flagDeleteCounterVec     prom.CounterVec
-	flagCreateCounterVec     prom.CounterVec
-	flagEvaluationCounter    prom.CounterVec
+	allFlagCounter           prometheus.Counter
+	bulkNotModifiedCounter   prometheus.Counter
+	flagDeleteCounter        prometheus.Counter
+	collectEvalDataCounter   prometheus.Counter
+	flagChange               prometheus.Counter
+	flagCreateCounter        prometheus.Counter
+	forceRefreshCounter      prometheus.Counter
+	typedMetadataCounter     prometheus.Counter
+	Registry                 *prometheus.Registry
+	allFlagCounterWithFlag   prometheus.CounterVec
+	validateFlagsCounterVec  prometheus.CounterVec
+	flagUpdateCounterVec     prometheus.CounterVec
+	flagDeleteCounterVec     prometheus.CounterVec
+	flagCreateCounterVec     prometheus.CounterVec
+	flagEvaluationCounter    prometheus.CounterVec
 	opts                     MetricsOpts
 }
 
 type metricCounters struct {
-	allFlagCounter           prom.Counter
-	bulkNotModifiedCounter   prom.Counter
-	collectEvalDataCounter   prom.Counter
-	flagChange               prom.Counter
-	flagCreateCounter        prom.Counter
-	flagDeleteCounter        prom.Counter
-	flagUpdateCounter        prom.Counter
-	forceRefreshCounter      prom.Counter
-	typedMetadataCounter     prom.Counter
-	flagConfigurationCounter prom.Counter
-	getManifestCounter       prom.Counter
-	tlsReloadFailureCounter  prom.Counter
+	allFlagCounter           prometheus.Counter
+	bulkNotModifiedCounter   prometheus.Counter
+	collectEvalDataCounter   prometheus.Counter
+	flagChange               prometheus.Counter
+	flagCreateCounter        prometheus.Counter
+	flagDeleteCounter        prometheus.Counter
+	flagUpdateCounter        prometheus.Counter
+	forceRefreshCounter      prometheus.Counter
+	typedMetadataCounter     prometheus.Counter
+	flagConfigurationCounter prometheus.Counter
+	getManifestCounter       prometheus.Counter
+	tlsReloadFailureCounter  prometheus.Counter
 }
 
 type metricCounterVecs struct {
-	flagEvaluationCounter   *prom.CounterVec
-	allFlagCounterWithFlag  *prom.CounterVec
-	flagUpdateCounterVec    *prom.CounterVec
-	flagDeleteCounterVec    *prom.CounterVec
-	flagCreateCounterVec    *prom.CounterVec
-	validateFlagsCounterVec *prom.CounterVec
-	tlsCertExpiry           *prom.GaugeVec
-	httpPanics              *prom.CounterVec
+	flagEvaluationCounter   *prometheus.CounterVec
+	allFlagCounterWithFlag  *prometheus.CounterVec
+	flagUpdateCounterVec    *prometheus.CounterVec
+	flagDeleteCounterVec    *prometheus.CounterVec
+	flagCreateCounterVec    *prometheus.CounterVec
+	validateFlagsCounterVec *prometheus.CounterVec
+	tlsCertExpiry           *prometheus.GaugeVec
+	httpPanics              *prometheus.CounterVec
 }
 
 func newMetricCounters() metricCounters {
 	return metricCounters{
 		// counts the number of call to the all flag endpoint
-		allFlagCounter: prom.NewCounter(prom.CounterOpts{
+		allFlagCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "all_flag_evaluations_total",
 			Help:      "Counter events for number of all flags requests.",
 			Subsystem: SubSystem,
 		}),
 		// counts the bulk requests that were answered 304 without evaluating a flag
-		bulkNotModifiedCounter: prom.NewCounter(prom.CounterOpts{
+		bulkNotModifiedCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "all_flag_not_modified_total",
 			Help:      "Counter of the bulk requests answered 304 from the remembered tag, with no flag evaluated.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of tracking events collected through the API
-		collectEvalDataCounter: prom.NewCounter(prom.CounterOpts{
+		collectEvalDataCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "collect_eval_data_total",
 			Help:      "Counter events for data collector.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of flag changes (create, update, delete) from your configuration
-		flagChange: prom.NewCounter(prom.CounterOpts{
+		flagChange: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "flag_changes_total",
 			Help:      "Counter that counts the number of flag changes.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of new flag created from your configuration
-		flagCreateCounter: prom.NewCounter(prom.CounterOpts{
+		flagCreateCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "flag_create_total",
 			Help:      "Counter that counts the number of flag created.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of flag deleted from your configuration
-		flagDeleteCounter: prom.NewCounter(prom.CounterOpts{
+		flagDeleteCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "flag_delete_total",
 			Help:      "Counter that counts the number of flag deleted.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of flag updated from your configuration
-		flagUpdateCounter: prom.NewCounter(prom.CounterOpts{
+		flagUpdateCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "flag_update_total",
 			Help:      "Counter that counts the number of flag updated.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of flag updated from your configuration
-		forceRefreshCounter: prom.NewCounter(prom.CounterOpts{
+		forceRefreshCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "force_refresh_total",
 			Help:      "Counter that counts the number of force refresh.",
 			Subsystem: SubSystem,
 		}),
 		// counts the OFREP single answers whose metadata was sent from typed fields
-		typedMetadataCounter: prom.NewCounter(prom.CounterOpts{
+		typedMetadataCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "ofrep_typed_metadata_answers_total",
 			Help: "Counter of the OFREP single answers whose metadata is sent from typed fields " +
 				"(a flag with no metadata of its own) and not from a map.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of call to the flag configuration endpoint
-		flagConfigurationCounter: prom.NewCounter(prom.CounterOpts{
+		flagConfigurationCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "flag_configuration_total",
 			Help:      "Counter events for number of configuration api requests.",
 			Subsystem: SubSystem,
 		}),
 		// counts the TLS certificate reloads that failed
-		tlsReloadFailureCounter: prom.NewCounter(prom.CounterOpts{
+		tlsReloadFailureCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "tls_certificate_reload_failures_total",
 			Help:      "Counter of the reloads of a listener certificate that failed, the last good one stays in use.",
 			Subsystem: SubSystem,
 		}),
 		// counts the number of calls to the manifest endpoint
-		getManifestCounter: prom.NewCounter(prom.CounterOpts{
+		getManifestCounter: prometheus.NewCounter(prometheus.CounterOpts{
 			Name:      "get_manifest_total",
 			Help:      "Counter events for number of getManifest api requests.",
 			Subsystem: SubSystem,
@@ -193,7 +193,7 @@ func newMetricCounters() metricCounters {
 func newMetricCounterVecs() metricCounterVecs {
 	return metricCounterVecs{
 		// the end of the certificate each TLS listener serves
-		tlsCertExpiry: prom.NewGaugeVec(prom.GaugeOpts{
+		tlsCertExpiry: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name:      "tls_certificate_expiry_timestamp_seconds",
 			Help:      "End of the validity of the certificate a TLS listener serves, in Unix seconds.",
 			Subsystem: SubSystem,
@@ -201,37 +201,37 @@ func newMetricCounterVecs() metricCounterVecs {
 		// the panics of a request that the relay recovered, by listener
 		httpPanics: newHTTPPanics(),
 		// counts the number of flag evaluations
-		flagEvaluationCounter: prom.NewCounterVec(prom.CounterOpts{
+		flagEvaluationCounter: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "flag_evaluations_total",
 			Help:      "Counter events for number of flag evaluation.",
 			Subsystem: SubSystem,
 		}, []string{flagNameLabel}),
 		// counts the number of bulk evaluations along with flag
-		allFlagCounterWithFlag: prom.NewCounterVec(prom.CounterOpts{
+		allFlagCounterWithFlag: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "all_flags_evaluations_with_flag_total",
 			Help:      "Counter events for all flags bulk evaluations with individual flag names",
 			Subsystem: SubSystem,
 		}, []string{flagNameLabel}),
 		// counts the number of update per flag
-		flagUpdateCounterVec: prom.NewCounterVec(prom.CounterOpts{
+		flagUpdateCounterVec: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "flag_update_by_flag_total",
 			Help:      "Counter events for number of update per flag.",
 			Subsystem: SubSystem,
 		}, []string{flagNameLabel}),
 		// counts the number of delete per flag
-		flagDeleteCounterVec: prom.NewCounterVec(prom.CounterOpts{
+		flagDeleteCounterVec: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "flag_delete_by_flag_total",
 			Help:      "Counter events for number of delete per flag.",
 			Subsystem: SubSystem,
 		}, []string{flagNameLabel}),
 		// flagCreateCounterVec counts the number of create per flag
-		flagCreateCounterVec: prom.NewCounterVec(prom.CounterOpts{
+		flagCreateCounterVec: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "flag_create_by_flag_total",
 			Help:      "Counter events for number of create per flag.",
 			Subsystem: SubSystem,
 		}, []string{flagNameLabel}),
 		// counts the number of call to the validate flags endpoint per outcome
-		validateFlagsCounterVec: prom.NewCounterVec(prom.CounterOpts{
+		validateFlagsCounterVec: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name:      "validate_flags_total",
 			Help:      "Counter events for number of calls to the validate flags endpoint, per outcome.",
 			Subsystem: SubSystem,
@@ -240,12 +240,12 @@ func newMetricCounterVecs() metricCounterVecs {
 }
 
 func registerMetricCollectors(
-	reg *prom.Registry,
+	reg *prometheus.Registry,
 	counters *metricCounters,
 	counterVecs metricCounterVecs,
 	version string,
 ) error {
-	metricToRegister := []prom.Collector{
+	metricToRegister := []prometheus.Collector{
 		counterVecs.flagEvaluationCounter,
 		counters.allFlagCounter,
 		counters.bulkNotModifiedCounter,
@@ -294,7 +294,7 @@ func NewMetrics(opts ...MetricsOpts) (*Metrics, error) {
 		metricsOpts = &opts[0]
 	}
 
-	customRegistry := prom.NewRegistry()
+	customRegistry := prometheus.NewRegistry()
 	counters := newMetricCounters()
 	counterVecs := newMetricCounterVecs()
 
@@ -445,7 +445,7 @@ func (m *Metrics) IncTLSReloadFailure() {
 // SetTLSCertificateExpiry records the end of the validity of the certificate that the named listener serves.
 func (m *Metrics) SetTLSCertificateExpiry(listener string, notAfter time.Time) {
 	if m.tlsCertExpiry != nil {
-		m.tlsCertExpiry.With(prom.Labels{labelListener: listener}).Set(float64(notAfter.Unix()))
+		m.tlsCertExpiry.With(prometheus.Labels{labelListener: listener}).Set(float64(notAfter.Unix()))
 	}
 }
 
@@ -466,7 +466,7 @@ func (m *Metrics) IncHTTPPanic(listener string) {
 // (ValidateFlagsOutcomeValid, ValidateFlagsOutcomeInvalid or ValidateFlagsOutcomeError).
 func (m *Metrics) IncValidateFlags(outcome string) {
 	if m.validateFlagsCounterVec.MetricVec != nil {
-		m.validateFlagsCounterVec.With(prom.Labels{outcomeLabel: outcome}).Inc()
+		m.validateFlagsCounterVec.With(prometheus.Labels{outcomeLabel: outcome}).Inc()
 	}
 }
 
@@ -480,7 +480,7 @@ func (m *Metrics) IncCollectEvalData(numberEvents float64) {
 // IncFlagUpdated is incrementing the counters when a flag is updated.
 func (m *Metrics) IncFlagUpdated(flagName string) {
 	if m.flagUpdateCounterVec.MetricVec != nil {
-		m.flagUpdateCounterVec.With(prom.Labels{flagNameLabel: flagName}).Inc()
+		m.flagUpdateCounterVec.With(prometheus.Labels{flagNameLabel: flagName}).Inc()
 		m.flagUpdateCounter.Inc()
 	}
 }
@@ -488,7 +488,7 @@ func (m *Metrics) IncFlagUpdated(flagName string) {
 // IncFlagDeleted is incrementing the counters when a flag is deleted.
 func (m *Metrics) IncFlagDeleted(flagName string) {
 	if m.flagDeleteCounterVec.MetricVec != nil {
-		m.flagDeleteCounterVec.With(prom.Labels{flagNameLabel: flagName}).Inc()
+		m.flagDeleteCounterVec.With(prometheus.Labels{flagNameLabel: flagName}).Inc()
 		m.flagDeleteCounter.Inc()
 	}
 }
@@ -496,7 +496,7 @@ func (m *Metrics) IncFlagDeleted(flagName string) {
 // IncFlagCreated is incrementing the counters when a flag is created.
 func (m *Metrics) IncFlagCreated(flagName string) {
 	if m.flagCreateCounterVec.MetricVec != nil {
-		m.flagCreateCounterVec.With(prom.Labels{flagNameLabel: flagName}).Inc()
+		m.flagCreateCounterVec.With(prometheus.Labels{flagNameLabel: flagName}).Inc()
 		m.flagCreateCounter.Inc()
 	}
 }
@@ -541,7 +541,7 @@ func (m *Metrics) Gatherer(exposeLegacy bool) MetricsGatherer {
 // each family of the SubSystem, a copy named with the LegacySubSystem prefix. Both names carry the values of the
 // same collection.
 type MetricsGatherer struct {
-	source       prom.Gatherer
+	source       prometheus.Gatherer
 	exposeLegacy bool
 }
 
@@ -611,5 +611,5 @@ func versionOptions(version string) []versioncollector.Option {
 		return nil
 	}
 
-	return []versioncollector.Option{versioncollector.WithExtraConstLabels(prom.Labels{"version": version})}
+	return []versioncollector.Option{versioncollector.WithExtraConstLabels(prometheus.Labels{"version": version})}
 }

@@ -80,69 +80,37 @@ func fromEvaluation(evaluatedAt time.Time, key string, evaluationCtx ffcontext.C
 		resolutionDetails.Metadata = resolutionDetails.OwnedMetadata()
 	}
 
-	// if the flag is disabled, we are ignoring it.
-	if resolutionDetails.Reason == flagdef.ReasonDisabled {
-		return FlagState{
-			Value:         nil,
-			Timestamp:     evaluatedAt.Unix(),
-			VariationType: "",
-			TrackEvents:   currentFlag.IsTrackEvents(),
-			Failed:        resolutionDetails.ErrorCode != "",
-			ErrorCode:     resolutionDetails.ErrorCode,
-			ErrorDetails:  resolutionDetails.ErrorMessage,
-			Reason:        resolutionDetails.Reason,
-			Metadata:      resolutionDetails.Metadata,
-			SegmentStatus: resolutionDetails.SegmentStatus,
-		}
+	state := FlagState{
+		Value:         nil,
+		Timestamp:     evaluatedAt.Unix(),
+		VariationType: "",
+		TrackEvents:   currentFlag.IsTrackEvents(),
+		Failed:        resolutionDetails.ErrorCode != "",
+		ErrorCode:     resolutionDetails.ErrorCode,
+		ErrorDetails:  resolutionDetails.ErrorMessage,
+		Reason:        resolutionDetails.Reason,
+		Metadata:      resolutionDetails.Metadata,
+		SegmentStatus: resolutionDetails.SegmentStatus,
 	}
 
-	if resolutionDetails.Reason == flagdef.ReasonError {
-		return FlagState{
-			Value:         nil,
-			Timestamp:     evaluatedAt.Unix(),
-			VariationType: "",
-			TrackEvents:   currentFlag.IsTrackEvents(),
-			Failed:        resolutionDetails.ErrorCode != "",
-			ErrorCode:     resolutionDetails.ErrorCode,
-			ErrorDetails:  resolutionDetails.ErrorMessage,
-			Reason:        resolutionDetails.Reason,
-			Metadata:      resolutionDetails.Metadata,
-			SegmentStatus: resolutionDetails.SegmentStatus,
-		}
+	// if the flag is disabled, we are ignoring it.
+	if resolutionDetails.Reason == flagdef.ReasonDisabled || resolutionDetails.Reason == flagdef.ReasonError {
+		return state
 	}
 
 	switch v := flagValue; v.(type) {
 	case int, int64, uint64, float64, bool, string, []any, map[string]any:
-		return FlagState{
-			Value:         v,
-			Timestamp:     evaluatedAt.Unix(),
-			VariationType: resolutionDetails.Variant,
-			TrackEvents:   currentFlag.IsTrackEvents(),
-			Failed:        resolutionDetails.ErrorCode != "",
-			ErrorCode:     resolutionDetails.ErrorCode,
-			ErrorDetails:  resolutionDetails.ErrorMessage,
-			Reason:        resolutionDetails.Reason,
-			Metadata:      resolutionDetails.Metadata,
-			SegmentStatus: resolutionDetails.SegmentStatus,
-		}
-
+		state.Value = v
+		state.VariationType = resolutionDetails.Variant
 	default:
-		defaultVariationName := flagdef.VariationSDKDefault
-		defaultVariationValue := currentFlag.GetVariationValue(defaultVariationName)
-
-		return FlagState{
-			Value:         defaultVariationValue,
-			Timestamp:     evaluatedAt.Unix(),
-			VariationType: defaultVariationName,
-			TrackEvents:   currentFlag.IsTrackEvents(),
-			Failed:        true,
-			ErrorCode:     flagdef.ErrorCodeTypeMismatch,
-			ErrorDetails:  resolutionDetails.ErrorMessage,
-			Reason:        flagdef.ReasonError,
-			Metadata:      resolutionDetails.Metadata,
-			SegmentStatus: resolutionDetails.SegmentStatus,
-		}
+		state.VariationType = flagdef.VariationSDKDefault
+		state.Value = currentFlag.GetVariationValue(state.VariationType)
+		state.Failed = true
+		state.ErrorCode = flagdef.ErrorCodeTypeMismatch
+		state.Reason = flagdef.ReasonError
 	}
+
+	return state
 }
 
 // statusValue is the name of a reported status as a value of the metadata: a constant for each, so putting it in the
