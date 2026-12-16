@@ -475,12 +475,11 @@ func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
 	<-entered
 
 	// the client sends the next command while it waits, and the release comes after the watcher has read it
-	const ping = "*1\r\n$4\r\nPING\r\n"
 
-	_, err = io.WriteString(conn, ping)
+	_, err = io.WriteString(conn, pingWire)
 	require.NoError(t, err)
 
-	for seen := 0; seen < len(ping); {
+	for seen := 0; seen < len(pingWire); {
 		seen += <-stub.Pipelined()
 	}
 
