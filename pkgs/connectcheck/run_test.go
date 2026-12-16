@@ -176,7 +176,7 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 			connectcheck.Run(logged(buf), []connectcheck.Target{{
 				Name: "c", Kind: kindValkey, Endpoint: "h:1", Bound: 100 * time.Millisecond,
 				RetryEvery: time.Millisecond,
-				Settled: func() { settled++ },
+				Settled:    func() { settled++ },
 				Check: func(context.Context) error {
 					tries++
 					if tt.refusals < 0 || tries <= tt.refusals {
