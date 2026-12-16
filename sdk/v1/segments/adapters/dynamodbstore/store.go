@@ -111,8 +111,13 @@ func New(client API, table string) (*Store, error) {
 	return out, nil
 }
 
-// Put implements [store.Store]: this store has no write without a lock, so a streamed write is
+// Add implements [store.Store]: this store has no write without a lock, so a streamed write is
 // [store.ErrNoUnlockedWrite].
-func (*Store) Put(context.Context, *store.Ref, []string, bool) (int64, error) {
+func (*Store) Add(context.Context, *store.Ref, []string) (int64, error) {
+	return 0, store.ErrNoUnlockedWrite
+}
+
+// Remove implements [store.Store]: like [Store.Add], it is [store.ErrNoUnlockedWrite].
+func (*Store) Remove(context.Context, *store.Ref, []string) (int64, error) {
 	return 0, store.ErrNoUnlockedWrite
 }

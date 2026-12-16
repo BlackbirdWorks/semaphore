@@ -28,10 +28,10 @@ func mutatingMethods() []string {
 
 // lockFreeMethods are the methods of the port that take no lease, by design: they read, or they are the lock itself
 // (Lock takes it, Renew pushes it for the token that holds it, Unlock compares the token), or they only judge a plan,
-// or they are Put, the write of a streamed call, which holds no lock while its batches run.
+// or they are Add and Remove, the write of a streamed call, which holds no lock while its batches run.
 func lockFreeMethods() []string {
 	return []string{
-		"Check", "Concurrency", "Contains", "Count", "Lock", "Meta", "Put", "Renew", "Scan", "Unlock", "Value",
+		"Add", "Check", "Concurrency", "Contains", "Count", "Lock", "Meta", "Remove", "Renew", "Scan", "Unlock", "Value",
 	}
 }
 

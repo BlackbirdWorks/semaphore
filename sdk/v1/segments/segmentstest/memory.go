@@ -685,8 +685,18 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	return meta, meta.Version > 0, nil
 }
 
-// Put implements [store.Store]: it changes the members with no check of the lock.
-func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
+// Add implements [store.Store]: it adds the members with no check of the lock.
+func (m *Memory) Add(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return m.put(ctx, ref, ids, false)
+}
+
+// Remove implements [store.Store]: it removes the members with no check of the lock.
+func (m *Memory) Remove(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return m.put(ctx, ref, ids, true)
+}
+
+// put does the write of [Store.Add] and [Store.Remove]: it changes the members with no check of the lock.
+func (m *Memory) put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

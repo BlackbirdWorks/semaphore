@@ -507,9 +507,19 @@ func (s *Store) Meta(ctx context.Context, key string) (store.Meta, bool, error) 
 	}, true, nil
 }
 
-// Put implements [store.Store]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check
+// Add implements [store.Store]: it adds the members with no check of the lock.
+func (s *Store) Add(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return s.put(ctx, ref, ids, false)
+}
+
+// Remove implements [store.Store]: it removes the members with no check of the lock.
+func (s *Store) Remove(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return s.put(ctx, ref, ids, true)
+}
+
+// put does the write of [Store.Add] and [Store.Remove]: SADD or SREM of the ids, or the creation or removal of the member keys, with no check
 // of the lock.
-func (s *Store) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
+func (s *Store) put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
 	}
