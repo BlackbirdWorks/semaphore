@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -137,7 +137,7 @@ func Test_all_flag_Handler_DefaultMode(t *testing.T) {
 			cfg := mock.LogExporter(mock.FileConfig(tt.args.configFlagsLocation))
 			flagsetManager := mock.NewDefault(t, &cfg)
 
-			ctrl := controller.NewAllFlags(flagsetManager, &metric.Metrics{})
+			ctrl := semaphore.NewAllFlags(flagsetManager, &metric.Metrics{})
 			rec := httptest.NewRecorder()
 
 			// read wantBody request file
@@ -268,7 +268,7 @@ func Test_all_flag_Handler_FlagsetMode(t *testing.T) {
 				},
 			)
 
-			ctrl := controller.NewAllFlags(flagsetManager, &metric.Metrics{})
+			ctrl := semaphore.NewAllFlags(flagsetManager, &metric.Metrics{})
 			rec := httptest.NewRecorder()
 
 			// read wantBody request file

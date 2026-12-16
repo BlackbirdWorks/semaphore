@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	valkeygo "github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
@@ -20,7 +20,7 @@ import (
 // seeder writes what the exporter writes: hour and day buckets, and the last use with GT.
 type seeder struct {
 	tb     testing.TB
-	client valkeygo.Client
+	client valkey.Client
 	keys   layout.Layout
 }
 
@@ -51,7 +51,7 @@ func failed(err error) error {
 // fakeServer is a fake Valkey server and a client of it.
 type fakeServer struct {
 	store  *valkeyfake.Store
-	client valkeygo.Client
+	client valkey.Client
 }
 
 func newFake(t *testing.T) fakeServer {
@@ -59,7 +59,7 @@ func newFake(t *testing.T) fakeServer {
 
 	fake := valkeyfake.Start(t, now)
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)

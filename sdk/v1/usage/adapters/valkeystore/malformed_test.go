@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	valkeygo "github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
@@ -24,7 +24,7 @@ const (
 func storeOn(t *testing.T, reply, prefix string) *valkeystore.Store {
 	t.Helper()
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{respfake.Serve(t, respfake.HelloRESP3, reply)}, DisableCache: true, DisableRetry: true,
 		ForceSingleClient: true, DisableAutoPipelining: true,
 	})

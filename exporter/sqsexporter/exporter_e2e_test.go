@@ -15,7 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +37,7 @@ func createQueue(t *testing.T, client *sqs.Client) string {
 		t.Context(),
 		&sqs.CreateQueueInput{
 			QueueName:  aws.String(gopherstack.UniqueName(t, "queue")),
-			Attributes: map[string]string{string(sqstypes.QueueAttributeNameVisibilityTimeout): "2"},
+			Attributes: map[string]string{string(types.QueueAttributeNameVisibilityTimeout): "2"},
 		},
 	)
 	require.NoError(t, err)
@@ -131,7 +131,7 @@ func receiveOnce(calls *gopherstack.Calls, client *sqs.Client, queueURL string) 
 }
 
 // parseReceived decodes the event and the emitter attribute of a message.
-func parseReceived(t *testing.T, msg *sqstypes.Message) received {
+func parseReceived(t *testing.T, msg *types.Message) received {
 	t.Helper()
 
 	var e *exporter.FeatureEvent
@@ -146,7 +146,7 @@ func parseReceived(t *testing.T, msg *sqstypes.Message) received {
 }
 
 // deleteOne deletes a message. An error carries the code of the API error and not its text.
-func deleteOne(calls *gopherstack.Calls, client *sqs.Client, queueURL string, msg *sqstypes.Message) error {
+func deleteOne(calls *gopherstack.Calls, client *sqs.Client, queueURL string, msg *types.Message) error {
 	err := calls.Do("DeleteMessage", func(ctx context.Context) error {
 		_, delErr := client.DeleteMessage(
 			ctx,
@@ -286,7 +286,7 @@ func TestE2E_Export_FifoQueue(t *testing.T) {
 	client := sqs.NewFromConfig(cfg)
 	out, err := client.CreateQueue(t.Context(), &sqs.CreateQueueInput{
 		QueueName:  aws.String(gopherstack.UniqueName(t, "fifo") + ".fifo"),
-		Attributes: map[string]string{string(sqstypes.QueueAttributeNameFifoQueue): "true"},
+		Attributes: map[string]string{string(types.QueueAttributeNameFifoQueue): "true"},
 	})
 	require.NoError(t, err)
 	// The exporter sets neither MessageGroupId nor deduplication id: AWS rejects such messages on a

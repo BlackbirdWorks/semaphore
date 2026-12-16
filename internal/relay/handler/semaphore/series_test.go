@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -52,7 +52,7 @@ func Test_flag_eval_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			flagEval := controller.NewFlagEval(sets, metrics)
+			flagEval := semaphore.NewFlagEval(sets, metrics)
 
 			body, err := os.ReadFile(testdataDir + flagEvalValidRequest)
 			require.NoError(t, err)
@@ -95,7 +95,7 @@ func Test_all_flag_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
 			require.NoError(t, err)
 
-			ctrl := controller.NewAllFlags(sets, metrics)
+			ctrl := semaphore.NewAllFlags(sets, metrics)
 
 			body, err := os.ReadFile(testdataDir + "/all_flags/valid_request.json")
 			require.NoError(t, err)

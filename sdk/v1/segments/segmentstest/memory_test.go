@@ -302,7 +302,7 @@ func TestMemory_Writes(t *testing.T) {
 	mem := segmentstest.NewMemory()
 	ref := &store.Ref{Name: segName, Key: "k", Layout: store.LayoutSet}
 
-	_, err := mem.Put(t.Context(), ref, []string{"a"}, false)
+	_, err := mem.Add(t.Context(), ref, []string{"a"})
 	require.NoError(t, err)
 
 	_, err = mem.Contains(t.Context(), ref, []string{"a"})
@@ -314,7 +314,11 @@ func TestMemory_Writes(t *testing.T) {
 // lockedOnly is a store that cannot write without a lock.
 type lockedOnly struct{ *segmentstest.Memory }
 
-func (lockedOnly) Put(context.Context, *store.Ref, []string, bool) (int64, error) {
+func (lockedOnly) Add(context.Context, *store.Ref, []string) (int64, error) {
+	return 0, store.ErrNoUnlockedWrite
+}
+
+func (lockedOnly) Remove(context.Context, *store.Ref, []string) (int64, error) {
 	return 0, store.ErrNoUnlockedWrite
 }
 

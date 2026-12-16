@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,7 +23,7 @@ const (
 func gatherAll(t *testing.T, status *metric.FlagSourceStatus) map[string][]float64 {
 	t.Helper()
 
-	reg := prom.NewRegistry()
+	reg := prometheus.NewRegistry()
 	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return *status })
 	require.NoError(t, err)
 
@@ -122,7 +122,7 @@ semaphore_flagsource_state_restore_total{result="restored"} 0
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reg := prom.NewRegistry()
+			reg := prometheus.NewRegistry()
 			_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus {
 				return metric.FlagSourceStatus{State: tt.state}
 			})
@@ -136,7 +136,7 @@ semaphore_flagsource_state_restore_total{result="restored"} 0
 func TestFlagSource_Register_Twice(t *testing.T) {
 	t.Parallel()
 
-	reg := prom.NewRegistry()
+	reg := prometheus.NewRegistry()
 	status := func() metric.FlagSourceStatus { return metric.FlagSourceStatus{} }
 
 	_, err := metric.NewFlagSource(reg, status)

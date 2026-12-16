@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -94,8 +94,8 @@ type namesOnly struct{ names map[string]bool }
 
 var fqName = regexp.MustCompile(`fqName: "([^"]+)"`)
 
-func (n *namesOnly) Register(c prom.Collector) error {
-	descs := make(chan *prom.Desc, 64)
+func (n *namesOnly) Register(c prometheus.Collector) error {
+	descs := make(chan *prometheus.Desc, 64)
 
 	go func() {
 		c.Describe(descs)
@@ -111,13 +111,13 @@ func (n *namesOnly) Register(c prom.Collector) error {
 	return nil
 }
 
-func (n *namesOnly) MustRegister(cs ...prom.Collector) {
+func (n *namesOnly) MustRegister(cs ...prometheus.Collector) {
 	for _, c := range cs {
 		_ = n.Register(c)
 	}
 }
 
-func (*namesOnly) Unregister(prom.Collector) bool { return false }
+func (*namesOnly) Unregister(prometheus.Collector) bool { return false }
 
 // metricNames returns the names of the metrics that the relay registers for the flag sources: the reader, the S3
 // requests and the status of the configuration.

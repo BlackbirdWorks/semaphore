@@ -4,15 +4,15 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // registerRequestLoggers registers the counter of the request loggers that the logging middleware built, read from
 // stats whenever the metrics are scraped. The figure rises on the first request-logger lookup of a request (code that
 // asks for the logger to write a record, or to enrich it); a request that never asks builds none. The access log line
 // is written through a handler of its own, so it does not count.
-func registerRequestLoggers(reg *prom.Registry, stats *logging.Stats) error {
-	err := reg.Register(prom.NewCounterFunc(prom.CounterOpts{
+func registerRequestLoggers(reg *prometheus.Registry, stats *logging.Stats) error {
+	err := reg.Register(prometheus.NewCounterFunc(prometheus.CounterOpts{
 		Name:      "http_request_loggers_built_total",
 		Help:      "Request loggers that the relay built: one per request whose code asked for its request logger.",
 		Subsystem: SubSystem,

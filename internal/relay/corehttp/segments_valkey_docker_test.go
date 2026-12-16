@@ -31,7 +31,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -146,7 +146,7 @@ func (o *outage) accept() {
 func startValkey(tb testing.TB) *valkeyStore {
 	tb.Helper()
 
-	container, err := testcontainerredis.Run(tb.Context(), valkeyImage)
+	container, err := redis.Run(tb.Context(), valkeyImage)
 	testcontainers.CleanupContainer(tb, container)
 	require.NoError(tb, err)
 

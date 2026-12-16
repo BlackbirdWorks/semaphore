@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -186,7 +186,7 @@ func declaredFamilies(t *testing.T) ([]string, map[string][]string) {
 
 	declared := map[string][]string{}
 
-	descs := make(chan *prom.Desc, 64)
+	descs := make(chan *prometheus.Desc, 64)
 
 	go func() {
 		corehttp.NewSegmentCollector(fixedStatus{status: &relaycore.Status{}}).Describe(descs)
@@ -240,7 +240,7 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 
 	page := string(raw)
 
-	reg := prom.NewPedanticRegistry()
+	reg := prometheus.NewPedanticRegistry()
 	require.NoError(t, reg.Register(corehttp.NewSegmentCollector(fixedStatus{status: &relaycore.Status{}})))
 	require.NoError(t, reg.Register(segmentobs.New(segmentobs.Options{PerSegment: true})))
 
@@ -274,7 +274,7 @@ func TestSegmentCollector_BreakerState(t *testing.T) {
 		}},
 	}}}
 
-	reg := prom.NewPedanticRegistry()
+	reg := prometheus.NewPedanticRegistry()
 	require.NoError(t, reg.Register(corehttp.NewSegmentCollector(src)))
 
 	families, err := reg.Gather()

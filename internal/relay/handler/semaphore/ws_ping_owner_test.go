@@ -16,7 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -133,7 +133,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
-			ctrl := controller.NewWsFlagChange(svc, newDefaultFlagsetMgr(), controller.WithPingInterval(1))
+			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))
 			handle := helper.Handle(ctrl.Handler, false)
 			requestCtx, endRequest := context.WithCancel(t.Context())
 			finished := make(chan struct{})

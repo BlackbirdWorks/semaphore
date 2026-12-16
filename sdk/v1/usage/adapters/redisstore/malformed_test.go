@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -16,10 +16,10 @@ import (
 
 // answerWith runs a server that answers the HELLO of a connection and then every read with the raw reply, and returns
 // a client on it.
-func answerWith(t *testing.T, reply string) *goredis.Client {
+func answerWith(t *testing.T, reply string) *redis.Client {
 	t.Helper()
 
-	client := goredis.NewClient(&goredis.Options{
+	client := redis.NewClient(&redis.Options{
 		Addr: respfake.Serve(t, respfake.HelloRESP2, reply), Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 		ReadTimeout: 2 * time.Second,
 	})

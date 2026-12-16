@@ -20,7 +20,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	oteltrace "go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -122,7 +122,7 @@ func TestS3Store_Spans(t *testing.T) {
 			var calls []sdktrace.ReadOnlySpan
 
 			for _, span := range sink.Ended() {
-				if span.SpanKind() == oteltrace.SpanKindClient && strings.HasPrefix(span.Name(), "S3.") {
+				if span.SpanKind() == trace.SpanKindClient && strings.HasPrefix(span.Name(), "S3.") {
 					calls = append(calls, span)
 				}
 			}

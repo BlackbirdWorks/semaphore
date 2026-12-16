@@ -21,7 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -38,7 +38,7 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 			usage := &usageRecorder{}
 			set := &usageMetadataFlagSet{
 				metadataFlagSet: &metadataFlagSet{
-					result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+					result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 						r.VariationType, r.Value, r.Cacheable = "on", true, true
 					}),
 				},
@@ -59,12 +59,12 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 type swapFlagSet struct {
 	service.FlagSet
 
-	current atomic.Pointer[coremodel.RawVarResult]
+	current atomic.Pointer[model.RawVarResult]
 }
 
 func (s *swapFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
-) (coremodel.RawVarResult, error) {
+) (model.RawVarResult, error) {
 	return *s.current.Load(), nil
 }
 
@@ -81,15 +81,15 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 	)
 
 	tests := []struct {
-		build    func(gen string) coremodel.RawVarResult
+		build    func(gen string) model.RawVarResult
 		name     string
 		metaPath string
 	}{
 		{
 			name:     "metadata of the flag",
 			metaPath: metaTeam,
-			build: func(gen string) coremodel.RawVarResult {
-				return goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+			build: func(gen string) model.RawVarResult {
+				return goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 					r.Value, r.Cacheable, r.Metadata = gen, true, map[string]any{metaTeam: gen}
 				})
 			},
@@ -97,8 +97,8 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 		{
 			name:     "typed metadata of the relay",
 			metaPath: keyRuleName,
-			build: func(gen string) coremodel.RawVarResult {
-				return goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+			build: func(gen string) model.RawVarResult {
+				return goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 					r.Value, r.Cacheable, r.Metadata = gen, true, map[string]any{keyRuleName: gen}
 				})
 			},
@@ -155,7 +155,7 @@ func assertOneGeneration(t *testing.T, ctrl *ofrep.EvaluateCtrl, metaKey string)
 // are done.
 func runReloadingReaders(
 	t *testing.T, set *swapFlagSet, ctrl *ofrep.EvaluateCtrl, readers, requests int,
-	build func(gen string) coremodel.RawVarResult, metaKey string,
+	build func(gen string) model.RawVarResult, metaKey string,
 ) int64 {
 	t.Helper()
 
@@ -200,7 +200,7 @@ func runReloadingReaders(
 func TestEvaluate_SingleUnencodableValueIsNotAnOKAnswer(t *testing.T) {
 	t.Parallel()
 
-	set := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *coremodel.RawVarResult) {
+	set := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 		r.VariationType, r.Value, r.Cacheable = "on", math.NaN(), true
 	})}
 	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}}}

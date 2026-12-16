@@ -14,7 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	yamlv3 "gopkg.in/yaml.v3"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
@@ -176,7 +176,7 @@ func newVariationTestClient(
 		flags[flagKey] = src.flag
 	}
 
-	content, err := yamlv3.Marshal(flags)
+	content, err := yaml.Marshal(flags)
 	require.NoError(t, err)
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,7 +27,7 @@ const (
 )
 
 // scrape is the text of the metrics endpoint of the relay, as the ops port serves it.
-func scrape(t *testing.T, registry *prom.Registry) string {
+func scrape(t *testing.T, registry *prometheus.Registry) string {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
@@ -153,7 +153,7 @@ func TestCore_FlagSourceMetrics_Rereads(t *testing.T) {
 			doc := "version: 2\nconnections:\n" + conns.String() + quietTail(sources.String(), "")
 			opts := secretOptions(nil)
 			deps, harness := newDeps(t, opts)
-			registry := prom.NewRegistry()
+			registry := prometheus.NewRegistry()
 			deps.Registerer = registry
 
 			harness.start(t, parse(t, doc, opts), deps)

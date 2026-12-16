@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	gofeatureflag "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg"
-	of "github.com/open-feature/go-sdk/openfeature"
+	"github.com/open-feature/go-sdk/openfeature"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -34,7 +34,7 @@ const (
 
 // newRemoteClient is a client of its own, named by the test, on a provider that evaluates on the relay proxy at the
 // endpoint with the API key.
-func newRemoteClient(t *testing.T, endpoint, apiKey string) *of.Client {
+func newRemoteClient(t *testing.T, endpoint, apiKey string) *openfeature.Client {
 	t.Helper()
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
@@ -43,14 +43,14 @@ func newRemoteClient(t *testing.T, endpoint, apiKey string) *of.Client {
 		EvaluationType: gofeatureflag.EvaluationTypeRemote,
 	})
 	require.NoError(t, err)
-	require.NoError(t, of.SetNamedProviderAndWait(t.Name(), provider))
+	require.NoError(t, openfeature.SetNamedProviderAndWait(t.Name(), provider))
 
-	return of.NewClient(t.Name())
+	return openfeature.NewClient(t.Name())
 }
 
 // assertEvaluationError checks the error of an evaluation: none when the case wants no error code, else the one that
 // the provider builds from the code and the message.
-func assertEvaluationError(t *testing.T, err error, code of.ErrorCode, message string) {
+func assertEvaluationError(t *testing.T, err error, code openfeature.ErrorCode, message string) {
 	t.Helper()
 
 	if code == "" {
@@ -63,8 +63,8 @@ func assertEvaluationError(t *testing.T, err error, code of.ErrorCode, message s
 	assert.Equal(t, fmt.Sprintf("error code: %s: %s", code, message), err.Error())
 }
 
-func defaultEvaluationCtx() of.EvaluationContext {
-	return of.NewEvaluationContext(
+func defaultEvaluationCtx() openfeature.EvaluationContext {
+	return openfeature.NewEvaluationContext(
 		"d45e303a-38c2-11ed-a261-0242ac120002",
 		map[string]any{
 			"email":        "john.doe@gofeatureflag.org",
@@ -87,25 +87,25 @@ func defaultEvaluationCtx() of.EvaluationContext {
 	)
 }
 
-func withOverrides(base of.EvaluationContext, overrides map[string]any) of.EvaluationContext {
+func withOverrides(base openfeature.EvaluationContext, overrides map[string]any) openfeature.EvaluationContext {
 	newAttributes := make(map[string]any, len(base.Attributes()))
 	maps.Copy(newAttributes, base.Attributes())
 	maps.Copy(newAttributes, overrides)
 
-	return of.NewEvaluationContext("d45e303a-38c2-11ed-a261-0242ac120002", newAttributes)
+	return openfeature.NewEvaluationContext("d45e303a-38c2-11ed-a261-0242ac120002", newAttributes)
 }
 
 func TestProvider_module_BooleanEvaluation(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
-		evalCtx      of.EvaluationContext
+		evalCtx      openfeature.EvaluationContext
 		flag         string
 		defaultValue bool
 	}
 
 	tests := []struct {
-		want of.BooleanEvaluationDetails
+		want openfeature.BooleanEvaluationDetails
 		name string
 		args args
 	}{
@@ -116,14 +116,14 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 				defaultValue: false,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: true,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -142,14 +142,14 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 				defaultValue: false,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  "disabled_bool",
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationSdkDefault,
-						Reason:       of.DisabledReason,
+						Reason:       openfeature.DisabledReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -168,15 +168,15 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 				defaultValue: false,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagStringKey,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.TypeMismatchCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.TypeMismatchCode,
 						ErrorMessage: "resolved value CC0000 is not of boolean type",
 						FlagMetadata: map[string]any{},
 					},
@@ -190,15 +190,15 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 				defaultValue: false,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagNotExists,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.FlagNotFoundCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.FlagNotFoundCode,
 						ErrorMessage: errFlagNotExists,
 						FlagMetadata: map[string]any{},
 					},
@@ -229,13 +229,13 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
-		evalCtx      of.EvaluationContext
+		evalCtx      openfeature.EvaluationContext
 		flag         string
 		defaultValue string
 	}
 
 	tests := []struct {
-		want of.StringEvaluationDetails
+		want openfeature.StringEvaluationDetails
 		args args
 		name string
 	}{
@@ -246,14 +246,14 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 				defaultValue: flagsetDefault,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.StringEvaluationDetails{
+			want: openfeature.StringEvaluationDetails{
 				Value: "CC0000",
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagStringKey,
-					FlagType: of.String,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.String,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -272,14 +272,14 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 				defaultValue: flagsetDefault,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.StringEvaluationDetails{
+			want: openfeature.StringEvaluationDetails{
 				Value: flagsetDefault,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  "disabled_string",
-					FlagType: of.String,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.String,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationSdkDefault,
-						Reason:       of.DisabledReason,
+						Reason:       openfeature.DisabledReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -298,15 +298,15 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 				defaultValue: flagsetDefault,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.StringEvaluationDetails{
+			want: openfeature.StringEvaluationDetails{
 				Value: flagsetDefault,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.String,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.String,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.TypeMismatchCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.TypeMismatchCode,
 						ErrorMessage: "resolved value true is not of string type",
 						FlagMetadata: map[string]any{},
 					},
@@ -320,15 +320,15 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 				defaultValue: flagsetDefault,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.StringEvaluationDetails{
+			want: openfeature.StringEvaluationDetails{
 				Value: flagsetDefault,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagNotExists,
-					FlagType: of.String,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.String,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.FlagNotFoundCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.FlagNotFoundCode,
 						ErrorMessage: errFlagNotExists,
 						FlagMetadata: map[string]any{},
 					},
@@ -342,14 +342,14 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 				defaultValue: flagsetDefault,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.StringEvaluationDetails{
+			want: openfeature.StringEvaluationDetails{
 				Value: "A",
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  "flag-use-evaluation-context-enrichment",
-					FlagType: of.String,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.String,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant: "A",
-						Reason:  of.TargetingMatchReason,
+						Reason:  openfeature.TargetingMatchReason,
 						FlagMetadata: map[string]any{
 							cacheableMetadataKey: true,
 						},
@@ -382,14 +382,14 @@ type numberKind[T float64 | int64] struct {
 	typeWord     string
 	// nameWord is the word that the names of the cases use (the integer cases are named after the float ones).
 	nameWord string
-	flagType of.Type
+	flagType openfeature.Type
 }
 
 // numberCase is one case of the evaluation of a number: the flag, the default, and what the provider returns.
 type numberCase[T float64 | int64] struct {
 	wantValue    T
 	defaultValue T
-	want         of.EvaluationDetails
+	want         openfeature.EvaluationDetails
 	name         string
 	flag         string
 }
@@ -404,31 +404,31 @@ func numberCases[T float64 | int64](kind numberKind[T]) []numberCase[T] {
 			pullRequestLinkKey:   issueLinkPull916,
 		}
 	}
-	details := func(flag string, resolution of.ResolutionDetail) of.EvaluationDetails {
-		return of.EvaluationDetails{FlagKey: flag, FlagType: kind.flagType, ResolutionDetail: resolution}
+	details := func(flag string, resolution openfeature.ResolutionDetail) openfeature.EvaluationDetails {
+		return openfeature.EvaluationDetails{FlagKey: flag, FlagType: kind.flagType, ResolutionDetail: resolution}
 	}
 
 	return []numberCase[T]{
 		{
 			name: "should resolve a valid " + kind.nameWord + " flag with TARGETING_MATCH reason",
 			flag: kind.flag, defaultValue: kind.defaultValue, wantValue: kind.flagValue,
-			want: details(kind.flag, of.ResolutionDetail{
-				Variant: variationTrue, Reason: of.TargetingMatchReason, FlagMetadata: metadata(),
+			want: details(kind.flag, openfeature.ResolutionDetail{
+				Variant: variationTrue, Reason: openfeature.TargetingMatchReason, FlagMetadata: metadata(),
 			}),
 		},
 		{
 			name: "should use " + kind.nameWord + " default value if the flag is disabled",
 			flag: kind.disabledFlag, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
-			want: details(kind.disabledFlag, of.ResolutionDetail{
-				Variant: variationSdkDefault, Reason: of.DisabledReason, FlagMetadata: metadata(),
+			want: details(kind.disabledFlag, openfeature.ResolutionDetail{
+				Variant: variationSdkDefault, Reason: openfeature.DisabledReason, FlagMetadata: metadata(),
 			}),
 		},
 		{
 			name: testNameStringTypeMismatch,
 			flag: flagBoolTargetingMatch, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
-			want: details(flagBoolTargetingMatch, of.ResolutionDetail{
-				Reason:       of.ErrorReason,
-				ErrorCode:    of.TypeMismatchCode,
+			want: details(flagBoolTargetingMatch, openfeature.ResolutionDetail{
+				Reason:       openfeature.ErrorReason,
+				ErrorCode:    openfeature.TypeMismatchCode,
 				ErrorMessage: "resolved value true is not of " + kind.typeWord + " type",
 				FlagMetadata: map[string]any{},
 			}),
@@ -436,9 +436,9 @@ func numberCases[T float64 | int64](kind numberKind[T]) []numberCase[T] {
 		{
 			name: testNameFlagNotExists,
 			flag: flagNotExists, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
-			want: details(flagNotExists, of.ResolutionDetail{
-				Reason:       of.ErrorReason,
-				ErrorCode:    of.FlagNotFoundCode,
+			want: details(flagNotExists, openfeature.ResolutionDetail{
+				Reason:       openfeature.ErrorReason,
+				ErrorCode:    openfeature.FlagNotFoundCode,
 				ErrorMessage: errFlagNotExists,
 				FlagMetadata: map[string]any{},
 			}),
@@ -451,7 +451,7 @@ func TestProvider_module_FloatEvaluation(t *testing.T) {
 
 	kind := numberKind[float64]{
 		flag: "double_key", disabledFlag: "disabled_float", typeWord: ofrepFloat, nameWord: ofrepFloat,
-		flagType:     of.Float,
+		flagType:     openfeature.Float,
 		defaultValue: 123.45, flagValue: 100.25,
 	}
 
@@ -464,7 +464,7 @@ func TestProvider_module_FloatEvaluation(t *testing.T) {
 
 			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
-			assert.Equal(t, of.FloatEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
+			assert.Equal(t, openfeature.FloatEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
 		})
 	}
 }
@@ -473,8 +473,13 @@ func TestProvider_module_IntEvaluation(t *testing.T) {
 	t.Parallel()
 
 	kind := numberKind[int64]{
-		flag: "integer_key", disabledFlag: "disabled_int", typeWord: "integer", nameWord: ofrepFloat, flagType: of.Int,
-		defaultValue: 123, flagValue: 100,
+		flag:         "integer_key",
+		disabledFlag: "disabled_int",
+		typeWord:     "integer",
+		nameWord:     ofrepFloat,
+		flagType:     openfeature.Int,
+		defaultValue: 123,
+		flagValue:    100,
 	}
 
 	for _, tt := range numberCases(kind) {
@@ -486,7 +491,7 @@ func TestProvider_module_IntEvaluation(t *testing.T) {
 
 			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
-			assert.Equal(t, of.IntEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
+			assert.Equal(t, openfeature.IntEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
 		})
 	}
 }
@@ -495,13 +500,13 @@ func TestProvider_module_ObjectEvaluation(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
-		evalCtx      of.EvaluationContext
+		evalCtx      openfeature.EvaluationContext
 		defaultValue any
 		flag         string
 	}
 
 	tests := []struct {
-		want of.InterfaceEvaluationDetails
+		want openfeature.InterfaceEvaluationDetails
 		args args
 		name string
 	}{
@@ -512,19 +517,19 @@ func TestProvider_module_ObjectEvaluation(t *testing.T) {
 				defaultValue: nil,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.InterfaceEvaluationDetails{
+			want: openfeature.InterfaceEvaluationDetails{
 				Value: map[string]any{
 					"test":  "test1",
 					"test2": false,
 					"test3": 123.3,
 					"test4": float64(1),
 				},
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  "object_key",
-					FlagType: of.Object,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Object,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -543,14 +548,14 @@ func TestProvider_module_ObjectEvaluation(t *testing.T) {
 				defaultValue: nil,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.InterfaceEvaluationDetails{
+			want: openfeature.InterfaceEvaluationDetails{
 				Value: nil,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  "disabled_interface",
-					FlagType: of.Object,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Object,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationSdkDefault,
-						Reason:       of.DisabledReason,
+						Reason:       openfeature.DisabledReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -569,15 +574,15 @@ func TestProvider_module_ObjectEvaluation(t *testing.T) {
 				defaultValue: nil,
 				evalCtx:      defaultEvaluationCtx(),
 			},
-			want: of.InterfaceEvaluationDetails{
+			want: openfeature.InterfaceEvaluationDetails{
 				Value: nil,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagNotExists,
-					FlagType: of.Object,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Object,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.FlagNotFoundCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.FlagNotFoundCode,
 						ErrorMessage: errFlagNotExists,
 						FlagMetadata: map[string]any{},
 					},
@@ -607,7 +612,7 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 	}
 
 	tests := []struct {
-		want of.BooleanEvaluationDetails
+		want openfeature.BooleanEvaluationDetails
 		name string
 		args args
 	}{
@@ -616,14 +621,14 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 			args: args{
 				apiKey: "authorized_token",
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: true,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -640,15 +645,15 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 			args: args{
 				apiKey: "invalid_token",
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.GeneralCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.GeneralCode,
 						ErrorMessage: "authentication/authorization error",
 						FlagMetadata: map[string]any{},
 					},
@@ -658,15 +663,15 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 		{
 			name: "should resolve a default value with no apiKey",
 			args: args{},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.GeneralCode,
+						Reason:       openfeature.ErrorReason,
+						ErrorCode:    openfeature.GeneralCode,
 						ErrorMessage: "authentication/authorization error",
 						FlagMetadata: map[string]any{},
 					},
@@ -697,13 +702,13 @@ func TestProvider_rules_semverEvaluation(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
-		evalCtx      of.EvaluationContext
+		evalCtx      openfeature.EvaluationContext
 		flag         string
 		defaultValue bool
 	}
 
 	tests := []struct {
-		want of.BooleanEvaluationDetails
+		want openfeature.BooleanEvaluationDetails
 		name string
 		args args
 	}{
@@ -713,14 +718,14 @@ func TestProvider_rules_semverEvaluation(t *testing.T) {
 				flag:    flagBooleanSemverTargetingMatch,
 				evalCtx: defaultEvaluationCtx(),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: true,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBooleanSemverTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{
@@ -740,14 +745,14 @@ func TestProvider_rules_semverEvaluation(t *testing.T) {
 					"version": "10.0.0-2",
 				}),
 			},
-			want: of.BooleanEvaluationDetails{
+			want: openfeature.BooleanEvaluationDetails{
 				Value: false,
-				EvaluationDetails: of.EvaluationDetails{
+				EvaluationDetails: openfeature.EvaluationDetails{
 					FlagKey:  flagBooleanSemverTargetingMatch,
-					FlagType: of.Boolean,
-					ResolutionDetail: of.ResolutionDetail{
+					FlagType: openfeature.Boolean,
+					ResolutionDetail: openfeature.ResolutionDetail{
 						Variant:      "False",
-						Reason:       of.TargetingMatchReason,
+						Reason:       openfeature.TargetingMatchReason,
 						ErrorCode:    "",
 						ErrorMessage: "",
 						FlagMetadata: map[string]any{

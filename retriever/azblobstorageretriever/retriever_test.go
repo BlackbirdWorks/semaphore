@@ -17,7 +17,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	azblobretriever "github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
+	"github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -27,7 +27,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		retriever azblobretriever.Retriever
+		retriever azblobstorageretriever.Retriever
 		name      string
 		want      string
 		wantErr   bool
@@ -36,7 +36,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 			name:    "File on Container",
 			want:    "./testdata/flag-config.yaml",
 			wantErr: false,
-			retriever: azblobretriever.Retriever{
+			retriever: azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -45,7 +45,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "File on Container with Context",
-			retriever: azblobretriever.Retriever{
+			retriever: azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -56,7 +56,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "File not on Container",
-			retriever: azblobretriever.Retriever{
+			retriever: azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -66,7 +66,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "Should Err on Empty container",
-			retriever: azblobretriever.Retriever{
+			retriever: azblobstorageretriever.Retriever{
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
 				Object:      "feature-config.csv",
@@ -112,7 +112,7 @@ func TestInit(t *testing.T) {
 	t.Run("Should error when no account name", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := azblobretriever.Retriever{
+		retriever := azblobstorageretriever.Retriever{
 			Container:  containerName,
 			AccountKey: azurite.AccountKey,
 			Object:     fixtures.FlagConfigFile,
@@ -124,7 +124,7 @@ func TestInit(t *testing.T) {
 	t.Run("Should error when calling retrieve without init", func(t *testing.T) {
 		t.Parallel()
 
-		retriever := azblobretriever.Retriever{
+		retriever := azblobstorageretriever.Retriever{
 			Container:   containerName,
 			AccountName: azurite.AccountName,
 			AccountKey:  azurite.AccountKey,

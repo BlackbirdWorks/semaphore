@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -36,7 +36,7 @@ func realStore(srv *segmenttest.Server) func(t *testing.T) (usage.Store, usagete
 	return func(t *testing.T) (usage.Store, usagetest.Seeder) {
 		t.Helper()
 
-		client := goredis.NewUniversalClient(srv.RedisOptions())
+		client := redis.NewUniversalClient(srv.RedisOptions())
 
 		t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
@@ -101,8 +101,8 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	}
 
 	exp := &redisexporter.Exporter{
-		Dial: func() (goredis.UniversalClient, error) {
-			return goredis.NewUniversalClient(srv.RedisOptions()), nil
+		Dial: func() (redis.UniversalClient, error) {
+			return redis.NewUniversalClient(srv.RedisOptions()), nil
 		},
 		KeyPrefix:       prefixOf(t),
 		HourlyRetention: usagefold.DefaultHourlyRetention,
@@ -119,7 +119,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 		rec("other", "beta", 100, day(nowDay, 2)),
 	}))
 
-	client := goredis.NewUniversalClient(srv.RedisOptions())
+	client := redis.NewUniversalClient(srv.RedisOptions())
 
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 

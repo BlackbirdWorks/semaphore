@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
-	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/testproxy"
@@ -36,11 +36,11 @@ func TestE2E_TheEndpointMovesToThePromotedReplica(t *testing.T) {
 
 	ctx := t.Context()
 
-	primary, err := testcontainerredis.Run(ctx, valkeyImage)
+	primary, err := redis.Run(ctx, valkeyImage)
 	testcontainers.CleanupContainer(t, primary)
 	require.NoError(t, err)
 
-	replica, err := testcontainerredis.Run(ctx, valkeyImage)
+	replica, err := redis.Run(ctx, valkeyImage)
 	testcontainers.CleanupContainer(t, replica)
 	require.NoError(t, err)
 

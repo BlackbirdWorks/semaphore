@@ -23,7 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -502,7 +502,7 @@ func TestBodyOpts(t *testing.T) {
 			t.Parallel()
 
 			op := &huma.Operation{}
-			controller.BodyOpts(op, tt.timeout, tt.maxBody)
+			semaphore.BodyOpts(op, tt.timeout, tt.maxBody)
 			assert.Equal(t, tt.wantTimeout, op.BodyReadTimeout)
 			assert.Equal(t, tt.wantBody, op.MaxBodyBytes)
 			assert.True(t, op.SkipValidateBody)

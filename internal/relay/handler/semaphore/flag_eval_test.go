@@ -20,13 +20,13 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -183,7 +183,7 @@ func Test_flag_eval_Handler(t *testing.T) {
 			cfg := mock.LogExporter(mock.FileConfig(configFlagsLocation))
 			flagsetManager := mock.NewDefault(t, &cfg)
 
-			flagEval := controller.NewFlagEval(flagsetManager, &metric.Metrics{})
+			flagEval := semaphore.NewFlagEval(flagsetManager, &metric.Metrics{})
 			rec := httptest.NewRecorder()
 
 			// read wantBody request file
@@ -278,7 +278,7 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			flagEval := controller.NewFlagEval(flagsetManager, metrics)
+			flagEval := semaphore.NewFlagEval(flagsetManager, metrics)
 
 			bodyReqContent, err := os.ReadFile(tt.bodyFile)
 			require.NoError(t, err, "request body file missing %s", tt.bodyFile)
@@ -317,8 +317,8 @@ type valueFlagSet struct {
 
 func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
-) (coremodel.RawVarResult, error) {
-	return coremodel.RawVarResult{
+) (model.RawVarResult, error) {
+	return model.RawVarResult{
 		MetadataOwned: false,
 		Value:         s.value,
 		VariationType: "v1",
@@ -384,7 +384,7 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		resolver := &namedResolver{
 			Resolver: &mock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true},
 		}
-		ctrl := controller.NewFlagEval(resolver, &metric.Metrics{}, controller.WithTracing(providers))
+		ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(providers))
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/test-flag/eval",
 			strings.NewReader(`{"evaluationContext":{"targetingKey":"user-1"},"defaultValue":false}`))
@@ -479,7 +479,7 @@ func TestEncodedValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := controller.NewFlagEval(encodedResolver(t), &metric.Metrics{})
+			ctrl := semaphore.NewFlagEval(encodedResolver(t), &metric.Metrics{})
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/"+tt.flag+"/eval",
 				strings.NewReader(evalRequest))
 			req.SetPathValue("flagKey", tt.flag)
@@ -498,7 +498,7 @@ func TestEncodedValues(t *testing.T) {
 	t.Run("all flags takes the stored bytes of the flag that has them", func(t *testing.T) {
 		t.Parallel()
 
-		ctrl := controller.NewAllFlags(encodedResolver(t), &metric.Metrics{})
+		ctrl := semaphore.NewAllFlags(encodedResolver(t), &metric.Metrics{})
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags",
 			strings.NewReader(`{"evaluationContext":{"key":"u","custom":{}}}`))
 		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)

@@ -1,6 +1,6 @@
 package metric
 
-import prom "github.com/prometheus/client_golang/prometheus"
+import "github.com/prometheus/client_golang/prometheus"
 
 // labelListener is the label of the listener a series belongs to.
 const labelListener = "listener"
@@ -14,8 +14,8 @@ const (
 
 // newHTTPPanics builds the counter of the recovered panics of a request, with every series present at zero so that an
 // alert on a rise sees the first panic.
-func newHTTPPanics() *prom.CounterVec {
-	vec := prom.NewCounterVec(prom.CounterOpts{
+func newHTTPPanics() *prometheus.CounterVec {
+	vec := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "http_panics_recovered_total",
 		Help: "Panics of a request that the relay recovered and kept serving, by listener (api, ops), including " +
 			"handler panics after the response started.",

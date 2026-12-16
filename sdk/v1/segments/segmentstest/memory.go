@@ -685,8 +685,34 @@ func (m *Memory) Meta(ctx context.Context, key string) (store.Meta, bool, error)
 	return meta, meta.Version > 0, nil
 }
 
-// Put implements [store.Store]: it changes the members with no check of the lock.
-func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
+// Add implements [store.Store]: it adds the members with no check of the lock.
+func (m *Memory) Add(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return m.put(ctx, ref, ids, false)
+}
+
+// Remove implements [store.Store]: it removes the members with no check of the lock.
+func (m *Memory) Remove(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
+	return m.put(ctx, ref, ids, true)
+}
+
+// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
+func (m *Memory) Writes() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	count := 0
+
+	for _, call := range m.calls {
+		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
+			count++
+		}
+	}
+
+	return count
+}
+
+// put does the write of [Store.Add] and [Store.Remove]: it changes the members with no check of the lock.
+func (m *Memory) put(ctx context.Context, ref *store.Ref, ids []string, remove bool) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -715,22 +741,6 @@ func (m *Memory) Put(ctx context.Context, ref *store.Ref, ids []string, remove b
 	}
 
 	return changed, nil
-}
-
-// Writes counts the calls that changed members with no lock ([Memory.Put]) or under one ([Memory.Apply]).
-func (m *Memory) Writes() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	count := 0
-
-	for _, call := range m.calls {
-		if strings.HasPrefix(call, "PUT ") || strings.HasPrefix(call, "APPLY ") || strings.HasPrefix(call, "REPLACE ") {
-			count++
-		}
-	}
-
-	return count
 }
 
 // takeLost tells whether the call that just took effect has lost its reply. The caller holds the lock.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -72,7 +72,7 @@ semaphore_s3_requests_total{connection="a",operation="other",result="other"} 1
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reg := prom.NewRegistry()
+			reg := prometheus.NewRegistry()
 			requests, err := adaptermetric.NewS3Requests(reg)
 			require.NoError(t, err)
 
@@ -88,7 +88,7 @@ semaphore_s3_requests_total{connection="a",operation="other",result="other"} 1
 func TestNewS3Requests_RegisteredTwiceFails(t *testing.T) {
 	t.Parallel()
 
-	reg := prom.NewRegistry()
+	reg := prometheus.NewRegistry()
 	_, err := adaptermetric.NewS3Requests(reg)
 	require.NoError(t, err)
 

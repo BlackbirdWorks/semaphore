@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
-	tracenoop "go.opentelemetry.io/otel/trace/noop"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -21,7 +21,7 @@ func TestProviders_Background(t *testing.T) {
 	t.Run("off returns the context and a span that records nothing", func(t *testing.T) {
 		t.Parallel()
 
-		ctx := trace.ContextWithSpan(t.Context(), tracenoop.Span{})
+		ctx := trace.ContextWithSpan(t.Context(), noop.Span{})
 
 		got, span := tracing.Providers{}.Background(ctx, tracing.ComponentExporter, "flush")
 

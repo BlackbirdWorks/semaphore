@@ -84,7 +84,7 @@ func applySettings(opts *options.ClientOptions, raw map[string]any, hasURI bool)
 
 	err := optyaml.Decode(&settings, raw, ClientPolicy())
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return fmt.Errorf("decode mongo client settings: %w", err)
 	}
 
 	hasMax := hasAnyKey(raw, "MaxPoolSize", "maxPoolSize")

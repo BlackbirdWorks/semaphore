@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	clihelper "github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 )
@@ -23,7 +23,7 @@ func (l *Linter) Lint() []error {
 		l.InputFile,
 		l.InputFormat,
 		flagfile.DefaultLocations(),
-		clihelper.LegacyWarner(),
+		helper.LegacyWarner(),
 	)
 	if err != nil {
 		return []error{err}

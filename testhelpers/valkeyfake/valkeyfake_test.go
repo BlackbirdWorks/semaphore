@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	valkeygo "github.com/valkey-io/valkey-go"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -44,7 +44,7 @@ func TestStore_PingFault(t *testing.T) {
 
 			fake := valkeyfake.Start(t, time.Now)
 
-			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+			client, err := valkey.NewClient(valkey.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 			require.NoError(t, err)
@@ -94,7 +94,7 @@ func TestStore_RefusalsOfTheTransactionFrame(t *testing.T) {
 
 			fake := valkeyfake.Start(t, time.Now)
 
-			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+			client, err := valkey.NewClient(valkey.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 			require.NoError(t, err)
@@ -151,7 +151,7 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 
 			fake := valkeyfake.Start(t, func() time.Time { return instant })
 
-			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+			client, err := valkey.NewClient(valkey.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 			require.NoError(t, err)
@@ -169,7 +169,7 @@ func TestStore_SetExistsAndLostExec(t *testing.T) {
 			)
 			assert.Equal(t, tt.lostExec, replies[len(replies)-1].Error() != nil, "the answer of EXEC")
 
-			held, err := valkeygo.NewClient(valkeygo.ClientOption{
+			held, err := valkey.NewClient(valkey.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 			require.NoError(t, err)
@@ -191,7 +191,7 @@ func TestStore_ExistsExpired(t *testing.T) {
 	instant := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 	fake := valkeyfake.Start(t, func() time.Time { return instant })
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -216,7 +216,7 @@ func TestStore_GetAndExpiry(t *testing.T) {
 	instant := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 	fake := valkeyfake.Start(t, func() time.Time { return instant })
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -234,7 +234,7 @@ func TestStore_GetAndExpiry(t *testing.T) {
 
 	for _, key := range []string{"never", "old"} {
 		_, err = client.Do(t.Context(), client.B().Get().Key(key).Build()).ToString()
-		assert.True(t, valkeygo.IsValkeyNil(err), key)
+		assert.True(t, valkey.IsValkeyNil(err), key)
 	}
 }
 
@@ -245,7 +245,7 @@ func TestStore_DenyAndAllow(t *testing.T) {
 
 	fake := valkeyfake.Start(t, time.Now)
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -277,7 +277,7 @@ func TestStore_DenyAtExec(t *testing.T) {
 
 	fake := valkeyfake.Start(t, time.Now)
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -322,7 +322,7 @@ func TestStore_LostExecHonoursDenyAtExec(t *testing.T) {
 
 	fake := valkeyfake.Start(t, time.Now)
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -349,7 +349,7 @@ func TestStore_LostExecFiresOnTheNextExec(t *testing.T) {
 
 	fake := valkeyfake.Start(t, time.Now)
 
-	client, err := valkeygo.NewClient(valkeygo.ClientOption{
+	client, err := valkey.NewClient(valkey.ClientOption{
 		InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 	})
 	require.NoError(t, err)
@@ -392,7 +392,7 @@ func TestStore_Role(t *testing.T) {
 
 			fake := valkeyfake.Start(t, time.Now)
 
-			client, err := valkeygo.NewClient(valkeygo.ClientOption{
+			client, err := valkey.NewClient(valkey.ClientOption{
 				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 			require.NoError(t, err)

@@ -61,8 +61,8 @@ type contractConfig struct {
 	noUnlockedWrite bool
 }
 
-// WithoutUnlockedWrite says that the store cannot write without a lock: [store.Store.Put] must answer
-// [store.ErrNoUnlockedWrite].
+// WithoutUnlockedWrite says that the store cannot write without a lock: [store.Store.Add] and [store.Store.Remove]
+// must answer [store.ErrNoUnlockedWrite].
 func WithoutUnlockedWrite() ContractOption {
 	return func(c *contractConfig) { c.noUnlockedWrite = true }
 }
@@ -336,28 +336,28 @@ func casePut(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref
 	t.Helper()
 
 	if backend.noUnlockedWrite {
-		_, err := backend.Put(ctx, ref, []string{"a"}, false)
+		_, err := backend.Add(ctx, ref, []string{"a"})
 		require.ErrorIs(t, err, store.ErrNoUnlockedWrite)
 
 		return
 	}
 
 	// no lock is taken: the write is not guarded
-	changed, err := backend.Put(ctx, ref, []string{"a", "b", "b"}, false)
+	changed, err := backend.Add(ctx, ref, []string{"a", "b", "b"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(len("ab")), changed)
 
-	changed, err = backend.Put(ctx, ref, []string{"b", "c"}, false)
+	changed, err = backend.Add(ctx, ref, []string{"b", "c"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), changed)
 	assert.Equal(t, []string{"a", "b", "c"}, scanned(ctx, t, backend, ref))
 
-	changed, err = backend.Put(ctx, ref, []string{"a", "z"}, true)
+	changed, err = backend.Remove(ctx, ref, []string{"a", "z"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), changed)
 	assert.Equal(t, []string{"b", "c"}, scanned(ctx, t, backend, ref))
 
-	changed, err = backend.Put(ctx, ref, nil, false)
+	changed, err = backend.Add(ctx, ref, nil)
 	require.NoError(t, err)
 	assert.Zero(t, changed)
 }

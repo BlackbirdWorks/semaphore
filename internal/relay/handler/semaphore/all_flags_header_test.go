@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -53,7 +53,7 @@ func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 			t.Parallel()
 
 			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configFlagsYaml))
-			ctrl := controller.NewAllFlags(mock.NewDefault(t, &cfg), &metric.Metrics{})
+			ctrl := semaphore.NewAllFlags(mock.NewDefault(t, &cfg), &metric.Metrics{})
 
 			var wg sync.WaitGroup
 

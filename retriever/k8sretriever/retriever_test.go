@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	restclient "k8s.io/client-go/rest"
+	"k8s.io/client-go/rest"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever/k8sretriever"
@@ -130,7 +130,7 @@ func TestRetriever_Retrieve(t *testing.T) {
 			}
 
 			ret := k8sretriever.Retriever{
-				ClientConfig:  restclient.Config{Host: host},
+				ClientConfig:  rest.Config{Host: host},
 				ConfigMapName: tt.configMapName,
 				Key:           tt.key,
 				Namespace:     tt.namespace,

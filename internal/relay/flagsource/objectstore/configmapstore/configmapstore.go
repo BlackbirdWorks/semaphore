@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
-	utilnet "k8s.io/apimachinery/pkg/util/net"
+	"k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -199,7 +199,7 @@ func (c *Config) buildHTTPClient(restCfg *rest.Config, tokenFile string) (*http.
 		// the transport is client-go's own: it is the one whose idle connections are closed
 		closeIdle = func() {
 			if transport := kubeBase(); transport != nil {
-				utilnet.CloseIdleConnectionsFor(transport)
+				net.CloseIdleConnectionsFor(transport)
 			}
 		}
 	}

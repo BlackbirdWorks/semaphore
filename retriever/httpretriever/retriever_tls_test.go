@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	retrieverpkg "github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
 )
 
@@ -228,7 +228,7 @@ func TestRetriever_TLS(t *testing.T) {
 				r.SetBaseTransport(tt.transport)
 			}
 
-			assert.Equal(t, retrieverpkg.RetrieverNotReady, r.Status())
+			assert.Equal(t, retriever.RetrieverNotReady, r.Status())
 
 			var err error
 			if !tt.noInit {
@@ -238,12 +238,12 @@ func TestRetriever_TLS(t *testing.T) {
 			switch {
 			case tt.wantInitErr != "":
 				require.EqualError(t, err, tt.wantInitErr)
-				assert.Equal(t, retrieverpkg.RetrieverError, r.Status())
+				assert.Equal(t, retriever.RetrieverError, r.Status())
 
 				return
 			case tt.wantInitIs != nil:
 				require.ErrorIs(t, err, tt.wantInitIs)
-				assert.Equal(t, retrieverpkg.RetrieverError, r.Status())
+				assert.Equal(t, retriever.RetrieverError, r.Status())
 
 				return
 			}
@@ -251,7 +251,7 @@ func TestRetriever_TLS(t *testing.T) {
 			require.NoError(t, err)
 
 			if !tt.noInit {
-				assert.Equal(t, retrieverpkg.RetrieverReady, r.Status())
+				assert.Equal(t, retriever.RetrieverReady, r.Status())
 			}
 
 			got, err := r.Retrieve(t.Context())
@@ -267,7 +267,7 @@ func TestRetriever_TLS(t *testing.T) {
 			assert.Equal(t, tt.wantClientNames, seen.all())
 
 			require.NoError(t, r.Shutdown(t.Context()))
-			assert.Equal(t, retrieverpkg.RetrieverNotReady, r.Status())
+			assert.Equal(t, retriever.RetrieverNotReady, r.Status())
 		})
 	}
 }

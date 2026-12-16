@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	goredis "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,7 +29,7 @@ func TestStore_ClientTimeoutIsUnavailable(t *testing.T) {
 			t.Parallel()
 
 			server := newFake(t)
-			client := goredis.NewUniversalClient(&goredis.UniversalOptions{
+			client := redis.NewUniversalClient(&redis.UniversalOptions{
 				Addrs: []string{server.store.Addr()}, Protocol: 2, DisableIdentity: true, MaxRetries: -1,
 				ReadTimeout: clientTimeout,
 			})
