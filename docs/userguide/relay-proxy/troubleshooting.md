@@ -130,6 +130,7 @@ A bug can make a request handler or a background task panic. The relay keeps ser
 - A background task (a poll of a source, an event delivery, a stream send) logs `panic recovered in background work` at the error level, with a `work` name, the `panicType` and a stack. A task that someone waits for (a close of an exporter, a token exchange, a dial, a check of the flag sources, a read of an input) turns the panic into an error for that caller, so nothing waits for ever.
 - Events that a dispatcher worker lost to a panic are counted in `semaphore_events_dropped_total` with `reason` `panic`.
 - That pass or batch is lost. A loop that panics counts the pass as failed, waits longer before the next one, and goes on.
+- Two panics leave a state behind until the next change. A panic while the relay queues the change of a rebuilt flag set for the streams: the new flags are already served, but the streams are not told until that flag set changes again. A panic while the relay applies one event of a flag file: the file stays on its previous version until that file changes again. A panic while a stream sends a change disconnects the clients of that flag set, so they reconnect and fetch the current state.
 - A panic does not change `/readyz`. Search the log for these two messages and report them with the stack.
 
 ## Shutdown with undelivered events
