@@ -454,6 +454,14 @@ func (s *Stub) take(name string, args []string) intake {
 }
 
 // isRead reports whether a command reads the value of a key: the faults, holds and stalls of a key apply to it.
+// missingKey reports a read of one key that names none.
+func missingKey(name string, args []string) bool { return len(args) < argsOfGet && keyed(name) }
+
+// keyed reports the commands that read one key and have no use for a call without it.
+func keyed(name string) bool {
+	return name == cmdGet || name == cmdGetRange || name == cmdExists || name == cmdStrlen
+}
+
 func isRead(name string) bool { return name == cmdGet || name == cmdGetRange }
 
 // dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
@@ -498,6 +506,11 @@ func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 
 // serveCommand answers a command that no arrangement took.
 func (s *Stub) serveCommand(name string, args []string) (string, bool) {
+	// a command that names a key without one is refused, as a store refuses it
+	if missingKey(name, args) {
+		return replyWrongArgs, true
+	}
+
 	if t := s.extra.topology; t != nil {
 		if reply, handled := t.route(s, name, args); handled {
 			return reply, true
@@ -513,7 +526,7 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		if reply, handled := s.getWrongType(args); handled {
 			return reply, true
 		}
-	case "STRLEN":
+	case cmdStrlen:
 		return s.strlen(args), true
 	case cmdGetRange:
 		return s.getrange(args), true
