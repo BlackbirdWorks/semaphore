@@ -80,7 +80,7 @@ func TestStub(t *testing.T) {
 		raw  string
 		want string
 	}{
-		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
+		{name: "ping", raw: pingWire, want: pong},
 		{name: "hello 3", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n3\r\n", want: "%1\r\n"},
 		{name: "hello 2", raw: "*2\r\n$5\r\nHELLO\r\n$1\r\n2\r\n", want: "*2\r\n"},
 		{name: "auth", raw: "*2\r\n$4\r\nAUTH\r\n$1\r\nx\r\n", want: "+OK\r\n"},
@@ -240,7 +240,7 @@ func TestStub_helpers(t *testing.T) {
 		want string
 	}{
 		{name: "one answer per field", raw: "*4\r\n$5\r\nHMGET\r\n$1\r\nh\r\n$1\r\na\r\n$1\r\nz\r\n", want: "*2\r\n"},
-		{name: "ping", raw: "*1\r\n$4\r\nPING\r\n", want: pong},
+		{name: "ping", raw: pingWire, want: pong},
 	}
 
 	for _, tt := range tests {
