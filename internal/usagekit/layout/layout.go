@@ -7,6 +7,7 @@
 //	semaphore:usage:v1:{tenant}:d:2026-12-09      hash flagKey -> count of that day
 //	semaphore:usage:v1:{tenant}:last              sorted set flagKey -> last use (Unix seconds)
 //	semaphore:usage:v1:{tenant}:m:<instance>      string: last transaction id of one exporter (TTL)
+//	semaphore:usage:v1:retention                  string: JSON note of the retentions of the exporter (no hash tag)
 //
 // The flag set name is escaped inside the braces; the braces are a hash tag, so every key of one flag set lives in
 // one cluster slot.
@@ -16,7 +17,8 @@
 // (UTC, `2006-01-02T15` and `2006-01-02`), and the meaning of the values. A change of any of them is a new version
 // segment, read and written under new keys. The segment `m` belongs to the Valkey exporter alone (it writes and reads
 // it, the Redis exporter and every reader leave it alone) and is not part of that contract: a reader never depends on
-// it.
+// it. The same holds for the retentions note (`retention`, one key without a hash tag): a reader that finds none, or
+// one it cannot read, assumes nothing.
 package layout
 
 import (
@@ -95,6 +97,10 @@ func (l Layout) LastKey(flagSet string) string { return l.tag(flagSet) + "last" 
 // to its instance name, and a key holds only the id of the last transaction written to it. Only the Valkey exporter
 // writes and reads it; the readers of the usage never do, and no reader may scan the keys of a flag set.
 func (l Layout) MarkerKey(flagSet, instance string) string { return l.tag(flagSet) + "m:" + instance }
+
+// RetentionKey is the key of the retentions note: one string, not tied to a flag set (no hash tag), so the exporter
+// writes it and a reader reads it with one single-key command on any server, cluster or Global Datastore.
+func (l Layout) RetentionKey() string { return l.prefix + ":" + Version + ":retention" }
 
 func (l Layout) tag(flagSet string) string {
 	return l.prefix + ":" + Version + ":{" + escape(flagSet) + "}:"

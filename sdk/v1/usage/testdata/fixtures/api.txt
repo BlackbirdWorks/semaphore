@@ -40,6 +40,7 @@ func WithClock(now func() "time".Time) Option
 func WithDailyRetention(d "time".Duration) Option
 func WithHourlyRetention(d "time".Duration) Option
 func WithLastUsedRetention(d "time".Duration) Option
+func WithRetentionSource(source "github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions".Source) Option
 type (
 	Store	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Store
 
@@ -54,6 +55,10 @@ type (
 	Page	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page
 
 	KeyPage	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage
+
+	Retentions	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions".Note
+
+	RetentionSource	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions".Source
 )
 type Client struct {
 	// contains filtered or unexported fields
@@ -310,6 +315,7 @@ func (s *Store) Counts(
 	ctx "context".Context, flagSet string, res "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity, from, until "time".Time, keys []string,
 ) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeySeries, error)
 func (s *Store) LastUsed(ctx "context".Context, flagSet string, keys []string) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyLastUsed, error)
+func (s *Store) Retentions(ctx "context".Context) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions".Note, bool, error)
 func (s *Store) Scan(ctx "context".Context, flagSet string, before "time".Time, page "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Page) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".KeyPage, error)
 func New(client "github.com/valkey-io/valkey-go".Client, opts ...Option) (*Store, error)
 func WithKeyPrefix(prefix string) Option
@@ -333,6 +339,14 @@ const (
 	Fallback = "ERR"
 )
 func Of(text string) string
+
+## sdk/v1/usage/retentions
+type Note struct {
+	Hourly, Daily, LastUsed "time".Duration
+}
+type Source interface {
+	Retentions(ctx "context".Context) (found Note, ok bool, err error)
+}
 
 ## sdk/v1/usage/store
 const (

@@ -56,8 +56,8 @@ func fakeEnvAt(t *testing.T, serverNow func() time.Time) (env, *valkeyfake.Store
 
 			snap := fake.Snapshot()
 			for key := range snap {
-				if strings.Contains(key, "}:m:") {
-					// the idempotency markers are checked by their own tests
+				if key == prefix+":v1:retention" || strings.Contains(key, "}:m:") {
+					// the retentions note and the idempotency markers are checked by their own tests
 					delete(snap, key)
 
 					continue
@@ -182,6 +182,7 @@ func TestExporter_Export_TenThousandFlagsCommands(t *testing.T) {
 	lastKey := "p:v1:{s}:last"
 
 	snap := fake.Snapshot()
+	delete(snap, "p:v1:retention") // the retentions note has its own test
 
 	var markerKeys []string
 

@@ -199,7 +199,7 @@ func expand[T any](sel []Selector, byName map[string]T, keysOf func(T) []string)
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod], [ErrResolutionUnavailable], [ErrStore],
 // or the error of the context.
 func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ...Selector) (Window, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return Window{}, err
 	}
@@ -256,7 +256,7 @@ func (c *Client) between(ctx context.Context, from, until, now time.Time, sel []
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrInvalidPeriod] (from is not before now),
 // [ErrResolutionUnavailable], [ErrStore], or the error of the context.
 func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector) ([]FlagTotal, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +290,7 @@ func (c *Client) Total(ctx context.Context, from time.Time, flag Flag) (FlagTota
 func (c *Client) SeriesBetween(
 	ctx context.Context, from, until time.Time, gran Granularity, sel ...Selector,
 ) (SeriesWindow, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return SeriesWindow{}, err
 	}
@@ -362,7 +362,7 @@ func (c *Client) series(
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrResolutionUnavailable], [ErrStore], or the error of the
 // context.
 func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrResolutionUnavailable], [ErrStore], or the error of the
 // context.
 func (c *Client) FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +391,7 @@ func (c *Client) retained(
 		keep = told.d
 	}
 
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +407,7 @@ func (c *Client) retained(
 //
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrStore], or the error of the context.
 func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed, error) {
-	notReady := c.ready()
+	notReady := c.ready(ctx)
 	if notReady != nil {
 		return nil, notReady
 	}
@@ -471,7 +471,7 @@ func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed,
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrInvalidPage], [ErrStore], or the error of the context ([ErrScanMoved]
 // is wrapped in [ErrStore]).
 func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Time, page Page) (FlagPage, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return FlagPage{}, err
 	}
@@ -517,7 +517,7 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 //
 // Errors: [ErrNilStore], [ErrEmptyFlagSet], [ErrEmptyKey], [ErrStore], or the error of the context.
 func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -550,7 +550,7 @@ func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 //
 // Errors: [ErrNilStore] or the error of the context; it asks the store nothing.
 func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
-	err := c.ready()
+	err := c.ready(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}

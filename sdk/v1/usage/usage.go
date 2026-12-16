@@ -3,6 +3,7 @@ package usage
 import (
 	"errors"
 
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -22,6 +23,10 @@ type (
 	Page = store.Page
 	// KeyPage is a page of keys last used before an instant.
 	KeyPage = store.KeyPage
+	// Retentions is how long the writer keeps what it writes, as it announced it; see [retentions.Note].
+	Retentions = retentions.Note
+	// RetentionSource is a store whose writer announces its retentions; see [WithRetentionSource].
+	RetentionSource = retentions.Source
 )
 
 // The granularities.

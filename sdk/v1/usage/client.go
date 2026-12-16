@@ -1,7 +1,11 @@
 package usage
 
 import (
+	"context"
+	"sync"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 )
 
 // Default retentions of the writer, used by [Client.FlagsHourly] and [Client.FlagsDaily] when none was told.
@@ -29,9 +33,11 @@ func (r retention) expired(end, now time.Time) bool {
 
 // config is what the options set.
 type config struct {
-	now           func() time.Time
-	hourly, daily retention
-	lastUsed      retention
+	source   retentions.Source
+	now      func() time.Time
+	hourly   retention
+	daily    retention
+	lastUsed retention
 }
 
 // Option changes a [Client]; [New] takes it.
@@ -55,6 +61,14 @@ func WithLastUsedRetention(d time.Duration) Option {
 	return func(c *config) { c.lastUsed = retention{d: d, known: true} }
 }
 
+// WithRetentionSource makes the client learn the retentions of the writer from the source, once, at its first call,
+// with the context of that call. A retention told with [WithHourlyRetention], [WithDailyRetention] or
+// [WithLastUsedRetention] wins over the announced one. When the source has no note or cannot be read, the client
+// behaves as if it was told nothing: it reads what the store holds, with no error.
+func WithRetentionSource(source retentions.Source) Option {
+	return func(c *config) { c.source = source }
+}
+
 // WithClock sets the clock that the client tests a bucket against the told retention with. It exists for tests and for
 // replaying a past moment; the default is the real clock ([time.Now]), read as UTC.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
@@ -64,10 +78,13 @@ func WithClock(now func() time.Time) Option { return func(c *config) { c.now = n
 // concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
 // zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
 type Client struct {
-	store         Store
-	now           func() time.Time
-	hourly, daily retention
-	lastUsed      retention
+	store    Store
+	source   retentions.Source
+	now      func() time.Time
+	hourly   retention
+	daily    retention
+	lastUsed retention
+	learn    sync.Once
 }
 
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
@@ -82,16 +99,45 @@ func New(backend Store, opts ...Option) *Client {
 		}
 	}
 
-	return &Client{store: backend, now: cfg.now, hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed}
+	return &Client{
+		store:    backend,
+		now:      cfg.now,
+		hourly:   cfg.hourly,
+		daily:    cfg.daily,
+		lastUsed: cfg.lastUsed,
+		source:   cfg.source,
+	}
 }
 
 // ready is the error of a client that cannot work: a nil or zero client, or a nil store.
-func (c *Client) ready() error {
+func (c *Client) ready(ctx context.Context) error {
 	if c == nil || c.store == nil {
 		return ErrNilStore
 	}
 
+	if c.source != nil {
+		c.learn.Do(func() { c.learnRetentions(ctx) })
+	}
+
 	return nil
+}
+
+// learnRetentions fills the retentions that were not told from the note of the writer. It runs once, so a client that
+// is in use never changes a field.
+func (c *Client) learnRetentions(ctx context.Context) {
+	found, ok, err := c.source.Retentions(ctx)
+	if err != nil || !ok {
+		return
+	}
+
+	for _, set := range []struct {
+		told *retention
+		d    time.Duration
+	}{{&c.hourly, found.Hourly}, {&c.daily, found.Daily}, {&c.lastUsed, found.LastUsed}} {
+		if !set.told.known {
+			*set.told = retention{d: set.d, known: true}
+		}
+	}
 }
 
 // nowUTC reads the clock once.

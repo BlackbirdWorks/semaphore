@@ -137,6 +137,7 @@ type Client interface {
 type Config struct {
 	Dial                   func() (Client, error)
 	Now                    func() time.Time
+	Announce               func(ctx context.Context, client Client) error
 	ErrClosed              error
 	ErrUnavailable         error
 	ErrBatch               error

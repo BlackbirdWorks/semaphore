@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // rounds is the number of times a flag set whose write may pass is sent in one flush: the first time and one repeat.
@@ -94,6 +95,7 @@ type Engine struct {
 	noTx          bool
 	droppedCounts bool
 	markerRefused atomic.Bool
+	announce      atomic.Bool
 	readOnly      atomic.Bool
 	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
 	setRefused    bool
@@ -257,6 +259,7 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 	e.errPrefix = cfg.ErrorPrefix
 	e.client = wrapped
 	e.checkRole = true
+	e.announce.Store(cfg.Announce != nil)
 
 	return wrapped, nil
 }
@@ -277,6 +280,8 @@ func (e *Engine) flush(
 	if err != nil {
 		return nil, nil, err
 	}
+
+	e.announceOnce(ctx, cfg, client.Client)
 
 	var (
 		state   = newFlushState(events, batch)
@@ -333,6 +338,22 @@ func (e *Engine) prepare(ctx context.Context, cfg *Config, client Client) error 
 	}
 
 	return e.probe(ctx, cfg, client)
+}
+
+// announceOnce sends the announcement of a new connection (see [Config.Announce]). A failure is logged once for the
+// connection and never fails the flush. It is not counted in [Engine.RoundTrips]: it is one command at the start of a
+// connection, not part of a flush.
+func (e *Engine) announceOnce(ctx context.Context, cfg *Config, client Client) {
+	if !e.announce.CompareAndSwap(true, false) {
+		return
+	}
+
+	err := cfg.Announce(ctx, client)
+	if err != nil {
+		logctx.Component(logctx.From(ctx), "exporter").LogAttrs(ctx, slog.LevelWarn,
+			"the usage exporter cannot write its retentions note: readers use their own defaults",
+			slogkit.Err(err))
+	}
 }
 
 func (e *Engine) probe(ctx context.Context, cfg *Config, client Client) error {
