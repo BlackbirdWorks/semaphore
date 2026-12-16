@@ -21,7 +21,7 @@ The ratio of the `*traceidratio` samplers is not a key of the file: set it with 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `otlpEndpoint` | string | none | An `http` or `https` URL (the default exporter needs the URL form), with no user name or password. Left out: `OTEL_EXPORTER_OTLP_ENDPOINT` |
-| `serviceName` | string | none | Left out: `OTEL_SERVICE_NAME`, then `semaphore` |
+| `serviceName` | string | none | Left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore`, see [service name](#service-name-and-resource-attributes) |
 | `sampler` | string | none | `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on` |
 | `trustedCaller` | boolean | `false` | `true` only when a gateway or mesh that you control sets the trace headers and `X-Forwarded-For` and the relay is reachable through it only: the spans then join the caller's trace (`traceparent` is the parent, `tracestate` and `baggage` are taken) and the client address is the right-most `X-Forwarded-For` entry. Off: the `traceparent` of a request is a span link of a new trace, `tracestate` and `baggage` are dropped, and the client address is the connection peer |
 | `spanAttributes.requestHeaders` | list of strings | none | Request headers to put on evaluation spans as `http.request.header.<lowercase name>` |
@@ -154,6 +154,41 @@ client sees it:
 
 A single evaluation over OFREP of a flag that is not found carries the request
 headers of the bootstrap `requestHeaders` on its span. It has no flag metadata and none of the flag's own entries.
+
+## Service name and resource attributes
+
+Every span carries the resource of the relay: `service.name`, `service.version` (the version of the relay),
+the host, the operating system, the process, the container (when there is one) and the OpenTelemetry SDK. The service
+name is the first of these that is set:
+
+1. `observability.tracing.serviceName` in the bootstrap file.
+2. `OTEL_SERVICE_NAME`.
+3. `service.name` in `OTEL_RESOURCE_ATTRIBUTES`.
+4. `semaphore`.
+
+Add your own attributes with the standard variable, for example
+`OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prod,k8s.cluster.name=eu-1`. There is no bootstrap key for them. A value
+from the variable wins over the detected one and over the default.
+
+The start line tells where the name came from (`service_name_source`: `bootstrap`, `environment` or `default`) and which
+sampler is on. With `OTEL_RESOURCE_ATTRIBUTES=service.name=checkout-relay`, an endpoint and
+`sampler: parentbased_traceidratio` in the file, and `OTEL_TRACES_SAMPLER_ARG=0.1`, it is (JSON, shortened):
+
+```json
+{"level":"info","msg":"OpenTelemetry","enabled":true,"service_name":"checkout-relay","service_name_source":"environment","propagators":["baggage","traceparent","tracestate"],"traces.exporter":"otlp","traces.protocol":"http/protobuf","traces.endpoint":"127.0.0.1:1","traces.source":"bootstrap","traces.sampler":"parentbased_traceidratio(0.1)","traces.sampler_source":"bootstrap","trusted_caller":false}
+```
+
+Without an endpoint or exporter the line says `enabled=false` and a `reason`.
+
+When the receiver does not answer, the relay logs one warning and then stays quiet until the export works again:
+
+```json
+{"level":"warn","msg":"trace export is failing: spans are dropped until it recovers","error":"refused","cause":"nothing listens at the address: check the host, the port and the firewall","failedBatches":1}
+```
+
+The `error` is one of the classes of the table in
+[troubleshooting](troubleshooting.md#the-connection-check-at-start). A failing export is reminded of at most once every
+15 minutes, and the line `trace export recovered` ends it.
 
 ## No traces in your backend
 
