@@ -36,11 +36,14 @@ semaphore:usage:{default}:d:2026-12-09        hash: flag key -> count of the day
 semaphore:usage:{default}:last                sorted set: flag key -> time of last use, in unix seconds
 ```
 
-The exporter also writes one small key, `semaphore:usage:v1:retention`, once for each connection it makes (at start and
-after a reconnect), never in a flush. It holds a JSON note with the version, the retention of each kind in seconds and
-the time of writing (UTC). A reader that is told to use it learns how long counts are kept; see
-[reading usage](../../tracking/reading-usage.md). A failed write is one warning in the log and the export goes on. The
-key is under `keyPrefix`, so the key pattern of the ACL below covers it (the exporter needs `SET`, the reader `GET`).
+The exporter also writes one small key, `semaphore:usage:v1:retention`, once when the exporter starts (once for each
+exporter instance, not again after a reconnect), never in a flush. It holds a JSON note with the version, the retention
+of each kind in seconds and the time of writing (UTC). A reader that is told to use it learns how long counts are kept;
+see [reading usage](../../tracking/reading-usage.md). A failed write (for example on a read-only replica) is one warning
+in the log and the export goes on; the note then stays missing until the relay restarts, and a reader behaves as without
+a note. If two relays with different retentions use one `keyPrefix`, the last writer wins. Turning the exporter off
+leaves the note in place. The key is under `keyPrefix`, so the key pattern of the ACL below covers it (the exporter
+needs `SET`, the reader `GET`).
 
 Replicas add to the same keys, so the counts are the sum over all replicas. Read them through the usage routes of the ops
 port and the `sdk/v1/usage` Go package: see [reading usage](../../tracking/reading-usage.md).

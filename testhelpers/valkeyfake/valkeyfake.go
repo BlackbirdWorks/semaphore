@@ -104,6 +104,8 @@ type Store struct {
 	nextErr     Fault
 	skip        int
 	served      int
+	// noteWrites counts the SETs of the retentions note, which are not in the log.
+	noteWrites int
 }
 
 // execFault is an EXEC whose answer is lost: the connection closes without a reply, after the queue ran or not.
@@ -394,6 +396,14 @@ type Entry struct {
 	ZSet     map[string]int64
 	Text     string
 	ExpireAt int64
+}
+
+// RetentionNoteWrites is the number of SETs of the retentions note of the usage exporter that the server has received.
+func (s *Store) RetentionNoteWrites() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.noteWrites
 }
 
 // Snapshot is a copy of every key held.
@@ -737,7 +747,9 @@ func (s *Store) step(name string, args []string) faultReply {
 
 	if isRetentionNote(name, args) {
 		// the note that the usage exporter writes once for a connection is no part of a flush: it is neither logged
-		// nor faulted, so that the faults and the command lists of a test keep their place
+		// nor faulted, so that the faults and the command lists of a test keep their place; they are counted apart
+		s.noteWrites++
+
 		return faultReply{text: s.applySafely(name, args), send: true}
 	}
 

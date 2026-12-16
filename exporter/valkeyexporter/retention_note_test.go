@@ -95,7 +95,7 @@ func TestExporter_Export_RetentionNote(t *testing.T) {
 func TestExporter_Export_RetentionNoteCostsNoTripPerFlush(t *testing.T) {
 	t.Parallel()
 
-	store, _ := fakeEnv(t)
+	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
 	t.Cleanup(func() { _ = exp.Close() })
@@ -109,6 +109,7 @@ func TestExporter_Export_RetentionNoteCostsNoTripPerFlush(t *testing.T) {
 		trips = append(trips, exp.RoundTrips())
 	}
 
+	assert.Equal(t, 1, fake.RetentionNoteWrites(), "the note is written once for three flushes on one connection")
 	assert.Equal(t, trips[2]-trips[1], trips[1]-trips[0], "the second and the third flush cost the same")
 	assert.Equal(
 		t,

@@ -135,20 +135,22 @@ type Client interface {
 
 // Config configures one flush call on [Engine].
 type Config struct {
+	Dial                   func() (Client, error)
+	Now                    func() time.Time
+	Announce               func(ctx context.Context, client Client) error
 	ErrClosed              error
 	ErrUnavailable         error
 	ErrBatch               error
 	ErrTransactionsRefused error
-	Dial                   func() (Client, error)
-	Now                    func() time.Time
-	Announce               func(ctx context.Context, client Client) error
-	KeyPrefix              string
-	ReplyPrefix            string
 	ErrorPrefix            string
+	ReplyPrefix            string
+	KeyPrefix              string
 	HourlyRetention        time.Duration
 	DailyRetention         time.Duration
 	LastUsedRetention      time.Duration
 	Timeout                time.Duration
 	MaxRemembered          int
-	SequentialExec         bool
+	// SequentialExec is set for a client whose Exec sends the transactions of a call one after the other, one round
+	// trip each; the engine then counts a trip for each of them.
+	SequentialExec bool
 }

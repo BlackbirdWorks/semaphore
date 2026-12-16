@@ -39,6 +39,17 @@ func TestStore_Retentions(t *testing.T) {
 		{name: "no note"},
 		{name: "a broken value", value: "{not json", seedKey: defaultNote},
 		{name: "an unknown version", value: `{"version":9}`, seedKey: defaultNote},
+		{name: "max int64 seconds", value: `{"version":1,"hourlySeconds":9223372036854775807}`, seedKey: defaultNote},
+		{name: "negative seconds", value: `{"version":1,"hourlySeconds":3600,"dailySeconds":-1}`, seedKey: defaultNote},
+		{name: "just over the limit", value: `{"version":1,"lastUsedSeconds":9223372037}`, seedKey: defaultNote},
+		{
+			name: "the largest valid value", value: `{"version":1,"dailySeconds":9223372036}`, seedKey: defaultNote,
+			wantOK: true, want: usage.Retentions{Daily: 9223372036 * time.Second},
+		},
+		{
+			name: "zero seconds", value: `{"version":1,"hourlySeconds":0,"dailySeconds":60}`, seedKey: defaultNote,
+			wantOK: true, want: usage.Retentions{Daily: time.Minute},
+		},
 	}
 
 	for _, tt := range tests {

@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -135,10 +136,15 @@ func (s *Store) Retentions(ctx context.Context) (retentions.Note, bool, error) {
 	return readNote(value)
 }
 
-// readNote turns the value of the note into retentions; a value that is not readable is the same as no note.
+// maxNoteSeconds is the largest number of seconds that fits a [time.Duration].
+const maxNoteSeconds = math.MaxInt64 / int64(time.Second)
+
+// readNote turns the value of the note into retentions; a value that is not readable is the same as no note. So is a
+// note with a negative number of seconds or one too large for a [time.Duration]: the whole note is dropped. Zero is
+// kept as written (a kind that is off).
 func readNote(value string) (retentions.Note, bool, error) {
 	note, err := layout.DecodeRetentions(value)
-	if err == nil {
+	if err == nil && noteFits(note) {
 		return retentions.Note{
 			Hourly:   time.Duration(note.HourlySeconds) * time.Second,
 			Daily:    time.Duration(note.DailySeconds) * time.Second,
@@ -147,6 +153,17 @@ func readNote(value string) (retentions.Note, bool, error) {
 	}
 
 	return retentions.Note{}, false, nil
+}
+
+// noteFits reports whether every number of seconds of the note is a valid [time.Duration].
+func noteFits(note layout.Retentions) bool {
+	for _, sec := range []int64{note.HourlySeconds, note.DailySeconds, note.LastUsedSeconds} {
+		if sec < 0 || sec > maxNoteSeconds {
+			return false
+		}
+	}
+
+	return true
 }
 
 var (

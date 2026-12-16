@@ -76,33 +76,33 @@ func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
 // Engine executes transactional KV usage flushes with partial-failure memory, bounded retry drops, and delivery
 // markers to resolve lost EXEC answers.
 type Engine struct {
-	markerRetryAt time.Time
 	client        *clientConn
 	written       map[*exporter.UsageEvent]struct{}
 	slow          map[string]struct{}
 	fails         map[string]failRun
 	openBatch     map[*exporter.UsageEvent]struct{}
 	markers       map[string][]attempt
+	markerRetryAt time.Time
 	errPrefix     string
 	droppedCode   string
 	instance      string
-	remembered    atomic.Int64
-	roundTrips    atomic.Int64
 	dropped       atomic.Int64
-	markerSeq     uint64
-	overFlushes   int
+	roundTrips    atomic.Int64
+	remembered    atomic.Int64
 	mu            sync.Mutex
-	announce      atomic.Bool
-	markerRefused atomic.Bool
-	readOnly      atomic.Bool
-	suspect       atomic.Bool
+	closed        bool
+	capped        bool
+	noTx          bool
 	droppedCounts bool
+	markerRefused atomic.Bool
+	announce      atomic.Bool
+	readOnly      atomic.Bool
+	suspect       atomic.Bool // ROLE said replica: the first write decides, see startupRole
 	setRefused    bool
 	getRefused    bool
-	noTx          bool
-	checkRole     bool
-	capped        bool
-	closed        bool
+	checkRole     bool // a client was just dialled: the first flush on it asks the store for its role
+	overFlushes   int
+	markerSeq     uint64
 }
 
 // New creates a transactional KV usage flush engine.
