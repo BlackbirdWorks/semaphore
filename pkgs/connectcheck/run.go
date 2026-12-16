@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // DefaultBound bounds a check whose connection has no connect timeout of its own.
@@ -227,13 +228,8 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 
 		last.Store(&err)
 
-		timer := time.NewTimer(pause)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-
-			return err
-		case <-timer.C:
+		if poller.Wait(ctx, pause, nil) != nil {
+			return err // the bound ended
 		}
 	}
 }
