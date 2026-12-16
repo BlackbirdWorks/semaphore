@@ -579,9 +579,11 @@ func (f *firstDialError) wrap(
 
 		if err != nil {
 			f.err.CompareAndSwap(nil, &err)
+
+			return nil, fmt.Errorf("valkey dial: %w", err)
 		}
 
-		return conn, err
+		return conn, nil
 	}
 }
 

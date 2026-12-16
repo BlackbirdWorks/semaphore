@@ -406,8 +406,8 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 	}
 }
 
-// A client that cannot dial says why in the class of the dial: a closed port is refused, with and without forceSingleClient
-// (the first dial error is the one that is told, never a plain error of the client after it).
+// A client that cannot dial says why in the class of the dial: a closed port is refused, with and without
+// forceSingleClient (the first dial error is the one that is told, never a plain error of the client after it).
 func TestDialer_RefusedDialIsClassified(t *testing.T) {
 	t.Parallel()
 
