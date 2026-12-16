@@ -14,6 +14,69 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
+const boundSegment = "audience"
+
+// firstDialSees binds one segment to the connection of a store whose dial fails at once, and returns the "segments"
+// attribute that the check line would carry when the first dial is made.
+func firstDialSees(t *testing.T, conn string) string {
+	t.Helper()
+
+	var target atomic.Pointer[connectcheck.Target]
+
+	seen := make(chan string, 1)
+
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
+		Kinds: testKinds(t), RetryInterval: time.Microsecond,
+		Dialers: map[string]segmentstore.Dialer{
+			conn: func(context.Context) (segmentstore.Handle, error) {
+				var got string
+
+				for _, attr := range target.Load().After() {
+					if attr.Key == "segments" {
+						got = attr.Value.String()
+					}
+				}
+
+				select {
+				case seen <- got: // the first dial only
+				default:
+				}
+
+				return nil, errDial
+			},
+		},
+	})
+
+	targets := conns.CheckTargets()
+	for i := range targets {
+		if targets[i].Name == conn {
+			target.Store(&targets[i])
+		}
+	}
+
+	require.NotNil(t, target.Load())
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	_, err := conns.Bind(conn, []segmentruntime.BoundDefinition{{Name: boundSegment}})
+	require.NoError(t, err)
+
+	got := <-seen
+
+	cancel()
+	<-done
+	require.NoError(t, conns.Shutdown(context.Background()))
+
+	return got
+}
+
 // The line of a connection check names the segments bound to the connection even when the first dial fails at once:
 // the segments are known before the dial can start.
 func TestConnections_CheckTargetsNameTheSegmentsOfAFastFailure(t *testing.T) {
@@ -22,12 +85,12 @@ func TestConnections_CheckTargetsNameTheSegmentsOfAFastFailure(t *testing.T) {
 	const rounds = 3000
 
 	tests := []struct {
-		name     string
-		conn     string
-		wantName string
+		name string
+		conn string
+		want string
 	}{
-		{name: "redis", conn: connCache, wantName: "audience"},
-		{name: "valkey", conn: "fast", wantName: "audience"},
+		{name: "redis", conn: connCache, want: boundSegment},
+		{name: "valkey", conn: "fast", want: boundSegment},
 	}
 
 	for _, tt := range tests {
@@ -35,59 +98,7 @@ func TestConnections_CheckTargetsNameTheSegmentsOfAFastFailure(t *testing.T) {
 			t.Parallel()
 
 			for range rounds {
-				var target atomic.Pointer[connectcheck.Target]
-
-				seen := make(chan string, 1)
-
-				conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
-					Kinds: testKinds(t), RetryInterval: time.Microsecond,
-					Dialers: map[string]segmentstore.Dialer{
-						// the dial fails at once, as a refused connection does: what the line would name is read now
-						tt.conn: func(context.Context) (segmentstore.Handle, error) {
-							var got string
-
-							for _, attr := range target.Load().After() {
-								if attr.Key == "segments" {
-									got = attr.Value.String()
-								}
-							}
-
-							select {
-							case seen <- got: // the first dial only
-							default:
-							}
-
-							return nil, errDial
-						},
-					},
-				})
-
-				targets := conns.CheckTargets()
-				for i := range targets {
-					if targets[i].Name == tt.conn {
-						target.Store(&targets[i])
-					}
-				}
-
-				require.NotNil(t, target.Load())
-
-				ctx, cancel := context.WithCancel(context.Background())
-				done := make(chan struct{})
-
-				go func() {
-					defer close(done)
-
-					conns.Run(ctx)
-				}()
-
-				_, err := conns.Bind(tt.conn, []segmentruntime.BoundDefinition{{Name: "audience"}})
-				require.NoError(t, err)
-
-				assert.Equal(t, tt.wantName, <-seen)
-
-				cancel()
-				<-done
-				require.NoError(t, conns.Shutdown(context.Background()))
+				assert.Equal(t, tt.want, firstDialSees(t, tt.conn))
 			}
 		})
 	}
