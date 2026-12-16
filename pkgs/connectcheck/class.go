@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"syscall"
 )
@@ -103,6 +104,10 @@ func Describe(raw error) string {
 		return "reply " + word
 	}
 
+	if fixed, ok := errors.AsType[*fixedTextError](raw); ok {
+		return "error " + strconv.Quote(fixed.text)
+	}
+
 	root := raw
 
 	for {
@@ -116,6 +121,19 @@ func Describe(raw error) string {
 
 	return fmt.Sprintf("error type %T", root)
 }
+
+// fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
+type fixedTextError struct {
+	err  error
+	text string
+}
+
+func (f *fixedTextError) Error() string { return f.err.Error() }
+func (f *fixedTextError) Unwrap() error { return f.err }
+
+// Fixed marks err as a sentinel of a client whose text is fixed: [Describe] then tells its text, not only its Go type.
+// The caller names only errors that hold no address and no secret.
+func Fixed(err error) error { return &fixedTextError{err: err, text: err.Error()} }
 
 // Detail is the description that the failure carries ([Describe]), empty when it has none.
 func Detail(err error) string {

@@ -45,6 +45,9 @@ type Poll struct {
 	// for each evaluation or poll. It is the only place that commits that state and runs on the loop, in order, from the
 	// current bindings: like Logger it must return promptly.
 	OnConnection func(connection string, down bool)
+	// Settling (optional) says whether the start check of a connection still retries it: the state lines of a
+	// connection that goes down meanwhile (and the line of its return) stay quiet, as the check tells it once.
+	Settling func(connection string) bool
 	// Tick is the resolution of the loop: a binding is polled when its interval is due.
 	Tick time.Duration
 	// JoinTimeout bounds the wait for the passes when the loop ends. Zero means [DefaultJoinTimeout].
@@ -89,7 +92,10 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 		poll = &own
 	}
 
-	run := &passRunner{poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{}}
+	run := &passRunner{
+		poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{},
+		muted: map[string]bool{},
+	}
 	known := map[*segBinding]struct{}{}
 	now := time.Unix(0, 0)
 
@@ -159,6 +165,7 @@ type passRunner struct {
 	running map[string]*passState // only the loop touches the map
 	hung    map[string]bool       // only the loop touches hung and down: it is the one place that commits the state
 	down    map[string]bool
+	muted   map[string]bool // a connection whose down line was left out: its return is left out too
 	passes  ctxwait.Group
 	clock   atomic.Int64 // the time of the loop, for the passes
 }
@@ -325,13 +332,20 @@ func (r *passRunner) report(ctx context.Context, name string, bindings []*segBin
 	}
 
 	r.down[name] = down
-	r.poll.reportConnection(ctx)(name, down)
+
+	quiet := r.muted[name]
+	if down {
+		quiet = r.poll.Settling != nil && r.poll.Settling(name)
+	}
+
+	r.muted[name] = down && quiet
+	r.poll.reportConnection(ctx, quiet)(name, down)
 }
 
 // reportConnection logs the change of the state of a connection and passes it to OnConnection.
-func (p *Poll) reportConnection(ctx context.Context) func(string, bool) {
+func (p *Poll) reportConnection(ctx context.Context, quiet bool) func(string, bool) {
 	return func(name string, down bool) {
-		if p.Logger != nil {
+		if p.Logger != nil && !quiet {
 			if down {
 				p.Logger.LogAttrs(ctx, slog.LevelWarn, "a segment store fails: its segments are STORE_ERROR or STALE",
 					slog.String("connection", name))

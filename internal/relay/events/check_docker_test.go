@@ -139,6 +139,8 @@ exporters:
 			line := all[0]
 			attrs := line.ContextMap()
 			delete(attrs, "duration")
+			assert.Positive(t, attrs["attempts"], "a store that is not routeable yet is tried again")
+			delete(attrs, "attempts")
 
 			want := map[string]any{
 				"use": "exporter", "exporter": "usage-out", "exporterKind": kind, "checked": checkedOf(kind),

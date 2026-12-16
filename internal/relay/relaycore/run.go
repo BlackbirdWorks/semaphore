@@ -51,6 +51,11 @@ func (c *Core) Run(ctx context.Context) error {
 	// the cache directory brings back the last generation before the first pass
 	c.restore(ctx)
 
+	// before anything can dial or flush: a first failure is already left to the check
+	if !c.noChecks {
+		connectcheck.Start(c.connChecks)
+	}
+
 	// the exporters and notifiers outlive the loops: only Shutdown ends them, with its own deadline
 	err := c.events.Start(context.WithoutCancel(ctx), c.engine.Changes())
 	if err != nil {
@@ -72,6 +77,7 @@ func (c *Core) Run(ctx context.Context) error {
 
 		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
+			Settling: c.segs.Settling,
 		})
 	})
 	loops.Go(func() {

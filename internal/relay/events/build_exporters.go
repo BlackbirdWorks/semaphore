@@ -279,6 +279,7 @@ func (b Builder) exporter(
 	def.ReadOnly = built.readOnly
 	def.UsageLost = built.usageLost
 	def.Check = built.check
+	def.quietWhileChecking()
 
 	return def, nil
 }
@@ -704,4 +705,12 @@ func (b Builder) redshiftExporter(ctx context.Context, exp *bootstrap.Exporter) 
 		DBUser: exp.DBUser, SecretArn: exp.SecretARN, TableName: exp.TableName, AwsConfig: &cfg,
 		AutoMigrate: exp.AutoMigrate, RedshiftOptions: b.Factory.RedshiftOptions(),
 	}}, nil
+}
+
+// quietWhileChecking makes the failure lines of the exporter wait for its start check, which retries the same failure.
+func (d *ExporterDef) quietWhileChecking() {
+	wrapper := d.wrapper()
+	if wrapper != nil && d.Check != nil {
+		wrapper.checking = &d.Check.pending
+	}
 }

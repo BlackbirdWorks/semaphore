@@ -100,13 +100,14 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 		},
 		{
 			name:      "refused",
+			connect:   "2s",
 			address:   func(*testing.T) string { return refused },
 			wantLine:  checkFailed,
 			wantError: string(connectcheck.ClassRefused),
 		},
 		{
 			name: "dns", address: func(*testing.T) string { return "no-such-host.invalid:6379" },
-			wantLine: checkFailed, wantError: "dns",
+			wantLine: checkFailed, wantError: "dns", connect: "2s",
 		},
 		{
 			name:      "certificate the client does not trust",
@@ -168,6 +169,12 @@ func TestSegmentStoreStateLines(t *testing.T) {
 
 	ofrepValue(t, rig, "one-flag", "alice")
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
+
+	// the start check has written its line: from then on the state lines tell the failures
+	require.Eventually(t, func() bool {
+		return lineOf(logs, checkPassed) != nil || lineOf(logs, checkFailed) != nil ||
+			lineOf(logs, "connection check skipped: nothing uses the connection") != nil
+	}, waitBound, 20*time.Millisecond)
 
 	stub.FailInExec("SMISMEMBER", "-ERR boom\r\n")
 
@@ -235,6 +242,9 @@ func (tt *storeRow) run(t *testing.T) {
 
 	got := lineOf(logs, tt.wantLine)
 	delete(got, "duration")
+	// a store that is not routeable yet is tried again until the bound: the one line tells how often
+	assert.Positive(t, got["attempts"])
+	delete(got, "attempts")
 
 	want := map[string]any{
 		"component":     "connectioncheck",

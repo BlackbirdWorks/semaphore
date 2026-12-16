@@ -451,7 +451,7 @@ func Dialer(
 		}
 
 		if err != nil {
-			err = dialled.prefer(err)
+			err = knownSentinel(dialled.prefer(err))
 
 			// a secret that the connection could not read (a password file that is empty now) is a setting to fix,
 			// not an outage: it is named by its setting, never by its value
@@ -474,6 +474,16 @@ func Dialer(
 
 		return client, nil
 	}
+}
+
+// knownSentinel marks the plain sentinels of the client that a failed dial can end with, so that the check line tells
+// their fixed text: a client that is closing, or that has no address left.
+func knownSentinel(err error) error {
+	if errors.Is(err, valkey.ErrClosing) || errors.Is(err, valkey.ErrNoAddr) {
+		return fmt.Errorf("client: %w", connectcheck.Fixed(err))
+	}
+
+	return err
 }
 
 // refusedLogin reports whether the error of the server is a refusal of the login.

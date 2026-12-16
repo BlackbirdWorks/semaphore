@@ -21,11 +21,11 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, once, and writes one line for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and it is not repeated (a store that comes back is picked up by the normal reads).
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and writes one line for it. A store that is not routeable yet (`refused`, `dns`, `timeout`) is tried again quietly until the bound of the check ends: the line comes once, with `attempts` (the number of tries), `passed` when a try worked and `failed` when the bound ended; the state lines of the same connection wait for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and the line is not repeated (a store that comes back is picked up by the normal reads).
 
 ```text
-level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" duration=2ms
-level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey.internal:6379 duration=3.004s error=timeout cause="no answer within the bound: check the route to the address, the firewall and the connect timeout"
+level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" attempts=1 duration=2ms
+level=WARN msg="connection check failed" connection=audiences kind=valkey endpoint=valkey.internal:6379 attempts=12 duration=3.004s error=timeout cause="no answer within the bound: check the route to the address, the firewall and the connect timeout"
 level=INFO msg="connections checked" passed=1 failed=1 skipped=0
 ```
 

@@ -1151,8 +1151,9 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 						return
 					}
 
-					// valkey dials when the connection is opened; go-redis dials with the first call
-					wantLine := map[string]string{kindValkey: "is not reachable", kindRedis: "a segment store fails"}[kind]
+					// valkey dials when the connection is opened; go-redis dials with the first call. The state lines wait for
+					// the start check, which retries the dial inside its bound and tells it once.
+					wantLine := map[string]string{kindValkey: "is not reachable", kindRedis: "connection check failed"}[kind]
 
 					require.Eventually(t, func() bool { return strings.Contains(logs.String(), wantLine) },
 						eventually, poll, "the failure is logged once the dial fails")

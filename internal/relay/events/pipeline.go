@@ -235,6 +235,10 @@ func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err
 // logFailure tells a failed batch by the rule of the failure log: a line for a failure of a new class, one when its
 // message changes (a minute apart at most) and a reminder now and then, never one line for each flush.
 func (c *countingExporter) logFailure(ctx context.Context, count, attempts int, err error, keep bool) {
+	if c.checking != nil && c.checking.Load() {
+		return // the start check still retries this failure and tells it once
+	}
+
 	class := classify(err)
 
 	logger := logctx.From(ctx)
