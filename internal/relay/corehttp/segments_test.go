@@ -333,9 +333,8 @@ type hungStore struct {
 	probeOnce sync.Once
 }
 
-// awaitProbe waits until the probe of the relay has reached the store. The store takes the commands that follow a
-// probe command in the same read for the rest of the probe, so a lookup that was sent together with the probe is not
-// counted as held: a test sends its first request only after the probe is in.
+// awaitProbe waits until the probe of the relay has reached the store: a test sends its first request only after the
+// probe is in, so that the probe is not mistaken for a lookup.
 func (s *hungStore) awaitProbe(tb testing.TB) {
 	tb.Helper()
 
@@ -396,19 +395,17 @@ func newHungStore(tb testing.TB) *hungStore {
 
 // serve answers the handshake commands of one connection (HELLO, CLIENT and PING) with an error, which is all that the
 // relay needs to take the store for reachable, and holds every other command: the lookups. The start-up probe of the
-// relay (Init) is a pipeline of its own that names the probe id; the commands of that pipeline are held too, but they
-// are not lookups and do not signal.
+// relay (Init) looks up the probe id; its commands are held too, but they are not lookups and do not signal. A command
+// is told from a lookup by what it names and nothing else: the bytes that arrive with it say nothing, because a
+// connection that the probe used can carry a later lookup in the same read.
 func (s *hungStore) serve(conn net.Conn) {
 	reader := bufio.NewReader(conn)
-	probing := false
 
 	for {
 		command, probe, err := readCommand(reader)
 		if err != nil {
 			return
 		}
-
-		probing = probe || (probing && reader.Buffered() > 0)
 
 		if probe {
 			s.probeOnce.Do(func() { close(s.probed) })
@@ -417,7 +414,7 @@ func (s *hungStore) serve(conn net.Conn) {
 		if !slices.ContainsFunc([]string{"HELLO", "CLIENT", "PING"}, func(name string) bool {
 			return strings.EqualFold(command, name)
 		}) {
-			if !probing {
+			if !probe {
 				s.held <- struct{}{}
 			}
 
