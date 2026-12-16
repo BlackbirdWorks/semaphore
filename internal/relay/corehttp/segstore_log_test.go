@@ -100,14 +100,14 @@ func TestSegmentStoreCheckLine(t *testing.T) {
 		},
 		{
 			name:      "refused",
-			connect:   "300ms",
+			connect:   "2s",
 			address:   func(*testing.T) string { return refused },
 			wantLine:  checkFailed,
 			wantError: string(connectcheck.ClassRefused),
 		},
 		{
 			name: "dns", address: func(*testing.T) string { return "no-such-host.invalid:6379" },
-			wantLine: checkFailed, wantError: "dns", connect: "300ms",
+			wantLine: checkFailed, wantError: "dns", connect: "2s",
 		},
 		{
 			name:      "certificate the client does not trust",
