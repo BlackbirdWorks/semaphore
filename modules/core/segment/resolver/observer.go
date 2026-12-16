@@ -21,7 +21,7 @@ const (
 	ReasonNotLoaded
 	// ReasonOversized means the id is longer than MaxIDBytes.
 	ReasonOversized
-	// ReasonInvalid means the id is not valid UTF-8 and the segment normalises its ids.
+	// ReasonInvalid means the id is not valid UTF-8, or trims to nothing, and the segment normalises its ids.
 	ReasonInvalid
 	// ReasonUnanswered means the store replied without error and without an answer for the lookup.
 	ReasonUnanswered
