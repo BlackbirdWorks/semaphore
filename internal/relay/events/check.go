@@ -49,9 +49,8 @@ func checkTargets(defs []ExporterDef) []connectcheck.Target {
 			continue
 		}
 
-		check.pending.Store(true)
-
 		out = append(out, connectcheck.Target{
+			Started: func() { check.pending.Store(true) },
 			Settled: func() { check.pending.Store(false) },
 			Name:    check.Connection, Kind: check.Kind, Endpoint: check.Endpoint, Check: check.Run, Bound: check.Bound,
 			Attrs: []slog.Attr{

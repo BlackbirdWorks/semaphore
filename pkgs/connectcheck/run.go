@@ -47,6 +47,8 @@ type Target struct {
 	// Last (optional) is the failure of the latest try of a Check that retries by itself, nil when none failed: the
 	// line of a check that hit its bound tells that class, not a timeout.
 	Last func() error
+	// Started (optional) is called when [Run] starts, before the first try: the state lines of the connection wait.
+	Started func()
 	// Settled (optional) is called once the line of the target is written. Until then the lines that tell the state
 	// changes of the same connection stay quiet: the check is still retrying the failure.
 	Settled func()
@@ -86,6 +88,12 @@ func Run(ctx context.Context, targets []Target, record func(*Result)) {
 		mu      sync.Mutex
 		results = make([]Result, 0, len(targets))
 	)
+
+	for i := range targets {
+		if targets[i].Started != nil && targets[i].Check != nil {
+			targets[i].Started()
+		}
+	}
 
 	for i := range targets {
 		wg.Go(func() {

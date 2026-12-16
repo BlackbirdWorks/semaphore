@@ -99,11 +99,10 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 			continue
 		}
 
-		conn.check.checking.Store(true)
-
 		out = append(out, connectcheck.Target{
 			Name: name, Kind: conn.kind, Endpoint: conn.endpoint, Bound: conn.dialBound + connectcheck.DefaultBound,
 			Attrs:    []slog.Attr{slog.String("use", "segments"), slog.String("checked", "connect,login,commands")},
+			Started:  func() { conn.check.checking.Store(true) },
 			Last:     conn.check.lastDial,
 			Settled:  func() { conn.check.checking.Store(false) },
 			Attempts: func() int { return int(conn.check.dials.Load()) + 1 },

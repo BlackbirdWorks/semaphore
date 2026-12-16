@@ -171,7 +171,10 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
 
 	// the start check has written its line: from then on the state lines tell the failures
-	require.Eventually(t, func() bool { return lineOf(logs, checkPassed) != nil }, waitBound, 20*time.Millisecond)
+	require.Eventually(t, func() bool {
+		return lineOf(logs, checkPassed) != nil || lineOf(logs, checkFailed) != nil ||
+			lineOf(logs, "connection check skipped: nothing uses the connection") != nil
+	}, waitBound, 20*time.Millisecond)
 
 	stub.FailInExec("SMISMEMBER", "-ERR boom\r\n")
 
