@@ -41,7 +41,7 @@ type mongoDriver struct {
 func (d mongoDriver) Ping(ctx context.Context) error {
 	err := d.client.Ping(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return fmt.Errorf("ping mongo: %w", err)
 	}
 
 	return nil
@@ -52,7 +52,7 @@ func (d mongoDriver) Find(
 ) (*mongo.Cursor, error) {
 	cursor, err := d.find(ctx, collection, filter, opts)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, fmt.Errorf("find in collection %q: %w", collection, err)
 	}
 
 	return cursor, nil
@@ -61,7 +61,7 @@ func (d mongoDriver) Find(
 func (d mongoDriver) Disconnect(ctx context.Context) error {
 	err := d.client.Disconnect(ctx)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return fmt.Errorf("disconnect mongo: %w", err)
 	}
 
 	return nil
