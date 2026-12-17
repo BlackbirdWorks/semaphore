@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -102,12 +103,7 @@ func (e *exprScope) unused() error {
 }
 
 func mapKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(m))
 
 	return keys
 }

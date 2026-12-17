@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -13,12 +14,7 @@ import (
 )
 
 func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-
-	slices.Sort(out)
+	out := slices.Sorted(maps.Keys(m))
 
 	return out
 }

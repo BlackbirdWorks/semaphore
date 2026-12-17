@@ -266,12 +266,7 @@ func text(attr types.AttributeValue) string {
 }
 
 func renderMap(values map[string]types.AttributeValue) string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(values))
 
 	parts := make([]string, len(keys))
 	for i, key := range keys {

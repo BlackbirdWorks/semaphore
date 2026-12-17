@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 )
@@ -342,12 +343,7 @@ func (c *Catalog) Names() []string {
 		return nil
 	}
 
-	names := make([]string, 0, len(c.defs))
-	for name := range c.defs {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(c.defs))
 
 	return names
 }

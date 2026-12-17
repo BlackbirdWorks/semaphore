@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -123,12 +124,7 @@ func scanned(ctx context.Context, t *testing.T, backend store.Store, ref *store.
 	})
 	require.NoError(t, err)
 
-	out := make([]string, 0, len(seen))
-	for id := range seen {
-		out = append(out, id)
-	}
-
-	slices.Sort(out)
+	out := slices.Sorted(maps.Keys(seen))
 
 	return out
 }

@@ -3,6 +3,7 @@ package valkeystore
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"slices"
 	"strconv"
@@ -60,12 +61,7 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 		return nil, classify(ctx, err)
 	}
 
-	keys := make([]string, 0, len(found))
-	for key := range found {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(found))
 
 	return keys, nil
 }

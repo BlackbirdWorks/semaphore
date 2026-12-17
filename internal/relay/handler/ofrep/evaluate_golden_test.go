@@ -199,12 +199,7 @@ func goldenSend(t *testing.T, ctrl *ofrep.EvaluateCtrl, request *goldenRequest) 
 
 	fmt.Fprintf(&out, "status: %d\n", rec.Code)
 
-	names := make([]string, 0, len(rec.Header()))
-	for name := range rec.Header() {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(rec.Header()))
 
 	for _, name := range names {
 		fmt.Fprintf(&out, "header %s: %s\n", name, strings.Join(rec.Header()[name], ","))

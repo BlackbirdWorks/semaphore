@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -100,12 +101,7 @@ func (p *orderedProbeSet) EachFlagState(
 	all := states.GetFlags()
 	visit.Expect(len(all))
 
-	keys := make([]string, 0, len(all))
-	for key := range all {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(all))
 
 	for _, key := range keys {
 		visit.Visit(key, all[key])

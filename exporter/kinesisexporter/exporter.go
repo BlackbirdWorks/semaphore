@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -342,12 +343,7 @@ func distinctCodes(failures []types.PutRecordsResultEntry) string {
 		set[code] = struct{}{}
 	}
 
-	codes := make([]string, 0, len(set))
-	for c := range set {
-		codes = append(codes, c)
-	}
-
-	slices.Sort(codes)
+	codes := slices.Sorted(maps.Keys(set))
 
 	return strings.Join(codes, ", ")
 }

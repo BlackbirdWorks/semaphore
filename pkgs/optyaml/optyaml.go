@@ -11,6 +11,7 @@ package optyaml
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"regexp"
@@ -462,12 +463,7 @@ func fieldIndex(t reflect.Type) map[string]int {
 }
 
 func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for key := range m {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(m))
 
 	return keys
 }

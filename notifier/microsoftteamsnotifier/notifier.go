@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -80,36 +81,21 @@ func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache, hostname strin
 	fmt.Fprintf(&msgText, "Changes detected in your feature flag file on: **%s**", hostname)
 
 	// Deleted
-	deletedKeys := make([]string, 0, len(diffCache.Deleted))
-	for k := range diffCache.Deleted {
-		deletedKeys = append(deletedKeys, k)
-	}
-
-	slices.Sort(deletedKeys)
+	deletedKeys := slices.Sorted(maps.Keys(diffCache.Deleted))
 
 	for _, key := range deletedKeys {
 		fmt.Fprintf(&msgText, "\n * ❌ Flag **%s** deleted", key)
 	}
 
 	// Added
-	addedKeys := make([]string, 0, len(diffCache.Added))
-	for k := range diffCache.Added {
-		addedKeys = append(addedKeys, k)
-	}
-
-	slices.Sort(addedKeys)
+	addedKeys := slices.Sorted(maps.Keys(diffCache.Added))
 
 	for _, key := range addedKeys {
 		fmt.Fprintf(&msgText, "\n * 🆕 Flag **%s** created%s", key, notifier.UpdatedBySuffix(diffCache.Added[key]))
 	}
 
 	// Updated
-	updatedKeys := make([]string, 0, len(diffCache.Updated))
-	for k := range diffCache.Updated {
-		updatedKeys = append(updatedKeys, k)
-	}
-
-	slices.Sort(updatedKeys)
+	updatedKeys := slices.Sorted(maps.Keys(diffCache.Updated))
 
 	for _, key := range updatedKeys {
 		value := diffCache.Updated[key]

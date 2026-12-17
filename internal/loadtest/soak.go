@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"runtime"
 	"runtime/metrics"
 	"slices"
@@ -523,12 +524,7 @@ func (r *Report) Summary(w io.Writer) {
 	}
 
 	if len(r.Extra) > 0 {
-		keys := make([]string, 0, len(r.Extra))
-		for k := range r.Extra {
-			keys = append(keys, k)
-		}
-
-		slices.Sort(keys)
+		keys := slices.Sorted(maps.Keys(r.Extra))
 
 		tabW := tabwriter.NewWriter(w, 0, 0, tabPadding, ' ', 0)
 

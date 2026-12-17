@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -49,12 +50,7 @@ func flagKeys(t *testing.T, content []byte) []string {
 	var m map[string]jsontext.Value
 	require.NoError(t, jsonv2.Unmarshal(content, &m, jsonkit.Lenient()))
 
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(m))
 
 	return keys
 }

@@ -447,12 +447,7 @@ func (s *Store) hscan(args []string) string {
 		return "*2\r\n" + bulk("0") + "*0\r\n"
 	}
 
-	members := make([]string, 0, len(held.hash))
-	for member := range held.hash {
-		members = append(members, member)
-	}
-
-	slices.Sort(members)
+	members := slices.Sorted(maps.Keys(held.hash))
 
 	return scanReply(args, members, func(m string) string { return strconv.FormatInt(held.hash[m], 10) })
 }
@@ -463,12 +458,7 @@ func (s *Store) zscan(args []string) string {
 		return "*2\r\n" + bulk("0") + "*0\r\n"
 	}
 
-	members := make([]string, 0, len(held.zset))
-	for member := range held.zset {
-		members = append(members, member)
-	}
-
-	slices.Sort(members)
+	members := slices.Sorted(maps.Keys(held.zset))
 
 	return scanReply(args, members, func(m string) string { return strconv.FormatInt(held.zset[m], 10) })
 }

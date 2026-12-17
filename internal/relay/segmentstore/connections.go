@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -867,12 +868,7 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 }
 
 func (c *Connections) names() []string {
-	names := make([]string, 0, len(c.conns))
-	for name := range c.conns {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(c.conns))
 
 	return names
 }

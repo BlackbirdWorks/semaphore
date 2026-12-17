@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -348,12 +349,7 @@ func (f *fakeStore) play(cmd *redis.Cmd) {
 
 // sscan plays one SSCAN page over the sorted members of the set: the cursor is an index.
 func (f *fakeStore) sscan(key string, args []any) any {
-	members := make([]string, 0, len(f.sets[key]))
-	for member := range f.sets[key] {
-		members = append(members, member)
-	}
-
-	slices.Sort(members)
+	members := slices.Sorted(maps.Keys(f.sets[key]))
 
 	page := f.pageSize
 	if page == 0 {
