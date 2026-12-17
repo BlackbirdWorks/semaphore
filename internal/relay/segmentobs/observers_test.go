@@ -431,3 +431,27 @@ func BenchmarkObserveSegmentParallel(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkScrape is one scrape of the observers of four connections with the series by segment name: Describe and
+// Collect, as the registry calls them. It reports; it asserts nothing.
+func BenchmarkScrape(b *testing.B) {
+	obs := segmentobs.New(segmentobs.Options{PerSegment: true})
+
+	for _, name := range []string{"a", "b", "c", "d"} {
+		conn := obs.For(name)
+		conn.ObserveCall(resolver.CallObservation{Lookups: 2, Hits: 1, Misses: 1, Duration: time.Millisecond})
+		conn.ObserveSegment(resolver.SegmentObservation{Segment: "audience", Lookups: 2, Hits: 1, Misses: 1})
+	}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		descs := make(chan *prometheus.Desc, 16)
+		obs.Describe(descs)
+		close(descs)
+
+		metrics := make(chan prometheus.Metric, 256)
+		obs.Collect(metrics)
+		close(metrics)
+	}
+}
