@@ -758,11 +758,7 @@ func prepareRows(columns []column, rows []row, prefixSize int) ([]row, []string)
 			}
 		}
 
-		var params []types.SqlParameter
-
-		_, params, r.size = buildRowValues(columns, r.values, paramIndexUpperBound)
-
-		r.paramSize = paramsSize(params)
+		r.size, r.paramSize = rowCost(columns, r.values)
 		if tooLarge || prefixSize+r.size > maxStatementBytes || r.paramSize > maxBatchParamBytes {
 			skippedKeys = append(skippedKeys, r.key)
 
@@ -838,6 +834,9 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 
 		var sql strings.Builder
 
+		// the statement is no larger than its chunk: the size of a chunk is an upper bound
+		sql.Grow(rowChunk.size)
+
 		_, _ = sql.WriteString(prefix)
 
 		for i, r := range rowChunk.rows {
@@ -890,21 +889,56 @@ func chunkRows(rows []row, prefixSize int) []chunk {
 	return chunks
 }
 
-// paramsSize returns the size of the parameters as sent to the Data API, JSON-encoded.
-func paramsSize(params []types.SqlParameter) int {
-	size := 0
-	for _, p := range params {
-		size += jsonStringSize(aws.ToString(p.Name)) + jsonStringSize(aws.ToString(p.Value)) + paramOverheadBytes
+// rowCost returns what buildRowValues and paramsSize would return for the row with the parameters numbered from
+// paramIndexUpperBound: its size (SQL fragment + parameters names and values) and the JSON-encoded size of its
+// parameters, without building either.
+func rowCost(columns []column, values []string) (int, int) {
+	var (
+		params  []string
+		sqlSize = len("(") + len(")")
+		names   int
+	)
+
+	for i, col := range columns {
+		if i > 0 {
+			sqlSize += len(", ")
+		}
+
+		value := values[i]
+
+		switch {
+		case col.kind == bigintColumn:
+			sqlSize += len(value)
+		case col.kind == booleanColumn:
+			sqlSize += len(booleanLiteral(value))
+		case value == "":
+			sqlSize += len("''")
+		default:
+			nameSize := len("p") + len(strconv.Itoa(paramIndexUpperBound+len(params)))
+			names += nameSize
+			sqlSize += len(":") + nameSize
+
+			if col.kind == superColumn {
+				sqlSize += len("JSON_PARSE()")
+			}
+
+			params = append(params, value)
+		}
 	}
 
-	return size
-}
-
-func jsonStringSize(s string) int {
+	size, paramSize := sqlSize+names, 0
+	// one encoder for the values of the row: the names are plain ASCII, which JSON writes between two quotes
 	enc := json.NewEncoder()
-	enc.Value.String(s)
 
-	return len(enc.Bytes())
+	for _, value := range params {
+		size += len(value)
+
+		enc.Value.String(value)
+	}
+
+	paramSize = names + len(`""`)*len(params) + len(enc.Bytes()) + paramOverheadBytes*len(params)
+
+	return size, paramSize
 }
 
 // buildRowValues returns the "(...)" SQL fragment of a row, its parameters and its size
