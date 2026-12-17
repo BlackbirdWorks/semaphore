@@ -336,9 +336,8 @@ func (*exportManager[T]) addAll(store EventStore[T], events []T) {
 func (m *exportManager[T]) addEventsWaiting(
 	store EventStore[T], events []T,
 ) {
-	// The wait budget and the flush back-off below measure real elapsed time (they pace goroutines
-	// and tickers), so they use the real clock rather than clock.Now.
-	deadline := time.Now().Add(m.flushWaitBudget)
+	// the wait budget is measured on the monotonic clock of the program
+	started := clock.Start()
 
 	rest := events
 	for len(rest) > 0 {
@@ -351,7 +350,7 @@ func (m *exportManager[T]) addEventsWaiting(
 			continue
 		}
 
-		if !m.waitForRoom(store, deadline) {
+		if !m.waitForRoom(store, started) {
 			// the flush we would have waited for may have ended since the last attempt.
 			if added = store.AddWhileRoom(rest); added == 0 {
 				break
@@ -371,8 +370,8 @@ func (m *exportManager[T]) addEventsWaiting(
 
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.
 // It returns false when there is nothing worth waiting for (no flush running, the consumer is
-// backing off or stalled, the manager is stopping) or when the deadline is reached.
-func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) bool {
+// backing off or stalled, the manager is stopping) or when the wait budget is used.
+func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) bool {
 	m.flushEndedMu.Lock()
 	ended := m.flushEnded
 	m.flushEndedMu.Unlock()
@@ -388,7 +387,7 @@ func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) 
 		}
 	}
 
-	remaining := time.Until(deadline)
+	remaining := m.flushWaitBudget - clock.Since(started)
 	if remaining <= 0 {
 		markStalled()
 
