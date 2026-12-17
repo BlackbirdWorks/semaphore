@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -114,9 +115,9 @@ func (h *EvaluateCtrl) writeTagged(
 	remember bool,
 	response *model.OFREPBulkEvaluateSuccessResponse,
 ) error {
-	// the encoder builds the body in its own buffer and hands it over in one piece of the size of the body (it is not
-	// grown in steps, as a buffer of ours is), the newline ends it in the room that the allocation rounds up to
-	body, err := response.MarshalWireLine()
+	// the standard encoder builds the body in a buffer of its own and hands it over in one piece; the newline is
+	// appended to it
+	body, err := jsonkit.MarshalWireLine(response)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
