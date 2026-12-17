@@ -158,8 +158,8 @@ func isValidation(err error) bool {
 
 // mapSize maps the answer of DynamoDB for an item over its limit to [dynamoproto.ErrSetTooLarge].
 func mapSize(err error) error {
-	api, ok := errors.AsType[smithy.APIError](err)
-	if ok && api.ErrorCode() == codeValidation && sizeMessage(api.ErrorMessage()) {
+	api, isAPI := errors.AsType[smithy.APIError](err)
+	if isAPI && api.ErrorCode() == codeValidation && sizeMessage(api.ErrorMessage()) {
 		return fmt.Errorf("%w: %w", dynamoproto.ErrSetTooLarge, err)
 	}
 

@@ -430,7 +430,6 @@ const eventBatchSize = 256
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
 func (g *Client) runEventWorker(ctx context.Context) {
-
 	batch := make([]*exporter.FeatureEvent, 0, eventBatchSize)
 	drain := func() {
 		for len(batch) < eventBatchSize {
