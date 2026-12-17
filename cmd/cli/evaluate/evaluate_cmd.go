@@ -16,8 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
-	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 const (
@@ -242,7 +240,7 @@ func runEvaluate(
 ) error {
 	output := helper.Output{}
 
-	built, err := retrieverinit.Retriever(retrieverConf)
+	built, err := retrieverinit.Retriever(ctx, retrieverConf)
 	if err != nil {
 		return fmt.Errorf("initializing the retriever of the command: %w", err)
 	}
@@ -250,11 +248,6 @@ func runEvaluate(
 	r := built.Retriever
 	// the logger of the command goes into the context once: the retriever pulls it from there
 	ctx = logctx.With(ctx, slog.Default())
-
-	initErr := initialize(ctx, r, stringsx.DefaultFlagSetName)
-	if initErr != nil {
-		return initErr
-	}
 
 	eval := evaluate{
 		retriever:     r,
@@ -296,17 +289,6 @@ func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverCon
 	err = output.PrintLines(streams.Stdout, streams.Stderr)
 	if err != nil {
 		return fmt.Errorf("print check output: %w", err)
-	}
-
-	return nil
-}
-
-// initialize initialises the retriever with the default flagset. A retriever that cannot be
-// initialised is left as it is.
-func initialize(ctx context.Context, r retriever.Retriever, flagset string) error {
-	err := retriever.Adapt(r).Init(ctx, &flagset)
-	if err != nil {
-		return fmt.Errorf("impossible to init retriever: %w", err)
 	}
 
 	return nil

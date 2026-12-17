@@ -29,14 +29,23 @@ import (
 var errInvalidRetrieverKind = errors.New("invalid retriever: kind")
 
 // retrieverFactory defines the signature for retriever factory functions.
-type retrieverFactory func(*retrieverconf.RetrieverConf, time.Duration) (retriever.Retriever, error)
+type retrieverFactory func(context.Context, *retrieverconf.RetrieverConf, time.Duration) (retriever.Retriever, error)
 
 // wrapFactory adapts a concrete retriever constructor into a retrieverFactory.
 func wrapFactory[T retriever.Retriever](
 	fn func(*retrieverconf.RetrieverConf, time.Duration) (T, error),
 ) retrieverFactory {
-	return func(c *retrieverconf.RetrieverConf, timeout time.Duration) (retriever.Retriever, error) {
+	return func(_ context.Context, c *retrieverconf.RetrieverConf, timeout time.Duration) (retriever.Retriever, error) {
 		return fn(c, timeout)
+	}
+}
+
+// wrapFactoryContext is [wrapFactory] for a constructor that needs the context of the command.
+func wrapFactoryContext[T retriever.Retriever](
+	fn func(context.Context, *retrieverconf.RetrieverConf, time.Duration) (T, error),
+) retrieverFactory {
+	return func(ctx context.Context, c *retrieverconf.RetrieverConf, timeout time.Duration) (retriever.Retriever, error) {
+		return fn(ctx, c, timeout)
 	}
 }
 
@@ -47,7 +56,7 @@ func factoryFor(kind retrieverconf.RetrieverKind) (retrieverFactory, bool) {
 		retrieverconf.GitlabRetriever:        wrapFactory(createGitlabRetriever),
 		retrieverconf.BitbucketRetriever:     wrapFactory(createBitbucketRetriever),
 		retrieverconf.FileRetriever:          wrapFactory(createFileRetriever),
-		retrieverconf.S3Retriever:            wrapFactory(createS3Retriever),
+		retrieverconf.S3Retriever:            wrapFactoryContext(createS3Retriever),
 		retrieverconf.HTTPRetriever:          wrapFactory(createHTTPRetriever),
 		retrieverconf.GoogleStorageRetriever: wrapFactory(createGoogleStorageRetriever),
 		retrieverconf.KubernetesRetriever:    wrapFactory(createKubernetesRetriever),
@@ -83,7 +92,7 @@ type Built struct {
 
 // Retriever initialize the retriever based on the configuration.
 func Retriever(
-	conf *retrieverconf.RetrieverConf, opts ...Option,
+	ctx context.Context, conf *retrieverconf.RetrieverConf, opts ...Option,
 ) (Built, error) {
 	var parsedOpts options
 	for _, opt := range opts {
@@ -100,7 +109,7 @@ func Retriever(
 		return Built{}, fmt.Errorf("%w \"%s\" is not supported", errInvalidRetrieverKind, conf.Kind)
 	}
 
-	r, err := factory(conf, retrieverTimeout)
+	r, err := factory(ctx, conf, retrieverTimeout)
 	if err != nil {
 		return Built{}, err
 	}
@@ -178,8 +187,10 @@ func createFileRetriever(c *retrieverconf.RetrieverConf, _ time.Duration) (*file
 	return &fileretriever.Retriever{Path: c.Path}, nil
 }
 
-func createS3Retriever(conf *retrieverconf.RetrieverConf, _ time.Duration) (*s3retrieverv2.Retriever, error) {
-	awsConfig, err := config.LoadDefaultConfig(context.Background())
+func createS3Retriever(
+	ctx context.Context, conf *retrieverconf.RetrieverConf, _ time.Duration,
+) (*s3retrieverv2.Retriever, error) {
+	awsConfig, err := config.LoadDefaultConfig(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("load AWS default config: %w", err)
 	}

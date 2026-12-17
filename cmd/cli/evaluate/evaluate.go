@@ -4,19 +4,19 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"time"
 
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 const (
-	// defaultPollingInterval is the polling interval of the retrievers of the command.
-	defaultPollingInterval = 10 * time.Minute
+	// noPolling is the polling interval of the client of the command: it reads the retriever once and never again.
+	noPolling = -1
 )
 
 type evaluate struct {
@@ -28,15 +28,18 @@ type evaluate struct {
 
 // Evaluate evaluates the feature flags based on the configuration and context.
 func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, error) {
+	// the evaluation context is checked before any remote read: a mistake in it costs nothing
+	convertedEvaluationCtx, err := e.parseEvaluationContext()
+	if err != nil {
+		return nil, err
+	}
+
 	goff, err := e.initClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	convertedEvaluationCtx, err := e.parseEvaluationContext()
-	if err != nil {
-		return nil, err
-	}
+	defer goff.Close()
 
 	listFlags, err := e.getFlagList(ctx, goff)
 	if err != nil {
@@ -48,8 +51,11 @@ func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, 
 
 // initClient initializes the Semaphore client.
 func (e evaluate) initClient(ctx context.Context) (*semaphore.Client, error) {
+	flagset := stringsx.DefaultFlagSetName
+
 	cfg := semaphore.Config{
-		PollingInterval:       defaultPollingInterval,
+		Name:                  &flagset,
+		PollingInterval:       noPolling,
 		DisableNotifierOnInit: true,
 		Retriever:             e.retriever,
 		FileFormat:            e.fileFormat,
