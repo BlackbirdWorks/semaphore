@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1273,4 +1274,86 @@ func assumeRoleXML() string {
 		`</AccessKeyId><SecretAccessKey>role-secret</SecretAccessKey>` +
 		`<SessionToken>role-token</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration></Credentials>` +
 		`</AssumeRoleResult></AssumeRoleResponse>`
+}
+
+// TestFactory_DefaultHTTPClientKeepsIdleConnectionsPerHost sends 32 concurrent requests to one host in 5 rounds. The
+// transport keeps the idle connections of one host (it used to keep 2), so the later rounds reuse them: the server
+// sees the connections of the first round and few more.
+func TestFactory_DefaultHTTPClientKeepsIdleConnectionsPerHost(t *testing.T) {
+	t.Parallel()
+
+	const (
+		callers = 32
+		rounds  = 5
+	)
+
+	var (
+		arrived  atomic.Int32
+		accepted atomic.Int32
+		gates    [rounds]chan struct{}
+	)
+
+	for i := range gates {
+		gates[i] = make(chan struct{})
+	}
+
+	idle := make(chan struct{}, callers*rounds)
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n := arrived.Add(1)
+		round := (n - 1) / callers
+
+		if n%callers == 0 {
+			close(gates[round]) // every request of the round is in flight: each holds a connection of its own
+		}
+
+		<-gates[round]
+		w.WriteHeader(http.StatusOK)
+	}))
+	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			accepted.Add(1)
+		case http.StateIdle:
+			idle <- struct{}{}
+		default:
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	fac := connection.New()
+	spec := testS3()
+	spec.Endpoint = srv.URL
+	require.NoError(t, fac.Set("a", spec))
+
+	cfg, err := fac.AWSConfig(t.Context(), "a")
+	require.NoError(t, err)
+
+	for range rounds {
+		var wg sync.WaitGroup
+
+		for range callers {
+			wg.Go(func() {
+				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+				if !assert.NoError(t, reqErr) {
+					return
+				}
+
+				resp, doErr := cfg.HTTPClient.Do(req)
+				if assert.NoError(t, doErr) {
+					assert.NoError(t, resp.Body.Close())
+				}
+			})
+		}
+
+		wg.Wait()
+
+		for range callers {
+			<-idle // the server has the connection back, waiting for a next request
+		}
+	}
+
+	t.Logf("connections: %d", accepted.Load())
+	assert.Less(t, int(accepted.Load()), 2*callers, "connections of 5 rounds of 32 requests")
 }
