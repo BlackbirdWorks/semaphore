@@ -1102,7 +1102,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 	}
 }
 
-// libraryGoroutines is the number of goroutines of the process that run code of the SSE library.
+// libraryGoroutines is the number of goroutines of the process that serve a stream of the SSE broker.
 func libraryGoroutines() int {
 	buf := make([]byte, 1<<20)
 	buf = buf[:runtime.Stack(buf, true)]
@@ -1110,7 +1110,7 @@ func libraryGoroutines() int {
 	count := 0
 
 	for goroutine := range strings.SplitSeq(string(buf), "\n\n") {
-		if strings.Contains(goroutine, "github.com/r3labs/sse") {
+		if strings.Contains(goroutine, "(*SSEBroker).ServeHTTP") {
 			count++
 		}
 	}
@@ -1118,7 +1118,7 @@ func libraryGoroutines() int {
 	return count
 }
 
-// Revoking the anonymous access of N connected clients leaves no goroutine of the SSE library behind: the library
+// Revoking the anonymous access of N connected clients leaves no goroutine of the SSE broker behind: the broker
 // would keep one blocked per client if the stream were removed under them.
 //
 //nolint:paralleltest // it counts the goroutines of the process: it runs while the parallel tests are not started
@@ -1162,5 +1162,5 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 	_ = svc.Close(context.Background())
 
 	assert.Eventually(t, func() bool { return libraryGoroutines() <= baseline }, anonBound, 10*time.Millisecond,
-		"goroutines of the SSE library are left after the revocation")
+		"goroutines of the SSE broker are left after the revocation")
 }

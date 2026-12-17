@@ -240,9 +240,7 @@ func (s *Stub) accept() {
 		s.mu.Lock()
 		s.conns[conn] = struct{}{}
 		s.mu.Unlock()
-		s.wg.Add(1)
-
-		go s.serve(conn)
+		s.wg.Go(func() { s.serve(conn) })
 	}
 }
 
@@ -284,7 +282,6 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 }
 
 func (s *Stub) serve(conn net.Conn) {
-	defer s.wg.Done()
 	defer conn.Close()
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)

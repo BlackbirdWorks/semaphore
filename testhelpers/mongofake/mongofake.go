@@ -183,9 +183,7 @@ func start(tb testing.TB, cfg *tls.Config) *Server {
 		nextID:   1,
 	}
 
-	srv.wg.Add(1)
-
-	go srv.accept()
+	srv.wg.Go(srv.accept)
 
 	tb.Cleanup(srv.Close)
 
@@ -375,8 +373,6 @@ func (s *Server) attachConn(ctx context.Context, conn net.Conn) bool {
 }
 
 func (s *Server) accept() {
-	defer s.wg.Done()
-
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {

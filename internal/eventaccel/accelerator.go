@@ -152,7 +152,7 @@ type Status struct {
 // Accelerator turns the notifications of a queue into requests of a poll. Build it with [New], run it once with
 // [Accelerator.Run]. It never changes how the reader polls: it asks, and the reader decides.
 type Accelerator struct {
-	state         atomic.Value
+	state         atomic.Pointer[string]
 	signal        chan struct{}
 	cfg           Config
 	carried       consumer
@@ -204,7 +204,7 @@ func New(cfg *Config) (*Accelerator, error) {
 	}
 
 	acc := &Accelerator{cfg: own, signal: make(chan struct{}, 1)}
-	acc.state.Store(StateStarting)
+	acc.storeState(StateStarting)
 
 	return acc, nil
 }
@@ -223,7 +223,7 @@ func (a *Accelerator) Run(ctx context.Context) error {
 		return ErrAlreadyRunning
 	}
 
-	defer a.state.Store(StateStopped)
+	defer a.storeState(StateStopped)
 
 	failures := 0
 
@@ -243,7 +243,7 @@ func (a *Accelerator) Run(ctx context.Context) error {
 		pause := a.backoff().Wait(failures)
 
 		a.restarts.Add(1)
-		a.state.Store(StateRestarting)
+		a.storeState(StateRestarting)
 		a.cfg.Logger.LogAttrs(
 			ctx, slog.LevelWarn, "event accelerator: a loop failed, it starts again after a pause, polling goes on",
 			slog.Int("failures", failures), slog.Duration("pause", pause),
@@ -253,7 +253,7 @@ func (a *Accelerator) Run(ctx context.Context) error {
 			return nil
 		}
 
-		a.state.Store(StateStarting)
+		a.storeState(StateStarting)
 	}
 
 	return nil
@@ -261,7 +261,7 @@ func (a *Accelerator) Run(ctx context.Context) error {
 
 // Status returns the state and the counts. It never blocks.
 func (a *Accelerator) Status() Status {
-	state, _ := a.state.Load().(string)
+	state := a.loadState()
 
 	status := Status{
 		State: state, MinInterval: a.cfg.MinInterval, ReceiveErrors: a.receiveErrors.Load(),
@@ -476,16 +476,28 @@ func (a *Accelerator) request(ctx context.Context) {
 	}
 }
 
+// storeState records the state without a log line.
+func (a *Accelerator) storeState(state string) { a.state.Store(&state) }
+
+// loadState returns the recorded state, empty before the first one.
+func (a *Accelerator) loadState() string {
+	if state := a.state.Load(); state != nil {
+		return *state
+	}
+
+	return ""
+}
+
 // setState records the state and logs a change, once, not once per failed receive.
 func (a *Accelerator) setState(ctx context.Context, state string, cause error) {
 	// a stopped accelerator stays stopped: the loop that goes on after the other one failed does not revive it
 	for {
-		previous, _ := a.state.Load().(string)
-		if previous == state || previous == StateStopped {
+		previous := a.state.Load()
+		if previous != nil && (*previous == state || *previous == StateStopped) {
 			return
 		}
 
-		if a.state.CompareAndSwap(previous, state) {
+		if a.state.CompareAndSwap(previous, &state) {
 			break
 		}
 	}
