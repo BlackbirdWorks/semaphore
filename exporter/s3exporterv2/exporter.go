@@ -40,7 +40,6 @@ type Exporter struct {
 	Bucket                  string
 	S3ClientOptions         []func(*s3.Options)
 	writer                  filebatch.Writer
-	writerOnce              sync.Once
 	initMu                  sync.Mutex
 	initDone                bool
 }
@@ -71,17 +70,13 @@ func (f *Exporter) Export(
 
 	// We call the File data exporter to get the file in the right format.
 	// Files will be put in the temp directory, so we will be able to upload them to export from there.
-	f.writerOnce.Do(func() {
-		f.writer = filebatch.Writer{
-			Format:                  f.Format,
-			Filename:                f.Filename,
-			Hostname:                f.Hostname,
-			CsvTemplate:             f.CsvTemplate,
-			ParquetCompressionCodec: f.ParquetCompressionCodec,
-		}
-	})
-
-	written, err := f.writer.WriteIn(outputDir, events)
+	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
+		Format:                  f.Format,
+		Filename:                f.Filename,
+		Hostname:                f.Hostname,
+		CsvTemplate:             f.CsvTemplate,
+		ParquetCompressionCodec: f.ParquetCompressionCodec,
+	}, events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for S3: %w", err)
 	}

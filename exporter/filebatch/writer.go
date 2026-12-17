@@ -64,6 +64,20 @@ type Writer struct {
 type kindTemplates struct {
 	csv      *template.Template
 	filename *template.Template
+	// csvSource and filenameSource are the settings that the templates were parsed from: the templates are
+	// valid only while the settings are the same.
+	csvSource      string
+	filenameSource string
+}
+
+// Settings are the fields of a Writer that an exporter hands over on every call, so a change of a setting between
+// two calls is honoured as it was when every call made a new writer.
+type Settings struct {
+	Format                  string
+	Filename                string
+	Hostname                string
+	CsvTemplate             string
+	ParquetCompressionCodec string
 }
 
 const (
@@ -98,6 +112,21 @@ func (f *Writer) WriteIn(dir string, events []exporter.ExportableEvent) (string,
 	return f.writeInto(dir, events)
 }
 
+// WriteInWith is WriteIn with the settings of the call: they replace the fields of the Writer first, under the lock
+// of the Writer, and the parsed templates are used again only while their source strings are unchanged.
+func (f *Writer) WriteInWith(dir string, settings *Settings, events []exporter.ExportableEvent) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.Format = settings.Format
+	f.Filename = settings.Filename
+	f.Hostname = settings.Hostname
+	f.CsvTemplate = settings.CsvTemplate
+	f.ParquetCompressionCodec = settings.ParquetCompressionCodec
+
+	return f.writeInto(dir, events)
+}
+
 // templatesFor returns the templates for the kind of the first event of the batch, parsing them on the first batch of
 // that kind. An empty batch gets the defaults of the evaluation events.
 func (f *Writer) templatesFor(events []exporter.ExportableEvent) *kindTemplates {
@@ -114,10 +143,13 @@ func (f *Writer) templatesFor(events []exporter.ExportableEvent) *kindTemplates 
 		}
 	}
 
-	if f.kinds[kind] == nil {
+	cached := f.kinds[kind]
+	if cached == nil || cached.csvSource != f.CsvTemplate || cached.filenameSource != f.Filename {
 		f.kinds[kind] = &kindTemplates{
-			csv:      exporter.ParseTemplate("csvFormat", f.CsvTemplate, defaultCSV),
-			filename: exporter.ParseTemplate("filenameFormat", f.Filename, defaultName),
+			csv:            exporter.ParseTemplate("csvFormat", f.CsvTemplate, defaultCSV),
+			filename:       exporter.ParseTemplate("filenameFormat", f.Filename, defaultName),
+			csvSource:      f.CsvTemplate,
+			filenameSource: f.Filename,
 		}
 	}
 

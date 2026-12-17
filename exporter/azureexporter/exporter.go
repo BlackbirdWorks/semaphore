@@ -46,7 +46,6 @@ type Exporter struct {
 	ServiceURL              string
 	Container               string
 	writer                  filebatch.Writer
-	writerOnce              sync.Once
 	mu                      sync.Mutex
 }
 
@@ -74,17 +73,13 @@ func (f *Exporter) Export(
 	}
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
-	f.writerOnce.Do(func() {
-		f.writer = filebatch.Writer{
-			Format:                  f.Format,
-			Filename:                f.Filename,
-			Hostname:                f.Hostname,
-			CsvTemplate:             f.CsvTemplate,
-			ParquetCompressionCodec: f.ParquetCompressionCodec,
-		}
-	})
-
-	written, err := f.writer.WriteIn(outputDir, featureEvents)
+	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
+		Format:                  f.Format,
+		Filename:                f.Filename,
+		Hostname:                f.Hostname,
+		CsvTemplate:             f.CsvTemplate,
+		ParquetCompressionCodec: f.ParquetCompressionCodec,
+	}, featureEvents)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for Azure: %w", err)
 	}

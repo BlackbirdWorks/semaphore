@@ -41,7 +41,6 @@ type Exporter struct {
 	ParquetCompressionCodec string
 	Options                 []option.ClientOption
 	writer                  filebatch.Writer
-	writerOnce              sync.Once
 	mu                      sync.Mutex
 	closed                  bool
 }
@@ -95,17 +94,13 @@ func (f *Exporter) Export(
 
 	// We call the file batch writer to get the file in the right format.
 	// The file is put in the temp directory, so we can upload it from there.
-	f.writerOnce.Do(func() {
-		f.writer = filebatch.Writer{
-			Format:                  f.Format,
-			Filename:                f.Filename,
-			Hostname:                f.Hostname,
-			CsvTemplate:             f.CsvTemplate,
-			ParquetCompressionCodec: f.ParquetCompressionCodec,
-		}
-	})
-
-	written, err := f.writer.WriteIn(outputDir, events)
+	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
+		Format:                  f.Format,
+		Filename:                f.Filename,
+		Hostname:                f.Hostname,
+		CsvTemplate:             f.CsvTemplate,
+		ParquetCompressionCodec: f.ParquetCompressionCodec,
+	}, events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for GCS: %w", err)
 	}
