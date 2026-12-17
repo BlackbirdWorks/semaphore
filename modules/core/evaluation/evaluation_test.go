@@ -28,7 +28,6 @@ func Test_evaluate(t *testing.T) {
 		evaluationCtx   ffcontext.Context
 		sdkDefaultValue any
 		flagKey         string
-		expectedType    string
 	}
 
 	tests := []struct {
@@ -52,7 +51,6 @@ func Test_evaluate(t *testing.T) {
 				flagKey:         fixtures.FlagKeyMy,
 				evaluationCtx:   ffcontext.NewEvaluationContext(targetingUUID),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
-				expectedType:    "bool",
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
@@ -86,7 +84,6 @@ func Test_evaluate(t *testing.T) {
 				flagKey:         fixtures.FlagKeyMy,
 				evaluationCtx:   ffcontext.NewEvaluationContext(targetingUUID),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
-				expectedType:    "bool",
 				sdkDefaultValue: false,
 			},
 			want: model.VariationResult[any]{
@@ -95,74 +92,6 @@ func Test_evaluate(t *testing.T) {
 				Failed:        false,
 				Reason:        flagdef.ReasonStatic,
 				Value:         nil,
-				Cacheable:     true,
-				TrackEvents:   true,
-				Version:       "",
-				ErrorCode:     "",
-				ErrorDetails:  "",
-				Metadata:      nil,
-				SegmentStatus: 0,
-			},
-			errAssertion: assert.NoError,
-		},
-		{
-			name: "Test with float64 value and int expected",
-			args: args{
-				flag: &flagdef.InternalFlag{
-					Variations: &map[string]*any{
-						"on":                  new(any(float64(3))),
-						fixtures.VariationOff: new(any(float64(0))),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new("on"),
-					},
-				},
-				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingUUID),
-				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
-				expectedType:    fixtures.IntType,
-				sdkDefaultValue: 0,
-			},
-			want: model.VariationResult[any]{
-				MetadataOwned: false,
-				VariationType: "on",
-				Failed:        false,
-				Reason:        flagdef.ReasonStatic,
-				Value:         3,
-				Cacheable:     true,
-				TrackEvents:   true,
-				Version:       "",
-				ErrorCode:     "",
-				ErrorDetails:  "",
-				Metadata:      nil,
-				SegmentStatus: 0,
-			},
-			errAssertion: assert.NoError,
-		},
-		{
-			name: "Test with float64 value and int expected",
-			args: args{
-				flag: &flagdef.InternalFlag{
-					Variations: &map[string]*any{
-						"on":                  new(any(float64(3))),
-						fixtures.VariationOff: new(any(float64(0))),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new("on"),
-					},
-				},
-				flagKey:         fixtures.FlagKeyMy,
-				evaluationCtx:   ffcontext.NewEvaluationContext(targetingUUID),
-				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
-				expectedType:    fixtures.IntType,
-				sdkDefaultValue: 0,
-			},
-			want: model.VariationResult[any]{
-				MetadataOwned: false,
-				VariationType: "on",
-				Failed:        false,
-				Reason:        flagdef.ReasonStatic,
-				Value:         3,
 				Cacheable:     true,
 				TrackEvents:   true,
 				Version:       "",
@@ -188,7 +117,6 @@ func Test_evaluate(t *testing.T) {
 				flagKey:         fixtures.FlagKeyMy,
 				evaluationCtx:   ffcontext.NewEvaluationContext(targetingUUID),
 				flagCtx:         flagdef.Context{Service: flagdef.NewService()},
-				expectedType:    "float",
 				sdkDefaultValue: 0,
 			},
 			want: model.VariationResult[any]{
@@ -218,7 +146,6 @@ func Test_evaluate(t *testing.T) {
 				tt.args.flagKey,
 				tt.args.evaluationCtx,
 				tt.args.flagCtx,
-				tt.args.expectedType,
 				tt.args.sdkDefaultValue,
 			)
 			tt.errAssertion(t, err)
@@ -247,7 +174,6 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 		fixtures.FlagKeyMy,
 		ffcontext.NewEvaluationContext(targetingUUID),
 		flagdef.Context{Service: flagdef.NewService()},
-		fixtures.IntType,
 		42,
 	)
 	require.Error(t, err)
@@ -293,7 +219,7 @@ func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
 
 		got, err := call(
 			flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingUUID),
-			flagdef.Context{Service: svc}, "bool", false,
+			flagdef.Context{Service: svc}, false,
 		)
 		require.NoError(t, err)
 
@@ -361,7 +287,7 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 
 			got, err := call(
 				flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingUUID),
-				flagdef.Context{Service: svc}, "bool", false,
+				flagdef.Context{Service: svc}, false,
 			)
 			require.NoError(t, err)
 			assert.Equal(t, "named", got.Metadata["evaluatedRuleName"])
