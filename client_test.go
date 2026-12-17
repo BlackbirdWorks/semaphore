@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"testing"
@@ -471,6 +473,33 @@ func TestInvalidConf(t *testing.T) {
 			"ease check your configuration: decoding the flags: yaml: line 43: did not find expected ',' or '}'",
 		err.Error(),
 	)
+}
+
+var errClientInitSentinel = errors.New("client init sentinel")
+
+// initFailingRetriever cannot be initialised.
+type initFailingRetriever struct{}
+
+func (initFailingRetriever) Retrieve(context.Context) ([]byte, error) { return nil, nil }
+func (initFailingRetriever) Init(context.Context, *string) error      { return errClientInitSentinel }
+func (initFailingRetriever) Shutdown(context.Context) error           { return nil }
+func (initFailingRetriever) Status() retriever.Status                 { return retriever.RetrieverNotReady }
+
+func TestNewKeepsTheCauseOfAnInitError(t *testing.T) {
+	t.Parallel()
+
+	gff, err := semaphore.New(&semaphore.Config{
+		PollingInterval: 1 * time.Second,
+		Retriever:       initFailingRetriever{},
+		LeveledLogger:   slog.Default(),
+	})
+	require.Error(t, err)
+
+	defer gff.Close()
+
+	require.ErrorIs(t, err, errClientInitSentinel)
+	require.ErrorContains(t, err, errClientInitSentinel.Error())
+	assert.NotContains(t, err.Error(), "[{}]")
 }
 
 func TestInvalidConfAndRetrieverError(t *testing.T) {

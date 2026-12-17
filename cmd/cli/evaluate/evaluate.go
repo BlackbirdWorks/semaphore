@@ -11,12 +11,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 const (
-	// defaultPollingInterval is the polling interval of the retrievers of the command.
-	defaultPollingInterval = 10 * time.Minute
+	// noPolling is the polling interval of the client of the command: it reads the retriever once and never again.
+	noPolling = -1
 )
 
 type evaluate struct {
@@ -26,17 +27,38 @@ type evaluate struct {
 	evaluationCtx string
 }
 
+// ShutdownTimeout is the longest that the command waits for the retriever to shut down, after the evaluation is done:
+// a store that keeps the connection open and never answers must not hold the result back.
+const ShutdownTimeout = 5 * time.Second
+
+// Evaluate evaluates the flags that the retriever reads, for the evaluation context given as JSON; flag names the one
+// flag to evaluate, empty for all of them.
+func Evaluate(
+	ctx context.Context, r retriever.Retriever, fileFormat, flag, evaluationCtx string,
+) (map[string]model.RawVarResult, error) {
+	return evaluate{retriever: r, fileFormat: fileFormat, flag: flag, evaluationCtx: evaluationCtx}.Evaluate(ctx)
+}
+
 // Evaluate evaluates the feature flags based on the configuration and context.
 func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, error) {
+	// the evaluation context is checked before any remote read: a mistake in it costs nothing
+	convertedEvaluationCtx, err := e.parseEvaluationContext()
+	if err != nil {
+		return nil, err
+	}
+
 	goff, err := e.initClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	convertedEvaluationCtx, err := e.parseEvaluationContext()
-	if err != nil {
-		return nil, err
-	}
+	// the shutdown goes on after the command is cancelled, and ends at its own time bound
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
+		defer cancel()
+
+		goff.CloseWithContext(closeCtx)
+	}()
 
 	listFlags, err := e.getFlagList(ctx, goff)
 	if err != nil {
@@ -48,8 +70,11 @@ func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, 
 
 // initClient initializes the Semaphore client.
 func (e evaluate) initClient(ctx context.Context) (*semaphore.Client, error) {
+	flagset := stringsx.DefaultFlagSetName
+
 	cfg := semaphore.Config{
-		PollingInterval:       defaultPollingInterval,
+		Name:                  &flagset,
+		PollingInterval:       noPolling,
 		DisableNotifierOnInit: true,
 		Retriever:             e.retriever,
 		FileFormat:            e.fileFormat,

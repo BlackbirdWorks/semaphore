@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
@@ -533,7 +534,7 @@ func (b Builder) googleOptions(id *identity, exp *bootstrap.Exporter) ([]option.
 		return nil, err
 	}
 
-	return []option.ClientOption{option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(creds))}, nil
+	return []option.ClientOption{option.WithAuthCredentialsJSON(googlecreds.Type([]byte(creds)), []byte(creds))}, nil
 }
 
 func (b Builder) pubsubExporter(id *identity, exp *bootstrap.Exporter) (builtExporter, error) {
