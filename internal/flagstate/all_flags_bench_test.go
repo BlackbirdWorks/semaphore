@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -20,7 +21,12 @@ func BenchmarkAllFlagsMarshal(b *testing.B) {
 			Value:         i%2 == 0,
 			Timestamp:     1700000000,
 			VariationType: "on",
+			TrackEvents:   false,
+			Failed:        false,
+			ErrorCode:     "",
+			ErrorDetails:  "",
 			Reason:        "TARGETING_MATCH",
+			SegmentStatus: segment.StatusNone,
 			Metadata: map[string]any{
 				"team": "core", "level": 3, "ratio": 0.25, "tags": []any{"a", "b", 1},
 				"owner": map[string]any{"name": "x", "id": 7},

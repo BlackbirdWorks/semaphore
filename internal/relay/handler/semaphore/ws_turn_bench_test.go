@@ -18,7 +18,7 @@ import (
 func BenchmarkWSBroadcast(b *testing.B) {
 	const clients = 50
 
-	service, received, _ := wsFleet(b, clients)
+	service, received := wsFleet(b, clients)
 	diff := notifier.DiffCache{}
 
 	b.ReportAllocs()

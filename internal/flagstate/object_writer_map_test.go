@@ -2,6 +2,7 @@ package flagstate_test
 
 import (
 	"encoding/json/jsontext"
+	"fmt"
 	"math"
 	"testing"
 
@@ -19,7 +20,12 @@ func (m mapWriter) MarshalJSONTo(enc *jsontext.Encoder) error {
 	w.Key("m")
 	w.Map(m)
 
-	return w.End()
+	err := w.End()
+	if err != nil {
+		return fmt.Errorf("writing the map: %w", err)
+	}
+
+	return nil
 }
 
 type refMap struct {

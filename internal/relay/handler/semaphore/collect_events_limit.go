@@ -615,7 +615,7 @@ type CollectEvalDataRequest struct {
 // and a list go through the default decoding, whose rules for them (the range of a number, the repeated names of an
 // object) are not repeated here.
 func readValue(dec *jsontext.Decoder) (any, error) {
-	switch dec.PeekKind() {
+	switch byte(dec.PeekKind()) {
 	case '"':
 		token, err := dec.ReadToken()
 		if err != nil {
@@ -634,11 +634,11 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 		_, err := dec.ReadToken()
 
 		return nil, asIs(err)
-	default:
-		var value any
-
-		err := jsonv2.UnmarshalDecode(dec, &value)
-
-		return value, asIs(err)
 	}
+
+	var value any
+
+	err := jsonv2.UnmarshalDecode(dec, &value)
+
+	return value, asIs(err)
 }

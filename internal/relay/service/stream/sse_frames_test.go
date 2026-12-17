@@ -38,7 +38,7 @@ func (w *frameWriter) WriteString(data string) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	w.buf.WriteString(data)
+	_, _ = w.buf.WriteString(data)
 
 	if !w.closed && strings.Contains(data, "id: "+w.last+"\n") {
 		w.closed = true
@@ -84,6 +84,7 @@ func TestSSEBroker_FramesStayWholeWithHeartbeats(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		wg.Wait()
+
 		_ = svc.Close(context.Background())
 	})
 

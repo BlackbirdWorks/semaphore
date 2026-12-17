@@ -22,7 +22,7 @@ import (
 )
 
 // wsFleet connects clients websocket clients that read and count every message to a relay handler.
-func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.WebsocketBroker, *atomic.Int64, string) {
+func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.WebsocketBroker, *atomic.Int64) {
 	tb.Helper()
 
 	service := stream.NewWebsocketBroker()
@@ -71,7 +71,7 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 
 	require.Eventually(tb, func() bool { return service.Connections() == clients }, 30*time.Second, time.Millisecond)
 
-	return service, received, url
+	return service, received
 }
 
 // Many broadcasters write to many connections while the ping loops write too: no connection is written by two writers
@@ -85,7 +85,7 @@ func TestWSFlagChange_BroadcastersShareConnections(t *testing.T) {
 		broadcastsEach = 20
 	)
 
-	service, received, _ := wsFleet(t, clients, semaphore.WithPingInterval(time.Millisecond))
+	service, received := wsFleet(t, clients, semaphore.WithPingInterval(time.Millisecond))
 	diff := notifier.DiffCache{}
 
 	// a client is registered before it takes a broadcast: broadcast until every client has read one

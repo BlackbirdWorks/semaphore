@@ -21,6 +21,8 @@ type countingWriter struct {
 	header http.Header
 	writes *atomic.Int64
 	bytes  *atomic.Int64
+	// fail is what a write returns: nil for a client that takes everything.
+	fail error
 }
 
 func (w *countingWriter) Header() http.Header { return w.header }
@@ -31,7 +33,7 @@ func (w *countingWriter) Write(data []byte) (int, error) {
 	w.writes.Add(1)
 	w.bytes.Add(int64(len(data)))
 
-	return len(data), nil
+	return len(data), w.fail
 }
 
 // WriteString is what the response of the server has: a string is written with no copy to bytes.
@@ -39,7 +41,7 @@ func (w *countingWriter) WriteString(data string) (int, error) {
 	w.writes.Add(1)
 	w.bytes.Add(int64(len(data)))
 
-	return len(data), nil
+	return len(data), w.fail
 }
 
 // BenchmarkSSEBroadcast is the cost of one broadcast of a flag set to 100 connected stream clients. It reports; there
@@ -66,6 +68,7 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 	b.Cleanup(func() {
 		cancel()
 		wg.Wait()
+
 		_ = svc.Close(context.Background())
 	})
 
