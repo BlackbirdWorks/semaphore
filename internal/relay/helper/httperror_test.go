@@ -114,6 +114,14 @@ func TestHandle(t *testing.T) {
 			wantBody:   `{"message":"Internal Server Error"}` + "\n",
 		},
 		{
+			name: "a body that cannot be encoded: one 500 document",
+			handler: func(w http.ResponseWriter, _ *http.Request) error {
+				return helper.WriteJSON(w, http.StatusCreated, make(chan int))
+			},
+			wantStatus: http.StatusInternalServerError,
+			wantBody:   `{"message":"Internal Server Error"}` + "\n",
+		},
+		{
 			name: "response written",
 			handler: func(w http.ResponseWriter, _ *http.Request) error {
 				return helper.WriteJSON(w, http.StatusCreated, map[string]int{"a": 1})

@@ -391,11 +391,6 @@ func (c *Client) retained(
 		keep = told.d
 	}
 
-	err := c.ready(ctx)
-	if err != nil {
-		return nil, err
-	}
-
 	now := c.nowUTC()
 
 	win, err := c.series(ctx, now.Add(-keep), now.Add(time.Nanosecond), now, gran, sel)

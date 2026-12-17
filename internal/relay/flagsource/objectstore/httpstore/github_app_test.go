@@ -86,14 +86,51 @@ func appKey(t *testing.T, pkcs8 bool) (*rsa.PrivateKey, string) {
 
 // appEnv is a store on a fake that exchanges JWTs for installation tokens that last an hour.
 type appEnv struct {
-	store     *httpstore.Store
-	fake      *githubfake.Server
-	key       *rsa.PrivateKey
-	clock     *appClock
+	store *httpstore.Store
+	fake  *githubfake.Server
+	key   *rsa.PrivateKey
+	clock *appClock
+	// slow, when set, makes a refusal of the exchange send its status at once and its body when release closes.
+	slow      atomic.Pointer[slowAnswer]
 	pem       string
 	exchanged atomic.Int64
 	fail      atomic.Int64
 	lifetime  time.Duration
+	// slowPosts counts the exchanges that reached the fake while slow was set.
+	slowPosts atomic.Int64
+}
+
+// slowAnswer is a refusal whose body comes late: sent is closed when the status went out.
+type slowAnswer struct {
+	sent    chan struct{}
+	release chan struct{}
+}
+
+// handler is the fake, except that an exchange answered while slow is set sends its body late.
+func (e *appEnv) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slow := e.slow.Load()
+		if slow == nil || r.Method != http.MethodPost {
+			e.fake.ServeHTTP(w, r)
+
+			return
+		}
+
+		if e.slowPosts.Add(1) > 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+
+			return
+		}
+
+		w.Header().Set("Content-Length", "1000")
+		w.WriteHeader(http.StatusUnauthorized)
+		_ = http.NewResponseController(w).Flush()
+
+		close(slow.sent)
+		<-slow.release
+
+		_, _ = w.Write([]byte(strings.Repeat("x", 1000)))
+	})
 }
 
 func appToken(n int64) string { return appTokenMarker() + strconv.FormatInt(n, 10) }
@@ -121,7 +158,7 @@ func startApp(t *testing.T, prefix string, mod func(*httpstore.GitHubConfig)) *a
 	env.fake.Installation(appInstall, env.issue)
 	env.fake.Put(appFile, []byte("flags: {}"))
 
-	srv := httptest.NewServer(env.fake)
+	srv := httptest.NewServer(env.handler())
 	t.Cleanup(srv.Close)
 
 	cfg := &httpstore.GitHubConfig{
@@ -765,6 +802,40 @@ func TestGitHubApp_FailedFirstExchangeIsNotRepeatedAtOnce(t *testing.T) {
 	_, err := env.get(t.Context())
 	require.NoError(t, err)
 	assert.Len(t, env.fake.Exchanges(), 2)
+}
+
+// A waiter of a failed flight receives the failure of that flight, also when the body of the refusal ends after the
+// retry interval: the interval starts when the flight ends, so no second exchange starts for the waiter.
+func TestGitHubApp_WaiterOfASlowRefusalReceivesIt(t *testing.T) {
+	t.Parallel()
+
+	env := startApp(t, "", nil)
+	slow := &slowAnswer{sent: make(chan struct{}), release: make(chan struct{})}
+	env.slow.Store(slow)
+
+	results := make(chan error, 2)
+
+	go func() {
+		_, err := env.get(t.Context())
+		results <- err
+	}()
+
+	<-slow.sent
+
+	go func() {
+		_, err := env.get(t.Context())
+		results <- err
+	}()
+
+	// the retry interval is over before the body of the refusal ends
+	env.clock.Advance(11 * time.Second)
+	close(slow.release)
+
+	for range 2 {
+		require.ErrorIs(t, <-results, httpstore.ErrGitHubAppExchange)
+	}
+
+	assert.Equal(t, int64(1), env.slowPosts.Load(), "one exchange: the waiter did not start another")
 }
 
 // hungExchange makes the exchange of the fake wait until release is closed, then answer as a good one. entered is

@@ -249,14 +249,7 @@ func runEvaluate(
 	// the logger of the command goes into the context once: the retriever pulls it from there
 	ctx = logctx.With(ctx, slog.Default())
 
-	eval := evaluate{
-		retriever:     r,
-		fileFormat:    flagFormat,
-		flag:          flag,
-		evaluationCtx: evalCtx,
-	}
-
-	result, err := eval.Evaluate(ctx)
+	result, err := Evaluate(ctx, r, flagFormat, flag, evalCtx)
 	if err != nil {
 		return err
 	}

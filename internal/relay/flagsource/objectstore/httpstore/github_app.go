@@ -257,7 +257,9 @@ func (t *GitHubAppTokens) run(
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.next = flight.started.Add(appRetryDelay)
+	// the interval starts when the exchange ends, drain of its body included: a slow body must not use it up, or the
+	// waiters of this flight would start another exchange instead of receiving its answer
+	t.next = t.elapsed().Add(appRetryDelay)
 
 	if err != nil {
 		t.lastErr = err

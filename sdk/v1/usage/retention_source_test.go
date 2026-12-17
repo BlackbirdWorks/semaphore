@@ -2,6 +2,7 @@ package usage_test
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -210,4 +211,52 @@ func TestClient_RetentionSourceFailureIsReadOnce(t *testing.T) {
 		assert.Equal(t, now().Add(-48*time.Hour), horizon)
 		assert.Equal(t, int64(2), source.reads.Load(), "the next call after the failure asks again")
 	})
+}
+
+// A history call asks the source once: the retention it reads is the one that the window of that call uses, and a
+// source that fails is not asked a second time by the same call.
+func TestClient_HistoryReadsTheNoteOncePerCall(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		daily bool
+	}{
+		{name: "the hourly series"},
+		{name: "the daily series", daily: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := &flaky{}
+			with := newRig(usage.WithRetentionSource(source))
+
+			require.NoError(t, historyCall(t, with.client, tt.daily))
+			assert.Equal(t, int64(1), source.reads.Load(), "one read for the call, and its window follows from it")
+
+			require.NoError(t, historyCall(t, with.client, tt.daily))
+			assert.Equal(t, int64(2), source.reads.Load(), "a failed read is retried by the next call, once")
+		})
+	}
+}
+
+// historyCall asks for the series of the flag of the rig, hourly or daily.
+func historyCall(t *testing.T, client *usage.Client, daily bool) error {
+	t.Helper()
+
+	var err error
+
+	if daily {
+		_, err = client.FlagsDaily(t.Context(), usage.Flag{FlagSet: "a", Key: "f"})
+	} else {
+		_, err = client.FlagsHourly(t.Context(), usage.Flag{FlagSet: "a", Key: "f"})
+	}
+
+	if err != nil {
+		return fmt.Errorf("the history of the flag: %w", err)
+	}
+
+	return nil
 }
