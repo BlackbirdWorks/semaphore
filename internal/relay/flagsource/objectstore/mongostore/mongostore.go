@@ -100,6 +100,9 @@ type Config struct {
 	// RequireAcknowledged refuses, in [NewClient], a URI with an unacknowledged write concern (w=0): the driver
 	// answers a write that the server refused with no error then. Any other write concern passes.
 	RequireAcknowledged bool
+	// InsecureSkipVerify turns the check of the server certificate off (tls.insecureSkipVerify); the connection must use
+	// TLS. A URI that turns it off is refused.
+	InsecureSkipVerify bool
 }
 
 // Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
@@ -167,8 +170,8 @@ func New(cfg *Config) (*Store, error) {
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
-// InsecureTLS tells that the URI of the connection turns the verification of the server certificate off (tlsInsecure).
-// The core says it once at the start and shows it in /info; the URI itself is never shown.
+// InsecureTLS tells that the connection turns the verification of the server certificate off (tls.insecureSkipVerify).
+// The core says it once at the start and shows it in /info.
 func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // NewClient checks the setting and returns the driver client of the connection, for a writer that is not the flag
@@ -228,7 +231,9 @@ func connect(cfg *Config) (dialed, error) {
 
 // clientOptions is the setting of the driver, see [mongoclient.Options]. Its causes are the ones of this package.
 func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, error) {
-	setting := mongoclient.TLS{CABundlePEM: c.CABundlePEM, MinVersion: c.MinTLSVersion}
+	setting := mongoclient.TLS{
+		CABundlePEM: c.CABundlePEM, MinVersion: c.MinTLSVersion, InsecureSkipVerify: c.InsecureSkipVerify,
+	}
 
 	opts, err := mongoclient.Options(c.URI.Reveal(), setting, timeout)
 
@@ -237,6 +242,8 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 		return nil, ErrURI
 	case errors.Is(err, mongoclient.ErrReadPreference):
 		return nil, ErrReadPreference
+	case errors.Is(err, mongoclient.ErrInsecureURI), errors.Is(err, mongoclient.ErrInsecureWithoutTLS):
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	case err != nil:
 		return nil, ErrTLS
 	}

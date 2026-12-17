@@ -596,6 +596,11 @@ func emptyValueCases() []emptyValueCase {
 			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].HTTP.TLS.MinVersion },
 		},
+		{
+			setting: "MongoDBTLS.minVersion", wantAccept: true, wantDefault: "1.2",
+			doc: "connections: {a: {type: mongodb, database: d, uri: {fromEnv: U}, tls: {minVersion: \"\"}}}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].Cloud.MongoDB().TLS.MinVersion },
+		},
 		{setting: "GoogleStorageConnection.type", doc: "connections: {a: {type: \"\", bucket: b}}"},
 		{
 			setting: "AzureBlobStorageConnection.type",

@@ -68,19 +68,20 @@ func TestFlagSourcesMongoDB_BuildErrors(t *testing.T) {
 	}
 }
 
-// A mongodb connection whose URI turns the verification of the server certificate off is said once at the start, with
+// A mongodb connection that turns the verification of the server certificate off is said once at the start, with
 // the name of the connection and nothing of the URI, and /info has the flag; a connection that does not is silent.
 func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 	t.Parallel()
 
 	opts := secretOptions(map[string]string{
-		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
+		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
 		"MONGO_OK":  "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
 	})
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  weak:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+		"    tls: {insecureSkipVerify: true}\n" +
 		"  sound:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_OK}\n" +
 		"flags:\n  sources:\n    - {connection: weak, key: sets.json}\n    - {connection: sound, key: more.json}\n"
 
@@ -105,19 +106,43 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 	assert.Equal(t, map[string]bool{"weak": true, "sound": false}, got)
 }
 
-// A mongodb connection that only the segments use (no flag source names it) is checked like any other: a URI that turns
-// the verification of the server certificate off is said once, with the name of the connection and nothing of the URI.
-func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
+// A URI that turns the verification of the server certificate off is refused: the error names the connection and the
+// option, and holds nothing of the URI.
+func TestFlagSourcesMongoDB_InsecureURIRefused(t *testing.T) {
 	t.Parallel()
 
 	opts := secretOptions(map[string]string{
 		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true&tlsInsecure=true",
 	})
+	doc := "version: 2\nconnections:\n  weak:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: MONGO_URI}\n" +
+		"flags:\n  sources:\n    - {connection: weak, key: sets.json}\n"
+
+	_, err := relaycore.New(t.Context(), parse(t, doc, opts), &relaycore.Deps{Secrets: opts})
+	require.Error(t, err)
+
+	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+	require.True(t, ok)
+	assert.Equal(t, "connections.weak", buildErr.Path)
+	assert.Contains(t, err.Error(), "tls.insecureSkipVerify")
+	assert.NotContains(t, err.Error(), "PLANTED")
+	assert.NotContains(t, err.Error(), "127.0.0.1")
+}
+
+// A mongodb connection that only the segments use (no flag source names it) is checked like any other: the option
+// that turns the verification of the server certificate off is said once, with the name of the connection and
+// nothing of the URI.
+func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
+	t.Parallel()
+
+	opts := secretOptions(map[string]string{
+		mongoURIEnv: "mongodb://user:" + testsecret.Decode("UExBTlRFRA==") + "@127.0.0.1:1/?tls=true",
+	})
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 	deps := &relaycore.Deps{Secrets: opts, Logger: logger}
 
 	doc := "version: 2\nconnections:\n  segonly:\n    type: mongodb\n    database: flags\n" +
-		"    uri: {fromEnv: MONGO_URI}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
+		"    uri: {fromEnv: MONGO_URI}\n    tls: {insecureSkipVerify: true}\n" +
+		"  files: {type: file, path: " + t.TempDir() + "}\n" +
 		quietTail("    - {connection: files, prefix: flagsets/}\n", "")
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)

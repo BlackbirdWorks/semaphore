@@ -207,6 +207,7 @@ func setDurationDefaults(root *jsonschema.Schema) {
 
 const (
 	defStreams       = "Streams"
+	keyMinVersion    = "minVersion"
 	kafkaProducerDef = "KafkaProducer"
 	defValkey        = "ValkeyConnection"
 	defRedis         = "RedisConnection"
@@ -219,8 +220,9 @@ const (
 // unset and applies the default. The discriminators (type, kind) stay strict, they have no default.
 func allowEmptyEnums(root *jsonschema.Schema) {
 	for _, key := range [][2]string{
-		{"Listener", "role"}, {"TLS", "minVersion"}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
-		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", "minVersion"},
+		{"Listener", "role"}, {"TLS", keyMinVersion}, {"Logging", "level"}, {"Logging", keyFormat}, {"Tracing", "sampler"},
+		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", keyMinVersion},
+		{"MongoDBTLS", keyMinVersion},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},
 		{defValkey, "pipelining"}, {"SegmentTuning", "normalize"},

@@ -118,6 +118,25 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 	return minVersion, pem, nil
 }
 
+// mongoTLS is the TLS setting of a mongodb connection.
+type mongoTLS struct {
+	caBundle []byte
+	minTLS   uint16
+	insecure bool
+}
+
+// mongoTLSSetting is [tlsSetting] of a mongodb connection, and its option that turns the check of the server
+// certificate off.
+func mongoTLSSetting(tlsCfg *bootstrap.MongoDBTLS, opts bootstrap.LoadOptions) (mongoTLS, error) {
+	if tlsCfg == nil {
+		return mongoTLS{}, nil
+	}
+
+	minVersion, pem, err := tlsSetting(&tlsCfg.HTTPTLS, opts)
+
+	return mongoTLS{minTLS: minVersion, caBundle: pem, insecure: tlsCfg.InsecureSkipVerify}, err
+}
+
 // Option changes the setting of the store of a connection after it was made from the bootstrap file.
 type Option func(*httpstore.Config)
 
@@ -517,14 +536,14 @@ func MongoDB(
 		return nil, fmt.Errorf("uri: %w", err)
 	}
 
-	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	tlsSet, err := mongoTLSSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg := &mongostore.Config{
+	cfg := &mongostore.Config{InsecureSkipVerify: tlsSet.insecure,
 		Tracing: providers, Logger: logctx.From(ctx), Client: conn.Client, URI: uri, Database: conn.Database,
-		CABundlePEM: caBundle, MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		CABundlePEM: tlsSet.caBundle, MinTLSVersion: tlsSet.minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	}
 	for _, apply := range over {
 		apply(cfg)
@@ -559,14 +578,14 @@ func MongoDBWriterClient(
 func newMongoDBClient(
 	conn *bootstrap.MongoDBConnection, uri string, opts bootstrap.LoadOptions, requireAcknowledged bool,
 ) (*mongo.Client, error) {
-	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	tlsSet, err := mongoTLSSetting(conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	client, err := mongostore.NewClient(&mongostore.Config{
-		Client: conn.Client, URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: caBundle,
-		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	client, err := mongostore.NewClient(&mongostore.Config{InsecureSkipVerify: tlsSet.insecure,
+		Client: conn.Client, URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: tlsSet.caBundle,
+		MinTLSVersion: tlsSet.minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 		RequireAcknowledged: requireAcknowledged,
 	})
 	if err != nil {

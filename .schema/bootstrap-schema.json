@@ -2677,7 +2677,7 @@
                     "type": "integer"
                 },
                 "tls": {
-                    "$ref": "#/$defs/HTTPTLS"
+                    "$ref": "#/$defs/MongoDBTLS"
                 },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
@@ -2714,6 +2714,25 @@
                 "uri",
                 "database"
             ]
+        },
+        "MongoDBTLS": {
+            "properties": {
+                "caBundleFile": {
+                    "type": "string"
+                },
+                "minVersion": {
+                    "type": "string",
+                    "enum": [
+                        ""
+                    ],
+                    "default": "1.2"
+                },
+                "insecureSkipVerify": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
         },
         "Notifier": {
             "allOf": [

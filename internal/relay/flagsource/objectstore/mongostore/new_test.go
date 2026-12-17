@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -267,24 +268,36 @@ type pairPEM struct{ CertPEM, KeyPEM []byte }
 
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
 
-// A URI that turns the verification of the server certificate off is accepted, and the store says so (the core warns
-// once at the start and shows it in /info). Only what the driver applies counts; the URI is never logged.
+// The option tls.insecureSkipVerify turns the verification of the server certificate off, and the store says so (the
+// core warns once at the start and shows it in /info). A URI that does the same is refused, with no word of the URI.
+// plainQuery is a query with no TLS.
+const plainQuery = "appName=x"
+
 func TestMongoStore_New_InsecureTLS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		query string
-		want  bool
+		wantErr  error
+		name     string
+		query    string
+		insecure bool
+		want     bool
 	}{
-		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", want: true},
-		{name: "sslInsecure", query: "ssl=true&sslInsecure=true", want: true},
-		{name: "semicolon", query: "tls=true;tlsInsecure=true", want: true},
-		{name: "mixed case key", query: "tls=true&TlsInsecure=true", want: true},
-		{name: "ignored by the driver", query: "tls=true&tlsAllowInvalidCertificates=true"},
-		{name: "set to false", query: "tls=true&tlsInsecure=false"},
+		{name: "option on", query: "tls=true", insecure: true, want: true},
 		{name: "plain TLS", query: "tls=true"},
-		{name: "no TLS", query: "appName=x"},
+		{name: "no TLS", query: plainQuery},
+		{name: "tlsInsecure false", query: "tls=true&tlsInsecure=false"},
+		{name: "tlsInsecure", query: "tls=true&tlsInsecure=true", wantErr: mongoclient.ErrInsecureURI},
+		{name: "sslInsecure", query: "ssl=true&sslInsecure=true", wantErr: mongoclient.ErrInsecureURI},
+		{
+			name: "invalid certificates", query: "tls=true&tlsAllowInvalidCertificates=true",
+			wantErr: mongoclient.ErrInsecureURI,
+		},
+		{
+			name: "invalid hostnames", query: "tls=true&tlsAllowInvalidHostnames=true",
+			wantErr: mongoclient.ErrInsecureURI,
+		},
+		{name: "option without TLS", query: plainQuery, insecure: true, wantErr: mongoclient.ErrInsecureWithoutTLS},
 	}
 
 	for _, tt := range tests {
@@ -297,8 +310,17 @@ func TestMongoStore_New_InsecureTLS(t *testing.T) {
 			) + "@127.0.0.1:27017/?" + tt.query
 
 			store, err := mongostore.New(&mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
+				URI: storekit.NewSecret(uri), Database: database, Logger: logger, InsecureSkipVerify: tt.insecure,
 			})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+				assert.NotContains(t, err.Error(), "planted")
+				assert.Contains(t, err.Error(), "tls.insecureSkipVerify")
+
+				return
+			}
+
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
 

@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -34,6 +35,17 @@ var (
 	// ErrSecondary is the cause of a read that was refused because the server that answered is a secondary: with a
 	// direct connection the driver reads that one server and ignores the read preference, and a secondary can lag.
 	ErrSecondary = errors.New("the server is a secondary")
+	// ErrInsecureURI is the cause of a URI that turns the check of the server certificate off. The check is turned off
+	// by the option tls.insecureSkipVerify of the connection only.
+	ErrInsecureURI = errors.New(
+		"the URI turns the check of the server certificate off (tlsInsecure, sslInsecure, tlsAllowInvalidCertificates " +
+			"or tlsAllowInvalidHostnames): remove it, and set tls.insecureSkipVerify: true on the connection to skip the check",
+	)
+	// ErrInsecureWithoutTLS is the cause of tls.insecureSkipVerify on a connection that does not use TLS.
+	ErrInsecureWithoutTLS = errors.New(
+		"tls.insecureSkipVerify is set, but the connection does not use TLS (tls=true or mongodb+srv in the URI, or " +
+			"tls.caBundleFile)",
+	)
 )
 
 // Direct tells whether the options connect to one server whatever its role (directConnection=true): the read
@@ -66,11 +78,50 @@ type TLS struct {
 	CABundlePEM []byte
 	// MinVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinVersion uint16
+	// InsecureSkipVerify turns the check of the server certificate off. Only a connection that uses TLS accepts it.
+	InsecureSkipVerify bool
 }
 
-// InsecureTLS tells whether the options turn the verification of the server certificate off. The driver parsed the URI
-// ([Options]), so this is what the driver applies: tlsInsecure (or sslInsecure) with TLS on. Parameters that the driver
-// ignores (tlsAllowInvalidCertificates, tlsAllowInvalidHostnames) are not seen, because they change nothing.
+// insecureParam tells whether the (lower case) name of a URI parameter turns a part of the check of the server
+// certificate off.
+func insecureParam(name string) bool {
+	switch name {
+	case "tlsinsecure", "sslinsecure", "tlsallowinvalidcertificates", "tlsallowinvalidhostnames":
+		return true
+	}
+
+	return false
+}
+
+// uriSkipsVerification tells whether the URI sets one of the [insecureParam] to true. A parameter set to false is
+// the default and passes.
+func uriSkipsVerification(uri string) bool {
+	_, query, found := strings.Cut(uri, "?")
+	if !found {
+		return false
+	}
+
+	// the driver takes ";" as a separator too. A query that does not parse leaves the values that did parse: the
+	// driver refuses such a URI after this check.
+	values, _ := url.ParseQuery(strings.ReplaceAll(query, ";", "&"))
+
+	for key, list := range values {
+		if !insecureParam(strings.ToLower(key)) {
+			continue
+		}
+
+		for _, value := range list {
+			if strings.EqualFold(value, "true") {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// InsecureTLS tells whether the options turn the verification of the server certificate off: [TLS.InsecureSkipVerify]
+// was set (a URI cannot do it, see [ErrInsecureURI]).
 func InsecureTLS(opts *options.ClientOptions) bool {
 	return opts != nil && opts.TLSConfig != nil && opts.TLSConfig.InsecureSkipVerify
 }
@@ -78,9 +129,14 @@ func InsecureTLS(opts *options.ClientOptions) bool {
 // Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries
 // and their budget, so one read is one command. timeout is the selection timeout of a server. Every read goes to the
 // primary, so that the newest state is the one that is read: a URI that asks for another read preference is refused
-// with [ErrReadPreference]. The read concern of the URI is the operator's: the default (local) reads what the primary
-// has, and "majority" reads only what a majority has, which is what the docs recommend.
+// with [ErrReadPreference]. A URI that turns the check of the server certificate off is refused with [ErrInsecureURI]:
+// only [TLS.InsecureSkipVerify] does that. The read concern of the URI is the operator's: the default (local) reads
+// what the primary has, and "majority" reads only what a majority has, which is what the docs recommend.
 func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOptions, error) {
+	if uriSkipsVerification(uri) {
+		return nil, ErrInsecureURI
+	}
+
 	opts := options.Client().ApplyURI(uri)
 
 	err := opts.Validate()
@@ -96,27 +152,49 @@ func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOpt
 	opts.SetReadPreference(readpref.Primary())
 	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
 
-	if opts.TLSConfig != nil || len(setting.CABundlePEM) > 0 {
-		cfg := opts.TLSConfig
-		if cfg == nil {
-			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
-		}
-
-		cfg.MinVersion = max(setting.MinVersion, cfg.MinVersion, tls.VersionTLS12)
-
-		if len(setting.CABundlePEM) > 0 {
-			roots := x509.NewCertPool()
-			if !roots.AppendCertsFromPEM(setting.CABundlePEM) {
-				return nil, ErrTLS
-			}
-
-			cfg.RootCAs = roots
-		}
-
-		opts.SetTLSConfig(cfg)
+	err = applyTLS(opts, setting)
+	if err != nil {
+		return nil, err
 	}
 
 	return opts, nil
+}
+
+// applyTLS sets the TLS setting on the options of a connection that uses TLS (tls=true or mongodb+srv in the URI, or a
+// CA bundle); a connection that does not use TLS has none, and refuses the option that turns the check off.
+func applyTLS(opts *options.ClientOptions, setting TLS) error {
+	if opts.TLSConfig == nil && len(setting.CABundlePEM) == 0 {
+		if setting.InsecureSkipVerify {
+			return ErrInsecureWithoutTLS
+		}
+
+		return nil
+	}
+
+	cfg := opts.TLSConfig
+	if cfg == nil {
+		cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+
+	cfg.MinVersion = max(setting.MinVersion, cfg.MinVersion, tls.VersionTLS12)
+
+	if len(setting.CABundlePEM) > 0 {
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(setting.CABundlePEM) {
+			return ErrTLS
+		}
+
+		cfg.RootCAs = roots
+	}
+
+	if setting.InsecureSkipVerify {
+		//nolint:gosec // G402: the operator's insecureSkipVerify option, off by default
+		cfg.InsecureSkipVerify = true
+	}
+
+	opts.SetTLSConfig(cfg)
+
+	return nil
 }
 
 // The error codes of the server that mean the credentials or the permission are refused (see the MongoDB error

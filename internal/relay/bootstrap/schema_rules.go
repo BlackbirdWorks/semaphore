@@ -42,7 +42,7 @@ func applyRules(root *jsonschema.Schema) {
 	}
 
 	// the tag stays short: the default of the lowest TLS version is set here
-	for _, name := range []string{"HTTPTLS", "TLS"} {
+	for _, name := range []string{"HTTPTLS", "MongoDBTLS", "TLS"} {
 		if prop, ok := root.Definitions[name].Properties.Get("minVersion"); ok {
 			prop.Default = TLSVersion12
 		}

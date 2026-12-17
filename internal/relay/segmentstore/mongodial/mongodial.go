@@ -92,7 +92,7 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 	timeout := requestTimeout(cfg)
 
 	return segmentstore.Plan{
-		Dial:        dial(cfg, env.Secrets, timeout),
+		Dial:        dial(env.Connection, cfg, env.Secrets, timeout),
 		DialBound:   timeout,
 		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
 	}
@@ -114,7 +114,9 @@ type handle struct {
 	direct   bool
 }
 
-func dial(cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeout time.Duration) segmentstore.Dialer {
+func dial(
+	name string, cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeout time.Duration,
+) segmentstore.Dialer {
 	return func(ctx context.Context) (segmentstore.Handle, error) {
 		uri, err := cfg.URI.Resolve(secrets)
 		if err != nil {
@@ -128,7 +130,7 @@ func dial(cfg *bootstrap.MongoDBConnection, secrets bootstrap.LoadOptions, timeo
 
 		opts, err := mongoclient.Options(uri.Reveal(), setting, timeout)
 		if err != nil {
-			return nil, fmt.Errorf("mongodb segment store: %w", err)
+			return nil, fmt.Errorf("mongodb segment store: connection %q: %w", name, err)
 		}
 
 		err = mongoclient.ApplyClient(opts, cfg.Client)
@@ -161,12 +163,14 @@ func serverReplied(err error) bool {
 }
 
 // tlsSetting is the CA bundle and the lowest TLS version of the connection.
-func tlsSetting(cfg *bootstrap.HTTPTLS, secrets bootstrap.LoadOptions) (mongoclient.TLS, error) {
+func tlsSetting(cfg *bootstrap.MongoDBTLS, secrets bootstrap.LoadOptions) (mongoclient.TLS, error) {
 	var setting mongoclient.TLS
 
 	if cfg == nil {
 		return setting, nil
 	}
+
+	setting.InsecureSkipVerify = cfg.InsecureSkipVerify
 
 	if cfg.MinVersion == bootstrap.TLSVersion13 {
 		setting.MinVersion = tls.VersionTLS13
