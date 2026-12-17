@@ -28,6 +28,7 @@ func ruleRoots() []reflect.Type {
 		reflect.TypeFor[KubernetesConfigMapConnection](),
 		reflect.TypeFor[GoogleStorageConnection](),
 		reflect.TypeFor[AzureBlobStorageConnection](),
+		reflect.TypeFor[MongoDBConnection](),
 	}
 }
 
@@ -42,7 +43,7 @@ func applyRules(root *jsonschema.Schema) {
 	}
 
 	// the tag stays short: the default of the lowest TLS version is set here
-	for _, name := range []string{"HTTPTLS", "TLS"} {
+	for _, name := range []string{"HTTPTLS", "MongoDBTLS", "TLS"} {
 		if prop, ok := root.Definitions[name].Properties.Get("minVersion"); ok {
 			prop.Default = TLSVersion12
 		}
@@ -56,8 +57,12 @@ func applyRulesOf(root *jsonschema.Schema, typ reflect.Type, seen map[reflect.Ty
 
 	seen[typ] = true
 
-	def := root.Definitions[typ.Name()]
+	applyFieldsOf(root, root.Definitions[typ.Name()], typ, seen)
+}
 
+// applyFieldsOf sets the rules of the fields of typ on the properties of def. The fields of an embedded struct are
+// flattened into def, so they are applied to def too.
+func applyFieldsOf(root, def *jsonschema.Schema, typ reflect.Type, seen map[reflect.Type]bool) {
 	for field := range typ.Fields() {
 		child := field.Type
 		for child.Kind() == reflect.Pointer || child.Kind() == reflect.Slice || child.Kind() == reflect.Map {
@@ -66,6 +71,10 @@ func applyRulesOf(root *jsonschema.Schema, typ reflect.Type, seen map[reflect.Ty
 
 		if child.Kind() == reflect.Struct {
 			applyRulesOf(root, child, seen)
+
+			if field.Anonymous {
+				applyFieldsOf(root, def, child, seen)
+			}
 		}
 
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")

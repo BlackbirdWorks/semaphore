@@ -13,7 +13,7 @@ type MongoDBWatchStatus struct {
 	Connection string `json:"connection"`
 	// Watch is the state of its watch; the state is [mongostore.WatchOff] when the watch is turned off.
 	Watch mongostore.WatchStatus `json:"watch"`
-	// InsecureTLS is true when its URI turns the verification of the server certificate off (tlsInsecure).
+	// InsecureTLS is true when its tls.insecureSkipVerify option turns the verification of the server certificate off.
 	InsecureTLS bool `json:"insecureTls"`
 }
 

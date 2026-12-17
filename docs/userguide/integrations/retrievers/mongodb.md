@@ -44,6 +44,7 @@ A document without a string `flag` is left out. `_id` is no part of the flag.
 | `watch` | boolean | `true` | Watches a change stream so a change is read at once |
 | `tls.caBundleFile` | string | none | A PEM file; replaces the system roots and turns TLS on |
 | `tls.minVersion` | string | `1.2` | `1.2` or `1.3` |
+| `tls.insecureSkipVerify` | boolean | `false` | Turns the server certificate check off, see [Certificate check](#certificate-check) |
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
 | `lookupTimeout` | duration | `100ms` | How long a segment call waits for the first connection to MongoDB. It bounds no read |
 | `client` | block | none | MongoDB client settings, see [Client settings](#client-settings) |
@@ -51,8 +52,22 @@ A document without a string `flag` is left out. `_id` is no part of the flag.
 
 ## Certificate check
 
-`tlsInsecure=true` (or `sslInsecure=true`) with TLS on turns the certificate check off: one warning at start, and `/info`
-shows `insecureTls: true` in `mongodbWatches`. Prefer `tls.caBundleFile`.
+`tls.insecureSkipVerify: true` turns the certificate check off for a connection that uses TLS: one warning at start, and
+`/info` shows `insecureTls: true` in `mongodbWatches`. Prefer `tls.caBundleFile`.
+
+```yaml
+connections:
+  mongo:
+    type: mongodb
+    uri: {fromEnv: MONGODB_URI}
+    database: flags
+    tls:
+      insecureSkipVerify: true
+```
+
+The connection must use TLS (`tls=true` or `mongodb+srv` in the URI, or a `tls.caBundleFile`), else the start fails. A
+URI with `tlsInsecure=true`, `sslInsecure=true`, `tlsAllowInvalidCertificates=true` or `tlsAllowInvalidHostnames=true` is
+refused, and the error names this option.
 
 ## Client settings
 
