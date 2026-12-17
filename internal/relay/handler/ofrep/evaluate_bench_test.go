@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -205,6 +206,46 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 				}
 			})
 			require.Zero(b, failures.Load(), "the failed evaluations")
+		})
+	}
+}
+
+// BenchmarkBulkEventStream measures one OFREP bulk evaluation that advertises the event stream, for a caller with no
+// API key and for one with a key (the URL then carries the key).
+func BenchmarkBulkEventStream(b *testing.B) {
+	cfg := mock.FileConfig(configFlagsLocation)
+	flagsetManager := mock.NewDefault(b, &cfg)
+
+	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
+	require.NoError(b, err)
+
+	stream, err := ofrep.NewEventStream("https://relay.example.com/base", 30)
+	require.NoError(b, err)
+
+	ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, stream)
+
+	for _, withKey := range []bool{false, true} {
+		name := "no-key"
+		if withKey {
+			name = "key"
+		}
+
+		b.Run(name, func(b *testing.B) {
+			lean := newBenchRequest(b, "/ofrep/v1/evaluate/flags", body, "")
+			if withKey {
+				lean.req.Header.Set(helper.XAPIKeyHeader, "a+b&c=d")
+			}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				err = lean.call(ctrl.BulkEvaluate)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+
+			require.Equal(b, http.StatusOK, lean.sink.status)
 		})
 	}
 }

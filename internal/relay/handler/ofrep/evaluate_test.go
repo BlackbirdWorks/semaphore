@@ -205,8 +205,8 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 
 	tests := []struct {
 		name string
-		args args
 		want []model.OFREPEventStream
+		args args
 	}{
 		{
 			name: "disabled when no base URL is configured",

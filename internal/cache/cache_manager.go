@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"sync"
@@ -166,6 +168,18 @@ func (c *Manager) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
 	}
 
 	return current.shared(), nil
+}
+
+// EachFlag returns the cached flags as a sequence, and their number, without copying them into a map: the sequence
+// walks the flags of the cache as they are now. The map is not given out, so a caller cannot change it; the flags are
+// the ones GetFlag returns, shared by every reader, and the caller must only read them.
+func (c *Manager) EachFlag() (iter.Seq2[string, *flagdef.InternalFlag], int, error) {
+	current := c.inMemoryCache.Load()
+	if current == nil {
+		return nil, 0, errImpossibleToReadThe
+	}
+
+	return maps.All(current.Flags), len(current.Flags), nil
 }
 
 // GetLatestUpdateDate returns the time of the last cache update.
