@@ -59,6 +59,7 @@ type fakeSQS struct {
 	calls       []int
 	failOnce    []string
 	accepted    []string
+	sizes       []int
 	maxBytes    int
 	mu          sync.Mutex
 	senderFault bool
@@ -66,7 +67,7 @@ type fakeSQS struct {
 
 // requestEntry is an entry of a batch request.
 type requestEntry struct {
-	MessageAttributes map[string]struct{ StringValue string }
+	MessageAttributes map[string]struct{ DataType, StringValue string }
 	ID                string
 	MessageBody       string
 }
@@ -78,14 +79,19 @@ func (f *fakeSQS) decide(entries []requestEntry) ([]string, bool, bool) {
 	refuse := ""
 
 	for _, entry := range entries {
+		// SQS counts the body and the name, the type and the value of each attribute.
 		total += len(entry.MessageBody)
+		for name, attr := range entry.MessageAttributes {
+			total += len(name) + len(attr.DataType) + len(attr.StringValue)
+		}
 
 		if f.refuseOnce != "" && strings.Contains(entry.MessageBody, f.refuseOnce) {
 			f.refuseOnce, refuse = "", entry.ID
 		}
 	}
 
-	tooBig := f.maxBytes > 0 && total > f.maxBytes
+	f.sizes = append(f.sizes, total)
+	tooBig := total > f.maxBytes
 	failIDs, senderFault := f.failOnce, f.senderFault
 	f.failOnce = nil
 
@@ -107,7 +113,7 @@ func (f *fakeSQS) decide(entries []requestEntry) ([]string, bool, bool) {
 func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 	tb.Helper()
 
-	fake := &fakeSQS{}
+	fake := &fakeSQS{maxBytes: 1024 * 1024}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, err := io.ReadAll(r.Body)
 		assert.NoError(tb, err)
@@ -474,22 +480,23 @@ func TestExporter_Export_BatchesOfTen(t *testing.T) {
 	}
 }
 
-// A call holds at most 256 KiB: big messages go in more calls, and none is lost or sent twice.
-func TestExporter_Export_BatchesHold256KiB(t *testing.T) {
+// A call holds at most 1 MiB: big messages go in more calls, and none is lost or sent twice.
+func TestExporter_Export_BatchesHold1MiB(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeSQS(t, http.StatusOK)
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
 
 	big := event("big")
-	big.Value = strings.Repeat("x", 100*1024)
+	big.Value = strings.Repeat("x", 400*1024)
 	events := []exporter.ExportableEvent{big, big, big, big}
 
 	require.NoError(t, exp.Export(t.Context(), events))
 	assert.Equal(t, []int{2, 2}, fake.callSizes())
 }
 
-// A message over 256 KiB is refused by the queue and the export reports it, as it did with one call per message.
+// A message that the queue refuses (here with the status of an unknown queue): the export reports it, as it did
+// with one call per message.
 func TestExporter_Export_MessageOverTheLimit(t *testing.T) {
 	t.Parallel()
 
@@ -504,7 +511,7 @@ func TestExporter_Export_MessageOverTheLimit(t *testing.T) {
 		exp.Export(t.Context(), []exporter.ExportableEvent{event("a"), huge}),
 		"send SQS message",
 	)
-	assert.Equal(t, []int{1}, fake.callSizes())
+	assert.Equal(t, []int{2}, fake.callSizes())
 }
 
 // Entries that the queue refuses without a fault of the sender are sent again alone: the ones that were accepted are
@@ -585,4 +592,91 @@ func (f *fakeSQS) acceptedBodies() []string {
 	defer f.mu.Unlock()
 
 	return append([]string(nil), f.accepted...)
+}
+
+func sizedEvent(user string, size int) *exporter.FeatureEvent {
+	evt := event(user)
+	evt.Value = strings.Repeat("x", size)
+
+	return evt
+}
+
+// SQS takes a message of up to 1 MiB, body and attributes counted: 255 KiB, 300 KiB and 1 MiB minus 1 KiB are sent
+// (each alone, since none fits another one in a call); an event just over 1 MiB is skipped and named, the others go.
+func TestExporter_Export_MessageSizes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		size    int
+		wantErr bool
+	}{
+		{name: "255 KiB", size: 255 * 1024},
+		{name: "300 KiB", size: 300 * 1024},
+		{name: "1 MiB minus 1 KiB", size: 1024*1024 - 1024},
+		{name: "just over 1 MiB", size: 1024*1024 + 1, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeSQS(t, http.StatusOK)
+			exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+			events := []exporter.ExportableEvent{event("a"), sizedEvent("big", tt.size), event("b")}
+
+			err := exp.Export(t.Context(), events)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "event 1 of the flush")
+				assert.Equal(t, []string{body(t, events[0]), body(t, events[2])}, fake.acceptedBodies())
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, fake.acceptedBodies(), 3)
+		})
+	}
+}
+
+// A call never goes over 1 MiB: ten events of 200 KiB go in several calls and all arrive.
+func TestExporter_Export_ChunksStayUnderTheLimit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+	events := make([]exporter.ExportableEvent, 10)
+
+	for i := range events {
+		events[i] = sizedEvent(fmt.Sprintf("u%d", i), 200*1024)
+	}
+
+	require.NoError(t, exp.Export(t.Context(), events))
+	assert.Len(t, fake.acceptedBodies(), 10)
+	assert.Greater(t, len(fake.callSizes()), 1)
+
+	for _, size := range fake.requestBytes() {
+		assert.LessOrEqual(t, size, 1024*1024)
+	}
+}
+
+// [good, good, bad, good]: main sent the first two one by one and stopped at the bad one (2 messages). Now the fourth
+// is sent too (3), and the error names the place of the bad one, not its content.
+func TestExporter_Export_UnencodableEventInTheMiddle(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+	events := []exporter.ExportableEvent{event("a"), event("b"), &unencodableEvent{}, event("c")}
+
+	err := exp.Export(t.Context(), events)
+	require.ErrorContains(t, err, "event 2 of the flush")
+	require.ErrorIs(t, err, assert.AnError)
+	assert.Equal(t, []string{body(t, events[0]), body(t, events[1]), body(t, events[3])}, fake.acceptedBodies())
+}
+
+func (f *fakeSQS) requestBytes() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.sizes)
 }

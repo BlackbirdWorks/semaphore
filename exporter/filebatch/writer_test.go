@@ -463,12 +463,15 @@ func (panickingEvent) FormatInJSON() ([]byte, error) { panic("formatter bug") }
 
 func (panickingEvent) FormatInCSV(*template.Template) ([]byte, error) { panic("formatter bug") }
 
-// openDescriptors counts the descriptors of the process that point at the file.
-func openDescriptors(t *testing.T, file string) int {
+// openDescriptors counts the descriptors of the process that point at the file. It reports false where the process has
+// no /proc/self/fd (it exists on Linux only).
+func openDescriptors(t *testing.T, file string) (int, bool) {
 	t.Helper()
 
 	entries, err := os.ReadDir("/proc/self/fd")
-	require.NoError(t, err)
+	if err != nil {
+		return 0, false
+	}
 
 	count := 0
 
@@ -479,7 +482,7 @@ func openDescriptors(t *testing.T, file string) int {
 		}
 	}
 
-	return count
+	return count, true
 }
 
 // A panic in a formatter goes on to the caller, as before, and the file is closed on the way.
@@ -502,7 +505,14 @@ func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
 				assert.PanicsWithValue(t, "formatter bug", func() { _ = writer.Write(events) })
 			}
 
-			assert.Zero(t, openDescriptors(t, file))
+			open, counted := openDescriptors(t, file)
+			if !counted {
+				t.Log("no /proc/self/fd on this system: the descriptor count is not checked")
+
+				return
+			}
+
+			assert.Zero(t, open)
 		})
 	}
 }

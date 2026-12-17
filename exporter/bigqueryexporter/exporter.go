@@ -104,6 +104,10 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
+	if e.isClosed() {
+		return ErrClosed
+	}
+
 	batch, err := e.buildRows(events)
 	if err != nil {
 		return err
@@ -142,6 +146,14 @@ func (e *Exporter) Close() error {
 	}
 
 	return errors.Join(client.Close())
+}
+
+// isClosed reports whether Close was called.
+func (e *Exporter) isClosed() bool {
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
+
+	return e.closed
 }
 
 // tableName is the table of the events of the type: the one that is set, else the default table of the type (the usage

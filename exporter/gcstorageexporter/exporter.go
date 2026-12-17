@@ -76,6 +76,10 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
+	if f.isClosed() {
+		return ErrClosed
+	}
+
 	if f.Bucket == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyA, f.Bucket)
 	}
@@ -111,6 +115,14 @@ func (f *Exporter) Export(
 	}
 
 	return f.uploadFile(ctx, client, fileHandle, filepath.Base(written))
+}
+
+// isClosed reports whether Close was called.
+func (f *Exporter) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.closed
 }
 
 // storageClient returns the kept client; a failed build is not kept, so the next flush tries again.

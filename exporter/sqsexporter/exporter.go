@@ -49,9 +49,13 @@ type Exporter struct {
 }
 
 const (
-	// maxEntriesPerBatch and maxBytesPerBatch are the limits of one SendMessageBatch call of SQS.
+	// maxEntriesPerBatch is the number of messages of one SendMessageBatch call of SQS.
 	maxEntriesPerBatch = 10
-	maxBytesPerBatch   = 256 * 1024
+	// maxBytes is the size of one message and the total size of the messages of one SendMessageBatch call: 1 MiB,
+	// 1,048,576 bytes, as the documentation of api_op_SendMessageBatch.go and api_op_SendMessage.go of
+	// github.com/aws/aws-sdk-go-v2/service/sqs says. SQS counts the body and the names, types and values of the
+	// message attributes.
+	maxBytes = 1024 * 1024
 	// maxBatchAttempts is the number of times the entries of one call that SQS refused are sent again, as long as the
 	// refusal is no fault of the sender.
 	maxBatchAttempts = 3
@@ -66,9 +70,10 @@ const (
 // and its value.
 const attributesSize = len("emitter") + len("String") + len("GO Feature Flag")
 
-// Export sends the events as SQS messages, up to 10 messages and 256 KiB to a call. An Export cannot report a partial
-// success: when it returns an error the caller sends the whole batch again. So the entries that SQS refuses for a
-// reason that is not theirs are sent again here (alone), and the ones that succeeded are not sent again by this call.
+// Export sends the events as SQS messages, up to 10 messages and 1 MiB (body and attributes) to a call. An Export
+// cannot report a partial success: when it returns an error the caller sends the whole batch again. So the entries
+// that SQS refuses for a reason that is not theirs are sent again here (alone), and the ones that succeeded are not
+// sent again by this call.
 func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
@@ -85,25 +90,25 @@ func (f *Exporter) Export(
 	entries := make([]types.SendMessageBatchRequestEntry, 0, min(len(events), maxEntriesPerBatch))
 	size := 0
 
-	var oversize []oversizeEvent
+	var skipped skippedEvents
 
 	for position, event := range events {
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
-			return fmt.Errorf("marshal SQS event: %w", err)
+			skipped.encodeFailed(position, err)
+
+			continue
 		}
 
 		messageSize := len(messageBody) + attributesSize
-		if messageSize > maxBytesPerBatch {
-			// No request can hold it: SQS would refuse the request and the error would end this flush before the events
-			// after it. Send the others, then report this one.
-			oversize = append(oversize, oversizeEvent{position: position, size: messageSize})
+		if messageSize > maxBytes {
+			skipped.tooBig(position, messageSize)
 
 			continue
 		}
 
 		if len(entries) > 0 &&
-			(len(entries) >= maxEntriesPerBatch || size+messageSize > maxBytesPerBatch) {
+			(len(entries) >= maxEntriesPerBatch || size+messageSize > maxBytes) {
 			sendErr := f.sendBatch(ctx, entries)
 			if sendErr != nil {
 				return sendErr
@@ -127,21 +132,56 @@ func (f *Exporter) Export(
 		}
 	}
 
-	if len(oversize) > 0 {
-		return fmt.Errorf(
-			"%w: %d events are over the %d bytes of a message, the first is event %d of the flush with %d bytes; "+
-				"the other events were sent",
-			errMessageRefused, len(oversize), maxBytesPerBatch, oversize[0].position, oversize[0].size,
-		)
-	}
-
-	return nil
+	return skipped.err()
 }
 
 // oversizeEvent is an event that is too big for any SQS message: its place in the flush and its size.
 type oversizeEvent struct {
 	position int
 	size     int
+}
+
+// skippedEvents are the events that no request can carry. Export sends the others, then reports these: the place of
+// each, never its content.
+type skippedEvents struct {
+	encodeErr  error
+	oversize   []oversizeEvent
+	encodePos  int
+	encodeSeen bool
+}
+
+// encodeFailed keeps the first event that could not be encoded.
+func (s *skippedEvents) encodeFailed(position int, err error) {
+	if !s.encodeSeen {
+		s.encodeErr, s.encodePos, s.encodeSeen = err, position, true
+	}
+}
+
+// tooBig keeps an event over the limit of a message.
+func (s *skippedEvents) tooBig(position, size int) {
+	s.oversize = append(s.oversize, oversizeEvent{position: position, size: size})
+}
+
+// err is the error that names the skipped events, or nil.
+func (s *skippedEvents) err() error {
+	var failures []error
+
+	if s.encodeSeen {
+		failures = append(failures, fmt.Errorf(
+			"marshal SQS event: event %d of the flush cannot be encoded, the other events were sent: %w",
+			s.encodePos, s.encodeErr,
+		))
+	}
+
+	if len(s.oversize) > 0 {
+		failures = append(failures, fmt.Errorf(
+			"%w: %d events are over the %d bytes of a message, the first is event %d of the flush with %d bytes; "+
+				"the other events were sent",
+			errMessageRefused, len(s.oversize), maxBytes, s.oversize[0].position, s.oversize[0].size,
+		))
+	}
+
+	return errors.Join(failures...)
 }
 
 // IsBulk returns false: this exporter sends each event on its own as a SQS message, it does not batch events.

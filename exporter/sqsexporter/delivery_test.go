@@ -118,7 +118,7 @@ func TestExporter_Export_RetryWaitsAndStopsWithContext(t *testing.T) {
 	assert.Equal(t, []int{3}, fake.callSizes(), "no second call before the pause is over")
 }
 
-// A message over 256 KiB in a flush of five can never be sent. Main sent one call per message: the events before it
+// A message over 1 MiB in a flush of five can never be sent. Main sent one call per message: the events before it
 // were in, it was refused, the events after it were never sent, and the caller sent the flush again each time. Now
 // every other event is sent, then the export names the oversize one (its place and size, not its content). A second
 // call, as the caller makes, sends the others again (at least once) and gives the same error: the same loop as on main
@@ -127,11 +127,10 @@ func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	t.Parallel()
 
 	fake := newFakeSQS(t, http.StatusOK)
-	fake.maxBytes = 256 * 1024
 	events := manyEvents(5)
 
 	huge := event("huge")
-	huge.Value = strings.Repeat("x", 300*1024)
+	huge.Value = strings.Repeat("x", 1024*1024+1)
 	events[2] = huge
 
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
@@ -139,7 +138,7 @@ func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 
 	err := exp.Export(t.Context(), events)
 	require.ErrorContains(t, err, "event 2 of the flush")
-	require.ErrorContains(t, err, "1 events are over the 262144 bytes")
+	require.ErrorContains(t, err, "1 events are over the 1048576 bytes")
 	assert.NotContains(t, err.Error(), "huge")
 	assert.Equal(t, []int{4}, fake.callSizes())
 	assert.Equal(t, others, fake.acceptedBodies())

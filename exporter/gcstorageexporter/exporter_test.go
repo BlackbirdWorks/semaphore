@@ -651,3 +651,27 @@ func flushEvent() *exporter.FeatureEvent {
 		Variation: "", Value: nil, Default: false, Version: "", Source: "", Metadata: nil,
 	}
 }
+
+// After Close every Export answers ErrClosed first, also for a batch with nothing in it and for a missing bucket.
+func TestExporter_Export_ClosedChecksFirst(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		bucket string
+		events []exporter.ExportableEvent
+	}{
+		{name: "nil batch", bucket: "b", events: nil},
+		{name: "empty batch", bucket: "b", events: []exporter.ExportableEvent{}},
+		{name: "no bucket", bucket: "", events: []exporter.ExportableEvent{flushEvent()}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			exp := &gcstorageexporter.Exporter{Bucket: tt.bucket}
+			require.NoError(t, exp.Close())
+			require.ErrorIs(t, exp.Export(t.Context(), tt.events), gcstorageexporter.ErrClosed)
+		})
+	}
+}

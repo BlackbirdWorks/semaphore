@@ -934,3 +934,33 @@ func TestExporter_Export_RetriesAFailedInit(t *testing.T) {
 	assert.Equal(t, []string{insertFeature}, fake.lines())
 	require.NoError(t, exp.Close())
 }
+
+// After Close every Export answers ErrClosed first, whatever the batch holds.
+func TestExporter_Export_ClosedChecksFirst(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		events []exporter.ExportableEvent
+	}{
+		{name: "nil batch", events: nil},
+		{name: "empty batch", events: []exporter.ExportableEvent{}},
+		{name: "unsupported only", events: []exporter.ExportableEvent{unsupportedEvent{}}},
+		{name: "supported", events: []exporter.ExportableEvent{featureWith(true)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+			exp := &bigqueryexporter.Exporter{
+				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+			ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+			require.NoError(t, exp.Close())
+			require.ErrorIs(t, exp.Export(ctx, tt.events), bigqueryexporter.ErrClosed)
+		})
+	}
+}
