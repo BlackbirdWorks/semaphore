@@ -1,6 +1,7 @@
 package relayapp_test
 
 import (
+	"encoding/base64"
 	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -188,4 +189,59 @@ func TestE2E_RelayStartTimeoutWithAnUnreadSourceExitsWithStatusOne(t *testing.T)
 
 	assert.Equal(t, 1, carrying, "exactly one ERROR line names the unread source")
 	assert.Contains(t, logs, "the core stopped: the start failed")
+}
+
+// A connection with startup: fail whose store never answers ends the start with status 1, and ONE error line names the
+// connection, its kind and endpoint and the class of the failure, never the password.
+func TestE2E_RelayStartupFailNamesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	control := httpfake.New(httpfake.ETag)
+	remote, _ := httpRemote(t, control)
+
+	const passwordEnv = "STORE_PASSWORD"
+
+	raw, err := base64.StdEncoding.DecodeString("czNjcjN0LXN0b3JlLXBhc3N3b3Jk")
+	require.NoError(t, err)
+
+	password := string(raw)
+
+	remote.connection += "  audiences: {type: valkey, addresses: [\"127.0.0.1:1\"], startup: fail, password: {fromEnv: " +
+		passwordEnv + "}}\n"
+
+	rig := startRelay(t, &rigOptions{
+		remote: remote, extra: "evaluation: {environment: test}\nstartTimeout: 2s\n",
+		lookupEnv: func(name string) (string, bool) {
+			switch name {
+			case httpTokenEnv:
+				return httpToken(), true
+			case passwordEnv:
+				return password, true
+			}
+
+			return "", false
+		},
+	})
+
+	select {
+	case code := <-rig.done:
+		assert.Equal(t, 1, code)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not exit at the start timeout")
+	}
+
+	logs := rig.stderr.String()
+	assert.NotContains(t, logs, password)
+	assert.NotContains(t, logs, "the flag sources are named above")
+
+	var stopped []string
+
+	for line := range strings.SplitSeq(logs, "\n") {
+		if strings.Contains(line, `"level":"error"`) && strings.Contains(line, "the core stopped") {
+			stopped = append(stopped, line)
+		}
+	}
+
+	require.Len(t, stopped, 1, "exactly one error line tells the stop")
+	assert.Contains(t, stopped[0], `connection \"audiences\" (valkey at 127.0.0.1:1) did not connect, error=refused`)
 }

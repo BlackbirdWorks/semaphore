@@ -109,9 +109,19 @@ func (c *Core) Run(ctx context.Context) error {
 func (c *Core) runConnectionChecks(ctx context.Context) {
 	ctx = logctx.With(ctx, logctx.Component(c.log, "connectioncheck"))
 
-	var record func(*connectcheck.Result)
-	if c.checkMetric != nil {
-		record = c.checkMetric.Record
+	record := func(res *connectcheck.Result) {
+		if c.checkMetric != nil {
+			c.checkMetric.Record(res)
+		}
+
+		if c.startGate == nil {
+			return
+		}
+
+		err := c.startGate.Record(res)
+		if err != nil {
+			c.failStart(ctx, err)
+		}
 	}
 
 	_ = panicguard.Call(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })

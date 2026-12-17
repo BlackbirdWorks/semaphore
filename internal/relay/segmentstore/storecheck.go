@@ -68,6 +68,14 @@ func (k *storeCheck) noteBound(defs []segmentruntime.BoundDefinition) {
 	}
 }
 
+// hasBound is true when a segment is bound to the connection.
+func (k *storeCheck) hasBound() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	return len(k.segments) > 0
+}
+
 // bound is the names (at most [maxNamedSegments], sorted) and the number of the segments bound to the connection.
 func (k *storeCheck) bound() (string, int) {
 	k.mu.Lock()
