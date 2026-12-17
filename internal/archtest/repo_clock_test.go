@@ -53,12 +53,18 @@ func clockAllowed() map[string]clockSite {
 		"internal/relay/segmentstore/connections.go":                    {reasonContext, 1},
 		"internal/relay/flagsource/objectstore/valkeystore/classify.go": {reasonContext, 1},
 		"internal/relay/flagsource/objectstore/redisstore/classify.go":  {reasonContext, 1},
-		"sdk/v1/usage/client.go":                                        {reasonPublicSDK, 1},
+		"sdk/v1/usage/client.go":                                        {reasonPublicSDK, 2},
+		"sdk/v1/usage/adapters/dynamodbrollup/rollup.go":                {reasonPublicSDK, 1},
+		"sdk/v1/usage/adapters/dynamodbstore/store.go":                  {reasonPublicSDK, 1},
+		"sdk/v1/usage/adapters/mongostore/store.go":                     {reasonPublicSDK, 1},
+		"sdk/v1/usage/adapters/postgresstore/store.go":                  {reasonPublicSDK, 1},
 		"sdk/v1/usage/internal/kvstore/reduce.go":                       {reasonContext, 1},
 		"modules/core/segment/valkeysegment/result.go":                  {reasonContext, 1},
 		"modules/core/segment/budget.go":                                {reasonContext, 1},
 		"internal/relay/handler/semaphore/ws_flag_change.go":            {reasonNetwork, 4},
 		"exporter/manager.go":                                           {reasonOpenPR, 2},
+		"internal/relay/service/stream/options.go":                      {reasonNetwork, 1},
+		"internal/testproxy/proxy.go":                                   {reasonTestKit, 1},
 		"modules/core/segment/segmenttest/sentinel.go":                  {reasonTestKit, 5},
 		"modules/core/segment/segmenttest/locksuite.go":                 {reasonTestKit, 2},
 	}
@@ -79,17 +85,13 @@ func timeAliased(file *ast.File) bool {
 	return false
 }
 
-// wallClockCallsIn counts the calls of the wall clock functions of the time package in a file.
+// wallClockCallsIn counts the references to the wall clock functions of the time package in a file: a call, a method
+// value (f := [time.Now]) and a function passed as an argument (Now: [time.Now]) all count.
 func wallClockCallsIn(file *ast.File) int {
 	count := 0
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-
-		sel, ok := call.Fun.(*ast.SelectorExpr)
+		sel, ok := node.(*ast.SelectorExpr)
 		if !ok {
 			return true
 		}
@@ -173,4 +175,44 @@ func TestClock_NoDirectWallClock(t *testing.T) {
 	assert.Equal(t, want, calls,
 		"read the clock with clock.Now, clock.Mono or clock.Start (modules/core/clock); a measurement for a log or a "+
 			"metric may be listed in clockAllowed with its reason")
+}
+
+// The checker counts every reference, and refuses an aliased import.
+func TestClock_Checker(t *testing.T) {
+	t.Parallel()
+
+	const head = "package p\n\nimport \"time\"\n\n"
+
+	tests := []struct {
+		name    string
+		src     string
+		want    int
+		aliased bool
+	}{
+		{name: "plain call", src: "func f() { _ = time.Now() }", want: 1},
+		{name: "since and until", src: "func f(t time.Time) { _ = time.Since(t); _ = time.Until(t) }", want: 2},
+		{name: "method value", src: "func f() { g := time.Now; _ = g() }", want: 1},
+		{name: "passed as an argument", src: "func h(func() time.Time) {}\nfunc f() { h(time.Now) }", want: 1},
+		{name: "field value", src: "type o struct{ Now func() time.Time }\nvar v = o{Now: time.Now}", want: 1},
+		{name: "other function", src: "func f() { _ = time.Duration(1); time.Sleep(1) }", want: 0},
+		{name: "local variable named time", src: "func f() { time := struct{ Now func() }{}; time.Now() }", want: 0},
+		{name: "aliased import", src: "func f() { _ = clk.Now() }", want: 0, aliased: true},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := head + tcase.src
+			if tcase.aliased {
+				src = "package p\n\nimport clk \"time\"\n\n" + tcase.src
+			}
+
+			file, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
+			require.NoError(t, err)
+
+			assert.Equal(t, tcase.want, wallClockCallsIn(file))
+			assert.Equal(t, tcase.aliased, timeAliased(file))
+		})
+	}
 }

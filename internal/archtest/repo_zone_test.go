@@ -248,6 +248,10 @@ func clockValueAllowed(path string) bool {
 		"internal/relay/flagsource/polling/source.go": "stamps",
 		// the date of the certificate is compared with its NotBefore and NotAfter; the interval reads elapsed time
 		"internal/relay/tlscert/tlscert.go": "certificate dates",
+		// the default end of a usage period is a date
+		"internal/relay/api/routes.go": "dates of a period",
+		// the date of the retention note that the valkey exporter writes
+		"exporter/valkeyexporter/exporter.go": "dates of a note",
 	}
 
 	for suffix := range allowed {

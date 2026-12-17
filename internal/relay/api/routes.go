@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"slices"
-	"time"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
@@ -531,7 +531,7 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 	}
 
 	if source.now == nil {
-		source.now = time.Now
+		source.now = clock.Now
 	}
 
 	read := semaphore.NewUsageRead(source.readers, source.flags, source.now)
