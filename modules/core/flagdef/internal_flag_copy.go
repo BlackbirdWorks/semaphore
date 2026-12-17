@@ -124,6 +124,8 @@ func (r *Rule) deepCopy() *Rule {
 	}
 
 	copied := *r
+	// the plan belongs to the percentages of r: the copy gets the validation's own, or computes from its percentages
+	copied.plan = nil
 	copied.Name = copyPtr(r.Name)
 	copied.Query = copyPtr(r.Query)
 	copied.VariationResult = copyPtr(r.VariationResult)

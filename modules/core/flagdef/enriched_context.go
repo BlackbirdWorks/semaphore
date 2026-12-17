@@ -26,10 +26,12 @@ type EnrichedContext struct {
 // NewEnrichedContext returns an EnrichedContext view of ctx with the enrichment merged in its
 // custom attributes. The context of the caller is never modified.
 func NewEnrichedContext(ctx ffcontext.Context, enrichment map[string]any) *EnrichedContext {
-	merged := ffcontext.NewEvaluationContext(ctx.GetKey())
-	custom := merged.GetCustom()
-	maps.Copy(custom, ctx.GetCustom())
+	baseCustom := ctx.GetCustom()
+	custom := make(map[string]any, len(baseCustom)+len(enrichment))
+	maps.Copy(custom, baseCustom)
 	maps.Copy(custom, enrichment)
+	// the map is new and belongs to the view alone: nobody else holds it
+	merged := ffcontext.AdoptEvaluationContext(ctx.GetKey(), custom)
 	hasProtectedd := ffcontext.HasReservedKey(enrichment)
 	_, hasAnonymous := enrichment[anonymous]
 

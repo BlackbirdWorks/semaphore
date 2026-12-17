@@ -340,7 +340,7 @@ progressiveRollout:
 
 // derivedFields are the fields that a configuration never sets: SameDefinition leaves them out.
 func derivedFields() []string {
-	return []string{"Rule.Resolved", "InternalFlag.outcomes"}
+	return []string{"Rule.Resolved", "Rule.plan", "InternalFlag.outcomes"}
 }
 
 // everyField lists the fields of the flag, of its rules and of its scheduled steps as "Type.Field".
