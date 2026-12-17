@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
+	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -31,29 +33,20 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Azure Blob Storage.
 type Exporter struct {
-	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
-	ClientOptions *azblob.ClientOptions
-
-	// Container is the name of your Azure Blob Storage Container similar to Buckets in S3.
-	Container string
-
-	// Storage Account Name and Key
-	AccountName string
-	AccountKey  string
-
-	Format   string
-	Path     string
-	Filename string
-	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating system
-	// gives the machine. The relay gives the one it read once at its start.
+	ClientOptions           *azblob.ClientOptions
+	client                  *azblob.Client
+	Filename                string
+	AccountKey              string
+	Format                  string
+	Path                    string
+	AccountName             string
 	Hostname                string
 	CsvTemplate             string
 	ParquetCompressionCodec string
-
-	// ServiceURL is the URL of the storage account e.g. https://<account>.blob.core.windows.net/
-	// It can be overridden by the user to use a custom URL.
-	// Default: https://<account>.blob.core.windows.net/
-	ServiceURL string
+	ServiceURL              string
+	Container               string
+	writer                  filebatch.Writer
+	mu                      sync.Mutex
 }
 
 // Export writes the events to Azure Blob Storage.
@@ -61,19 +54,17 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	featureEvents []exporter.ExportableEvent,
 ) error {
-	logger := logctx.From(ctx)
-
 	if f.AccountName == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyAn, f.AccountName)
 	}
 
-	client, err := f.initializeAzureClient()
-	if err != nil {
-		return err
-	}
-
 	if f.Container == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyA, f.Container)
+	}
+
+	client, err := f.blobClient()
+	if err != nil {
+		return err
 	}
 
 	outputDir, err := os.MkdirTemp("", "semaphore_AzureBlobStorage_export")
@@ -82,51 +73,47 @@ func (f *Exporter) Export(
 	}
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
-	batch := filebatch.Writer{
+	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
 		Format:                  f.Format,
-		OutputDir:               outputDir,
 		Filename:                f.Filename,
 		Hostname:                f.Hostname,
 		CsvTemplate:             f.CsvTemplate,
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
-	}
-
-	err = batch.Write(featureEvents)
+	}, featureEvents)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for Azure: %w", err)
 	}
 
-	files, err := os.ReadDir(outputDir)
+	fileHandle, err := os.Open(path.Clean(written))
 	if err != nil {
-		return fmt.Errorf("read temp dir for Azure export: %w", err)
+		return fmt.Errorf("open the file of the Azure export: %w", err)
 	}
 
-	for _, file := range files {
-		fileName := file.Name()
-
-		fileHandle, openErr := os.Open(path.Clean(outputDir + "/" + fileName))
-		if openErr != nil {
-			logger.ErrorContext(
-				ctx,
-				"[Azure Exporter] impossible to open file",
-				slog.String("file", fileName),
-			)
-
-			continue
-		}
-
-		uploadFileErr := f.uploadFile(ctx, client, fileHandle, fileName)
-		if uploadFileErr != nil {
-			return uploadFileErr
-		}
-	}
-
-	return nil
+	return f.uploadFile(ctx, client, fileHandle, filepath.Base(written))
 }
 
 // IsBulk returns true: events are buffered and written to Azure blob storage in batches, one file per flush.
 func (*Exporter) IsBulk() bool {
 	return true
+}
+
+// blobClient returns the kept client; a failed build is not kept, so the next flush tries again.
+func (f *Exporter) blobClient() (*azblob.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.client != nil {
+		return f.client, nil
+	}
+
+	client, err := f.initializeAzureClient()
+	if err != nil {
+		return nil, err
+	}
+
+	f.client = client
+
+	return client, nil
 }
 
 func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {

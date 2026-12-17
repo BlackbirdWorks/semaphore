@@ -42,7 +42,7 @@ import (
 
 const (
 	spanFlush   = "exporter flush"
-	spanSQSSend = "SQS.SendMessage"
+	spanSQSSend = "SQS.SendMessageBatch"
 	tracedQueue = "queue"
 	tracedKeyID = "AKIDEXAMPLEKEY"
 	// tracedAzureKey() is base64, as the key of a storage account is
@@ -231,11 +231,11 @@ func TestBuilderClientOptions(t *testing.T) {
 	t.Parallel()
 
 	kinds := []struct {
+		conn  bootstrap.Connection
+		spec  connection.Spec
 		count func(testing.TB, *events.ExporterDef) int
 		name  string
-		conn  bootstrap.Connection
 		exp   bootstrap.Exporter
-		spec  connection.Spec
 	}{
 		{
 			name: "sqs", exp: bootstrap.Exporter{Kind: bootstrap.ExporterSQS, Connection: connTraced},
@@ -457,8 +457,8 @@ func TestExporterFlush_CutStatus(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		cause      error
+		name       string
 		wantStatus codes.Code
 	}{
 		{name: "the relay stops", cause: context.Canceled, wantStatus: codes.Unset},

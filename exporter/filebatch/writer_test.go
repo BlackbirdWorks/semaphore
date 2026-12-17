@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -34,14 +35,15 @@ func (s *settings) writer() *filebatch.Writer {
 }
 
 const (
-	kindFeature   = "feature"
-	userABCD      = "abcd"
-	randomKey     = "random-key"
-	parquetSuffix = ".parquet"
-	formatJSON    = "json"
-	formatCSV     = "csv"
-	formatParquet = "parquet"
-	suffixCSV     = ".csv"
+	kindFeature     = "feature"
+	userABCD        = "abcd"
+	randomKey       = "random-key"
+	parquetSuffix   = ".parquet"
+	formatJSON      = "json"
+	formatCSV       = "csv"
+	formatParquet   = "parquet"
+	suffixCSV       = ".csv"
+	prefixVariation = "flag-variation-"
 )
 
 func featureEvents() []exporter.ExportableEvent {
@@ -358,7 +360,7 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 			wantFirstCSV: "usage;tenant;flag-a;5;",
 		},
 		{
-			name: "feature", events: featureEvents(), wantPrefix: "flag-variation-",
+			name: "feature", events: featureEvents(), wantPrefix: prefixVariation,
 			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
 		},
 	}
@@ -379,6 +381,138 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 			content, err := os.ReadFile(files[0])
 			require.NoError(t, err)
 			assert.True(t, strings.HasPrefix(string(content), tt.wantFirstCSV), string(content))
+		})
+	}
+}
+
+// WriteIn returns the file that it wrote, also when the directory holds an older file.
+func TestWriter_WriteIn_ReturnsTheWrittenFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a-older.json"), []byte("old\n"), 0o600))
+
+	writer := filebatch.Writer{Filename: "new.json"}
+
+	written, err := writer.WriteIn(dir, featureEvents())
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "new.json"), written)
+
+	content, err := os.ReadFile(written)
+	require.NoError(t, err)
+	assert.Equal(t, 2, countLines(content))
+
+	again, err := writer.WritePath(featureEvents())
+	require.NoError(t, err)
+	assert.Equal(t, "new.json", again, "without a directory the file is in the current directory")
+	require.NoError(t, os.Remove(again))
+}
+
+// One writer that serves batches of two kinds gives each batch what a fresh writer gives it: the defaults come from
+// the kind of the batch, not from the first batch that the writer saw.
+func TestWriter_Write_ReusedWriterKeepsTheDefaultsOfEachKind(t *testing.T) {
+	t.Parallel()
+
+	batches := []struct {
+		name   string
+		events func() []exporter.ExportableEvent
+		prefix string
+	}{
+		{"feature", featureEvents, prefixVariation},
+		{"usage", usageEvents, "flag-usage-"},
+		{"feature again", featureEvents, prefixVariation},
+	}
+
+	for _, format := range []string{formatJSON, formatCSV} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			reusedDir := t.TempDir()
+			reused := filebatch.Writer{OutputDir: reusedDir, Format: format}
+
+			for _, batch := range batches {
+				freshDir := t.TempDir()
+				fresh := filebatch.Writer{OutputDir: freshDir, Format: format}
+
+				reusedPath, err := reused.WritePath(batch.events())
+				require.NoError(t, err, batch.name)
+
+				freshPath, err := fresh.WritePath(batch.events())
+				require.NoError(t, err, batch.name)
+
+				assert.True(t, strings.HasPrefix(filepath.Base(reusedPath), batch.prefix), batch.name)
+				assert.True(t, strings.HasPrefix(filepath.Base(freshPath), batch.prefix), batch.name)
+
+				got, err := os.ReadFile(reusedPath)
+				require.NoError(t, err)
+
+				want, err := os.ReadFile(freshPath)
+				require.NoError(t, err)
+				assert.Equal(t, string(want), string(got), batch.name)
+			}
+		})
+	}
+}
+
+// panickingEvent is an event whose formatters panic, like a formatter with a bug.
+type panickingEvent struct {
+	*exporter.FeatureEvent
+}
+
+func (panickingEvent) FormatInJSON() ([]byte, error) { panic("formatter bug") }
+
+func (panickingEvent) FormatInCSV(*template.Template) ([]byte, error) { panic("formatter bug") }
+
+// openDescriptors counts the descriptors of the process that point at the file. It reports false where the process has
+// no /proc/self/fd (it exists on Linux only).
+func openDescriptors(t *testing.T, file string) (int, bool) {
+	t.Helper()
+
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return 0, false
+	}
+
+	count := 0
+
+	for _, entry := range entries {
+		target, linkErr := os.Readlink("/proc/self/fd/" + entry.Name())
+		if linkErr == nil && target == file {
+			count++
+		}
+	}
+
+	return count, true
+}
+
+// A panic in a formatter goes on to the caller, as before, and the file is closed on the way.
+func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range []string{formatJSON, formatCSV} {
+		t.Run(format, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			file := filepath.Join(dir, "out."+format)
+			writer := filebatch.Writer{OutputDir: dir, Format: format, Filename: "out.{{ .Format}}"}
+			events := []exporter.ExportableEvent{panickingEvent{&exporter.FeatureEvent{
+				Kind: kindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "", Variation: "", Value: nil,
+				Default: false, Version: "", Source: "", Metadata: nil,
+			}}}
+
+			for range 100 {
+				assert.PanicsWithValue(t, "formatter bug", func() { _ = writer.Write(events) })
+			}
+
+			open, counted := openDescriptors(t, file)
+			if !counted {
+				t.Log("no /proc/self/fd on this system: the descriptor count is not checked")
+
+				return
+			}
+
+			assert.Zero(t, open)
 		})
 	}
 }

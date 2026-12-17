@@ -171,7 +171,7 @@ func TestE2E_Export(t *testing.T) {
 			},
 		},
 		{
-			name: "parquet", format: "parquet", s3Path: "exports/parquet", nbEvents: 6, wantKeys: 1,
+			name: "parquet", format: usageParquet, s3Path: "exports/parquet", nbEvents: 6, wantKeys: 1,
 			wantKeyRegex: "^exports/parquet/flag-variation-" + regexp.QuoteMeta(hostname) + `-[0-9]+\.parquet$`,
 			check: func(t *testing.T, content []byte, count int) {
 				t.Helper()

@@ -94,6 +94,14 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent)
 	)
 	defer span.End()
 
+	logger.DebugContext(ctx, "Exporting feature flag evaluation")
+
+	// A span that nobody records (no tracer provider, or a sampler that dropped it) takes no attribute: building
+	// them would be work for nothing.
+	if !span.IsRecording() {
+		return
+	}
+
 	// Collect all attributes into a single slice, then set them once on the span.
 	attributes := make([]attribute.KeyValue, 0, fixedAttributes+len(event.Metadata))
 	attributes = append(attributes,
@@ -105,8 +113,6 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent)
 		attribute.String("feature_flag.version", event.Version),
 		attribute.String("feature_flag.source", event.Source),
 	)
-
-	logger.DebugContext(ctx, "Exporting feature flag evaluation")
 
 	// Value (safe stringification)
 	if event.Value != nil {
