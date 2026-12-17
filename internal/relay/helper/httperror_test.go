@@ -247,19 +247,19 @@ func TestWriteJSON(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "value", value: map[string]int{"a": 1}, wantStatus: http.StatusCreated, wantBody: "{\"a\":1}\n"},
-		{name: "a value that is not JSON", value: make(chan int), wantStatus: http.StatusOK,
-			wantErr: "encoding the JSON response"},
+		// the status of the success is not sent for a body that cannot be encoded: the client gets a 500
+		{name: "a value that is not JSON", value: make(chan int), wantStatus: http.StatusInternalServerError,
+			wantBody: "{\"message\":\"Internal Server Error\"}\n", wantErr: "encoding the JSON response"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			rec := httptest.NewRecorder()
-			code := tt.wantStatus
 
-			err := helper.WriteJSON(rec, code, tt.value)
+			err := helper.WriteJSON(rec, http.StatusCreated, tt.value)
 
-			assert.Equal(t, code, rec.Code)
+			assert.Equal(t, tt.wantStatus, rec.Code)
 			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 			assert.Equal(t, tt.wantBody, rec.Body.String())
 

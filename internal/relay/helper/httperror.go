@@ -134,17 +134,27 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	return code, body
 }
 
-// WriteJSON sends v as the JSON body of the response, with the status code.
+// WriteJSON sends v as the JSON body of the response, with the status code. The body is encoded before the status is
+// sent: a body that cannot be encoded is answered with 500 and the generic error body (the error is returned too), not
+// with the status of the success that the caller meant and an empty body.
 func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	h := w.Header()
 	h.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	w.WriteHeader(code)
 
 	// the body is complete before the first byte is sent, in memory of this request
 	data, err := jsonkit.MarshalWireLine(body)
 	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		failure, failed := jsonkit.MarshalWireLine(ErrorBody{Message: http.StatusText(http.StatusInternalServerError)})
+		if failed == nil {
+			_, _ = w.Write(failure)
+		}
+
 		return fmt.Errorf("encoding the JSON response: %w", err)
 	}
+
+	w.WriteHeader(code)
 
 	_, err = w.Write(data)
 	if err != nil {
