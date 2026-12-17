@@ -82,8 +82,22 @@ func usageEvents() []exporter.ExportableEvent {
 	at := clocktest.Instant()
 
 	return []exporter.ExportableEvent{
-		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
-		exporter.NewUsageEvent("tenant", "flag-b", 1, at.Add(3*time.Second), at, at.Add(time.Minute)),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "tenant",
+			Key:         "flag-a",
+			Count:       5,
+			LastUsed:    at.Add(42 * time.Second),
+			WindowStart: at,
+			WindowEnd:   at.Add(time.Minute),
+		}),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "tenant",
+			Key:         "flag-b",
+			Count:       1,
+			LastUsed:    at.Add(3 * time.Second),
+			WindowStart: at,
+			WindowEnd:   at.Add(time.Minute),
+		}),
 	}
 }
 

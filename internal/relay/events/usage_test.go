@@ -340,10 +340,22 @@ func TestUsageEmitter_Flush(t *testing.T) {
 	emitter.Flush()
 
 	require.Len(t, taken, 2)
-	assert.Equal(t, exporter.NewUsageEvent("tenant", "a", 2, usageEpoch().Add(70*time.Second), usageEpoch(),
-		usageEpoch().Add(2*time.Minute)), taken[0], "the count of both windows, from the start of the first")
-	assert.Equal(t, exporter.NewUsageEvent("tenant", "b", 1, usageEpoch().Add(10*time.Second), usageEpoch(),
-		usageEpoch().Add(2*time.Minute)), taken[1])
+	assert.Equal(t, exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant",
+		Key:         "a",
+		Count:       2,
+		LastUsed:    usageEpoch().Add(70 * time.Second),
+		WindowStart: usageEpoch(),
+		WindowEnd:   usageEpoch().Add(2 * time.Minute),
+	}), taken[0], "the count of both windows, from the start of the first")
+	assert.Equal(t, exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant",
+		Key:         "b",
+		Count:       1,
+		LastUsed:    usageEpoch().Add(10 * time.Second),
+		WindowStart: usageEpoch(),
+		WindowEnd:   usageEpoch().Add(2 * time.Minute),
+	}), taken[1])
 	assert.Equal(t, usage.Stats{Flags: 2, Drains: 2, Queued: 2, Deferred: 2, Enabled: true}, emitter.Stats())
 
 	// nothing was used since: the next window is empty

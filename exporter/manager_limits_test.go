@@ -770,7 +770,14 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 func TestEventSize_OfAUsageRecord(t *testing.T) {
 	t.Parallel()
 
-	event := exporter.NewUsageEvent("tenant", "flag-a", 5, usageWindow(), usageWindow(), usageWindow().Add(time.Minute))
+	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant",
+		Key:         "flag-a",
+		Count:       5,
+		LastUsed:    usageWindow(),
+		WindowStart: usageWindow(),
+		WindowEnd:   usageWindow().Add(time.Minute),
+	})
 
 	raw, err := event.FormatInJSON()
 	require.NoError(t, err)

@@ -73,7 +73,14 @@ func TestDocker_ValkeyExporter_ReadConnectionIsAReplica(t *testing.T) {
 	flushCtx := logctx.With(t.Context(), slog.New(slog.DiscardHandler))
 
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "the-flag", 3, used, used, used)}))
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "the-flag",
+			Count:       3,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})}))
 
 	primary.AwaitReplica(t, replica)
 

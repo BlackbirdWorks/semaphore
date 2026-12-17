@@ -291,7 +291,14 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 
 	// the batch is counted: Export returns nil, the failure is logged by class only, the counts wait for the next flush
 	err = built[0].Config.Exporter.Export(logctx.With(t.Context(), logger),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	require.NoError(t, err)
 
 	lines := logs.FilterMessageSnippet("could not write some counts")

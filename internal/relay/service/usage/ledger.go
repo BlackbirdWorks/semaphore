@@ -314,7 +314,14 @@ type Record struct {
 
 // Event is the usage record for the exporters.
 func (r *Record) Event() *exporter.UsageEvent {
-	return exporter.NewUsageEvent(r.FlagSet, r.Key, r.Count, r.Last, r.Start, r.End)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     r.FlagSet,
+		Key:         r.Key,
+		Count:       r.Count,
+		LastUsed:    r.Last,
+		WindowStart: r.Start,
+		WindowEnd:   r.End,
+	})
 }
 
 func laterOf(a, b time.Time) time.Time {

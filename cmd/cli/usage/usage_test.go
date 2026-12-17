@@ -75,8 +75,22 @@ func counted(t *testing.T) *ddbglobal.Table {
 	}
 
 	events := []exporter.ExportableEvent{
-		exporter.NewUsageEvent(flagSet, "flag-a", 4, start(), start().Add(-time.Minute), start()),
-		exporter.NewUsageEvent(flagSet, "flag-b", 1, start(), start().Add(-time.Minute), start()),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     flagSet,
+			Key:         "flag-a",
+			Count:       4,
+			LastUsed:    start(),
+			WindowStart: start().Add(-time.Minute),
+			WindowEnd:   start(),
+		}),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     flagSet,
+			Key:         "flag-b",
+			Count:       1,
+			LastUsed:    start(),
+			WindowStart: start().Add(-time.Minute),
+			WindowEnd:   start(),
+		}),
 	}
 
 	require.NoError(t, exp.Export(t.Context(), events))

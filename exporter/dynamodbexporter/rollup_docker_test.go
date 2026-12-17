@@ -263,7 +263,14 @@ func TestDocker_RollUpClaim(t *testing.T) {
 			exp.Jitter = func(time.Duration) time.Duration { return 0 }
 
 			at := rollHour().Add(30 * time.Minute)
-			send(t, exp, exporter.NewUsageEvent(rollSet, flagA, 4, at, at.Add(-time.Minute), at))
+			send(t, exp, exporter.NewUsageEvent(&exporter.UsageEventParams{
+				FlagSet:     rollSet,
+				Key:         flagA,
+				Count:       4,
+				LastUsed:    at,
+				WindowStart: at.Add(-time.Minute),
+				WindowEnd:   at,
+			}))
 
 			rollTicks <- readNow()
 

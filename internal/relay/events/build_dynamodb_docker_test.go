@@ -100,7 +100,14 @@ exporters:
 	flushCtx := logctx.With(ctx, slog.New(slog.DiscardHandler))
 
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "secret-flag-key", 3, used, used, used)}))
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "secret-flag-key",
+			Count:       3,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})}))
 
 	got, err := admin.Query(ctx, &dynamodb.QueryInput{
 		TableName: aws.String(table), ConsistentRead: aws.Bool(true),

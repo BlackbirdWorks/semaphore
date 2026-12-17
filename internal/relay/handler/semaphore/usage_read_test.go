@@ -86,7 +86,14 @@ func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Client) {
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	rec := func(flag string, count int64, at time.Time) exporter.ExportableEvent {
-		return exporter.NewUsageEvent(usageSet, flag, count, at, at.Add(-time.Minute), at)
+		return exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     usageSet,
+			Key:         flag,
+			Count:       count,
+			LastUsed:    at,
+			WindowStart: at.Add(-time.Minute),
+			WindowEnd:   at,
+		})
 	}
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{

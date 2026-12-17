@@ -204,7 +204,14 @@ exporters:
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
 	ctx := logctx.With(t.Context(), logger)
-	batch := []exporter.ExportableEvent{exporter.NewUsageEvent("s", "the-flag", 3, used, used, used)}
+	batch := []exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "s",
+		Key:         "the-flag",
+		Count:       3,
+		LastUsed:    used,
+		WindowStart: used,
+		WindowEnd:   used,
+	})}
 
 	require.NoError(t, defs[0].Config.Exporter.Export(ctx, batch))
 	require.NoError(t, defs[0].Config.Exporter.Export(ctx, batch))

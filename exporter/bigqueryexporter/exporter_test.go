@@ -245,7 +245,14 @@ func usageStart() time.Time { return clocktest.Instant() }
 func usageRecord() *exporter.UsageEvent {
 	start := usageStart()
 
-	return exporter.NewUsageEvent("tenant", "flag-a", 5, start.Add(42*time.Second), start, start.Add(time.Minute))
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant",
+		Key:         "flag-a",
+		Count:       5,
+		LastUsed:    start.Add(42 * time.Second),
+		WindowStart: start,
+		WindowEnd:   start.Add(time.Minute),
+	})
 }
 
 // maskInstance replaces the random instance id in the insert id of usage rows, which a test can not know.
@@ -792,7 +799,14 @@ func TestExporter_Export_UsageInsertID(t *testing.T) {
 
 	// the same flag and flag set, a window of the same replica that ends 300 ms later: in the same second as the first
 	from := usageStart().Add(300 * time.Millisecond)
-	later := exporter.NewUsageEvent("tenant", "flag-a", 7, from, from, from.Add(time.Minute))
+	later := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant",
+		Key:         "flag-a",
+		Count:       7,
+		LastUsed:    from,
+		WindowStart: from,
+		WindowEnd:   from.Add(time.Minute),
+	})
 
 	send := func(exp *bigqueryexporter.Exporter, fake *fakeBigQuery, events ...exporter.ExportableEvent) []string {
 		require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events))
@@ -848,7 +862,14 @@ func TestExporter_Export_UsageInsertIDLength(t *testing.T) {
 	long := strings.Repeat("k", 2000)
 
 	record := func(set, key string, from time.Time) *exporter.UsageEvent {
-		return exporter.NewUsageEvent(set, key, 1, from, from, from.Add(time.Minute))
+		return exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     set,
+			Key:         key,
+			Count:       1,
+			LastUsed:    from,
+			WindowStart: from,
+			WindowEnd:   from.Add(time.Minute),
+		})
 	}
 
 	events := []exporter.ExportableEvent{

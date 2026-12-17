@@ -32,7 +32,14 @@ var errDial = errors.New("dial refused")
 func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
 func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         flag,
+		Count:       count,
+		LastUsed:    lastUsed,
+		WindowStart: lastUsed.Add(-time.Minute),
+		WindowEnd:   lastUsed,
+	})
 }
 
 // upper spells the command word and the GT option of the commands in upper case: go-redis sends them in lower case,

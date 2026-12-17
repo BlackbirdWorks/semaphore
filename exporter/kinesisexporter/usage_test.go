@@ -40,7 +40,14 @@ func TestDefaultPartitionKey(t *testing.T) {
 
 	at := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 	usage := func(flagSet, key string) exporter.ExportableEvent {
-		return exporter.NewUsageEvent(flagSet, key, 1, at, at, at.Add(time.Minute))
+		return exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     flagSet,
+			Key:         key,
+			Count:       1,
+			LastUsed:    at,
+			WindowStart: at,
+			WindowEnd:   at.Add(time.Minute),
+		})
 	}
 
 	// 3 bytes each: the 256th byte is inside a character
