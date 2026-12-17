@@ -1,0 +1,373 @@
+package resolver
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/breaker"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/calldecision"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+)
+
+// run is the shared call to the store.
+func (r *Resolver) run(shared *call, leaders []leader) {
+	defer r.wg.Done()
+	defer shared.cancel()
+
+	if panicguard.Call(shared.ctx, "segment resolver run", func() {
+		r.runGuarded(shared, leaders)
+	}) != nil {
+		// Ensure every flight's done channel closes if internal settle/deliver panics so waiters never hang.
+		for i := range leaders {
+			lead := &leaders[i]
+
+			lead.sst.mu.Lock()
+			if lead.sst.flights[lead.key] == lead.flt {
+				delete(lead.sst.flights, lead.key)
+			}
+
+			lead.sst.mu.Unlock()
+
+			if lead.sst.brk != nil {
+				lead.sst.brk.Record(lead.gen, breaker.Neutral, time.Time{})
+			}
+
+			select {
+			case <-lead.flt.done:
+			default:
+				if lead.flt.err == nil {
+					lead.flt.err = ErrProviderPanic
+				}
+
+				close(lead.flt.done)
+			}
+		}
+	}
+}
+
+func (r *Resolver) runGuarded(shared *call, leaders []leader) {
+	// A store that ignores its context keeps running after the deadline: it is a failure of the store from the moment
+	// it is overdue, not when (if ever) it returns, so that the breaker stops the new calls while the stuck ones are
+	// still out. The breaker is told before the counter moves, so a reader that sees the counter sees the failure
+	// too. The store's return and the deadline are decided under one lock (see callState).
+	state := &calldecision.Decision{}
+	fired := make(chan struct{})
+	stop := context.AfterFunc(shared.ctx, func() {
+		defer close(fired)
+
+		state.Expire(func() {
+			r.settleOverdue(leaders, r.now())
+			r.overdue.Add(1)
+		})
+	})
+
+	sub := make([]segment.Lookup, len(leaders))
+	for i := range leaders {
+		sub[i] = segment.Lookup{Segment: leaders[i].sst.name, ID: leaders[i].key}
+	}
+
+	callErr := r.call(shared.ctx, sub)
+
+	late := r.disarm(state, stop, fired)
+
+	if errors.Is(callErr, ErrProviderPanic) {
+		// a store that panicked is not trusted: nothing it set counts
+		for i := range sub {
+			sub[i].State = segment.Unknown
+		}
+	} else if callErr != nil {
+		callErr = &StoreError{Err: callErr}
+	}
+
+	now := r.now()
+
+	neutral := r.settle(leaders, sub, callErr, now, late)
+
+	defer r.confirmNotLoaded(shared.ctx, neutral, now) // after the answers are delivered: it holds nobody back
+
+	deliver(leaders, sub, callErr, now)
+}
+
+// deliver hands the answers of the call to the flights: it gives each waiter its answer, and writes the cache only
+// for the flights that the call still owns.
+func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Time) {
+	for i := range leaders {
+		lead := &leaders[i]
+		state := sub[i].State
+
+		if !state.Valid() {
+			state = segment.Unknown
+		}
+
+		lead.flt.state = state
+
+		if state == segment.Unknown {
+			lead.flt.err = callErr
+		}
+
+		lead.sst.mu.Lock()
+
+		// The call writes the cache only while it still owns its flight, checked under the lock of the write. A flight
+		// that Invalidate or an expired deadline detached has been replaced (or has been replaced and finished): its
+		// late result settles its own waiters and writes nothing, so it cannot overwrite a fresher answer.
+		owned := lead.sst.flights[lead.key] == lead.flt
+		if owned {
+			delete(lead.sst.flights, lead.key)
+		}
+
+		if owned && lead.sst.cache != nil && lead.sst.epoch.Load() == lead.flt.epoch {
+			lead.sst.cache.Put(lead.key, state, now)
+		}
+
+		lead.sst.mu.Unlock()
+
+		close(lead.flt.done)
+	}
+}
+
+// segmentResult is how a call went for the lookups of one segment.
+type segmentResult struct {
+	sst     *segState
+	flt     *flight
+	gen     uint64
+	total   int
+	unknown int
+}
+
+// settle tells the breaker of each segment of the call how it went. A segment failed when the call failed and left
+// one of its lookups unanswered. When the store replied without error and every lookup of a segment is Unknown, the
+// segment is not loaded: that is neither a success nor a failure of the store, and the segment is not asked again
+// for a while.
+func (r *Resolver) settle(
+	leaders []leader,
+	sub []segment.Lookup,
+	callErr error,
+	now time.Time,
+	late bool,
+) []*segmentResult {
+	var results []segmentResult
+
+	for i := range leaders {
+		res := resultOf(&results, leaders[i])
+
+		res.total++
+
+		if !sub[i].State.Valid() || sub[i].State == segment.Unknown {
+			res.unknown++
+		}
+	}
+
+	var neutral []*segmentResult
+
+	failed := false
+
+	for i := range results {
+		res := &results[i]
+		verdict := breaker.Success
+
+		switch {
+		case res.unknown == 0:
+		case errors.Is(callErr, context.Canceled):
+			// the call ended because the caller left: it says nothing of the store
+			verdict = breaker.Neutral
+		case callErr != nil:
+			verdict = breaker.Failure
+			failed = true
+		case res.unknown == res.total:
+			verdict = breaker.Neutral
+
+			neutral = append(neutral, res)
+		}
+
+		// a call that was overdue was counted as a failure when it became overdue: its late result counts once
+		if res.sst.brk != nil && !late {
+			r.emit(res.sst, res.sst.brk.Record(res.gen, verdict, now))
+		}
+	}
+
+	// a call that was overdue was counted when it became overdue
+	if failed && !late {
+		r.storeFailed()
+	}
+
+	return neutral
+}
+
+// settleOverdue records a failure for each segment of a call that passed its timeout without returning.
+func (r *Resolver) settleOverdue(leaders []leader, now time.Time) {
+	r.storeFailed()
+
+	var seen []*segState
+
+	for i := range leaders {
+		sst := leaders[i].sst
+		if sst.brk == nil || slices.Contains(seen, sst) {
+			continue
+		}
+
+		seen = append(seen, sst)
+
+		r.emit(sst, sst.brk.Record(leaders[i].gen, breaker.Failure, now))
+	}
+}
+
+// resultOf returns the result of the segment of a leader, and adds it when it is the first lookup of that segment.
+func resultOf(results *[]segmentResult, lead leader) *segmentResult {
+	for j := range *results {
+		if (*results)[j].sst == lead.sst {
+			return &(*results)[j]
+		}
+	}
+
+	*results = append(*results, segmentResult{sst: lead.sst, flt: lead.flt, gen: lead.gen})
+
+	return &(*results)[len(*results)-1]
+}
+
+// confirmNotLoaded asks the store, through the optional Existencer of the seam, about the segments whose lookups all
+// came back Unknown without an error. A segment is remembered as not loaded only when the store says so itself
+// (NotMember): an unanswered lookup alone says nothing about the segment. A store without Existencer is never
+// inferred about.
+func (r *Resolver) confirmNotLoaded(ctx context.Context, neutral []*segmentResult, now time.Time) {
+	existencer := r.store().Capabilities().Existencer
+	if existencer == nil || len(neutral) == 0 {
+		return
+	}
+
+	// at most one check in flight per segment: a lookup that finds one running skips its own, so a store that hangs
+	// in Exists leaves one overdue check for the segment, not one for each lookup. The check ends when the store
+	// returns, not at its deadline.
+	claimed := make([]*segmentResult, 0, len(neutral))
+	names := make([]string, 0, len(neutral))
+
+	for _, res := range neutral {
+		if res.sst.claimExists() {
+			claimed = append(claimed, res)
+			names = append(names, res.sst.name)
+		}
+	}
+
+	if len(claimed) == 0 {
+		return
+	}
+
+	answers, err := r.existsCall(ctx, existencer, names)
+
+	for _, res := range claimed {
+		res.sst.releaseExists()
+	}
+
+	if err != nil || len(answers) != len(claimed) {
+		return // an unsuccessful check (an error, a panic, a timeout) says nothing about the segments
+	}
+
+	for i, res := range claimed {
+		if answers[i] == segment.NotMember {
+			rememberNotLoaded(res, now)
+		}
+	}
+}
+
+// claimExists reports whether the caller may run the existence check of the segment: false when one is in flight.
+func (s *segState) claimExists() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.existsBusy {
+		return false
+	}
+
+	s.existsBusy = true
+
+	return true
+}
+
+// releaseExists ends the claim of claimExists.
+func (s *segState) releaseExists() {
+	s.mu.Lock()
+	s.existsBusy = false
+	s.mu.Unlock()
+}
+
+// existsCall asks the store through Exists under the call timeout, with the same accounting as a lookup: a check that
+// ignores its deadline counts as overdue until it returns, so it counts toward MaxOverdue, and it is guarded against
+// a panic.
+func (r *Resolver) existsCall(
+	ctx context.Context, existencer segment.Existencer, names []string,
+) ([]segment.State, error) {
+	callCtx, cancel := segment.WithBudget(context.WithoutCancel(ctx), cmp.Or(r.opts.ExistsTimeout, r.timeout))
+	defer cancel()
+
+	state := &calldecision.Decision{}
+	fired := make(chan struct{})
+	stop := context.AfterFunc(callCtx, func() {
+		defer close(fired)
+
+		state.Expire(func() { r.overdue.Add(1) })
+	})
+
+	var answers []segment.State
+
+	err := r.guard(callCtx, func() error {
+		var existsErr error
+
+		answers, existsErr = existencer.Exists(callCtx, names)
+
+		return existsErr //nolint:wrapcheck // only its being nil is looked at
+	})
+
+	if late := r.disarm(state, stop, fired); late {
+		return nil, ErrWaiting // an answer that came after the deadline says nothing
+	}
+
+	return answers, err
+}
+
+// rememberNotLoaded makes the segment skip the store for the negative TTL, unless Invalidate ran meanwhile.
+func rememberNotLoaded(res *segmentResult, now time.Time) {
+	res.sst.mu.Lock()
+	defer res.sst.mu.Unlock()
+
+	if res.sst.epoch.Load() == res.flt.epoch {
+		res.sst.notLoadedUntil = now.Add(res.sst.opts.NegativeTTL)
+	}
+}
+
+func (r *Resolver) report(
+	lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time, tally *Tally,
+) {
+	for i := range lookups {
+		if lookups[i].State == segment.Unknown {
+			obs.Unknown++
+			accs.of(lookups[i].Segment).unknown++
+		}
+	}
+
+	for i := range accs.n {
+		if r.observer == nil {
+			break
+		}
+
+		acc := &accs.items[i]
+		r.observer.ObserveSegment(SegmentObservation{
+			Segment: acc.name, Lookups: acc.lookups, Hits: acc.hits, Misses: acc.misses,
+			Coalesced: acc.coalesced, Unknown: acc.unknown, Failure: acc.reason,
+		})
+	}
+
+	obs.Duration = r.now().Sub(start)
+	// a caller that left is not a failure of the store: it is counted in the unknown lookups, as waiting
+	obs.Failed = err != nil && (!accs.gone || accs.storeFault)
+
+	if tally != nil {
+		tally.add(obs)
+	}
+
+	if r.observer != nil {
+		r.observer.ObserveCall(*obs)
+	}
+}
