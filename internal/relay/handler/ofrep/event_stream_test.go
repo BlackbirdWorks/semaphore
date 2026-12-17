@@ -37,6 +37,14 @@ func TestNewEventStream(t *testing.T) {
 		{name: "no host", baseURL: "https://", wantErr: ofrep.ErrEventStreamBaseURL},
 		{name: "query", baseURL: "https://example.com?a=b", wantErr: ofrep.ErrEventStreamBaseURLQuery},
 		{name: "fragment", baseURL: "https://example.com#top", wantErr: ofrep.ErrEventStreamBaseURLQuery},
+		{name: "bare question mark", baseURL: "https://example.com?", wantErr: ofrep.ErrEventStreamBaseURLQuery},
+		{
+			name: "bare question mark after a path", baseURL: "https://example.com/goff?",
+			wantErr: ofrep.ErrEventStreamBaseURLQuery,
+		},
+		{name: "query with a key", baseURL: "https://example.com?x=1", wantErr: ofrep.ErrEventStreamBaseURLQuery},
+		{name: "bare fragment mark", baseURL: "https://example.com#f", wantErr: ofrep.ErrEventStreamBaseURLQuery},
+		{name: "trailing slash", baseURL: "https://example.com/", wantEnabled: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

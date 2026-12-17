@@ -52,7 +52,7 @@ func NewEventStream(baseURL string, inactivityDelaySec int) (EventStream, error)
 		return EventStream{}, ErrEventStreamBaseURL
 	}
 
-	if parsedURL.RawQuery != "" || parsedURL.Fragment != "" {
+	if parsedURL.RawQuery != "" || parsedURL.ForceQuery || parsedURL.Fragment != "" {
 		return EventStream{}, ErrEventStreamBaseURLQuery
 	}
 
