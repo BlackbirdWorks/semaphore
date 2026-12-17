@@ -363,6 +363,10 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 			name: "feature", events: featureEvents(), wantPrefix: prefixVariation,
 			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
 		},
+		{
+			name: "tracking", events: trackingEvents(), wantPrefix: prefixVariation,
+			wantFirstCSV: "tracking;user;abcd;1617970547;random-key\n",
+		},
 	}
 
 	for _, tt := range tests {

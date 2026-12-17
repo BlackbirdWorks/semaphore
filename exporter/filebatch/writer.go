@@ -81,10 +81,12 @@ type Settings struct {
 }
 
 const (
-	// kindCount is the number of kinds that have their own default templates: usage records and every other event.
-	kindCount  = 2
-	kindOthers = 0
-	kindUsage  = 1
+	// kindCount is the number of kinds that have their own default templates: usage records, tracking events and
+	// every other event.
+	kindCount    = 3
+	kindOthers   = 0
+	kindUsage    = 1
+	kindTracking = 2
 )
 
 // Write saves a collection of events in a new file: the file name comes from the filename template and the file is
@@ -138,8 +140,11 @@ func (f *Writer) templatesFor(events []exporter.ExportableEvent) *kindTemplates 
 		defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
 		defaultName = exporter.DefaultFilenameTemplateFor(events[0])
 
-		if _, isUsage := events[0].(*exporter.UsageEvent); isUsage {
+		switch events[0].(type) {
+		case *exporter.UsageEvent:
 			kind = kindUsage
+		case *exporter.TrackingEvent:
+			kind = kindTracking
 		}
 	}
 

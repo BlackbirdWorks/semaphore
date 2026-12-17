@@ -16,6 +16,12 @@ import (
 const DefaultCsvTemplate = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};" +
 	"{{ .Value}};{{ .Default}};{{ .Source}}\n"
 
+// DefaultTrackingCsvTemplate is the template of a CSV line for a tracking event: the leading fields of the evaluation
+// template that a [TrackingEvent] has. Upstream GO Feature Flag has no such default: its evaluation template reads
+// fields that a tracking event lacks and fails on it. The evaluation context and the tracking details are maps; set
+// csvTemplate to write them.
+const DefaultTrackingCsvTemplate = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
+
 // DefaultUsageCsvTemplate is the template of a CSV line for a usage record: the fields of a [UsageEvent].
 const DefaultUsageCsvTemplate = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};" +
 	"{{ .WindowEnd}}\n"
@@ -24,11 +30,15 @@ const DefaultUsageCsvTemplate = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};
 const DefaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", flag=\"{{ .Key}}\", " +
 	"count={{ .Count}}, lastUsed=\"{{ .LastUsed}}\""
 
-// DefaultCsvTemplateFor returns the default CSV template for the kind of event: usage records have their own, every
-// other event the one of the evaluation events.
+// DefaultCsvTemplateFor returns the default CSV template for the kind of event: usage records and tracking events have
+// their own (the fields that the evaluation template names do not exist on them), every other event the one of the
+// evaluation events.
 func DefaultCsvTemplateFor(event ExportableEvent) string {
-	if _, ok := event.(*UsageEvent); ok {
+	switch event.(type) {
+	case *UsageEvent:
 		return DefaultUsageCsvTemplate
+	case *TrackingEvent:
+		return DefaultTrackingCsvTemplate
 	}
 
 	return DefaultCsvTemplate
