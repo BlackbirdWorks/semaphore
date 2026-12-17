@@ -2,7 +2,9 @@ package dynamoitems
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,7 +15,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
-	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -67,7 +68,18 @@ func backoff(repeat int) time.Duration {
 	ceiling := BatchPause << (repeat - 1)
 	half := ceiling / 2
 
-	return half + time.Duration(float64(half)*jitter.Clamp(jitter.Fraction()))
+	return half + spread(half)
+}
+
+// spread is a random duration in [0, limit], from the random source of the operating system (the public module of the
+// usage client imports nothing but the standard library and its own family). A source that fails gives none.
+func spread(limit time.Duration) time.Duration {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(limit)+1))
+	if err != nil {
+		return 0
+	}
+
+	return time.Duration(n.Int64())
 }
 
 func (s Reader) wait(ctx context.Context, d time.Duration) error {

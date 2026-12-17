@@ -145,7 +145,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	state, hooks, reason := openCacheDir(ctx, cfg, deps, c.log)
+	state, hooks, reason := openCacheDir(logctx.With(ctx, c.log), cfg, deps)
 	c.state, c.stateDisabled, c.hooks = state, reason, hooks
 
 	err = c.assembleAccelerator(ctx, cfg, deps)
