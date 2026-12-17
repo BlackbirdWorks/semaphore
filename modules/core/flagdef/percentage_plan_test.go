@@ -439,3 +439,44 @@ func TestSameDefinition_IgnoresThePercentagePlan(t *testing.T) {
 
 	assert.False(t, planned.SameDefinition(changed))
 }
+
+// A flag that was published is validated again while readers copy and evaluate it (a reload shares the rules of the
+// loaded flag): the validation must not write a plan that is current (the race detector runs this).
+func TestPercentagePlan_ValidatingAgainWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	svc := flagdef.NewService()
+	half := map[string]float64{"A": 50, "B": 50}
+	flg := withPlanVariations(&flagdef.InternalFlag{
+		Rules:       &[]flagdef.Rule{{Name: new("r"), Query: new(`group eq "x"`), VariationResult: new("A")}},
+		DefaultRule: &flagdef.Rule{Percentages: &half},
+	})
+	require.NoError(t, flg.IsValid(svc))
+
+	var (
+		wg   sync.WaitGroup
+		stop = make(chan struct{})
+	)
+
+	for worker := range 4 {
+		wg.Go(func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				_ = flg.DeepCopy()
+				_, _ = flg.DefaultRule.EvaluatePercentageRollout(fmt.Sprintf("u-%d-%d", worker, i), planFlagName)
+			}
+		})
+	}
+
+	for range 50 {
+		require.NoError(t, flg.IsValid(svc))
+	}
+
+	close(stop)
+	wg.Wait()
+}
