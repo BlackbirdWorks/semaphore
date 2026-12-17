@@ -589,7 +589,7 @@ func startTimeoutOf(cfg *bootstrap.Config) time.Duration {
 }
 
 // warnInsecure says, once at the start, which ConfigMap connections have a kubeconfig file that turns the verification
-// of the API server certificate off, and which MongoDB connections have a URI that turns the verification of the
+// of the API server certificate off, and which MongoDB connections have the option that turns the verification of the
 // server certificate off.
 func (c *Core) warnInsecure(ctx context.Context) {
 	for _, name := range slices.Sorted(maps.Keys(c.configMaps)) {
@@ -603,7 +603,7 @@ func (c *Core) warnInsecure(ctx context.Context) {
 	for _, name := range slices.Sorted(maps.Keys(c.mongos)) {
 		if c.mongos[name].InsecureTLS() {
 			c.log.LogAttrs(ctx, slog.LevelWarn,
-				"the URI of the connection skips the verification of the server certificate",
+				"the connection skips the verification of the server certificate (tls.insecureSkipVerify)",
 				slog.String("connection", name))
 		}
 	}

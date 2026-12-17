@@ -75,7 +75,7 @@ func (b Builder) mongoExporter(
 	newClient := func() (*mongo.Client, error) {
 		client, dialErr := storebuild.MongoDBClient(mongoConn, uri, secrets)
 		if dialErr != nil {
-			return nil, fmt.Errorf("mongodb: %w", dialErr)
+			return nil, fmt.Errorf("mongodb: connection %q: %w", exp.Connection, dialErr)
 		}
 
 		return client, nil
@@ -98,7 +98,7 @@ func (b Builder) mongoExporter(
 			}
 
 			if dialErr != nil {
-				return nil, fmt.Errorf("mongodb: %w", dialErr)
+				return nil, fmt.Errorf("mongodb: connection %q: %w", exp.Connection, dialErr)
 			}
 
 			return mongoexporter.NewDatabase(client, database), nil

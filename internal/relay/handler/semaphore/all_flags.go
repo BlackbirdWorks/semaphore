@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -97,7 +98,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	// the body is complete before the status is sent: a value that cannot be encoded is an error answer, not a 200 with
 	// an error body
-	body, werr := allFlags.MarshalWireLine()
+	body, werr := jsonkit.MarshalWireLine(allFlags)
 	if werr != nil {
 		return fmt.Errorf("writing the response of all flags: %w", werr)
 	}

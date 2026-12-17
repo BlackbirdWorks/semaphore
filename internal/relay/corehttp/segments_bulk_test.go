@@ -1,6 +1,8 @@
 package corehttp_test
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const bulkTimeoutFlags = `
@@ -83,7 +86,10 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 				"  - name: other\n    connection: audiences\n    mode: lookup\n"
 
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
 			rig := newUsageRigWith(t, &v2Options{
+				logger: logger,
 				connections: "  audiences: {type: redis, addresses: [\"" + store.address + "\"], lookupTimeout: 300ms, " +
 					"timeouts: {connect: 1m, read: 1m, write: 1m}}\n",
 				cold:  true,
@@ -97,6 +103,21 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 
 			rig.publish(t)
 			rig.poll(t)
+
+			// A failure of this test has no other witness: the order of the commands that the store read, of the
+			// requests, and of the lines of the relay is what names the cause.
+			t.Cleanup(func() {
+				if !t.Failed() {
+					return
+				}
+
+				// the context of the test has ended when its cleanups run
+				info, code, err := tryInfo(context.WithoutCancel(t.Context()), rig.v2)
+
+				t.Logf("held commands: %d\ninfo: code %d, error %v, segment stores %+v\n"+
+					"store story:\n%s\nrelay log lines:\n%s",
+					len(store.held), code, err, info, store.dump(), logs.Dump())
+			})
 
 			awaitConnected := func() {
 				require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -116,8 +137,13 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			store.awaitProbe(t)
 
 			started := time.Now()
+
+			store.note("first request sent")
+
 			code, header, body := do(t, http.MethodPost, rig.url+tt.path, tt.body, keyHeader(tenantKey))
 			waited := time.Since(started)
+
+			store.note("first request answered")
 
 			require.Equal(t, http.StatusOK, code, string(body))
 			assert.JSONEq(t, tt.wantBody, string(body))
@@ -140,10 +166,14 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			// that window cannot send its lookups, which is the answer of a store that is not reachable, not a defect
 			awaitConnected()
 
+			store.note("second request sent")
+
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)
 
 			code, header, body = do(t, http.MethodPost, rig.url+tt.path, tt.body, again)
+
+			store.note("second request answered")
 
 			assert.Equal(t, http.StatusNotModified, code, string(body))
 			assert.Equal(t, tag, header.Get("ETag"))

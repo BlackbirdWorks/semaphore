@@ -241,6 +241,11 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 			want: ".path: does not match the pattern",
 		},
 		{
+			name: "mongodb TLS version",
+			doc:  "version: 2\nconnections: {a: {type: mongodb, database: d, uri: {fromEnv: U}, tls: {minVersion: \"1.1\"}}}\n",
+			want: ".minVersion: not in the enum",
+		},
+		{
 			name: "static credentials",
 			doc:  "version: 2\nconnections: {a: {type: s3, region: r, credentials: {type: static}}}\n",
 			want: "missing accessKeyId",
@@ -260,6 +265,34 @@ func TestSchemaRejectsWhatTheLoaderRejects(t *testing.T) {
 
 			require.NoError(t, yaml.Unmarshal([]byte(tcase.doc), &value))
 			assert.Contains(t, strings.Join(checker.check("", root, value), "\n"), tcase.want)
+		})
+	}
+}
+
+// A mongodb connection takes the TLS versions of an http connection, and the schema and the loader agree on them.
+func TestSchemaAcceptsMongoDBTLSVersions(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../../.schema/bootstrap-schema.json")
+	require.NoError(t, err)
+
+	checker, root, err := newSchemaChecker(raw)
+	require.NoError(t, err)
+
+	for _, version := range []string{"", bootstrap.TLSVersion12, bootstrap.TLSVersion13} {
+		t.Run("version "+version, func(t *testing.T) {
+			t.Parallel()
+
+			file := "version: 2\nconnections: {a: {type: mongodb, database: d, uri: {fromEnv: U}, tls: {minVersion: \"" +
+				version + "\"}}}\n"
+
+			var value any
+
+			require.NoError(t, yaml.Unmarshal([]byte(file), &value))
+			assert.Empty(t, checker.check("", root, value))
+
+			_, parseErr := bootstrap.Parse([]byte(file), nil, options(envMap{}, nil, false))
+			require.NoError(t, parseErr)
 		})
 	}
 }
@@ -595,6 +628,11 @@ func emptyValueCases() []emptyValueCase {
 			setting: "HTTPTLS.minVersion", wantAccept: true, wantDefault: "1.2",
 			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].HTTP.TLS.MinVersion },
+		},
+		{
+			setting: "MongoDBTLS.minVersion", wantAccept: true, wantDefault: "1.2",
+			doc: "connections: {a: {type: mongodb, database: d, uri: {fromEnv: U}, tls: {minVersion: \"\"}}}",
+			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].Cloud.MongoDB().TLS.MinVersion },
 		},
 		{setting: "GoogleStorageConnection.type", doc: "connections: {a: {type: \"\", bucket: b}}"},
 		{
