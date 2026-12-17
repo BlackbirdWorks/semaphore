@@ -53,6 +53,31 @@ func (e *NotReadyError) Unwrap() []error { return []error{ErrDAXNotReady, e.caus
 // NotReady is always true: the client has no answer yet because it is not built.
 func (*NotReadyError) NotReady() bool { return true }
 
+// DAXBackend is the part of the library client that [DAXClient] calls. The library client is the real one unless a
+// [DAXDialer] says otherwise, so a test can run the client against a fake cluster.
+type DAXBackend interface {
+	BatchGetItem(
+		ctx context.Context, input *dynamodb.BatchGetItemInput, opts ...func(*dynamodb.Options),
+	) (*dynamodb.BatchGetItemOutput, error)
+	Query(
+		ctx context.Context, input *dynamodb.QueryInput, opts ...func(*dynamodb.Options),
+	) (*dynamodb.QueryOutput, error)
+	Close() error
+}
+
+// DAXDialer builds the library client of a cluster from its configuration (it may block while the cluster is asked
+// for its members). [WithDAXDialer] replaces the default, which is the library's own.
+type DAXDialer func(conf dax.Config) (DAXBackend, error)
+
+func dialDAX(conf dax.Config) (DAXBackend, error) {
+	inner, err := dax.New(conf)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err) // the caller names the build
+	}
+
+	return inner, nil
+}
+
 // DAXClient is the client of a DAX cluster: the reads the relay makes through the cluster, each recorded as an
 // OpenTelemetry client span. The DAX client takes no middleware, so the spans are made here: the same attributes as
 // the spans of the DynamoDB client of the SDK (rpc.system, rpc.service, rpc.method) plus dax.accelerated=true. The
@@ -65,7 +90,7 @@ func (*NotReadyError) NotReady() bool { return true }
 // [ErrDAXClosed] without touching the library; Close waits for the calls in flight (each carries the deadline of its
 // lookup), so no call ever meets a closed library client. Close is safe to call again and from several goroutines.
 type DAXClient struct {
-	inner    *dax.Dax
+	inner    DAXBackend
 	buildErr error
 	ready    chan struct{}
 	gone     chan struct{}
@@ -140,7 +165,7 @@ func (c *DAXClient) Query(
 }
 
 // read makes one call of the library as one span: it waits for the build, holds the read lock (Close waits for the
-// call), checks the client before each attempt and retries a closed connection (see [RetryDAXRead]).
+// call), checks the client before each attempt and retries a closed connection (see [retryDAXRead]).
 func (c *DAXClient) read(ctx context.Context, method string, call func(ctx context.Context) error) error {
 	ctx, span := c.start(ctx, method)
 	defer span.End()
@@ -156,16 +181,16 @@ func (c *DAXClient) read(ctx context.Context, method string, call func(ctx conte
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	return RetryDAXRead(ctx, span, method, c.retries, c.usable, call)
+	return retryDAXRead(ctx, span, method, c.retries, c.usable, call)
 }
 
-// RetryDAXRead makes the attempts of one read of the cluster and ends the span of the call: it records the outcome
+// retryDAXRead makes the attempts of one read of the cluster and ends the span of the call: it records the outcome
 // and the number of attempts (dax.attempts). usable is checked before each attempt (the client may be closed during
 // the retries) and its error stops the loop. An API error with the code [daxUnknown] is tried again, up to retries
 // extra attempts, with no wait, within ctx. Each failed attempt that is followed by another is an event of the span;
-// the last failure is recorded once, when the span ends. [DAXClient] calls it; it is exported so that the retry and
-// the span can be tested without a cluster (the library client cannot be faked).
-func RetryDAXRead(
+// the last failure is recorded once, when the span ends. [DAXClient] calls it; the tests reach it through
+// [WithDAXDialer] and a fake cluster.
+func retryDAXRead(
 	ctx context.Context, span reltracing.Span, method string, retries int, usable func() error,
 	call func(ctx context.Context) error,
 ) error {
@@ -209,7 +234,7 @@ func daxRetryable(err error) bool {
 
 // attach gives the client the result of its build. A client that was closed meanwhile closes the library client at
 // once.
-func (c *DAXClient) attach(inner *dax.Dax, err error) {
+func (c *DAXClient) attach(inner DAXBackend, err error) {
 	c.mu.Lock()
 	closed := c.closed
 
@@ -332,14 +357,19 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 	client := newDAXClient(f.tracing, conf.ReadRetries)
 
 	background := context.WithoutCancel(ctx)
+	dial := f.daxDial
+	if dial == nil {
+		dial = dialDAX
+	}
 
-	go func() {
-		var inner *dax.Dax
+	// the goroutine is counted by the factory: [Factory.Wait] joins it at shutdown
+	f.daxBuilds.Go(func() {
+		var inner DAXBackend
 
 		var err error
 
 		// a panic of the library is a failed build, so the calls that wait are told
-		panicErr := panicguard.Call(background, "DAX client build", func() { inner, err = dax.New(conf) })
+		panicErr := panicguard.Call(background, "DAX client build", func() { inner, err = dial(conf) })
 		if panicErr != nil {
 			err = panicErr
 		}
@@ -349,7 +379,7 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 		}
 
 		client.attach(inner, err)
-	}()
+	})
 
 	return client
 }
@@ -361,4 +391,22 @@ func wrapDAX(method string, err error) error {
 	}
 
 	return fmt.Errorf("DAX %s: %w", method, err)
+}
+
+// WithDAXDialer sets the function that builds the library client of a DAX cluster (default: the library's own
+// constructor). A test gives a fake cluster here; nothing else in the client changes.
+func WithDAXDialer(dial DAXDialer) Option {
+	return func(f *Factory) { f.daxDial = dial }
+}
+
+// Wait waits for the background builds of the DAX clients that this factory started, within ctx, and returns an error
+// that says how many are still running when ctx ends first. A build that ends after its client was closed closes the
+// library client itself, so a shutdown calls it after the connections were dropped (see [Factory.Replace]).
+func (f *Factory) Wait(ctx context.Context) error {
+	err := f.daxBuilds.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("connection: DAX client builds: %w", err)
+	}
+
+	return nil
 }
