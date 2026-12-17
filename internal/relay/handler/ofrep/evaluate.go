@@ -300,6 +300,16 @@ func (h *EvaluateCtrl) writeSingle(
 	return nil
 }
 
+// withSegmentStatus adds the segment status to the metadata: a map that is already a copy that belongs to the answer
+// takes the key as it is, so an answer is copied once, whatever keys it adds.
+func withSegmentStatus(metadata map[string]any, owned bool, status segment.Status) map[string]any {
+	if owned {
+		return flagstate.SetSegmentStatus(metadata, status)
+	}
+
+	return flagstate.WithSegmentStatus(metadata, status)
+}
+
 // singleMetadata is the metadata of the answer to a single evaluation: a [model.RelayMetadata] when the flag has no
 // metadata of its own and the answer has a key of the relay to add (the keys are fields, no map is built; the last
 // result reports it), else a map.
@@ -353,7 +363,7 @@ func (h *EvaluateCtrl) singleMetadata(
 	}
 
 	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
-		metadata = flagstate.WithSegmentStatus(metadata, flagValue.SegmentStatus)
+		metadata = withSegmentStatus(metadata, owned, flagValue.SegmentStatus)
 		owned = true
 	}
 

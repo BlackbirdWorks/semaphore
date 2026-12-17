@@ -57,11 +57,10 @@ func (k KeyAuth) AllowsAnonymous() bool { return k.cfg.AllowAnonymous }
 func (k KeyAuth) HTTP() Func {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, refusal := k.authenticate(
-				r.Context(),
-				r.Header.Get,
-				func(name string) []string { return r.Header.Values(name) },
-			)
+			// the headers are read from the map by their canonical names (the constants are canonical), as
+			// [http.Header.Get] and [http.Header.Values] do after canonicalising the name.
+			ctx, refusal := k.authenticate(r.Context(), firstValue(r.Header[helper.XAPIKeyHeader]),
+				r.Header[protocol.HeaderAuthorization])
 			if refusal != "" {
 				helper.WriteRefusal(w, r, http.StatusUnauthorized, refusal)
 
@@ -75,6 +74,15 @@ func (k KeyAuth) HTTP() Func {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// firstValue returns the first of the values of a header, "" for none, as [http.Header.Get] does.
+func firstValue(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+
+	return values[0]
 }
 
 // Huma is the entry point for a huma operation, it only uses the huma.Context interface.
@@ -103,19 +111,26 @@ func (k KeyAuth) chain(
 	serve func(context.Context, huma.Context, func(huma.Context)),
 ) func(huma.Context, func(huma.Context)) {
 	return func(hctx huma.Context, next func(huma.Context)) {
-		values := func(name string) []string {
-			var out []string
+		xAPIKey := hctx.Header(helper.XAPIKeyHeader)
 
-			hctx.EachHeader(func(n, v string) {
-				if strings.EqualFold(n, name) {
-					out = append(out, v)
-				}
-			})
+		var (
+			authorization []string
+			first         [1]string
+		)
 
-			return out
+		if xAPIKey == "" {
+			// only a request without an X-API-Key header looks at the Authorization headers. The first one holds
+			// the bearer token of nearly every request: it is the answer, and the others are collected only when it
+			// is not.
+			first[0] = hctx.Header(protocol.HeaderAuthorization)
+			authorization = first[:]
+
+			if !isBearer(first[0]) {
+				authorization = headerValues(hctx, protocol.HeaderAuthorization)
+			}
 		}
 
-		ctx, refusal := k.authenticate(hctx.Context(), hctx.Header, values)
+		ctx, refusal := k.authenticate(hctx.Context(), xAPIKey, authorization)
 		if refusal != "" {
 			// the request is refused before huma reads its parameters or its body, and the body is not read after
 			// it: on HTTP/1 the connection is closed instead of drained.
@@ -135,17 +150,31 @@ func (k KeyAuth) chain(
 	}
 }
 
+// headerValues returns all the values of a header of a huma request.
+func headerValues(hctx huma.Context, name string) []string {
+	var out []string
+
+	hctx.EachHeader(func(n, v string) {
+		if strings.EqualFold(n, name) {
+			out = append(out, v)
+		}
+	})
+
+	return out
+}
+
 // authenticate returns the context to give to the handler, or the body of the refusal (empty when the request is
-// accepted). values returns all the values of a header.
+// accepted). xAPIKey is the value of the X-API-Key header, authorization all the values of the Authorization header
+// (not needed when xAPIKey is not empty).
 func (k KeyAuth) authenticate(
-	ctx context.Context, header func(string) string, values func(string) []string,
+	ctx context.Context, xAPIKey string, authorization []string,
 ) (context.Context, string) {
 	if k.cfg.Skipper != nil && k.cfg.Skipper() {
 		return ctx, ""
 	}
 
 	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
-	if xAPIKey := header(helper.XAPIKeyHeader); xAPIKey != "" {
+	if xAPIKey != "" {
 		if out, ok := k.cfg.Validator(ctx, xAPIKey); ok {
 			return out, ""
 		}
@@ -153,7 +182,7 @@ func (k KeyAuth) authenticate(
 		return ctx, refusedKey
 	}
 
-	key, refusal := bearerToken(values(protocol.HeaderAuthorization))
+	key, refusal := bearerToken(authorization)
 	if refusal != "" {
 		if k.cfg.AllowAnonymous && refusal == refusedMissing {
 			if out, ok := k.cfg.Validator(ctx, ""); ok {
@@ -179,11 +208,16 @@ func bearerToken(values []string) (string, string) {
 	}
 
 	for _, value := range values {
-		if len(value) > len(protocol.BearerPrefix) &&
-			strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+		if isBearer(value) {
 			return value[len(protocol.BearerPrefix):], ""
 		}
 	}
 
 	return "", refusedInvalid
+}
+
+// isBearer reports whether the value of an Authorization header holds a bearer token.
+func isBearer(value string) bool {
+	return len(value) > len(protocol.BearerPrefix) &&
+		strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix)
 }
