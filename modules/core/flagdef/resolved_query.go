@@ -98,13 +98,16 @@ func (r *Rule) resolve(svc *Service, held *ResolvedQuery) {
 	}
 
 	raw := *r.Query
-	if held != nil && held.raw == raw {
-		r.Resolved = held
 
+	// a rule that holds the resolved query of its text is left alone, without any write: a flag that was published is
+	// validated again while readers copy and evaluate it
+	if res := r.Resolved; res != nil && res.raw == raw {
 		return
 	}
 
-	if res := r.Resolved; res != nil && res.raw == raw {
+	if held != nil && held.raw == raw {
+		r.Resolved = held
+
 		return
 	}
 
