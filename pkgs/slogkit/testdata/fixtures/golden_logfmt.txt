@@ -11,7 +11,7 @@ ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=valuer v.a=
 ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=groups outer.a=1 outer.inner.b=2 inline=yes
 ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg="with group" w=1 g1.a=1 g1.h.b=2
 ts=1767323045.6789012 level=error caller=slogkit/golden_test.go:N msg=errors error=boom wrapped="get \"https://example.com/p\": fail"
-ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=urls ptr=https://example.com/p val=https://example.com/p nilptr=null nested="{\"link\":\"https://example.com/p\",\"value\":\"https://example.com/p\",\"name\":\"n\"}"
+ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=urls ptr=https://example.com/p val=https://example.com/p nilptr=null nested="{\"name\":\"n\",\"link\":\"https://example.com/p\",\"value\":\"https://example.com/p\"}"
 ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=lists strs="a,b c," empty= bytes="raw \"body\"" nil=null ints=[1,2] map="{\"j\":[\"x\"],\"k\":1}"
 ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=unsupported fn="unsupported value type" ch="unsupported value type"
 ts=1767323045.6789012 level=info caller=slogkit/golden_test.go:N msg=trace a=1 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
