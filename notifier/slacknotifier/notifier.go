@@ -39,8 +39,11 @@ const (
 // escapeSlack escapes the characters Slack reserves for links and mentions, so flag values
 // such as "<!channel>" are shown as typed. See https://api.slack.com/reference/surfaces/formatting#escaping
 func escapeSlack(s string) string {
-	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+	return slackEscaper.Replace(s)
 }
+
+// slackEscaper is built once: a [strings.Replacer] is safe for concurrent use.
+var slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
 // Notifier is the component in charge of sending flag changes to Slack.
 type Notifier struct {
