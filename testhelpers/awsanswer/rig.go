@@ -25,9 +25,10 @@ import (
 
 const (
 	// BodySize is the size of the request body of every scenario.
-	BodySize   = 256 << 10
-	eventually = 10 * time.Second
-	tick       = time.Millisecond
+	BodySize    = 256 << 10
+	drainBuffer = 32 << 10
+	eventually  = 10 * time.Second
+	tick        = time.Millisecond
 )
 
 // Rig is a server that answers a request only after the client has read the last byte of the request body, and a
@@ -81,7 +82,14 @@ func NewRig(t *testing.T, contentType, response string) *Rig {
 			flusher.Flush()
 		}
 
-		_, _ = io.Copy(io.Discard, r.Body)
+		buf := make([]byte, drainBuffer)
+
+		for {
+			_, err := r.Body.Read(buf)
+			if err != nil {
+				break
+			}
+		}
 	}))
 	harness.server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {

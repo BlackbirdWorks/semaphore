@@ -1195,9 +1195,9 @@ func TestFactory_AWSConfigIsACopy(t *testing.T) {
 			mutate: func(c *aws.Config) {
 				c.APIOptions = slices.Insert(c.APIOptions, 0, nil)
 			},
-			// the observer
+			// the observer, and nothing of the first configuration
 			check: func(c aws.Config) any { return len(c.APIOptions) },
-			want:  2,
+			want:  1,
 		},
 		{
 			name:   "Region",
