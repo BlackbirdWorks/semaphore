@@ -3,7 +3,6 @@ package valkeydial_test
 import (
 	"context"
 	"math"
-	"net"
 	"testing"
 	"time"
 
@@ -21,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -420,12 +420,7 @@ func TestDialer_RefusedDialIsClassified(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-
-			addr := listener.Addr().String()
-
-			require.NoError(t, listener.Close())
+			addr := testhelpers.RefusedAddr(t)
 
 			conn := valkeyConn(t, `addresses: ["`+addr+`"]`+extra)
 
