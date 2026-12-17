@@ -36,10 +36,10 @@ var goldenLine = regexp.MustCompile(`golden_test\.go:\d+`)
 
 // goldenRecord is one record of the golden output.
 type goldenRecord struct {
-	with   []slog.Attr
-	attrs  []slog.Attr
 	msg    string
 	group  string
+	with   []slog.Attr
+	attrs  []slog.Attr
 	level  slog.Level
 	traced bool
 	noCall bool
