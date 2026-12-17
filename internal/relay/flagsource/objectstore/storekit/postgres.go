@@ -32,9 +32,9 @@ type PostgresKey struct {
 
 // ParsePostgresKey reads the key of a flag set of a postgresql connection: <table>.json, <schema>.<table>.json, and
 // with the flag set column <table>/<flagset>.json or <schema>.<table>/<flagset>.json. The names are checked with
-// [storename.ValidPostgresIdentifier] and have no dot and no slash: a table or schema whose name has one cannot be written in a
-// key. The flag set is a value (a bind parameter), so only a control character or invalid UTF-8 refuses it. It
-// reports false for any other key.
+// [storename.ValidPostgresIdentifier] and have no dot and no slash: a table or schema whose name has one cannot be
+// written in a key. The flag set is a value (a bind parameter), so only a control character or invalid UTF-8 refuses
+// it. It reports false for any other key.
 func ParsePostgresKey(key string) (PostgresKey, bool) {
 	body, found := strings.CutSuffix(key, postgresKeySuffix)
 	if !found {

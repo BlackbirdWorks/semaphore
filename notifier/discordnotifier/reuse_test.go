@@ -17,7 +17,11 @@ func TestNotifier_RefusedAnswerKeepsTheConnection(t *testing.T) {
 	t.Parallel()
 
 	target, accepted := connreuse.Server(t, http.StatusInternalServerError, connreuse.Body(48<<10))
-	hook := &discordnotifier.Notifier{DiscordWebhookURL: target}
+	// one connection at most: the second request waits for the first to be reused or closed, so the count is exact.
+	client := &http.Client{Transport: &http.Transport{MaxConnsPerHost: 1}}
+	t.Cleanup(client.CloseIdleConnections)
+
+	hook := &discordnotifier.Notifier{DiscordWebhookURL: target, HTTPClient: client}
 
 	for range 2 {
 		require.Error(t, hook.Notify(t.Context(), notifier.DiffCache{}))

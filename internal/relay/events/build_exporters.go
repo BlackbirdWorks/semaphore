@@ -425,7 +425,7 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	secret, err := b.secret(id, "secret", exp.Secret)
+	signingKey, err := b.secret(id, "secret", exp.Secret)
 	if err != nil {
 		return builtExporter{}, err
 	}
@@ -435,7 +435,7 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	hook := &webhookexporter.Exporter{EndpointURL: endpoint, Secret: secret, Meta: exp.Meta, Headers: headers}
+	hook := &webhookexporter.Exporter{EndpointURL: endpoint, Secret: signingKey, Meta: exp.Meta, Headers: headers}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
 	}

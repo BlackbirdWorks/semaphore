@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
+var errBoom = errors.New("boom")
+
 func TestPool(t *testing.T) {
 	t.Parallel()
 
@@ -24,9 +26,9 @@ func TestPool(t *testing.T) {
 	good := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
 
 	tests := []struct {
+		wantErr error
 		name    string
 		in      []byte
-		wantErr error
 	}{
 		{name: "a certificate", in: good},
 		{name: "no bytes", wantErr: tlsroots.ErrNoCertificate},
@@ -73,14 +75,14 @@ func TestIsCertError(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		err  error
+		name string
 		want bool
 	}{
 		{name: "nil"},
-		{name: "a plain error", err: errors.New("boom")},
+		{name: "a plain error", err: errBoom},
 		{name: "a TLS alert", err: tls.AlertError(40)},
-		{name: "a verification error", err: &tls.CertificateVerificationError{Err: errors.New("x")}, want: true},
+		{name: "a verification error", err: &tls.CertificateVerificationError{Err: errBoom}, want: true},
 		{name: "an unknown authority", err: x509.UnknownAuthorityError{}, want: true},
 		{name: "a host name mismatch", err: x509.HostnameError{Host: "a"}, want: true},
 		{name: "an invalid certificate", err: x509.CertificateInvalidError{Reason: x509.Expired}, want: true},

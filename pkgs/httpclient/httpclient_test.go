@@ -130,20 +130,7 @@ func TestIdleCloserOf(t *testing.T) {
 	}
 }
 
-// closeCounter counts the closes of a body.
-type closeCounter struct {
-	*strings.Reader
-
-	closed int
-}
-
-func (b *closeCounter) Close() error {
-	b.closed++
-
-	return nil
-}
-
-func TestDrainAndClose(t *testing.T) {
+func TestDrain(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -161,14 +148,11 @@ func TestDrainAndClose(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			body := &closeCounter{Reader: strings.NewReader(strings.Repeat("x", tcase.size))}
+			body := strings.NewReader(strings.Repeat("x", tcase.size))
 
-			httpclient.DrainAndClose(body)
+			httpclient.Drain(body)
 
 			assert.Equal(t, tcase.wantRead, tcase.size-body.Len())
-			assert.Equal(t, 1, body.closed)
 		})
 	}
-
-	assert.NotPanics(t, func() { httpclient.DrainAndClose(nil) })
 }

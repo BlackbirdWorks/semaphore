@@ -268,8 +268,8 @@ func TestIdentity_NeverContainsASecret(t *testing.T) {
 
 	require.NotEmpty(t, id)
 
-	for _, secret := range []string{"AKIDCLEARTEXT", "SECRETCLEARTEXT", "TOKENCLEARTEXT"} {
-		assert.NotContains(t, id, secret)
+	for _, plain := range []string{"AKIDCLEARTEXT", "SECRETCLEARTEXT", "TOKENCLEARTEXT"} {
+		assert.NotContains(t, id, plain)
 	}
 
 	assert.Regexp(t, `^[0-9a-f]{64}$`, id)

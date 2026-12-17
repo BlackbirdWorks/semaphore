@@ -636,7 +636,10 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(urlredact.RedactURLError(err)))
 	}
 
-	defer httpclient.DrainAndClose(resp.Body)
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)
 }
@@ -681,11 +684,8 @@ func (s *Store) keyURL(key string) string {
 // segmentOf escapes a key as one path segment: "/" is %2F, and "." and "+" are sent encoded too, which a server that
 // reads the segment as a file name needs and which it decodes to the same bytes.
 func segmentOf(key string) string {
-	return segmentEscaper.Replace(url.PathEscape(key))
+	return strings.ReplaceAll(strings.ReplaceAll(url.PathEscape(key), ".", "%2E"), "+", "%2B")
 }
-
-// segmentEscaper is built once: a [strings.Replacer] is safe for concurrent use.
-var segmentEscaper = strings.NewReplacer(".", "%2E", "+", "%2B")
 
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
 // store does not know (a digest, or one of another store) makes no condition.

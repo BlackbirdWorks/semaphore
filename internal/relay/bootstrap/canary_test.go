@@ -310,7 +310,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	var refPrinted bytes.Buffer
 	require.NoError(t, refCfg.Print(&refPrinted))
 
-	secret, err := refCfg.Connections["audiences"].Valkey.Password.Resolve(options(
+	password, err := refCfg.Connections["audiences"].Valkey.Password.Resolve(options(
 		envMap{"STORE_PASSWORD": canaryStorePassword()}, nil, false))
 	require.NoError(t, err)
 
@@ -323,7 +323,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 		"%v":                  fmt.Sprintf("%v", cfg),
 		"%+v":                 fmt.Sprintf(fmtPlus, cfg),
 		"%#v":                 fmt.Sprintf(fmtGo, cfg),
-		"resolved %v":         fmt.Sprintf("%v %+v %s %#v", secret, secret, secret, secret),
+		"resolved %v":         fmt.Sprintf("%v %+v %s %#v", password, password, password, password),
 		"log line":            logs.String(),
 	}
 
@@ -336,7 +336,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	}
 
 	assert.Contains(t, printed.String(), bootstrap.RedactedValue)
-	assert.Equal(t, canaryStorePassword(), secret.Reveal(), "only Reveal gives the value, to the dialer")
+	assert.Equal(t, canaryStorePassword(), password.Reveal(), "only Reveal gives the value, to the dialer")
 }
 
 func canaryStorePassword() string {

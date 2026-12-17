@@ -1,6 +1,7 @@
 package secret
 
 import (
+	"encoding"
 	"fmt"
 	"io"
 	"log/slog"
@@ -60,7 +61,7 @@ func Seal[T any](value T) Of[T] { return Of[T]{value: value} }
 func SealWith[M Marker, T any](value T) Sealed[T, M] { return Sealed[T, M]{value: value} }
 
 // Reveal returns the content. Pass it to the code that needs it and never print it.
-func (s Sealed[T, M]) Reveal() T { return s.value }
+func (s Sealed[T, M]) Reveal() T { return s.value } //nolint:ireturn // the type parameter
 
 // IsZero reports whether the content is the zero value of its type: for a string, an empty one.
 func (s Sealed[T, M]) IsZero() bool { return reflect.ValueOf(&s.value).Elem().IsZero() }
@@ -91,3 +92,13 @@ func (s Sealed[T, M]) MarshalText() ([]byte, error) { return []byte(s.text()), n
 
 // MarshalYAML implements the Marshaler interface of the YAML encoders.
 func (s Sealed[T, M]) MarshalYAML() (any, error) { return s.text(), nil }
+
+var (
+	_ encoding.TextMarshaler = Secret{}
+	_ interface {
+		MarshalJSON() ([]byte, error)
+	} = Secret{}
+	_ interface {
+		MarshalYAML() (any, error)
+	} = Secret{}
+)

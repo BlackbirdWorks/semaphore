@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,13 +29,17 @@ func canary() string {
 	return string(out)
 }
 
+type inner struct {
+	S secret.Secret `json:"s" yaml:"s"`
+}
+
 type nested struct {
 	Pointer *secret.Secret                      `json:"pointer" yaml:"pointer"`
-	ByKey   map[secret.Secret]int               `json:"byKey" yaml:"-"`
+	ByKey   map[secret.Secret]int               `json:"byKey"   yaml:"-"`
 	ByValue map[string]secret.Secret            `json:"byValue" yaml:"byValue"`
-	Inner   struct{ S secret.Secret }           `json:"inner" yaml:"inner"`
-	Plain   secret.Secret                       `json:"plain" yaml:"plain"`
-	Lower   secret.Sealed[string, secret.Lower] `json:"lower" yaml:"lower"`
+	Inner   inner                               `json:"inner"   yaml:"inner"`
+	Plain   secret.Secret                       `json:"plain"   yaml:"plain"`
+	Lower   secret.Sealed[string, secret.Lower] `json:"lower"   yaml:"lower"`
 }
 
 func populated(value secret.Secret) nested {
@@ -123,13 +128,23 @@ func TestSealedEncoders(t *testing.T) {
 		contain bool
 	}{
 		{name: "json value", got: mustJSON(t, value), want: `"[REDACTED]"`, jsonEq: true},
-		{name: "json slice", got: mustJSON(t, []secret.Secret{value, value}), want: `["[REDACTED]","[REDACTED]"]`, jsonEq: true},
+		{
+			name:   "json slice",
+			got:    mustJSON(t, []secret.Secret{value, value}),
+			want:   `["[REDACTED]","[REDACTED]"]`,
+			jsonEq: true,
+		},
 		{
 			name: "json struct", got: string(asJSON), jsonEq: true,
 			want: `{"pointer":"[REDACTED]","byKey":{"[REDACTED]":1},"byValue":{"k":"[REDACTED]"},` +
-				`"inner":{"S":"[REDACTED]"},"plain":"[REDACTED]","lower":"[redacted]"}`,
+				`"inner":{"s":"[REDACTED]"},"plain":"[REDACTED]","lower":"[redacted]"}`,
 		},
-		{name: "json of a struct value", got: mustJSON(t, secret.Seal(struct{ A string }{A: canary()})), want: `"[REDACTED]"`, jsonEq: true},
+		{
+			name:   "json of a struct value",
+			got:    mustJSON(t, secret.Seal(struct{ A string }{A: canary()})),
+			want:   `"[REDACTED]"`,
+			jsonEq: true,
+		},
 		{name: "yaml", got: string(asYAML), want: "plain: '[REDACTED]'", contain: true},
 		{name: "slog json", got: jsonLog.String(), want: `"secret":"[REDACTED]"`, contain: true},
 		{name: "slog text", got: textLog.String(), want: "secret=[REDACTED]", contain: true},
@@ -190,8 +205,10 @@ func TestSealedZeroAndEquality(t *testing.T) {
 
 	assert.Equal(t, secret.Redacted, zero.String())
 	assert.Equal(t, "[redacted]", lower.String())
-	assert.Equal(t, "[redacted]", fmt.Sprintf("%v", lower))
-	assert.Equal(t, secret.New("a"), secret.New("a"))
+	assert.Equal(t, "[redacted]", fmt.Sprintf("%d", lower))
+
+	same, again := secret.New("a"), secret.New("a")
+	assert.Equal(t, same, again)
 	assert.NotEqual(t, secret.New("a"), secret.New("b"))
 }
 
@@ -243,7 +260,7 @@ func TestSealedAsMapKeyCollides(t *testing.T) {
 
 			encoded := string(raw)
 			assert.NotContains(t, encoded, canary())
-			assert.Equal(t, tcase.wantMembers, bytes.Count([]byte(encoded), []byte(`"`+secret.Redacted+`":`)))
+			assert.Equal(t, tcase.wantMembers, strings.Count(encoded, `"`+secret.Redacted+`":`))
 		})
 	}
 }

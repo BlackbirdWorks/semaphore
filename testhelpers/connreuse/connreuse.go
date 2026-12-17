@@ -30,7 +30,7 @@ func Server(tb testing.TB, status int, body string) (string, func() int64) {
 		w.WriteHeader(status)
 
 		// the body goes out in pieces, so that a client that closes after the headers leaves some of it unread
-		for len(body) > 0 {
+		for body != "" {
 			piece := body[:min(len(body), pieceSize)]
 			body = body[len(piece):]
 

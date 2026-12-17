@@ -128,7 +128,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 		return builtNotifier{}, err
 	}
 
-	secret, err := b.secret(id, "secret", spec.Secret)
+	signingKey, err := b.secret(id, "secret", spec.Secret)
 	if err != nil {
 		return builtNotifier{}, err
 	}
@@ -138,7 +138,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 		return builtNotifier{}, err
 	}
 
-	hook := &webhooknotifier.Notifier{EndpointURL: endpoint, Secret: secret, Meta: spec.Meta, Headers: headers}
+	hook := &webhooknotifier.Notifier{EndpointURL: endpoint, Secret: signingKey, Meta: spec.Meta, Headers: headers}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
 	}

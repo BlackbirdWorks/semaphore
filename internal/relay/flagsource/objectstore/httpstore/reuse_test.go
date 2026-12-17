@@ -12,7 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/connreuse"
 )
 
-// Two reads that the server refuses share one connection: the body of the answer is read before the close.
+// With one connection at most, two reads that the server refuses share one connection: the body of the answer is read
+// before the close.
 func TestHTTPStore_RefusedAnswerKeepsTheConnection(t *testing.T) {
 	t.Parallel()
 
@@ -22,7 +23,9 @@ func TestHTTPStore_RefusedAnswerKeepsTheConnection(t *testing.T) {
 
 			target, accepted := connreuse.Server(t, status, connreuse.Body(48<<10))
 
-			store, err := httpstore.New(&httpstore.Config{BaseURL: target})
+			store, err := httpstore.New(
+				&httpstore.Config{BaseURL: target, Client: map[string]any{"MaxConnsPerHost": 1}},
+			)
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 

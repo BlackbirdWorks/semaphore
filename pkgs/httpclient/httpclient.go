@@ -56,17 +56,19 @@ func IdleCloserOf(base http.RoundTripper) func() {
 	return func() {}
 }
 
-// MaxDrain is the most that [DrainAndClose] reads from a body that the caller did not read to the end.
+// MaxDrain is the most that [Drain] reads from a body that the caller did not read to the end.
 const MaxDrain = 64 << 10
 
-// DrainAndClose reads what is left of body, up to [MaxDrain] bytes, and closes it. A client reuses its connection
-// only when the body was read to the end, and the bound keeps a peer that never stops sending from holding the
-// caller: past it the close drops the connection. A nil body is ignored.
-func DrainAndClose(body io.ReadCloser) {
-	if body == nil {
-		return
-	}
-
+// Drain reads what is left of body, up to [MaxDrain] bytes. A client reuses its connection only when the body was read
+// to the end before the close, and the bound keeps a peer that never stops sending from holding the caller: past it the
+// close drops the connection. Call it before closing the body of every answer:
+//
+//	defer func() {
+//		httpclient.Drain(resp.Body)
+//		_ = resp.Body.Close()
+//	}()
+//
+// The close stays at the call site, where the linter that looks for an unclosed body can see it.
+func Drain(body io.Reader) {
 	_, _ = io.CopyN(io.Discard, body, MaxDrain)
-	_ = body.Close()
 }
