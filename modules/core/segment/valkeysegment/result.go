@@ -7,9 +7,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/valkey-io/valkey-go"
+
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/valkey-io/valkey-go"
 )
 
 // result accumulates the outcome of the commands of one call.

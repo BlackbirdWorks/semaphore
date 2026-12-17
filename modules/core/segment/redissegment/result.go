@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/redis/go-redis/v9"
 )
 
 // result accumulates the outcome of the commands of one call.

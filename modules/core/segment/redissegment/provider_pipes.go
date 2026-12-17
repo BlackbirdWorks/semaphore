@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // pipes are the commands of one call. All of them go in one pipeline, except on a cluster with the MULTI/EXEC
