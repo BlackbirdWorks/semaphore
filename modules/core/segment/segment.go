@@ -343,7 +343,9 @@ func (c *Catalog) Names() []string {
 		return nil
 	}
 
-	names := slices.Sorted(maps.Keys(c.defs))
+	names := slices.AppendSeq(make([]string, 0, len(c.defs)), maps.Keys(c.defs))
+
+	slices.Sort(names)
 
 	return names
 }

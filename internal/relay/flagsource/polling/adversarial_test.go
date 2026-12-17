@@ -340,7 +340,9 @@ func (s *advStore) ids() []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := slices.Sorted(maps.Keys(s.pending))
+	out := slices.AppendSeq(make([]int, 0, len(s.pending)), maps.Keys(s.pending))
+
+	slices.Sort(out)
 
 	return out
 }

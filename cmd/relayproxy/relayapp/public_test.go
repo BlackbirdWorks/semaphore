@@ -45,7 +45,9 @@ func keysOf(t *testing.T, body, path string) []string {
 	var inner map[string]jsontext.Value
 	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
-	keys := slices.Sorted(maps.Keys(inner))
+	keys := slices.AppendSeq(make([]string, 0, len(inner)), maps.Keys(inner))
+
+	slices.Sort(keys)
 
 	return keys
 }

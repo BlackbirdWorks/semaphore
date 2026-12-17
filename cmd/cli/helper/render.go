@@ -36,7 +36,8 @@ func styleOf(level Level) (style, bool) {
 // ColorEnabled reports whether the environment allows coloured output. getenv gives the value of an environment
 // variable ([os.Getenv] in production). FORCE_COLOR set to 0, false or none, NO_COLOR set, CLICOLOR=0 and
 // TERM=dumb switch colour off; FORCE_COLOR set to another value and CLICOLOR_FORCE force it on; the other cases
-// leave it on, also when the output is not a terminal.
+// leave it on, also when the output is not a terminal. On Windows the last case needs a console on which virtual
+// terminal processing is on or can be turned on (see consoleColor); elsewhere it is on.
 func ColorEnabled(getenv func(string) string) bool {
 	if force := getenv("FORCE_COLOR"); force != "" {
 		switch strings.ToLower(force) {
@@ -63,7 +64,7 @@ func ColorEnabled(getenv func(string) string) bool {
 		return true
 	}
 
-	return term != "dumb"
+	return term != "dumb" && consoleColor()
 }
 
 // RenderLine gives the text of a line of command output for its level: the lines of the diagnostic levels start

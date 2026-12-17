@@ -124,7 +124,9 @@ func scanned(ctx context.Context, t *testing.T, backend store.Store, ref *store.
 	})
 	require.NoError(t, err)
 
-	out := slices.Sorted(maps.Keys(seen))
+	out := slices.AppendSeq(make([]string, 0, len(seen)), maps.Keys(seen))
+
+	slices.Sort(out)
 
 	return out
 }

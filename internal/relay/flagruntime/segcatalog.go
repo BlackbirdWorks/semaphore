@@ -198,7 +198,9 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 }
 
 func sortedNames(defs map[string]*flagspec.SegmentDefinition) []string {
-	names := slices.Sorted(maps.Keys(defs))
+	names := slices.AppendSeq(make([]string, 0, len(defs)), maps.Keys(defs))
+
+	slices.Sort(names)
 
 	return names
 }

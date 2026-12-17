@@ -868,7 +868,9 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 }
 
 func (c *Connections) names() []string {
-	names := slices.Sorted(maps.Keys(c.conns))
+	names := slices.AppendSeq(make([]string, 0, len(c.conns)), maps.Keys(c.conns))
+
+	slices.Sort(names)
 
 	return names
 }

@@ -291,7 +291,9 @@ func (d *memDisk) names() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	out := slices.Sorted(maps.Keys(d.live))
+	out := slices.AppendSeq(make([]string, 0, len(d.live)), maps.Keys(d.live))
+
+	slices.Sort(out)
 
 	return out
 }

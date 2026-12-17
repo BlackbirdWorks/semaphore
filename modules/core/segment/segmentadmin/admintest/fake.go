@@ -138,7 +138,9 @@ func (f *Fake) Members(key string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	out := slices.Sorted(maps.Keys(f.sets[key]))
+	out := slices.AppendSeq(make([]string, 0, len(f.sets[key])), maps.Keys(f.sets[key]))
+
+	slices.Sort(out)
 
 	return out
 }

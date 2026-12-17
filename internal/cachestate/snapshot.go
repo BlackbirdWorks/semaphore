@@ -64,7 +64,9 @@ type Snapshot struct {
 
 // Names returns the object names in sorted order.
 func (s *Snapshot) Names() []string {
-	names := slices.Sorted(maps.Keys(s.Objects))
+	names := slices.AppendSeq(make([]string, 0, len(s.Objects)), maps.Keys(s.Objects))
+
+	slices.Sort(names)
 
 	return names
 }

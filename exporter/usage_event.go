@@ -66,7 +66,7 @@ type UsageEventParams struct {
 }
 
 // NewUsageEvent returns the record of the use of a flag in the window [WindowStart, WindowEnd]. The instants are
-// written in UTC, whatever zone they come in.
+// written in UTC, whatever zone they come in. The params must not be nil: a nil pointer panics.
 func NewUsageEvent(params *UsageEventParams) *UsageEvent {
 	return &UsageEvent{
 		Kind:         UsageKind,

@@ -71,7 +71,9 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 		return nil, classify(ctx, err)
 	}
 
-	keys := slices.Sorted(maps.Keys(found))
+	keys := slices.AppendSeq(make([]string, 0, len(found)), maps.Keys(found))
+
+	slices.Sort(keys)
 
 	return keys, nil
 }

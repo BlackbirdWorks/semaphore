@@ -463,7 +463,9 @@ func fieldIndex(t reflect.Type) map[string]int {
 }
 
 func sortedKeys(m map[string]any) []string {
-	keys := slices.Sorted(maps.Keys(m))
+	keys := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
+
+	slices.Sort(keys)
 
 	return keys
 }

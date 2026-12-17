@@ -50,7 +50,9 @@ func flagKeys(t *testing.T, content []byte) []string {
 	var m map[string]jsontext.Value
 	require.NoError(t, jsonv2.Unmarshal(content, &m, jsonkit.Lenient()))
 
-	keys := slices.Sorted(maps.Keys(m))
+	keys := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
+
+	slices.Sort(keys)
 
 	return keys
 }

@@ -127,7 +127,9 @@ func TestCollector(t *testing.T) {
 		"semaphore_notifier_changes_total", "semaphore_notifier_queued_changes",
 	}
 
-	names := slices.Sorted(maps.Keys(metrics))
+	names := slices.AppendSeq(make([]string, 0, len(metrics)), maps.Keys(metrics))
+
+	slices.Sort(names)
 	assert.Equal(t, wantNames, names)
 
 	// the label sets are closed: no flag, no flag set, no event value

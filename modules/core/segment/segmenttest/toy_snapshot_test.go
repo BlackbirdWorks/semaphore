@@ -111,7 +111,9 @@ func brokenFixture(defect string) segmenttest.SnapshotFixture {
 }
 
 func failedCases(failed map[string][]string) []string {
-	names := slices.Sorted(maps.Keys(failed))
+	names := slices.AppendSeq(make([]string, 0, len(failed)), maps.Keys(failed))
+
+	slices.Sort(names)
 
 	return names
 }

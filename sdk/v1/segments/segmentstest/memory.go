@@ -764,7 +764,9 @@ func (m *Memory) takeLost(operation string) error {
 }
 
 func (m *Memory) sorted(ref *store.Ref) []string {
-	out := slices.Sorted(maps.Keys(m.members[ref.Key]))
+	out := slices.AppendSeq(make([]string, 0, len(m.members[ref.Key])), maps.Keys(m.members[ref.Key]))
+
+	slices.Sort(out)
 
 	return out
 }

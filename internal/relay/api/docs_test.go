@@ -772,7 +772,9 @@ func securityNames(operation *huma.Operation) [][]string {
 	requirements := make([][]string, 0, len(operation.Security))
 
 	for _, requirement := range operation.Security {
-		names := slices.Sorted(maps.Keys(requirement))
+		names := slices.AppendSeq(make([]string, 0, len(requirement)), maps.Keys(requirement))
+
+		slices.Sort(names)
 
 		requirements = append(requirements, names)
 	}

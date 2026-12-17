@@ -66,7 +66,9 @@ func text(val any) string {
 }
 
 func keysOf(from object) []string {
-	out := slices.Sorted(maps.Keys(from))
+	out := slices.AppendSeq(make([]string, 0, len(from)), maps.Keys(from))
+
+	slices.Sort(out)
 
 	return out
 }

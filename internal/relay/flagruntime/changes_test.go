@@ -14,7 +14,9 @@ import (
 )
 
 func sortedKeys[V any](m map[string]V) []string {
-	out := slices.Sorted(maps.Keys(m))
+	out := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
+
+	slices.Sort(out)
 
 	return out
 }

@@ -66,7 +66,9 @@ func permutations(names []string) [][]string {
 func assertRolloutMatchesLegacy(t *testing.T, r *flagdef.Rule, percentages map[string]float64) {
 	t.Helper()
 
-	names := slices.Sorted(maps.Keys(percentages))
+	names := slices.AppendSeq(make([]string, 0, len(percentages)), maps.Keys(percentages))
+
+	slices.Sort(names)
 	orders := permutations(names)
 
 	for k := range 3000 {
