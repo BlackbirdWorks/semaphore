@@ -353,6 +353,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 			"waiting-for-flag-sets",
 			"flag-source-unread",
 			"waiting-for-segment-stores",
+			"waiting-for-connections",
 			"shutting-down",
 		},
 		corehttp.Reasons(),
@@ -1080,4 +1081,46 @@ func roundCounters(t *testing.T, sources *model.FlagSourceInfo) {
 	assert.Positive(t, sources.Passes)
 
 	sources.Passes, sources.PassesSeen = 0, 0
+}
+
+// TestReadiness_StartWaiting: a connection that says startup: wait or fail holds the readiness until its check ended;
+// without it the relay is ready at once.
+func TestReadiness_StartWaiting(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		wantBody string
+		wantCode int
+		waiting  bool
+	}{
+		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing},
+		{
+			name: "check pending", waiting: true, wantCode: http.StatusServiceUnavailable,
+			wantBody: `{"ready":false,"reason":"waiting-for-connections"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeStatus{}
+			status := runtimeStatus(2, 1, serving(), nil)
+			status.StartWaiting = tt.waiting
+			src.set(status)
+
+			code, body := corehttp.NewReadiness(src).Ready()
+			got, err := jsonv2.Marshal(body, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, code)
+			assert.JSONEq(t, tt.wantBody, string(got))
+
+			status.StartWaiting = false
+			src.set(status)
+
+			code, _ = corehttp.NewReadiness(src).Ready()
+			assert.Equal(t, http.StatusOK, code)
+		})
+	}
 }
