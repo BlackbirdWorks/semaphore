@@ -4,7 +4,6 @@ package relaycore_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -45,7 +45,7 @@ func unreadStatus(t *testing.T, harness *rig) flagdata.Status {
 func dumpUnreadRun(t *testing.T, harness *rig, logs *slogutil.ObservedLogs) {
 	t.Helper()
 
-	status, err := json.Marshal(harness.core.Status().FlagSources.Data)
+	status, err := jsonkit.Marshal(harness.core.Status().FlagSources.Data)
 	if err != nil {
 		status = []byte(err.Error())
 	}

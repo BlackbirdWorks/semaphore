@@ -137,7 +137,9 @@ connections:
     database: flags
     tls:
       insecureSkipVerify: true   # needs a TLS connection; a URI with tlsInsecure=true is refused
-``` See [Probes](probes.md). A standalone server is never a start failure: the relay
+```
+
+See [Probes](probes.md). A standalone server is never a start failure: the relay
 starts and polls, as before.
 
 ## Permissions
