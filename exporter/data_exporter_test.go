@@ -531,3 +531,46 @@ func TestDataExporter_FlushKeepsTheValuesOfItsContext(t *testing.T) {
 		})
 	}
 }
+
+// A consumer that is never started (or that is not bulk, and never has a loop) owns no ticker: Stop returns at once
+// and nothing it created is left running.
+func TestDataExporter_StopWithoutStart(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		exp  exporter.Exporter
+		name string
+	}{
+		{name: "a bulk consumer that was never started", exp: bulkExporter{}},
+		{name: "a consumer that is not bulk", exp: &mock.Exporter{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				t.Helper()
+
+				consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+					exporter.Config{
+						Exporter:         tt.exp,
+						FlushInterval:    time.Millisecond,
+						Now:              nil,
+						MaxEventInMemory: 0,
+						MaxQueuedEvents:  0,
+						MaxBytes:         0,
+						MaxFlushBackoff:  0,
+						RetryMaxElapsed:  0,
+					}, "consumer", mock.NewEventStore[*exporter.FeatureEvent](), nil,
+				)
+
+				if !consumer.IsBulk() {
+					consumer.Start() // returns at once: there is no loop
+				}
+
+				require.NoError(t, consumer.Stop(t.Context()))
+				require.NoError(t, consumer.Stop(t.Context()))
+			})
+		})
+	}
+}

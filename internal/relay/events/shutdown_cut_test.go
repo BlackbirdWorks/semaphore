@@ -38,15 +38,22 @@ func drainOf(
 	require.NoError(t, disp.Start(t.Context()))
 
 	_, err := disp.Apply(t.Context(), []events.ExporterDef{
-		events.NewExporterDef("a", "file", "v1", backend, nil, exporter.Config{
-			FlushInterval:    time.Hour,
-			MaxEventInMemory: int64(flushAt),
-			Exporter:         nil,
-			Now:              nil,
-			MaxQueuedEvents:  0,
-			MaxBytes:         0,
-			MaxFlushBackoff:  0,
-			RetryMaxElapsed:  0,
+		events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: backend,
+			Closer:   nil,
+			Config: exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: int64(flushAt),
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
+			},
 		}),
 	})
 	require.NoError(t, err)
@@ -124,15 +131,22 @@ func removeFinished(
 	require.NoError(t, disp.Start(t.Context()))
 
 	_, err := disp.Apply(t.Context(), []events.ExporterDef{
-		events.NewExporterDef("a", "file", "v1", backend, nil, exporter.Config{
-			FlushInterval:    time.Hour,
-			MaxEventInMemory: int64(flushAt),
-			Exporter:         nil,
-			Now:              nil,
-			MaxQueuedEvents:  0,
-			MaxBytes:         0,
-			MaxFlushBackoff:  0,
-			RetryMaxElapsed:  0,
+		events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: backend,
+			Closer:   nil,
+			Config: exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: int64(flushAt),
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+				RetryMaxElapsed:  0,
+			},
 		}),
 	})
 	require.NoError(t, err)

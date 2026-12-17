@@ -41,9 +41,12 @@ type Exporter struct {
 	AccountName string
 	AccountKey  string
 
-	Format                  string
-	Path                    string
-	Filename                string
+	Format   string
+	Path     string
+	Filename string
+	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating system
+	// gives the machine. The relay gives the one it read once at its start.
+	Hostname                string
 	CsvTemplate             string
 	ParquetCompressionCodec string
 
@@ -83,6 +86,7 @@ func (f *Exporter) Export(
 		Format:                  f.Format,
 		OutputDir:               outputDir,
 		Filename:                f.Filename,
+		Hostname:                f.Hostname,
 		CsvTemplate:             f.CsvTemplate,
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
 	}

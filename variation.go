@@ -58,7 +58,7 @@ func (g *Client) BoolVariationDetails(
 	ctx ffcontext.Context,
 	defaultValue bool,
 ) (model.VariationResult[bool], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "bool")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	return res, err
@@ -84,7 +84,7 @@ func (g *Client) IntVariation(
 // Note: Use this function only if you are using multiple semaphore instances.
 func (g *Client) IntVariationDetails(flagKey string, ctx ffcontext.Context, defaultValue int,
 ) (model.VariationResult[int], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "int")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	return res, err
@@ -113,7 +113,7 @@ func (g *Client) Float64VariationDetails(
 	ctx ffcontext.Context,
 	defaultValue float64,
 ) (model.VariationResult[float64], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "float64")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	return res, err
@@ -142,7 +142,7 @@ func (g *Client) StringVariationDetails(
 	ctx ffcontext.Context,
 	defaultValue string,
 ) (model.VariationResult[string], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "string")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	return res, err
@@ -169,7 +169,7 @@ func (g *Client) JSONArrayVariationDetails(
 	ctx ffcontext.Context,
 	defaultValue []any,
 ) (model.VariationResult[[]any], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "[]interface{}")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	// the exporter keeps the value of the event: the caller gets a copy, it can change it.
@@ -199,7 +199,7 @@ func (g *Client) JSONVariationDetails(
 	ctx ffcontext.Context,
 	defaultValue map[string]any,
 ) (model.VariationResult[map[string]any], error) {
-	res, err := getVariation(g, flagKey, ctx, defaultValue, "bool")
+	res, err := getVariation(g, flagKey, ctx, defaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	// the exporter keeps the value of the event: the caller gets a copy, it can change it.
@@ -221,7 +221,7 @@ func (g *Client) RawVariation(
 	ctx ffcontext.Context,
 	sdkDefaultValue any,
 ) (model.RawVarResult, error) {
-	res, err := getVariation(g, flagKey, ctx, sdkDefaultValue, "interface{}")
+	res, err := getVariation(g, flagKey, ctx, sdkDefaultValue)
 	notifyVariation(g, flagKey, ctx, res)
 
 	return model.RawVarResult(res), err
@@ -302,16 +302,16 @@ func notifyVariation[T model.JSONType](
 			ctx = flagdef.NewEnrichedContext(ctx, enrichment)
 		}
 
-		event := exporter.NewFeatureEvent(
-			ctx,
-			flagKey,
-			result.Value,
-			result.VariationType,
-			result.Failed,
-			result.Version,
-			"SERVER",
-			ctx.ExtractProtectedFields().ExporterMetadata,
-		)
+		event := exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+			Context:   ctx,
+			FlagKey:   flagKey,
+			Value:     result.Value,
+			Variation: result.VariationType,
+			Failed:    result.Failed,
+			Version:   result.Version,
+			Source:    "SERVER",
+			Metadata:  ctx.ExtractProtectedFields().ExporterMetadata,
+		})
 		client.enqueueEvent(event)
 	}
 }
@@ -323,7 +323,6 @@ func getVariation[T model.JSONType](
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	sdkDefaultValue T,
-	expectedType string,
 ) (model.VariationResult[T], error) {
 	if client == nil {
 		return model.VariationResult[T]{
@@ -392,7 +391,7 @@ func getVariation[T model.JSONType](
 	}
 
 	// the metadata of an answer can be shared by the answers of its flag: the caller gets a map of its own
-	return evaluation.EvaluateOwned[T](targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
+	return evaluation.EvaluateOwned[T](targetFlag, flagKey, evaluationCtx, flagCtx, sdkDefaultValue)
 }
 
 // startEventWorker starts the goroutines that move the evaluation events from the queue to the

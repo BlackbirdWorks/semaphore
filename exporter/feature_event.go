@@ -66,33 +66,42 @@ type FeatureEvent struct {
 	Metadata FeatureEventMetadata `json:"metadata,omitempty" parquet:"name=metadata, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
 }
 
+// FeatureEventParams is what [NewFeatureEvent] builds an event from: one evaluation of a flag.
+type FeatureEventParams struct {
+	// Context is the evaluation context; it gives the user key and the kind of the context.
+	Context ffcontext.Context
+	// Value is the value that the evaluation returned.
+	Value any
+	// Metadata is the metadata that the evaluation context carries for the exporters.
+	Metadata FeatureEventMetadata
+	FlagKey  string
+	// Variation is the name of the variation that the evaluation returned.
+	Variation string
+	Version   string
+	Source    string
+	// Failed is true when the evaluation returned the default value of the caller.
+	Failed bool
+}
+
 // NewFeatureEvent returns a feature event for an evaluation of a flag.
-func NewFeatureEvent(
-	ctx ffcontext.Context,
-	flagKey string,
-	value any,
-	variation string,
-	failed bool,
-	version, source string,
-	metadata FeatureEventMetadata,
-) *FeatureEvent {
+func NewFeatureEvent(params *FeatureEventParams) *FeatureEvent {
 	contextKind := "user"
-	if ctx.IsAnonymous() {
+	if params.Context.IsAnonymous() {
 		contextKind = "anonymousUser"
 	}
 
 	return &FeatureEvent{
 		Kind:         "feature",
 		ContextKind:  contextKind,
-		UserKey:      ctx.GetKey(),
+		UserKey:      params.Context.GetKey(),
 		CreationDate: clock.Now().Unix(),
-		Key:          flagKey,
-		Variation:    variation,
-		Value:        value,
-		Default:      failed,
-		Version:      version,
-		Source:       source,
-		Metadata:     metadata,
+		Key:          params.FlagKey,
+		Variation:    params.Variation,
+		Value:        params.Value,
+		Default:      params.Failed,
+		Version:      params.Version,
+		Source:       params.Source,
+		Metadata:     params.Metadata,
 	}
 }
 

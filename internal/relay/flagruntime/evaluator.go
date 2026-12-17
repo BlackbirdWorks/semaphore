@@ -243,7 +243,7 @@ func (e *Evaluator) EvaluationContextEnrichment(set *FlagSet) map[string]any {
 func (e *Evaluator) RawVariation(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, sdkDefaultValue any,
 ) (model.RawVarResult, error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, sdkDefaultValue, typeAny)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, sdkDefaultValue)
 	notify(ctx, e, set, flagKey, evalCtx, &res, isDefaultResult(res.Reason))
 
 	return model.RawVarResult(res), err
@@ -253,7 +253,7 @@ func (e *Evaluator) RawVariation(
 func (e *Evaluator) BoolVariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue bool,
 ) (model.VariationResult[bool], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeBool)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	notify(ctx, e, set, flagKey, evalCtx, &res, false)
 
 	return res, err
@@ -263,7 +263,7 @@ func (e *Evaluator) BoolVariationDetails(
 func (e *Evaluator) IntVariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue int,
 ) (model.VariationResult[int], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeInt)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	notify(ctx, e, set, flagKey, evalCtx, &res, false)
 
 	return res, err
@@ -273,7 +273,7 @@ func (e *Evaluator) IntVariationDetails(
 func (e *Evaluator) Float64VariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue float64,
 ) (model.VariationResult[float64], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeFloat64)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	notify(ctx, e, set, flagKey, evalCtx, &res, false)
 
 	return res, err
@@ -283,7 +283,7 @@ func (e *Evaluator) Float64VariationDetails(
 func (e *Evaluator) StringVariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue string,
 ) (model.VariationResult[string], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeString)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	notify(ctx, e, set, flagKey, evalCtx, &res, false)
 
 	return res, err
@@ -294,7 +294,7 @@ func (e *Evaluator) StringVariationDetails(
 func (e *Evaluator) JSONArrayVariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue []any,
 ) (model.VariationResult[[]any], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeArray)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	shared := sharesFlagValue(set, flagKey, res.Reason)
 
 	notify(ctx, e, set, flagKey, evalCtx, &res, !shared)
@@ -311,7 +311,7 @@ func (e *Evaluator) JSONArrayVariationDetails(
 func (e *Evaluator) JSONVariationDetails(
 	ctx context.Context, set *FlagSet, flagKey string, evalCtx ffcontext.Context, defaultValue map[string]any,
 ) (model.VariationResult[map[string]any], error) {
-	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue, typeObject)
+	res, err := variation(ctx, e, set, flagKey, evalCtx, defaultValue)
 	shared := sharesFlagValue(set, flagKey, res.Reason)
 
 	notify(ctx, e, set, flagKey, evalCtx, &res, !shared)
@@ -323,22 +323,11 @@ func (e *Evaluator) JSONVariationDetails(
 	return res, err
 }
 
-// The expected types of a variation; only "int" changes the evaluation (a number is converted to an integer).
-const (
-	typeAny     = "interface{}"
-	typeBool    = "bool"
-	typeInt     = "int"
-	typeFloat64 = "float64"
-	typeString  = "string"
-	typeArray   = "[]interface{}"
-	typeObject  = "map[string]interface{}"
-)
-
 // variation evaluates one flag of a flag set. The result always holds a valid value; the error is set for a
 // flag that is not there and for a value of another type than the one asked.
 func variation[T model.JSONType](
 	ctx context.Context, eval *Evaluator, set *FlagSet, flagKey string, evalCtx ffcontext.Context,
-	sdkDefaultValue T, expectedType string,
+	sdkDefaultValue T,
 ) (model.VariationResult[T], error) {
 	flag, ok := set.Flag(flagKey)
 	if !ok {
@@ -384,7 +373,6 @@ func variation[T model.JSONType](
 		flagKey,
 		evalCtx,
 		flagCtx,
-		expectedType,
 		sdkDefaultValue,
 	)
 
@@ -479,10 +467,16 @@ func notify[T model.JSONType](
 		value = snapshotValue(value)
 	}
 
-	eval.track(exporter.NewFeatureEvent(
-		evalCtx, flagKey, value, res.VariationType, res.Failed, res.Version, "SERVER",
-		evalCtx.ExtractProtectedFields().ExporterMetadata,
-	))
+	eval.track(exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+		Context:   evalCtx,
+		FlagKey:   flagKey,
+		Value:     value,
+		Variation: res.VariationType,
+		Failed:    res.Failed,
+		Version:   res.Version,
+		Source:    "SERVER",
+		Metadata:  evalCtx.ExtractProtectedFields().ExporterMetadata,
+	}))
 }
 
 // snapshotValue copies the objects and arrays of a value, deeply, at every level. The containers of a variation are

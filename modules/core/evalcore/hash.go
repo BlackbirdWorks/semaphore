@@ -1,13 +1,30 @@
 package evalcore
 
-import "hash/fnv"
+const (
+	fnvOffset32 = 2166136261
+	fnvPrime32  = 16777619
+)
 
-// Hash is taking a string and convert.
+// Hash is the 32-bit FNV-1a hash of s. It does not allocate.
 func Hash(s string) uint32 {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(s))
+	hashVal := uint32(fnvOffset32)
+	for i := range len(s) {
+		hashVal ^= uint32(s[i])
+		hashVal *= fnvPrime32
+	}
 
-	return h.Sum32()
+	return hashVal
+}
+
+// HashBytes is [Hash] of a byte slice: HashBytes(b) == Hash(string(b)), without copying b.
+func HashBytes(b []byte) uint32 {
+	hashVal := uint32(fnvOffset32)
+	for _, c := range b {
+		hashVal ^= uint32(c)
+		hashVal *= fnvPrime32
+	}
+
+	return hashVal
 }
 
 // BuildHash is building the hash based on the different properties of the evaluation.
@@ -18,20 +35,15 @@ func BuildHash(flagName, bucketingKey string, maxPercentage uint32) uint32 {
 	}
 	// FNV-1a over flagName then bucketingKey, same result as Hash(flagName+bucketingKey)
 	// without allocating the concatenated string.
-	const (
-		offset32 = 2166136261
-		prime32  = 16777619
-	)
-
-	hashVal := uint32(offset32)
+	hashVal := uint32(fnvOffset32)
 	for i := range len(flagName) {
 		hashVal ^= uint32(flagName[i])
-		hashVal *= prime32
+		hashVal *= fnvPrime32
 	}
 
 	for i := range len(bucketingKey) {
 		hashVal ^= uint32(bucketingKey[i])
-		hashVal *= prime32
+		hashVal *= fnvPrime32
 	}
 
 	return hashVal % maxPercentage

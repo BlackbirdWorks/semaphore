@@ -83,10 +83,8 @@ func (o *overlayContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 		return o.base.ExtractProtectedFields()
 	}
 
-	view := ffcontext.NewEvaluationContext(o.base.GetKey())
-	maps.Copy(view.GetCustom(), o.custom)
-
-	return view.ExtractProtectedFields()
+	// the snapshot is immutable and the extraction only reads the map, so the view adopts it without a copy
+	return ffcontext.AdoptEvaluationContext(o.base.GetKey(), o.custom).ExtractProtectedFields()
 }
 
 func (o *overlayContext) attributes() map[string]any {

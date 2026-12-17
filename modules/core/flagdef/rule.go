@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/diegoholiveira/jsonlogic/v3"
@@ -92,6 +91,10 @@ type Rule struct {
 	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
 	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
 	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
+
+	// plan is the percentage rollout computed once from Percentages (see percentagePlan). Derived data: it is built
+	// before the flag is published, never written afterwards, and ignored by SameDefinition.
+	plan *percentagePlan
 }
 
 // RequiresBucketing checks if this rule requires a bucketing key for evaluation.
@@ -436,73 +439,38 @@ func (r *Rule) EvaluateProgressiveRollout(
 // that is beyond the end of the last bucket (the modulus can be one above it because of float rounding) gets the
 // last variation that has a share, instead of an error.
 func (r *Rule) EvaluatePercentageRollout(key, flagName string) (string, error) {
-	percentage := r.GetPercentages()
-
-	// we need to sort the names to be sure we are constantly affecting the users to the same bucket.
-	// Map are not ordered in GO, so we have to order the variationNames to be able to compute the same numbers for the
-	// buckets every time we are in this function.
-	var buf [16]string
-
-	names := buf[:0]
-	for k := range percentage {
-		names = append(names, k)
+	if plan := r.percentagePlan(); plan != nil {
+		return plan.variation(evalcore.BuildHash(flagName, key, plan.modulus))
 	}
 
-	slices.Sort(names)
+	// no current plan: the rule was not validated, or its percentages were replaced after the plan was built
+	plan := r.newPercentagePlan()
 
-	// HACK: we are iterating in reverse order to support the legacy format of the flags (before 1.0.0) and to be sure
-	// to always have "True" before "False"
-	sum := float64(0)
-	for _, name := range slices.Backward(names) {
-		sum += percentage[name]
-	}
-
-	hash := evalcore.BuildHash(flagName, key, uint32(sum*PercentageMultiplier))
-
-	return variationFromBuckets(percentage, names, hash)
+	return plan.variation(evalcore.BuildHash(flagName, key, plan.modulus))
 }
 
 // IsDynamic is a function that allows to know if the rule has a dynamic result or not.
 func (r *Rule) IsDynamic() bool {
-	hasPercentage100 := false
+	if r.ProgressiveRollout != nil {
+		return true
+	}
 
-	for _, percentage := range r.GetPercentages() {
+	if r.Percentages == nil {
+		return false
+	}
+
+	percentages := *r.Percentages
+	if len(percentages) == 0 {
+		return false
+	}
+
+	for _, percentage := range percentages {
 		if percentage == maxPercentage {
-			hasPercentage100 = true
-
-			break
+			return false
 		}
 	}
 
-	return r.ProgressiveRollout != nil ||
-		(r.Percentages != nil && len(r.GetPercentages()) > 0 && !hasPercentage100)
-}
-
-func variationFromBuckets(percentage map[string]float64, names []string, hash uint32) (string, error) {
-	start := float64(0)
-	last := ""
-
-	for _, name := range slices.Backward(names) {
-		pct := percentage[name]
-
-		end := start + (pct * PercentageMultiplier)
-		if uint32(start) <= hash && uint32(end) > hash {
-			return name, nil
-		}
-
-		if pct > 0 {
-			last = name
-		}
-
-		start = end
-	}
-
-	if last != "" {
-		// the hash is beyond the end of the last bucket: rounding of the modulus, the last bucket takes it.
-		return last, nil
-	}
-
-	return "", errImpossibleToFindThe
+	return true
 }
 
 // MergeRules is merging 2 rules.

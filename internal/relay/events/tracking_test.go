@@ -254,13 +254,13 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 
 			disp := newDispatcher(t, &events.DispatcherConfig{QueueSize: queue})
 
-			def := events.NewExporterDef(
-				"a",
-				"file",
-				"v1",
-				&nopExporter{},
-				nil,
-				exporter.Config{
+			def := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: &nopExporter{},
+				Closer:   nil,
+				Config: exporter.Config{
 					FlushInterval:    time.Hour,
 					Exporter:         nil,
 					Now:              nil,
@@ -270,7 +270,7 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 					MaxFlushBackoff:  0,
 					RetryMaxElapsed:  0,
 				},
-			)
+			})
 			def.EventType = tt.eventType
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})

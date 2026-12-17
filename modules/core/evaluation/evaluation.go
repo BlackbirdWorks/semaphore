@@ -23,9 +23,8 @@ func Evaluate[T model.JSONType](
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context,
-	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, false)
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, sdkDefaultValue, false)
 }
 
 // EvaluateOwned is [Evaluate] for a caller that hands the result out: the metadata of the result belongs to the caller.
@@ -36,9 +35,8 @@ func EvaluateOwned[T model.JSONType](
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context,
-	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, true)
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, sdkDefaultValue, true)
 }
 
 // evaluateFlag is the evaluation of both entry points: with owned, a metadata map that the flag shares is copied. It
@@ -48,7 +46,6 @@ func evaluateFlag[T model.JSONType](
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context,
-	expectedType string,
 	sdkDefaultValue T,
 	owned bool) (model.VariationResult[T], error) {
 	flagValue, resolutionDetails := targetFlag.Value(flagKey, evaluationCtx, flagCtx)
@@ -57,8 +54,9 @@ func evaluateFlag[T model.JSONType](
 
 	switch value := flagValue.(type) {
 	case float64:
-		// this part ensures that we convert float64 value into int if we call IntVariation on a float64 value.
-		if expectedType == "int" {
+		// this part ensures that we convert float64 value into int if we call IntVariation on a float64 value. The zero
+		// value, not the default, is asked: an untyped evaluation (T is any) keeps the float whatever the default is.
+		if _, isInt := any(*new(T)).(int); isInt {
 			convertedValue = int(value)
 		} else {
 			convertedValue = value
