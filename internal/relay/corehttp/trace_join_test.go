@@ -78,6 +78,13 @@ type joinRig struct {
 func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	t.Helper()
 
+	return newJoinRigTuned(t, lru, stores, mode, nil)
+}
+
+// newJoinRigTuned is [newJoinRig] with a change to the options of the rig, for a test that brings its own tracing.
+func newJoinRigTuned(t *testing.T, lru string, stores int, mode storeMode, tune func(*v2Options)) *joinRig {
+	t.Helper()
+
 	sink := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(sink))
 
@@ -130,7 +137,12 @@ func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
 	conns := strings.Join(connParts, "")
 	doc += strings.Join(docParts, "")
 
-	rig := newV2With(t, &v2Options{tracer: provider, connections: conns, extra: resolverSection, cold: true})
+	opts := &v2Options{tracer: provider, connections: conns, extra: resolverSection, cold: true}
+	if tune != nil {
+		tune(opts)
+	}
+
+	rig := newV2With(t, opts)
 	rig.flags[dynFlagsObject] = []byte(joinFlags)
 	rig.segments = map[string][]byte{segObjectName: []byte(doc)}
 	rig.sets = valkeyRigSets()
