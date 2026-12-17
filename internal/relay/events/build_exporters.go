@@ -159,6 +159,9 @@ type ExporterDef struct {
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an
 // [EntryError], and no exporter when one failed.
 func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, error) {
+	// b is a copy: the exporters it builds write this host name in their file names and metadata
+	b.hostname = specs.Hostname
+
 	names := slices.Sorted(maps.Keys(specs.Exporters))
 	defs := make([]ExporterDef, 0, len(names))
 
@@ -423,7 +426,7 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 
 		return builtExporter{Exporter: &fileexporter.Exporter{
 			Format: fs.format, OutputDir: exp.OutputDir, Filename: fs.filename,
-			CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec,
+			CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: b.hostname,
 		}}, nil
 	case bootstrap.ExporterWebhook:
 		return b.webhookExporter(id, exp)
@@ -458,7 +461,9 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	hook := &webhookexporter.Exporter{EndpointURL: endpoint, Secret: signingKey, Meta: exp.Meta, Headers: headers}
+	hook := &webhookexporter.Exporter{
+		EndpointURL: endpoint, Secret: signingKey, Meta: exp.Meta, Headers: headers, Hostname: b.hostname,
+	}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
 	}
@@ -485,7 +490,7 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 
 		return builtExporter{Exporter: &gcstorageexporter.Exporter{
 			Bucket: exp.Bucket, Format: settings.format, Path: exp.Path, Filename: settings.filename,
-			CsvTemplate: settings.csvTemplate, ParquetCompressionCodec: settings.codec, Options: options,
+			CsvTemplate: settings.csvTemplate, ParquetCompressionCodec: settings.codec, Options: options, Hostname: b.hostname,
 		}}, nil
 	case bootstrap.ExporterPubSub:
 		return b.pubsubExporter(id, exp)
@@ -584,6 +589,7 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		Filename:                settings.filename,
 		CsvTemplate:             settings.csvTemplate,
 		ParquetCompressionCodec: settings.codec,
+		Hostname:                b.hostname,
 		AccountKey:              key,
 		AccountName:             exp.AccountName,
 		ClientOptions:           b.azureOptions(),
@@ -655,7 +661,7 @@ func (b Builder) s3Exporter(
 
 	return builtExporter{Exporter: &s3exporterv2.Exporter{
 		S3Client: client, Bucket: conn.S3.Bucket, Format: fs.format, S3Path: exp.Path, Filename: fs.filename,
-		CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec,
+		CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: b.hostname,
 	}}, nil
 }
 

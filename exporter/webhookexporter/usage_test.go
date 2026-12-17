@@ -25,3 +25,32 @@ func TestExporter_Export_Usage(t *testing.T) {
 		`{"meta":{"hostname":"relay-1"},"events":[`+usagefixture.JSONFirst()+`,`+usagefixture.JSONSecond()+`]}`,
 		reqs[0].Body)
 }
+
+// The hostname of the metadata is the Hostname of the exporter, and Meta wins over it.
+func TestExporter_Export_Hostname(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		meta map[string]string
+		name string
+		host string
+		want string
+	}{
+		{name: "the given host name", host: "relay-9", want: `{"hostname":"relay-9"}`},
+		{name: "meta wins", host: "relay-9", meta: map[string]string{"hostname": "m"}, want: `{"hostname":"m"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := httpsink.New(t, 200)
+			exp := &webhookexporter.Exporter{EndpointURL: sink.URL, Meta: tt.meta, Hostname: tt.host}
+
+			require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
+
+			reqs := sink.Requests()
+			require.Len(t, reqs, 1)
+			assert.Contains(t, reqs[0].Body, `"meta":`+tt.want)
+		})
+	}
+}
