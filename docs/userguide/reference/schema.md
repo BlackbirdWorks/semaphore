@@ -105,6 +105,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.pipelining` | string |  | `auto` | restart | one of `always`, `auto` | Only for `valkey`. |
 | `connections.<name>.timeouts.io` | duration |  |  | restart |  |  |
 | `connections.<name>.database` | string | yes |  | restart | matches `\S` | Only for `mongodb`. |
+| `connections.<name>.tls.insecureSkipVerify` | boolean |  |  | restart |  |  |
 | `connections.<name>.uri` | secret | yes |  | restart |  | Only for `mongodb`, `postgresql`. |
 | `connections.<name>.columns` | object |  |  | restart |  | Only for `postgresql`. |
 | `connections.<name>.columns.config` | string |  |  | restart |  |  |
