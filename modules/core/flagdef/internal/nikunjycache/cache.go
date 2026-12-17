@@ -3,31 +3,15 @@
 package nikunjycache
 
 import (
-	"encoding/binary"
 	"fmt"
-	"math/bits"
+	"hash/maphash"
 	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"unsafe"
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/rules/parser"
-)
-
-const (
-	// Rotation and shift distances of the query hash (xxhash like mixing).
-	rotate0     = 29
-	rotate1     = 31
-	rotate2     = 33
-	rotate3     = 37
-	mixRotate1  = 11
-	mixRotate2  = 23
-	mixRotate3  = 47
-	tailRotate  = 13
-	finalShift1 = 32
-	finalShift2 = 29
 )
 
 // Cache keeps one parsed *parser.Evaluator per query string. Parsing the
@@ -83,6 +67,9 @@ const defaultKeysMinQueryLen = 1024
 type keyedEvaluator struct {
 	evaluator *parser.Evaluator
 	query     string
+	// dead marks a key that no rule list uses any more but that is followed by a key of the same probe chain: it
+	// stays in byKey, as a tombstone, so that find and intern still reach the keys after it. It leads to no text.
+	dead bool
 }
 
 // RuleQuery is the query of rule number rule of the retained rules.
@@ -104,46 +91,6 @@ type KnownQuery struct {
 	hash uint64
 }
 
-// hashQuery is a fast, non-cryptographic hash of the bytes of the query, that reads
-// them 32 at a time. It does not rely on the runtime (no hash/maphash) and it has no seed, so
-// the hash of a query is the same in every process. Its collisions are handled by intern.
-func hashQuery(query string) uint64 {
-	const (
-		prime1 = 0x9E3779B185EBCA87
-		prime2 = 0xC2B2AE3D27D4EB4F
-		prime3 = 0x165667B19E3779F9
-	)
-
-	b := unsafe.Slice(
-		unsafe.StringData(query),
-		len(query),
-	)
-
-	hash0, hash1, hash2, hash3 := uint64(len(query))*prime3, uint64(prime1), uint64(prime2), uint64(prime3)
-	for ; len(b) >= 32; b = b[32:] {
-		hash0 = bits.RotateLeft64((hash0^binary.LittleEndian.Uint64(b))*prime1, rotate0)
-		hash1 = bits.RotateLeft64((hash1^binary.LittleEndian.Uint64(b[8:]))*prime2, rotate1)
-		hash2 = bits.RotateLeft64((hash2^binary.LittleEndian.Uint64(b[16:]))*prime3, rotate2)
-		hash3 = bits.RotateLeft64((hash3^binary.LittleEndian.Uint64(b[24:]))*prime1, rotate3)
-	}
-
-	hashVal := hash0 ^ bits.RotateLeft64(hash1, mixRotate1) ^
-		bits.RotateLeft64(hash2, mixRotate2) ^ bits.RotateLeft64(hash3, mixRotate3)
-	for ; len(b) >= 8; b = b[8:] {
-		hashVal = bits.RotateLeft64((hashVal^binary.LittleEndian.Uint64(b))*prime2, rotate1)
-	}
-
-	for _, byt := range b {
-		hashVal = bits.RotateLeft64((hashVal^uint64(byt))*prime1, tailRotate)
-	}
-
-	hashVal ^= hashVal >> finalShift1
-	hashVal *= prime2
-	hashVal ^= hashVal >> finalShift2
-
-	return hashVal
-}
-
 // Access is how the cache reads the rules of type R that it indexes. All the functions are required.
 type Access[R any] struct {
 	// Enabled reports whether the rule is evaluated: a disabled rule is not given a key.
@@ -161,7 +108,8 @@ type Access[R any] struct {
 type Option func(*Cache)
 
 // WithHash sets the hash that gives the keys of the queries. A key is never shared by two texts, whatever the hash:
-// the default one is fast and has no seed, this one lets a caller force collisions.
+// the default one is maphash with a random seed of the cache, this one lets a caller force collisions. The keys are
+// only meaningful in the cache that gave them.
 func WithHash(hash func(string) uint64) Option {
 	return func(c *Cache) { c.hash = hash }
 }
@@ -186,13 +134,15 @@ func WithParser(parse func(string) (*parser.Evaluator, error)) Option {
 func New(opts ...Option) *Cache {
 	cache := &Cache{
 		refs:    map[string]int{},
-		hash:    hashQuery,
 		parse:   parser.NewEvaluator,
 		keyRefs: map[uint64]int{},
 
 		keysEnabled:     true,
 		keysMinQueryLen: defaultKeysMinQueryLen,
 	}
+	seed := maphash.MakeSeed()
+	cache.hash = func(query string) uint64 { return maphash.String(seed, query) }
+
 	for _, opt := range opts {
 		opt(cache)
 	}
@@ -344,9 +294,7 @@ func Known[R any](cache *Cache, access Access[R], rules *[]R) []KnownQuery {
 		keys = append(keys, key)
 		// The rule shares the bytes of the text of its key: see index.
 		query := access.Query(r)
-		if unsafe.StringData(*query) != unsafe.StringData(entry.query) {
-			*query = entry.query
-		}
+		*query = entry.query
 	}
 
 	if len(keys) > 0 {
@@ -423,9 +371,7 @@ func Index[R any](cache *Cache, access Access[R], rules *[]R, queries []RuleQuer
 		// The rule shares the bytes of the text of its key. The text is the same, but the
 		// evaluation of the rule recognizes it without reading its bytes, and the memory of the
 		// copies that every flag holds is released.
-		if unsafe.StringData(query.raw) != unsafe.StringData(entry.query) {
-			*text = entry.query
-		}
+		*text = entry.query
 	}
 
 	if len(keys) > 0 {
@@ -446,7 +392,7 @@ func (c *Cache) Lookup(key uint64, raw string) *parser.Evaluator {
 	}
 
 	e, ok := loadPtr[keyedEvaluator](&c.byKey, key)
-	if !ok || e.query != raw {
+	if !ok || e.dead || e.query != raw {
 		return nil
 	}
 
@@ -527,7 +473,7 @@ func (c *Cache) referenceEntry(key uint64, raw string) *keyedEvaluator {
 	defer c.keysMu.Unlock()
 
 	entry, ok := loadPtr[keyedEvaluator](&c.byKey, key)
-	if !ok || entry.query != raw {
+	if !ok || entry.dead || entry.query != raw {
 		return nil
 	}
 
@@ -542,7 +488,7 @@ func (c *Cache) find(hash uint64, raw string) (uint64, *keyedEvaluator) {
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
-	for key := hash; ; key++ {
+	for key := hash; ; key = nextKey(key) {
 		if key == 0 { // 0 is the key of rules that are not validated
 			continue
 		}
@@ -552,7 +498,7 @@ func (c *Cache) find(hash uint64, raw string) (uint64, *keyedEvaluator) {
 			return 0, nil
 		}
 
-		if entry.query == raw {
+		if !entry.dead && entry.query == raw {
 			c.keyRefs[key]++
 
 			return key, entry
@@ -562,8 +508,8 @@ func (c *Cache) find(hash uint64, raw string) (uint64, *keyedEvaluator) {
 
 // intern returns the key and the entry of the query text raw, whose hash is hash, and counts a
 // reference to them. The key is the hash of raw, unless another text has it: the keys are then
-// probed linearly until one is free or has the text raw. So a key never leads to the evaluator of
-// another text. Texts are compared in full, once for each rule that is validated, never while
+// probed linearly until one is free or has the text raw; a tombstone is reused when raw has no key. So a key never
+// leads to the evaluator of another text. Texts are compared in full, once for each rule that is validated, never while
 // comparing queries while evaluating. evaluator is stored when the key has no entry yet.
 func (c *Cache) intern(
 	raw string,
@@ -573,18 +519,35 @@ func (c *Cache) intern(
 	c.keysMu.Lock()
 	defer c.keysMu.Unlock()
 
-	for key := hash; ; key++ {
+	var (
+		tombstone    uint64
+		hasTombstone bool
+	)
+
+	for key := hash; ; key = nextKey(key) {
 		if key == 0 { // 0 is the key of rules that are not validated
 			continue
 		}
 
 		entry, ok := loadPtr[keyedEvaluator](&c.byKey, key)
 		if !ok {
+			if hasTombstone {
+				key = tombstone
+			}
+
 			entry = &keyedEvaluator{query: raw, evaluator: evaluator}
 			c.byKey.Store(key, entry)
 			c.keyRefs[key]++
 
 			return key, entry
+		}
+
+		if entry.dead {
+			if !hasTombstone {
+				tombstone, hasTombstone = key, true
+			}
+
+			continue
 		}
 
 		if entry.query == raw {
@@ -610,9 +573,46 @@ func (c *Cache) unindexAt(epoch uint64, keys []uint64) {
 		c.keyRefs[key]--
 		if c.keyRefs[key] <= 0 {
 			delete(c.keyRefs, key)
-			c.byKey.Delete(key)
+			c.remove(key)
 		}
 	}
+}
+
+// remove drops the key from byKey. When the next key of the probe chain is used, the key becomes a tombstone: find
+// would stop at a missing key and never reach the keys after it. Otherwise the key ends the chain: it is deleted, and
+// so are the tombstones right before it, which nothing needs any more. keysMu is held.
+func (c *Cache) remove(key uint64) {
+	if _, used := c.byKey.Load(nextKey(key)); used {
+		c.byKey.Store(key, &keyedEvaluator{dead: true})
+
+		return
+	}
+
+	for ; ; key = prevKey(key) {
+		c.byKey.Delete(key)
+
+		if before, ok := loadPtr[keyedEvaluator](&c.byKey, prevKey(key)); !ok || !before.dead {
+			return
+		}
+	}
+}
+
+// nextKey is the key after key in a probe chain, skipping 0.
+func nextKey(key uint64) uint64 {
+	if key+1 == 0 {
+		return 1
+	}
+
+	return key + 1
+}
+
+// prevKey is the key before key in a probe chain, skipping 0.
+func prevKey(key uint64) uint64 {
+	if key-1 == 0 {
+		return ^uint64(0)
+	}
+
+	return key - 1
 }
 
 // releaseAt releases the queries of a collected rule list that was retained in epoch (it does nothing once the

@@ -3,6 +3,7 @@ package nikunjycache_test
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"runtime"
 	"strings"
 	"sync"
@@ -940,7 +941,7 @@ func TestCache_Reset(t *testing.T) {
 	runtime.KeepAlive(before)
 }
 
-// The hash of the queries: a different text has a different key, and the key of a text is the same in every cache.
+// The hash of the queries: a different text has a different key, and the key of a text is the same each time it is indexed.
 func TestIndex_Keys(t *testing.T) {
 	t.Parallel()
 
@@ -971,16 +972,19 @@ func TestIndex_Keys(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			var (
+				count counter
+				keep  []*[]testRule
+			)
+
+			cache := newCache(&count)
+			rules := load(t, cache, `key eq "a"`)
+
 			keyOf := func(text string) uint64 {
-				var count counter
-
-				cache := newCache(&count)
-				rules := load(t, cache, `key eq "a"`)
-				_ = rules
-
 				indexed := []testRule{{query: &text}}
 				retained := nikunjycache.Retain(cache, access(), &indexed, nil)
 				nikunjycache.Index(cache, access(), &indexed, retained, []*parser.Evaluator{lookup(cache, rules, 0)})
+				keep = append(keep, &indexed)
 
 				return indexed[0].hash
 			}
@@ -988,7 +992,9 @@ func TestIndex_Keys(t *testing.T) {
 			assert.Equal(t, tt.wantEqual, keyOf(tt.a) == keyOf(tt.b))
 
 			first := keyOf(tt.a)
-			assert.Equal(t, first, keyOf(tt.a), "the key of a text is the same in every cache")
+			assert.Equal(t, first, keyOf(tt.a), "the key of a text is the same every time it is indexed")
+			runtime.KeepAlive(keep)
+			runtime.KeepAlive(rules)
 		})
 	}
 
@@ -1013,4 +1019,123 @@ func TestIndex_Keys(t *testing.T) {
 			runtime.KeepAlive(&indexed)
 		}
 	})
+}
+
+// released is whether the cleanups have dropped the key of text: it collects garbage until they have.
+func released(cache *nikunjycache.Cache, key uint64, text string) bool {
+	for range 10000 {
+		runtime.GC()
+
+		if cache.Lookup(key, text) == nil {
+			return true
+		}
+
+		runtime.Gosched()
+	}
+
+	return false
+}
+
+// When two texts collide, the second one is keyed after the first. Releasing the first must not hide the second: the
+// text keeps its one key, and the texts that are loaded after it are found as well.
+func TestIndex_CollidingKeyAfterRelease(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first  = `key eq "first"`
+		second = `key eq "second"`
+		third  = `key eq "third"`
+	)
+
+	var count counter
+
+	cache := newCache(&count, nikunjycache.WithHash(func(string) uint64 { return 42 }))
+
+	one := load(t, cache, first)
+	two := load(t, cache, second)
+	require.NotEqual(t, (*one)[0].hash, (*two)[0].hash, "the colliding texts have two keys")
+
+	firstKey, secondKey := (*one)[0].hash, (*two)[0].hash
+	one = nil
+
+	require.True(t, released(cache, firstKey, first), "the key of the collected list is released")
+
+	again := load(t, cache, second)
+	assert.Equal(t, secondKey, (*again)[0].hash, "a text that has a key is not given another one")
+	assert.NotNil(t, lookup(cache, again, 0))
+
+	more := load(t, cache, third)
+
+	for _, rules := range []*[]testRule{two, again, more} {
+		assert.NotNil(t, lookup(cache, rules, 0))
+	}
+
+	assert.NotEqual(t, (*more)[0].hash, secondKey)
+
+	runtime.KeepAlive(one)
+	runtime.KeepAlive(two)
+	runtime.KeepAlive(again)
+	runtime.KeepAlive(more)
+}
+
+// Random loads and releases of colliding texts agree with a plain map of the texts that are loaded.
+func TestIndex_CollidingKeysAgreeWithAModel(t *testing.T) {
+	t.Parallel()
+
+	const (
+		operations = 5000
+		texts      = 8
+	)
+
+	type held struct {
+		rules *[]testRule
+		text  string
+	}
+
+	var count counter
+
+	cache := newCache(&count, nikunjycache.WithHash(func(string) uint64 { return 42 }))
+	random := rand.New(rand.NewPCG(1, 2))
+	model := map[string][]held{} // the lists that hold each text
+	keyOf := map[string]uint64{}
+
+	for step := range operations {
+		text := fmt.Sprintf(`key eq "collide-%d"`, random.IntN(texts))
+
+		switch holders := model[text]; {
+		case random.IntN(2) == 0 || len(holders) == 0: // load
+			rules := load(t, cache, strings.Clone(text))
+			if len(holders) > 0 {
+				require.Equal(t, keyOf[text], (*rules)[0].hash, "step %d: a text has one key", step)
+			}
+
+			keyOf[text] = (*rules)[0].hash
+			model[text] = append(holders, held{rules: rules, text: text})
+		default: // release the last list of the text
+			last := len(holders) - 1
+			holders[last] = held{}
+			model[text] = holders[:last]
+
+			if last == 0 {
+				require.True(t, released(cache, keyOf[text], text), "step %d: the last list released its key", step)
+				delete(model, text)
+			}
+		}
+
+		seen := map[uint64]string{}
+
+		for held, lists := range model {
+			for _, list := range lists {
+				require.NotNil(t, lookup(cache, list.rules, 0), "step %d: %s is found", step, held)
+			}
+
+			key := keyOf[held]
+			require.NotContains(t, seen, key, "step %d: a key leads to one text", step)
+			seen[key] = held
+		}
+	}
+
+	for _, lists := range model {
+		runtime.KeepAlive(lists)
+	}
 }
