@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	goteamsnotify "github.com/atc0005/go-teams-notify/v2"
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
@@ -24,6 +25,8 @@ var _ notifier.Notifier = &Notifier{}
 // Notifier is the component in charge of sending flag changes to Microsoft Teams.
 type Notifier struct {
 	teamsClient *goteamsnotify.TeamsClient
+	// mu guards teamsClient: the notifier is called from several goroutines.
+	mu sync.Mutex
 	// HTTPClient sends the requests; nil uses the default client of the Teams library. It lets a caller set the
 	// transport (a proxy, a certificate store) or, in a test, serve the webhook without a network.
 	HTTPClient               *http.Client
@@ -46,6 +49,22 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Microsoft Teams Notifier) create adaptive card message: %w", err)
 	}
 
+	sendCtx, cancel := context.WithTimeout(ctx, goteamsnotify.DefaultWebhookSendTimeout)
+	defer cancel()
+
+	err = c.client().SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
+	if err != nil {
+		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", urlredact.RedactSecretPathError(err))
+	}
+
+	return nil
+}
+
+// client returns the Teams client, created on first use.
+func (c *Notifier) client() *goteamsnotify.TeamsClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.teamsClient == nil {
 		c.teamsClient = goteamsnotify.NewTeamsClient()
 		if c.HTTPClient != nil {
@@ -53,15 +72,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		}
 	}
 
-	sendCtx, cancel := context.WithTimeout(ctx, goteamsnotify.DefaultWebhookSendTimeout)
-	defer cancel()
-
-	err = c.teamsClient.SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
-	if err != nil {
-		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", urlredact.RedactSecretPathError(err))
-	}
-
-	return nil
+	return c.teamsClient
 }
 
 func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache, hostname string) string {

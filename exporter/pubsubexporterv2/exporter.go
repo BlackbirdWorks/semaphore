@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"sync"
 
 	"cloud.google.com/go/pubsub/v2"
 	"google.golang.org/api/option"
@@ -22,6 +23,8 @@ type Exporter struct {
 	// publisher facilitates publishing messages on a PubSub topic.
 	publisher *pubsub.Publisher
 	client    *pubsub.Client
+	// mu guards publisher and client: Export runs from several goroutines and the first call creates them.
+	mu sync.Mutex
 	// ProjectID is a project to which the PubSub topic belongs.
 	ProjectID string
 	// Topic is the name of a topic on which messages will be published.
@@ -37,11 +40,9 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	if e.publisher == nil {
-		err := e.initPublisher(ctx)
-		if err != nil {
-			return err
-		}
+	publisher, err := e.getPublisher(ctx)
+	if err != nil {
+		return err
 	}
 
 	results := make([]*pubsub.PublishResult, 0, len(events))
@@ -51,7 +52,7 @@ func (e *Exporter) Export(
 			return fmt.Errorf("marshal pubsub event: %w", err)
 		}
 
-		res := e.publisher.Publish(ctx, &pubsub.Message{
+		res := publisher.Publish(ctx, &pubsub.Message{
 			Data:       messageBody,
 			Attributes: map[string]string{"emitter": "GO Feature Flag"},
 		})
@@ -78,13 +79,14 @@ func (*Exporter) IsBulk() bool {
 // exported, and it can be called more than once. It must not run at the same time as Export: the relay calls it
 // after the final flush.
 func (e *Exporter) Close() error {
-	if e.publisher != nil {
-		e.publisher.Stop()
-		e.publisher = nil
-	}
+	e.mu.Lock()
+	publisher, client := e.publisher, e.client
+	e.publisher, e.client = nil, nil
+	e.mu.Unlock()
 
-	client := e.client
-	e.client = nil
+	if publisher != nil {
+		publisher.Stop()
+	}
 
 	if client == nil {
 		return nil
@@ -96,6 +98,21 @@ func (e *Exporter) Close() error {
 	}
 
 	return nil
+}
+
+// getPublisher returns the publisher, creating it with its client on the first call.
+func (e *Exporter) getPublisher(ctx context.Context) (*pubsub.Publisher, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.publisher == nil {
+		err := e.initPublisher(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	return e.publisher, nil
 }
 
 // initPublisher inits PubSub publisher according to the provided configuration.
