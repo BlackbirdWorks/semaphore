@@ -2,7 +2,6 @@ package tracing_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,8 +26,8 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 	t.Parallel()
 
 	samplers := map[string]sdktrace.Sampler{
-		"always_on":            sdktrace.AlwaysSample(),
-		"ratio 1":              sdktrace.TraceIDRatioBased(1),
+		"always_on":             sdktrace.AlwaysSample(),
+		"ratio 1":               sdktrace.TraceIDRatioBased(1),
 		"parentbased_always_on": sdktrace.ParentBased(sdktrace.AlwaysSample()),
 	}
 	clients := map[string]func(t *testing.T, ctx context.Context, providers tracing.Providers){
@@ -41,7 +40,7 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 				Addr:       "unreachable.invalid:6379",
 				MaxRetries: -1,
 				Dialer: func(context.Context, string, string) (net.Conn, error) {
-					return nil, errors.New("no server")
+					return nil, net.ErrClosed
 				},
 			})
 			t.Cleanup(func() { assert.NoError(t, rdb.Close()) })
@@ -66,12 +65,14 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 	for samplerName, sampler := range samplers {
 		for clientName, call := range clients {
 			for _, suppressed := range []bool{true, false} {
-				suppressed := suppressed
 				t.Run(fmt.Sprintf("%s/%s/suppressed=%t", samplerName, clientName, suppressed), func(t *testing.T) {
 					t.Parallel()
 
 					sink := tracetest.NewSpanRecorder()
-					provider := sdktrace.NewTracerProvider(sdktrace.WithSampler(sampler), sdktrace.WithSpanProcessor(sink))
+					provider := sdktrace.NewTracerProvider(
+						sdktrace.WithSampler(sampler),
+						sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sink)),
+					)
 					t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 					ctx := t.Context()

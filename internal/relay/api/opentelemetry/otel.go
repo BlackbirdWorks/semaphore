@@ -244,7 +244,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 	s.otelExporter = exporter
 
 	tpOpts := []sdktrace.TracerProviderOption{
-		sdktrace.WithBatcher(exporter),
+		sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sdktrace.NewBatchSpanProcessor(exporter))),
 		sdktrace.WithResource(res),
 	}
 	if sampler.sampler != nil {
@@ -315,7 +315,7 @@ func (s *OtelService) Install(ctx context.Context) {
 		return
 	}
 
-	otel.SetTracerProvider(tracing.Wrap(s.otelTraceProvider))
+	otel.SetTracerProvider(s.otelTraceProvider)
 	otel.SetTextMapPropagator(s.built().propagator)
 }
 

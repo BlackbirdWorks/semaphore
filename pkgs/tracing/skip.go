@@ -2,11 +2,11 @@ package tracing
 
 import (
 	"context"
+	"slices"
 	"strings"
 
-	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/embedded"
-	"go.opentelemetry.io/otel/trace/noop"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
 // suppressedKey is the context key of a request that starts no trace.
@@ -14,9 +14,8 @@ type suppressedKey struct{}
 
 // Suppress returns a context that starts no recording span, whoever starts it: the request of a path that the operator
 // asked not to trace has no server span, so a span started below it would be the root of a trace of its own. The
-// providers of the relay ([New], [Wrap]) answer a span of a suppressed context with a span that does not record and
-// exports nothing, so every instrumentation of a client that takes the provider (go-redis, valkey-go, the AWS SDK,
-// the HTTP transport, pgx) follows without knowing the mark, whatever sampler the provider has.
+// provider of the relay has a [SuppressFilter] in front of its exporting processor, which exports no span of a
+// suppressed context, whatever sampler the provider has.
 func Suppress(ctx context.Context) context.Context {
 	return context.WithValue(ctx, suppressedKey{}, true)
 }
@@ -75,44 +74,45 @@ func (s *PathSet) Match(path string) bool {
 	return false
 }
 
-// Wrap returns a tracer provider that starts the spans of tp, except below a [Suppress]ed context: there it starts
-// spans that do not record and are never exported, with the span context of the parent (none when the request has no
-// trace, so an outgoing call carries no traceparent of the request). It decides before the sampler does, so a sampler
-// that ignores the parent (always_on, a ratio) cannot keep a span of a request that was skipped.
-func Wrap(tp trace.TracerProvider) trace.TracerProvider {
-	if tp == nil {
-		return nil
+// dropped marks the span that [SuppressFilter] holds back, on the span itself: only the filter reads it.
+var dropped = attribute.Bool("semaphore.tracing.suppressed", true)
+
+// SuppressFilter is the span processor that sits in front of the exporting one: a span that was started below a
+// [Suppress]ed context is not handed on, so it is never exported. It decides on the context of the parent, before and
+// without any sampler, so a sampler that ignores the parent (always_on, a ratio) cannot keep a span of a request whose
+// path skips tracing, and every instrumentation of a client that takes the tracer provider (go-redis, valkey-go, the
+// AWS SDK, pgx, the HTTP transport, a plain tracer) follows without knowing the mark.
+type SuppressFilter struct {
+	inner sdktrace.SpanProcessor
+}
+
+// NewSuppressFilter returns the filter in front of inner.
+func NewSuppressFilter(inner sdktrace.SpanProcessor) *SuppressFilter {
+	return &SuppressFilter{inner: inner}
+}
+
+// OnStart marks the span of a suppressed context and hands the others on.
+func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWriteSpan) {
+	if Suppressed(parent) {
+		span.SetAttributes(dropped)
+
+		return
 	}
 
-	if _, again := tp.(suppressingProvider); again {
-		return tp
+	f.inner.OnStart(parent, span)
+}
+
+// OnEnd drops a marked span and hands the others on.
+func (f *SuppressFilter) OnEnd(span sdktrace.ReadOnlySpan) {
+	if slices.Contains(span.Attributes(), dropped) {
+		return
 	}
 
-	return suppressingProvider{inner: tp}
+	f.inner.OnEnd(span)
 }
 
-type suppressingProvider struct {
-	embedded.TracerProvider
+// Shutdown shuts the processor behind the filter down.
+func (f *SuppressFilter) Shutdown(ctx context.Context) error { return f.inner.Shutdown(ctx) }
 
-	inner trace.TracerProvider
-}
-
-func (p suppressingProvider) Tracer(name string, opts ...trace.TracerOption) trace.Tracer {
-	return suppressingTracer{inner: p.inner.Tracer(name, opts...)}
-}
-
-type suppressingTracer struct {
-	embedded.Tracer
-
-	inner trace.Tracer
-}
-
-func (t suppressingTracer) Start(
-	ctx context.Context, name string, opts ...trace.SpanStartOption,
-) (context.Context, trace.Span) {
-	if Suppressed(ctx) {
-		return noop.Tracer{}.Start(ctx, name, opts...)
-	}
-
-	return t.inner.Start(ctx, name, opts...)
-}
+// ForceFlush flushes the processor behind the filter.
+func (f *SuppressFilter) ForceFlush(ctx context.Context) error { return f.inner.ForceFlush(ctx) }

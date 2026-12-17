@@ -86,7 +86,7 @@ func TestServerSettings(t *testing.T) {
 			name:       "both streams off: the other settings have no effect and are not refused",
 			wantMax:    bootstrap.DefaultMaxStreams,
 			wantWindow: "20s-5s",
-			doc: settingsBase + "server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+			doc:        settingsBase + "server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
 		},
 		{
 			name:    "an unknown key under streams",

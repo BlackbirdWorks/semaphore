@@ -36,7 +36,7 @@ func New(tracer trace.TracerProvider, meter metric.MeterProvider, propagator pro
 		propagator = propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
 	}
 
-	return Providers{TracerProvider: Wrap(tracer), MeterProvider: meter, Propagator: propagator}
+	return Providers{TracerProvider: tracer, MeterProvider: meter, Propagator: propagator}
 }
 
 // Enabled reports whether tracing is configured: the clients are instrumented only then.
