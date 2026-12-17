@@ -2,7 +2,6 @@ package corehttp_test
 
 import (
 	"context"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -107,12 +107,7 @@ func newJoinRigTuned(t *testing.T, lru string, stores int, mode storeMode, tune 
 
 		switch mode {
 		case storeRefused:
-			closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-			require.NoError(t, err)
-
-			address = closed.Addr().String()
-
-			require.NoError(t, closed.Close())
+			address = testhelpers.RefusedAddr(t)
 		case storeStalled:
 			stub.Before("SMISMEMBER", func() {
 				select {
