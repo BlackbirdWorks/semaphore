@@ -1,11 +1,12 @@
 package exporter
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -373,9 +374,7 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 		return 0
 	}
 
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 	if start == len(e.events) {
 		return 0
 	}
@@ -448,9 +447,7 @@ func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upT
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 	if start == len(e.events) || e.events[start].Offset > upTo {
 		return nil, 0
 	}
@@ -584,9 +581,7 @@ func (e *memoryEventStore[T]) DroppedEvents() int64 {
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) fetchPendingEvents(currentConsumer *consumer) *EventList[T] {
 	// the offsets are strictly increasing: find the first pending event with a binary search.
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 
 	events := make([]T, 0, len(e.events)-start)
 	for _, event := range e.events[start:] {
@@ -661,10 +656,10 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 		return
 	}
 
-	i := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset >= consumerMinOffset
+	i, found := slices.BinarySearchFunc(e.events, consumerMinOffset, func(item EventStoreItem[T], offset int64) int {
+		return cmp.Compare(item.Offset, offset)
 	})
-	if i == len(e.events) || e.events[i].Offset != consumerMinOffset {
+	if !found {
 		return
 	}
 
@@ -712,4 +707,19 @@ func (e *memoryEventStore[T]) Stop() {
 	})
 
 	e.cleaner.Wait()
+}
+
+// firstAfter returns the index of the first event whose offset is above offset, len(e.events) when there is none. The
+// offsets are strictly increasing. The caller holds the mutex.
+func (e *memoryEventStore[T]) firstAfter(offset int64) int {
+	// no event ever compares equal, so the search returns the insertion point after offset
+	start, _ := slices.BinarySearchFunc(e.events, offset, func(item EventStoreItem[T], offset int64) int {
+		if item.Offset > offset {
+			return 1
+		}
+
+		return -1
+	})
+
+	return start
 }
