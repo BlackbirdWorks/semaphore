@@ -1108,7 +1108,12 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	tokens, err := httpstore.NewGitHubAppTokens(
-		appID, appInstall, storekit.NewSecret(env.pem), srv.URL, env.clock.Now)
+		httpstore.GitHubAppConfig{
+			Endpoint:       srv.URL,
+			PrivateKey:     storekit.NewSecret(env.pem),
+			AppID:          appID,
+			InstallationID: appInstall,
+		}, httpstore.WithClock(env.clock.Now))
 	require.NoError(t, err)
 
 	auth, err := tokens.Authorize(t.Context(), srv.Client())
@@ -1149,17 +1154,21 @@ func TestNewGitHubAppTokens_Endpoint(t *testing.T) {
 
 	_, key := appKey(t, false)
 
-	_, err := httpstore.NewGitHubAppTokens(appID, appInstall, storekit.NewSecret(key), "https://host:bad/x", nil)
+	_, err := httpstore.NewGitHubAppTokens(httpstore.GitHubAppConfig{
+		Endpoint:       "https://host:bad/x",
+		PrivateKey:     storekit.NewSecret(key),
+		AppID:          appID,
+		InstallationID: appInstall,
+	})
 	require.ErrorIs(t, err, httpstore.ErrGitHubAuth)
 	assert.NotContains(t, err.Error(), "PRIVATE KEY")
 
-	tokens, err := httpstore.NewGitHubAppTokens(
-		appID,
-		appInstall,
-		storekit.NewSecret(key),
-		"https://api.github.com",
-		nil,
-	)
+	tokens, err := httpstore.NewGitHubAppTokens(httpstore.GitHubAppConfig{
+		Endpoint:       "https://api.github.com",
+		PrivateKey:     storekit.NewSecret(key),
+		AppID:          appID,
+		InstallationID: appInstall,
+	})
 	require.NoError(t, err)
 	assert.Equal(t, "githubAppTokens{[redacted]}", fmt.Sprint(tokens))
 }
