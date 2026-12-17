@@ -571,21 +571,14 @@ const ofrepSSEPath = "/stream/v1/sse/flag/change"
 // and contains the API key of the caller, so the provider can connect without extra credentials.
 // This URL is sensitive, it must never be logged.
 func (h *EvaluateCtrl) buildEventStreams(r *http.Request) []model.OFREPEventStream {
-	baseURL := h.eventStream.baseURL
-
-	parsedURL, err := url.Parse(baseURL)
-	if err != nil {
-		return nil
-	}
-
-	parsedURL = parsedURL.JoinPath(ofrepSSEPath)
-	if apiKey := helper.APIKey(r); apiKey != "" {
-		parsedURL.RawQuery = url.Values{"apiKey": []string{apiKey}}.Encode()
+	apiKey := helper.APIKey(r)
+	if apiKey == "" {
+		return h.eventStream.defaultStreams
 	}
 
 	return []model.OFREPEventStream{{
 		Type:               "sse",
-		URL:                parsedURL.String(),
+		URL:                h.eventStream.sseURL + "?" + url.Values{"apiKey": []string{apiKey}}.Encode(),
 		InactivityDelaySec: h.eventStream.inactivityDelaySec,
 	}}
 }

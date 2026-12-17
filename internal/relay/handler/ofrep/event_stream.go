@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -21,7 +22,11 @@ var (
 // ADR-0008). The zero value advertises nothing. The only way to set it is [NewEventStream], which validates it, so a
 // value of this type is always valid.
 type EventStream struct {
-	baseURL            string
+	baseURL string
+	// sseURL is the URL of the flag-change endpoint under the base URL, without a query, made once.
+	sseURL string
+	// defaultStreams is the advertised list of a caller that has no API key, made once; it is shared and READ-ONLY.
+	defaultStreams     []model.OFREPEventStream
 	inactivityDelaySec int
 }
 
@@ -51,7 +56,12 @@ func NewEventStream(baseURL string, inactivityDelaySec int) (EventStream, error)
 		return EventStream{}, ErrEventStreamBaseURLQuery
 	}
 
-	return EventStream{baseURL: baseURL, inactivityDelaySec: inactivityDelaySec}, nil
+	sseURL := parsedURL.JoinPath(ofrepSSEPath).String()
+
+	return EventStream{
+		baseURL: baseURL, sseURL: sseURL, inactivityDelaySec: inactivityDelaySec,
+		defaultStreams: []model.OFREPEventStream{{Type: "sse", URL: sseURL, InactivityDelaySec: inactivityDelaySec}},
+	}, nil
 }
 
 // IsEnabled reports whether the eventStreams field is added to the bulk evaluation response.

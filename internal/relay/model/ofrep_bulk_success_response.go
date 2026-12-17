@@ -73,12 +73,50 @@ func (r *OFREPBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) 
 
 	if len(r.EventStreams) > 0 {
 		w.Key("eventStreams")
-		w.Value(r.EventStreams)
+
+		err := writeEventStreams(enc, r.EventStreams)
+		if err != nil {
+			return err
+		}
 	}
 
 	err := w.End()
 	if err != nil {
 		return fmt.Errorf("encoding a bulk answer: %w", err)
+	}
+
+	return nil
+}
+
+// writeEventStreams writes the streams as tokens, in the order and with the omissions of the JSON tags of
+// [OFREPEventStream].
+func writeEventStreams(enc *jsontext.Encoder, streams []OFREPEventStream) error {
+	err := enc.WriteToken(jsontext.BeginArray)
+	if err != nil {
+		return fmt.Errorf("encoding the event streams of a bulk answer: %w", err)
+	}
+
+	for i := range streams {
+		w := flagstate.NewObjectWriter(enc)
+		w.Key("type")
+		w.String(streams[i].Type)
+		w.Key("url")
+		w.String(streams[i].URL)
+
+		if streams[i].InactivityDelaySec != 0 {
+			w.Key("inactivityDelaySec")
+			w.Int(int64(streams[i].InactivityDelaySec))
+		}
+
+		err = w.End()
+		if err != nil {
+			return fmt.Errorf("encoding the event streams of a bulk answer: %w", err)
+		}
+	}
+
+	err = enc.WriteToken(jsontext.EndArray)
+	if err != nil {
+		return fmt.Errorf("encoding the event streams of a bulk answer: %w", err)
 	}
 
 	return nil
