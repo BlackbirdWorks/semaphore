@@ -39,21 +39,31 @@ func styleOf(level Level) (style, bool) {
 // leave it on, also when the output is not a terminal. On Windows the last case needs a console on which virtual
 // terminal processing is on or can be turned on (see consoleColor); elsewhere it is on.
 func ColorEnabled(getenv func(string) string) bool {
+	if decision, decided := colorFromEnv(getenv); decided {
+		return decision
+	}
+
+	return strings.ToLower(getenv("TERM")) != "dumb" && consoleColor()
+}
+
+// colorFromEnv applies the environment-variable rules of [ColorEnabled] that decide without looking at the terminal.
+// The second result is false when none of them decides.
+func colorFromEnv(getenv func(string) string) (bool, bool) {
 	if force := getenv("FORCE_COLOR"); force != "" {
 		switch strings.ToLower(force) {
 		case "0", "false", "none":
-			return false
+			return false, true
 		default:
-			return true
+			return true, true
 		}
 	}
 
 	if force := getenv("CLICOLOR_FORCE"); force != "" && force != "0" {
-		return true
+		return true, true
 	}
 
 	if getenv("NO_COLOR") != "" || getenv("CLICOLOR") == "0" {
-		return false
+		return false, true
 	}
 
 	colorTerm := strings.ToLower(getenv("COLORTERM"))
@@ -61,10 +71,10 @@ func ColorEnabled(getenv func(string) string) bool {
 
 	if strings.Contains(colorTerm, "truecolor") || strings.Contains(colorTerm, "24bit") ||
 		strings.Contains(term, "truecolor") || strings.Contains(term, "24bit") || strings.Contains(term, "direct") {
-		return true
+		return true, true
 	}
 
-	return term != "dumb" && consoleColor()
+	return false, false
 }
 
 // RenderLine gives the text of a line of command output for its level: the lines of the diagnostic levels start

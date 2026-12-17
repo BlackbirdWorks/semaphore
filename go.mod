@@ -23,7 +23,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.1
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.54.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
-	github.com/aws/smithy-go v1.30.0
+	github.com/aws/smithy-go v1.31.2
 	github.com/aws/smithy-go/tracing/smithyoteltracing v1.0.44
 	github.com/blackbirdworks/huma-middleware v0.6.0
 	github.com/blang/semver/v4 v4.0.0

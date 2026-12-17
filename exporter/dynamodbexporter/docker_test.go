@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/aws/ratelimit"
-	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/stretchr/testify/assert"
@@ -28,18 +26,6 @@ import (
 // bound is the longest a docker test waits for the emulator.
 const bound = 90 * time.Second
 
-// emulatorAttempts is the number of attempts of a request to the emulator, the first one included. The default of the
-// SDK is 3. With the default, one run in 33 of TestStore_ContractEmulator failed on gopherstack 1.10.3: first one read
-// with "use of closed network connection" or "connection reset by peer", then every CreateTable of the next subtests
-// with "exceeded maximum number of attempts, 4". The first is the smithy-go bug aws/smithy-go#719 (fix: pull request
-// aws/smithy-go#767, not released), which closes the connection of a request whose answer is still being read; the
-// second was reproduced against a bare SDK client only when the host held tens of thousands of sockets in TIME_WAIT
-// (many clients with their own connections), never against a quiet host, and the emulator logged no error at either.
-// Remove the raise when the smithy-go fix is released and in go.mod. The retry quota of the SDK client (500
-// tokens, 14 for each retry of a dropped connection) is off for the same reason: with 32 parallel reads on one client
-// the drops use it up, and the read then fails with "retry quota exceeded" long before the attempts are used.
-const emulatorAttempts = 10
-
 // table is a table of the shared emulator, made as the user guide says, and a client of it.
 type table struct {
 	client *dynamodb.Client
@@ -51,12 +37,6 @@ func newTable(t *testing.T, create bool) table {
 
 	srv := gopherstack.Connect(t)
 	cfg := srv.MustAwsConfig(t)
-	cfg.Retryer = func() aws.Retryer {
-		return retry.NewStandard(func(o *retry.StandardOptions) {
-			o.MaxAttempts = emulatorAttempts
-			o.RateLimiter = ratelimit.None
-		})
-	}
 
 	tbl := table{client: dynamodb.NewFromConfig(cfg), name: gopherstack.UniqueName(t, "usage")}
 
