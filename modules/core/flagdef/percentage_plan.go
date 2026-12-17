@@ -97,11 +97,15 @@ func (r *Rule) percentagePlan() *percentagePlan {
 	return nil
 }
 
-// buildPercentagePlan builds the plan of the rule when it has percentages and none that is current. It writes in the
-// rule: call it only while the flag is not shared yet (its validation, the build of a scheduled flag).
+// buildPercentagePlan builds the plan of the rule when it has percentages and none that is current. A rule that
+// holds the plan of its percentages is left alone, without any write: a flag that was published is validated again
+// (the rules of a loaded flag can be shared with the next load) while readers copy and evaluate it. Call it only
+// from the validation of a flag and from the build of a scheduled flag, never lazily on an evaluation.
 func (r *Rule) buildPercentagePlan() {
 	if r.Percentages == nil || len(*r.Percentages) == 0 {
-		r.plan = nil
+		if r.plan != nil {
+			r.plan = nil
+		}
 
 		return
 	}
