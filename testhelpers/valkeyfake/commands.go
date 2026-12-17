@@ -3,6 +3,7 @@ package valkeyfake
 import (
 	"maps"
 	"math"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,7 +93,7 @@ func (s *Store) applySafely(name string, args []string) string {
 // minArgs is the fewest words (the command included) that the command of the stub takes, as a server counts them.
 func minArgs(name string) int {
 	switch name {
-	case "GET", "EXISTS", "PERSIST":
+	case "GET", "EXISTS", "PERSIST", "SCAN":
 		return wordsWithKey
 	case cmdSet, "EXPIREAT", "HMGET", "HSCAN", "ZMSCORE", "ZSCAN", "ZSCORE", "ZRANK":
 		return wordsWithKey + 1
@@ -180,6 +181,8 @@ func (s *Store) applyRanked(name string, args []string) string {
 	switch name {
 	case "GET":
 		return s.text(args)
+	case "SCAN":
+		return s.scan(args)
 	case "ZRANGE":
 		return s.zrange(args)
 	case "ZSCORE":
@@ -393,6 +396,46 @@ func scanReply(args, members []string, value func(string) string) string {
 
 	for _, member := range members[min(cursor, len(members)):end] {
 		_, _ = out.WriteString(bulk(member) + bulk(value(member)))
+	}
+
+	return out.String()
+}
+
+// scan is SCAN cursor [MATCH pattern]: the keys of the whole keyspace that match, in one page of ScanPage keys.
+func (s *Store) scan(args []string) string {
+	pattern := "*"
+
+	for i := 2; i+1 < len(args); i++ {
+		if strings.EqualFold(args[i], "MATCH") {
+			pattern = args[i+1]
+		}
+	}
+
+	keys := make([]string, 0, len(s.data))
+
+	for key := range s.data {
+		matched, err := path.Match(pattern, key)
+		if err == nil && matched {
+			keys = append(keys, key)
+		}
+	}
+
+	slices.Sort(keys)
+
+	cursor, _ := strconv.Atoi(args[1])
+	end := min(cursor+ScanPage, len(keys))
+
+	next := end
+	if end >= len(keys) {
+		next = 0
+	}
+
+	var out strings.Builder
+
+	_, _ = out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(end-cursor) + "\r\n")
+
+	for _, key := range keys[min(cursor, len(keys)):end] {
+		_, _ = out.WriteString(bulk(key))
 	}
 
 	return out.String()

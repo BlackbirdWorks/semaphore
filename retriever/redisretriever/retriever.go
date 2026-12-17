@@ -2,15 +2,18 @@ package redisretriever
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	redis "github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
@@ -27,29 +30,53 @@ type Retriever struct {
 	// Your flag names will be returned without the prefix.
 	Prefix string
 	status retriever.Status
+	// mu guards client and status: Shutdown can run while a Retrieve is in flight.
+	mu sync.Mutex
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
 func (r *Retriever) Init(ctx context.Context, _ *string) error {
+	r.mu.Lock()
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
+
 	client := redis.NewClient(r.Options)
 
 	_, err := client.Ping(ctx).Result()
 	if err != nil {
+		// the client holds its connection pool: a client that is not kept is closed
+		_ = client.Close()
+
+		r.mu.Lock()
 		r.status = retriever.RetrieverError
+		r.mu.Unlock()
 
 		return fmt.Errorf("ping Redis: %w", err)
 	}
 
+	r.mu.Lock()
+	previous := r.client
 	r.client = client
 	r.status = retriever.RetrieverReady
+	r.mu.Unlock()
+
+	if previous != nil {
+		_ = previous.Close()
+	}
 
 	return nil
 }
 
 // Status is the function returning the internal state of the retriever.
 func (r *Retriever) Status() retriever.Status {
-	if r == nil || r.status == "" {
+	if r == nil {
+		return retriever.RetrieverNotReady
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.status == "" {
 		return retriever.RetrieverNotReady
 	}
 
@@ -62,56 +89,55 @@ func (r *Retriever) Shutdown(_ context.Context) error {
 		return nil
 	}
 
-	if r.client == nil {
-		r.status = retriever.RetrieverNotReady
+	r.mu.Lock()
+	client := r.client
+	r.client = nil
+	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
 
+	if client == nil {
 		return nil
 	}
 
-	err := r.client.Close()
-	r.client = nil
-
+	err := client.Close()
 	if err != nil && !errors.Is(err, redis.ErrClosed) {
+		r.mu.Lock()
 		r.status = retriever.RetrieverError
+		r.mu.Unlock()
 
 		return fmt.Errorf("close Redis client: %w", err)
 	}
-
-	r.status = retriever.RetrieverNotReady
 
 	return nil
 }
 
 // Retrieve is the function in charge of fetching the flag configuration.
+//
+// The keys are listed with SCAN, then read with one pipeline: one round trip whatever the number of flags.
 func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
-	if r.client == nil {
+	r.mu.Lock()
+	client := r.client
+	r.mu.Unlock()
+
+	if client == nil {
 		return nil, errRedisClientIsNot
 	}
 
-	var flagsData = make(map[string]any)
+	var keys []string
 
-	iter := r.client.Scan(ctx, 0, r.Prefix+"*", 0).Iterator()
+	iter := client.Scan(ctx, 0, r.Prefix+"*", 0).Iterator()
 	for key := range iter.Vals(ctx) {
-		keyWithoutPrefix := strings.Replace(key, r.Prefix, "", 1)
-
-		value, err := r.client.Get(ctx, key).Result()
-		if err != nil {
-			return nil, fmt.Errorf("error retrieving flag '%s': %w", key, err)
-		}
-
-		var flagData any
-
-		unmarshalErr := jsonv2.Unmarshal([]byte(value), &flagData, jsonkit.Lenient())
-		if unmarshalErr != nil {
-			return nil, fmt.Errorf("error unmarshalling flag '%s': %w", key, unmarshalErr)
-		}
-
-		flagsData[keyWithoutPrefix] = flagData
+		keys = append(keys, key)
 	}
 
 	err := iter.Err()
 	if err != nil {
 		return nil, fmt.Errorf("error iterating through Redis keys: %w", err)
+	}
+
+	flagsData, err := r.readFlags(ctx, client, keys)
+	if err != nil {
+		return nil, err
 	}
 
 	content, err := jsonv2.Marshal(flagsData, jsonkit.Wire())
@@ -120,6 +146,43 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	return content, nil
+}
+
+// readFlags reads the values of the keys in one pipeline (a pipeline, not MGET: the keys may live in different slots
+// of a cluster) and returns the flag documents by name without the prefix.
+func (r *Retriever) readFlags(
+	ctx context.Context, client *redis.Client, keys []string,
+) (map[string]jsontext.Value, error) {
+	flagsData := make(map[string]jsontext.Value, len(keys))
+	if len(keys) == 0 {
+		return flagsData, nil
+	}
+
+	pipe := client.Pipeline()
+	gets := make([]*redis.StringCmd, len(keys))
+
+	for i, key := range keys {
+		gets[i] = pipe.Get(ctx, key)
+	}
+
+	// the error of Exec is the first error of a command: each one is read below, with the name of its key
+	_, _ = pipe.Exec(ctx)
+
+	for i, key := range keys {
+		value, err := gets[i].Result()
+		if err != nil {
+			return nil, fmt.Errorf("error retrieving flag '%s': %w", key, err)
+		}
+
+		document, err := shared.FlagDocument([]byte(value), false)
+		if err != nil {
+			return nil, fmt.Errorf("error unmarshalling flag '%s': %w", key, err)
+		}
+
+		flagsData[strings.Replace(key, r.Prefix, "", 1)] = document
+	}
+
+	return flagsData, nil
 }
 
 // OutputFormat declares that this retriever always returns JSON-encoded data,

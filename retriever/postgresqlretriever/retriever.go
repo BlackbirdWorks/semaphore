@@ -2,6 +2,7 @@ package postgresqlretriever
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 const (
@@ -128,7 +130,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	defer rows.Close()
 
 	// Map to store flag configurations with flag_name as key
-	flagConfigs := make(map[string]any)
+	flagConfigs := make(map[string]jsontext.Value)
 
 	for rows.Next() {
 		var (
@@ -143,10 +145,8 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			continue
 		}
 
-		// Parse the JSON config data into a map
-		var config map[string]any
-
-		unmarshalErr := jsonv2.Unmarshal(configData, &config, jsonkit.Lenient())
+		// A document that every decoder reads the same is handed on as it is; any other one is rebuilt as before.
+		config, unmarshalErr := shared.FlagDocument(configData, true)
 		if unmarshalErr != nil {
 			r.logger.ErrorContext(ctx, "Failed to unmarshal config data",
 				slog.Any("error", unmarshalErr), slog.String("flagName", flagName))
