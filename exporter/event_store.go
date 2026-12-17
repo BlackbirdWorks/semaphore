@@ -120,6 +120,7 @@ type EventStore[T ExportableEvent] interface {
 	// ProcessPendingEvents is processing all the available item in the Event store for this consumer
 	// with the process events function in parameter,
 	ProcessPendingEvents(
+		ctx context.Context,
 		consumerID string,
 		processEventsFunc func(context.Context, []T) error,
 	) error
@@ -154,7 +155,7 @@ type BatchProcessor[T ExportableEvent] interface {
 	// ProcessPendingBatches is ProcessPendingEvents for batches of at most maxBytes (an event larger than that is
 	// a batch of its own). A store that cannot cut batches passes all the pending events at once.
 	ProcessPendingBatches(
-		consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
+		ctx context.Context, consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 	) error
 }
 
@@ -230,7 +231,7 @@ func (e *memoryEventStore[T]) SetConsumerLimit(consumerID string, limit int64) {
 // ProcessPendingEvents is processing all the available item in the Event store for this consumer
 // with the process events function in parameter,.
 func (e *memoryEventStore[T]) ProcessPendingEvents(
-	consumerID string, processEventsFunc func(context.Context, []T) error) error {
+	ctx context.Context, consumerID string, processEventsFunc func(context.Context, []T) error) error {
 	e.mutex.RLock()
 	currentConsumer, err := e.getConsumer(consumerID)
 	e.mutex.RUnlock()
@@ -250,7 +251,7 @@ func (e *memoryEventStore[T]) ProcessPendingEvents(
 		return nil
 	}
 
-	processEventsFuncErr := processEventsFunc(context.Background(), eventList.Events)
+	processEventsFuncErr := processEventsFunc(ctx, eventList.Events)
 	if processEventsFuncErr != nil {
 		return processEventsFuncErr
 	}
@@ -387,7 +388,7 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 // the events before it consumed and the ones from it on pending. The context of every call carries the number
 // of the flush (see FlushID).
 func (e *memoryEventStore[T]) ProcessPendingBatches(
-	consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
+	ctx context.Context, consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 ) error {
 	e.mutex.RLock()
 	currentConsumer, err := e.getConsumer(consumerID)
@@ -400,7 +401,7 @@ func (e *memoryEventStore[T]) ProcessPendingBatches(
 	currentConsumer.mutex.Lock()
 	defer currentConsumer.mutex.Unlock()
 
-	ctx := withFlushID(context.Background(), e.flushSeq.Add(1))
+	ctx = withFlushID(ctx, e.flushSeq.Add(1))
 
 	defer func() {
 		e.mutex.Lock()

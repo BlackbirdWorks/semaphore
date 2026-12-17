@@ -58,7 +58,7 @@ func Test_ConsumerNameInvalid(t *testing.T) {
 			defer eventStore.Stop()
 
 			err := eventStore.ProcessPendingEvents(
-				"wrong name",
+				context.Background(), "wrong name",
 				func(_ context.Context, _ []testhelpers.ExportableMockEvent) error { return nil },
 			)
 			assert.EqualError(t, err, "consumer with name wrong name not found")
@@ -89,7 +89,7 @@ func Test_SingleConsumer(t *testing.T) {
 	cancel() // stop producing
 
 	// Consume
-	err := eventStore.ProcessPendingEvents(consumerName,
+	err := eventStore.ProcessPendingEvents(context.Background(), consumerName,
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 100)
 
@@ -107,7 +107,7 @@ func Test_SingleConsumer(t *testing.T) {
 
 	requireEventuallyPendingCount(t, eventStore, consumerName, 91)
 
-	err = eventStore.ProcessPendingEvents(consumerName,
+	err = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 91)
 
@@ -144,7 +144,7 @@ func Test_MultipleConsumersSingleThread(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1000), consumer1Size)
 
-	err = eventStore.ProcessPendingEvents(consumerNames[0],
+	err = eventStore.ProcessPendingEvents(context.Background(), consumerNames[0],
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 1000)
 
@@ -170,7 +170,7 @@ func Test_MultipleConsumersSingleThread(t *testing.T) {
 	assert.Equal(t, int64(2000), consumer2Size)
 
 	// Consumer with Consumer1 and Consumer2
-	err = eventStore.ProcessPendingEvents(consumerNames[0],
+	err = eventStore.ProcessPendingEvents(context.Background(), consumerNames[0],
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 1000)
 
@@ -178,7 +178,7 @@ func Test_MultipleConsumersSingleThread(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	err = eventStore.ProcessPendingEvents(consumerNames[1],
+	err = eventStore.ProcessPendingEvents(context.Background(), consumerNames[1],
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 2000)
 
@@ -226,7 +226,7 @@ func Test_MultipleConsumersMultipleGORoutines(t *testing.T) {
 	) {
 		defer wg.Done()
 
-		err := eventStore.ProcessPendingEvents(consumerName,
+		err := eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				assert.NotEmpty(t, events)
 
@@ -241,7 +241,7 @@ func Test_MultipleConsumersMultipleGORoutines(t *testing.T) {
 			return pendingErr == nil && pending > 0
 		}, 10*time.Second, time.Millisecond, "the producer produced no new event")
 
-		err = eventStore.ProcessPendingEvents(consumerName,
+		err = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				if eventCounters != nil {
 					countersMu.Lock()
@@ -286,7 +286,7 @@ func Test_ProcessPendingEventInError(t *testing.T) {
 
 	// process is in error, so we are not able to update the offset
 	err = eventStore.ProcessPendingEvents(
-		consumerName,
+		context.Background(), consumerName,
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 1000)
 
@@ -302,7 +302,7 @@ func Test_ProcessPendingEventInError(t *testing.T) {
 
 	// process is not in error anymore
 	err = eventStore.ProcessPendingEvents(
-		consumerName,
+		context.Background(), consumerName,
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 1000)
 
@@ -335,7 +335,7 @@ func Test_WaitForEmptyClean(t *testing.T) {
 	ctx := context.Background()
 	startEventProducer(ctx, eventStore, 100, false)
 	err := eventStore.ProcessPendingEvents(
-		consumerNames[0],
+		context.Background(), consumerNames[0],
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 100)
 
@@ -369,7 +369,7 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 	var processedBatch []string
 
 	go func() {
-		_ = eventStore.ProcessPendingEvents(consumerName,
+		_ = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				for _, e := range events {
 					processedBatch = append(processedBatch, e.GetUserKey())
@@ -439,7 +439,7 @@ func Test_ProcessPendingEvents_QueuedSameConsumerCallDoesNotBlockAdd(t *testing.
 	)
 
 	wg.Go(func() {
-		assert.NoError(t, eventStore.ProcessPendingEvents(consumerName,
+		assert.NoError(t, eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				batchesMu.Lock()
 
@@ -463,7 +463,7 @@ func Test_ProcessPendingEvents_QueuedSameConsumerCallDoesNotBlockAdd(t *testing.
 
 	wg.Go(func() {
 		close(secondCallStarted)
-		assert.NoError(t, eventStore.ProcessPendingEvents(consumerName,
+		assert.NoError(t, eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				batchesMu.Lock()
 
@@ -555,13 +555,13 @@ func Test_ProcessPendingEvents_SameConsumerConcurrentCallsDoNotDuplicate(t *test
 	}
 
 	wg.Go(func() {
-		assert.NoError(t, eventStore.ProcessPendingEvents(consumerName, processFunc))
+		assert.NoError(t, eventStore.ProcessPendingEvents(context.Background(), consumerName, processFunc))
 	})
 
 	<-started
 
 	wg.Go(func() {
-		assert.NoError(t, eventStore.ProcessPendingEvents(consumerName, processFunc))
+		assert.NoError(t, eventStore.ProcessPendingEvents(context.Background(), consumerName, processFunc))
 	})
 
 	close(release)
@@ -590,7 +590,7 @@ func Test_ProcessPendingEvents_EmptyBatchSkipsCallback(t *testing.T) {
 
 	callbackCalled := false
 	err := eventStore.ProcessPendingEvents(
-		consumerName,
+		context.Background(), consumerName,
 		func(_ context.Context, _ []testhelpers.ExportableMockEvent) error {
 			callbackCalled = true
 
@@ -702,7 +702,8 @@ func TestEventStore_ProcessPendingBatchesLimitDuringExport(t *testing.T) {
 				SetSizer(func(*exporter.FeatureEvent) int)
 				SetConsumerLimit(consumerID string, limit int64)
 				ProcessPendingBatches(
-					consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+					ctx context.Context, consumerID string, maxBytes int64,
+					process func(context.Context, []*exporter.FeatureEvent) error,
 				) error
 			})
 			require.True(t, ok)
@@ -719,7 +720,7 @@ func TestEventStore_ProcessPendingBatchesLimitDuringExport(t *testing.T) {
 
 			during := false
 			err := configurable.ProcessPendingBatches(
-				"c", tt.maxBytes, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+				context.Background(), "c", tt.maxBytes, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 					for _, event := range batch {
 						delivered = append(delivered, event.Key)
 					}
@@ -763,7 +764,7 @@ func processLaggingBatch(
 	var got []string
 
 	err := batches.ProcessPendingBatches(
-		"lagging", 1<<20, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+		context.Background(), "lagging", 1<<20, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 			for _, event := range batch {
 				got = append(got, event.Key)
 			}
@@ -832,7 +833,7 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 			consumeAll := func(context.Context, []*exporter.FeatureEvent) error { return nil }
 
 			// the healthy consumer is up to date, the lagging one exports its batch while a new event arrives
-			require.NoError(t, store.ProcessPendingEvents("healthy", consumeAll))
+			require.NoError(t, store.ProcessPendingEvents(context.Background(), "healthy", consumeAll))
 
 			run := func(fail bool, during *exporter.FeatureEvent) ([]string, error) {
 				return processLaggingBatch(batches, store, fail, during)
@@ -848,7 +849,7 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 				assert.Equal(t, tt.wantRetry, retry, "the events of the failed batch were not given up")
 			}
 
-			require.NoError(t, store.ProcessPendingEvents("healthy", consumeAll))
+			require.NoError(t, store.ProcessPendingEvents(context.Background(), "healthy", consumeAll))
 
 			// the store is not full for ever: the next event is admitted
 			store.Add(bytesEvent("a6"))
@@ -879,7 +880,8 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	configurable, ok := store.(interface {
 		SetConsumerLimit(consumerID string, limit int64)
 		ProcessPendingBatches(
-			consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+			ctx context.Context, consumerID string, maxBytes int64,
+			process func(context.Context, []*exporter.FeatureEvent) error,
 		) error
 	})
 	require.True(t, ok)
@@ -892,7 +894,7 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	}
 
 	err := configurable.ProcessPendingBatches(
-		"c", 0, func(context.Context, []*exporter.FeatureEvent) error {
+		context.Background(), "c", 0, func(context.Context, []*exporter.FeatureEvent) error {
 			for i := range limit {
 				store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
 			}
@@ -915,7 +917,7 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	var retried []string
 
 	retryErr := configurable.ProcessPendingBatches(
-		"c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+		context.Background(), "c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 			for _, event := range batch {
 				retried = append(retried, event.Key)
 			}
@@ -943,7 +945,7 @@ func consumeAndKeys(
 
 	var out []testhelpers.ExportableMockEvent
 
-	err := store.ProcessPendingEvents("c", process(&out, consumeErr))
+	err := store.ProcessPendingEvents(context.Background(), "c", process(&out, consumeErr))
 	if wantErr != "" {
 		require.EqualError(t, err, wantErr)
 	} else {
@@ -1063,13 +1065,17 @@ func Test_EventStoreWithLimit_KeepsOldestInOrder(t *testing.T) {
 
 	require.NoError(
 		t,
-		store.ProcessPendingEvents("c", func(_ context.Context, ev []testhelpers.ExportableMockEvent) error {
-			for _, e := range ev {
-				got = append(got, e.GetKey())
-			}
+		store.ProcessPendingEvents(
+			context.Background(),
+			"c",
+			func(_ context.Context, ev []testhelpers.ExportableMockEvent) error {
+				for _, e := range ev {
+					got = append(got, e.GetKey())
+				}
 
-			return nil
-		}),
+				return nil
+			},
+		),
 	)
 	assert.Equal(t, []string{"e0", "e1", "e2"}, got)
 }
@@ -1211,10 +1217,10 @@ func Test_EventStore_CleanQueueWaitsForAllConsumers(t *testing.T) {
 			}
 
 			noop := func(context.Context, []testhelpers.ExportableMockEvent) error { return nil }
-			require.NoError(t, store.ProcessPendingEvents("a", noop))
+			require.NoError(t, store.ProcessPendingEvents(context.Background(), "a", noop))
 
 			if tt.consumeBoth {
-				require.NoError(t, store.ProcessPendingEvents("b", noop))
+				require.NoError(t, store.ProcessPendingEvents(context.Background(), "b", noop))
 			}
 
 			qc, ok := store.(queueCleaner)
