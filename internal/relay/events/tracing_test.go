@@ -42,7 +42,7 @@ import (
 
 const (
 	spanFlush   = "exporter flush"
-	spanSQSSend = "SQS.SendMessage"
+	spanSQSSend = "SQS.SendMessageBatch"
 	tracedQueue = "queue"
 	tracedKeyID = "AKIDEXAMPLEKEY"
 	// tracedAzureKey() is base64, as the key of a storage account is
