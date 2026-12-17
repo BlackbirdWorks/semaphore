@@ -276,9 +276,13 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
 	failed := make([]retriever.Retriever, 0)
 
+	var initErrs []error
+
 	for _, managed := range retrieversToInit {
-		if managed.Init(ctx, m.config.Name) != nil {
+		err := managed.Init(ctx, m.config.Name)
+		if err != nil {
 			failed = append(failed, managed.Source)
+			initErrs = append(initErrs, fmt.Errorf("retriever %T: %w", managed.Source, err))
 		}
 	}
 
@@ -286,8 +290,8 @@ func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriev
 	m.onErrorRetriever = failed
 	m.errorMu.Unlock()
 
-	if len(failed) > 0 {
-		return fmt.Errorf("%w: %v", errErrorWhileInitializingThe, failed)
+	if len(initErrs) > 0 {
+		return fmt.Errorf("%w: %w", errErrorWhileInitializingThe, errors.Join(initErrs...))
 	}
 
 	return nil

@@ -2,7 +2,6 @@ package webhookexporter_test
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -12,19 +11,19 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
 
 // Concurrent exports each build their own headers: the configured map is not written and the exports do not race.
 func TestExporter_ConcurrentExportsKeepTheHeaders(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(
+	serverURL := httpsink.Serve(t,
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }),
 	)
-	t.Cleanup(server.Close)
 
 	configured := map[string][]string{"X-Team": {"a"}}
-	hook := &webhookexporter.Exporter{EndpointURL: server.URL, Secret: "k", Headers: configured}
+	hook := &webhookexporter.Exporter{EndpointURL: serverURL, Secret: "k", Headers: configured}
 
 	var group sync.WaitGroup
 
@@ -48,14 +47,13 @@ func TestExporter_RequestHasContentLength(t *testing.T) {
 		encoding []string
 	)
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	serverURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		length, encoding = r.ContentLength, r.TransferEncoding
 
 		w.WriteHeader(http.StatusOK)
 	}))
-	t.Cleanup(server.Close)
 
-	hook := &webhookexporter.Exporter{EndpointURL: server.URL}
+	hook := &webhookexporter.Exporter{EndpointURL: serverURL}
 	require.NoError(t, hook.Export(t.Context(), []exporter.ExportableEvent{}))
 
 	assert.Positive(t, length)
@@ -101,13 +99,12 @@ func TestExporter_RefusalCarriesTheAnswer(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			serverURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
 				_, _ = w.Write([]byte(tcase.reply))
 			}))
-			t.Cleanup(server.Close)
 
-			hook := &webhookexporter.Exporter{EndpointURL: server.URL}
+			hook := &webhookexporter.Exporter{EndpointURL: serverURL}
 			err := hook.Export(t.Context(), []exporter.ExportableEvent{})
 
 			require.Error(t, err)

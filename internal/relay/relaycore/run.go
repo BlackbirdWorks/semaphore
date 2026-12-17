@@ -44,6 +44,9 @@ func (c *Core) Run(ctx context.Context) error {
 
 	c.cancel = cancel
 	c.phase = phaseRunning
+
+	started := context.WithoutCancel(runCtx)
+	c.roundCtx.Store(&started)
 	c.mu.Unlock()
 
 	defer close(c.runDone)

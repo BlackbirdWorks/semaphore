@@ -1,7 +1,9 @@
 package httpclient_test
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -155,4 +157,76 @@ func TestDrain(t *testing.T) {
 			assert.Equal(t, tcase.wantRead, tcase.size-body.Len())
 		})
 	}
+}
+
+// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
+type stuckBody struct {
+	closed chan struct{}
+	ended  chan struct{}
+}
+
+func (b *stuckBody) Read([]byte) (int, error) {
+	defer close(b.ended)
+
+	<-b.closed
+
+	return 0, io.ErrClosedPipe
+}
+
+func (b *stuckBody) close() { close(b.closed) }
+
+// A body that does not answer holds Drain for the time bound only, and the read it leaves behind ends with the close.
+func TestDrain_StuckBodyIsLeft(t *testing.T) {
+	t.Parallel()
+
+	body := &stuckBody{closed: make(chan struct{}), ended: make(chan struct{})}
+
+	start := time.Now()
+
+	httpclient.Drain(body)
+
+	assert.Less(t, time.Since(start), 2*time.Second)
+
+	body.close()
+	<-body.ended // the read that Drain left behind ends with the close: no goroutine stays
+}
+
+// A body that drips one byte at a time returns within about the time bound where the answer of the server would not
+// end for much longer.
+func TestDrain_SlowDripServer(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+
+		for r.Context().Err() == nil {
+			_, err := w.Write([]byte("x"))
+			if err != nil {
+				return
+			}
+
+			if http.NewResponseController(w).Flush() != nil {
+				return
+			}
+
+			select {
+			case <-r.Context().Done():
+			case <-time.After(200 * time.Millisecond):
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	require.NoError(t, err)
+
+	resp, err := srv.Client().Do(req)
+	require.NoError(t, err)
+
+	start := time.Now()
+
+	httpclient.Drain(resp.Body)
+
+	assert.Less(t, time.Since(start), 2*time.Second)
+	require.NoError(t, resp.Body.Close())
 }
