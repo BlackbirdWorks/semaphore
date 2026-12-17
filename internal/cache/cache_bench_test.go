@@ -136,3 +136,17 @@ func benchGetFlagParallelWithUpdates(b *testing.B, flags map[string]dto.DTO) {
 	stop.Store(true)
 	wg.Wait()
 }
+
+// BenchmarkUpdateCache measures a reload that nobody is told about and that is not persisted.
+func BenchmarkUpdateCache(b *testing.B) {
+	flags := benchFlags(b, 1000)
+	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+	cacheMgr.UpdateCache(b.Context(), flags, false)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for range b.N {
+		cacheMgr.UpdateCache(b.Context(), flags, false)
+	}
+}

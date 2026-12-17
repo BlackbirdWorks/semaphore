@@ -32,13 +32,13 @@ func (e *implMockEventStore[T]) Add(data T) {
 	e.store = append(e.store, data)
 }
 
-func (e *implMockEventStore[T]) ProcessPendingEvents(consumerID string,
+func (e *implMockEventStore[T]) ProcessPendingEvents(ctx context.Context, consumerID string,
 	processFunc func(context.Context, []T) error) error {
 	if consumerID == consumerNameError {
 		return errError
 	}
 
-	err := processFunc(context.TODO(), e.store)
+	err := processFunc(ctx, e.store)
 	if err != nil {
 		return err
 	}
@@ -73,9 +73,9 @@ func (*implMockEventStore[T]) PendingBytes(string) int64 { return 0 }
 
 // ProcessPendingBatches passes all the pending events at once.
 func (e *implMockEventStore[T]) ProcessPendingBatches(
-	consumerID string, _ int64, processFunc func(context.Context, []T) error,
+	ctx context.Context, consumerID string, _ int64, processFunc func(context.Context, []T) error,
 ) error {
-	return e.ProcessPendingEvents(consumerID, processFunc)
+	return e.ProcessPendingEvents(ctx, consumerID, processFunc)
 }
 
 // AddAll adds the events one by one.

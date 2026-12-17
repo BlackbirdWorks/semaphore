@@ -268,22 +268,16 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 			return fmt.Errorf("the flush ended before the batch was sent: %w", context.Cause(ctx))
 		}
 
-		// the values of the store (the number of the flush) with the end of ctx
-		sendCtx, cancel := context.WithCancelCause(storeCtx)
-		defer cancel(nil)
-
-		stop := context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
-		defer stop()
-
-		return d.sendEvents(sendCtx, events)
+		// storeCtx is derived from ctx: it has its values and its end, and the number of the flush
+		return d.sendEvents(storeCtx, events)
 	}
 
 	var err error
 
 	if d.exporter.MaxBytes > 0 {
-		err = store.ProcessPendingBatches(d.consumerID, d.exporter.MaxBytes, send)
+		err = store.ProcessPendingBatches(ctx, d.consumerID, d.exporter.MaxBytes, send)
 	} else {
-		err = store.ProcessPendingEvents(d.consumerID, send)
+		err = store.ProcessPendingEvents(ctx, d.consumerID, send)
 	}
 
 	if err != nil {
