@@ -3,13 +3,17 @@ package shared_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 // benchDocument is a flag of the size a store holds.
 const benchDocument = `{"variations":{"enabled":true,"disabled":false,"blue":"#0000ff","limit":100},` +
-	`"targeting":[{"query":"beta eq true","variation":"enabled"},{"query":"plan in [\"pro\",\"team\"]","percentage":{"enabled":30,"disabled":70}}],` +
-	`"defaultRule":{"variation":"disabled"},"metadata":{"owner":"growth","ticket":"FF-1042","tags":["web","checkout"]},"disable":false}`
+	`"targeting":[{"query":"beta eq true","variation":"enabled"},` +
+	`{"query":"plan in [\"pro\",\"team\"]","percentage":{"enabled":30,"disabled":70}}],` +
+	`"defaultRule":{"variation":"disabled"},` +
+	`"metadata":{"owner":"growth","ticket":"FF-1042","tags":["web","checkout"]},"disable":false}`
 
 // BenchmarkFlagDocument is the document as handed on now, in canonical form.
 func BenchmarkFlagDocument(b *testing.B) {
@@ -19,9 +23,7 @@ func BenchmarkFlagDocument(b *testing.B) {
 
 	for b.Loop() {
 		_, err := shared.FlagDocument(raw, false)
-		if err != nil {
-			b.Fatal(err)
-		}
+		require.NoError(b, err)
 	}
 }
 
@@ -31,8 +33,6 @@ func BenchmarkFlagDocumentOldPipeline(b *testing.B) {
 
 	for b.Loop() {
 		_, err := oldPipeline(benchDocument, false)
-		if err != nil {
-			b.Fatal(err)
-		}
+		require.NoError(b, err)
 	}
 }

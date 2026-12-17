@@ -42,8 +42,8 @@ func TestGitHubAppAuth_PKCS8AndFS(t *testing.T) {
 	}{
 		{name: "PKCS#8 key", configure: func(r *githubretriever.Retriever, keyPEM string) { r.PrivateKey = keyPEM }},
 		{name: "PKCS#8 key file read through the FS", configure: func(r *githubretriever.Retriever, keyPEM string) {
-			r.PrivateKeyFile = "key.pem"
-			r.FS = fstest.MapFS{"key.pem": {Data: []byte(keyPEM)}}
+			r.PrivateKeyFile = keyFileName
+			r.FS = fstest.MapFS{keyFileName: {Data: []byte(keyPEM)}}
 		}},
 	}
 	for _, tt := range tests {

@@ -22,10 +22,13 @@ import (
 
 // countingDialer counts the connections that the client opens and closes, and the writes it makes.
 type countingDialer struct {
-	opened, closed, writes atomic.Int64
 	// beforeGet runs once, before the first write that holds a GET command, with the connection it goes to.
-	beforeGet atomic.Pointer[func(net.Conn)]
+	beforeGet              atomic.Pointer[func(net.Conn)]
+	opened, closed, writes atomic.Int64
 }
+
+// goffPrefix is the prefix of the keys of the tests.
+const goffPrefix = "goff:"
 
 func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -45,17 +48,17 @@ type countedConn struct {
 	once   atomic.Bool
 }
 
-func (c *countedConn) Write(p []byte) (int, error) {
+func (c *countedConn) Write(payload []byte) (int, error) {
 	c.dialer.writes.Add(1)
 
-	if bytes.Contains(bytes.ToUpper(p), []byte("GET")) {
+	if bytes.Contains(bytes.ToUpper(payload), []byte("GET")) {
 		hook := c.dialer.beforeGet.Swap(nil)
 		if hook != nil {
 			(*hook)(c.Conn)
 		}
 	}
 
-	n, err := c.Conn.Write(p)
+	n, err := c.Conn.Write(payload)
 	if err != nil {
 		return n, fmt.Errorf("write: %w", err)
 	}
@@ -109,7 +112,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _ = seed.Close() })
 
 	for i := range flags {
-		key, value := fmt.Sprintf("goff:flag%02d", i), fmt.Sprintf(`{"variations":{"a":%d}}`, i)
+		key, value := fmt.Sprintf(goffPrefix+"flag%02d", i), fmt.Sprintf(`{"variations":{"a":%d}}`, i)
 
 		require.NoError(t, seed.Set(ctx, key, value, 0).Err())
 	}
@@ -118,7 +121,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	dialer := &countingDialer{}
 	r := &redisretriever.Retriever{
-		Prefix: "goff:", Options: &redis.Options{Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2},
+		Prefix: goffPrefix, Options: &redis.Options{Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2},
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
@@ -157,12 +160,12 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
 	t.Cleanup(func() { _ = seed.Close() })
-	require.NoError(t, seed.Set(ctx, "goff:a", `{"x":1}`, 0).Err())
-	require.NoError(t, seed.Set(ctx, "goff:b", `{"x":2}`, time.Minute).Err())
+	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
+	require.NoError(t, seed.Set(ctx, goffPrefix+"b", `{"x":2}`, time.Minute).Err())
 
 	dialer := &countingDialer{}
 	r := &redisretriever.Retriever{
-		Prefix: "goff:", Options: &redis.Options{Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2},
+		Prefix: goffPrefix, Options: &redis.Options{Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2},
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
@@ -173,7 +176,7 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 
 	_, err := r.Retrieve(ctx)
 	require.ErrorIs(t, err, redis.Nil)
-	assert.ErrorContains(t, err, "error retrieving flag 'goff:b'")
+	require.ErrorContains(t, err, "error retrieving flag 'goff:b'")
 
 	got, err := r.Retrieve(ctx)
 	require.NoError(t, err, "the next call lists the keys again")
@@ -189,11 +192,11 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
 	t.Cleanup(func() { _ = seed.Close() })
-	require.NoError(t, seed.Set(ctx, "goff:a", `{"x":1}`, 0).Err())
+	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
 
 	dialer := &countingDialer{}
 	r := &redisretriever.Retriever{
-		Prefix: "goff:",
+		Prefix: goffPrefix,
 		Options: &redis.Options{
 			Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2, MaxRetries: -1,
 		},
@@ -207,7 +210,7 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 
 	_, err := r.Retrieve(ctx)
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "error retrieving flag 'goff:a'")
+	require.ErrorContains(t, err, "error retrieving flag 'goff:a'")
 
 	got, err := r.Retrieve(ctx)
 	require.NoError(t, err, "the client dials a new connection")

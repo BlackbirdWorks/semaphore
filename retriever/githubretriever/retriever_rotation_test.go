@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -20,6 +21,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+// keyFileName is the name of the key file in the test file systems.
+const keyFileName = "key.pem"
+
 // keyFS is a file system with a counted number of reads of its files; stats are counted apart.
 type keyFS struct {
 	files fstest.MapFS
@@ -33,7 +37,12 @@ func (k *keyFS) Open(name string) (fs.File, error) {
 	k.opens++
 	k.mu.Unlock()
 
-	return k.files.Open(name)
+	file, err := k.files.Open(name)
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
+	}
+
+	return file, nil
 }
 
 func (k *keyFS) Stat(name string) (fs.FileInfo, error) {
@@ -41,7 +50,12 @@ func (k *keyFS) Stat(name string) (fs.FileInfo, error) {
 	k.stats++
 	k.mu.Unlock()
 
-	return fs.Stat(k.files, name)
+	info, err := fs.Stat(k.files, name)
+	if err != nil {
+		return nil, fmt.Errorf("stat: %w", err)
+	}
+
+	return info, nil
 }
 
 func (k *keyFS) counts() (int, int) {
@@ -60,38 +74,52 @@ func (k *keyFS) replace(name string, data []byte, modTime time.Time) {
 
 // verifyingMock is a GitHub that checks the JWT of every mint against the public key it has now, as GitHub does.
 type verifyingMock struct {
-	appMockHTTP
-	pub *rsa.PublicKey
+	pub   *rsa.PublicKey
+	inner appMockHTTP
+}
+
+// signedBy tells whether the JWT of the request verifies with pub.
+func signedBy(req *http.Request, pub *rsa.PublicKey) bool {
+	jwt, _ := strings.CutPrefix(req.Header.Get(protocol.HeaderAuthorization), protocol.BearerPrefix)
+
+	parts := strings.Split(jwt, ".")
+	if len(parts) != 3 {
+		return false
+	}
+
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+
+	return rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig) == nil
 }
 
 func (v *verifyingMock) Do(req *http.Request) (*http.Response, error) {
 	if !strings.HasSuffix(req.URL.Path, "/access_tokens") {
-		return v.appMockHTTP.Do(req)
+		return v.inner.Do(req)
 	}
 
-	v.mu.Lock()
+	v.inner.mu.Lock()
 	pub := v.pub
-	v.mu.Unlock()
+	v.inner.mu.Unlock()
 
-	jwt, _ := strings.CutPrefix(req.Header.Get(protocol.HeaderAuthorization), protocol.BearerPrefix)
-	parts := strings.Split(jwt, ".")
-
-	sig, err := base64.RawURLEncoding.DecodeString(parts[len(parts)-1])
-	if len(parts) != 3 || err != nil {
+	if !signedBy(req, pub) {
 		return newResponse(http.StatusUnauthorized, []byte(`{"message":"bad jwt"}`)), nil
 	}
 
-	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	if rsa.VerifyPKCS1v15(pub, crypto.SHA256, digest[:], sig) != nil {
-		return newResponse(http.StatusUnauthorized, []byte(`{"message":"bad jwt"}`)), nil
-	}
-
-	return v.appMockHTTP.Do(req)
+	return v.inner.Do(req)
 }
 
 // A key file that is replaced is used at the next mint, with or without a change of size and time of the file.
 func TestGitHubAppAuth_KeyRotation(t *testing.T) {
-	clocktest.Isolated(t, func(t *testing.T, c *clocktest.Control) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, clock *clocktest.Control) {
+		t.Helper()
+
 		tests := []struct {
 			name string
 			// sameStamp keeps the size and modification time of the file through the rotation.
@@ -113,12 +141,12 @@ func TestGitHubAppAuth_KeyRotation(t *testing.T) {
 
 				mtime := clocktest.Instant()
 				files := &keyFS{files: fstest.MapFS{}}
-				files.replace("key.pem", []byte(oldPEM), mtime)
+				files.replace(keyFileName, []byte(oldPEM), mtime)
 
 				mock := &verifyingMock{pub: &oldKey.PublicKey}
-				r := newAppRetriever("", &mock.appMockHTTP)
+				r := newAppRetriever("", &mock.inner)
 				r.SetHTTPClient(mock)
-				r.PrivateKeyFile = "key.pem"
+				r.PrivateKeyFile = keyFileName
 				r.FS = files
 
 				_, err := r.Retrieve(t.Context())
@@ -127,8 +155,8 @@ func TestGitHubAppAuth_KeyRotation(t *testing.T) {
 				opensBefore, _ := files.counts()
 
 				// No change: the parse is skipped, the file is not read again.
-				c.StepWall(time.Minute)
-				c.StepElapsed(time.Minute)
+				clock.StepWall(time.Minute)
+				clock.StepElapsed(time.Minute)
 
 				_, err = r.Retrieve(t.Context())
 				require.NoError(t, err)
@@ -143,13 +171,13 @@ func TestGitHubAppAuth_KeyRotation(t *testing.T) {
 					rotated = mtime.Add(time.Hour)
 				}
 
-				files.replace("key.pem", []byte(newPEM), rotated)
-				mock.mu.Lock()
+				files.replace(keyFileName, []byte(newPEM), rotated)
+				mock.inner.mu.Lock()
 				mock.pub = &newKey.PublicKey
-				mock.mu.Unlock()
+				mock.inner.mu.Unlock()
 
-				c.StepWall(2 * time.Hour)
-				c.StepElapsed(2 * time.Hour)
+				clock.StepWall(2 * time.Hour)
+				clock.StepElapsed(2 * time.Hour)
 
 				_, err = r.Retrieve(t.Context())
 				require.NoError(t, err, "the rotated key is used")

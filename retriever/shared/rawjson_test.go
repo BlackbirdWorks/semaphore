@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -160,10 +161,10 @@ func TestFlagDocument_Forwarding(t *testing.T) {
 func shuffled(rng *rand.Rand, tree any) string {
 	blank := func() string { return []string{"", " ", "\n  ", "\t"}[rng.IntN(4)] }
 
-	switch v := tree.(type) {
+	switch node := tree.(type) {
 	case map[string]any:
-		keys := make([]string, 0, len(v))
-		for k := range v {
+		keys := make([]string, 0, len(node))
+		for k := range node {
 			keys = append(keys, k)
 		}
 
@@ -171,21 +172,21 @@ func shuffled(rng *rand.Rand, tree any) string {
 
 		parts := make([]string, len(keys))
 		for i, k := range keys {
-			parts[i] = blank() + spell(rng, k) + blank() + ":" + blank() + shuffled(rng, v[k])
+			parts[i] = blank() + spell(rng, k) + blank() + ":" + blank() + shuffled(rng, node[k])
 		}
 
 		return "{" + strings.Join(parts, ",") + blank() + "}"
 	case []any:
-		parts := make([]string, len(v))
-		for i, item := range v {
+		parts := make([]string, len(node))
+		for i, item := range node {
 			parts[i] = blank() + shuffled(rng, item)
 		}
 
 		return "[" + strings.Join(parts, ",") + blank() + "]"
 	case string:
-		return spell(rng, v)
+		return spell(rng, node)
 	default:
-		out, err := jsonv2.Marshal(v, jsonkit.Wire())
+		out, err := jsonv2.Marshal(node, jsonkit.Wire())
 		if err != nil {
 			panic(err)
 		}
@@ -195,30 +196,26 @@ func shuffled(rng *rand.Rand, tree any) string {
 }
 
 // spell writes s as a JSON string, each non-ASCII or slash character at random as itself or as an escape.
-func spell(rng *rand.Rand, s string) string {
-	var b strings.Builder
+func spell(rng *rand.Rand, text string) string {
+	out := []byte{'"'}
 
-	b.WriteByte('"')
-
-	for _, r := range s {
+	for _, r := range text {
 		switch {
 		case r == '"' || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
+			out = append(out, '\\')
+			out = utf8.AppendRune(out, r)
 		case r < ' ':
-			fmt.Fprintf(&b, "\\u%04x", r)
+			out = fmt.Appendf(out, "\\u%04x", r)
 		case rng.IntN(2) == 0 && r < 0x10000:
-			fmt.Fprintf(&b, "\\u%04x", r)
+			out = fmt.Appendf(out, "\\u%04x", r)
 		case r == '/' && rng.IntN(2) == 0:
-			b.WriteString("\\/")
+			out = append(out, '\\', '/')
 		default:
-			b.WriteRune(r)
+			out = utf8.AppendRune(out, r)
 		}
 	}
 
-	b.WriteByte('"')
-
-	return b.String()
+	return string(append(out, '"'))
 }
 
 // Documents that differ only in the order of members, blanks or the spelling of characters give the same bytes, and
@@ -256,8 +253,8 @@ func TestFlagDocument_LayoutIndependent(t *testing.T) {
 		for range 3 {
 			variant := shuffled(rng, tree)
 
-			got, err := shared.FlagDocument([]byte(variant), true)
-			require.NoError(t, err, "%q", variant)
+			got, docErr := shared.FlagDocument([]byte(variant), true)
+			require.NoError(t, docErr, "%q", variant)
 
 			if first == nil {
 				first = slices.Clone(got)

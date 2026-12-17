@@ -16,11 +16,12 @@ const maxPlainDigits = 15
 
 // FlagDocument returns the JSON document of one flag read from a data store, as the bytes to hand on.
 //
-// A document that decodes the same whatever the decoder (a valid object, a name once per object, valid UTF-8, no number
-// that a decoder may round or reshape) is forwarded in canonical form: it is read twice and no tree is built. Any other document
-// (a repeated name, a number like 1.0 or 1e3 or one above 2^53, a text that is not UTF-8, a value that is not an
-// object when objectOnly is set) goes the way it always went: it is decoded as a lenient tree and written as the wire
-// form, so the bytes handed on decode to the same tree as before and a document that was refused is still refused.
+// A document that decodes the same whatever the decoder (a valid object, a name once per object, valid UTF-8, no
+// number that a decoder may round or reshape) is forwarded in canonical form: it is read twice and no tree is built.
+// Any other document (a repeated name, a number like 1.0 or 1e3 or one above 2^53, a text that is not UTF-8, a value
+// that is not an object when objectOnly is set) goes the way it always went: it is decoded as a lenient tree and
+// written as the wire form, so the bytes handed on decode to the same tree as before and a document that was refused
+// is still refused.
 func FlagDocument(raw []byte, objectOnly bool) (jsontext.Value, error) {
 	if forwardable(raw, objectOnly) {
 		// The canonical form (members sorted, no blank, minimal escapes) makes two stores of one document that differ only

@@ -395,17 +395,25 @@ func (r *Retriever) invalidateCachedToken() {
 // mintInstallationToken signs a JWT, exchanges it for an installation token, and
 // returns the token string and its expiry time.
 func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Time, error) {
-	token, expiresAt, status, err := r.mintOnce(ctx)
+	grant, err := r.mintOnce(ctx)
 	if err != nil && r.PrivateKeyFile != "" &&
-		(status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		(grant.status == http.StatusUnauthorized || grant.status == http.StatusForbidden) {
 		// GitHub refused the JWT: the key file may have been replaced without a change of size or time that shows.
 		// Read it again, once.
 		r.dropParsedKey()
 
-		token, expiresAt, _, err = r.mintOnce(ctx)
+		grant, err = r.mintOnce(ctx)
 	}
 
-	return token, expiresAt, err
+	return grant.token, grant.expiresAt, err
+}
+
+// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
+// was none).
+type tokenGrant struct {
+	expiresAt time.Time
+	token     string
+	status    int
 }
 
 // dropParsedKey makes the next mint read the key again.
@@ -415,21 +423,21 @@ func (r *Retriever) dropParsedKey() {
 	r.mu.Unlock()
 }
 
-// mintOnce is one exchange of a JWT for a token; status is the HTTP status of the answer, 0 when there was none.
-func (r *Retriever) mintOnce(ctx context.Context) (string, time.Time, int, error) {
+// mintOnce is one exchange of a JWT for a token.
+func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 	key, err := r.loadPrivateKey()
 	if err != nil {
-		return "", time.Time{}, 0, err
+		return tokenGrant{}, err
 	}
 
 	jwt, err := signAppJWT(r.AppID, key)
 	if err != nil {
-		return "", time.Time{}, 0, err
+		return tokenGrant{}, err
 	}
 
 	parsedURL, err := r.apiURL("app", "installations", strconv.FormatInt(r.InstallationID, 10), "access_tokens")
 	if err != nil {
-		return "", time.Time{}, 0, err
+		return tokenGrant{}, err
 	}
 
 	// access_tokens answers in JSON, not in the raw format used for file contents.
@@ -442,7 +450,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (string, time.Time, int, error
 
 	resp, err := shared.CallHTTPAPI(ctx, parsedURL.String(), http.MethodPost, "", r.Timeout, header, client)
 	if err != nil {
-		return "", time.Time{}, 0, fmt.Errorf("request GitHub access token: %w", err)
+		return tokenGrant{}, fmt.Errorf("request GitHub access token: %w", err)
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
@@ -453,32 +461,32 @@ func (r *Retriever) mintOnce(ctx context.Context) (string, time.Time, int, error
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 
-		return "", time.Time{}, resp.StatusCode, fmt.Errorf("%w %d for installation %d: %s", errGithubAppAccessTokens,
-			resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
+		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
+			errGithubAppAccessTokens, resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
 		)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", time.Time{}, 0, fmt.Errorf("read GitHub access token response: %w", err)
+		return tokenGrant{}, fmt.Errorf("read GitHub access token response: %w", err)
 	}
 
 	var result installationTokenResponse
 
 	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
-		return "", time.Time{}, 0, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
+		return tokenGrant{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}
 
 	if result.Token == "" {
-		return "", time.Time{}, 0, errGithubAppTokenResponse
+		return tokenGrant{}, errGithubAppTokenResponse
 	}
 
 	if result.ExpiresAt.IsZero() {
-		return "", time.Time{}, 0, errGithubAppTokenResponseContained
+		return tokenGrant{}, errGithubAppTokenResponseContained
 	}
 
-	return result.Token, result.ExpiresAt, resp.StatusCode, nil
+	return tokenGrant{token: result.Token, expiresAt: result.ExpiresAt, status: resp.StatusCode}, nil
 }
 
 // loadPrivateKey returns the RSA private key from PrivateKeyFile (preferred) or PrivateKey: PKCS#1 or PKCS#8. The
