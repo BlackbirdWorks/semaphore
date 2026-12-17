@@ -1,4 +1,4 @@
-package awsbody_test
+package awsanswer
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 )
 
-func sqsScenario() scenario {
-	return scenario{
-		name: "SQS SendMessageBatch", protocol: "application/x-amz-json-1.0", response: `{"Successful":[],"Failed":[]}`,
-		call: func(ctx context.Context, cfg aws.Config, body []byte) error {
+func sqsScenario() Scenario {
+	return Scenario{
+		Name: "SQS SendMessageBatch", Protocol: "application/x-amz-json-1.0", Response: `{"Successful":[],"Failed":[]}`,
+		Call: func(ctx context.Context, cfg aws.Config, body []byte) error {
 			_, err := sqs.NewFromConfig(cfg).SendMessageBatch(ctx, &sqs.SendMessageBatchInput{
 				QueueUrl: aws.String("http://sqs.us-east-1.example/1/q"),
 				Entries: []types.SendMessageBatchRequestEntry{

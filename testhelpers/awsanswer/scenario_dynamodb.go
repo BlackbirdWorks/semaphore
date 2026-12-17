@@ -1,4 +1,4 @@
-package awsbody_test
+package awsanswer
 
 import (
 	"context"
@@ -9,10 +9,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-func dynamoScenario() scenario {
-	return scenario{
-		name: "DynamoDB PutItem", protocol: "application/x-amz-json-1.0", response: `{}`,
-		call: func(ctx context.Context, cfg aws.Config, body []byte) error {
+func dynamoScenario() Scenario {
+	return Scenario{
+		Name: "DynamoDB PutItem", Protocol: "application/x-amz-json-1.0", Response: `{}`,
+		Call: func(ctx context.Context, cfg aws.Config, body []byte) error {
 			_, err := dynamodb.NewFromConfig(cfg).PutItem(ctx, &dynamodb.PutItemInput{
 				TableName: aws.String("t"),
 				Item: map[string]types.AttributeValue{
