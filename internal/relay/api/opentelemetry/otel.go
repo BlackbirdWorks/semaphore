@@ -26,6 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -312,7 +313,7 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 
 		mu.Lock()
 
-		if when, seen := last[class]; seen && time.Since(when) < exportRemindEvery {
+		if when, seen := last[class]; seen && clock.Mono().Sub(when) < exportRemindEvery {
 			missed[class]++
 			mu.Unlock()
 
@@ -320,7 +321,7 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 		}
 
 		skipped := missed[class]
-		last[class], missed[class] = time.Now(), 0
+		last[class], missed[class] = clock.Mono(), 0
 		mu.Unlock()
 
 		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err),

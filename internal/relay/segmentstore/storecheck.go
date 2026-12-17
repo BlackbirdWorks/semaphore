@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
@@ -31,7 +32,7 @@ const maxNamedSegments = 5
 // the PING and the permission probes of the provider's Init, which the relay runs anyway), and the state changes of its
 // lookups and snapshot pulls. It never adds a command to the store.
 type storeCheck struct {
-	failedAt time.Time
+	failedAt clock.Mark
 	err      error
 	done     chan struct{}
 	segments map[string]struct{}
@@ -262,7 +263,7 @@ func (c *connection) succeeded(ctx context.Context) {
 			"failed",
 			check.failed.Swap(0),
 		),
-		slog.Duration("duration", time.Since(since).Round(time.Millisecond)),
+		slog.Duration("duration", clock.Since(since).Round(time.Millisecond)),
 	)
 }
 
@@ -293,7 +294,7 @@ func (c *connection) failedCall(ctx context.Context, err error) {
 		return
 	}
 
-	check.failedAt = time.Now()
+	check.failedAt = clock.Start()
 	check.mu.Unlock()
 
 	class := connectcheck.ClassOf(err)

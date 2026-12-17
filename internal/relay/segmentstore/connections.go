@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
@@ -122,7 +123,7 @@ type connection struct {
 	dial       Dialer
 	handle     atomic.Pointer[handleBox]
 	// callStart is when the running dialer call started.
-	callStart atomic.Pointer[time.Time]
+	callStart atomic.Pointer[clock.Mark]
 	// gaveUp is closed when a lookup has waited its bound for the first dial: nobody waits for it any more.
 	gaveUp    chan struct{}
 	initClass func(error) connectcheck.Class
@@ -647,11 +648,11 @@ func (c *Connections) dialContext(ctx context.Context, conn *connection) (contex
 // piles up behind it. A call that runs past its bound is a dialer that ignores its context.
 func (c *Connections) logStuckDial(ctx context.Context, name string, conn *connection) {
 	start := conn.callStart.Load()
-	if start != nil && time.Since(*start) > conn.dialBound && ctx.Err() == nil &&
+	if start != nil && clock.Since(*start) > conn.dialBound && ctx.Err() == nil &&
 		conn.stuckLogged.CompareAndSwap(false, true) {
 		c.log.LogAttrs(ctx, slog.LevelWarn, "a segment store dial has not returned: no new dial until it does",
 			slog.String("connection", name), slog.String("kind", conn.kind),
-			slog.Duration("running", time.Since(*start).Round(time.Millisecond)))
+			slog.Duration("running", clock.Since(*start).Round(time.Millisecond)))
 	}
 }
 
@@ -728,7 +729,7 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 
 	conn.check.dials.Add(1)
 
-	started := time.Now()
+	started := clock.Start()
 	conn.callStart.Store(&started)
 	conn.stuckLogged.Store(false)
 
