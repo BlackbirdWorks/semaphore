@@ -801,7 +801,7 @@ func TestSegmentTermsOfALongQuery(t *testing.T) {
 	rule := queryRule("long", query)
 	flag := onOffFlag(rule)
 	require.NoError(t, flag.IsValid(svc))
-	assert.NotZero(t, (*flag.Rules)[0].QueryHash, "the validation saved the hash of the long query")
+	assert.NotNil(t, (*flag.Rules)[0].Resolved, "the validation resolved the long query")
 
 	tests := []struct {
 		name        string

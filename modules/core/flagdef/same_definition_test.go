@@ -98,11 +98,6 @@ func TestInternalFlag_SameDefinition(t *testing.T) {
 		}},
 		{name: "rule disable", change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].Disable = new(true) }},
 		{name: "rule onError", change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].OnError = new("match") }},
-		{
-			name:   "rule hash, which the Service that validated the flag derives from the query",
-			change: func(f *flagdef.InternalFlag) { (*f.Rules)[0].QueryHash = 7 },
-			want:   true,
-		},
 		{name: "default rule", change: func(f *flagdef.InternalFlag) { f.DefaultRule = nil }},
 		{name: "experiment window", change: func(f *flagdef.InternalFlag) { f.Experimentation.Start = nil }},
 		{name: "no scheduled", change: func(f *flagdef.InternalFlag) { f.Scheduled = nil }},
@@ -172,7 +167,7 @@ func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 		{
 			name: "rule", typ: reflect.TypeFor[flagdef.Rule](),
 			want: []string{
-				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "QueryHash", "Resolved",
+				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "Resolved",
 				"VariationResult",
 			},
 		},

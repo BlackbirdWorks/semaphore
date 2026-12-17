@@ -142,7 +142,7 @@ func (d *Decoded) Flags() map[string]dto.DTO { return d.flags }
 func (d *Decoded) Check() error { return problemsOf(rulesCopied(d.flags)) }
 
 // rulesCopied gives flags whose rules are copies. The validation of a flag converts a shallow copy of its DTO and
-// writes what it derives (Rule.Resolved, Rule.QueryHash) into the rules that the copy shares, so it is given copies.
+// writes what it derives (Rule.Resolved) into the rules that the copy shares, so it is given copies.
 func rulesCopied(flags map[string]dto.DTO) map[string]dto.DTO {
 	out := make(map[string]dto.DTO, len(flags))
 

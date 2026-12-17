@@ -10,7 +10,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/queryregistry"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
@@ -20,7 +19,7 @@ import (
 )
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level
-// variable holds it: the parsed nikunjy queries, the memo of the scheduled rollouts and the
+// variable holds it: the resolved queries, the memo of the scheduled rollouts and the
 // compiled JsonLogic queries.
 //
 // A client creates one Service and hands it to everything that validates or evaluates its flags
@@ -29,7 +28,6 @@ import (
 // neither contend on each other nor evict each other's entries. A Service is safe for concurrent
 // use. Its caches are released when it is garbage collected; Close releases them earlier.
 type Service struct {
-	nikunjy *nikunjycache.Cache
 	// logger receives the errors of the evaluation (a query that does not parse or panics, ...).
 	logger *slog.Logger
 	// segments defines the segments that the rules can use, nil when none is configured.
@@ -42,8 +40,11 @@ type Service struct {
 	scheduled scheduledmemo.Memo[ScheduledStep, InternalFlag]
 	// compiled memoizes the compiled form of the queries of rules that were not validated, see compiledQuery.
 	compiled sync.Map // map[string]*ResolvedQuery
-	// queries holds the compiled queries of the validated rules, until their rules are collected.
+	// queries interns the resolved queries that the rules hold (Rule.Resolved): a query lives as long as a rule
+	// holds it.
 	queries queryregistry.Registry[ResolvedQuery]
+	// parsed counts the nikunjy query texts that were parsed, see [Stats].
+	parsed atomic.Uint64
 	// compilations counts the compiled query texts, see [Stats].
 	compilations atomic.Uint64
 	// failures bounds the log lines of the queries that fail, see logFailure.
@@ -80,8 +81,7 @@ var errNoService = errors.New("no flag.Service: pass the Service of the client i
 // NewService creates an empty Service.
 func NewService(opts ...ServiceOption) *Service {
 	svc := &Service{
-		nikunjy: nikunjycache.New(),
-		logger:  nilguard.Discard(),
+		logger: nilguard.Discard(),
 	}
 	for _, opt := range opts {
 		opt(svc)
@@ -107,7 +107,6 @@ func (s *Service) Close() {
 		return
 	}
 
-	s.nikunjy.Reset()
 	s.scheduled.Clear()
 	s.compiled.Clear()
 	s.queries.Reset()

@@ -1,133 +1,92 @@
-// Package queryregistry holds the compiled form of the queries of the rules that were validated, for as long as the
-// rule lists that were validated with them live.
+// Package queryregistry interns the resolved form of the query texts that rules use, for as long as some rule holds
+// it.
 package queryregistry
 
 import (
 	"runtime"
 	"sync"
-	"sync/atomic"
+	"weak"
 )
 
-// Registry holds the compiled form (V) of the queries of the validated rules that need one, so that the first
-// evaluation after a load compiles nothing. An entry lives as long as a rule list that it was validated with: when a
-// reload drops the flags, the lists become unreachable, and a query that no remaining list uses is removed. The zero
-// Registry is ready to use.
+// Registry interns values of type V by query text. It holds each value weakly: a value lives as long as something
+// else (a rule) points to it, and its entry is removed once the garbage collector has collected it, so there is no
+// count of references to keep. The values must be immutable once Intern has returned them (or safe for concurrent
+// use). The zero Registry is ready to use.
 type Registry[V any] struct {
-	refs    map[string]int
-	entries sync.Map // map[string]*V
-	// epoch counts the resets: the cleanup of a list that was retained before a reset must not remove what was
-	// retained after it.
-	epoch atomic.Uint64
-	mu    sync.Mutex
+	entries map[string]weak.Pointer[V]
+	mu      sync.RWMutex
 }
 
-// Load returns the compiled form of a retained query text.
+// Load returns the live value of a query text.
 func (r *Registry[V]) Load(raw string) (*V, bool) {
-	v, ok := r.entries.Load(raw)
-	if !ok {
-		return nil, false
-	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
-	typed, ok := v.(*V)
-	if !ok {
-		return nil, false
-	}
+	v := r.entries[raw].Value()
 
-	return typed, true
+	return v, v != nil
 }
 
-// Retain compiles the queries of the rules that need it and keeps them until rules is garbage collected. query
-// returns the text of the query of a rule, false for a rule that is left out (disabled, no query, or a query that
-// cannot need a compiled form). compile returns the compiled form of a text, false to leave the query out. A query
-// that several rules or rule lists share is kept until all of them are collected.
-func Retain[R, V any](
-	r *Registry[V],
-	rules *[]R,
-	query func(*R) (string, bool),
-	compile func(raw string) (*V, bool),
-) {
-	if rules == nil {
-		return
-	}
-
-	epoch := r.epoch.Load()
-
-	var raws []string
-
-	for i := range *rules {
-		raw, ok := query(&(*rules)[i])
-		if !ok {
-			continue
-		}
-
-		compiled, keep := compile(raw)
-		if !keep {
-			continue
-		}
-
-		if r.add(epoch, raw, compiled) {
-			raws = append(raws, raw)
-		}
-	}
-
-	if len(raws) > 0 {
-		runtime.AddCleanup(rules, func(texts []string) { r.release(epoch, texts) }, raws)
-	}
-}
-
-// add references the query text and stores its compiled form, unless a reset ran since epoch: what is stored after a
-// reset must be released by a cleanup of the epoch after it, and this list has none. It reports whether the text is
-// referenced.
-func (r *Registry[V]) add(epoch uint64, raw string, compiled *V) bool {
+// Intern returns the live value of the query text, or stores built and returns it. built is made by the caller before
+// the call, so that a slow build does not hold the registry: when two callers build the same text at once, one value
+// is kept and both callers use it.
+func (r *Registry[V]) Intern(raw string, built *V) *V {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.epoch.Load() != epoch {
-		return false
+	if v := r.entries[raw].Value(); v != nil {
+		return v
 	}
 
-	if r.refs == nil {
-		r.refs = map[string]int{}
+	if r.entries == nil {
+		r.entries = map[string]weak.Pointer[V]{}
 	}
 
-	r.refs[raw]++
-	r.entries.LoadOrStore(raw, compiled)
+	r.entries[raw] = weak.Make(built)
+	runtime.AddCleanup(built, r.drop, raw)
 
-	return true
+	return built
 }
 
-// release drops one reference to each query, and the entry of a query that nothing references any more.
-func (r *Registry[V]) release(epoch uint64, raws []string) {
+// drop removes the entry of a text whose value was collected. An entry that holds a live value again (the text was
+// interned anew before this cleanup ran, or after a Reset) stays.
+func (r *Registry[V]) drop(raw string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	if r.epoch.Load() != epoch {
-		return
-	}
-
-	for _, raw := range raws {
-		r.refs[raw]--
-		if r.refs[raw] <= 0 {
-			delete(r.refs, raw)
-			r.entries.Delete(raw)
-		}
+	if wp, ok := r.entries[raw]; ok && wp.Value() == nil {
+		delete(r.entries, raw)
 	}
 }
 
-// Reset drops everything.
+// Reset forgets every entry. The values that rules hold stay valid.
 func (r *Registry[V]) Reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.epoch.Add(1)
-	clear(r.refs)
-	r.entries.Clear()
+	clear(r.entries)
 }
 
-// Len is the number of query texts that the registry holds.
+// Len is the number of entries, which includes the ones whose value was collected and whose cleanup has not run yet.
 func (r *Registry[V]) Len() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 
-	return len(r.refs)
+	return len(r.entries)
+}
+
+// Count is the number of live values for which keep is true.
+func (r *Registry[V]) Count(keep func(*V) bool) int {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	count := 0
+
+	for _, wp := range r.entries {
+		if v := wp.Value(); v != nil && keep(v) {
+			count++
+		}
+	}
+
+	return count
 }

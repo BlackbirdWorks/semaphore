@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
@@ -85,7 +84,7 @@ func (s *Service) queryTerms(rule *Rule, ev *parser.Evaluator) []parser.SegmentT
 		return nil
 	}
 
-	evaluator, err := s.nikunjy.Get(trimmed)
+	evaluator, err := s.evaluatorOf(s.intern(raw))
 	if err != nil {
 		return nil
 	}
@@ -104,9 +103,6 @@ func (f *InternalFlag) validateScheduledSegments(svc *Service) error {
 	for i := range *f.Scheduled {
 		step := &(*f.Scheduled)[i]
 		where := fmt.Sprintf("scheduled step %d", i)
-
-		// the parsed queries of the step live as long as its rules, like those of the rules of the flag
-		nikunjycache.Retain(svc.nikunjy, ruleAccess(), step.Rules, nil)
 
 		rules := step.GetRules()
 		for j := range rules {
@@ -142,7 +138,6 @@ func (r *Rule) validateStepSegments(svc *Service, isDefault bool) error {
 	// the format is decided once, on the query as written: the joined text of a rules query can be valid JSON
 	raw := r.GetQuery()
 	format := queryFormatOf(raw)
-	trimmed := trimmedQueryOf(raw, format)
 
 	// a query that opens like a JsonLogic object and does not decode is rejected, as it is for the rules of the flag
 	// (it is not a valid Rules query either); the default rule ignores its query
@@ -164,7 +159,7 @@ func (r *Rule) validateStepSegments(svc *Service, isDefault bool) error {
 		return segErr
 	}
 
-	_, err = svc.nikunjy.Get(trimmed)
+	_, err = svc.evaluatorOf(svc.intern(raw))
 	if err != nil {
 		return fmt.Errorf("parsing the query: %w", err)
 	}
