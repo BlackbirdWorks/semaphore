@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"net/url"
 	"path"
 	"strconv"
@@ -466,7 +467,7 @@ func (r *Retriever) loadPrivateKey() (*rsa.PrivateKey, error) {
 	)
 
 	if r.PrivateKeyFile != "" {
-		pemBytes, err = shared.ReadFile(r.FS, r.PrivateKeyFile)
+		pemBytes, err = r.readKeyFile()
 		if err != nil {
 			return nil, fmt.Errorf("github app: failed to read private key file %s: %w", r.PrivateKeyFile, err)
 		}
@@ -616,3 +617,22 @@ func (r *Retriever) updateRateLimit(headers http.Header) {
 
 // compile-time check of the interface implemented by the type.
 var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
+// readKeyFile reads PrivateKeyFile from the FS of the retriever, or from the operating system when it has none.
+func (r *Retriever) readKeyFile() ([]byte, error) {
+	if r.FS != nil {
+		content, err := fs.ReadFile(r.FS, r.PrivateKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read from the FS: %w", err)
+		}
+
+		return content, nil
+	}
+
+	content, err := os.ReadFile(r.PrivateKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return content, nil
+}

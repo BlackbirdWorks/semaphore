@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
@@ -220,12 +221,12 @@ func (r *Retriever) clientCertificates() ([]tls.Certificate, error) {
 		return nil, nil
 	}
 
-	certPEM, err := shared.ReadFile(r.FS, r.ClientCertPath)
+	certPEM, err := r.readFile(r.ClientCertPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading the client key pair: %w", err)
 	}
 
-	keyPEM, err := shared.ReadFile(r.FS, r.ClientKeyPath)
+	keyPEM, err := r.readFile(r.ClientKeyPath)
 	if err != nil {
 		return nil, fmt.Errorf("loading the client key pair: %w", err)
 	}
@@ -244,7 +245,7 @@ func (r *Retriever) rootCAs() (*x509.CertPool, error) {
 		return nil, nil
 	}
 
-	caCert, err := shared.ReadFile(r.FS, r.CACertPath)
+	caCert, err := r.readFile(r.CACertPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading the CA certificate: %w", err)
 	}
@@ -255,4 +256,23 @@ func (r *Retriever) rootCAs() (*x509.CertPool, error) {
 	}
 
 	return rootCAs, nil
+}
+
+// readFile reads a certificate file from the FS of the retriever, or from the operating system when it has none.
+func (r *Retriever) readFile(path string) ([]byte, error) {
+	if r.FS != nil {
+		content, err := fs.ReadFile(r.FS, path)
+		if err != nil {
+			return nil, fmt.Errorf("reading %s: %w", path, err)
+		}
+
+		return content, nil
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", path, err)
+	}
+
+	return content, nil
 }
