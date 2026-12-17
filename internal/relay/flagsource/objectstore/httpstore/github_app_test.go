@@ -390,6 +390,40 @@ func TestGitHubApp_ExchangeErrors(t *testing.T) {
 	}
 }
 
+func TestGitHubApp_ExchangeAnswerShapes(t *testing.T) {
+	t.Parallel()
+
+	const expires = `"expires_at":"2099-01-01T00:00:00Z"`
+
+	token := `"token":"` + appToken(1) + `"`
+
+	bodies := map[string]string{
+		"extra members": `{"a":{"b":[1,{"c":null}]},` + token + `,"permissions":{"contents":"read"},` +
+			expires + `,"z":1}`,
+		"other order":        `{` + expires + `,` + token + `}`,
+		"extra first":        `{"repository_selection":"all",` + expires + `,` + token + `}`,
+		"repeated member":    `{"token":"old",` + token + `,` + expires + `}`,
+		"unrelated spelling": `{"Token":"x",` + token + `,` + expires + `}`,
+	}
+
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+			env.fake.Installation(appInstall, func(string) (int, string) {
+				env.fake.RequireToken(appToken(1))
+
+				return 201, body
+			})
+
+			obj, err := env.get(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, "flags: {}", string(obj.Bytes))
+		})
+	}
+}
+
 func TestGitHubApp_ExchangeAnswerNotAToken(t *testing.T) {
 	t.Parallel()
 
@@ -401,6 +435,12 @@ func TestGitHubApp_ExchangeAnswerNotAToken(t *testing.T) {
 		"expired already":   `{"token":"x","expires_at":"2001-01-01T00:00:00Z"}`,
 		"a header injected": `{"token":"a\r\nX-Evil: 1","expires_at":"2099-01-01T00:00:00Z"}`,
 		"padded":            `{"token":" x","expires_at":"2099-01-01T00:00:00Z"}`,
+		"expiry not a time": `{"token":"x","expires_at":"tomorrow"}`,
+		"expiry not text":   `{"token":"x","expires_at":4102444800}`,
+		"token not text":    `{"token":["x"],"expires_at":"2099-01-01T00:00:00Z"}`,
+		"not an object":     `["token","expires_at"]`,
+		"data after":        `{"token":"x","expires_at":"2099-01-01T00:00:00Z"} {}`,
+		"cut short":         `{"token":"x","expires_at":`,
 	}
 
 	for name, body := range bodies {

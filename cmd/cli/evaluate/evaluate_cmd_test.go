@@ -404,8 +404,11 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				formatFlag,
 				protocol.FormatYAML,
 			},
-			wantErr:     assert.Error,
-			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers",
+			wantErr: assert.Error,
+			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers, " +
+				"please check your configuration: error while initializing the retrievers: " +
+				"retriever *mongodbretriever.Retriever: connecting to MongoDB: error parsing uri: " +
+				"invalid connection string",
 		},
 		{
 			name: "should return configuration of Azure Blob Storage retriever when using check-mode",
@@ -489,8 +492,11 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 				formatFlag,
 				protocol.FormatYAML,
 			},
-			wantErr:     assert.Error,
-			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers",
+			wantErr: assert.Error,
+			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers, " +
+				"please check your configuration: error while initializing the retrievers: " +
+				"retriever *postgresqlretriever.Retriever: creating the PostgreSQL pool: " +
+				"cannot parse `inv4lid`: failed to parse as keyword/value (invalid keyword/value)",
 		},
 		{
 			name: "should return RetrieverConfError with CLI-friendly message when required property is missing",
