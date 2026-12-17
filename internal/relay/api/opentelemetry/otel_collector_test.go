@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -114,7 +115,7 @@ func TestOtelService_Environment_EndpointOfTheFileWins(t *testing.T) {
 
 	settings := &opentelemetry.Settings{OTLPEndpoint: fromFile.URL}
 
-	opentelemetry.ExportEnvironment(settings)
+	opentelemetry.ExportEnvironment(os.Getenv, settings)
 
 	svc := opentelemetry.NewOtelService()
 

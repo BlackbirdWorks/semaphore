@@ -23,9 +23,7 @@ import (
 var errNoWebhookURL = errors.New("error: (Slack Notifier) invalid notifier configuration, no " +
 	"SlackWebhookURL provided for the slack notifier")
 
-var (
-	errErrorSlackNotifierWhile = errors.New("error: (Slack Notifier) while calling slack webhook, statusCode")
-)
+var errErrorSlackNotifierWhile = errors.New("error: (Slack Notifier) while calling slack webhook, statusCode")
 
 var _ notifier.Notifier = &Notifier{}
 
@@ -52,7 +50,10 @@ type Notifier struct {
 	// scheme and the host of the URL only (its path is the secret).
 	HTTPClient      httpclient.HTTPClient
 	SlackWebhookURL string
-	init            sync.Once
+	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
+	// at its start. Empty is the name that the operating system gives to the machine.
+	Hostname string
+	init     sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -74,7 +75,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", urlredact.RedactSecretPathError(err))
 	}
 
-	reqBody := convertToSlackMessage(diff)
+	reqBody := convertToSlackMessage(diff, c.hostname())
 
 	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
@@ -109,8 +110,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	return nil
 }
 
-func convertToSlackMessage(diffCache notifier.DiffCache) slackMessage {
-	hostname, _ := os.Hostname()
+func convertToSlackMessage(diffCache notifier.DiffCache, hostname string) slackMessage {
 	attachments := convertDeletedFlagsToSlackMessage(diffCache)
 	attachments = append(attachments, convertUpdatedFlagsToSlackMessage(diffCache)...)
 	attachments = append(attachments, convertAddedFlagsToSlackMessage(diffCache)...)
@@ -196,4 +196,15 @@ type Field struct {
 	Title string `json:"title"`
 	Value string `json:"value"`
 	Short bool   `json:"short"`
+}
+
+// hostname returns the machine name to send: the Hostname field, or the one of the operating system when it is empty.
+func (c *Notifier) hostname() string {
+	if c.Hostname != "" {
+		return c.Hostname
+	}
+
+	name, _ := os.Hostname()
+
+	return name
 }

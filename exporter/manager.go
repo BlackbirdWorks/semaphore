@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -251,7 +252,7 @@ func (m *exportManager[T]) initSettings(exporters []Config, opts []ManagerOption
 	for idx := range exporters {
 		m.maxFlushBackoff[idx] = exporters[idx].MaxFlushBackoff
 
-		m.clocks[idx] = time.Now
+		m.clocks[idx] = clock.Mono
 		if exporters[idx].Now != nil {
 			m.clocks[idx] = exporters[idx].Now
 		}

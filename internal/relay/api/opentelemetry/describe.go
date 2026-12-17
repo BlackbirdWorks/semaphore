@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/url"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,7 +43,7 @@ func (s *OtelService) Describe(cfg *Settings) model.OpenTelemetryInfo {
 	info := model.OpenTelemetryInfo{Enabled: s.otelTraceProvider != nil || s.meterProvider != nil}
 
 	if !info.Enabled {
-		info.Reason = offReason(cfg)
+		info.Reason = offReason(s.env(), cfg)
 
 		return info
 	}
@@ -53,33 +52,33 @@ func (s *OtelService) Describe(cfg *Settings) model.OpenTelemetryInfo {
 	info.Propagators = slices.Clone(s.propagatorFields())
 
 	if s.otelTraceProvider != nil {
-		info.Traces = signalOf(cfg, envTracesEndpoint, envTracesExporter, envTracesProtocol)
-		info.Traces.Sampler, info.Traces.SamplerSource, info.Traces.SamplerConfigured = samplerOf(cfg)
+		info.Traces = signalOf(s.env(), cfg, envTracesEndpoint, envTracesExporter, envTracesProtocol)
+		info.Traces.Sampler, info.Traces.SamplerSource, info.Traces.SamplerConfigured = samplerOf(s.env(), cfg)
 	}
 
 	if s.meterProvider != nil {
-		info.Metrics = signalOf(cfg, envMetricsEndpoint, envMetricsExporter, envMetricsProtocol)
+		info.Metrics = signalOf(s.env(), cfg, envMetricsEndpoint, envMetricsExporter, envMetricsProtocol)
 	}
 
 	return info
 }
 
-func offReason(cfg *Settings) string {
+func offReason(getenv func(string) string, cfg *Settings) string {
 	switch {
-	case cfg.SDKDisabled || strings.EqualFold(os.Getenv(envSDKDisabled), "true"):
+	case cfg.SDKDisabled || strings.EqualFold(getenv(envSDKDisabled), "true"):
 		return reasonSDKDisabled
-	case os.Getenv(envTracesExporter) == exporterNone && os.Getenv(envMetricsExporter) == exporterNone:
+	case getenv(envTracesExporter) == exporterNone && getenv(envMetricsExporter) == exporterNone:
 		return reasonBothNone
-	case !Enabled(cfg) && !metricsEnabled(cfg):
+	case !Enabled(getenv, cfg) && !metricsEnabled(getenv, cfg):
 		return reasonNothing
 	}
 
 	return reasonNotStarted
 }
 
-func firstEnv(names ...string) string {
+func firstEnv(getenv func(string) string, names ...string) string {
 	for _, name := range names {
-		if value := os.Getenv(name); value != "" {
+		if value := getenv(name); value != "" {
 			return value
 		}
 	}
@@ -88,8 +87,12 @@ func firstEnv(names ...string) string {
 }
 
 // signalOf describes one signal that is on.
-func signalOf(cfg *Settings, endpointVar, exporterVar, protocolVar string) *model.OpenTelemetrySignal {
-	out := &model.OpenTelemetrySignal{Exporter: os.Getenv(exporterVar), Source: sourceDefault}
+func signalOf(
+	getenv func(string) string,
+	cfg *Settings,
+	endpointVar, exporterVar, protocolVar string,
+) *model.OpenTelemetrySignal {
+	out := &model.OpenTelemetrySignal{Exporter: getenv(exporterVar), Source: sourceDefault}
 	if out.Exporter == "" {
 		out.Exporter = exporterOTLP
 	} else {
@@ -101,11 +104,11 @@ func signalOf(cfg *Settings, endpointVar, exporterVar, protocolVar string) *mode
 	}
 
 	out.Protocol = protocolDefault
-	if value := firstEnv(protocolVar, envProtocol); value != "" {
+	if value := firstEnv(getenv, protocolVar, envProtocol); value != "" {
 		out.Protocol = value
 	}
 
-	raw := firstEnv(endpointVar, envEndpoint)
+	raw := firstEnv(getenv, endpointVar, envEndpoint)
 
 	switch {
 	case bootstrapEndpoint(cfg) != "":
@@ -151,20 +154,20 @@ func hostOf(endpoint string) string {
 // samplerOf is the sampler of the traces as it runs, with where it comes from and, when the SDK did not take the
 // setting as it is (an unknown name, a ratio that is not a number between 0 and 1), the setting as it was written.
 // The SDK reads the name without case and spaces, an unknown name gives its default and a bad ratio gives 1.
-func samplerOf(cfg *Settings) (string, string, string) {
+func samplerOf(getenv func(string) string, cfg *Settings) (string, string, string) {
 	var written, source string
 
 	switch {
 	case cfg.Sampler != "":
 		written, source = cfg.Sampler, sourceBootstrap
-	case os.Getenv(envSampler) != "":
-		written, source = os.Getenv(envSampler), sourceEnvironment
+	case getenv(envSampler) != "":
+		written, source = getenv(envSampler), sourceEnvironment
 	default:
 		return samplerDefault, sourceDefault, ""
 	}
 
 	name := strings.ToLower(strings.TrimSpace(written))
-	arg := strings.TrimSpace(os.Getenv(envSamplerArg))
+	arg := strings.TrimSpace(getenv(envSamplerArg))
 	effective, configured := name, ""
 
 	switch name {
@@ -247,10 +250,10 @@ const (
 
 // headerNames are the names of the OTLP headers the operator set, sorted. The values carry API keys and are never read
 // into the log.
-func headerNames() []string {
+func headerNames(getenv func(string) string) []string {
 	var names []string
 
-	for pair := range strings.SplitSeq(firstEnv(envTracesHeaders, envHeaders), ",") {
+	for pair := range strings.SplitSeq(firstEnv(getenv, envTracesHeaders, envHeaders), ",") {
 		name, _, found := strings.Cut(pair, "=")
 		if name = strings.TrimSpace(name); found && name != "" {
 			names = append(names, name)
@@ -263,9 +266,9 @@ func headerNames() []string {
 }
 
 // nothingLeaves says why no span can leave the relay although tracing was asked for; empty when spans can leave.
-func nothingLeaves(cfg *Settings, info *model.OpenTelemetryInfo) string {
+func nothingLeaves(getenv func(string) string, cfg *Settings, info *model.OpenTelemetryInfo) string {
 	if !info.Enabled {
-		return offButAsked(cfg, info)
+		return offButAsked(getenv, cfg, info)
 	}
 
 	if info.Traces == nil {
@@ -289,8 +292,9 @@ func keepsNothing(sampler string) bool {
 }
 
 // offButAsked is the reason of an endpoint that is set while the SDK is off.
-func offButAsked(cfg *Settings, info *model.OpenTelemetryInfo) string {
-	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || firstEnv(envEndpoint, envTracesEndpoint) != ""
+func offButAsked(getenv func(string) string, cfg *Settings, info *model.OpenTelemetryInfo) string {
+	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" ||
+		firstEnv(getenv, envEndpoint, envTracesEndpoint) != ""
 	if asked && (info.Reason == reasonSDKDisabled || info.Reason == reasonBothNone) {
 		return "an endpoint is set but " + info.Reason + ": no span is exported"
 	}
@@ -307,13 +311,13 @@ func (s *OtelService) LogStart(ctx context.Context, cfg *Settings) {
 	described := s.Describe(cfg)
 	attrs := append(LogAttrs(&described), slog.Bool("trusted_caller", cfg.TrustedCaller))
 
-	if names := headerNames(); described.Enabled && len(names) > 0 {
+	if names := headerNames(s.env()); described.Enabled && len(names) > 0 {
 		attrs = append(attrs, slog.Any("otlp_header_names", names))
 	}
 
 	log.LogAttrs(ctx, slog.LevelInfo, "OpenTelemetry", attrs...)
 
-	if why := nothingLeaves(cfg, &described); why != "" {
+	if why := nothingLeaves(s.env(), cfg, &described); why != "" {
 		log.LogAttrs(ctx, slog.LevelWarn, "tracing is configured but no span can leave the relay",
 			slog.String("reason", why))
 	}

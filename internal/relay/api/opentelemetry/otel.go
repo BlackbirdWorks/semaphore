@@ -26,6 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -45,6 +46,8 @@ type OtelService struct {
 	// propagation is the propagator of the relay, built once (see [OtelService.Propagator]); a pointer, so that the
 	// copies of the service share it.
 	propagation *propagationOnce
+	// getenv reads the environment; nil is the variables of the process, see [WithGetenv].
+	getenv func(string) string
 }
 
 // propagationOnce is the propagator of the relay and the sorted names of the fields it handles, built on first use.
@@ -118,23 +121,49 @@ const (
 // one or the one of the traces), or an exporter chosen with OTEL_TRACES_EXPORTER, and neither OTEL_SDK_DISABLED=true
 // nor OTEL_TRACES_EXPORTER=none. With none of these OpenTelemetry stays off: the relay does not export to localhost by
 // default.
-func Enabled(cfg *Settings) bool { return signalOn(cfg, envTracesEndpoint, envTracesExporter) }
+//
+// getenv reads the environment (the variable of the process when nil, see [WithGetenv]).
+func Enabled(getenv func(string) string, cfg *Settings) bool {
+	return signalOn(envReader(getenv), cfg, envTracesEndpoint, envTracesExporter)
+}
+
+// Enabled is [Enabled] with the environment of the service; it is safe on a nil service (the variables of the
+// process).
+func (s *OtelService) Enabled(cfg *Settings) bool { return Enabled(s.env(), cfg) }
+
+// envReader is getenv, or the variable of the process when it is nil: the one place where the package reads it.
+func envReader(getenv func(string) string) func(string) string {
+	if getenv == nil {
+		return os.Getenv
+	}
+
+	return getenv
+}
+
+// WithGetenv makes the service read the environment through getenv instead of the variables of the process. The
+// tests give a map-backed function, so they need no t.Setenv. It does not change what the SDK reads when it builds
+// its exporters: that is always the variables of the process.
+func WithGetenv(getenv func(string) string) Option {
+	return func(s *OtelService) { s.getenv = getenv }
+}
 
 // metricsEnabled is [Enabled] for the metrics.
-func metricsEnabled(cfg *Settings) bool { return signalOn(cfg, envMetricsEndpoint, envMetricsExporter) }
+func metricsEnabled(getenv func(string) string, cfg *Settings) bool {
+	return signalOn(getenv, cfg, envMetricsEndpoint, envMetricsExporter)
+}
 
-func signalOn(cfg *Settings, signalEndpoint, signalExporter string) bool {
-	if cfg.SDKDisabled || strings.EqualFold(os.Getenv(envSDKDisabled), "true") {
+func signalOn(getenv func(string) string, cfg *Settings, signalEndpoint, signalExporter string) bool {
+	if cfg.SDKDisabled || strings.EqualFold(getenv(envSDKDisabled), "true") {
 		return false
 	}
 
-	exporter := os.Getenv(signalExporter)
+	exporter := getenv(signalExporter)
 	if exporter == exporterNone {
 		return false
 	}
 
-	return cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || os.Getenv(envEndpoint) != "" ||
-		os.Getenv(signalEndpoint) != "" || exporter != ""
+	return cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || getenv(envEndpoint) != "" ||
+		getenv(signalEndpoint) != "" || exporter != ""
 }
 
 // ExportEnvironment gives the OTLP endpoint and the sampler of the bootstrap file to the OpenTelemetry SDK, which
@@ -142,8 +171,10 @@ func signalOn(cfg *Settings, signalEndpoint, signalExporter string) bool {
 // replaces the variable (and the endpoints of one signal, which would take precedence over the general one); a value it
 // leaves out is not touched, and the SDK reads the variable. It changes the environment of the process, so it belongs
 // to the startup wiring (main): call it once, before Init.
-func ExportEnvironment(cfg *Settings) {
-	if !Enabled(cfg) && !metricsEnabled(cfg) {
+func ExportEnvironment(getenv func(string) string, cfg *Settings) {
+	getenv = envReader(getenv)
+
+	if !Enabled(getenv, cfg) && !metricsEnabled(getenv, cfg) {
 		return
 	}
 	// jaeger_remote is built here, any other sampler is the one the SDK builds from the variable
@@ -182,7 +213,7 @@ func resolveServiceName(cfg *Settings) (string, string) {
 // state: Install does, and is called by the startup wiring only.
 func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 	// the startup wiring initialises the service before the clients are built, and the server calls Init again
-	if !Enabled(cfg) || s.otelTraceProvider != nil {
+	if !s.Enabled(cfg) || s.otelTraceProvider != nil {
 		return nil
 	}
 
@@ -199,7 +230,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 
 	serviceName, _ := resolveServiceName(cfg)
 
-	sampler, err := initSampler(serviceName, cfg)
+	sampler, err := initSampler(s.env(), serviceName, cfg)
 	if err != nil {
 		return fmt.Errorf("initializing OTel sampler: %w", err)
 	}
@@ -231,7 +262,7 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 // selects the exporter (none disables the export). The export interval is the one of the SDK.
 // It changes no process-wide state: the meter provider is given where it is used (MeterProvider).
 func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
-	if !metricsEnabled(cfg) || s.meterProvider != nil {
+	if !metricsEnabled(s.env(), cfg) || s.meterProvider != nil {
 		return nil
 	}
 
@@ -312,7 +343,7 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 
 		mu.Lock()
 
-		if when, seen := last[class]; seen && time.Since(when) < exportRemindEvery {
+		if when, seen := last[class]; seen && clock.Mono().Sub(when) < exportRemindEvery {
 			missed[class]++
 			mu.Unlock()
 
@@ -320,7 +351,7 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 		}
 
 		skipped := missed[class]
-		last[class], missed[class] = time.Now(), 0
+		last[class], missed[class] = clock.Mono(), 0
 		mu.Unlock()
 
 		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err),
@@ -391,12 +422,12 @@ type traceSampler struct {
 // JAEGER_SAMPLER_MAX_OPERATIONS).
 // If it's set to any other value, we return an empty traceSampler and sdktrace.NewTracerProvider
 // will set up the sampler from the environment.
-func initSampler(serviceName string, conf *Settings) (traceSampler, error) {
+func initSampler(getenv func(string) string, serviceName string, conf *Settings) (traceSampler, error) {
 	// the bootstrap file wins over the variable; with neither, no sampler is passed and the SDK takes its default
 	// (parentbased_always_on) and reads OTEL_TRACES_SAMPLER_ARG
 	sampler := conf.Sampler
 	if sampler == "" {
-		sampler = os.Getenv(envSampler)
+		sampler = getenv(envSampler)
 	}
 
 	if sampler != samplerJaegerRemote {
@@ -508,4 +539,13 @@ func (s *OtelService) built() *propagationOnce {
 	})
 
 	return built
+}
+
+// env is the function that reads the environment of the service.
+func (s *OtelService) env() func(string) string {
+	if s == nil {
+		return os.Getenv
+	}
+
+	return envReader(s.getenv)
 }

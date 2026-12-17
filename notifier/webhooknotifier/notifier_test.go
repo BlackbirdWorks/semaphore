@@ -88,7 +88,7 @@ func runWebhookCase(t *testing.T, tt *webhookNotifierCase) {
 	}
 
 	if !tt.args.noMeta {
-		whNotifier.Meta = map[string]string{"hostname": "toto"}
+		whNotifier.Meta = map[string]string{metaHostnameKey: "toto"}
 	}
 
 	err := whNotifier.Notify(t.Context(), tt.args.diff)

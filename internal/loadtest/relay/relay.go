@@ -294,7 +294,10 @@ func (r *Relay) launch(cfg *bootstrap.Config, opts *Options, check func(context.
 
 	rounds := make(chan flagruntime.RoundResult, roundsBuffer)
 
+	host, _ := os.Hostname()
+
 	core, err := relaycore.New(ctx, cfg, &relaycore.Deps{
+		Hostname:   host,
 		Logger:     r.logger(),
 		Registerer: r.Metrics.Registry,
 		NewManager: r.newManager,

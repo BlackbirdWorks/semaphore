@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
@@ -167,7 +168,7 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 
 	now := e.Now
 	if now == nil {
-		now = time.Now
+		now = clock.Now
 	}
 
 	note, err := layout.EncodeRetentions(e.HourlyRetention, e.DailyRetention, e.LastUsedRetention, now())

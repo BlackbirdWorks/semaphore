@@ -1098,17 +1098,9 @@ func hookUpdated(from, to int) string {
 		`,"new_value":` + fmt.Sprintf(flag, to) + `}}}`
 }
 
-// hookCalls are the calls that the network received, by body, with the host name of the machine replaced.
+// hookCalls are the calls that the network received, by body.
 func hookCalls(network *memhttp.Net) []memhttp.Request {
-	host, err := os.Hostname()
-	if err != nil {
-		host = "unknown"
-	}
-
 	calls := network.Requests()
-	for i := range calls {
-		calls[i].Body = strings.Replace(calls[i].Body, `"hostname":"`+host+`"`, `"hostname":"host"`, 1)
-	}
 
 	slices.SortFunc(calls, func(a, b memhttp.Request) int { return strings.Compare(a.Body, b.Body) })
 

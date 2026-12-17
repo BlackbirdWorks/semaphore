@@ -4,6 +4,7 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,7 +46,7 @@ const (
 func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, string) {
 	t.Helper()
 
-	opentelemetry.ExportEnvironment(settings)
+	opentelemetry.ExportEnvironment(os.Getenv, settings)
 
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
 
@@ -85,7 +86,7 @@ func TestOtelService_Describe(t *testing.T) {
 	}{
 		{name: "off", wantReason: "no endpoint or exporter configured"},
 		{
-			name: "off by OTEL_SDK_DISABLED", env: map[string]string{envDisabled: "true", envEndpoint: unreachable},
+			name: "off by OTEL_SDK_DISABLED", env: map[string]string{envDisabled: trueValue, envEndpoint: unreachable},
 			wantReason: "OTEL_SDK_DISABLED=true",
 		},
 		{

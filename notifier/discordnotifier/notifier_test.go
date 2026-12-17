@@ -78,7 +78,7 @@ func runDiscordNotifyCases(t *testing.T, tests []discordNotifyCase) {
 				target = httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
 			}
 
-			c := discordnotifier.Notifier{DiscordWebhookURL: target}
+			c := discordnotifier.Notifier{DiscordWebhookURL: target, Hostname: testHostname}
 
 			err := c.Notify(t.Context(), tt.args.diff)
 
@@ -100,7 +100,7 @@ func runDiscordNotifyCases(t *testing.T, tests []discordNotifyCase) {
 			assert.Equal(t, tt.expected.signature, reqs[0].Header.Get("X-Hub-Signature-256"))
 
 			if tt.expected.bodyPath != "" {
-				hostname, _ := os.Hostname()
+				hostname := testHostname
 				content, readFileErr := os.ReadFile(tt.expected.bodyPath)
 				require.NoError(t, readFileErr)
 				assert.JSONEq(t, strings.ReplaceAll(string(content), "{{hostname}}", hostname), reqs[0].Body)

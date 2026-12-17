@@ -108,15 +108,40 @@ const (
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
+// Option changes how [New] builds the store; it is not part of the serialisable [Config].
+type Option func(*options)
+
+type options struct {
+	getenv func(string) string
+}
+
+// WithGetenv makes the check at the start read STORAGE_EMULATOR_HOST and the universe domain through getenv; nil
+// is the variables of the process. The library itself always reads the variables of the process.
+func WithGetenv(getenv func(string) string) Option {
+	return func(o *options) { o.getenv = getenv }
+}
+
+func applyOptions(setters []Option) options {
+	var settings options
+
+	for _, set := range setters {
+		set(&settings)
+	}
+
+	return settings
+}
+
 // New checks the setting and returns the store. ctx is used for the lookup of ambient credentials only; it
 // does not bound the life of the store.
-func New(ctx context.Context, cfg *Config) (*Store, error) {
+func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
+	settings := applyOptions(setters)
+
 	err := storekit.CheckCloudSetting(cfg.Bucket, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 
-	err = checkGoogleEnvironment(cfg.Endpoint)
+	err = checkGoogleEnvironment(settings.getenv, cfg.Endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -198,12 +223,16 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 // checkGoogleEnvironment refuses the variables that move the requests of the library to a host that the setting does
 // not name.
-func checkGoogleEnvironment(endpoint string) error {
-	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+
+	if getenv("STORAGE_EMULATOR_HOST") != "" {
 		return ErrCloudEmulatorEnv
 	}
 
-	universe := os.Getenv(universeDomainEnv)
+	universe := getenv(universeDomainEnv)
 	if endpoint == "" && universe != "" && universe != defaultUniverseDomain {
 		return ErrCloudUniverseEnv
 	}

@@ -255,7 +255,7 @@ func (c *Core) newEngine(
 			ObserverFor: func(connection string) resolver.Observer { return c.segObs.For(connection) },
 			Resolver:    resolverSettings(cfg),
 			LRU:         lruSettings(cfg),
-			Traced: deps.Tracing.Enabled() || opentelemetry.Enabled(&opentelemetry.Settings{
+			Traced: deps.Tracing.Enabled() || opentelemetry.Enabled(deps.Getenv, &opentelemetry.Settings{
 				OTLPEndpoint: cfg.Observability.Tracing.OTLPEndpoint,
 			}),
 			Tracing: deps.Tracing,
@@ -280,6 +280,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Usage:      c.usage,
 		UsageTicks: deps.UsageTicks,
 		Now:        deps.Now,
+		Hostname:   deps.Hostname,
 	})
 
 	_, err := c.events.Reload(ctx, events.SpecsFrom(cfg))

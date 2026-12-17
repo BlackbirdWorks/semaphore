@@ -48,7 +48,10 @@ type Notifier struct {
 	// scheme and the host of the URL only (its path is the secret).
 	HTTPClient        httpclient.HTTPClient
 	DiscordWebhookURL string
-	init              sync.Once
+	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
+	// at its start. Empty is the name that the operating system gives to the machine.
+	Hostname string
+	init     sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -73,7 +76,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		)
 	}
 
-	reqBody := convertToDiscordMessage(diff)
+	reqBody := convertToDiscordMessage(diff, c.hostname())
 
 	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
@@ -105,8 +108,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	return nil
 }
 
-func convertToDiscordMessage(diffCache notifier.DiffCache) discordMessage {
-	hostname, _ := os.Hostname()
+func convertToDiscordMessage(diffCache notifier.DiffCache, hostname string) discordMessage {
 	embeds := convertDeletedFlagsToDiscordEmbed(diffCache)
 	embeds = append(embeds, convertUpdatedFlagsToDiscordEmbed(diffCache)...)
 	embeds = append(embeds, convertAddedFlagsToDiscordEmbed(diffCache)...)
@@ -223,4 +225,15 @@ func fitTotalLength(embeds []embed) {
 
 		budget -= utf8.RuneCountInString(embeds[i].Description)
 	}
+}
+
+// hostname returns the machine name to send: the Hostname field, or the one of the operating system when it is empty.
+func (c *Notifier) hostname() string {
+	if c.Hostname != "" {
+		return c.Hostname
+	}
+
+	name, _ := os.Hostname()
+
+	return name
 }

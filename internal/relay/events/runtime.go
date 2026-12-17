@@ -44,6 +44,8 @@ type RuntimeConfig struct {
 	NotifierDrainContext DrainContextFunc
 	// Builder builds the exporters and notifiers.
 	Builder Builder
+	// Hostname is the name of the machine that the notifiers put in their messages and metadata.
+	Hostname string
 	// QueueSize, Workers and BatchSize size the event channel, the worker pool and its batches.
 	QueueSize int
 	Workers   int
@@ -64,6 +66,8 @@ type Runtime struct {
 	// readers are the readers of the usage stores of the exporters now running.
 	readers atomic.Pointer[usageReaders]
 	builder Builder
+	// hostname is the name of the machine, given to the notifiers that every reload builds.
+	hostname string
 	// checks are the startup checks of the exporters of the first reload, set before the runtime runs.
 	checks []connectcheck.Target
 	// reloadMu serialises the reloads.
@@ -73,8 +77,8 @@ type Runtime struct {
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	runtime := &Runtime{
-		builder: cfg.Builder,
-		logger:  nilguard.LoggerOrDiscard(cfg.Logger),
+		builder: cfg.Builder, hostname: cfg.Hostname,
+		logger: nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
 			Workers: cfg.Workers, BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
@@ -129,6 +133,8 @@ type ReloadReport struct {
 func (r *Runtime) Reload(
 	ctx context.Context, specs Specs,
 ) (ReloadReport, error) {
+	specs.Hostname = r.hostname
+
 	expDefs, expErr := r.builder.Exporters(ctx, specs)
 	notDefs, notErr := r.builder.Notifiers(ctx, specs)
 

@@ -319,7 +319,7 @@ func newDepsIn(t *testing.T, opts bootstrap.LoadOptions, bubble bool) (*relaycor
 
 	return &relaycore.Deps{
 		Scheduler: harness.sched, NoConnectionChecks: bubble,
-		Secrets: opts,
+		Secrets: opts, Hostname: "host",
 		NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager {
 			return harness.exports
 		},

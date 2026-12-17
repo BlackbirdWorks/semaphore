@@ -96,7 +96,10 @@ type Notifier struct {
 	EndpointURL string
 	// Optional: Secret used to sign your request body.
 	Secret string
-	init   sync.Once
+	// Hostname is the value of the "hostname" key of Meta when Meta has none; the relay gives it once at its start.
+	// Empty is the name that the operating system gives to the machine.
+	Hostname string
+	init     sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -161,7 +164,11 @@ func (c *Notifier) setup() {
 
 	// if no hostname provided we return the hostname of the current machine
 	if _, ok := c.Meta[hostnameKey]; !ok {
-		hostname, _ := os.Hostname()
+		hostname := c.Hostname
+		if hostname == "" {
+			hostname, _ = os.Hostname()
+		}
+
 		c.Meta[hostnameKey] = hostname
 	}
 }

@@ -26,6 +26,8 @@ type Specs struct {
 	Connections map[string]bootstrap.Connection
 	Exporters   map[string]bootstrap.Exporter
 	Notifiers   map[string]bootstrap.Notifier
+	// Hostname is the name of the machine that the notifiers put in their messages and metadata; the runtime sets it.
+	Hostname string
 }
 
 // SpecsFrom takes the sections of a bootstrap configuration.
