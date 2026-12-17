@@ -28,6 +28,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // errScriptExhausted is returned by a scripted transport that is asked for more requests than it has steps.
@@ -195,8 +196,8 @@ func testS3() *connection.S3Spec {
 		Region:   "us-east-1",
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFRFU1Q=")),
-			SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
+			AccessKeyID:     secret.New(testsecret.Decode("QUtJRFRFU1Q=")),
+			SecretAccessKey: secret.New(testsecret.Decode("c2VjcmV0LXRlc3Q=")),
 		},
 		Retry:     connection.Retry{MaxAttempts: 3, MaxBackoff: time.Millisecond},
 		Bucket:    "bucket",

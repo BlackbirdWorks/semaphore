@@ -76,7 +76,7 @@ func TestBuilder_MongoExporter(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			got, ok := built[0].Inner.Unseal().(*mongoexporter.Exporter)
+			got, ok := built[0].Inner.Reveal().(*mongoexporter.Exporter)
 			require.True(t, ok)
 
 			assert.Equal(t, tt.wantPrefix, got.KeyPrefix)

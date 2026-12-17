@@ -219,7 +219,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 // then the driver opens that many connections in the background at once. It is how a writer of another kind, such as
 // the usage exporter, gets a pool that is traced and limited the same way. The caller closes the pool.
 func NewPool(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
-	if !cfg.URI.IsSet() {
+	if cfg.URI.IsZero() {
 		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 

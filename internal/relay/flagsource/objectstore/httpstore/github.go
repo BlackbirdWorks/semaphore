@@ -86,13 +86,13 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		"/contents"
 
 	headers := HTTPHeaders{"X-GitHub-Api-Version": ghAPIVersion}
-	if cfg.Token.IsSet() {
+	if !cfg.Token.IsZero() {
 		headers["Authorization"] = "Bearer " + cfg.Token.Reveal()
 	}
 
 	var authorize func(context.Context, *http.Client) (string, error)
 
-	if cfg.AppID != 0 || cfg.InstallationID != 0 || cfg.AppPrivateKey.IsSet() {
+	if cfg.AppID != 0 || cfg.InstallationID != 0 || !cfg.AppPrivateKey.IsZero() {
 		var err error
 
 		authorize, err = cfg.appAuthorizer(strings.TrimRight(endpoint, "/"))
@@ -124,7 +124,7 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 // appAuthorizer checks that the token is not set next to the App settings, and that the App settings are whole. It
 // returns the source of the installation tokens.
 func (cfg *GitHubConfig) appAuthorizer(endpoint string) (func(context.Context, *http.Client) (string, error), error) {
-	if cfg.Token.IsSet() {
+	if !cfg.Token.IsZero() {
 		return nil, ErrGitHubAuth
 	}
 

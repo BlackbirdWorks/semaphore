@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // The types of events an exporter takes (the eventType of its entry).
@@ -124,7 +125,7 @@ type ReadOnlyFunc func() bool
 type ExporterDef struct {
 	// Inner is the engine exporter, without the wrapper that counts what it exports. It is sealed: it holds the
 	// secrets of the entry in clear.
-	Inner Sealed[exporter.Exporter]
+	Inner secret.Of[exporter.Exporter]
 	// Closer releases what the exporter holds (a client); the dispatcher calls it once, after the manager stopped. Nil
 	// for an exporter that holds nothing.
 	Closer io.Closer
@@ -303,12 +304,12 @@ func NewExporterDef(
 	cfg.Exporter = counter
 
 	return ExporterDef{
-		Name: name, Kind: kind, Identity: identity, Inner: Seal(exp), Config: cfg, Closer: closer,
+		Name: name, Kind: kind, Identity: identity, Inner: secret.Seal(exp), Config: cfg, Closer: closer,
 	}
 }
 
 // String implements [fmt.Stringer]: the name, the kind and the identity, never the exporter. A definition that
-// is printed by value shows no secret either: the exporter it holds is [Sealed].
+// is printed by value shows no secret either: the exporter it holds is [secret.Of].
 func (d *ExporterDef) String() string {
 	return fmt.Sprintf("ExporterDef{name=%s kind=%s identity=%.8s}", d.Name, d.Kind, d.Identity)
 }

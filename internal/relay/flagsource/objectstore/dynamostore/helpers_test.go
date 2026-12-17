@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
@@ -52,8 +53,8 @@ func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.O
 		Retry:    set.retry,
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret(key),
-			SecretAccessKey: connection.NewSecret(secretKey()),
+			AccessKeyID:     secret.New(key),
+			SecretAccessKey: secret.New(secretKey()),
 		},
 	}))
 

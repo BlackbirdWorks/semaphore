@@ -141,8 +141,8 @@ func TestSecret(t *testing.T) {
 
 	secret := storekit.NewSecret(content)
 
-	assert.True(t, secret.IsSet())
-	assert.False(t, storekit.NewSecret("").IsSet())
+	assert.False(t, secret.IsZero())
+	assert.True(t, storekit.NewSecret("").IsZero())
 	assert.Equal(t, content, secret.Reveal())
 
 	asJSON, err := jsonv2.Marshal(secret, jsonkit.Wire())

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
@@ -67,8 +68,8 @@ func TestDynamoDB_Store(t *testing.T) {
 				Region: "us-east-1", Endpoint: srv.URL(), Retry: connection.Retry{MaxAttempts: 1},
 				Credentials: connection.Credentials{
 					Type:            connection.CredentialsStatic,
-					AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJQVRFU1Q=")),
-					SecretAccessKey: connection.NewSecret(testsecret.Decode("c2VjcmV0")),
+					AccessKeyID:     secret.New(testsecret.Decode("QUtJQVRFU1Q=")),
+					SecretAccessKey: secret.New(testsecret.Decode("c2VjcmV0")),
 				},
 			}))
 

@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // ErrListeners is wrapped by the error of [SettingsFrom] when the listeners of the file are more than the server
@@ -222,7 +223,7 @@ func tlsSettings(listener *bootstrap.Listener, host string, secrets bootstrap.Lo
 
 // nonEmpty refuses a resolved secret that is empty or only white space. The error names the key and the variable,
 // never the value.
-func nonEmpty(key string, ref bootstrap.Secret, resolved bootstrap.ResolvedSecret) error {
+func nonEmpty(key string, ref bootstrap.Secret, resolved secret.Secret) error {
 	if strings.TrimSpace(resolved.Reveal()) != "" {
 		return nil
 	}

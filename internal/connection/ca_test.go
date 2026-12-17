@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 var errBundleGone = errors.New("the bundle file is gone")
@@ -397,8 +398,8 @@ func TestFactory_ConnectionsIgnoreTheProcessEnvironment(t *testing.T) {
 			env:  map[string]string{envProfile: missingProfile},
 			creds: connection.Credentials{
 				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
-				SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
+				AccessKeyID:     secret.New(testsecret.Decode("QUtJRFNQRUM=")),
+				SecretAccessKey: secret.New(testsecret.Decode("c3BlYw==")),
 			},
 			wantKeyID: "AKIDSPEC",
 		},
@@ -555,8 +556,8 @@ func TestFactory_ChainNeedsAValidProcessEnvironment(t *testing.T) {
 // [hermeticAWSEnvironment].
 func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 	staticCreds := connection.Credentials{
-		Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(testsecret.Decode("QUtJRFNQRUM=")),
-		SecretAccessKey: connection.NewSecret(testsecret.Decode("c3BlYw==")),
+		Type: connection.CredentialsStatic, AccessKeyID: secret.New(testsecret.Decode("QUtJRFNQRUM=")),
+		SecretAccessKey: secret.New(testsecret.Decode("c3BlYw==")),
 	}
 	tests := []struct {
 		name          string
@@ -746,10 +747,10 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 					Type:        connection.CredentialsAssumeRole,
 					RoleARN:     testRoleARN,
 					STSEndpoint: sts.URL,
-					AccessKeyID: connection.NewSecret(
+					AccessKeyID: secret.New(
 						testsecret.Decode("QUtJRFNSQw=="),
 					),
-					SecretAccessKey: connection.NewSecret(testsecret.Decode("c3Jj")),
+					SecretAccessKey: secret.New(testsecret.Decode("c3Jj")),
 				}
 
 				if tt.bundle != "none" {

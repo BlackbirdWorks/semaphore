@@ -71,7 +71,7 @@ func (cfg *GitLabConfig) StoreConfig() (*Config, error) {
 		url.PathEscape(cfg.RepositorySlug) + "/repository/files"
 
 	headers := HTTPHeaders{}
-	if cfg.Token.IsSet() {
+	if !cfg.Token.IsZero() {
 		headers[glTokenHeader] = cfg.Token.Reveal()
 	}
 

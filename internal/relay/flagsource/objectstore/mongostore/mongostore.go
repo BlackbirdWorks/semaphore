@@ -201,7 +201,7 @@ func connect(cfg *Config) (dialed, error) {
 		)
 	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
 		return dialed{}, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
-	case !cfg.URI.IsSet():
+	case cfg.URI.IsZero():
 		return dialed{}, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 
