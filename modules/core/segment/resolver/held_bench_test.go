@@ -2,7 +2,9 @@ package resolver_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -49,5 +51,38 @@ func BenchmarkResolverHeldVersusCache(b *testing.B) {
 				_ = res.Contains(ctx, lookups)
 			}
 		})
+	}
+}
+
+// BenchmarkResolverRefreshHeld reads a segment of 5000 members whole into the held set: the count, then every
+// member. It reports; it asserts nothing.
+func BenchmarkResolverRefreshHeld(b *testing.B) {
+	const members = 5000
+
+	ids := make([]string, members)
+	for i := range ids {
+		ids[i] = "member-" + strconv.Itoa(i)
+	}
+
+	store := newHeldStore(ids...)
+	clk := newStepClock()
+
+	res, err := resolver.New(store, &resolver.Options{
+		Now: clk.Now,
+		Segments: map[string]resolver.SegmentOptions{
+			heldSeg: {Hold: true, MaxEntries: members, Shards: 1},
+		},
+	})
+	require.NoError(b, err)
+
+	ctx := context.Background()
+
+	due := clk.Now()
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		due = due.Add(24 * time.Hour) // far past the hold period: every call reads the whole set
+		require.NoError(b, res.RefreshHeld(ctx, due, store, store))
 	}
 }

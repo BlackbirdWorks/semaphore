@@ -33,6 +33,18 @@ func TestMemberSetBuilder(t *testing.T) {
 	}
 }
 
+func TestNewMemberSetBuilder(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []int{-1, 0, 3} {
+		builder := segment.NewMemberSetBuilder(size)
+
+		assert.True(t, builder.Add("a"))
+		assert.False(t, builder.Add("a"))
+		assert.Equal(t, 1, builder.Build().Len(), "size %d is room, not a limit", size)
+	}
+}
+
 func collectSeq(seq func(func(string) bool)) []string {
 	var out []string
 
