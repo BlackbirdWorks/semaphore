@@ -2,8 +2,12 @@ package semaphore
 
 import (
 	"bytes"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
+	"io"
+	"strconv"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -23,9 +27,9 @@ func (e *tooManyEventsError) Error() string {
 	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
 }
 
-// Events is the list of events of a request. It counts the elements of the array before it decodes them, and
-// stops counting at the first element past the limit: a body of millions of tiny events never becomes millions of
-// events, and nothing of an array that is over the limit is decoded.
+// Events is the list of events of a request. It reads the array one element at a time and stops at the first element
+// past the limit: a body of millions of tiny events never becomes millions of events, and nothing of an array that is
+// over the limit is kept.
 type Events struct {
 	items []collectedEvent
 	// present says that the request had an array of events, empty or not.
@@ -33,23 +37,93 @@ type Events struct {
 	limit   int
 }
 
+// collectedEvent is one element of the events of a request, as the collector hands it to the flag set.
+type collectedEvent struct {
+	// feature is the feature event, nil for a tracking event and for an element that could not be converted.
+	feature *exporter.FeatureEvent
+	// tracking is the tracking event, nil for a feature event and for an element that could not be converted.
+	tracking *exporter.TrackingEvent
+	// flagKey is the value of the key "key" when it is a string, the flag the public flag set checks.
+	flagKey string
+	// millis is 1 when the creation date was in milliseconds.
+	millis int
+	// isTracking says that the element has the kind "tracking": it is a tracking event, or one that failed to convert.
+	isTracking bool
+}
+
+// sourceProviderCache is the source of an event that has none.
+const sourceProviderCache = "PROVIDER_CACHE"
+
+// featureWire is a feature event as it is sent: the creation date is read as a number whose fraction is cut off.
+type featureWire struct {
+	exporter.FeatureEvent
+
+	CreationDate float64 `json:"creationDate"`
+}
+
+// trackingWire is a tracking event as it is sent.
+type trackingWire struct {
+	exporter.TrackingEvent
+
+	CreationDate float64 `json:"creationDate"`
+}
+
+// errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
+var errEventsNotArray = errors.New("events must be an array")
+
+// notArray returns the error the decoder gives for a value that is read as a list of objects.
+func notArray(data []byte) error {
+	var list []map[string]any
+
+	err := jsonv2.Unmarshal(data, &list, jsonkit.Lenient())
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return errEventsNotArray
+}
+
 // UnmarshalJSON decodes a JSON array of objects, and refuses an array of more than the limit. The array has been
 // checked to be valid JSON by the decoder that calls it.
 func (b *Events) UnmarshalJSON(data []byte) error {
-	count, over := countElements(data, b.limit)
-	if over {
-		return &tooManyEventsError{limit: b.limit}
+	b.items, b.present = nil, false
+
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
+
+	kind := dec.PeekKind()
+	if kind == 'n' {
+		return nil
 	}
 
-	if count == 0 && !isArray(data) {
-		// null, or not an array: the generic decoder answers as it always did
-		return decodeOther(data)
+	if kind != '[' {
+		return notArray(data)
 	}
 
-	items, ok := scanEvents(bytes.TrimSpace(data), count)
-	if !ok {
-		// an element is not an object, or a number is out of range: the generic decoder says what it said
-		return decodeOther(data)
+	// the elements are counted before any is decoded: an array over the limit costs a pass over its tokens only
+	count, err := countEvents(data, b.limit)
+	if err != nil {
+		return err
+	}
+
+	_, err = dec.ReadToken()
+	if err != nil {
+		return fmt.Errorf("read events: %w", err)
+	}
+
+	items := make([]collectedEvent, 0, count)
+
+	for dec.PeekKind() != ']' {
+		raw, readErr := dec.ReadValue()
+		if readErr != nil {
+			return fmt.Errorf("read event: %w", readErr)
+		}
+
+		event, eventErr := decodeEvent(raw)
+		if eventErr != nil {
+			return fmt.Errorf("event %d: %w", len(items), eventErr)
+		}
+
+		items = append(items, event)
 	}
 
 	b.items, b.present = items, true
@@ -57,121 +131,126 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// decodeOther decodes the value as the generic decoder does, to get its refusal of a value that is not an array of
-// objects. A value that it takes is null, which is no events.
-func decodeOther(data []byte) error {
-	var generic []map[string]any
+// countEvents returns the number of elements of the array, and refuses one of more than limit: it stops at the first
+// element past the limit.
+func countEvents(data []byte, limit int) (int, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
 
-	err := jsonv2.Unmarshal(data, &generic, jsonkit.Lenient())
+	_, err := dec.ReadToken()
 	if err != nil {
-		return namedAsRequest(err)
+		return 0, fmt.Errorf("read events: %w", err)
 	}
 
-	if generic != nil {
-		return errEventsUndecodable
+	count := 0
+
+	for dec.PeekKind() != ']' {
+		if count >= limit {
+			return 0, &tooManyEventsError{limit: limit}
+		}
+
+		err = dec.SkipValue()
+		if err != nil {
+			return 0, fmt.Errorf("read event: %w", err)
+		}
+
+		count++
 	}
 
-	return nil
+	return count, nil
 }
 
-// isArray says whether the JSON value is an array.
-func isArray(data []byte) bool {
-	data = bytes.TrimSpace(data)
+// decodeEvent reads one element. The members are read first without their values being read: that refuses an element
+// that is not an object, and gives the kind and the flag key (the last of a key that is written twice). A number out of
+// range anywhere in the element refuses the request, as the decoder of GO Feature Flag does. A field of the wrong type
+// makes the event invalid (no feature, no tracking), which the handler counts.
+func decodeEvent(raw jsontext.Value) (collectedEvent, error) {
+	var (
+		event   collectedEvent
+		members map[string]jsontext.Value
+	)
 
-	return len(data) > 0 && data[0] == '['
-}
-
-// countElements returns the number of elements of the JSON array, and true when it holds more than limit (then the
-// count is not final: it stops at the first element past the limit). It reads the bytes once and allocates nothing. A
-// value that is not an array holds none.
-func countElements(data []byte, limit int) (int, bool) {
-	data = bytes.TrimSpace(data)
-	if len(data) < 2 || data[0] != '[' {
-		return 0, false
+	err := jsonv2.Unmarshal(raw, &members, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		return event, fmt.Errorf("%w", err)
 	}
 
-	var counter elementCounter
+	err = checkNumbers(raw)
+	if err != nil {
+		return event, err
+	}
 
-	for _, char := range data[1:] {
-		if counter.inString {
-			counter.stringChar(char)
+	var kind string
 
+	_ = jsonv2.Unmarshal(members["kind"], &kind)
+	_ = jsonv2.Unmarshal(members["key"], &event.flagKey)
+	event.isTracking = kind == "tracking"
+
+	if event.isTracking {
+		var wire trackingWire
+
+		if jsonv2.Unmarshal(raw, &wire, jsonkit.Lenient()) == nil {
+			tracking := wire.TrackingEvent
+			if date, ok := wholeDate(wire.CreationDate); ok {
+				tracking.CreationDate, event.millis = formatCreationDate(date)
+				event.tracking = &tracking
+			}
+		}
+
+		return event, nil
+	}
+
+	var wire featureWire
+
+	if jsonv2.Unmarshal(raw, &wire, jsonkit.Lenient()) == nil {
+		feature := wire.FeatureEvent
+		if feature.Source == "" {
+			feature.Source = sourceProviderCache
+		}
+
+		feature.CreationDate, event.millis = formatCreationDate(int64(wire.CreationDate))
+		event.feature = &feature
+	}
+
+	return event, nil
+}
+
+// maxWholeDate is 2^63, the first float64 that is no int64.
+const maxWholeDate = 1 << 63
+
+// checkNumbers refuses a value that has a number a float64 cannot hold.
+func checkNumbers(raw jsontext.Value) error {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
+
+	for {
+		token, err := dec.ReadToken()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return fmt.Errorf("read event: %w", err)
+		}
+
+		if token.Kind() != '0' {
 			continue
 		}
 
-		if char == ']' && counter.depth == 0 {
-			break
-		}
-
-		counter.structureChar(char)
-
-		if counter.elements > limit {
-			return counter.elements, true
+		_, parseErr := strconv.ParseFloat(token.String(), 64)
+		if errors.Is(parseErr, strconv.ErrRange) {
+			return fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
 		}
 	}
-
-	return counter.elements, false
 }
 
-// elementCounter is the state of the count of the elements of a JSON array: the depth of the nesting inside an
-// element, whether a string is open (and its last character was a backslash), and whether the current element was
-// counted already.
-type elementCounter struct {
-	elements int
-	depth    int
-	inString bool
-	escaped  bool
-	counted  bool
-}
-
-// stringChar moves the counter over a character inside a string.
-func (c *elementCounter) stringChar(char byte) {
-	switch {
-	case c.escaped:
-		c.escaped = false
-	case char == '\\':
-		c.escaped = true
-	case char == '"':
-		c.inString = false
-	}
-}
-
-// structureChar moves the counter over a character outside a string. The first character of an element, at the
-// depth of the array, counts it.
-func (c *elementCounter) structureChar(char byte) {
-	switch char {
-	case ' ', '\t', '\r', '\n':
-		return
-	case ',':
-		if c.depth == 0 {
-			c.counted = false
-		}
-
-		return
-	case ']', '}':
-		c.depth--
-
-		return
+// wholeDate converts a creation date of a tracking event, which must be a whole number.
+func wholeDate(number float64) (int64, bool) {
+	if number <= -maxWholeDate || number >= maxWholeDate {
+		return 0, false
 	}
 
-	if c.depth == 0 && !c.counted {
-		c.counted = true
-		c.elements++
-	}
+	date := int64(number)
 
-	switch char {
-	case '"':
-		c.inString = true
-	case '[', '{':
-		c.depth++
-	}
-}
-
-// namedAsRequest returns the error of a value of the events as the decoder words it. The decoder of the whole request
-// puts the path of the events in front of the one of the value, so the text of a refusal is the one of the whole
-// request.
-func namedAsRequest(err error) error {
-	return fmt.Errorf("%w", err)
+	return date, float64(date) == number
 }
 
 // CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name

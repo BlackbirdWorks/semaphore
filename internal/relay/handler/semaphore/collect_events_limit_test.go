@@ -28,8 +28,8 @@ const (
 	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal JSON "
 	// inEvents is the start of the message about an event that is not an object, and intoMap its end: encoding/json/v2
 	// names the array of the events, then the value, and the position of the value in the array.
-	inEvents = "array into Go semaphore.Events within \"/events\": json: cannot unmarshal JSON "
-	intoMap  = " into Go map[string]interface {}"
+	inEvents = "array into Go semaphore.Events within \"/events\": "
+	intoMap  = " into Go map[string]jsontext.Value"
 	// ofList is the end of the message of a value that is not an array.
 	ofList = " into Go []map[string]interface {}"
 	// tooManyPrefix is the start of the message of a request over the limit.
@@ -150,17 +150,17 @@ func TestCollectEvalData_Handle(t *testing.T) {
 		{
 			name: "the refusal names the position: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + inEvents + "number" + intoMap + ` within "/0"`,
+			wantMessage: unmarshalText + inEvents + `event 0: json: cannot unmarshal JSON number` + intoMap,
 		},
 		{
 			name: "the refusal names the position: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + inEvents + "string" + intoMap + ` within "/0"`,
+			wantMessage: unmarshalText + inEvents + `event 0: json: cannot unmarshal JSON string` + intoMap,
 		},
 		{
 			name: "the refusal names the position: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + inEvents + "array" + intoMap + ` within "/0"`,
+			wantMessage: unmarshalText + inEvents + `event 0: json: cannot unmarshal JSON array` + intoMap,
 		},
 		{
 			name:        "the refusal names the position: a bool as the second event",
@@ -168,7 +168,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			body:        `{"events":[{"a":1},true]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + inEvents + "boolean" + intoMap + ` within "/1"`,
+			wantMessage: unmarshalText + inEvents + `event 1: json: cannot unmarshal JSON boolean` + intoMap,
 		},
 		{
 			name:        "the refusal names the position: a number as the events",
@@ -200,7 +200,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			body:        `{"meta":5,"events":[]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "number" + intoMap + ` within "/meta"`,
+			wantMessage: unmarshalText + "number" + " into Go map[string]interface {}" + ` within "/meta"`,
 		},
 		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
