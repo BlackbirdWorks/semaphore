@@ -1,8 +1,8 @@
 package evalcore_test
 
 import (
-	"strings"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"

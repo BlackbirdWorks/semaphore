@@ -145,7 +145,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		_ = table.WriteByte(':')
 		_, _ = table.Write(flagJSON)
 
-		hashes[key] = evalcore.Hash(string(flagJSON))
+		hashes[key] = evalcore.HashBytes(flagJSON)
 		sums[key] = hashBytes(flagJSON)
 		plain[key] = sums[key]
 
@@ -158,12 +158,11 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 
 	_ = table.WriteByte('}')
 
-	whole := table.String()
 	if len(sigs) > 0 {
-		whole += "#" + strconv.FormatUint(sigsHash(sigs), 16)
+		_, _ = table.WriteString("#" + strconv.FormatUint(sigsHash(sigs), 16))
 	}
 
-	return &changeMemo{change: FlagChange{Hash: evalcore.Hash(whole), Flags: hashes}, sums: sums, plain: plain}
+	return &changeMemo{change: FlagChange{Hash: evalcore.HashBytes(table.Bytes()), Flags: hashes}, sums: sums, plain: plain}
 }
 
 // ChangeBody returns the body that the flag change endpoint sends for this flag set: the JSON document
