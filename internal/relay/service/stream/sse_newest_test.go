@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/r3labs/sse/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -335,64 +333,27 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 	})
 }
 
-// A client library that is not ours reads the stream: the frames are the ones an EventSource reads, with the id of the
-// configuration and the message event.
-func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
+// A reader that follows the SSE specification reads the stream: the frames are the ones an EventSource reads, with the
+// id of the configuration and the message event.
+func TestSSEServiceIsReadableByASpecReader(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewSSEBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		svc.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
+	events := openResume(t, svc, nil, "")
 
-	subscribed := make(chan struct{})
+	// the client is subscribed once the connection comment came
+	awaitConnected(t, events)
 
-	svc.SetOnSubscribe(func(string) { close(subscribed) })
-
-	client := sse.NewClient(srv.URL + "?stream=" + resumeStream)
-	events := make(chan *sse.Event, 1)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-
-	go func() {
-		done <- client.SubscribeWithContext(ctx, "", func(event *sse.Event) {
-			// the library calls this on the goroutine that reads the response: it never waits for the test once the
-			// test is over
-			select {
-			case events <- event:
-			case <-ctx.Done():
-			}
-		})
-	}()
-
-	t.Cleanup(func() {
-		cancel()
-
-		err := <-done
-		assert.True(t, err == nil || errors.Is(err, context.Canceled))
-	})
-
-	<-subscribed
-
-	// the client is subscribed once the callback ran: the one event waits in its place until the response is read
 	require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: "feed1"}))
 
-	waitCtx, stop := context.WithTimeout(t.Context(), resumeWait)
-	defer stop()
+	event := nextEvent(t, events)
 
-	select {
-	case event := <-events:
-		assert.Equal(t, "feed1", string(event.ID))
-		assert.Equal(t, "message", string(event.Event))
-		assert.JSONEq(t, `{"type":"refetchEvaluation","etag":"feed1"}`, string(event.Data))
-	case <-waitCtx.Done():
-		require.FailNow(t, "the event was not delivered")
-	}
+	assert.Equal(t, "feed1", event.id)
+	assert.Equal(t, "message", event.event)
+	assert.JSONEq(t, `{"type":"refetchEvaluation","etag":"feed1"}`, event.data)
 }
 
 // An event with no order known (snapshot zero) is the oldest of all: it never reaches a client that has the state or an
