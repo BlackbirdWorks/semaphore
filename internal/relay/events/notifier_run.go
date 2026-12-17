@@ -151,7 +151,7 @@ func (r *notifierRun) call(ctx context.Context, change flagruntime.Change) {
 	var err error
 
 	panicErr := panicguard.Call(ctx, "notifier "+r.def.Name, func() {
-		err = r.def.Notifier.Unseal().Notify(ctx, change.Diff)
+		err = r.def.Notifier.Reveal().Notify(ctx, change.Diff)
 	})
 	if panicErr != nil {
 		r.name.panics.Add(1)

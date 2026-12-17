@@ -3,7 +3,7 @@ package bootstrap
 import (
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 // mongoKeySuffix ends the key of a flag set of a mongodb connection: the collection is the key without it.
@@ -69,7 +69,7 @@ func (m *MongoDBConnection) validate(val *validator, path string) {
 	switch {
 	case m.Database == "":
 		val.fail(path+".database", ErrMissingValue)
-	case !storekit.ValidMongoDatabase(m.Database):
+	case !storename.ValidMongoDatabase(m.Database):
 		val.failf(path+".database", ErrInvalidValue, "expected a MongoDB database name")
 	}
 }
@@ -81,7 +81,7 @@ func (m *MongoDBConnection) keyProblem(key string) string {
 	switch {
 	case !found:
 		return "expected <collection>" + mongoKeySuffix + ": a mongodb connection reads one collection as a .json flag file"
-	case !storekit.ValidMongoCollection(m.Database, name):
+	case !storename.ValidMongoCollection(m.Database, name):
 		return "the collection is not a valid MongoDB collection name"
 	}
 

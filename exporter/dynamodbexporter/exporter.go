@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -117,7 +118,7 @@ func (*Exporter) IsBulk() bool { return true }
 // CheckTable reports whether name (the default for an empty one) is a table name that DynamoDB accepts. The error is
 // [ErrInvalidTable].
 func CheckTable(name string) error {
-	if !storekit.ValidDynamoTable(cmp.Or(name, DefaultTable)) {
+	if !storename.ValidDynamoTable(cmp.Or(name, DefaultTable)) {
 		return ErrInvalidTable
 	}
 

@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 )
 
 // RedactedValue is what every secret prints instead of its content.
-const RedactedValue = slogkit.RedactedValue
+const RedactedValue = secret.Redacted
 
 type secretKind uint8
 
@@ -183,45 +183,6 @@ func secretSchema(allowScalar bool) *jsonschema.Schema {
 	return &jsonschema.Schema{OneOf: []*jsonschema.Schema{{Type: jsonString, MinLength: new(uint64(1))}, ref}}
 }
 
-// ResolvedSecret is the value of a [Secret] once read from the environment or a file. It prints the marker with
-// every verb and encoder: the content is only reachable through [ResolvedSecret.Reveal].
-type ResolvedSecret struct {
-	value string
-}
-
-// Reveal returns the content. Pass it to the client that needs it and never log it.
-func (r ResolvedSecret) Reveal() string { return r.value }
-
-// String implements [fmt.Stringer].
-func (ResolvedSecret) String() string { return RedactedValue }
-
-// GoString implements [fmt.GoStringer].
-func (ResolvedSecret) GoString() string { return RedactedValue }
-
-// Format implements [fmt.Formatter] so that no verb prints the content.
-func (ResolvedSecret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(RedactedValue)) }
-
-// MarshalText implements [encoding.TextMarshaler].
-func (ResolvedSecret) MarshalText() ([]byte, error) { //nolint:unparam // encoding.TextMarshaler signature
-	return []byte(RedactedValue), nil
-}
-
-// MarshalJSON implements [json.Marshaler].
-func (ResolvedSecret) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(RedactedValue, jsonkit.Wire())
-	if err != nil {
-		return nil, fmt.Errorf("marshal secret: %w", err)
-	}
-
-	return out, nil
-}
-
-// MarshalYAML implements [yaml.Marshaler].
-func (ResolvedSecret) MarshalYAML() (any, error) { return RedactedValue, nil }
-
-// LogValue implements [slog.LogValuer].
-func (ResolvedSecret) LogValue() slog.Value { return slog.StringValue(RedactedValue) }
-
 // EnvName is the name of the environment variable of a fromEnv or fromEnvB64 reference, and false for any other
 // secret.
 func (s Secret) EnvName() (string, bool) {
@@ -229,53 +190,53 @@ func (s Secret) EnvName() (string, bool) {
 }
 
 // Resolve reads the value of the secret through the injected environment and file readers.
-func (s Secret) Resolve(opts LoadOptions) (ResolvedSecret, error) {
+func (s Secret) Resolve(opts LoadOptions) (secret.Secret, error) {
 	switch s.kind {
 	case secretInline:
-		return ResolvedSecret{value: s.value}, nil
+		return secret.New(s.value), nil
 	case secretFromEnv:
 		if opts.LookupEnv != nil {
 			if v, ok := opts.LookupEnv(s.value); ok {
-				return ResolvedSecret{value: v}, nil
+				return secret.New(v), nil
 			}
 		}
 
-		return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
+		return secret.Secret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
 	case secretFromEnvB64:
 		return s.resolveB64(opts)
 	case secretFromFile:
 		if opts.ReadFile == nil {
-			return ResolvedSecret{}, fmt.Errorf("%w: %w", ErrSecretUnresolved, ErrNoReader)
+			return secret.Secret{}, fmt.Errorf("%w: %w", ErrSecretUnresolved, ErrNoReader)
 		}
 
 		b, err := opts.ReadFile(s.value)
 		if err != nil {
-			return ResolvedSecret{}, fmt.Errorf("%w: file %s: %w", ErrSecretUnresolved, s.value, err)
+			return secret.Secret{}, fmt.Errorf("%w: file %s: %w", ErrSecretUnresolved, s.value, err)
 		}
 
-		return ResolvedSecret{value: strings.TrimRight(string(b), "\r\n")}, nil
+		return secret.New(strings.TrimRight(string(b), "\r\n")), nil
 	case secretUnset:
 	}
 
-	return ResolvedSecret{}, fmt.Errorf("%w: not set", ErrSecretUnresolved)
+	return secret.Secret{}, fmt.Errorf("%w: not set", ErrSecretUnresolved)
 }
 
 // resolveB64 reads the variable and decodes it. A value that does not decode is an error that names the variable and
 // carries nothing of the value, not even what the decoder says about it.
-func (s Secret) resolveB64(opts LoadOptions) (ResolvedSecret, error) {
+func (s Secret) resolveB64(opts LoadOptions) (secret.Secret, error) {
 	if opts.LookupEnv != nil {
 		if v, ok := opts.LookupEnv(s.value); ok {
 			decoded, err := decodeBase64(v)
 			if err != nil {
-				return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not valid base64",
+				return secret.Secret{}, fmt.Errorf("%w: environment variable %s is not valid base64",
 					ErrSecretUnresolved, s.value)
 			}
 
-			return ResolvedSecret{value: decoded}, nil
+			return secret.New(decoded), nil
 		}
 	}
 
-	return ResolvedSecret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
+	return secret.Secret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
 }
 
 const (

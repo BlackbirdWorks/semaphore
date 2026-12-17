@@ -123,7 +123,7 @@ func TestBuilder_PostgresReader(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			writer, ok := built[0].Inner.Unseal().(*postgresexporter.Exporter)
+			writer, ok := built[0].Inner.Reveal().(*postgresexporter.Exporter)
 			require.True(t, ok)
 			assert.Equal(t, tt.wantPrefix, writer.TablePrefix)
 
@@ -190,7 +190,7 @@ func TestBuilder_MongoReader(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			writer, ok := built[0].Inner.Unseal().(*mongoexporter.Exporter)
+			writer, ok := built[0].Inner.Reveal().(*mongoexporter.Exporter)
 			require.True(t, ok)
 			assert.Equal(t, tt.wantPrefix, writer.KeyPrefix)
 

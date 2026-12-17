@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -40,7 +40,7 @@ type tables struct {
 }
 
 // tablesOf checks the prefix (the default for an empty one) and quotes the names of the two tables. A name is quoted
-// as an identifier by the driver after [storekit.ValidPostgresIdentifier] accepted it: no other text of the setting
+// as an identifier by the driver after [storename.ValidPostgresIdentifier] accepted it: no other text of the setting
 // enters a statement.
 func tablesOf(prefix string) (tables, error) {
 	if prefix == "" {
@@ -48,7 +48,7 @@ func tablesOf(prefix string) (tables, error) {
 	}
 
 	buckets, last := prefix+bucketsSuffix, prefix+lastSuffix
-	if !storekit.ValidPostgresIdentifier(buckets) || !storekit.ValidPostgresIdentifier(last) {
+	if !storename.ValidPostgresIdentifier(buckets) || !storename.ValidPostgresIdentifier(last) {
 		return tables{}, ErrInvalidTablePrefix
 	}
 

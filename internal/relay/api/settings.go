@@ -5,9 +5,9 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
-	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // ServerMode is the mode the server runs in.
@@ -30,8 +30,8 @@ type TLS struct {
 	// Now is the clock of the reload interval, [clock.Now] when nil.
 	Now func() time.Time
 	// KeyPEM is the PEM private key given as a secret (the env form), CertPEM the certificate chain that goes with it.
-	// The key never prints: it is a [bootstrap.ResolvedSecret].
-	KeyPEM bootstrap.ResolvedSecret
+	// The key never prints: it is a [secret.Secret].
+	KeyPEM secret.Secret
 	// BindHost is the host of the address of the listener, a name of a generated certificate when it is an IP address.
 	BindHost string
 	// CertPEM is the PEM certificate chain of the env form.

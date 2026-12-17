@@ -19,9 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -305,7 +305,7 @@ func TestBuilder_DynamoDBExporter_UnreachableEndpoint(t *testing.T) {
 	}
 }
 
-// The table-name rule exists in the bootstrap and the exporter (storekit.ValidDynamoTable) and, because the public
+// The table-name rule exists in the bootstrap and the exporter (storename.ValidDynamoTable) and, because the public
 // usage packages cannot import internal ones, as a copy in the reader adapter: one list of names runs through all of
 // them and they must agree.
 func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
@@ -338,7 +338,7 @@ func TestDynamoTableName_AllCopiesAgree(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want := storekit.ValidDynamoTable(tt.in)
+			want := storename.ValidDynamoTable(tt.in)
 
 			_, newErr := dynamodbstore.New((*dynamodb.Client)(nil), dynamodbstore.WithTable(tt.in))
 			assert.Equal(t, want, newErr == nil, "the adapter")

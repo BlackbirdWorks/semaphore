@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 func assumeBase(spec *connection.S3Spec) {
@@ -18,8 +19,8 @@ func assumeBase(spec *connection.S3Spec) {
 		SessionName:     "s",
 		ExternalID:      "e",
 		STSEndpoint:     "http://sts.base",
-		AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJREJBU0U=")),
-		SecretAccessKey: connection.NewSecret(testsecret.Decode("YmFzZS1zZWNyZXQ=")),
+		AccessKeyID:     secret.New(testsecret.Decode("QUtJREJBU0U=")),
+		SecretAccessKey: secret.New(testsecret.Decode("YmFzZS1zZWNyZXQ=")),
 	}
 }
 
@@ -61,19 +62,19 @@ func TestIdentity_EachFieldChangesIt(t *testing.T) {
 		{
 			name: "static access key id",
 			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.AccessKeyID = connection.NewSecret(testsecret.Decode("QUtJRE9USEVS"))
+				spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRE9USEVS"))
 			},
 		},
 		{
 			name: "static secret access key",
 			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.SecretAccessKey = connection.NewSecret(testsecret.Decode("YW5vdGhlci1zZWNyZXQ="))
+				spec.Credentials.SecretAccessKey = secret.New(testsecret.Decode("YW5vdGhlci1zZWNyZXQ="))
 			},
 		},
 		{
 			name: "static session token",
 			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.SessionToken = connection.NewSecret(testsecret.Decode("dG9r"))
+				spec.Credentials.SessionToken = secret.New(testsecret.Decode("dG9r"))
 			},
 		},
 		{
@@ -99,18 +100,18 @@ func TestIdentity_EachFieldChangesIt(t *testing.T) {
 			name: "assume source key",
 			base: assumeBase,
 			mut: func(spec *connection.S3Spec) {
-				spec.Credentials.AccessKeyID = connection.NewSecret(testsecret.Decode("QUtJRFg="))
+				spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRFg="))
 			},
 		},
 		{
 			name: "assume source secret",
 			base: assumeBase,
-			mut:  func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = connection.NewSecret("x") },
+			mut:  func(spec *connection.S3Spec) { spec.Credentials.SecretAccessKey = secret.New("x") },
 		},
 		{
 			name: "assume source token",
 			base: assumeBase,
-			mut:  func(spec *connection.S3Spec) { spec.Credentials.SessionToken = connection.NewSecret("x") },
+			mut:  func(spec *connection.S3Spec) { spec.Credentials.SessionToken = secret.New("x") },
 		},
 		{
 			name: "web role arn",
@@ -185,9 +186,9 @@ func TestIdentity_Stability(t *testing.T) {
 			b: other(func(spec *connection.S3Spec) {
 				spec.Credentials = connection.Credentials{
 					Type:            connection.CredentialsChain,
-					AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRExFRlQ=")),
-					SecretAccessKey: connection.NewSecret(testsecret.Decode("bGVmdA==")),
-					SessionToken:    connection.NewSecret("t"),
+					AccessKeyID:     secret.New(testsecret.Decode("QUtJRExFRlQ=")),
+					SecretAccessKey: secret.New(testsecret.Decode("bGVmdA==")),
+					SessionToken:    secret.New("t"),
 					RoleARN:         "arn:left",
 					SessionName:     "s",
 					ExternalID:      "e",
@@ -212,7 +213,7 @@ func TestIdentity_Stability(t *testing.T) {
 			a:    other(webBase),
 			b: other(func(spec *connection.S3Spec) {
 				webBase(spec)
-				spec.Credentials.AccessKeyID = connection.NewSecret(testsecret.Decode("QUtJRExFRlQ="))
+				spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRExFRlQ="))
 				spec.Credentials.ExternalID = "e"
 			}),
 			want: true,
@@ -259,16 +260,16 @@ func TestIdentity_NeverContainsASecret(t *testing.T) {
 	t.Parallel()
 
 	s := other(func(spec *connection.S3Spec) {
-		spec.Credentials.AccessKeyID = connection.NewSecret(testsecret.Decode("QUtJRENMRUFSVEVYVA=="))
-		spec.Credentials.SecretAccessKey = connection.NewSecret(testsecret.Decode("U0VDUkVUQ0xFQVJURVhU"))
-		spec.Credentials.SessionToken = connection.NewSecret(testsecret.Decode("VE9LRU5DTEVBUlRFWFQ="))
+		spec.Credentials.AccessKeyID = secret.New(testsecret.Decode("QUtJRENMRUFSVEVYVA=="))
+		spec.Credentials.SecretAccessKey = secret.New(testsecret.Decode("U0VDUkVUQ0xFQVJURVhU"))
+		spec.Credentials.SessionToken = secret.New(testsecret.Decode("VE9LRU5DTEVBUlRFWFQ="))
 	})
 	id := s.Identity()
 
 	require.NotEmpty(t, id)
 
-	for _, secret := range []string{"AKIDCLEARTEXT", "SECRETCLEARTEXT", "TOKENCLEARTEXT"} {
-		assert.NotContains(t, id, secret)
+	for _, plain := range []string{"AKIDCLEARTEXT", "SECRETCLEARTEXT", "TOKENCLEARTEXT"} {
+		assert.NotContains(t, id, plain)
 	}
 
 	assert.Regexp(t, `^[0-9a-f]{64}$`, id)

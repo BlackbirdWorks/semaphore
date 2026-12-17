@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 func TestStatusResult(t *testing.T) {
@@ -140,8 +141,8 @@ func TestSecret(t *testing.T) {
 
 	secret := storekit.NewSecret(content)
 
-	assert.True(t, secret.IsSet())
-	assert.False(t, storekit.NewSecret("").IsSet())
+	assert.False(t, secret.IsZero())
+	assert.True(t, storekit.NewSecret("").IsZero())
 	assert.Equal(t, content, secret.Reveal())
 
 	asJSON, err := jsonv2.Marshal(secret, jsonkit.Wire())
@@ -467,125 +468,8 @@ func TestRetryAfter(t *testing.T) {
 	}
 }
 
-// mongoTeam is the database of the collection rows.
-const mongoTeam = "team"
-
-func TestValidMongoDatabase(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		in   string
-		want bool
-	}{
-		{name: "a plain name", in: "flags", want: true},
-		{name: "digits, dash and underscore", in: "team-1_flags", want: true},
-		{name: "the longest name", in: strings.Repeat("a", storekit.MaxMongoDatabase), want: true},
-		{name: "one byte too long", in: strings.Repeat("a", storekit.MaxMongoDatabase+1)},
-		{name: "no name", in: ""},
-		{name: "a dot", in: "a.b"},
-		{name: "a space", in: "a b"},
-		{name: "slash in the name", in: "a/b/c"},
-		{name: "a backslash", in: `a\b`},
-		{name: "a dollar", in: "a$b"},
-		{name: "a double quote", in: `a"b`},
-		{name: "a star", in: "a*b"},
-		{name: "an angle bracket", in: "a<b"},
-		{name: "a colon", in: "a:b"},
-		{name: "a pipe", in: "a|b"},
-		{name: "a question mark", in: "a?b"},
-		{name: "control byte", in: "a\x01b"},
-		{name: "a NUL", in: "a\x00b"},
-	}
-
-	for _, tcase := range tests {
-		t.Run(tcase.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tcase.want, storekit.ValidMongoDatabase(tcase.in))
-		})
-	}
-}
-
-func TestValidMongoCollection(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		database string
-		in       string
-		want     bool
-	}{
-		{name: "a plain name", database: mongoTeam, in: "checkout", want: true},
-		{name: "a dotted name", database: mongoTeam, in: "team.flags", want: true},
-		{
-			name:     "the longest namespace",
-			database: "db",
-			in:       strings.Repeat("c", storekit.MaxMongoNamespace-3),
-			want:     true,
-		},
-		{name: "one byte over the namespace", database: "db", in: strings.Repeat("c", storekit.MaxMongoNamespace-2)},
-		{name: "no name", database: mongoTeam, in: ""},
-		{name: "a dollar", database: mongoTeam, in: "a$b"},
-		{name: "slash in the name", database: mongoTeam, in: "a/b/c"},
-		{name: "a backslash", database: mongoTeam, in: `a\b`},
-		{name: "control byte", database: mongoTeam, in: "a\tb"},
-		{name: "the system namespace", database: mongoTeam, in: "system.users"},
-		{name: "a name that only starts like it", database: mongoTeam, in: "systems", want: true},
-	}
-
-	for _, tcase := range tests {
-		t.Run(tcase.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tcase.want, storekit.ValidMongoCollection(tcase.database, tcase.in))
-		})
-	}
-}
-
 // pgTable is the table of the rows of the PostgreSQL names.
 const pgTable = "things"
-
-func TestValidPostgresIdentifier(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		in   string
-		want bool
-	}{
-		{name: "a lower case name", in: pgTable, want: true},
-		{name: "mixed case, digits, underscore and dollar", in: "_Team_1$flags", want: true},
-		{name: "a name that starts with a digit", in: "1flags", want: true},
-		{name: "a dash", in: "my-flags", want: true},
-		{name: "a space in the name", in: "my flags", want: true},
-		{name: "a double quote", in: `a"b`, want: true},
-		{name: "a single quote", in: "a'b", want: true},
-		{name: "a statement", in: "flags; DROP TABLE x --", want: true},
-		{name: "a dot in the name", in: "a.c", want: true},
-		{name: "unicode letters", in: "th\u00e4ngs", want: true},
-		{name: "a newline", in: "a\vb", want: true},
-		{name: "the longest name", in: strings.Repeat("a", storekit.MaxPostgresIdentifier), want: true},
-		{
-			name: "the longest name in unicode",
-			in:   strings.Repeat("\u00e4", storekit.MaxPostgresIdentifier/2),
-			want: true,
-		},
-		{name: "one byte too long", in: strings.Repeat("a", storekit.MaxPostgresIdentifier+1)},
-		{name: "a name of unicode over the bytes", in: strings.Repeat("\u00e4", storekit.MaxPostgresIdentifier/2+1)},
-		{name: "an empty name", in: ""},
-		{name: "a NUL", in: "a\x00b"},
-		{name: "invalid UTF-8", in: "a\xffb"},
-	}
-
-	for _, tcase := range tests {
-		t.Run(tcase.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tcase.want, storekit.ValidPostgresIdentifier(tcase.in))
-		})
-	}
-}
 
 func TestParsePostgresKey(t *testing.T) {
 	t.Parallel()
@@ -634,8 +518,8 @@ func TestParsePostgresKey(t *testing.T) {
 		{name: "invalid UTF-8 in the table", key: "th\xffings.json"},
 		{name: "a control character in the flag set", key: "things/a\x00b.json"},
 		{name: "invalid UTF-8 in the flag set", key: "things/\xff.json"},
-		{name: "a table too long", key: strings.Repeat("t", storekit.MaxPostgresIdentifier+1) + ".json"},
-		{name: "a schema too long", key: strings.Repeat("t", storekit.MaxPostgresIdentifier+1) + ".things.json"},
+		{name: "a table too long", key: strings.Repeat("t", storename.MaxPostgresIdentifier+1) + ".json"},
+		{name: "a schema too long", key: strings.Repeat("t", storename.MaxPostgresIdentifier+1) + ".things.json"},
 	}
 
 	for _, tcase := range tests {

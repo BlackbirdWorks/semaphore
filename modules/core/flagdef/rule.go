@@ -97,7 +97,8 @@ type Rule struct {
 	// loaded, to find the evaluator of the query without hashing it for every evaluation.
 	// It is derived data: it is never read from or written to a configuration. It is exported
 	// only because the notifier compares flags with cmp.Equal, which rejects unexported
-	// fields; flags with the same queries have the same hash, so it does not make flags differ.
+	// fields. The hash is seeded by the Service that computed it and only leads to the evaluator of that Service, so it
+	// never leaves the process and the comparison of flags leaves it out, as it does Resolved.
 	QueryHash uint64 `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 }
 

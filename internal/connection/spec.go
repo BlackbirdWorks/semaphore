@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 const fieldCredentials = "credentials"
@@ -58,15 +60,15 @@ const (
 	CredentialsWebIdentity CredentialsType = "webIdentity"
 )
 
-// Credentials holds the credentials settings of a connection. Secret material is already resolved.
+// Credentials holds the credentials settings of a connection. secret.Secret material is already resolved.
 type Credentials struct {
 	// Type defaults to chain.
 	Type CredentialsType `json:"type"`
 	// AccessKeyID, SecretAccessKey and SessionToken are the static credentials (SessionToken is optional).
 	// With assumeRole they are the source credentials; without them the chain is the source.
-	AccessKeyID     Secret `json:"accessKeyId"`
-	SecretAccessKey Secret `json:"secretAccessKey"`
-	SessionToken    Secret `json:"sessionToken"`
+	AccessKeyID     secret.Secret `json:"accessKeyId"`
+	SecretAccessKey secret.Secret `json:"secretAccessKey"`
+	SessionToken    secret.Secret `json:"sessionToken"`
 	// RoleARN is the role of assumeRole and webIdentity.
 	RoleARN string `json:"roleArn"`
 	// SessionName is the role session name (assumeRole, webIdentity); optional.
@@ -400,7 +402,7 @@ func (f *fingerprint) str(key, value string) {
 	_, _ = fmt.Fprintf(f.h, "%d:%s=%d:%s;", len(key), key, len(value), value)
 }
 
-func (f *fingerprint) secret(key string, value Secret) {
+func (f *fingerprint) secret(key string, value secret.Secret) {
 	if value.IsZero() {
 		f.str(key, "")
 

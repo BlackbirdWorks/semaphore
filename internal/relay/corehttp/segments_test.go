@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -48,13 +49,7 @@ beta-flag:
 func deadConnection(tb testing.TB) string {
 	tb.Helper()
 
-	var lc net.ListenConfig
-
-	listener, err := lc.Listen(tb.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(tb, err)
-
-	address := listener.Addr().String()
-	require.NoError(tb, listener.Close())
+	address := testhelpers.RefusedAddr(tb)
 
 	return "  audiences: {type: redis, addresses: [\"" + address + "\"]}\n"
 }

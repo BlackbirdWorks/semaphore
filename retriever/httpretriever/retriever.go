@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -188,21 +189,13 @@ func (r *Retriever) rootCAs() (*x509.CertPool, error) {
 		return nil, nil
 	}
 
-	rootCAs, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, fmt.Errorf("loading the system certificate pool: %w", err)
-	}
-
-	if rootCAs == nil {
-		rootCAs = x509.NewCertPool()
-	}
-
 	caCert, err := os.ReadFile(r.CACertPath)
 	if err != nil {
 		return nil, fmt.Errorf("reading the CA certificate: %w", err)
 	}
 
-	if !rootCAs.AppendCertsFromPEM(caCert) {
+	rootCAs, err := tlsroots.Pool(caCert)
+	if err != nil {
 		return nil, errFailedToParseCA
 	}
 

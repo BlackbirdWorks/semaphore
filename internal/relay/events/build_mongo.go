@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 // mongoExporter builds the exporter of the usage records of a mongodb connection. The client is made at the first
@@ -64,7 +65,7 @@ func (b Builder) mongoExporter(
 	}
 
 	database := cmp.Or(exp.Database, mongoConn.Database)
-	if !storekit.ValidMongoDatabase(database) {
+	if !storename.ValidMongoDatabase(database) {
 		return builtExporter{}, settingsError("database", "is not a valid MongoDB database name")
 	}
 

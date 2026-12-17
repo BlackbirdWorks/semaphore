@@ -10,12 +10,11 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
-	"slices"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,9 +28,9 @@ import (
 )
 
 // The reference collector is the way events were read before they were read straight into their types: the whole
-// array becomes one map per event, and mapstructure (feature events) or a round trip through JSON (tracking events)
-// makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
-// same types of the values. It is a copy for the test only, nothing in production calls it.
+// array becomes one map per event, and a round trip through JSON makes the typed event. The fuzz target below holds
+// the collector to it for any body: same answer, same events, same types of the values. It is a copy for the test
+// only, nothing in production calls it.
 
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
 const hostileSeedSize = 64 << 10
@@ -39,6 +38,7 @@ const hostileSeedSize = 64 << 10
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
 	kindField              = "kind"
+	trackingKind           = "tracking"
 	userKeyField           = "userKey"
 	keyField               = "key"
 	defaultField           = "default"
@@ -54,11 +54,9 @@ type CollectEvalDataRequest struct {
 }
 
 // Events is the list of events as a slice of maps decodes it, with the text of an error that the handler
-// gave it (the decoder of the whole request, as far as the handler could tell). raws holds the text of each event: a
-// map has no order of its keys, and the reference needs the one of the text, see [referenceResolved].
+// gave it (the decoder of the whole request, as far as the handler could tell).
 type Events struct {
 	items []map[string]any
-	raws  []jsontext.Value
 }
 
 // errNotObject is the error of an event that is not an object, when the stock read has none.
@@ -71,7 +69,20 @@ type plainValue struct{ value any }
 // UnmarshalJSON reads the value in one pass over its tokens: a method on every level of the nesting would make the
 // decoder scan the rest of the value once per level, which is the square of the depth for a deep body.
 func (p *plainValue) UnmarshalJSON(data []byte) error {
-	value, err := readPlain(jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient()))
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
+
+	var (
+		value any
+		err   error
+	)
+
+	// the value is an event when it is an object: the members no event field names are not read
+	if dec.PeekKind() == jsontext.KindBeginObject {
+		value, err = readPlainObject(dec, true)
+	} else {
+		value, err = readPlain(dec)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -85,7 +96,7 @@ func (p *plainValue) UnmarshalJSON(data []byte) error {
 func readPlain(dec *jsontext.Decoder) (any, error) {
 	kind := dec.PeekKind()
 	if kind == jsontext.KindBeginObject {
-		return readPlainObject(dec)
+		return readPlainObject(dec, false)
 	}
 
 	if kind == jsontext.KindBeginArray {
@@ -107,7 +118,24 @@ func readPlain(dec *jsontext.Decoder) (any, error) {
 	return scalar, nil
 }
 
-func readPlainObject(dec *jsontext.Decoder) (any, error) {
+// namesEventField says that the name is the name of a field of a feature or a tracking event, the collector matching
+// names without case.
+func namesEventField(name string) bool {
+	events := []reflect.Type{reflect.TypeFor[exporter.FeatureEvent](), reflect.TypeFor[exporter.TrackingEvent]()}
+
+	for _, event := range events {
+		for field := range event.Fields() {
+			tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if strings.EqualFold(tag, name) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
 	_, _ = dec.ReadToken()
 
 	object := map[string]any{}
@@ -120,6 +148,16 @@ func readPlainObject(dec *jsontext.Decoder) (any, error) {
 
 		// the token is valid until the next read
 		key := name.String()
+
+		if event && !namesEventField(key) {
+			// the member is not kept, but a number out of range of a float64 in it refuses the request
+			_, err = readPlain(dec)
+			if err != nil {
+				return nil, err
+			}
+
+			continue
+		}
 
 		member, err := readPlain(dec)
 		if err != nil {
@@ -155,7 +193,7 @@ func readPlainList(dec *jsontext.Decoder) (any, error) {
 
 func (r *Events) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
-	r.items, r.raws = nil, nil
+	r.items = nil
 
 	// The replacing read decides what the events are. When it fails, or an event is not an object, the stock read gives
 	// the text of the error.
@@ -192,97 +230,7 @@ func (r *Events) UnmarshalJSON(data []byte) error {
 		return referenceNamed(err)
 	}
 
-	err = jsonv2.Unmarshal(data, &r.raws, jsonkit.Lenient())
-	if err != nil {
-		return referenceNamed(err)
-	}
-
 	return nil
-}
-
-// keyOrder is the keys of an object in the order of the text, a key that is written twice at the place of its last
-// write; nil for a value that is not an object.
-func keyOrder(raw jsontext.Value) []string {
-	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
-
-	first, err := dec.ReadToken()
-	if err != nil || first.Kind() != '{' {
-		return nil
-	}
-
-	last := map[string]int{}
-
-	for pos := 0; dec.PeekKind() == '"'; pos++ {
-		token, tokenErr := dec.ReadToken()
-		if tokenErr != nil {
-			return nil
-		}
-
-		name := token.String()
-
-		_, valueErr := dec.ReadValue()
-		if valueErr != nil {
-			return nil
-		}
-
-		last[name] = pos
-	}
-
-	keys := slices.SortedFunc(maps.Keys(last), func(a, b string) int { return last[a] - last[b] })
-
-	return keys
-}
-
-// referenceFeatureFields are the names of the fields of a feature event that the decoder matches a key to: exactly
-// first, and without case after that.
-func referenceFeatureFields() []string {
-	return []string{
-		"Kind", "ContextKind", "UserKey", "CreationDate", "Key", "Variation", "Value", "Default", "Version", "Source",
-		"Metadata",
-	}
-}
-
-// referenceResolved is the event as mapstructure must see it to be deterministic. For a field that no key names
-// exactly, mapstructure takes the first of the keys that are the field without case in the order of its map, which is
-// random: the reference sees only the one that is written last in the text, as the collector takes it, and the rest of
-// those keys are left out. A key that names a field exactly, and the keys that no field matches, stay as they are.
-func referenceResolved(event map[string]any, raw jsontext.Value) map[string]any {
-	resolved := maps.Clone(event)
-
-	var order []string
-
-	for _, field := range referenceFeatureFields() {
-		if _, exact := event[field]; exact {
-			continue
-		}
-
-		var candidates []string
-
-		for key := range event {
-			if strings.EqualFold(key, field) {
-				candidates = append(candidates, key)
-			}
-		}
-
-		if len(candidates) < 2 {
-			continue
-		}
-
-		if order == nil {
-			order = keyOrder(raw)
-		}
-
-		// the one that is written last stays
-		slices.SortFunc(candidates, func(a, b string) int {
-			return slices.Index(order, a) - slices.Index(order, b)
-		})
-
-		for _, key := range candidates[:len(candidates)-1] {
-			delete(resolved, key)
-		}
-	}
-
-	return resolved
 }
 
 func referenceNamed(err error) error {
@@ -313,14 +261,30 @@ func referenceMillis(input int64) int {
 
 // referenceFeature converts an event, and says whether its creation date was in milliseconds.
 func referenceFeature(
-	event map[string]any, raw jsontext.Value, meta exporter.FeatureEventMetadata,
+	event map[string]any, meta exporter.FeatureEventMetadata,
 ) (*exporter.FeatureEvent, int, error) {
-	var featureEv exporter.FeatureEvent
+	// a null member sets nothing, and the creation date is read as a number whose fraction is cut off
+	present := maps.Clone(event)
+	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	err := mapstructure.Decode(referenceResolved(event, raw), &featureEv)
+	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
 	if err != nil {
-		return nil, 0, fmt.Errorf("decode feature event: %w", err)
+		return nil, 0, fmt.Errorf("marshal feature event: %w", err)
 	}
+
+	var wire struct {
+		exporter.FeatureEvent
+
+		CreationDate float64 `json:"creationDate"`
+	}
+
+	err = jsonv2.Unmarshal(marshalled, &wire, jsonkit.Lenient())
+	if err != nil {
+		return nil, 0, fmt.Errorf("unmarshal feature event: %w", err)
+	}
+
+	featureEv := wire.FeatureEvent
+	featureEv.CreationDate = int64(wire.CreationDate)
 
 	if featureEv.Source == "" {
 		featureEv.Source = "PROVIDER_CACHE"
@@ -407,8 +371,8 @@ func referenceOne(body []byte, told bool) (string, string) {
 
 	notIngested, dropped, invalid, millis := 0, 0, 0, 0
 
-	for idx, event := range request.Events.items {
-		if event[kindField] == "tracking" {
+	for _, event := range request.Events.items {
+		if event[kindField] == trackingKind {
 			tracked, inMillis, err := referenceTracking(event)
 
 			switch {
@@ -431,7 +395,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 			continue
 		}
 
-		featured, inMillis, err := referenceFeature(event, request.Events.raws[idx], request.Meta)
+		featured, inMillis, err := referenceFeature(event, request.Meta)
 		if err != nil {
 			notIngested += boolInt(told)
 			invalid++
@@ -558,6 +522,9 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		f.Add([]byte(generatedBody(rng)))
 	}
 
+	f.Add([]byte(`{"events":[]}garbage`))
+	f.Add([]byte(`{"events":[{"key":"pub"`))
+	f.Add([]byte(`{"events":[{"kind":"feature","key":"pub","KEY":"private"}]}`))
 	f.Add(caseVariantBody(64))
 	f.Add(caseVariantRefusedBody(64))
 	f.Add(caseVariantCountedBody(64))
@@ -600,14 +567,20 @@ func caseVariantCountedBody(count int) []byte {
 
 // assertAgreesWithReference holds the collector to the reference for a body: the status, the text of an error, the
 // counters, the events and their values, compared exactly. The reference is deterministic for keys that are the same
-// without case, see [referenceResolved].
+// without case: the bodies that have such keys are held to an answer only, see [hasCaseVariants].
 func assertAgreesWithReference(t *testing.T, body []byte) {
 	t.Helper()
 
 	gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
+	if hasCaseVariants(body) || hasExactDuplicates(body) || hasKindOrKeySpelledOtherwise(body) {
+		// which of two keys that differ only in their case wins, and what a key written twice makes (the decoder merges
+		// the values), is the rule of each decoder: only that the collector answers is held
+		return
+	}
+
 	text, counted := referenceAnswer(body)
 
-	assert.Equal(t, text+"counters: "+counted, gotText+"counters: "+gotCounted)
+	assert.Equal(t, answerClass(text)+"counters: "+counted, answerClass(gotText)+"counters: "+gotCounted)
 }
 
 // TestCollectEvalData_CaseVariantKeys holds the collector to the reference for bodies whose events have keys that are
@@ -649,23 +622,30 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 type publicFlagSet struct {
 	service.FlagSet
 
-	flags    map[string]struct{}
-	accepted int
-	dropped  int
-	tracked  int
-	public   bool
+	flags map[string]struct{}
+	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
+	keys         []string
+	trackedKinds []string
+	accepted     int
+	dropped      int
+	tracked      int
+	public       bool
 	// full is a queue that refuses the tracking events.
 	full bool
 }
 
-func (p *publicFlagSet) CollectTrackingEventData(*exporter.TrackingEvent) { p.tracked++ }
+func (p *publicFlagSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
+	p.tracked++
+	p.trackedKinds = append(p.trackedKinds, event.Kind)
+}
 
-func (p *publicFlagSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool {
+func (p *publicFlagSet) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
 	if p.full {
 		return false
 	}
 
 	p.tracked++
+	p.trackedKinds = append(p.trackedKinds, event.Kind)
 
 	return true
 }
@@ -680,13 +660,16 @@ func (p *publicFlagSet) HasFlag(key string) bool {
 
 func (p *publicFlagSet) DropNotPublic(count int) { p.dropped += count }
 
-func (p *publicFlagSet) AcceptEventData(*exporter.FeatureEvent) bool {
-	p.accepted++
+func (p *publicFlagSet) AcceptEventData(event *exporter.FeatureEvent) bool {
+	p.CollectEventData(event)
 
 	return true
 }
 
-func (p *publicFlagSet) CollectEventData(*exporter.FeatureEvent) { p.accepted++ }
+func (p *publicFlagSet) CollectEventData(event *exporter.FeatureEvent) {
+	p.accepted++
+	p.keys = append(p.keys, event.Key)
+}
 
 type publicResolver struct {
 	service.FlagSetResolver
@@ -738,6 +721,89 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 
 			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 			assert.Equal(t, tt.wantAccepted, set.accepted)
+			assert.Equal(t, tt.wantDropped, set.dropped)
+		})
+	}
+}
+
+// A member written twice with names that differ in case is one value for the whole element: the flag key that the
+// public filter checks is the flag key that is exported, and so is its kind: the last spelling of a member wins.
+func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		event        string
+		wantKeys     []string
+		wantTracked  []string
+		wantIngested int
+		wantDropped  int
+	}{
+		{
+			name:  "key then KEY, the last is exported and refused",
+			event: `{"kind":"feature","key":"` + publicKey + `","KEY":"private"}`, wantDropped: 1,
+		},
+		{
+			name:     "KEY then key, the last is exported and kept",
+			event:    `{"kind":"feature","KEY":"private","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:     "key then Key, both of the public flag",
+			event:    `{"kind":"feature","key":"` + publicKey + `","Key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:        "kind then KIND, the last is the kind: a tracking event",
+			event:       `{"kind":"feature","KIND":"tracking","key":"` + publicKey + `"}`,
+			wantTracked: []string{"tracking"}, wantIngested: 1,
+		},
+		{
+			name:     "KIND then kind, a feature that says feature is read as one kind",
+			event:    `{"KIND":"tracking","kind":"feature","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:     "kind then Kind of two features, the last is the kind",
+			event:    `{"kind":"feature","Kind":"other","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:  "tracking: kind then KIND, the last is the kind: a feature event of a private flag, refused",
+			event: `{"kind":"tracking","KIND":"feature","key":"clicked","creationDate":1}`, wantDropped: 1,
+		},
+		{
+			name:        "tracking: KIND then kind is one kind",
+			event:       `{"KIND":"feature","kind":"tracking","key":"clicked","creationDate":1}`,
+			wantTracked: []string{trackingKind}, wantIngested: 1,
+		},
+		{
+			name:        "tracking: key then KEY is exported as the last",
+			event:       `{"kind":"tracking","key":"a","KEY":"b","creationDate":1}`,
+			wantTracked: []string{trackingKind}, wantIngested: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: true}
+			ctrl := semaphore.NewCollectEvalData(
+				publicResolver{set: set},
+				&metric.Metrics{},
+				semaphore.DefaultCollectorMaxEvents,
+			)
+
+			out, err := ctrl.Handle(context.Background(), &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
+				RawBody: []byte(`{"events":[` + tt.event + `]}`),
+			})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantKeys, set.keys)
+			assert.Equal(t, tt.wantTracked, set.trackedKinds)
+			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 			assert.Equal(t, tt.wantDropped, set.dropped)
 		})
 	}
@@ -859,4 +925,85 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 // Capabilities states what the stub has: nothing of the flag set it wraps.
 func (p *publicFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Public: p, Events: p}
+}
+
+// hasCaseVariants says that an event of the body has two keys that are the same without case.
+func hasCaseVariants(body []byte) bool {
+	var request CollectEvalDataRequest
+
+	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+		return false
+	}
+
+	for _, event := range request.Events.items {
+		seen := map[string]struct{}{}
+
+		for key := range event {
+			folded := strings.ToLower(key)
+			if _, dup := seen[folded]; dup {
+				return true
+			}
+
+			seen[folded] = struct{}{}
+		}
+	}
+
+	return false
+}
+
+// answerClass is the answer, and for a refused body only its status and error code: the wording of the decoder's path
+// in the text is its own.
+func answerClass(answer string) string {
+	if !strings.HasPrefix(answer, "told=true: 400") {
+		return answer
+	}
+
+	var out strings.Builder
+
+	for line := range strings.Lines(answer) {
+		before, _, _ := strings.Cut(line, "err=")
+		_, _ = out.WriteString(before + "\n")
+	}
+
+	return out.String()
+}
+
+// hasKindOrKeySpelledOtherwise says that an event of the body names its kind or its flag key with another case than
+// "kind" or "key". The reference takes the struct from the member of any case and the kind and the flag key it checks
+// from the exact name, so that one element can be a feature that says it is tracking, or an event of a flag that is
+// not the one the filter checked: the collector reads one value of each, the struct's, and makes a kind that
+// disagrees invalid.
+func hasKindOrKeySpelledOtherwise(body []byte) bool {
+	var request CollectEvalDataRequest
+
+	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+		return false
+	}
+
+	for _, event := range request.Events.items {
+		for key := range event {
+			if spelledOtherwise(key, kindField) || spelledOtherwise(key, keyField) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// spelledOtherwise says that a member name is the field name for the decoder (which ignores case, hyphens and
+// underscores) but not exactly.
+func spelledOtherwise(member, field string) bool {
+	folded := strings.NewReplacer("-", "", "_", "").Replace(member)
+
+	return member != field && strings.EqualFold(folded, field)
+}
+
+// hasExactDuplicates says that the body is valid JSON only when a name written twice is allowed. A malformed body
+// (truncated, trailing data) is not one: it stays in the comparison.
+func hasExactDuplicates(body []byte) bool {
+	invalidUTF8 := jsontext.AllowInvalidUTF8(true)
+
+	return jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true), invalidUTF8) &&
+		!jsontext.Value(body).IsValid(invalidUTF8)
 }

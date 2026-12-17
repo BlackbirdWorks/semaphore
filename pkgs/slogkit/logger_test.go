@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -455,7 +456,7 @@ func TestValueKinds(t *testing.T) {
 		{name: "unsupported any", attr: slog.Any("k", make(chan int)), wantJSON: `"k":"unsupported value type"`,
 			wantLogf: `k="unsupported value type"`},
 		{name: "empty list", attr: slog.Any("k", []string{}), wantJSON: `"k":[]`, wantLogf: `k=`},
-		{name: "secret", attr: slog.Any("k", slogkit.Secret("hunter2")), wantJSON: `"k":"[REDACTED]"`,
+		{name: "secret", attr: slog.Any("k", secret.New("hunter2")), wantJSON: `"k":"[REDACTED]"`,
 			wantLogf: `k=[REDACTED]`},
 	}
 	for _, tt := range tests {
