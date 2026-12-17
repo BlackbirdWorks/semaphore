@@ -86,7 +86,7 @@ func NewOFREPEvaluate(
 		metrics:        metrics,
 		eventStream:    eventStream,
 		memo:           newTagMemo(DefaultBulkTagMemo),
-		jsonType:       []string{protocol.MIMEApplicationJSON},
+		jsonType:       []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
@@ -233,7 +233,9 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	// when every flag of the request has an answer that nothing but the request and the flag set decides, a client that
 	// holds the tag of the answer is answered without an evaluation (see bulkKey)
 	key, memoizable := h.bulkKey(r, flagset, request.Context, flagList)
-	if memoizable && h.answerNotModified(w, r, key) {
+	held := r.Header[ifNoneMatchHeader]
+
+	if memoizable && h.answerNotModified(w, held, key) {
 		// the client holds the answer and uses its flags: the 304 counts as the 200 it replaces, with no evaluation
 		if ctx.Err() == nil {
 			h.metrics.IncAllFlagCall()
@@ -247,7 +249,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
 	h.noteBulk(ctx, span, r, flagset, flagList, &response)
 
-	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
+	return h.writeTagged(w, held, key, memoizable && ctx.Err() == nil, &response)
 }
 
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.

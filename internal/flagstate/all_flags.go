@@ -2,7 +2,6 @@ package flagstate
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -93,12 +92,22 @@ func (a AllFlags) MarshalJSON() ([]byte, error) {
 // build it on encoding/json/v2: the flags are written to the response as they are encoded, with no buffer of the whole
 // answer and no copy of it. The bytes are those of MarshalJSON.
 func (a AllFlags) MarshalJSONTo(enc *jsontext.Encoder) error {
-	res := allFlagsWire{
-		Flags: a.sent(),
-		Valid: a.IsValid(),
+	flags := a.sent()
+
+	w := NewObjectWriter(enc)
+
+	if len(flags) > 0 {
+		w.Key("flags")
+
+		if w.err == nil {
+			w.err = flagStates(flags).MarshalJSONTo(enc)
+		}
 	}
 
-	err := jsonv2.MarshalEncode(enc, &res)
+	w.Key("valid")
+	w.Bool(a.IsValid())
+
+	err := w.End()
 	if err != nil {
 		return fmt.Errorf("encoding the flags: %w", err)
 	}
