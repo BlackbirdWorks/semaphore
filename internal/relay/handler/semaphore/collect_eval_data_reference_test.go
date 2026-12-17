@@ -817,7 +817,5 @@ func answerClass(answer string) string {
 
 // hasExactDuplicates says that an object of the body has a key written twice.
 func hasExactDuplicates(body []byte) bool {
-	var value jsontext.Value
-
-	return jsonv2.Unmarshal(body, &value) != nil
+	return !jsontext.Value(body).IsValid()
 }

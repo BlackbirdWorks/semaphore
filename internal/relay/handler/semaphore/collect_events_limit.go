@@ -169,7 +169,7 @@ func decodeEvent(raw jsontext.Value) (collectedEvent, error) {
 		members map[string]jsontext.Value
 	)
 
-	err := jsonv2.Unmarshal(raw, &members, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	err := jsonv2.Unmarshal(raw, &members, jsonkit.Wire())
 	if err != nil {
 		return event, fmt.Errorf("%w", err)
 	}
@@ -181,8 +181,8 @@ func decodeEvent(raw jsontext.Value) (collectedEvent, error) {
 
 	var kind string
 
-	_ = jsonv2.Unmarshal(members["kind"], &kind)
-	_ = jsonv2.Unmarshal(members["key"], &event.flagKey)
+	_ = jsonv2.Unmarshal(members["kind"], &kind, jsonkit.Wire())
+	_ = jsonv2.Unmarshal(members["key"], &event.flagKey, jsonkit.Wire())
 	event.isTracking = kind == "tracking"
 
 	if event.isTracking {
