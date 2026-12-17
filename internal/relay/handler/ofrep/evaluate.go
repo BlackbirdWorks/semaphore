@@ -704,37 +704,30 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
-// bulkRelayKeys is the most keys that a bulk answer adds to the metadata of a flag: the default rule and the segment
-// status.
-const bulkRelayKeys = 2
-
 // bulkMetadata is the metadata of a flag of a bulk evaluation: the metadata of the evaluation, and the segment
 // status when the lookups were not healthy, unless the Semaphore metadata is disabled. The metadata of the flag is
 // not changed. A flag with no metadata of its own to write beyond the name of the rule gets the keys of the relay as
-// the fields of a [model.RelayMetadata], no map is built; any other flag that needs a key gets one copy of its map.
+// the fields of a [model.RelayMetadata]: no map is built.
 func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, model.RelayMetadata) {
-	if h.legacyMetadataOnly {
-		return documentMetadata(val.Metadata, false), model.RelayMetadata{}
+	metadata := val.Metadata
+
+	if !h.legacyMetadataOnly {
+		defaultRule := val.Reason == flagdef.ReasonDefault
+		status := reportedStatus(val.SegmentStatus)
+
+		if defaultRule || status != model.SegmentStatusNone {
+			if name, relayOnly := relayKeysOnly(metadata); relayOnly {
+				return nil, model.RelayMetadata{EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status}
+			}
+
+			metadata = val.MetadataWithStatus()
+
+			if defaultRule {
+				// the map of a state can be shared by its flag: the key goes into a copy
+				metadata = flagstate.WithDefaultRule(metadata)
+			}
+		}
 	}
 
-	defaultRule := val.Reason == flagdef.ReasonDefault
-	status := reportedStatus(val.SegmentStatus)
-
-	if !defaultRule && status == model.SegmentStatusNone {
-		return documentMetadata(val.Metadata, false), model.RelayMetadata{}
-	}
-
-	if name, relayOnly := relayKeysOnly(val.Metadata); relayOnly {
-		return nil, model.RelayMetadata{EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status}
-	}
-
-	// the map of a state can be shared by its flag: the keys go into one copy that belongs to the answer
-	metadata := flagstate.CopyMetadata(val.Metadata, bulkRelayKeys)
-	if defaultRule {
-		metadata[MetadataDefaultRule] = true
-	}
-
-	metadata = flagstate.SetSegmentStatus(metadata, val.SegmentStatus)
-
-	return documentMetadata(metadata, true), model.RelayMetadata{}
+	return documentMetadata(metadata, false), model.RelayMetadata{}
 }
