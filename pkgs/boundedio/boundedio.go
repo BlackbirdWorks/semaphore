@@ -85,7 +85,7 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 // readRest finishes a read of a stream that filled its buffer, the byte past the declared size included: the rest is
 // read within limit, and the result is what [Read] makes of the same stream.
 func readRest(r io.Reader, buf []byte, limit int64) ([]byte, error) {
-	return readMore(r, buf, nil, limit)
+	return readMore(r, buf, nil, true, limit)
 }
 
 // fill reads r into buf from filled on until buf is full (ended is false) or the stream ended. The end is a nil error
@@ -136,25 +136,28 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 		}
 
 		buf = append(buf, probe[0])
+		failure, more := err, false
 
-		return readMore(r, buf, err, limit)
+		switch err {
+		case nil:
+			more = true
+		case io.EOF:
+			failure = nil
+		}
+
+		return readMore(r, buf, failure, more, limit)
 	}
 }
 
-// readMore finishes a read whose buffer holds a byte past the declared size, which came with err (the error of the read
-// of that byte): the rest is read within limit, more than limit bytes is a [*LimitError] before any read error, and an
-// error that came with the byte is not lost.
-func readMore(r io.Reader, buf []byte, err error, limit int64) ([]byte, error) {
-	failure := err
-
-	switch err {
-	case nil:
+// readMore finishes a read whose buffer holds a byte past the declared size; failure is the error that came with that
+// byte. With more, the stream has not ended and the rest is read within limit. More than limit bytes is a
+// [*LimitError] before any read error, and an error that came with the byte is not lost.
+func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([]byte, error) {
+	if more {
 		var rest []byte
 
 		rest, failure = io.ReadAll(io.LimitReader(r, limit-int64(len(buf))+1))
 		buf = append(buf, rest...)
-	case io.EOF:
-		failure = nil
 	}
 
 	if int64(len(buf)) > limit {
