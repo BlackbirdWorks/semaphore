@@ -63,7 +63,14 @@ func TestDispatcher_ReloadKeepsQueuedEventsOfRealManager(t *testing.T) {
 		RetryMaxElapsed:  0,
 	}
 	build := func() []events.ExporterDef {
-		return []events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, nil, cfg)}
+		return []events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: sink,
+			Closer:   nil,
+			Config:   cfg,
+		})}
 	}
 
 	disp := newDispatcher(t, &events.DispatcherConfig{})
@@ -240,15 +247,22 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 			require.NoError(t, disp.Start(context.Background()))
 
 			sink := &nopExporter{err: tt.flushErr}
-			old := events.NewExporterDef("a", "file", "v1", sink, nil, exporter.Config{
-				Exporter:         nil,
-				Now:              nil,
-				FlushInterval:    0,
-				MaxEventInMemory: 0,
-				MaxQueuedEvents:  0,
-				MaxBytes:         0,
-				MaxFlushBackoff:  0,
-				RetryMaxElapsed:  0,
+			old := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					Exporter:         nil,
+					Now:              nil,
+					FlushInterval:    0,
+					MaxEventInMemory: 0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
+				},
 			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{old})
@@ -314,12 +328,13 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		events.NewExporterDef(
-			"a",
-			"file",
-			"v1",
-			slow, nil,
-			exporter.Config{
+		events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: slow,
+			Closer:   nil,
+			Config: exporter.Config{
 				FlushInterval:    time.Hour,
 				MaxEventInMemory: 10,
 				Exporter:         nil,
@@ -329,7 +344,7 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 				MaxFlushBackoff:  0,
 				RetryMaxElapsed:  0,
 			},
-		),
+		}),
 	})
 	require.NoError(t, err)
 

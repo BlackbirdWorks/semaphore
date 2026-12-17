@@ -36,15 +36,22 @@ func lazyDef(identity string, open func(context.Context) (usage.Store, io.Closer
 
 // lazyDefKind is [lazyDef] for an exporter of the kind.
 func lazyDefKind(kind, identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
-	def := events.NewExporterDef("u", kind, identity, echoExporter{}, &closeFlag{}, exporter.Config{
-		Exporter:         nil,
-		Now:              nil,
-		FlushInterval:    0,
-		MaxEventInMemory: 0,
-		MaxQueuedEvents:  0,
-		MaxBytes:         0,
-		MaxFlushBackoff:  0,
-		RetryMaxElapsed:  0,
+	def := events.NewExporterDef(&events.ExporterDefParams{
+		Name:     "u",
+		Kind:     kind,
+		Identity: identity,
+		Exporter: echoExporter{},
+		Closer:   &closeFlag{},
+		Config: exporter.Config{
+			Exporter:         nil,
+			Now:              nil,
+			FlushInterval:    0,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
+		},
 	})
 	def.EventType = events.EventTypeUsage
 	def.Usage = &events.UsageSource{Open: open}

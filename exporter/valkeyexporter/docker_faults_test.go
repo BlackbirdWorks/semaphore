@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testproxy"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -86,7 +87,7 @@ func (r *faultRig) appliedBy(t *testing.T, set, field string, count int64) func(
 }
 
 func servers() map[string]string {
-	return map[string]string{"valkey": segmenttest.ValkeyImage, "redis": segmenttest.RedisImage}
+	return map[string]string{bootstrap.ExporterValkey: segmenttest.ValkeyImage, "redis": segmenttest.RedisImage}
 }
 
 // TestExporter_Export_RealServerReplyHeldPastTheTimeout: the server applies a transaction and its answer is held past

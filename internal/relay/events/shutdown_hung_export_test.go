@@ -49,13 +49,13 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		events.NewExporterDef(
-			"a",
-			"file",
-			"v1",
-			hung,
-			nil,
-			exporter.Config{
+		events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: hung,
+			Closer:   nil,
+			Config: exporter.Config{
 				FlushInterval:    time.Hour,
 				MaxEventInMemory: 10,
 				Exporter:         nil,
@@ -65,7 +65,7 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 				MaxFlushBackoff:  0,
 				RetryMaxElapsed:  0,
 			},
-		),
+		}),
 	})
 	require.NoError(t, err)
 

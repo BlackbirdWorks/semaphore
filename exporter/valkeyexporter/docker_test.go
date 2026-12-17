@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
@@ -343,7 +344,7 @@ func TestExporter_Export_RealServerLostAnswer(t *testing.T) {
 		start func(t *testing.T) valkey.ClientOption
 		name  string
 	}{
-		{name: "valkey", start: func(t *testing.T) valkey.ClientOption {
+		{name: bootstrap.ExporterValkey, start: func(t *testing.T) valkey.ClientOption {
 			t.Helper()
 
 			return segmenttest.StartServer(t, segmenttest.ValkeyImage).ValkeyOption()

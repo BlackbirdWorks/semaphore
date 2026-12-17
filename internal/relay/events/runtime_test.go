@@ -204,7 +204,14 @@ func TestExporterStatus(t *testing.T) {
 
 			_, err := disp.Apply(
 				context.Background(),
-				[]events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, nil, cfg)},
+				[]events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
+					Name:     "a",
+					Kind:     kindFile,
+					Identity: "v1",
+					Exporter: sink,
+					Closer:   nil,
+					Config:   cfg,
+				})},
 			)
 			require.NoError(t, err)
 
@@ -296,15 +303,22 @@ func (m *managerSequence) fake(idx int) *fakeManager {
 }
 
 func exporterDefs(identity string) []events.ExporterDef {
-	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, nil, exporter.Config{
-		Exporter:         nil,
-		Now:              nil,
-		FlushInterval:    0,
-		MaxEventInMemory: 0,
-		MaxQueuedEvents:  0,
-		MaxBytes:         0,
-		MaxFlushBackoff:  0,
-		RetryMaxElapsed:  0,
+	return []events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
+		Name:     "e",
+		Kind:     kindFile,
+		Identity: identity,
+		Exporter: echoExporter{},
+		Closer:   nil,
+		Config: exporter.Config{
+			Exporter:         nil,
+			Now:              nil,
+			FlushInterval:    0,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
+		},
 	})}
 }
 
