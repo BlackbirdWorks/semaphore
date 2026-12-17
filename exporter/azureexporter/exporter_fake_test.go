@@ -68,7 +68,7 @@ func TestExporter_ExportFake(t *testing.T) {
 	hostname, _ := os.Hostname()
 
 	tests := []struct {
-		exporter      azureexporter.Exporter
+		exporter      *azureexporter.Exporter
 		name          string
 		wantBlobName  string
 		refuse        int
@@ -79,25 +79,25 @@ func TestExporter_ExportFake(t *testing.T) {
 	}{
 		{
 			name:          "a json blob lands in the root of the container",
-			exporter:      azureexporter.Exporter{Container: "c1"},
+			exporter:      &azureexporter.Exporter{Container: "c1"},
 			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]{25}\\.json$",
 			wantBlobCount: 1,
 		},
 		{
 			name:          "a path is prepended to the blob name",
-			exporter:      azureexporter.Exporter{Container: "c1", Path: "random/path"},
+			exporter:      &azureexporter.Exporter{Container: "c1", Path: "random/path"},
 			wantBlobName:  "^c1/random/path/flag-variation-" + hostname + "-[0-9]*\\.json$",
 			wantBlobCount: 1,
 		},
 		{
 			name:          "csv format gives a csv blob",
-			exporter:      azureexporter.Exporter{Container: "c1", Format: formatCSV},
+			exporter:      &azureexporter.Exporter{Container: "c1", Format: formatCSV},
 			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]*\\.csv$",
 			wantBlobCount: 1,
 		},
 		{
 			name: "a filename template names the blob",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Container: "c1",
 				Filename:  "t-{{ .Timestamp}}-{{ .Hostname}}.{{ .Format}}",
 			},
@@ -106,40 +106,40 @@ func TestExporter_ExportFake(t *testing.T) {
 		},
 		{
 			name:      "an empty account name is refused before any request",
-			exporter:  azureexporter.Exporter{Container: "c1"},
+			exporter:  &azureexporter.Exporter{Container: "c1"},
 			noAccount: true,
 			wantErr:   true,
 		},
 		{
 			name:     "an empty container is refused before any request",
-			exporter: azureexporter.Exporter{},
+			exporter: &azureexporter.Exporter{},
 			wantErr:  true,
 		},
 		{
 			name:     "a bad filename template uploads nothing",
-			exporter: azureexporter.Exporter{Container: "c1", Filename: "{{ .InvalidField}}"},
+			exporter: &azureexporter.Exporter{Container: "c1", Filename: "{{ .InvalidField}}"},
 			wantErr:  true,
 		},
 		{
 			name:     "a bad csv template uploads nothing",
-			exporter: azureexporter.Exporter{Container: "c1", Format: formatCSV, CsvTemplate: "{{ .Foo}}"},
+			exporter: &azureexporter.Exporter{Container: "c1", Format: formatCSV, CsvTemplate: "{{ .Foo}}"},
 			wantErr:  true,
 		},
 		{
 			name:     "a refused upload is an error",
-			exporter: azureexporter.Exporter{Container: "c1"},
+			exporter: &azureexporter.Exporter{Container: "c1"},
 			refuse:   http.StatusForbidden,
 			wantErr:  true,
 		},
 		{
 			name:     "no key means the default credential, which the plain http fake refuses",
-			exporter: azureexporter.Exporter{Container: "c1"},
+			exporter: &azureexporter.Exporter{Container: "c1"},
 			noKey:    true,
 			wantErr:  true,
 		},
 		{
 			name:     "an account key that is not base64 is an error",
-			exporter: azureexporter.Exporter{Container: "c1", AccountKey: "%%%not-base64"},
+			exporter: &azureexporter.Exporter{Container: "c1", AccountKey: "%%%not-base64"},
 			wantErr:  true,
 		},
 	}
@@ -297,4 +297,64 @@ func TestExporter_UploadLogsAreDebugAndMinimal(t *testing.T) {
 			assert.NotContains(t, fields, "path")
 		})
 	}
+}
+
+// 16 first flushes at once: every flush uploads its own blob, and under -race the client is built once under the lock.
+func TestExporter_ExportFakeConcurrentFirstFlushes(t *testing.T) {
+	t.Parallel()
+
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	exp := &azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: cloudfake.AzureKey(),
+		ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+	}
+
+	const flushes = 16
+
+	errs := make([]error, flushes)
+
+	var wg sync.WaitGroup
+
+	for i := range flushes {
+		wg.Go(func() {
+			errs[i] = exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
+		})
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+
+	assert.Len(t, sink.blobs, flushes)
+}
+
+// A client that cannot be built is not kept: the third flush builds it, once the key is right.
+func TestExporter_ExportFakeInitFailsTwiceThenWorks(t *testing.T) {
+	t.Parallel()
+
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	exp := &azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: "%%%not-base64",
+		ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+	}
+	ctx := logctx.With(context.Background(), slog.Default())
+
+	for range 2 {
+		require.Error(t, exp.Export(ctx, oneEvent()))
+	}
+
+	exp.AccountKey = cloudfake.AzureKey()
+
+	require.NoError(t, exp.Export(ctx, oneEvent()))
 }

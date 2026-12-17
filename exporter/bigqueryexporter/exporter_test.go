@@ -62,7 +62,10 @@ type request struct {
 type fakeBigQuery struct {
 	url      string
 	requests []request
-	mu       sync.Mutex
+	// insertCode, when above 0, is the status of the insertion of rows instead of the one of the case: a test sets it
+	// to make the table vanish.
+	insertCode int
+	mu         sync.Mutex
 }
 
 type statuses struct {
@@ -83,6 +86,12 @@ func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 		fake.mu.Unlock()
 
 		code := status.insert
+
+		fake.mu.Lock()
+		if fake.insertCode > 0 {
+			code = fake.insertCode
+		}
+		fake.mu.Unlock()
 
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/datasets"):
@@ -636,6 +645,71 @@ func TestExporter_Export_concurrent(t *testing.T) {
 	require.NoError(t, exp.Close())
 }
 
+// The table is ensured, then it is dropped: the next flush fails (and is reported), forgets the table, and the flush
+// after it ensures the table again and goes through. Main made the table on every flush.
+func TestExporter_Export_TableDroppedIsEnsuredAgain(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable, AutoMigrate: true,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+	flush := func() error { return exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}) }
+
+	require.NoError(t, flush())
+	require.NoError(t, flush(), "a table that is ensured is not ensured again")
+
+	fake.mu.Lock()
+	fake.insertCode = http.StatusNotFound
+	fake.mu.Unlock()
+
+	require.Error(t, flush(), "the dropped table fails one flush")
+
+	fake.mu.Lock()
+	fake.insertCode = 0
+	fake.mu.Unlock()
+
+	require.NoError(t, flush(), "the next flush ensures the table again")
+	require.NoError(t, flush())
+	assert.Equal(
+		t,
+		[]string{
+			datasetsPath, tablesPath, insertFeature, insertFeature, insertFeature,
+			datasetsPath, tablesPath, insertFeature, insertFeature,
+		},
+		fake.lines(),
+	)
+	require.NoError(t, exp.Close())
+	require.ErrorIs(t, flush(), bigqueryexporter.ErrClosed, "a flush after Close builds no client")
+	require.NoError(t, exp.Close())
+}
+
+// A client that cannot be built is not kept: the third flush builds it.
+func TestExporter_Export_InitFailsTwiceThenWorks(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+		ClientOptions: []option.ClientOption{
+			option.WithAuthCredentialsJSON(option.ServiceAccount, []byte("not json")),
+		},
+	}
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	for range 2 {
+		require.Error(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	}
+
+	exp.ClientOptions = []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()}
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	assert.Equal(t, []string{insertFeature}, fake.lines())
+	require.NoError(t, exp.Close())
+}
+
 func TestExporter_Close(t *testing.T) {
 	t.Parallel()
 
@@ -815,5 +889,78 @@ func TestExporter_Export_UsageInsertIDLength(t *testing.T) {
 		assert.False(t, dup, "records %d and %d share an id", prev, i)
 
 		seen[id] = i
+	}
+}
+
+// With AutoMigrate the dataset and the table are made sure of once: the flushes after the first only insert.
+func TestExporter_Export_EnsuresTheTableOnce(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable, AutoMigrate: true,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	for range 3 {
+		require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	}
+
+	assert.Equal(t, []string{datasetsPath, tablesPath, insertFeature, insertFeature, insertFeature}, fake.lines())
+	require.NoError(t, exp.Close())
+}
+
+// A client that could not be built is built again by the next flush: one bad answer does not stop the exporter for
+// good.
+func TestExporter_Export_RetriesAFailedInit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+		GoogleCredentials: []byte("not json"),
+		ClientOptions:     []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	require.ErrorContains(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}), "create BigQuery client")
+
+	exp.GoogleCredentials = nil
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	assert.Equal(t, []string{insertFeature}, fake.lines())
+	require.NoError(t, exp.Close())
+}
+
+// After Close every Export answers ErrClosed first, whatever the batch holds.
+func TestExporter_Export_ClosedChecksFirst(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		events []exporter.ExportableEvent
+	}{
+		{name: "nil batch", events: nil},
+		{name: "empty batch", events: []exporter.ExportableEvent{}},
+		{name: "unsupported only", events: []exporter.ExportableEvent{unsupportedEvent{}}},
+		{name: "supported", events: []exporter.ExportableEvent{featureWith(true)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+			exp := &bigqueryexporter.Exporter{
+				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+			ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+			require.NoError(t, exp.Close())
+			require.ErrorIs(t, exp.Export(ctx, tt.events), bigqueryexporter.ErrClosed)
+		})
 	}
 }

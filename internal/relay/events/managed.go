@@ -150,6 +150,9 @@ func (m *managed) run(ctx context.Context) {
 		if m.queueGuarded(ctx, batch) {
 			m.instance.taken.Add(uint64(len(batch)))
 		}
+
+		// the batch lives as long as the hand-off: it must not hold the events that it passed on
+		clear(batch)
 	}
 }
 

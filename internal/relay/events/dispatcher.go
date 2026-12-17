@@ -437,10 +437,14 @@ func (d *Dispatcher) worker(ctx context.Context) {
 				}
 
 				d.deliverGuarded(ctx, batch)
+				// the batch lives as long as the worker: it must not hold the events of the last delivery
+				clear(batch)
 			}
 		}
 
-		d.deliverGuarded(ctx, d.fill(batch))
+		batch = d.fill(batch)
+		d.deliverGuarded(ctx, batch)
+		clear(batch)
 	}
 }
 

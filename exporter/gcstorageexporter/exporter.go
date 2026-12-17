@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
+	"sync"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
+
+// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
+var ErrClosed = errors.New("the GCS exporter is closed")
 
 var (
 	//nolint:staticcheck,revive // ST1005: the text is observable
@@ -28,37 +31,39 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter writes evaluation events to Google Cloud Storage.
 type Exporter struct {
-	// Bucket is the name of your S3 Bucket.
-	Bucket string
-	// Format is the output format you want in your exported file.
-	// Available format are JSON, CSV, and Parquet.
-	// Default: JSON
-	Format string
-	// Path allows you to specify in which directory you want to export your data.
-	Path string
-	// Filename is the name of your output file
-	// You can use a templated config to define the name of your export files.
-	// Available replacement are {{ .Hostname}}, {{ .Timestamp}} and {{ .Format}}.
-	// {{ .Timestamp}} is the milliseconds since the epoch followed by 12 random digits. Two exports in the
-	// same millisecond get the same name with a chance of about 1 in 10^12 (see exporter.ComputeFilename).
-	// Default: "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
-	Filename string
-	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating
-	// system gives the machine. The relay gives the one it read once at its start.
-	Hostname string
-	// CsvTemplate is used if your output format is CSV.
-	// This field will be ignored if you are using another format than CSV.
-	// You can decide which fields you want in your CSV line with a go-template syntax,
-	// please check exporter/feature_event.go to see what are the fields available.
-	// Default:
-	// {{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}}\n
-	CsvTemplate string
-	// ParquetCompressionCodec is the parquet compression codec for better space efficiency.
-	// Available options https://github.com/apache/parquet-format/blob/master/Compression.md
-	// Default: SNAPPY
+	client                  *storage.Client
+	Bucket                  string
+	Format                  string
+	Path                    string
+	Filename                string
+	Hostname                string
+	CsvTemplate             string
 	ParquetCompressionCodec string
-	// Options are Google Cloud Api options to connect to Google Storage SDK
-	Options []option.ClientOption
+	Options                 []option.ClientOption
+	writer                  filebatch.Writer
+	mu                      sync.Mutex
+	closed                  bool
+}
+
+// Close closes the Google Cloud Storage client that the flushes kept. A flush after Close returns [ErrClosed] and
+// builds no client; Close can be called more than once.
+func (f *Exporter) Close() error {
+	f.mu.Lock()
+	client := f.client
+	f.client = nil
+	f.closed = true
+	f.mu.Unlock()
+
+	if client == nil {
+		return nil
+	}
+
+	err := client.Close()
+	if err != nil {
+		return fmt.Errorf("close GCS client: %w", err)
+	}
+
+	return nil
 }
 
 // IsBulk returns true: events are buffered and written to Google Cloud Storage in batches, one file per flush.
@@ -71,16 +76,17 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	logger := logctx.From(ctx)
-	// Init google storage client
-	client, err := storage.NewClient(ctx, f.Options...)
-	if err != nil {
-		return fmt.Errorf("create GCS client: %w", err)
+	if f.isClosed() {
+		return ErrClosed
 	}
-	defer func() { _ = client.Close() }()
 
 	if f.Bucket == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyA, f.Bucket)
+	}
+
+	client, err := f.storageClient(ctx)
+	if err != nil {
+		return err
 	}
 
 	// Create a temp directory to store the file we will produce
@@ -91,43 +97,56 @@ func (f *Exporter) Export(
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
 	// We call the file batch writer to get the file in the right format.
-	// Files will be put in the temp directory, so we will be able to upload them to S3 from there.
-	batch := filebatch.Writer{
+	// The file is put in the temp directory, so we can upload it from there.
+	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
 		Format:                  f.Format,
-		OutputDir:               outputDir,
 		Filename:                f.Filename,
 		Hostname:                f.Hostname,
 		CsvTemplate:             f.CsvTemplate,
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
-	}
-
-	err = batch.Write(events)
+	}, events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for GCS: %w", err)
 	}
 
-	// Upload all the files in the folder to google storage
-	files, err := os.ReadDir(outputDir)
+	fileHandle, err := os.Open(path.Clean(written))
 	if err != nil {
-		return fmt.Errorf("read temp dir for GCS export: %w", err)
+		return fmt.Errorf("open the file of the GCS export: %w", err)
 	}
 
-	for _, file := range files {
-		fileHandle, openErr := os.Open(path.Clean(outputDir + "/" + file.Name()))
-		if openErr != nil {
-			logger.ErrorContext(ctx, "[GCP Exporter] impossible to open the file",
-				slog.String("path", outputDir+"/"+file.Name()))
+	return f.uploadFile(ctx, client, fileHandle, filepath.Base(written))
+}
 
-			continue
-		}
+// isClosed reports whether Close was called.
+func (f *Exporter) isClosed() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
-		uploadFileErr := f.uploadFile(ctx, client, fileHandle, file.Name())
-		if uploadFileErr != nil {
-			return uploadFileErr
-		}
+	return f.closed
+}
+
+// storageClient returns the kept client; a failed build is not kept, so the next flush tries again.
+func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.closed {
+		return nil, ErrClosed
 	}
 
-	return nil
+	if f.client != nil {
+		return f.client, nil
+	}
+
+	// The client lives as long as the exporter, not as long as the flush that built it.
+	client, err := storage.NewClient(context.WithoutCancel(ctx), f.Options...)
+	if err != nil {
+		return nil, fmt.Errorf("create GCS client: %w", err)
+	}
+
+	f.client = client
+
+	return client, nil
 }
 
 // uploadFile uploads a single file to Google Cloud Storage and closes the file
