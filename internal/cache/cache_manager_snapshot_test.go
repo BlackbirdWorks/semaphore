@@ -4,6 +4,8 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 
@@ -287,4 +289,45 @@ func Test_AllFlagsReadOnly_ReturnsTheLiveFlags(t *testing.T) {
 	live, err := mgr.GetFlag(flagOne)
 	require.NoError(t, err)
 	assert.Same(t, live, shared[flagOne])
+}
+
+// Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap checks that the sequence serves the flags of the cache (same pointers
+// as the evaluation lookup), that its caller holds no map to change (two walks see the same keys), and that it fails before the initialisation.
+func Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap(t *testing.T) {
+	t.Parallel()
+
+	mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+	mgr.Close()
+	_, _, err := mgr.EachFlag()
+	require.Error(t, err)
+
+	mgr = cache.New(nil, "", slog.New(slog.DiscardHandler))
+	mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), false)
+
+	flags, count, err := mgr.EachFlag()
+	require.NoError(t, err)
+	assert.Equal(t, 3, count)
+
+	live, err := mgr.GetFlag(flagOne)
+	require.NoError(t, err)
+
+	seen := map[string]*flagdef.InternalFlag{}
+
+	for key, flag := range flags {
+		seen[key] = flag
+	}
+
+	require.Len(t, seen, 3)
+	assert.Same(t, live, seen[flagOne])
+
+	again, againCount, err := mgr.EachFlag()
+	require.NoError(t, err)
+	assert.Equal(t, 3, againCount)
+
+	keys := make([]string, 0, againCount)
+	for key := range again {
+		keys = append(keys, key)
+	}
+
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(seen)), keys)
 }
