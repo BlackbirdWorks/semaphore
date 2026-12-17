@@ -257,7 +257,7 @@ func TestStore_Replace_keys(t *testing.T) {
 		&store.Ref{Name: "n", Key: "k:", Layout: store.LayoutKeys},
 		&store.Replacement{Token: "t"},
 	)
-	require.ErrorIs(t, err, store.ErrUnsupported)
+	assert.Same(t, store.ErrUnsupported, err) // the bare value, not a wrap
 }
 
 func TestStore_Meta_malformed(t *testing.T) {

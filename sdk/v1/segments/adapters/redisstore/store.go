@@ -283,11 +283,6 @@ func (*Store) Check(context.Context, *store.Ref, iter.Seq[string], iter.Seq[stri
 // Concurrency implements [store.Store]: no preference, the writer decides.
 func (*Store) Concurrency() int { return 0 }
 
-// same keeps an error of the core as it is: the core already worded it, and the text the callers see does not change.
-func same(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return fmt.Errorf("%w", err)
-}
+// same hands an error of the core back as it is: the core already worded it, and a sentinel that it returns bare
+// (such as [store.ErrUnsupported]) stays the same value, so callers may compare with ==.
+func same(err error) error { return err }
