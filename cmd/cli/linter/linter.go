@@ -1,6 +1,7 @@
 package linter
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -27,7 +28,7 @@ type Linter struct {
 func (l *Linter) Lint() []error {
 	warner := l.Warner
 	if warner == nil {
-		warner = helper.LegacyWarner()
+		warner = helper.LegacyWarner(context.Background())
 	}
 
 	file, err := flagfile.Reader{ReadFile: l.ReadFile, Warner: warner}.Read(

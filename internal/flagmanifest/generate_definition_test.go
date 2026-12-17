@@ -3,7 +3,6 @@ package flagmanifest_test
 import (
 	"embed"
 	jsonv2 "encoding/json/v2"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"log/slog"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"

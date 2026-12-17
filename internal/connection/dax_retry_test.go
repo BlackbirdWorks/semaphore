@@ -9,7 +9,6 @@ import (
 	"github.com/aws/aws-dax-go-v2/dax"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
-
 	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,34 +18,18 @@ import (
 )
 
 var (
+	errBoom       = errors.New("members unreachable")
 	errDAXUnknown = &smithy.GenericAPIError{Code: "Unknown", Message: "unknown error: EOF"}
 	errDAXDenied  = &smithy.GenericAPIError{Code: "AccessDeniedException"}
 )
 
 // fakeDAX is a cluster that answers each call with the next result of its list; a call after the list is a success.
 type fakeDAX struct {
-	results []error
 	onCall  func(call int)
-	mu      sync.Mutex
+	results []error
 	calls   int
 	closed  int
-}
-
-func (f *fakeDAX) next() error {
-	f.mu.Lock()
-	f.calls++
-	call := f.calls
-	f.mu.Unlock()
-
-	if f.onCall != nil {
-		f.onCall(call)
-	}
-
-	if call <= len(f.results) {
-		return f.results[call-1]
-	}
-
-	return nil
+	mu      sync.Mutex
 }
 
 func (f *fakeDAX) BatchGetItem(
@@ -84,6 +67,23 @@ func (f *fakeDAX) callCount() int {
 	defer f.mu.Unlock()
 
 	return f.calls
+}
+
+func (f *fakeDAX) next() error {
+	f.mu.Lock()
+	f.calls++
+	call := f.calls
+	f.mu.Unlock()
+
+	if f.onCall != nil {
+		f.onCall(call)
+	}
+
+	if call <= len(f.results) {
+		return f.results[call-1]
+	}
+
+	return nil
 }
 
 func retrySpec(attempts int) *connection.AWSSpec {
@@ -158,7 +158,7 @@ func TestDAXClient_Retry(t *testing.T) {
 
 			fac := connection.New(
 				connection.WithTracing(providers),
-				connection.WithDAXDialer(func(dax.Config) (connection.DAXBackend, error) { return fake, nil }),
+				connection.WithDAXDialer(func(*dax.Config) (connection.DAXBackend, error) { return fake, nil }),
 			)
 			require.NoError(t, fac.Set("accelerated", retrySpec(tt.maxAttempts)))
 			t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
@@ -193,8 +193,7 @@ func TestDAXClient_Retry(t *testing.T) {
 func TestDAXClient_BuildFailure(t *testing.T) {
 	t.Parallel()
 
-	errBoom := errors.New("members unreachable")
-	fac := connection.New(connection.WithDAXDialer(func(dax.Config) (connection.DAXBackend, error) {
+	fac := connection.New(connection.WithDAXDialer(func(*dax.Config) (connection.DAXBackend, error) {
 		return nil, errBoom
 	}))
 	require.NoError(t, fac.Set("accelerated", retrySpec(3)))
@@ -204,7 +203,7 @@ func TestDAXClient_BuildFailure(t *testing.T) {
 
 	_, err = client.Query(t.Context(), &dynamodb.QueryInput{TableName: aws.String("tbl")})
 	require.ErrorIs(t, err, errBoom)
-	assert.ErrorContains(t, err, "connection: DAX client: members unreachable")
+	require.ErrorContains(t, err, "connection: DAX client: members unreachable")
 	require.NoError(t, fac.Wait(t.Context()))
 }
 
@@ -216,10 +215,11 @@ func TestFactory_DAX_BuildsAreJoined(t *testing.T) {
 	var (
 		mu   sync.Mutex
 		made []*fakeDAX
-		fac  = connection.New(connection.WithDAXDialer(func(dax.Config) (connection.DAXBackend, error) {
+		fac  = connection.New(connection.WithDAXDialer(func(*dax.Config) (connection.DAXBackend, error) {
 			fake := &fakeDAX{}
 
 			mu.Lock()
+
 			made = append(made, fake)
 			mu.Unlock()
 
@@ -259,7 +259,7 @@ func TestFactory_Wait_BuildInProgress(t *testing.T) {
 	t.Parallel()
 
 	release := make(chan struct{})
-	fac := connection.New(connection.WithDAXDialer(func(dax.Config) (connection.DAXBackend, error) {
+	fac := connection.New(connection.WithDAXDialer(func(*dax.Config) (connection.DAXBackend, error) {
 		<-release
 
 		return &fakeDAX{}, nil
@@ -274,7 +274,7 @@ func TestFactory_Wait_BuildInProgress(t *testing.T) {
 
 	err = fac.Wait(ended)
 	require.ErrorIs(t, err, context.Canceled)
-	assert.ErrorContains(t, err, "1 goroutine(s) still running")
+	require.ErrorContains(t, err, "1 goroutine(s) still running")
 
 	close(release)
 	require.NoError(t, fac.Wait(t.Context()))

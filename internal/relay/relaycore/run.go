@@ -319,9 +319,9 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
-	err := c.factory.Wait(ctx)
-	if err != nil {
-		c.log.LogAttrs(ctx, slog.LevelError, "wait for the DAX client builds", slog.Any("error", err))
+	waitErr := c.factory.Wait(ctx)
+	if waitErr != nil {
+		c.log.LogAttrs(ctx, slog.LevelError, "wait for the DAX client builds", slog.Any("error", waitErr))
 	}
 
 	if c.svc != nil {

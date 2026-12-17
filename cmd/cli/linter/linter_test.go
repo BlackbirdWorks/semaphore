@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	yamlName    = "yaml"
 	invalidJSON = "testdata/invalid.json"
 	jsonName    = "json"
 	tomlName    = "toml"
@@ -134,7 +135,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name:   "yaml member twice",
-			linter: linter.Linter{InputFile: "testdata/duplicate.yaml", InputFormat: "yaml"},
+			linter: linter.Linter{InputFile: "testdata/duplicate.yaml", InputFormat: yamlName},
 			wantErrs: []string{
 				"testdata/duplicate.yaml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 7)",
 			},
@@ -156,7 +157,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name:   "yaml repeat and a wrongly typed flag",
-			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.yaml", InputFormat: "yaml"},
+			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.yaml", InputFormat: yamlName},
 			wantErrs: []string{
 				"testdata/duplicate-and-invalid.yaml: invalid flag g: duplicate name in field g.defaultRule " +
 					"(repeated at line 7)",
@@ -216,7 +217,7 @@ func TestLinter_Seams(t *testing.T) {
 		ReadFile: func(string) ([]byte, error) { return []byte("{}"), nil },
 		Warner:   legacy.NewWarner(func(kind, _ string) { kinds = append(kinds, kind) }),
 		// an explicit path: no legacy name, and the fake file is the file
-		InputFile: "/fake/flags.yaml", InputFormat: "yaml",
+		InputFile: "/fake/flags.yaml", InputFormat: yamlName,
 	}
 
 	assert.Empty(t, lint.Lint())
@@ -226,7 +227,7 @@ func TestLinter_Seams(t *testing.T) {
 		ReadFile: func(name string) ([]byte, error) {
 			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 		},
-		InputFile: "/fake/none.yaml", InputFormat: "yaml",
+		InputFile: "/fake/none.yaml", InputFormat: yamlName,
 	}
 
 	errs := missing.Lint()

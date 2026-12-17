@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +18,8 @@ import (
 
 const table = "usage"
 
+var errTask = errors.New("task failed")
+
 // unprocessedClient answers every BatchGetItem with the keys it was sent as unprocessed, and counts the calls.
 type unprocessedClient struct {
 	onCall func(call int)
@@ -26,14 +27,14 @@ type unprocessedClient struct {
 	mu     sync.Mutex
 }
 
-func (c *unprocessedClient) Query(
+func (*unprocessedClient) Query(
 	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
 	return &dynamodb.QueryOutput{}, nil
 }
 
 func (c *unprocessedClient) BatchGetItem(
-	_ context.Context, in *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
+	_ context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
 	c.mu.Lock()
 	c.calls++
@@ -44,7 +45,9 @@ func (c *unprocessedClient) BatchGetItem(
 		c.onCall(call)
 	}
 
-	return &dynamodb.BatchGetItemOutput{UnprocessedKeys: map[string]types.KeysAndAttributes{table: in.RequestItems[table]}}, nil
+	return &dynamodb.BatchGetItemOutput{
+		UnprocessedKeys: map[string]types.KeysAndAttributes{table: input.RequestItems[table]},
+	}, nil
 }
 
 func oneKey() []dynamoitems.Item {
@@ -111,15 +114,17 @@ func goroutineOf() string {
 func TestRunAll(t *testing.T) {
 	t.Parallel()
 
-	errTask := errors.New("task failed")
-
 	t.Run("one task runs inline", func(t *testing.T) {
 		t.Parallel()
 
 		var stack string
 
 		err := dynamoitems.RunAll(t.Context(), []func(context.Context) error{
-			func(context.Context) error { stack = goroutineOf(); return nil },
+			func(context.Context) error {
+				stack = goroutineOf()
+
+				return nil
+			},
 		})
 		require.NoError(t, err)
 		assert.NotContains(t, stack, "sync.(*WaitGroup).Go", "no goroutine was started")
@@ -132,13 +137,17 @@ func TestRunAll(t *testing.T) {
 		tasks := make([]func(context.Context) error, len(stacks))
 
 		for i := range tasks {
-			tasks[i] = func(context.Context) error { stacks[i] = goroutineOf(); return nil }
+			tasks[i] = func(context.Context) error {
+				stacks[i] = goroutineOf()
+
+				return nil
+			}
 		}
 
 		require.NoError(t, dynamoitems.RunAll(t.Context(), tasks))
 
 		for _, stack := range stacks {
-			assert.True(t, strings.Contains(stack, "sync.(*WaitGroup).Go"), "a goroutine of the group")
+			assert.Contains(t, stack, "sync.(*WaitGroup).Go", "a goroutine of the group")
 		}
 	})
 
@@ -168,7 +177,11 @@ func TestRunAll(t *testing.T) {
 		cancel()
 
 		ran := false
-		err := dynamoitems.RunAll(ctx, []func(context.Context) error{func(context.Context) error { ran = true; return nil }})
+		err := dynamoitems.RunAll(ctx, []func(context.Context) error{func(context.Context) error {
+			ran = true
+
+			return nil
+		}})
 		require.ErrorIs(t, err, context.Canceled)
 		assert.False(t, ran)
 	})

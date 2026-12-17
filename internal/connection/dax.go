@@ -67,16 +67,7 @@ type DAXBackend interface {
 
 // DAXDialer builds the library client of a cluster from its configuration (it may block while the cluster is asked
 // for its members). [WithDAXDialer] replaces the default, which is the library's own.
-type DAXDialer func(conf dax.Config) (DAXBackend, error)
-
-func dialDAX(conf dax.Config) (DAXBackend, error) {
-	inner, err := dax.New(conf)
-	if err != nil {
-		return nil, fmt.Errorf("%w", err) // the caller names the build
-	}
-
-	return inner, nil
-}
+type DAXDialer func(conf *dax.Config) (DAXBackend, error)
 
 // DAXClient is the client of a DAX cluster: the reads the relay makes through the cluster, each recorded as an
 // OpenTelemetry client span. The DAX client takes no middleware, so the spans are made here: the same attributes as
@@ -357,9 +348,17 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 	client := newDAXClient(f.tracing, conf.ReadRetries)
 
 	background := context.WithoutCancel(ctx)
+
 	dial := f.daxDial
 	if dial == nil {
-		dial = dialDAX
+		dial = func(conf *dax.Config) (DAXBackend, error) {
+			inner, err := dax.New(*conf)
+			if err != nil {
+				return nil, fmt.Errorf("%w", err) // the build names it below
+			}
+
+			return inner, nil
+		}
 	}
 
 	// the goroutine is counted by the factory: [Factory.Wait] joins it at shutdown
@@ -369,7 +368,7 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 		var err error
 
 		// a panic of the library is a failed build, so the calls that wait are told
-		panicErr := panicguard.Call(background, "DAX client build", func() { inner, err = dial(conf) })
+		panicErr := panicguard.Call(background, "DAX client build", func() { inner, err = dial(&conf) })
 		if panicErr != nil {
 			err = panicErr
 		}

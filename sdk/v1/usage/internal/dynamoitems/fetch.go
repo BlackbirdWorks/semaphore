@@ -31,6 +31,8 @@ const (
 	// BatchPause is the base of the wait before a repeat of a chunk: the wait of repeat n (from 1) is at most
 	// BatchPause*2^(n-1) and at least half of that (see [Reader.Wait]).
 	BatchPause = 25 * time.Millisecond
+	// jitterDivisor makes the lower bound of a wait the half of its ceiling.
+	jitterDivisor = 2
 )
 
 // errPanic is the failure of a call that panicked in the client.
@@ -66,7 +68,7 @@ type Reader struct {
 // are 25, 50, 100, 200 and 400 ms. (Before it was n*BatchPause, 25 to 125 ms, with no jitter.)
 func backoff(repeat int) time.Duration {
 	ceiling := BatchPause << (repeat - 1)
-	half := ceiling / 2
+	half := ceiling / jitterDivisor
 
 	return half + spread(half)
 }
@@ -80,14 +82,6 @@ func spread(limit time.Duration) time.Duration {
 	}
 
 	return time.Duration(n.Int64())
-}
-
-func (s Reader) wait(ctx context.Context, d time.Duration) error {
-	if s.Wait != nil {
-		return s.Wait(ctx, d)
-	}
-
-	return Pause(ctx, d)
 }
 
 // Instant is the clock reading in whole Unix seconds: an item is live while its "exp" is after it.
@@ -229,6 +223,14 @@ func (s Reader) GetChunk(ctx context.Context, keys []Item, consistent bool, each
 	}
 
 	return fmt.Errorf("%w", ErrUnprocessed)
+}
+
+func (s Reader) wait(ctx context.Context, d time.Duration) error {
+	if s.Wait != nil {
+		return s.Wait(ctx, d)
+	}
+
+	return Pause(ctx, d)
 }
 
 // Pause waits d or until the context ends, whichever is first.

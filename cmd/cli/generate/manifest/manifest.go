@@ -21,6 +21,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+// outputMode is the mode of the manifest file.
+const outputMode fs.FileMode = 0o600
+
 var (
 	errFlagManifestDestinationIs = errors.New("--flag_manifest_destination is mandatory")
 )
@@ -44,19 +47,21 @@ type Seams struct {
 }
 
 // NewManifest builds the flag manifest of the flags in configFile.
-func NewManifest(configFile, configFormat, flagManifestDestination string) (Manifest, error) {
-	return NewManifestWith(Seams{}, configFile, configFormat, flagManifestDestination)
+func NewManifest(ctx context.Context, configFile, configFormat, flagManifestDestination string) (Manifest, error) {
+	return NewManifestWith(ctx, Seams{}, configFile, configFormat, flagManifestDestination)
 }
 
 // NewManifestWith is [NewManifest] with the seams of the generator.
-func NewManifestWith(seams Seams, configFile, configFormat, flagManifestDestination string) (Manifest, error) {
+func NewManifestWith(
+	ctx context.Context, seams Seams, configFile, configFormat, flagManifestDestination string,
+) (Manifest, error) {
 	if flagManifestDestination == "" {
 		return Manifest{}, errFlagManifestDestinationIs
 	}
 
 	warner := seams.Warner
 	if warner == nil {
-		warner = helper.LegacyWarner()
+		warner = helper.LegacyWarner(ctx)
 	}
 
 	flagDTOs, err := flagfile.Reader{ReadFile: seams.ReadFile, Warner: warner}.Load(
@@ -129,7 +134,7 @@ func (m *Manifest) storeManifest(definitionsJSON string) error {
 		write = atomicfile.Write
 	}
 
-	err := write(m.flagManifestDestination, []byte(definitionsJSON), 0o600)
+	err := write(m.flagManifestDestination, []byte(definitionsJSON), outputMode)
 	if err != nil {
 		return fmt.Errorf("writing the flag manifest: %w", err)
 	}

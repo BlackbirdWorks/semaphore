@@ -53,14 +53,6 @@ type Reader struct {
 	Warner *legacy.Warner
 }
 
-func (r Reader) readFile(name string) ([]byte, error) {
-	if r.ReadFile != nil {
-		return r.ReadFile(name)
-	}
-
-	return os.ReadFile(name)
-}
-
 // LoadConfigFile reads the flag file at inputFilePath, or the first one found in defaultLocations (the
 // default locations when nil), and parses it. The use of the legacy file name is reported through warner.
 func LoadConfigFile(
@@ -120,9 +112,21 @@ func (r Reader) Read(inputFilePath, configFormat string, defaultLocations []stri
 		return file, err
 	}
 
-	for _, location := range defaultLocations {
+	file, found, err := r.scan(defaultLocations, fileNames, supportedExtensions)
+	if found || err != nil {
+		return file, err
+	}
+
+	return File{}, fmt.Errorf("%w [%s]", errImpossibleToFindConfigFile,
+		strings.Join(defaultLocations, ","),
+	)
+}
+
+// scan reads the first flag file of the locations, in the order of the locations, the names and the extensions.
+func (r Reader) scan(locations, fileNames, extensions []string) (File, bool, error) {
+	for _, location := range locations {
 		for _, filename := range fileNames {
-			for _, ext := range supportedExtensions {
+			for _, ext := range extensions {
 				configFile := fmt.Sprintf("%s%s.%s", location, filename, ext)
 
 				file, err := r.readConfigFile(configFile, ext)
@@ -131,7 +135,7 @@ func (r Reader) Read(inputFilePath, configFormat string, defaultLocations []stri
 				}
 
 				if err != nil {
-					return File{}, err
+					return File{}, false, err
 				}
 
 				if filename != fileNames[0] {
@@ -140,14 +144,25 @@ func (r Reader) Read(inputFilePath, configFormat string, defaultLocations []stri
 						configFile, filename, fileNames[0], ext))
 				}
 
-				return file, nil
+				return file, true, nil
 			}
 		}
 	}
 
-	return File{}, fmt.Errorf("%w [%s]", errImpossibleToFindConfigFile,
-		strings.Join(defaultLocations, ","),
-	)
+	return File{}, false, nil
+}
+
+func (r Reader) readFile(name string) ([]byte, error) {
+	if r.ReadFile != nil {
+		return r.ReadFile(name)
+	}
+
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return data, nil
 }
 
 func (r Reader) readConfigFile(configFile, configFormat string) (File, error) {

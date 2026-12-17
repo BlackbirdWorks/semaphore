@@ -280,7 +280,12 @@ func TestStore_LegacyCache(t *testing.T) {
 
 			var logs bytes.Buffer
 
-			run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig(), slog.New(slog.NewTextHandler(&logs, nil)))
+			run := openStore(
+				t,
+				&memFS{disk: disk, faults: &faults{}},
+				statedirConfig(),
+				slog.New(slog.NewTextHandler(&logs, nil)),
+			)
 
 			restored, err := run.store.Hooks().Restore(t.Context())
 			require.NoError(t, err)
@@ -492,5 +497,9 @@ func TestStore_RestoreStopsWithItsContext(t *testing.T) {
 
 	restored, err = run.store.Hooks().Restore(t.Context())
 	require.NoError(t, err)
-	assertRestored(t, wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta}}, restored)
+	assertRestored(
+		t,
+		wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta}},
+		restored,
+	)
 }

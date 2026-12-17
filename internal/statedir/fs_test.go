@@ -2,7 +2,6 @@ package statedir_test
 
 import (
 	"errors"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var errSpy = errors.New("sync failed")

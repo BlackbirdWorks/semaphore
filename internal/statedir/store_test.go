@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 func TestStore_CostIsProportionalToTheChange(t *testing.T) {
@@ -257,7 +257,10 @@ func TestStore_FlushIsBoundedByItsContext(t *testing.T) {
 	t.Parallel()
 
 	// no writer is running: a queued snapshot is never written, and Flush gives up with its context
-	store, err := statedir.New(t.Context(), statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName})
+	store, err := statedir.New(
+		t.Context(),
+		statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName},
+	)
 	require.NoError(t, err)
 
 	store.Hooks().Save(persistOf(etagOne, snapshotOne))
@@ -742,7 +745,10 @@ func TestOpenOrDisable(t *testing.T) {
 
 			logs := &logBuffer{}
 			cfg := tt.prepare(t)
-			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			ctx := logctx.With(
+				t.Context(),
+				slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			)
 
 			store, hooks, reason := statedir.OpenOrDisable(ctx, cfg)
 			assert.Equal(t, tt.wantReason, reason)

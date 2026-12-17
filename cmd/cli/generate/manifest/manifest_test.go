@@ -50,7 +50,7 @@ func TestNewManifest(t *testing.T) {
 				destination = filepath.Join(t.TempDir(), "manifest.json")
 			}
 
-			mfst, err := manifest.NewManifest(tt.config, "", destination)
+			mfst, err := manifest.NewManifest(t.Context(), tt.config, "", destination)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 
@@ -80,11 +80,16 @@ func TestManifest_Seams(t *testing.T) {
 		data []byte
 	)
 
-	mfst, err := manifest.NewManifestWith(manifest.Seams{
+	mfst, err := manifest.NewManifestWith(t.Context(), manifest.Seams{
 		ReadFile: func(string) ([]byte, error) {
-			return []byte("flag-a:\n  variations:\n    on: true\n    off: false\n  metadata:\n    defaultValue: false\n  defaultRule:\n    variation: on\n"), nil
+			return []byte("flag-a:\n  variations:\n    on: true\n    off: false\n" +
+				"  metadata:\n    defaultValue: false\n  defaultRule:\n    variation: on\n"), nil
 		},
-		WriteFile: func(p string, d []byte, m os.FileMode) error { path, data, perm = p, d, m; return nil },
+		WriteFile: func(p string, d []byte, m os.FileMode) error {
+			path, data, perm = p, d, m
+
+			return nil
+		},
 	}, "/fake/flags.yaml", "yaml", "/out/manifest.json")
 	require.NoError(t, err)
 

@@ -23,6 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// outputMode is the mode of the files that the command writes.
+const outputMode fs.FileMode = 0o600
+
 // helpWidth is the width of the help text, so that it does not depend on the terminal.
 const helpWidth = 100
 
@@ -31,6 +34,8 @@ var ErrEmptyLocation = errors.New("schema-location is required")
 
 // Config is what the command writes and where.
 type Config struct {
+	// WriteFile writes a file of the output; nil replaces the file atomically (see [atomicfile.Write]).
+	WriteFile func(path string, data []byte, perm fs.FileMode) error `kong:"-"`
 	// SchemaLocation is where the flag file schema is written. It is required.
 	SchemaLocation string `help:"Location where the schema will be saved." name:"schema-location" required:"true"`
 	// BootstrapSchemaLocation is where the bootstrap file schema is written, when given.
@@ -43,8 +48,6 @@ type Config struct {
 	// Root is the path from the working directory to the root of the repository, where the Go sources are read for
 	// the comments of the flagspec schemas. The command line leaves it at ".".
 	Root string `kong:"-"`
-	// WriteFile writes a file of the output; nil replaces the file atomically (see [atomicfile.Write]).
-	WriteFile func(path string, data []byte, perm fs.FileMode) error `kong:"-"`
 }
 
 func (c *Config) write(path string, data []byte) error {
@@ -53,7 +56,7 @@ func (c *Config) write(path string, data []byte) error {
 		write = atomicfile.Write
 	}
 
-	return write(path, data, 0o600)
+	return write(path, data, outputMode)
 }
 
 // Main runs the command and returns the exit code of the process: 0, or 1 after an error printed on stderr.

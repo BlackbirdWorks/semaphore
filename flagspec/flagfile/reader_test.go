@@ -19,33 +19,51 @@ func TestReader_Read(t *testing.T) {
 	denied := &fs.PathError{Op: "open", Path: "x", Err: fs.ErrPermission}
 
 	tests := []struct {
-		files      map[string]error // a file is there when it is in the map; the value is the read error
+		wantErrIs  error
+		files      map[string]error
 		name       string
 		path       string
 		wantPath   string
 		wantErr    string
-		wantErrIs  error
 		wantLegacy bool
 	}{
-		{name: "an explicit path", path: "/in/flags.yaml", files: map[string]error{"/in/flags.yaml": nil}, wantPath: "/in/flags.yaml"},
+		{
+			name:     "an explicit path",
+			path:     inFlags,
+			files:    map[string]error{inFlags: nil},
+			wantPath: inFlags,
+		},
 		{
 			name: "an explicit path that is not there", path: "/in/none.yaml", files: map[string]error{},
 			wantErr: "impossible to find config file /in/none.yaml",
 		},
 		{
-			name: "an explicit path that cannot be read", path: "/in/x.yaml", files: map[string]error{"/in/x.yaml": denied},
-			wantErr: "read config file /in/x.yaml: ", wantErrIs: fs.ErrPermission,
+			name:      "an explicit path that cannot be read",
+			path:      "/in/x.yaml",
+			files:     map[string]error{"/in/x.yaml": denied},
+			wantErr:   "read config file /in/x.yaml: ",
+			wantErrIs: fs.ErrPermission,
 		},
-		{name: "the first default location", files: map[string]error{"/b/flags.semaphore.json": nil}, wantPath: "/b/flags.semaphore.json"},
+		{
+			name:     "the first default location",
+			files:    map[string]error{"/b/flags.semaphore.json": nil},
+			wantPath: "/b/flags.semaphore.json",
+		},
 		{
 			name: "the legacy name is reported", files: map[string]error{"/a/flags.goff.yml": nil},
 			wantPath: "/a/flags.goff.yml", wantLegacy: true,
 		},
 		{
-			name: "a default file that cannot be read stops the search", files: map[string]error{"/a/flags.semaphore.yaml": denied},
-			wantErr: "read config file /a/flags.semaphore.yaml: ", wantErrIs: fs.ErrPermission,
+			name:      "a default file that cannot be read stops the search",
+			files:     map[string]error{"/a/flags.semaphore.yaml": denied},
+			wantErr:   "read config file /a/flags.semaphore.yaml: ",
+			wantErrIs: fs.ErrPermission,
 		},
-		{name: "nothing in the locations", files: map[string]error{}, wantErr: "impossible to find config file in the default locations [/a/,/b/]"},
+		{
+			name:    "nothing in the locations",
+			files:   map[string]error{},
+			wantErr: "impossible to find config file in the default locations [/a/,/b/]",
+		},
 	}
 
 	for _, tt := range tests {
@@ -95,3 +113,5 @@ func TestRead_Directory(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, os.ErrNotExist)
 }
+
+const inFlags = "/in/flags.yaml"

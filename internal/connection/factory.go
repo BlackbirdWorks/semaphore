@@ -86,12 +86,12 @@ type Factory struct {
 	readFile  func(string) ([]byte, error)
 	// daxDial builds the library client of a DAX cluster; nil means the library's own.
 	daxDial DAXDialer
-	// daxBuilds counts the background builds of the DAX clients.
-	daxBuilds ctxwait.Group
 
 	entries map[string]*entry
 	builds  map[string]int
-	mu      sync.Mutex
+	// daxBuilds counts the background builds of the DAX clients.
+	daxBuilds ctxwait.Group
+	mu        sync.Mutex
 }
 
 // entry is the built state of one connection at one identity.

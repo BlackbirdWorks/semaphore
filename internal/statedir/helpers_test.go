@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -120,8 +120,8 @@ func openStore(tb testing.TB, fsys statedir.FS, cfg statedir.Config, loggers ...
 	}
 
 	openCtx := tb.Context()
-	for _, logger := range loggers {
-		openCtx = logctx.With(openCtx, logger)
+	if len(loggers) > 0 {
+		openCtx = logctx.With(openCtx, loggers[0])
 	}
 
 	store, err := statedir.New(openCtx, cfg)

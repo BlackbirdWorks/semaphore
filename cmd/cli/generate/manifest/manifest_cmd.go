@@ -35,7 +35,7 @@ func (Cmd) Help() string {
 
 // Run generates the flag manifest and writes diagnostics to streams.
 func (c Cmd) Run(ctx context.Context, streams *helper.Streams) error {
-	m, err := NewManifest(c.Config, c.Format, c.FlagManifestDestination)
+	m, err := NewManifest(ctx, c.Config, c.Format, c.FlagManifestDestination)
 	if err != nil {
 		return err
 	}
