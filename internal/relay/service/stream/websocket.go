@@ -359,9 +359,9 @@ func prepare(payload any) (*websocket.PreparedMessage, error) {
 }
 
 func isTimeout(err error) bool {
-	var netErr net.Error
+	netErr, ok := errors.AsType[net.Error](err)
 
-	return errors.As(err, &netErr) && netErr.Timeout()
+	return ok && netErr.Timeout()
 }
 
 // WaitIdle waits until no message is queued or being written, or ctx ends. Streams.Close uses it to let the last

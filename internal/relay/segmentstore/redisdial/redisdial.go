@@ -455,9 +455,9 @@ func redisTracing(providers tracing.Providers) []redisotel.TracingOption {
 // documented read-only ACL has no PING). Only that the store answered counts: a dial error, a timeout, an end of
 // stream or a cancelled context is a store that cannot be reached.
 func serverReplied(err error) bool {
-	var reply redis.Error
+	_, ok := errors.AsType[redis.Error](err)
 
-	return errors.As(err, &reply)
+	return ok
 }
 
 // joinedFailure reports whether err gathers the failures of several attempts. go-redis joins the answers of every

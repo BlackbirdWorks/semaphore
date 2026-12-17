@@ -50,8 +50,8 @@ func WithExitCode(err error, code int) error {
 
 // ExitCodeOf returns the exit code that err asks for, [ExitFailure] when it asks for none.
 func ExitCodeOf(err error) int {
-	var exit *ExitError
-	if errors.As(err, &exit) && exit.Code > 0 {
+	exit, ok := errors.AsType[*ExitError](err)
+	if ok && exit.Code > 0 {
 		return exit.Code
 	}
 

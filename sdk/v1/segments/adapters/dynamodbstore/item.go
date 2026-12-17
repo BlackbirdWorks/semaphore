@@ -133,17 +133,16 @@ func decodeMeta(item map[string]types.AttributeValue) (dynamoproto.Meta, error) 
 
 // failedCondition tells whether err is a failed condition of a single request.
 func failedCondition(err error) bool {
-	var failed *types.ConditionalCheckFailedException
+	_, ok := errors.AsType[*types.ConditionalCheckFailedException](err)
 
-	return errors.As(err, &failed)
+	return ok
 }
 
 // canceledCondition tells whether err is a cancelled transaction whose first item, the guard of the lock, failed its
 // condition.
 func canceledCondition(err error) bool {
-	var canceled *types.TransactionCanceledException
-
-	if !errors.As(err, &canceled) || len(canceled.CancellationReasons) == 0 {
+	canceled, ok := errors.AsType[*types.TransactionCanceledException](err)
+	if !ok || len(canceled.CancellationReasons) == 0 {
 		return false
 	}
 
@@ -152,16 +151,15 @@ func canceledCondition(err error) bool {
 
 // isValidation tells whether err is a ValidationException.
 func isValidation(err error) bool {
-	var api smithy.APIError
+	api, ok := errors.AsType[smithy.APIError](err)
 
-	return errors.As(err, &api) && api.ErrorCode() == codeValidation
+	return ok && api.ErrorCode() == codeValidation
 }
 
 // mapSize maps the answer of DynamoDB for an item over its limit to [dynamoproto.ErrSetTooLarge].
 func mapSize(err error) error {
-	var api smithy.APIError
-
-	if errors.As(err, &api) && api.ErrorCode() == codeValidation && sizeMessage(api.ErrorMessage()) {
+	api, ok := errors.AsType[smithy.APIError](err)
+	if ok && api.ErrorCode() == codeValidation && sizeMessage(api.ErrorMessage()) {
 		return fmt.Errorf("%w: %w", dynamoproto.ErrSetTooLarge, err)
 	}
 

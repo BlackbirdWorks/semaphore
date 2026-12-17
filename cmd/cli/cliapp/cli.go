@@ -109,8 +109,8 @@ func execute(ctx context.Context, opts *runOptions) (int, error) {
 }
 
 func handleParseError(err error, opts *runOptions) (int, error) {
-	var parseErr *kong.ParseError
-	if !errors.As(err, &parseErr) {
+	parseErr, ok := errors.AsType[*kong.ParseError](err)
+	if !ok {
 		return helper.ExitFailure, fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 
