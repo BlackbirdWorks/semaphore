@@ -105,3 +105,29 @@ func TestRetriever_ShutdownThenRetrieve(t *testing.T) {
 	_, err = retriever.Retrieve(context.Background())
 	require.NoError(t, err, "a retriever opens a new client after Shutdown")
 }
+
+// The client is created once, in the first call: the end of that call does not break the next ones.
+func TestRetriever_ClientOutlivesTheFirstCall(t *testing.T) {
+	t.Parallel()
+
+	mocked := testhelpers.NewMockedGCS(t)
+	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
+
+	retriever := &gcstorageretriever.Retriever{
+		Bucket: bucket, Object: fixtures.FlagConfigFile,
+		Options: []option.ClientOption{
+			option.WithoutAuthentication(), option.WithHTTPClient(mocked.Server.HTTPClient()),
+		},
+	}
+
+	first, cancel := context.WithCancel(context.Background())
+
+	got, err := retriever.Retrieve(first)
+	require.NoError(t, err)
+
+	cancel()
+
+	again, err := retriever.Retrieve(context.Background())
+	require.NoError(t, err, "the client made in a call that is over still works")
+	assert.Equal(t, got, again)
+}

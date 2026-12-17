@@ -127,8 +127,9 @@ func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 		return r.obj, nil
 	}
 
-	// Create GC Storage Client.
-	client, err := storage.NewClient(ctx, r.Options...)
+	// Create GC Storage Client. The client outlives this call and the token source it builds keeps the context it
+	// is given, so the client gets one that the end of this call does not cancel.
+	client, err := storage.NewClient(context.WithoutCancel(ctx), r.Options...)
 	if err != nil {
 		return nil, fmt.Errorf("create GCS client: %w", err)
 	}
