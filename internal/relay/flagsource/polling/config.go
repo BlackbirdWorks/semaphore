@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -109,17 +110,7 @@ type Scheduler interface {
 type timerScheduler struct{}
 
 func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("polling: wait: %w", context.Cause(ctx))
-	case <-timer.C:
-		return nil
-	case <-wake:
-		return nil
-	}
+	return poller.Wait(ctx, d, wake)
 }
 
 // Config configures a [Source].
