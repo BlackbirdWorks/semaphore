@@ -16,10 +16,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// benchFlagKey is the key of the flag of the events that the tests and benchmarks of the exporters make.
+const benchFlagKey = "flag"
+
 func benchEvent() *exporter.FeatureEvent {
-	return exporter.NewFeatureEvent(exporter.FeatureEventParams{
+	return exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 		Context:   ffcontext.NewEvaluationContext("user-1"),
-		FlagKey:   "flag",
+		FlagKey:   benchFlagKey,
 		Value:     true,
 		Variation: "A",
 		Failed:    false,
@@ -201,9 +204,9 @@ func BenchmarkNewFeatureEvent(b *testing.B) {
 	var sink *exporter.FeatureEvent
 
 	for b.Loop() {
-		sink = exporter.NewFeatureEvent(exporter.FeatureEventParams{
+		sink = exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 			Context:   evalCtx,
-			FlagKey:   "flag",
+			FlagKey:   benchFlagKey,
 			Value:     true,
 			Variation: "A",
 			Failed:    false,

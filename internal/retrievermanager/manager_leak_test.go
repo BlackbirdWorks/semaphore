@@ -160,20 +160,28 @@ func TestManager_PollingCycleLeavesNoGoroutine(t *testing.T) {
 
 			label := t.Name()
 
-			pprof.Do(t.Context(), pprof.Labels("leakcheck", label), func(ctx context.Context) {
-				for range tt.cycles {
-					r := newCountingRetriever()
-					ticker := newManualTicker()
-					manager := newPollingManager(t, r, tt.withJitter, ticker.New)
-					require.NoError(t, manager.Init(ctx))
+			type cycle struct {
+				manager *retrievermanager.Manager
+				r       *countingRetriever
+			}
 
-					<-r.retrieved // the retrieval of Init
+			cycles := make([]cycle, tt.cycles)
+			for i := range cycles {
+				r := newCountingRetriever()
+				cycles[i] = cycle{manager: newPollingManager(t, r, tt.withJitter, newManualTicker().New), r: r}
+			}
+
+			pprof.Do(t.Context(), pprof.Labels("leakcheck", label), func(ctx context.Context) {
+				for _, one := range cycles {
+					require.NoError(t, one.manager.Init(ctx))
+
+					<-one.r.retrieved // the retrieval of Init
 
 					if tt.stopTwice {
-						manager.StopPolling()
+						one.manager.StopPolling()
 					}
 
-					require.NoError(t, manager.Shutdown(ctx))
+					require.NoError(t, one.manager.Shutdown(ctx))
 				}
 			})
 

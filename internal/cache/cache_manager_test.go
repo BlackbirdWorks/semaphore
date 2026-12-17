@@ -1019,7 +1019,7 @@ func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), persistYaml)
 	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o640))
 
-	m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, nil)
+	manager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, nil)
 
 	var (
 		stop     atomic.Bool
@@ -1044,10 +1044,10 @@ func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
 			flags["flag-"+strconv.Itoa(i)+"-"+strconv.Itoa(j)] = persistFlags(t)["f"]
 		}
 
-		m.UpdateCache(t.Context(), flags, false)
+		manager.UpdateCache(t.Context(), flags, false)
 	}
 
-	m.Close() // waits for the persistence goroutines
+	manager.Close() // waits for the persistence goroutines
 	stop.Store(true)
 	readers.Wait()
 

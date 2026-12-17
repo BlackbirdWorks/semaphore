@@ -28,7 +28,7 @@ func (c *closeFlag) Close() error {
 
 // usageDef is an exporter of usage records of one entry whose reader dials through dialed when it is first read.
 func usageDef(identity string, dialed *atomic.Value, closer *closeFlag) events.ExporterDef {
-	built := events.NewExporterDef(events.ExporterDefParams{
+	built := events.NewExporterDef(&events.ExporterDefParams{
 		Name:     "u",
 		Kind:     "valkey",
 		Identity: identity,

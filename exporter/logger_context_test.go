@@ -38,9 +38,9 @@ func (p *loggerProbe) Export(ctx context.Context, _ []exporter.ExportableEvent) 
 }
 
 func probeEvent() *exporter.FeatureEvent {
-	return exporter.NewFeatureEvent(exporter.FeatureEventParams{
+	return exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 		Context:   ffcontext.NewEvaluationContext("user"),
-		FlagKey:   "flag",
+		FlagKey:   benchFlagKey,
 		Value:     "value",
 		Variation: "variation",
 		Failed:    false,

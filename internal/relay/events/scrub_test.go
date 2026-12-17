@@ -151,9 +151,9 @@ func TestNewExporterDef(t *testing.T) {
 				secrets = []string{token}
 			}
 
-			def := events.NewExporterDef(events.ExporterDefParams{
+			def := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
-				Kind:     "file",
+				Kind:     kindFile,
 				Identity: "v1",
 				Exporter: echoExporter{err: tt.err},
 				Closer:   nil,
@@ -182,9 +182,9 @@ func TestNewExporterDef(t *testing.T) {
 func TestNewExporterDef_PrintsNothing(t *testing.T) {
 	t.Parallel()
 
-	def := events.NewExporterDef(events.ExporterDefParams{
+	def := events.NewExporterDef(&events.ExporterDefParams{
 		Name:     "a",
-		Kind:     "file",
+		Kind:     kindFile,
 		Identity: "v1",
 		Exporter: echoExporter{},
 		Closer:   nil,
@@ -293,7 +293,7 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
-				events.NewExporterDef(events.ExporterDefParams{
+				events.NewExporterDef(&events.ExporterDefParams{
 					Name:     "a",
 					Kind:     "webhook",
 					Identity: "v1",

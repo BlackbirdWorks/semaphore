@@ -70,37 +70,38 @@ type FeatureEvent struct {
 type FeatureEventParams struct {
 	// Context is the evaluation context; it gives the user key and the kind of the context.
 	Context ffcontext.Context
-	FlagKey string
 	// Value is the value that the evaluation returned.
-	Value     any
-	Variation string
-	// Failed is true when the evaluation returned the default value of the caller.
-	Failed  bool
-	Version string
-	Source  string
+	Value any
 	// Metadata is the metadata that the evaluation context carries for the exporters.
 	Metadata FeatureEventMetadata
+	FlagKey  string
+	// Variation is the name of the variation that the evaluation returned.
+	Variation string
+	Version   string
+	Source    string
+	// Failed is true when the evaluation returned the default value of the caller.
+	Failed bool
 }
 
 // NewFeatureEvent returns a feature event for an evaluation of a flag.
-func NewFeatureEvent(p FeatureEventParams) *FeatureEvent {
+func NewFeatureEvent(params *FeatureEventParams) *FeatureEvent {
 	contextKind := "user"
-	if p.Context.IsAnonymous() {
+	if params.Context.IsAnonymous() {
 		contextKind = "anonymousUser"
 	}
 
 	return &FeatureEvent{
 		Kind:         "feature",
 		ContextKind:  contextKind,
-		UserKey:      p.Context.GetKey(),
+		UserKey:      params.Context.GetKey(),
 		CreationDate: clock.Now().Unix(),
-		Key:          p.FlagKey,
-		Variation:    p.Variation,
-		Value:        p.Value,
-		Default:      p.Failed,
-		Version:      p.Version,
-		Source:       p.Source,
-		Metadata:     p.Metadata,
+		Key:          params.FlagKey,
+		Variation:    params.Variation,
+		Value:        params.Value,
+		Default:      params.Failed,
+		Version:      params.Version,
+		Source:       params.Source,
+		Metadata:     params.Metadata,
 	}
 }
 

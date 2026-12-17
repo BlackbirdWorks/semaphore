@@ -53,9 +53,9 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// one event is enough to start a flush
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: sink,
 			Closer:   nil,
@@ -260,9 +260,9 @@ func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: sink,
 			Closer:   nil,

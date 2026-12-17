@@ -38,9 +38,9 @@ func TestFlushDuration_IgnoresASteppedSystemClock(t *testing.T) {
 		require.NoError(t, disp.Start(context.Background()))
 
 		_, err := disp.Apply(context.Background(), []events.ExporterDef{
-			events.NewExporterDef(events.ExporterDefParams{
+			events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
-				Kind:     "file",
+				Kind:     kindFile,
 				Identity: "v1",
 				Exporter: &slowExporter{control: control},
 				Closer:   nil,

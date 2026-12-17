@@ -80,7 +80,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 
 			// Initialize inputEvents slice
 			inputEvents := []*exporter.FeatureEvent{
-				exporter.NewFeatureEvent(exporter.FeatureEventParams{
+				exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 					Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
 						AddCustom(fixtures.Anonymous, true).
 						Build(),
@@ -153,7 +153,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 101)
 			for range 101 {
-				inputEvents = append(inputEvents, exporter.NewFeatureEvent(exporter.FeatureEventParams{
+				inputEvents = append(inputEvents, exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 					Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
 						AddCustom(fixtures.Anonymous, true).
 						Build(),
@@ -220,7 +220,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 100001)
 			for range 100001 {
-				inputEvents = append(inputEvents, exporter.NewFeatureEvent(exporter.FeatureEventParams{
+				inputEvents = append(inputEvents, exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 					Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
 						AddCustom(fixtures.Anonymous, true).
 						Build(),
@@ -279,8 +279,10 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 201)
 	for range 201 {
-		inputEvents = append(inputEvents, exporter.NewFeatureEvent(exporter.FeatureEventParams{
-			Context:   ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).AddCustom(fixtures.Anonymous, true).Build(),
+		inputEvents = append(inputEvents, exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+			Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
+				AddCustom(fixtures.Anonymous, true).
+				Build(),
 			FlagKey:   fixtures.UserKeyRandom,
 			Value:     "YO",
 			Variation: defaultVarKey,
@@ -337,8 +339,10 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 100)
 	for range 100 {
-		inputEvents = append(inputEvents, exporter.NewFeatureEvent(exporter.FeatureEventParams{
-			Context:   ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).AddCustom(fixtures.Anonymous, true).Build(),
+		inputEvents = append(inputEvents, exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+			Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
+				AddCustom(fixtures.Anonymous, true).
+				Build(),
 			FlagKey:   fixtures.UserKeyRandom,
 			Value:     "YO",
 			Variation: defaultVarKey,
@@ -473,8 +477,10 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
 	for i := range events {
-		events[i] = exporter.NewFeatureEvent(exporter.FeatureEventParams{
-			Context:   ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).AddCustom(fixtures.Anonymous, true).Build(),
+		events[i] = exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+			Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
+				AddCustom(fixtures.Anonymous, true).
+				Build(),
 			FlagKey:   fixtures.UserKeyRandom,
 			Value:     "YO",
 			Variation: defaultVarKey,
@@ -589,8 +595,10 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 	assert.Empty(t, counted.sizes())
 
 	for range 100 {
-		mgr.AddEvent(exporter.NewFeatureEvent(exporter.FeatureEventParams{
-			Context:   ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).AddCustom(fixtures.Anonymous, true).Build(),
+		mgr.AddEvent(exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+			Context: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).
+				AddCustom(fixtures.Anonymous, true).
+				Build(),
 			FlagKey:   fixtures.UserKeyRandom,
 			Value:     "YO",
 			Variation: defaultVarKey,
@@ -745,7 +753,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 						nil,
 					)
 					mgr.Start()
-					mgr.AddEvent(exporter.NewFeatureEvent(exporter.FeatureEventParams{
+					mgr.AddEvent(exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 						Context:   ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyABCD).Build(),
 						FlagKey:   fixtures.UserKeyRandom,
 						Value:     "YO",

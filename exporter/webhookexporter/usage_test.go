@@ -15,7 +15,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 	t.Parallel()
 
 	sink := httpsink.New(t, 200)
-	exp := &webhookexporter.Exporter{EndpointURL: sink.URL, Meta: map[string]string{"hostname": "relay-1"}}
+	exp := &webhookexporter.Exporter{EndpointURL: sink.URL, Meta: map[string]string{hostnameKey: "relay-1"}}
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
@@ -37,7 +37,7 @@ func TestExporter_Export_Hostname(t *testing.T) {
 		want string
 	}{
 		{name: "the given host name", host: "relay-9", want: `{"hostname":"relay-9"}`},
-		{name: "meta wins", host: "relay-9", meta: map[string]string{"hostname": "m"}, want: `{"hostname":"m"}`},
+		{name: "meta wins", host: "relay-9", meta: map[string]string{hostnameKey: "m"}, want: `{"hostname":"m"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

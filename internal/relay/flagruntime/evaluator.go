@@ -467,7 +467,7 @@ func notify[T model.JSONType](
 		value = snapshotValue(value)
 	}
 
-	eval.track(exporter.NewFeatureEvent(exporter.FeatureEventParams{
+	eval.track(exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 		Context:   evalCtx,
 		FlagKey:   flagKey,
 		Value:     value,

@@ -63,9 +63,9 @@ func TestDispatcher_ReloadKeepsQueuedEventsOfRealManager(t *testing.T) {
 		RetryMaxElapsed:  0,
 	}
 	build := func() []events.ExporterDef {
-		return []events.ExporterDef{events.NewExporterDef(events.ExporterDefParams{
+		return []events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: sink,
 			Closer:   nil,
@@ -247,9 +247,9 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 			require.NoError(t, disp.Start(context.Background()))
 
 			sink := &nopExporter{err: tt.flushErr}
-			old := events.NewExporterDef(events.ExporterDefParams{
+			old := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
-				Kind:     "file",
+				Kind:     kindFile,
 				Identity: "v1",
 				Exporter: sink,
 				Closer:   nil,
@@ -328,9 +328,9 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: slow,
 			Closer:   nil,

@@ -143,8 +143,16 @@ func TestReadableValue(t *testing.T) {
 		{name: "NaN", value: math.NaN(), want: "NaN"},
 		{name: "positive infinity", value: math.Inf(1), want: "+Inf"},
 		{name: "negative infinity", value: math.Inf(-1), want: "-Inf"},
-		{name: "a map with keys that are not strings", value: map[any]any{1: "a", 2: math.NaN()}, want: `map[interface {}]interface {}{1:"a", 2:NaN}`},
-		{name: "a rule with a value JSON cannot encode", value: flagdef.Rule{Percentages: &map[string]float64{"on": math.Inf(1)}}, want: "flagdef.Rule{"},
+		{
+			name:  "a map with keys that are not strings",
+			value: map[any]any{1: "a", 2: math.NaN()},
+			want:  `map[interface {}]interface {}{1:"a", 2:NaN}`,
+		},
+		{
+			name:  "a rule with a value JSON cannot encode",
+			value: flagdef.Rule{Percentages: &map[string]float64{"on": math.Inf(1)}},
+			want:  "flagdef.Rule{",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

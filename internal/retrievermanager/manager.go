@@ -52,7 +52,7 @@ type ManagerConfig struct {
 
 // Manager is a struct that managed the retrievers.
 type Manager struct {
-	bgUpdater        backgroundUpdater
+	bgUpdater        *backgroundUpdater
 	cacheManager     *cache.Manager
 	logger           *slog.Logger
 	retrievers       []retriever.Retriever
@@ -112,7 +112,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	}
 
 	if m.config.PollingInterval > 0 {
-		m.bgUpdater = newBackgroundUpdater(ctx, m.config.PollingInterval, m.config.EnablePollingJitter, m.config.Ticker)
+		m.bgUpdater = newBackgroundUpdater(m.config.PollingInterval, m.config.EnablePollingJitter, m.config.Ticker)
 		m.pollingWg.Go(func() { m.StartPolling(ctx) })
 	}
 
@@ -121,7 +121,7 @@ func (m *Manager) Init(ctx context.Context) error {
 
 // StartPolling is the daemon that refreshes the cache every X seconds.
 func (m *Manager) StartPolling(ctx context.Context) {
-	if m.bgUpdater.ticks == nil {
+	if m.bgUpdater == nil || m.bgUpdater.ticks == nil {
 		// polling is disabled (PollingInterval <= 0), there is nothing to poll.
 		return
 	}
@@ -131,7 +131,8 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	ctx = logctx.With(ctx, m.logger)
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
-	loopCtx := m.bgUpdater.loop
+	loopCtx, release := m.bgUpdater.loopContext(ctx)
+	defer release()
 
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 

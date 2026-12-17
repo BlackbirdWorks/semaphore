@@ -273,9 +273,9 @@ func (n *nopExporter) Export(_ context.Context, batch []exporter.ExportableEvent
 
 // def is the definition of an exporter with a fake engine exporter.
 func def(name, identity string) events.ExporterDef {
-	return events.NewExporterDef(events.ExporterDefParams{
+	return events.NewExporterDef(&events.ExporterDefParams{
 		Name:     name,
-		Kind:     "file",
+		Kind:     kindFile,
 		Identity: identity,
 		Exporter: &nopExporter{},
 		Closer:   nil,

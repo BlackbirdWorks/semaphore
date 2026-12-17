@@ -36,7 +36,7 @@ func lazyDef(identity string, open func(context.Context) (usage.Store, io.Closer
 
 // lazyDefKind is [lazyDef] for an exporter of the kind.
 func lazyDefKind(kind, identity string, open func(context.Context) (usage.Store, io.Closer, error)) events.ExporterDef {
-	def := events.NewExporterDef(events.ExporterDefParams{
+	def := events.NewExporterDef(&events.ExporterDefParams{
 		Name:     "u",
 		Kind:     kind,
 		Identity: identity,

@@ -302,7 +302,7 @@ func notifyVariation[T model.JSONType](
 			ctx = flagdef.NewEnrichedContext(ctx, enrichment)
 		}
 
-		event := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+		event := exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 			Context:   ctx,
 			FlagKey:   flagKey,
 			Value:     result.Value,

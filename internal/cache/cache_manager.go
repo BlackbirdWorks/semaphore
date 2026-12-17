@@ -211,7 +211,7 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 		return
 	}
 
-	err = writeFileAtomic(c.persistentFlagConfigurationFile, data, 0o600)
+	err = writeFileAtomic(c.persistentFlagConfigurationFile, data, persistedFileMode)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "Error while writing flags to file",
 			slogkit.Err(err))
@@ -227,11 +227,15 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 	)
 }
 
+// persistedFileMode is the mode of a new persistent file.
+const persistedFileMode os.FileMode = 0o600
+
 // writeFileAtomic writes the data to a temporary file in the directory of the target and renames it over the target:
 // a reader sees the old file or the new one, never a part of it, and a failed write leaves the old file. The target
 // keeps the permissions it has; a new one gets perm.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
-	if info, statErr := os.Stat(path); statErr == nil {
+	info, statErr := os.Stat(path)
+	if statErr == nil {
 		perm = info.Mode().Perm()
 	}
 

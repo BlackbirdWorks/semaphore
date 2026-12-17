@@ -114,28 +114,28 @@ type exportManager[T ExportableEvent] struct {
 // atomics: it is reached by its index in the manager, never copied.
 type consumerSlot[T ExportableEvent] struct {
 	exporter *DataExporter[T]
+	clock    func() time.Time
+	// clockBase is the first reading of the clock: the pause is kept as the time elapsed since it, which Go measures
+	// with the monotonic clock when the reading has one, so a step of the wall clock does not shorten or stretch the
+	// pause.
+	clockBase time.Time
 	// flushThreshold is the number of pending events that triggers a flush: the MaxEventInMemory of the consumer,
 	// capped by its queue limit (a threshold above the limit could never be reached).
 	flushThreshold int64
 	// maxBytes is the size of pending events that triggers a flush (0: no limit); the store keeps the sizes.
 	maxBytes int64
-	// flushRunning is set while a background flush (QueueEvent) of the consumer runs, one goroutine at most.
-	flushRunning atomic.Bool
-	flushAgain   atomic.Bool
-	// flushStalled is set when a handoff gave up waiting for the running flush of the consumer, until that flush
-	// ends: the next handoffs do not wait for it again.
-	flushStalled atomic.Bool
 	// nextFlushAfter (nanoseconds since clockBase) is the time before which the "pending events reached
 	// MaxEventInMemory" trigger does not retry a flush that has just failed.
 	nextFlushAfter atomic.Int64
 	// flushFailures counts the failed flushes in a row; maxFlushBackoff and clock are the settings of the pause.
 	flushFailures   atomic.Int64
 	maxFlushBackoff time.Duration
-	clock           func() time.Time
-	// clockBase is the first reading of the clock: the pause is kept as the time elapsed since it, which Go measures
-	// with the monotonic clock when the reading has one, so a step of the wall clock does not shorten or stretch the
-	// pause.
-	clockBase time.Time
+	// flushRunning is set while a background flush (QueueEvent) of the consumer runs, one goroutine at most.
+	flushRunning atomic.Bool
+	flushAgain   atomic.Bool
+	// flushStalled is set when a handoff gave up waiting for the running flush of the consumer, until that flush
+	// ends: the next handoffs do not wait for it again.
+	flushStalled atomic.Bool
 }
 
 // flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the

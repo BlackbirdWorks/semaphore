@@ -38,9 +38,9 @@ func drainOf(
 	require.NoError(t, disp.Start(t.Context()))
 
 	_, err := disp.Apply(t.Context(), []events.ExporterDef{
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: backend,
 			Closer:   nil,
@@ -131,9 +131,9 @@ func removeFinished(
 	require.NoError(t, disp.Start(t.Context()))
 
 	_, err := disp.Apply(t.Context(), []events.ExporterDef{
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: backend,
 			Closer:   nil,

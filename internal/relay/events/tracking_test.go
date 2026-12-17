@@ -254,9 +254,9 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 
 			disp := newDispatcher(t, &events.DispatcherConfig{QueueSize: queue})
 
-			def := events.NewExporterDef(events.ExporterDefParams{
+			def := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
-				Kind:     "file",
+				Kind:     kindFile,
 				Identity: "v1",
 				Exporter: &nopExporter{},
 				Closer:   nil,

@@ -40,7 +40,7 @@ func TestDispatcher_InitialBackoffAboveTheMaximumIsCapped(t *testing.T) {
 			})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",

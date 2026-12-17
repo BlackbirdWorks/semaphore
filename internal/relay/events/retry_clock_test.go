@@ -45,7 +45,7 @@ func TestDispatcher_DefaultClockRetryBudgetFollowsElapsedTime(t *testing.T) {
 		disp := newDispatcher(t, &events.DispatcherConfig{})
 		require.NoError(t, disp.Start(context.Background()))
 
-		def := events.NewExporterDef(events.ExporterDefParams{
+		def := events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "a",
 			Kind:     kindFile,
 			Identity: "v1",

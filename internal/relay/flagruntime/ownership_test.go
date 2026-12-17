@@ -596,7 +596,7 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 			require.Len(t, events, 1)
 
 			event := events[0]
-			original := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+			original := exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 				Context:   ownedContext(),
 				FlagKey:   missingKey,
 				Value:     given,

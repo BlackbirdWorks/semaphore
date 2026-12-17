@@ -27,7 +27,7 @@ func TestExporter_Export_Golden(t *testing.T) {
 	exp := &webhookexporter.Exporter{
 		EndpointURL: sink.URL,
 		Secret:      testsecret.Decode("czNjcmV0"),
-		Meta:        map[string]string{"hostname": "h<1>", "a": "&"},
+		Meta:        map[string]string{hostnameKey: "h<1>", "a": "&"},
 	}
 
 	events := []exporter.ExportableEvent{

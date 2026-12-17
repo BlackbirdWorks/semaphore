@@ -89,7 +89,7 @@ func TestExporter_FailureLog(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -289,7 +289,7 @@ func TestExporter_FailureLogText(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers(), Now: now})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",

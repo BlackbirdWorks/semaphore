@@ -83,8 +83,8 @@ func uniqueTimestamp() string {
 	return fmt.Sprintf("%d%012d", clock.Now().UnixMilli(), binary.BigEndian.Uint64(raw[:])%timestampSuffixRange)
 }
 
-// ComputeFilename is computing the filename to use for the export file. hostname is the value of {{ .Hostname}}: empty is
-// the name of the machine, as the operating system gives it. The {{ .Timestamp}} field is almost always
+// ComputeFilename is computing the filename to use for the export file. hostname is the value of {{ .Hostname}}:
+// empty is the name of the machine, as the operating system gives it. The {{ .Timestamp}} field is almost always
 // different from one call to the next, with the collision chance described at uniqueTimestamp; a template without
 // it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format, hostname string) (string, error) {

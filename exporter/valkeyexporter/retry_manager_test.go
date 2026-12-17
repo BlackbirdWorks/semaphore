@@ -51,9 +51,9 @@ func TestExporter_Export_ShortOutageThroughTheManager(t *testing.T) {
 	wrapped := &recovering{inner: out.exp, down: out.sets["c"], until: 3}
 
 	// the clock of the exporter stays where it is: the attempts are all within the same instant, as in a real retry
-	def := events.NewExporterDef(events.ExporterDefParams{
+	def := events.NewExporterDef(&events.ExporterDefParams{
 		Name:     "usage",
-		Kind:     "valkey",
+		Kind:     bootstrap.ExporterValkey,
 		Identity: "id",
 		Exporter: wrapped,
 		Closer:   nil,

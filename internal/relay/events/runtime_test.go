@@ -204,9 +204,9 @@ func TestExporterStatus(t *testing.T) {
 
 			_, err := disp.Apply(
 				context.Background(),
-				[]events.ExporterDef{events.NewExporterDef(events.ExporterDefParams{
+				[]events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
 					Name:     "a",
-					Kind:     "file",
+					Kind:     kindFile,
 					Identity: "v1",
 					Exporter: sink,
 					Closer:   nil,
@@ -303,9 +303,9 @@ func (m *managerSequence) fake(idx int) *fakeManager {
 }
 
 func exporterDefs(identity string) []events.ExporterDef {
-	return []events.ExporterDef{events.NewExporterDef(events.ExporterDefParams{
+	return []events.ExporterDef{events.NewExporterDef(&events.ExporterDefParams{
 		Name:     "e",
-		Kind:     "file",
+		Kind:     kindFile,
 		Identity: identity,
 		Exporter: echoExporter{},
 		Closer:   nil,

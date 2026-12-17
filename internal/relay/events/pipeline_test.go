@@ -399,7 +399,7 @@ func TestDispatcher_Batches(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			// the event store of the engine cuts the batches, at the shutdown
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -488,7 +488,7 @@ func TestDispatcher_Drain(t *testing.T) {
 				After: newTimers(false).after, Rand: halfRand, DrainTimeout: tt.dispatchDrain,
 			})
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -582,7 +582,7 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 			fac := newFactory()
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{After: newTimers(false).after, Rand: halfRand})
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -656,7 +656,7 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			// one event reaches the threshold of the manager: it flushes while the exporter runs
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -914,7 +914,7 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -981,7 +981,7 @@ func TestDispatcher_NoRetryFollowsOnExhausted(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -1264,7 +1264,7 @@ func TestDispatcher_NoDuplicateWithTheEngineManager(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -1327,7 +1327,7 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 
 			// one event reaches the threshold of the engine manager: it flushes, fails, and waits to retry
 			sink := &flaky{failFirst: -1}
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",
@@ -1536,7 +1536,7 @@ func TestDispatcher_BackoffDoesNotOverflow(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Now: tim.now, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef(events.ExporterDefParams{
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
 				Identity: "v1",

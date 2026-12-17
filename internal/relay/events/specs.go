@@ -37,8 +37,6 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 
 // Builder builds exporters and notifiers from [Specs].
 type Builder struct {
-	// hostname is the name of the machine, set by [Builder.Exporters] from the specs for the exporters it builds.
-	hostname string
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
 	Factory *connection.Factory
 	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
@@ -61,6 +59,8 @@ type Builder struct {
 // build count of the connection. Two builds with the same identity are interchangeable.
 type identity struct {
 	sum hash.Hash
+	// hostname is the name of the machine that the exporter writes in its file names and metadata.
+	hostname string
 	// secrets are the resolved secret values, to hide them from the errors of the exporter.
 	secrets []string
 }

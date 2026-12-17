@@ -18,6 +18,8 @@ import (
 )
 
 // TestDispatcher_SharedManagers checks that M exporters shared by N flag sets are M managers, not M x N.
+const slowExporterName = "a-slow"
+
 func TestDispatcher_SharedManagers(t *testing.T) {
 	t.Parallel()
 
@@ -246,9 +248,9 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			slow.gate = newGate(t)
 			slow.entered = make(chan struct{}, 1)
 
-			// one dispatcher, two exporters: the factory gives the gated manager to "a-slow" only
+			// one dispatcher, two exporters: the factory gives the gated manager to slowExporterName only
 			build := func(name string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
-				if name == "a-slow" {
+				if name == slowExporterName {
 					return slow.build(name, cfg, logger)
 				}
 
@@ -260,7 +262,10 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			})
 			require.NoError(t, disp.Start(context.Background()))
 
-			_, err := disp.Apply(context.Background(), []events.ExporterDef{def("a-slow", "v1"), def("b-fast", "v1")})
+			_, err := disp.Apply(
+				context.Background(),
+				[]events.ExporterDef{def(slowExporterName, "v1"), def("b-fast", "v1")},
+			)
 			require.NoError(t, err)
 
 			require.True(t, disp.Collect(ev(0)))
@@ -268,14 +273,14 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			fast.of("b-fast", 0).waitFor(t, 1)
 
 			// one event at a time, so that the fast exporter keeps up whatever the size of its hand-off: the
-			// workers offer to "a-slow" before "b-fast", so when the fast one has an event the slow one was offered it
+			// workers offer to slowExporterName before "b-fast", so when the fast one has an event the slow one was offered it
 			for i := 1; i < tt.sent; i++ {
 				require.True(t, disp.Collect(ev(i)), "the shared channel keeps flowing")
 				fast.of("b-fast", 0).waitFor(t, 1)
 			}
 
 			status := disp.Status()
-			slowStatus, fastStatus := statusOf(t, &status, "a-slow"), statusOf(t, &status, "b-fast")
+			slowStatus, fastStatus := statusOf(t, &status, slowExporterName), statusOf(t, &status, "b-fast")
 
 			assert.Equal(t, uint64(max(tt.sent, 0)), fastStatus.Handed)
 			assert.Zero(t, fastStatus.Dropped.Overflow, "the fast exporter drops nothing")
@@ -292,12 +297,17 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, eventKeys(tt.sent), keys(fast.of("b-fast", 0).got()))
-			assert.Equal(t, tt.wantSlowKeys, keys(slow.of("a-slow", 0).got()), "the events the slow exporter kept")
+			assert.Equal(
+				t,
+				tt.wantSlowKeys,
+				keys(slow.of(slowExporterName, 0).got()),
+				"the events the slow exporter kept",
+			)
 
 			final := disp.Status()
 			assertExporterAccounting(t, &final, "after the shutdown")
 			assertGlobalAccounting(t, &final, uint64(max(tt.sent, 0)), "after the shutdown")
-			assert.Zero(t, statusOf(t, &final, "a-slow").Waiting, "nothing waits after the shutdown")
+			assert.Zero(t, statusOf(t, &final, slowExporterName).Waiting, "nothing waits after the shutdown")
 		})
 	}
 }
@@ -319,9 +329,9 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// the engine store of the slow exporter holds 1000 events: the rest overflows
-		events.NewExporterDef(events.ExporterDefParams{
-			Name:     "a-slow",
-			Kind:     "file",
+		events.NewExporterDef(&events.ExporterDefParams{
+			Name:     slowExporterName,
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: slow,
 			Closer:   nil,
@@ -334,9 +344,9 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 				RetryMaxElapsed: 0,
 			},
 		}),
-		events.NewExporterDef(events.ExporterDefParams{
+		events.NewExporterDef(&events.ExporterDefParams{
 			Name:     "b-fast",
-			Kind:     "file",
+			Kind:     kindFile,
 			Identity: "v1",
 			Exporter: fast,
 			Closer:   nil,
@@ -383,7 +393,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 	require.Eventually(t, func() bool {
 		current := disp.Status()
 		for i := range current.Exporters {
-			if current.Exporters[i].Name == "a-slow" {
+			if current.Exporters[i].Name == slowExporterName {
 				return current.Exporters[i].Handed == uint64(max(accepted, 0)) &&
 					current.Exporters[i].Dropped.Overflow > 0
 			}
@@ -398,7 +408,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 	require.NoError(t, err)
 
 	status := disp.Status()
-	slowStatus, fastStatus := statusOf(t, &status, "a-slow"), statusOf(t, &status, "b-fast")
+	slowStatus, fastStatus := statusOf(t, &status, slowExporterName), statusOf(t, &status, "b-fast")
 
 	assert.Equal(t, uint64(accepted), status.Queue.Accepted)
 	assert.Equal(t, uint64(burst-accepted), report.Dropped.QueueFull)

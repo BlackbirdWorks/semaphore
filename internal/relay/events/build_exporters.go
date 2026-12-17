@@ -159,16 +159,13 @@ type ExporterDef struct {
 // Exporters builds the exporters of the specs, sorted by name. It returns every failing entry, each as an
 // [EntryError], and no exporter when one failed.
 func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, error) {
-	// b is a copy: the exporters it builds write this host name in their file names and metadata
-	b.hostname = specs.Hostname
-
 	names := slices.Sorted(maps.Keys(specs.Exporters))
 	defs := make([]ExporterDef, 0, len(names))
 
 	var errs []error
 
 	for i, name := range names {
-		def, err := b.exporter(ctx, name, new(specs.Exporters[name]), specs.Connections)
+		def, err := b.exporter(ctx, name, new(specs.Exporters[name]), specs.Connections, specs.Hostname)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "exporters", Index: i, Name: name, Err: err})
 
@@ -224,7 +221,7 @@ func (b Builder) databaseExporter(
 }
 
 func (b Builder) exporter(
-	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection, hostname string,
 ) (ExporterDef, error) {
 	err := checkEventType(exp)
 	if err != nil {
@@ -235,6 +232,8 @@ func (b Builder) exporter(
 	if err != nil {
 		return ExporterDef{}, err
 	}
+
+	id.hostname = hostname
 
 	var built builtExporter
 
@@ -262,7 +261,7 @@ func (b Builder) exporter(
 
 	pipe := PipelineOf(exp)
 
-	def := NewExporterDef(ExporterDefParams{
+	def := NewExporterDef(&ExporterDefParams{
 		Name:     name,
 		Kind:     exp.Kind,
 		Identity: id.String(),
@@ -298,17 +297,17 @@ func (b Builder) exporter(
 
 // ExporterDefParams is what [NewExporterDef] builds a definition from.
 type ExporterDefParams struct {
-	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
-	// reload compares.
-	Name, Kind, Identity string
 	// Exporter is the engine exporter to wrap.
 	Exporter exporter.Exporter
 	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
 	Closer io.Closer
-	// Config is the configuration of the manager of the exporter; its Exporter is replaced by the wrapper.
-	Config exporter.Config
+	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
+	// reload compares.
+	Name, Kind, Identity string
 	// Secrets are the values that are hidden from the errors of the exporter.
 	Secrets []string
+	// Config is the configuration of the manager of the exporter; its Exporter is replaced by the wrapper.
+	Config exporter.Config
 }
 
 // NewExporterDef wraps an engine exporter in a definition the dispatcher can run: the exporter of cfg is
@@ -321,7 +320,7 @@ type ExporterDefParams struct {
 // closer is what the definition closes once its manager stopped and flushed the exporter: the exporter itself when it
 // holds a client (a producer, a connection), or nil when it holds none. The dispatcher does not look at the exporter
 // to find out, so a caller whose exporter has a Close method passes it here, or the exporter is never closed.
-func NewExporterDef(p ExporterDefParams) ExporterDef {
+func NewExporterDef(p *ExporterDefParams) ExporterDef {
 	name, kind, identity := p.Name, p.Kind, p.Identity
 	exp, closer, cfg, secrets := p.Exporter, p.Closer, p.Config, p.Secrets
 	counter := &countingExporter{
@@ -426,7 +425,7 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 
 		return builtExporter{Exporter: &fileexporter.Exporter{
 			Format: fs.format, OutputDir: exp.OutputDir, Filename: fs.filename,
-			CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: b.hostname,
+			CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: id.hostname,
 		}}, nil
 	case bootstrap.ExporterWebhook:
 		return b.webhookExporter(id, exp)
@@ -462,7 +461,7 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 	}
 
 	hook := &webhookexporter.Exporter{
-		EndpointURL: endpoint, Secret: signingKey, Meta: exp.Meta, Headers: headers, Hostname: b.hostname,
+		EndpointURL: endpoint, Secret: signingKey, Meta: exp.Meta, Headers: headers, Hostname: id.hostname,
 	}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
@@ -490,7 +489,8 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 
 		return builtExporter{Exporter: &gcstorageexporter.Exporter{
 			Bucket: exp.Bucket, Format: settings.format, Path: exp.Path, Filename: settings.filename,
-			CsvTemplate: settings.csvTemplate, ParquetCompressionCodec: settings.codec, Options: options, Hostname: b.hostname,
+			CsvTemplate: settings.csvTemplate, ParquetCompressionCodec: settings.codec, Options: options,
+			Hostname: id.hostname,
 		}}, nil
 	case bootstrap.ExporterPubSub:
 		return b.pubsubExporter(id, exp)
@@ -589,7 +589,7 @@ func (b Builder) azureExporter(id *identity, exp *bootstrap.Exporter, settings f
 		Filename:                settings.filename,
 		CsvTemplate:             settings.csvTemplate,
 		ParquetCompressionCodec: settings.codec,
-		Hostname:                b.hostname,
+		Hostname:                id.hostname,
 		AccountKey:              key,
 		AccountName:             exp.AccountName,
 		ClientOptions:           b.azureOptions(),
@@ -611,7 +611,7 @@ func (b Builder) awsExporter(
 	case bootstrap.ExporterS3:
 		conn, err = connectionOf(conns, exp.Connection, bootstrap.TypeS3)
 		if err == nil {
-			built, err = b.s3Exporter(ctx, exp, conn)
+			built, err = b.s3Exporter(ctx, exp, conn, id.hostname)
 		}
 	case bootstrap.ExporterKinesis:
 		conn, err = connectionOf(conns, exp.Connection, bootstrap.TypeKinesis)
@@ -647,6 +647,7 @@ func (b Builder) s3Exporter(
 	ctx context.Context,
 	exp *bootstrap.Exporter,
 	conn bootstrap.Connection,
+	hostname string,
 ) (builtExporter, error) {
 	if conn.S3.Bucket == "" {
 		return builtExporter{}, settingsError("connection", "sets no bucket")
@@ -661,7 +662,7 @@ func (b Builder) s3Exporter(
 
 	return builtExporter{Exporter: &s3exporterv2.Exporter{
 		S3Client: client, Bucket: conn.S3.Bucket, Format: fs.format, S3Path: exp.Path, Filename: fs.filename,
-		CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: b.hostname,
+		CsvTemplate: fs.csvTemplate, ParquetCompressionCodec: fs.codec, Hostname: hostname,
 	}}, nil
 }
 

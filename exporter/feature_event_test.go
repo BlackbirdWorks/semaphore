@@ -74,7 +74,7 @@ func TestNewFeatureEvent(t *testing.T) {
 			t.Parallel()
 
 			before := clocktest.Instant().Unix()
-			got := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+			got := exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 				Context:   tt.args.user,
 				FlagKey:   tt.args.flagKey,
 				Value:     tt.args.value,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -411,7 +412,7 @@ func TestComputeFilename_Hostname(t *testing.T) {
 
 			got, err := exporter.ComputeFilename(
 				template.Must(template.New("n").Parse("h-{{ .Hostname}}")), "json", tt.hostname)
-			assert.NoError(t, err)
+			require.NoError(t, err)
 			assert.Equal(t, "h-"+tt.want, got)
 		})
 	}

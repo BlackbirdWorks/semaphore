@@ -237,9 +237,9 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			exp, closer := tt.exporter(log)
-			def := events.NewExporterDef(events.ExporterDefParams{
+			def := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
-				Kind:     "file",
+				Kind:     kindFile,
 				Identity: "v1",
 				Exporter: exp,
 				Closer:   closer,
