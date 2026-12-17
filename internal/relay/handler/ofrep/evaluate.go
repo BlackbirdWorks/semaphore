@@ -457,14 +457,17 @@ func (h *EvaluateCtrl) bulkItem(
 		variant = flagdef.VariationSDKDefault
 	}
 
+	metadata, relay := h.bulkMetadata(val)
+
 	return model.OFREPFlagBulkEvaluateSuccessResponse{
 		Key:          key,
 		Value:        helper.EncodedOr(enc, key, val.VariationType, val.Reason, ofrepValue(val.Reason, val.Value)),
 		Reason:       ofrepBulkReason(val.Reason),
 		Variant:      variant,
-		Metadata:     h.bulkMetadata(val),
+		Metadata:     metadata,
 		ErrorCode:    val.ErrorCode,
 		ErrorDetails: val.ErrorDetails,
+		Relay:        relay,
 	}
 }
 
@@ -708,18 +711,31 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 
 // bulkMetadata is the metadata of a flag of a bulk evaluation: the metadata of the evaluation, and the segment
 // status when the lookups were not healthy, unless the Semaphore metadata is disabled. The metadata of the flag is
-// not changed.
-func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) map[string]any {
+// not changed. A flag with no metadata of its own to write beyond the name of the rule gets the keys of the relay as
+// the fields of a [model.RelayMetadata], no map is built; any other flag that needs a key gets one copy of its map.
+func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, model.RelayMetadata) {
 	if h.legacyMetadataOnly {
-		return documentMetadata(val.Metadata, false)
+		return documentMetadata(val.Metadata, false), model.RelayMetadata{}
 	}
 
-	metadata := val.MetadataWithStatus()
+	defaultRule := val.Reason == flagdef.ReasonDefault
+	status := reportedStatus(val.SegmentStatus)
 
-	if val.Reason == flagdef.ReasonDefault {
-		// the map of a state can be shared by its flag: the key goes into a copy
-		metadata = flagstate.WithDefaultRule(metadata)
+	if !defaultRule && status == model.SegmentStatusNone {
+		return documentMetadata(val.Metadata, false), model.RelayMetadata{}
 	}
 
-	return documentMetadata(metadata, false)
+	if name, relayOnly := relayKeysOnly(val.Metadata); relayOnly {
+		return nil, model.RelayMetadata{EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status}
+	}
+
+	// the map of a state can be shared by its flag: the keys go into one copy that belongs to the answer
+	metadata := flagstate.CopyMetadata(val.Metadata, 2)
+	if defaultRule {
+		metadata[MetadataDefaultRule] = true
+	}
+
+	metadata = flagstate.SetSegmentStatus(metadata, val.SegmentStatus)
+
+	return documentMetadata(metadata, true), model.RelayMetadata{}
 }

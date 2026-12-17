@@ -33,12 +33,15 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 	Metadata     map[string]any `json:"metadata,omitempty"`
 	ErrorCode    string         `json:"errorCode,omitempty"`
 	ErrorDetails string         `json:"errorDetails,omitempty"`
+	// Relay is the metadata of an item whose flag has no metadata of its own to write beyond the name of the rule and
+	// the keys of the relay: it is written in place of Metadata, which is then nil, and builds no map.
+	Relay RelayMetadata `json:"-"`
 }
 
 // MarshalJSONTo writes the item, see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined here too because the
 // method of the embedded result would otherwise be promoted and drop the error fields.
 func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
-	return writeResult(enc, r.Key, r.Reason, r.Variant, r.Value, r.Metadata, nil, r)
+	return writeResult(enc, r.Key, r.Reason, r.Variant, r.Value, r.Metadata, &r.Relay, r)
 }
 
 // MarshalJSONTo writes the answer: the items go to the encoder one by one through their own method, where the generic

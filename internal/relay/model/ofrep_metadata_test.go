@@ -170,3 +170,41 @@ func TestOFREPEvaluateResponses_StoredValueMetadata(t *testing.T) {
 		})
 	}
 }
+
+// A bulk item that holds its relay keys as fields encodes to the bytes of the item that holds them as a map.
+func TestBulkItem_RelayKeysSameBytesAsMap(t *testing.T) {
+	t.Parallel()
+
+	for combo := range 8 {
+		item := model.OFREPFlagBulkEvaluateSuccessResponse{Key: "k", Reason: reasonStatic, Variant: "v"}
+		asMap := map[string]any{}
+
+		if combo&1 != 0 {
+			item.Relay.EvaluatedRuleName = "rule-a"
+			asMap["evaluatedRuleName"] = "rule-a"
+		}
+
+		if combo&2 != 0 {
+			item.Relay.DefaultRule = true
+			asMap["semaphore_defaultRule"] = true
+		}
+
+		if combo&4 != 0 {
+			item.Relay.SegmentStatus = model.SegmentStatusStoreError
+			asMap["semaphore_segmentStatus"] = "STORE_ERROR"
+		}
+
+		want := model.OFREPFlagBulkEvaluateSuccessResponse{
+			Key: "k", Reason: reasonStatic, Variant: "v", Metadata: asMap,
+		}
+
+		got, err := jsonv2.Marshal(&item, jsonkit.Wire())
+		require.NoError(t, err)
+
+		wantBytes, err := jsonv2.Marshal(&want, jsonkit.Wire())
+		require.NoError(t, err)
+
+		assert.JSONEq(t, string(wantBytes), string(got), "combo %d", combo)
+		assert.Equal(t, string(wantBytes), string(got), "combo %d", combo)
+	}
+}
