@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -58,6 +60,7 @@ func TestWrite(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "out.json")
 		require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
+		require.NoError(t, os.Chmod(path, 0o644)) // the umask does not decide the fixture mode
 
 		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
 
@@ -133,6 +136,64 @@ func TestWrite(t *testing.T) {
 
 		missing := atomicfile.Write(filepath.Join(dir, "none"), []byte("x"), 0o600)
 		require.ErrorIs(t, missing, os.ErrPermission, "a new file in that directory is still refused")
+	})
+
+	t.Run("a FIFO is fed and stays a FIFO", func(t *testing.T) {
+		t.Parallel()
+
+		if runtime.GOOS != "linux" {
+			t.Skip("FIFO test runs on Linux")
+		}
+
+		path := filepath.Join(t.TempDir(), "pipe")
+		require.NoError(t, syscall.Mkfifo(path, 0o600))
+
+		read := make(chan []byte, 1)
+
+		go func() {
+			got, _ := os.ReadFile(path)
+			read <- got
+		}()
+
+		require.NoError(t, atomicfile.Write(path, []byte("fed"), 0o600))
+		assert.Equal(t, "fed", string(<-read))
+
+		info, err := os.Lstat(path)
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode()&os.ModeNamedPipe)
+	})
+
+	t.Run("a dangling link keeps the link and creates its target", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		target, link := filepath.Join(dir, "missing.json"), filepath.Join(dir, "link")
+		require.NoError(t, os.Symlink(target, link))
+
+		require.NoError(t, atomicfile.Write(link, []byte("new"), 0o600))
+
+		got, err := os.ReadFile(target)
+		require.NoError(t, err)
+		assert.Equal(t, "new", string(got))
+
+		info, err := os.Lstat(link)
+		require.NoError(t, err)
+		assert.NotZero(t, info.Mode()&os.ModeSymlink)
+	})
+
+	t.Run("a name of 255 bytes is written", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		name := strings.Repeat("s", 250) + ".json"
+
+		require.NoError(t, atomicfile.Write(filepath.Join(dir, name), []byte("new"), 0o600))
+		require.NoError(t, atomicfile.Write(filepath.Join(dir, name), []byte("newer"), 0o600))
+
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		require.NoError(t, err)
+		assert.Equal(t, "newer", string(got))
+		assert.Equal(t, []string{name}, names(t, dir))
 	})
 
 	t.Run("a temporary file of a killed writer is removed after an hour, a younger one stays", func(t *testing.T) {

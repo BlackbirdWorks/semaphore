@@ -185,4 +185,18 @@ func TestRunAll(t *testing.T) {
 		require.ErrorIs(t, err, context.Canceled)
 		assert.False(t, ran)
 	})
+
+	t.Run("a context that ends during the only task is its error even when the task succeeds", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		err := dynamoitems.RunAll(ctx, []func(context.Context) error{func(context.Context) error {
+			cancel()
+
+			return nil
+		}})
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }

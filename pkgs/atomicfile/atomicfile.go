@@ -22,22 +22,26 @@ const staleAfter = time.Hour
 // Write writes data to path through a temporary file of the same directory that it renames over path, so that a
 // failure leaves path as it was and leaves no temporary file behind. The file keeps the mode of the file that it
 // replaces; a new file gets perm (less the umask, as [os.WriteFile] does). A path that is a symbolic link is written
-// through: the link stays and the file it points to is replaced. A directory that cannot take a new file does not
-// stop the write of an existing file that can be written: the data is then written in place, which is not atomic.
-// Each call removes the temporary files of this target that a killed process left more than an hour ago.
+// through: the link stays and the file it points to is replaced.
+//
+// The atomic path is used only when the resolved target is an existing regular file or does not exist, and the
+// temporary file can be created beside it. In every other case (a FIFO or device, a dangling link, a directory that
+// cannot take a new file) the data is written in place exactly as [os.WriteFile] does, which follows links and feeds
+// a FIFO; that is not atomic. Each call removes the temporary files of this target that a killed process left more
+// than an hour ago.
 func Write(path string, data []byte, perm fs.FileMode) (err error) {
-	path = resolve(path)
+	path, atomic := resolve(path)
+	if !atomic {
+		return writeInPlace(path, data, perm)
+	}
+
 	dir, base := filepath.Dir(path), filepath.Base(path)
 
 	mode, exists := existingMode(path, perm)
 
 	tmp, err := createTemp(dir, base, perm)
 	if err != nil {
-		if exists && errors.Is(err, fs.ErrPermission) {
-			return writeInPlace(path, data)
-		}
-
-		return createError(path, err)
+		return writeInPlace(path, data, perm)
 	}
 
 	removeStale(tmp, dir, base)
@@ -89,42 +93,43 @@ func existingMode(path string, perm fs.FileMode) (fs.FileMode, bool) {
 	return perm, false
 }
 
-// createError gives the words of [os.WriteFile] for a path it cannot open: the name of the target, not of the
-// temporary file.
-func createError(path string, err error) error {
-	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
-		return &fs.PathError{Op: "open", Path: path, Err: pathErr.Err}
-	}
-
-	return fmt.Errorf("create the temporary file: %w", err)
-}
-
-// resolve returns the file that a symbolic link at path points to, and path itself for anything else.
-func resolve(path string) string {
+// resolve returns the file that a symbolic link at path points to, and path itself for anything else. The second
+// result is true when the target is an existing regular file or does not exist, so that it can be replaced.
+func resolve(path string) (string, bool) {
 	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&fs.ModeSymlink == 0 {
-		return path
+	if err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		target, evalErr := filepath.EvalSymlinks(path)
+		if evalErr != nil {
+			return path, false // a dangling link: the write creates the file it points to
+		}
+
+		path = target
 	}
 
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return path
+	info, err = os.Stat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, true
 	}
 
-	return target
+	return path, err == nil && info.Mode().IsRegular()
 }
 
-func writeInPlace(path string, data []byte) error {
-	err := os.WriteFile(path, data, 0o600)
+func writeInPlace(path string, data []byte, perm fs.FileMode) error {
+	err := os.WriteFile(path, data, perm)
 	if err != nil {
-		return fmt.Errorf("write the file in place: %w", err)
+		return fmt.Errorf("%w", err)
 	}
 
 	return nil
 }
 
 // tempPrefix is the start of the names of the temporary files of a target.
-func tempPrefix(base string) string { return "." + base + ".tmp-" }
+// The part of the base name that it holds is cut to [maxBase] bytes, so that the name fits the limit of the file
+// system.
+func tempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
+
+// maxBase is the most bytes of the target name that a temporary name holds.
+const maxBase = 100
 
 // createTemp creates the temporary file of a target under a name that holds the process id and a random part, so
 // that two writers never share one.

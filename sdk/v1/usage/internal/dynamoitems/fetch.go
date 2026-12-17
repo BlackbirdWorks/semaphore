@@ -267,7 +267,12 @@ func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
 			return err
 		}
 
-		return Guarded(func() error { return tasks[0](ctx) })
+		err = Guarded(func() error { return tasks[0](ctx) })
+		if err != nil {
+			return err
+		}
+
+		return wrapContext(ctx)
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
