@@ -36,6 +36,8 @@ func (s *settings) writer() *filebatch.Writer {
 
 const (
 	kindFeature     = "feature"
+	kindTracking    = "tracking"
+	kindUsage       = "usage"
 	userABCD        = "abcd"
 	randomKey       = "random-key"
 	parquetSuffix   = ".parquet"
@@ -68,7 +70,7 @@ func featureEvents() []exporter.ExportableEvent {
 func trackingEvents() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
 		&exporter.TrackingEvent{
-			Kind: "tracking", ContextKind: "user", UserKey: userABCD, CreationDate: 1617970547,
+			Kind: kindTracking, ContextKind: "user", UserKey: userABCD, CreationDate: 1617970547,
 			Key: randomKey, EvaluationContext: map[string]any{"id": userABCD},
 			TrackingDetails: map[string]any{"event": "click"},
 		},
@@ -356,15 +358,15 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 		events       []exporter.ExportableEvent
 	}{
 		{
-			name: "usage", events: usageEvents(), wantPrefix: "flag-usage-",
+			name: kindUsage, events: usageEvents(), wantPrefix: "flag-usage-",
 			wantFirstCSV: "usage;tenant;flag-a;5;",
 		},
 		{
-			name: "feature", events: featureEvents(), wantPrefix: prefixVariation,
+			name: kindFeature, events: featureEvents(), wantPrefix: prefixVariation,
 			wantFirstCSV: "feature;anonymousUser;abcd;1617970547;random-key;",
 		},
 		{
-			name: "tracking", events: trackingEvents(), wantPrefix: prefixVariation,
+			name: kindTracking, events: trackingEvents(), wantPrefix: prefixVariation,
 			wantFirstCSV: "tracking;user;abcd;1617970547;random-key\n",
 		},
 	}
@@ -519,4 +521,95 @@ func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
 			assert.Zero(t, open)
 		})
 	}
+}
+
+func TestWriter_Write_MixedKindsUnderDefaultCSVTemplates(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		csvTemplate string
+		events      []exporter.ExportableEvent
+		wantErr     []string
+	}{
+		{
+			name:    "feature first",
+			events:  append(featureEvents(), trackingEvents()...),
+			wantErr: []string{kindFeature, kindTracking},
+		},
+		{
+			name:    "tracking first",
+			events:  append(trackingEvents(), featureEvents()...),
+			wantErr: []string{kindTracking, kindFeature},
+		},
+		{
+			name:    "usage and feature",
+			events:  append(usageEvents(), featureEvents()...),
+			wantErr: []string{kindUsage, kindFeature},
+		},
+		{
+			name:        "a template of the user is applied to every kind",
+			csvTemplate: "{{ .Kind}};{{ .Key}}\n",
+			events:      append(trackingEvents(), featureEvents()...),
+		},
+		{name: "one kind", events: trackingEvents()},
+		{name: "an empty batch"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			w := &filebatch.Writer{Format: formatCSV, OutputDir: dir, CsvTemplate: tt.csvTemplate}
+
+			_, err := w.WritePath(tt.events)
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, filebatch.ErrMixedKinds)
+
+			for _, kind := range tt.wantErr {
+				assert.Contains(t, err.Error(), kind)
+			}
+
+			entries, readErr := os.ReadDir(dir)
+			require.NoError(t, readErr)
+			assert.Empty(t, entries, "no ragged file is left")
+		})
+	}
+}
+
+func TestWriter_WriteInWith_UsesTheSettingsOfTheCall(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	w := &filebatch.Writer{Format: formatJSON}
+
+	path, err := w.WriteInWith(dir, &filebatch.Settings{
+		Format: "CSV", Filename: "out-{{ .Format}}", CsvTemplate: "{{ .Kind}};{{ .Key}}\n", Hostname: "h",
+	}, trackingEvents())
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "out-csv"), path)
+
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "tracking;random-key\n", string(got))
+}
+
+func TestWriter_Write_ParquetCodecOfTheWriter(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	w := &filebatch.Writer{Format: formatParquet, OutputDir: dir, ParquetCompressionCodec: "GZIP"}
+
+	path, err := w.WritePath(usageEvents())
+	require.NoError(t, err)
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Positive(t, info.Size())
 }

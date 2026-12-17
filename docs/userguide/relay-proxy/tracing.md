@@ -138,6 +138,9 @@ observability:
 - Each entry starts with `/`. A file with another entry does not start.
 - The list applies to the main and the ops listener. A request for a listed path has no span, and nothing below it makes
   one. It stays out of the trace even when `trustedCaller` is `true` and the caller sends a `traceparent`.
+- The entry `/*` is accepted and starts no trace for any request: it is what the entry says.
+- The match is on the cleaned request path, without the query string. It is case sensitive. An encoded slash (`%2F`)
+  is not decoded for the match. A prefix entry `/a/*` does not match `/a` itself: list `/a` as well.
 - Only traces change. The access log lines and the request metrics of these paths are the same as before.
 - The default is an empty list. The keys apply at start.
 

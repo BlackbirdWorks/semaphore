@@ -162,6 +162,13 @@ func (f *Writer) templatesFor(events []exporter.ExportableEvent) *kindTemplates 
 }
 
 func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (string, error) {
+	if strings.EqualFold(f.Format, "csv") && f.CsvTemplate == "" {
+		mixErr := mixedKinds(events)
+		if mixErr != nil {
+			return "", mixErr
+		}
+	}
+
 	templates := f.templatesFor(events)
 
 	// Default format for the output
@@ -199,6 +206,42 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	}
 
 	return filePath, f.writeFile(filePath, templates.csv, events)
+}
+
+// ErrMixedKinds is the error of a CSV batch with the default template that holds events of two kinds: write each
+// kind to its own exporter, or set csvTemplate.
+var ErrMixedKinds = errors.New("a CSV batch with the default template mixes kinds of events")
+
+// mixedKinds is an error when the batch holds events of two kinds: their default CSV templates have other columns, so
+// one file of both would have lines of different shapes. A template of the user is applied to every kind and is not
+// checked.
+func mixedKinds(events []exporter.ExportableEvent) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	first := kindName(events[0])
+
+	for _, event := range events[1:] {
+		other := kindName(event)
+		if other != first {
+			return fmt.Errorf("%w: %s events and %s events", ErrMixedKinds, first, other)
+		}
+	}
+
+	return nil
+}
+
+// kindName is the kind of the default templates that the event uses.
+func kindName(event exporter.ExportableEvent) string {
+	switch event.(type) {
+	case *exporter.UsageEvent:
+		return "usage"
+	case *exporter.TrackingEvent:
+		return "tracking"
+	default:
+		return "feature"
+	}
 }
 
 func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
