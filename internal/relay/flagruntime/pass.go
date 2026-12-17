@@ -69,11 +69,11 @@ func (st *stage) validateDocs(names []string, namesVer uint64) {
 
 		err := flagspec.ValidateFlagSet(held.parsed.doc, st.objectIndex())
 
-		var invalid *flagspec.ValidationError
+		invalid, isInvalid := errors.AsType[*flagspec.ValidationError](err)
 
 		switch {
 		case err == nil:
-		case errors.As(err, &invalid):
+		case isInvalid:
 			for idx := range invalid.Problems {
 				problem := &invalid.Problems[idx]
 				probs[problem.Index] = append(probs[problem.Index], entryProblemOf(name, problem))

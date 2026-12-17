@@ -219,8 +219,7 @@ func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) er
 
 	err := retrieverConf.IsValid()
 	if err != nil {
-		rcErr := &retrieverconf.Error{}
-		if errors.As(err, &rcErr) {
+		if rcErr, ok := errors.AsType[*retrieverconf.Error](err); ok {
 			return cliMessageError(rcErr.CliErrorMessage())
 		}
 

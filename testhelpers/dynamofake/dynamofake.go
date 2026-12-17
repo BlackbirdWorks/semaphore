@@ -390,8 +390,8 @@ func (s *Server) operate(w http.ResponseWriter, target string, req *input) {
 	}
 
 	if err != nil {
-		var refusal apiError
-		if !errors.As(err, &refusal) {
+		refusal, ok := errors.AsType[apiError](err)
+		if !ok {
 			refusal = apiError{Failure{Status: http.StatusInternalServerError, Code: "InternalServerError",
 				Message: err.Error()}}
 		}
