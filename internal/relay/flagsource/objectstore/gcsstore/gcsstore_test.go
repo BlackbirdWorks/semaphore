@@ -577,16 +577,13 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 func TestNewGCSStore_UniverseDomainVariable(t *testing.T) {
 	t.Parallel()
 
-	_, err := gcsstore.New(t.Context(), &gcsstore.Config{
-		Bucket: "b",
-		Getenv: func(name string) string {
-			if name == "GOOGLE_CLOUD_UNIVERSE_DOMAIN" {
-				return "attacker.example"
-			}
+	_, err := gcsstore.New(t.Context(), &gcsstore.Config{Bucket: "b"}, gcsstore.WithGetenv(func(name string) string {
+		if name == "GOOGLE_CLOUD_UNIVERSE_DOMAIN" {
+			return "attacker.example"
+		}
 
-			return ""
-		},
-	})
+		return ""
+	}))
 
 	require.ErrorIs(t, err, gcsstore.ErrCloudUniverseEnv)
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
@@ -687,13 +684,14 @@ func TestNewGCSStore_EmulatorHostVariable(t *testing.T) {
 	for _, endpoint := range []string{"", loopback} {
 		_, err := gcsstore.New(
 			t.Context(),
-			&gcsstore.Config{Bucket: "b", Endpoint: endpoint, Getenv: func(name string) string {
+			&gcsstore.Config{Bucket: "b", Endpoint: endpoint},
+			gcsstore.WithGetenv(func(name string) string {
 				if name == "STORAGE_EMULATOR_HOST" {
 					return "attacker.example:80"
 				}
 
 				return ""
-			}},
+			}),
 		)
 
 		require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)

@@ -35,10 +35,6 @@ type Config struct {
 	// the transport built from Endpoint and Client. When set, Client transport settings are neither applied nor
 	// validated; the tracing wrapper and credential transport still stay around it.
 	RoundTripper http.RoundTripper
-	// Getenv reads the variables that move the requests of the library (STORAGE_EMULATOR_HOST and the universe
-	// domain) for the check at the start; nil is the variables of the process. The library itself reads the
-	// variables of the process.
-	Getenv func(string) string
 	// Bucket is the bucket of the objects.
 	Bucket string
 	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
@@ -112,15 +108,40 @@ const (
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
+// Option changes how [New] builds the store; it is not part of the serialisable [Config].
+type Option func(*options)
+
+type options struct {
+	getenv func(string) string
+}
+
+// WithGetenv makes the check at the start read STORAGE_EMULATOR_HOST and the universe domain through getenv; nil
+// is the variables of the process. The library itself always reads the variables of the process.
+func WithGetenv(getenv func(string) string) Option {
+	return func(o *options) { o.getenv = getenv }
+}
+
+func applyOptions(setters []Option) options {
+	var settings options
+
+	for _, set := range setters {
+		set(&settings)
+	}
+
+	return settings
+}
+
 // New checks the setting and returns the store. ctx is used for the lookup of ambient credentials only; it
 // does not bound the life of the store.
-func New(ctx context.Context, cfg *Config) (*Store, error) {
+func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
+	settings := applyOptions(setters)
+
 	err := storekit.CheckCloudSetting(cfg.Bucket, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
 
-	err = checkGoogleEnvironment(cfg.Getenv, cfg.Endpoint)
+	err = checkGoogleEnvironment(settings.getenv, cfg.Endpoint)
 	if err != nil {
 		return nil, err
 	}
