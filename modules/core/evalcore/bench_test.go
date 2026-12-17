@@ -1,6 +1,7 @@
 package evalcore_test
 
 import (
+	"strings"
 	"fmt"
 	"testing"
 
@@ -113,6 +114,33 @@ func BenchmarkStrTrim(b *testing.B) {
 
 			for b.Loop() {
 				_ = evalcore.StrTrim(tt.input)
+			}
+		})
+	}
+}
+
+func BenchmarkHash(b *testing.B) {
+	doc := strings.Repeat(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`, 64)
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		_ = evalcore.Hash(doc)
+	}
+}
+
+func BenchmarkGetNestedFieldValue(b *testing.B) {
+	ctxMap := map[string]any{
+		"id":   "user-1",
+		"user": map[string]any{"org": map[string]any{"id": "o-1"}},
+	}
+
+	for _, key := range []string{"id", "user.org.id"} {
+		b.Run(key, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, _ = evalcore.GetNestedFieldValue(ctxMap, key)
 			}
 		})
 	}
