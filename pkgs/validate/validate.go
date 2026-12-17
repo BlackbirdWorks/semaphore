@@ -209,9 +209,18 @@ func (v *Validator) run(value any) (validator.ValidationErrors, error) {
 		}()
 
 		err := v.engine.Struct(value)
-		if err != nil && !errors.As(err, &found) {
-			failed = fmt.Errorf("%w: %w", ErrValidation, err)
+		if err == nil {
+			return
 		}
+
+		problems, isProblems := errors.AsType[validator.ValidationErrors](err)
+		if !isProblems {
+			failed = fmt.Errorf("%w: %w", ErrValidation, err)
+
+			return
+		}
+
+		found = problems
 	}()
 
 	return found, failed
