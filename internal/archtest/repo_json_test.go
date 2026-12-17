@@ -82,8 +82,8 @@ func jsonV2Params() map[string]int {
 // kitScope is what a file says about pkgs/jsonkit: the name under which it imports the package ("" when it does not),
 // and the names that it binds to a call of one of its functions (opts := jsonkit.Wire()).
 type kitScope struct {
-	name string
 	vars map[string]bool
+	name string
 }
 
 // isKitCall says whether the expression is a call of a function of the jsonkit package, by the import path.
@@ -292,8 +292,10 @@ func TestCallsWithoutOptions(t *testing.T) {
 	t.Parallel()
 
 	const (
-		head = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"" + jsonkitPath + "\"\n"
-		pkgY = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"x/jsonkit\"\n"
+		wantMarshalLine4   = "Marshal at line 4"
+		wantUnmarshalLine4 = "Unmarshal at line 4"
+		head               = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"" + jsonkitPath + "\"\n"
+		pkgY               = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"x/jsonkit\"\n"
 	)
 
 	tests := []struct {
@@ -303,7 +305,8 @@ func TestCallsWithoutOptions(t *testing.T) {
 	}{
 		{
 			name: "with options",
-			src:  head + "func f() { _, _ = jsonv2.Marshal(1, jsonkit.Wire()); _ = jsonv2.Unmarshal(nil, nil, jsonkit.Lenient()) }",
+			src: head + "func f() { _, _ = jsonv2.Marshal(1, jsonkit.Wire()); " +
+				"_ = jsonv2.Unmarshal(nil, nil, jsonkit.Lenient()) }",
 		},
 		{
 			name: "the kit under another name",
@@ -321,37 +324,37 @@ func TestCallsWithoutOptions(t *testing.T) {
 		{
 			name: "a name that is no kit call: default options",
 			src:  head + "func f() { opts := jsonv2.DefaultOptionsV2(); _, _ = jsonv2.Marshal(1, opts) }",
-			want: []string{"Marshal at line 4"},
+			want: []string{wantMarshalLine4},
 		},
 		{
 			name: "a parameter",
 			src:  head + "func f(opts jsonv2.Options) { _, _ = jsonv2.Marshal(1, opts) }",
-			want: []string{"Marshal at line 4"},
+			want: []string{wantMarshalLine4},
 		},
 		{
 			name: "a function called jsonkit of another package",
 			src:  pkgY + "func f() { _, _ = jsonv2.Marshal(1, jsonkit.Wire()) }",
-			want: []string{"Marshal at line 4"},
+			want: []string{wantMarshalLine4},
 		},
 		{
 			name: "a variable built from another package",
 			src:  pkgY + "func f() { opts := jsonkit.Wire(); _, _ = jsonv2.Marshal(1, opts) }",
-			want: []string{"Marshal at line 4"},
+			want: []string{wantMarshalLine4},
 		},
 		{
 			name: "nil",
 			src:  head + "func f() { _ = jsonv2.Unmarshal(nil, nil, nil) }",
-			want: []string{"Unmarshal at line 4"},
+			want: []string{wantUnmarshalLine4},
 		},
 		{
 			name: "an option by hand",
 			src:  head + "func f() { _ = jsonv2.Unmarshal(nil, nil, jsonv2.RejectUnknownMembers(true)) }",
-			want: []string{"Unmarshal at line 4"},
+			want: []string{wantUnmarshalLine4},
 		},
 		{
 			name: "without options",
 			src:  head + "func f() { _, _ = jsonv2.Marshal(1); _ = jsonv2.Unmarshal(nil, nil) }",
-			want: []string{"Marshal at line 4", "Unmarshal at line 4"},
+			want: []string{wantMarshalLine4, wantUnmarshalLine4},
 		},
 		{
 			name: "stream forms are not checked",

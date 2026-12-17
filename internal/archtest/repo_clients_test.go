@@ -47,6 +47,8 @@ type clientAllowed struct {
 const (
 	funcNewClient = "NewClient"
 	funcNew       = "New"
+	pkgNetHTTP    = "net/http"
+	pkgSarama     = "github.com/IBM/sarama"
 	pkgTeams      = "github.com/atc0005/go-teams-notify/v2"
 	pkgAzblob     = "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
@@ -170,12 +172,22 @@ func clientAllowList() []clientAllowed {
 			"settings (sarama has no stock OpenTelemetry hook) and records the producer span and the trace headers of "+
 			"each send itself, from its Tracing providers"),
 		reasoned("exporter/bigqueryexporter/exporter.go", clientBigQuery, 1, reasonGoogle),
-		reasoned("notifier/microsoftteamsnotifier/notifier.go", clientTeams, 1, "the Teams client is built on first use "+
-			"and takes the HTTP client of the notifier (SetHTTPClient), which the relay gives with its Tracing providers"),
+		reasoned(
+			"notifier/microsoftteamsnotifier/notifier.go",
+			clientTeams,
+			1,
+			"the Teams client is built on first use "+
+				"and takes the HTTP client of the notifier (SetHTTPClient), which the relay gives with its Tracing providers",
+		),
 		reasoned("pkgs/tracing/transport.go", clientDefaultHT, 1, "the base of the instrumented transport when the "+
 			"caller gives none: the seam wraps it, it is never used bare"),
-		reasoned("retriever/httpretriever/retriever.go", clientDefaultHT, 1, "the transport the retriever clones to add "+
-			"its TLS settings when the caller gives none (a clone, never the shared value itself); "+reasonRetriever),
+		reasoned(
+			"retriever/httpretriever/retriever.go",
+			clientDefaultHT,
+			1,
+			"the transport the retriever clones to add "+
+				"its TLS settings when the caller gives none (a clone, never the shared value itself); "+reasonRetriever,
+		),
 	}
 }
 
@@ -196,11 +208,11 @@ func clientRules() []clientRule {
 	)
 
 	rules := []clientRule{
-		{pkg: "net/http", name: "Client", kind: clientHTTP, isLit: true},
-		{pkg: "net/http", name: "Transport", kind: clientHTTP, isLit: true},
-		{pkg: "github.com/IBM/sarama", name: "NewSyncProducer", kind: clientKafka},
-		{pkg: "github.com/IBM/sarama", name: "NewAsyncProducer", kind: clientKafka},
-		{pkg: "github.com/IBM/sarama", name: "NewClient", kind: clientKafka},
+		{pkg: pkgNetHTTP, name: "Client", kind: clientHTTP, isLit: true},
+		{pkg: pkgNetHTTP, name: "Transport", kind: clientHTTP, isLit: true},
+		{pkg: pkgSarama, name: "NewSyncProducer", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewAsyncProducer", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewClient", kind: clientKafka},
 		{pkg: "cloud.google.com/go/bigquery", name: funcNewClient, kind: clientBigQuery},
 		{pkg: pkgTeams, name: "NewTeamsClient", kind: clientTeams},
 		{pkg: awsConfig, name: "LoadDefaultConfig", kind: clientAWS},
@@ -225,8 +237,11 @@ func clientRules() []clientRule {
 
 	// the defaults of net/http are shared by the whole process and carry no instrumentation: the guard counts every
 	// reference (a call, a method value, a value stored or passed)
-	for _, name := range []string{"DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm"} {
-		rules = append(rules, clientRule{pkg: "net/http", name: name, kind: clientDefaultHT})
+	httpNames := []string{"DefaultClient", "DefaultTransport", "Get", "Head", "Post", "PostForm"}
+	httpRules := make([]clientRule, 0, len(httpNames))
+
+	for _, name := range httpNames {
+		httpRules = append(httpRules, clientRule{pkg: pkgNetHTTP, name: name, kind: clientDefaultHT})
 	}
 
 	redisNames := []string{funcNewClient, "NewUniversalClient", "NewClusterClient", "NewFailoverClient"}
@@ -236,7 +251,7 @@ func clientRules() []clientRule {
 		redisRules = append(redisRules, clientRule{pkg: redisPkg, name: name, kind: clientRedis})
 	}
 
-	return slices.Concat(rules, redisRules)
+	return slices.Concat(rules, httpRules, redisRules)
 }
 
 // clientPackageNames are the packages whose name is not the last element of their import path.
@@ -261,6 +276,20 @@ func clientSkipped() []string {
 	}
 }
 
+// defaultImportName is the name that a package of the import path has in a file that imports it without a name.
+func defaultImportName(importPath string) string {
+	if named, ok := clientPackageNames()[importPath]; ok {
+		return named
+	}
+
+	name := filepath.Base(importPath)
+	if strings.HasPrefix(name, "v") && len(name) <= 3 { // a major version: the name is the element before
+		name = filepath.Base(filepath.Dir(importPath))
+	}
+
+	return name
+}
+
 // importNames maps the name of each import of the file to its path.
 func importNames(t *testing.T, file *ast.File) map[string]string {
 	t.Helper()
@@ -271,14 +300,7 @@ func importNames(t *testing.T, file *ast.File) map[string]string {
 		importPath, err := strconv.Unquote(spec.Path.Value)
 		require.NoError(t, err)
 
-		name := filepath.Base(importPath)
-		if strings.HasPrefix(name, "v") && len(name) <= 3 { // a major version: the name is the element before
-			name = filepath.Base(filepath.Dir(importPath))
-		}
-
-		if named, ok := clientPackageNames()[importPath]; ok {
-			name = named
-		}
+		name := defaultImportName(importPath)
 
 		if spec.Name != nil {
 			name = spec.Name.Name
@@ -367,7 +389,9 @@ func clientWatched() map[string]bool {
 	return watched
 }
 
-// aliasedClientImports lists the imports of a watched package under another name or with a dot.
+// aliasedClientImports lists the imports of a watched package under another name than its own, or with a dot. A name
+// that is the package's own (the tools write it when the last element of the path differs, as for a major version) is
+// no alias.
 func aliasedClientImports(file *ast.File) []string {
 	var refused []string
 
@@ -375,7 +399,8 @@ func aliasedClientImports(file *ast.File) []string {
 
 	for _, spec := range file.Imports {
 		importPath, _ := strconv.Unquote(spec.Path.Value)
-		if watched[importPath] && spec.Name != nil && spec.Name.Name != "_" {
+		if watched[importPath] && spec.Name != nil && spec.Name.Name != "_" &&
+			spec.Name.Name != defaultImportName(importPath) {
 			refused = append(refused, importPath+" as "+spec.Name.Name)
 		}
 	}
@@ -406,7 +431,7 @@ func scanClients(t *testing.T, root string) (map[[2]string]int, []string) {
 
 		if entry.IsDir() {
 			hidden := strings.HasPrefix(entry.Name(), ".") && rel != "."
-			if hidden || slices.Contains(skipped, rel) || entry.Name() == "vendor" {
+			if hidden || slices.Contains(skipped, rel) || entry.Name() == dirVendor {
 				return filepath.SkipDir
 			}
 
@@ -495,6 +520,7 @@ func TestClients_Checker(t *testing.T) {
 	const (
 		sarama  = "import \"github.com/IBM/sarama\"\n"
 		nethttp = "import \"net/http\"\n"
+		teams   = "github.com/atc0005/go-teams-notify/v2"
 	)
 
 	tests := []struct {
@@ -504,29 +530,82 @@ func TestClients_Checker(t *testing.T) {
 		want        int
 		wantRefused int
 	}{
-		{name: "sarama producer", src: sarama + "func f() { _, _ = sarama.NewSyncProducer(nil, nil) }", wantKind: clientKafka, want: 1},
-		{name: "sarama async producer and client", src: sarama + "func f() { sarama.NewAsyncProducer(nil, nil); sarama.NewClient(nil, nil) }", wantKind: clientKafka, want: 2},
-		{name: "sarama method value", src: sarama + "func f() { g := sarama.NewClient; _ = g }", wantKind: clientKafka, want: 1},
-		{name: "sarama package variable", src: sarama + "var newClient = sarama.NewClient", wantKind: clientKafka, want: 1},
-		{name: "sarama config is no client", src: sarama + "func f() { _ = sarama.NewConfig() }", wantKind: clientKafka},
-		{name: "bigquery", src: "import \"cloud.google.com/go/bigquery\"\nfunc f() { _, _ = bigquery.NewClient(nil, \"p\") }", wantKind: clientBigQuery, want: 1},
-		{name: "teams", src: "import goteams \"github.com/atc0005/go-teams-notify/v2\"\nfunc f() { _ = goteams.NewTeamsClient() }", wantKind: clientTeams, want: 1, wantRefused: 1},
-		{name: "teams under its own name", src: "import \"github.com/atc0005/go-teams-notify/v2\"\nfunc f() { _ = goteamsnotify.NewTeamsClient() }", wantKind: clientTeams, want: 1},
-		{name: "default client", src: nethttp + "func f() { _, _ = http.DefaultClient.Do(nil) }", wantKind: clientDefaultHT, want: 1},
-		{name: "default transport stored", src: nethttp + "var rt = http.DefaultTransport", wantKind: clientDefaultHT, want: 1},
-		{name: "helpers", src: nethttp + "func f() { http.Get(\"\"); http.Head(\"\"); http.Post(\"\", \"\", nil); http.PostForm(\"\", nil) }", wantKind: clientDefaultHT, want: 4},
-		{name: "helper as a method value", src: nethttp + "func f() { g := http.Get; _ = g }", wantKind: clientDefaultHT, want: 1},
-		{name: "zero client literal", src: nethttp + "func f() { _ = &http.Client{} }", wantKind: clientHTTP, want: 1},
-		{name: "other http names", src: nethttp + "func f() { _ = http.StatusOK; _ = http.NewRequest }", wantKind: clientDefaultHT},
-		{name: "dot import", src: "import . \"net/http\"\nfunc f() { _, _ = Get(\"\") }", wantKind: clientDefaultHT, wantRefused: 1},
-		{name: "aliased http", src: "import h \"net/http\"\nfunc f() { _, _ = h.Get(\"\") }", wantKind: clientDefaultHT, want: 1, wantRefused: 1},
+		{
+			name: "sarama producer", wantKind: clientKafka, want: 1,
+			src: sarama + "func f() { _, _ = sarama.NewSyncProducer(nil, nil) }",
+		},
+		{
+			name: "sarama async producer and client", wantKind: clientKafka, want: 2,
+			src: sarama + "func f() { sarama.NewAsyncProducer(nil, nil); sarama.NewClient(nil, nil) }",
+		},
+		{
+			name: "sarama method value", wantKind: clientKafka, want: 1,
+			src: sarama + "func f() { g := sarama.NewClient; _ = g }",
+		},
+		{
+			name: "sarama package variable", wantKind: clientKafka, want: 1,
+			src: sarama + "var newClient = sarama.NewClient",
+		},
+		{
+			name: "sarama config is no client", wantKind: clientKafka,
+			src: sarama + "func f() { _ = sarama.NewConfig() }",
+		},
+		{
+			name: "bigquery", wantKind: clientBigQuery, want: 1,
+			src: "import \"cloud.google.com/go/bigquery\"\nfunc f() { _, _ = bigquery.NewClient(nil, \"p\") }",
+		},
+		{
+			name: "teams under another name", wantKind: clientTeams, want: 1, wantRefused: 1,
+			src: "import goteams \"" + teams + "\"\nfunc f() { _ = goteams.NewTeamsClient() }",
+		},
+		{
+			name: "teams under its own name", wantKind: clientTeams, want: 1,
+			src: "import goteamsnotify \"" + teams + "\"\nfunc f() { _ = goteamsnotify.NewTeamsClient() }",
+		},
+		{
+			name: "default client", wantKind: clientDefaultHT, want: 1,
+			src: nethttp + "func f() { _, _ = http.DefaultClient.Do(nil) }",
+		},
+		{
+			name: "default transport stored", wantKind: clientDefaultHT, want: 1,
+			src: nethttp + "var rt = http.DefaultTransport",
+		},
+		{
+			name:     "helpers",
+			wantKind: clientDefaultHT,
+			want:     4,
+			src: nethttp + "func f() { http.Get(\"\"); http.Head(\"\"); http.Post(\"\", \"\", nil); " +
+				"http.PostForm(\"\", nil) }",
+		},
+		{
+			name: "helper as a method value", wantKind: clientDefaultHT, want: 1,
+			src: nethttp + "func f() { g := http.Get; _ = g }",
+		},
+		{
+			name: "zero client literal", wantKind: clientHTTP, want: 1,
+			src: nethttp + "func f() { _ = &http.Client{} }",
+		},
+		{
+			name: "other http names", wantKind: clientDefaultHT,
+			src: nethttp + "func f() { _ = http.StatusOK; _ = http.NewRequest }",
+		},
+		{
+			name: "dot import", wantKind: clientDefaultHT, wantRefused: 1,
+			src: "import . \"net/http\"\nfunc f() { _, _ = Get(\"\") }",
+		},
+		{
+			name: "aliased http", wantKind: clientDefaultHT, want: 1, wantRefused: 1,
+			src: "import h \"net/http\"\nfunc f() { _, _ = h.Get(\"\") }",
+		},
 	}
 
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			file, err := parser.ParseFile(token.NewFileSet(), "p.go", "package p\n\n"+tcase.src, parser.SkipObjectResolution)
+			src := "package p\n\n" + tcase.src
+
+			file, err := parser.ParseFile(token.NewFileSet(), "p.go", src, parser.SkipObjectResolution)
 			require.NoError(t, err)
 
 			assert.Equal(t, tcase.want, clientsInFile(t, file)[tcase.wantKind])

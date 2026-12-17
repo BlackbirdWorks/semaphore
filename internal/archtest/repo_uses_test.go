@@ -142,11 +142,12 @@ func TestImportedUses_Otel(t *testing.T) {
 		},
 		{
 			name: "a method value and a stored function",
-			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nvar a = otel.GetMeterProvider\nfunc f() { g := otel.Tracer; _ = g }",
+			src: "package p\nimport \"go.opentelemetry.io/otel\"\nvar a = otel.GetMeterProvider\n" +
+				"func f() { g := otel.Tracer; _ = g }",
 			want: []string{"otel.GetMeterProvider", "otel.Tracer"},
 		},
 		{
-			name: "a renamed import",
+			name: "a renamed import of otel",
 			src:  "package p\nimport o \"go.opentelemetry.io/otel\"\nvar a = o.GetTextMapPropagator()",
 			want: []string{"o.GetTextMapPropagator"},
 		},
