@@ -19,7 +19,27 @@ import (
 // 2. Authorization header (with "Bearer " prefix removed if present)
 // Returns an empty string if no API key is found.
 func APIKey(r *http.Request) string {
-	return APIKeyFromHeaders(r.Header.Get)
+	// the headers are read from the map by their canonical names (the constants are canonical), as [http.Header.Get]
+	// does after canonicalising the name: no closure, no second canonicalisation
+	if values := r.Header[XAPIKeyHeader]; len(values) > 0 && values[0] != "" {
+		return values[0]
+	}
+
+	if values := r.Header[protocol.HeaderAuthorization]; len(values) > 0 {
+		return bearerOrRaw(values[0])
+	}
+
+	return ""
+}
+
+// bearerOrRaw is the token of an Authorization value that carries a bearer prefix, else the value itself.
+func bearerOrRaw(apiKey string) string {
+	if len(apiKey) >= len(protocol.BearerPrefix) &&
+		strings.EqualFold(apiKey[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+		return strings.TrimSpace(apiKey[len(protocol.BearerPrefix):])
+	}
+
+	return apiKey
 }
 
 // APIKeyFromHeaders is APIKey for a source that reads a header by its name.
@@ -30,13 +50,7 @@ func APIKeyFromHeaders(header func(string) string) string {
 	}
 
 	// Fall back to Authorization header
-	apiKey := header(protocol.HeaderAuthorization)
-	if len(apiKey) >= len(protocol.BearerPrefix) &&
-		strings.EqualFold(apiKey[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
-		return strings.TrimSpace(apiKey[len(protocol.BearerPrefix):])
-	}
-
-	return apiKey
+	return bearerOrRaw(header(protocol.HeaderAuthorization))
 }
 
 // StreamAPIKey is the API key of a request to a change stream. A client that can set headers sends it in X-API-Key or
@@ -127,6 +141,18 @@ func RequestFlagSet(
 	}
 
 	return FlagSet(flagsetManager, apiKey)
+}
+
+// RequestFlagSetOf is [RequestFlagSet] for the request itself: the API key is read from its headers only when the
+// authentication did not resolve the flag set, so a request that was authenticated does not read it a second time.
+//
+//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
+func RequestFlagSetOf(r *http.Request, flagsetManager service.FlagSetResolver) (service.FlagSet, *HTTPError) {
+	if flagset, ok := r.Context().Value(resolvedFlagSetKey).(service.FlagSet); ok {
+		return flagset, nil
+	}
+
+	return FlagSet(flagsetManager, APIKey(r))
 }
 
 // RequestFlagSetName returns the name of the flag set of the request, like RequestFlagSet. The name is added to the

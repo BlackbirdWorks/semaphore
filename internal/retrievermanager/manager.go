@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
 	"log/slog"
 	"maps"
 	"os"
@@ -251,6 +252,21 @@ func (m *Manager) GetFlagsFromCacheReadOnly(_ context.Context) (map[string]flagd
 	}
 
 	return res, nil
+}
+
+// EachFlagFromCache is the flags of the cache as a sequence and their number, without a copy: it is for the callers
+// inside the module that only read them (evaluation of all the flags).
+func (m *Manager) EachFlagFromCache() (iter.Seq2[string, *flagdef.InternalFlag], int, error) {
+	if m == nil || m.cacheManager == nil {
+		return nil, 0, errCacheIsNotInitialized
+	}
+
+	flags, count, err := m.cacheManager.EachFlag()
+	if err != nil {
+		return nil, 0, fmt.Errorf("getting all the flags from the cache: %w", err)
+	}
+
+	return flags, count, nil
 }
 
 // ForceRefresh refreshes the flag configurations now and reports whether the refresh succeeded.

@@ -118,9 +118,9 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		resp     model.OFREPFlagBulkEvaluateSuccessResponse
 		name     string
 		wantJSON string
+		resp     model.OFREPFlagBulkEvaluateSuccessResponse
 	}{
 		{
 			name: "disabled bulk item omits value property",
@@ -132,6 +132,7 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 				Metadata:     nil,
 				ErrorCode:    "",
 				ErrorDetails: "",
+				Relay:        model.RelayMetadata{},
 			},
 			wantJSON: `{"key":"disabled-flag","reason":"DISABLED","variant":""}`,
 		},
@@ -145,6 +146,7 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 				Value:        nil,
 				Variant:      "",
 				Metadata:     nil,
+				Relay:        model.RelayMetadata{},
 			},
 			wantJSON: `{"key":"bucket-flag","reason":"ERROR","variant":"",` +
 				`"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"}`,
@@ -159,6 +161,7 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 				Metadata:     nil,
 				ErrorCode:    "",
 				ErrorDetails: "",
+				Relay:        model.RelayMetadata{},
 			},
 			wantJSON: `{"key":"bool-flag","value":false,"reason":"STATIC","variant":"off"}`,
 		},
@@ -225,6 +228,7 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 		return model.OFREPFlagBulkEvaluateSuccessResponse{
 			Key: one.Key, Value: one.Value, Reason: one.Reason, Variant: one.Variant,
 			Metadata: map[string]any{"b": true, "a": 1}, ErrorCode: "CODE", ErrorDetails: "details",
+			Relay: model.RelayMetadata{},
 		}
 	}
 	bulk := func(values ...any) *model.OFREPBulkEvaluateSuccessResponse {

@@ -54,12 +54,12 @@ func (g *Client) FlagStates(
 
 	// Evaluate all the flags
 	// the flags are only read to be evaluated, so they are not copied.
-	flags, err := g.FlagsFromCacheReadOnly()
+	flags, count, err := g.retrieverManager.EachFlagFromCache()
 	if err != nil {
 		return flagstate.AllFlags{}
 	}
 
-	allFlags := flagstate.NewAllFlagsSized(len(flags))
+	allFlags := flagstate.NewAllFlagsSized(count)
 
 	for key, currentFlag := range flags {
 		state := flagstate.FromFlagEvaluationOwnedAt(evaluatedAt, key, prepared, flagCtx, currentFlag)

@@ -177,7 +177,8 @@ type ConfigTagger interface {
 // assembled from those pieces, no flag is encoded for the request.
 type ConfigBodier interface {
 	// ConfigBody returns the body of the configuration answer for flagsToList (every flag when empty), with its final
-	// newline, the number of flags in it, and whether the flag set could build it. The slice belongs to the caller.
+	// newline, the number of flags in it, and whether the flag set could build it. The slice of the answer that lists
+	// every flag is shared and READ-ONLY: the caller writes it and never changes it.
 	ConfigBody(flagsToList []string) (body []byte, flags int, built bool)
 }
 

@@ -62,3 +62,39 @@ func TestEachFlagState_MetadataIsTheDefinitionsOnEveryPass(t *testing.T) {
 	assert.Equal(t, "core", table.GetFlags()["own-meta"].Metadata["team"],
 		"the table of the states sees the definition's metadata")
 }
+
+// keyLister keeps the keys that a visit received, in order.
+type keyLister struct{ keys []string }
+
+func (*keyLister) Expect(int) {}
+
+func (l *keyLister) Visit(key string, _ *flagstate.FlagState) { l.keys = append(l.keys, key) }
+
+// Each flag set orders its own flags: a flag set built after an added, a removed and a renamed flag lists exactly its
+// own flags in key order, and the first one still lists its own on every pass.
+func TestEachFlagState_EachFlagSetKeepsItsOwnOrder(t *testing.T) {
+	t.Parallel()
+
+	const (
+		before = "b-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+			"d-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"
+		after = "a-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+			"c-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+			"d-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"
+	)
+
+	eval := flagruntime.NewEvaluator(newService(t), nil)
+	evalCtx := ffcontext.NewEvaluationContextBuilder("user-1").Build()
+	older := runtimeOf(t, []byte(before), flagspec.FormatYAML)
+	newer := runtimeOf(t, []byte(after), flagspec.FormatYAML)
+
+	for range 2 {
+		var oldList, newList keyLister
+
+		eval.EachFlagState(t.Context(), older, evalCtx, nil, &oldList)
+		eval.EachFlagState(t.Context(), newer, evalCtx, nil, &newList)
+
+		assert.Equal(t, []string{"b-flag", "d-flag"}, oldList.keys)
+		assert.Equal(t, []string{"a-flag", "c-flag", "d-flag"}, newList.keys)
+	}
+}

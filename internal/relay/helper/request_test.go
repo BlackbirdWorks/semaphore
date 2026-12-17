@@ -1,6 +1,8 @@
 package helper_test
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -199,4 +201,66 @@ func bearerHeader() string {
 
 func queryKeyURL() string {
 	return "/?apiKey=" + testsecret.Decode("cXVlcnkta2V5")
+}
+
+// APIKey reads the canonical header names from the map directly: for every shape of the headers it gives what the
+// reader that looks the names up with [http.Header.Get] gives.
+func TestAPIKey_SameAsHeaderGet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		header http.Header
+		name   string
+	}{
+		{name: "none", header: http.Header{}},
+		{name: "raw lower-case name is not found", header: http.Header{"x-api-key": {"k"}}},
+		{
+			name:   "raw lower-case authorization",
+			header: http.Header{"authorization": {testsecret.Decode("QmVhcmVyIGxvd2Vy")}},
+		},
+		{name: "several values, first wins", header: http.Header{helper.XAPIKeyHeader: {"first", "second"}}},
+		{name: "empty first value falls through", header: http.Header{
+			helper.XAPIKeyHeader: {"", "second"}, protocol.HeaderAuthorization: {"Bearer b"},
+		}},
+		{name: "empty value", header: http.Header{helper.XAPIKeyHeader: {""}}},
+		{name: "empty list", header: http.Header{helper.XAPIKeyHeader: {}, protocol.HeaderAuthorization: {}}},
+		{name: "several authorization values", header: http.Header{protocol.HeaderAuthorization: {"Bearer a", "b"}}},
+		{name: "bearer and nothing", header: http.Header{protocol.HeaderAuthorization: {"Bearer "}}},
+		{name: "mixed-case bearer", header: http.Header{protocol.HeaderAuthorization: {"bEARer  tok  "}}},
+		{name: "short authorization", header: http.Header{protocol.HeaderAuthorization: {"Bear"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			req.Header = tt.header
+
+			assert.Equal(t, helper.APIKeyFromHeaders(req.Header.Get), helper.APIKey(req))
+		})
+	}
+}
+
+// A request that arrives with the name of the key header in lower case (or in any case) reaches the handler with the
+// canonical name, so the key is read: the server canonicalises the names of the lines it reads.
+func TestAPIKey_RawLowerCaseLineOnTheWire(t *testing.T) {
+	t.Parallel()
+
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got <- helper.APIKey(r)
+	}))
+
+	t.Cleanup(srv.Close)
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\nx-api-key: raw-line-key\r\nConnection: close\r\n\r\n")
+	require.NoError(t, err)
+
+	assert.Equal(t, "raw-line-key", <-got)
 }
