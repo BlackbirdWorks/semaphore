@@ -122,6 +122,7 @@ func BenchmarkHandler_Values(b *testing.B) {
 	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {
 			handler := newBenchLogger(b, tt.format).Handler()
+
 			ctx := context.Background()
 			if tt.traced {
 				ctx = spanContext()

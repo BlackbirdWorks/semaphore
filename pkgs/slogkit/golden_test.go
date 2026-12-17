@@ -27,21 +27,21 @@ func (valuer) LogValue() slog.Value {
 }
 
 type nested struct {
+	Name  string   `json:"name"`
 	Link  *url.URL `json:"link"`
 	Value url.URL  `json:"value"`
-	Name  string   `json:"name"`
 }
 
 var goldenLine = regexp.MustCompile(`golden_test\.go:\d+`)
 
 // goldenRecord is one record of the golden output.
 type goldenRecord struct {
-	traced bool
-	msg    string
 	with   []slog.Attr
-	group  string
 	attrs  []slog.Attr
+	msg    string
+	group  string
 	level  slog.Level
+	traced bool
 	noCall bool
 }
 
@@ -132,13 +132,13 @@ func TestHandler_Golden(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, rec := range goldenRecords() {
-				h := logger.Slog.Handler()
+				hdl := logger.Slog.Handler()
 				if len(rec.with) > 0 {
-					h = h.WithAttrs(rec.with)
+					hdl = hdl.WithAttrs(rec.with)
 				}
 
 				if rec.group != "" {
-					h = h.WithGroup(rec.group)
+					hdl = hdl.WithGroup(rec.group)
 				}
 
 				var pc uintptr
@@ -154,7 +154,7 @@ func TestHandler_Golden(t *testing.T) {
 					ctx = spanContext()
 				}
 
-				require.NoError(t, h.Handle(ctx, r), rec.msg)
+				require.NoError(t, hdl.Handle(ctx, r), rec.msg)
 			}
 
 			fixture.Assert(t, fixturesFS, tt.file, goldenLine.ReplaceAllString(out.String(), "golden_test.go:N"))

@@ -110,7 +110,12 @@ type Scheduler interface {
 type timerScheduler struct{}
 
 func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
-	return poller.Wait(ctx, d, wake)
+	err := poller.Wait(ctx, d, wake)
+	if err != nil {
+		return fmt.Errorf("polling: %w", err)
+	}
+
+	return nil
 }
 
 // Config configures a [Source].
