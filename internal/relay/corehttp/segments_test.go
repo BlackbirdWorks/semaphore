@@ -321,11 +321,34 @@ typo-flag:
 // the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
 // so a lookup stays in the store until the relay gives up.
 type hungStore struct {
-	held chan struct{}
+	// begun is the start of the record of events.
+	begun time.Time
+	held  chan struct{}
 	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
-	probed    chan struct{}
-	address   string
+	probed  chan struct{}
+	address string
+	// events is every command the store read, and every mark a test made, in order.
+	events    []string
 	probeOnce sync.Once
+	eventsMu  sync.Mutex
+	nextConn  int
+}
+
+// note records one line of the story of the store: the time since its start and the text.
+func (s *hungStore) note(text string) {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+
+	s.events = append(s.events, fmt.Sprintf("%9.3fms %s", float64(time.Since(s.begun).Microseconds())/1000, text))
+}
+
+// dump is the story of the store: every command it read, with the connection that carried it and whether it was
+// counted as held, and the marks a test made, so that a failure names the order of what happened.
+func (s *hungStore) dump() string {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+
+	return strings.Join(s.events, "\n")
 }
 
 // awaitProbe waits until the probe of the relay has reached the store: a test sends its first request only after the
@@ -348,7 +371,10 @@ func newHungStore(tb testing.TB) *hungStore {
 	listener, err := lc.Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 
-	store := &hungStore{held: make(chan struct{}, 64), probed: make(chan struct{}), address: listener.Addr().String()}
+	store := &hungStore{
+		held: make(chan struct{}, 64), probed: make(chan struct{}),
+		address: listener.Addr().String(), begun: time.Now(),
+	}
 
 	var (
 		mu    sync.Mutex
@@ -396,11 +422,22 @@ func newHungStore(tb testing.TB) *hungStore {
 func (s *hungStore) serve(conn net.Conn) {
 	reader := bufio.NewReader(conn)
 
+	s.eventsMu.Lock()
+	s.nextConn++
+	id := s.nextConn
+	s.eventsMu.Unlock()
+
+	s.note(fmt.Sprintf("conn %d accepted", id))
+
 	for {
 		command, probe, err := readCommand(reader)
 		if err != nil {
+			s.note(fmt.Sprintf("conn %d ended: %v", id, err))
+
 			return
 		}
+
+		s.note(fmt.Sprintf("conn %d read %s (probe id: %t)", id, command, probe))
 
 		if probe {
 			s.probeOnce.Do(func() { close(s.probed) })

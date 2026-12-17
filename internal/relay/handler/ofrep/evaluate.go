@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -252,8 +253,8 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack:
-// the response is encoded directly into one newline-terminated buffer without heap-allocating the response struct.
+// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack, so the
+// response struct is not heap-allocated; the standard encoder writes it into one newline-terminated buffer.
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
@@ -268,17 +269,20 @@ func (h *EvaluateCtrl) writeSingle(
 	if typed {
 		h.metrics.IncTypedMetadataAnswer()
 
-		line := model.RelayLine{
-			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
+		line := model.OFREPEvaluateRelayResponse{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: nil,
+		}
+		if !relay.Empty() {
+			line.Metadata = &relay
 		}
 
-		body, err = line.MarshalWireLine()
+		body, err = jsonkit.MarshalWireLine(&line)
 	} else {
 		resp := model.OFREPEvaluateSuccessResponse{
 			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
 		}
 
-		body, err = resp.MarshalWireLine()
+		body, err = jsonkit.MarshalWireLine(&resp)
 	}
 
 	if err != nil {
