@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -65,20 +66,21 @@ const (
 // core is what the handlers derived from each other (With, WithGroup) share.
 type core struct {
 	out io.Writer
+	// urls is the marshalers of the URLs inside a logged struct, built once.
+	urls *jsonv2.Marshalers
 	// pool is the one sync.Pool that non-test code may have (internal/archtest): it holds a log-line buffer of at most
 	// maxPooledBuffer bytes that Handle takes and returns inside itself. What stays in it until the next line
 	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
 	pool sync.Pool
-	// sites caches the call site of each program counter, see callSite.
-	sites   map[uintptr]string
-	level   slog.LevelVar
-	sitesMu sync.RWMutex
-	mu      sync.Mutex
-	format  atomic.Int32
+	// sites caches the call site (a string) of each program counter (a uintptr), see callSite.
+	sites  sync.Map
+	level  slog.LevelVar
+	mu     sync.Mutex
+	format atomic.Int32
 }
 
 func newCore(out io.Writer) *core {
-	loggerCore := &core{out: out, sites: map[uintptr]string{}}
+	loggerCore := &core{out: out, urls: nestedURLs()}
 	loggerCore.pool.New = func() any {
 		b := make([]byte, 0, initialBuffer)
 
@@ -185,11 +187,11 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 	buf = appendString(buf, isJSON, r.Message)
 
 	for _, a := range h.attrs {
-		buf = appendAttr(buf, isJSON, "", a)
+		buf = h.core.appendAttr(buf, isJSON, "", a)
 	}
 
 	r.Attrs(func(a slog.Attr) bool {
-		buf = appendAttr(buf, isJSON, h.prefix, a)
+		buf = h.core.appendAttr(buf, isJSON, h.prefix, a)
 
 		return true
 	})
@@ -241,9 +243,9 @@ func (h *handler) appendTrace(ctx context.Context, buf []byte, isJSON bool, r *s
 		return buf
 	}
 
-	buf = appendAttr(buf, isJSON, "", slog.String(TraceIDKey, spanCtx.TraceID().String()))
+	buf = h.core.appendAttr(buf, isJSON, "", slog.String(TraceIDKey, spanCtx.TraceID().String()))
 
-	return appendAttr(buf, isJSON, "", slog.String(SpanIDKey, spanCtx.SpanID().String()))
+	return h.core.appendAttr(buf, isJSON, "", slog.String(SpanIDKey, spanCtx.SpanID().String()))
 }
 
 func appendSeconds(buf []byte, t time.Time) []byte {
@@ -275,13 +277,13 @@ func (c *core) appendCaller(buf []byte, isJSON bool, pc uintptr) []byte {
 // kept per program counter (there is one per call site), so the logging path does not allocate after the first
 // record of a call site.
 func (c *core) callSite(callerPC uintptr) string {
-	c.sitesMu.RLock()
-	site, ok := c.sites[callerPC]
-	c.sitesMu.RUnlock()
+	if cached, ok := c.sites.Load(callerPC); ok {
+		site, _ := cached.(string)
 
-	if ok {
 		return site
 	}
+
+	var site string
 
 	pcs := [1]uintptr{callerPC}
 
@@ -289,10 +291,10 @@ func (c *core) callSite(callerPC uintptr) string {
 	if frame.File != "" {
 		file := frame.File
 		// keep the last 2 elements of the path.
-		idx := lastIndexByte(file, '/')
+		idx := strings.LastIndexByte(file, '/')
 		if idx >= 0 {
 			for i := 1; i < callerPathElements; i++ {
-				idx = lastIndexByte(file[:idx], '/')
+				idx = strings.LastIndexByte(file[:idx], '/')
 				if idx < 0 {
 					break
 				}
@@ -304,21 +306,9 @@ func (c *core) callSite(callerPC uintptr) string {
 		site = file + ":" + strconv.Itoa(frame.Line)
 	}
 
-	c.sitesMu.Lock()
-	c.sites[callerPC] = site
-	c.sitesMu.Unlock()
+	c.sites.Store(callerPC, site)
 
 	return site
-}
-
-func lastIndexByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c {
-			return i
-		}
-	}
-
-	return -1
 }
 
 func appendKey(buf []byte, isJSON bool, key string) []byte {
@@ -335,7 +325,7 @@ func appendKey(buf []byte, isJSON bool, key string) []byte {
 	return append(buf, '=')
 }
 
-func appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr) []byte {
+func (c *core) appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr) []byte {
 	attr.Value = attr.Value.Resolve()
 	if attr.Equal(slog.Attr{}) {
 		return buf
@@ -352,7 +342,7 @@ func appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr) []byte {
 		}
 
 		for _, ga := range group {
-			buf = appendAttr(buf, isJSON, prefix, ga)
+			buf = c.appendAttr(buf, isJSON, prefix, ga)
 		}
 
 		return buf
@@ -364,10 +354,10 @@ func appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr) []byte {
 		buf = appendKey(buf, isJSON, prefix+attr.Key)
 	}
 
-	return appendValue(buf, isJSON, attr.Value)
+	return c.appendValue(buf, isJSON, attr.Value)
 }
 
-func appendValue(buf []byte, isJSON bool, val slog.Value) []byte {
+func (c *core) appendValue(buf []byte, isJSON bool, val slog.Value) []byte {
 	switch val.Kind() {
 	case slog.KindString:
 		return appendString(buf, isJSON, val.String())
@@ -384,7 +374,7 @@ func appendValue(buf []byte, isJSON bool, val slog.Value) []byte {
 	case slog.KindTime:
 		return appendSeconds(buf, val.Time())
 	case slog.KindAny, slog.KindGroup, slog.KindLogValuer:
-		return appendAny(buf, isJSON, val.Any())
+		return c.appendAny(buf, isJSON, val.Any())
 	}
 
 	return appendString(buf, isJSON, val.String())
@@ -408,7 +398,7 @@ func appendFloat(buf []byte, isJSON bool, num float64) []byte {
 // site that forgets cannot leak a secret of a URL; only attributes that hold an error or a URL value are looked at, no
 // string is rewritten. A slice of strings is a list (comma separated in logfmt). Everything else goes through
 // encoding/json (the encoded value is quoted in logfmt), which allocates: keep these values out of the hot paths.
-func appendAny(buf []byte, isJSON bool, val any) []byte {
+func (c *core) appendAny(buf []byte, isJSON bool, val any) []byte {
 	switch typed := val.(type) {
 	case nil:
 		return append(buf, "null"...)
@@ -428,7 +418,7 @@ func appendAny(buf []byte, isJSON bool, val any) []byte {
 		return appendStrings(buf, isJSON, typed)
 	}
 
-	encoded, err := jsonv2.Marshal(val, jsonkit.Wire(), jsonv2.WithMarshalers(nestedURLs()))
+	encoded, err := jsonv2.Marshal(val, jsonkit.Wire(), jsonv2.WithMarshalers(c.urls))
 	if err != nil {
 		return appendString(buf, isJSON, "unsupported value type")
 	}

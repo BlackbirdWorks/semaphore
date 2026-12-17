@@ -3,9 +3,11 @@ package slogkit_test
 import (
 	"context"
 	"log/slog"
+	"runtime"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -79,4 +81,61 @@ func stdlibKeys(_ []string, attr slog.Attr) slog.Attr {
 	}
 
 	return attr
+}
+
+// BenchmarkHandler_CallerParallel logs a record that has its caller, from every CPU at once: the lookup of the call
+// site is shared by all of them.
+func BenchmarkHandler_CallerParallel(b *testing.B) {
+	handler := newBenchLogger(b, protocol.FormatJSON).Handler()
+
+	var pcs [1]uintptr
+	require.Equal(b, 1, runtime.Callers(1, pcs[:]))
+
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "request", pcs[0])
+			rec.AddAttrs(slog.Int("status", 200))
+
+			assert.NoError(b, handler.Handle(ctx, rec))
+		}
+	})
+}
+
+// BenchmarkHandler_Values measures the records that need more than the basic kinds: the trace IDs of a span, a list of
+// strings in logfmt, and a struct.
+func BenchmarkHandler_Values(b *testing.B) {
+	tests := []struct {
+		attr   slog.Attr
+		name   string
+		format string
+		traced bool
+	}{
+		{name: "trace", format: protocol.FormatJSON, traced: true, attr: slog.Int("status", 200)},
+		{name: "strings/logfmt", format: logfmt,
+			attr: slog.Any("list", []string{"a", "b", "c"})},
+		{name: "struct", format: protocol.FormatJSON,
+			attr: slog.Any("conn", connection{Name: "x", N: 2})},
+	}
+	for _, tt := range tests {
+		b.Run(tt.name, func(b *testing.B) {
+			handler := newBenchLogger(b, tt.format).Handler()
+
+			ctx := context.Background()
+			if tt.traced {
+				ctx = spanContext()
+			}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "request", 0)
+				rec.AddAttrs(tt.attr)
+
+				require.NoError(b, handler.Handle(ctx, rec))
+			}
+		})
+	}
 }

@@ -169,9 +169,9 @@ func deltaPipeline(collection string, since time.Time) mongo.Pipeline {
 // indexRefused tells the error of a statement whose hint names no index: BadValue is the generic code of the server, so
 // the message is read too.
 func indexRefused(err error) bool {
-	var command mongo.CommandError
+	command, ok := errors.AsType[mongo.CommandError](err)
 
-	return errors.As(err, &command) && command.Code == codeBadValue && strings.Contains(command.Message, msgNoIndex)
+	return ok && command.Code == codeBadValue && strings.Contains(command.Message, msgNoIndex)
 }
 
 // statementFailed tells that the statement failed for a reason that the pass reads past: the plain find serves it.
@@ -180,15 +180,15 @@ func statementFailed(err error) bool { return err != nil }
 // statementRefused tells the error of a statement that the server refuses (BadValue) for a reason other than the
 // missing index: the server cannot give a delta, and the file is read in full.
 func statementRefused(err error) bool {
-	var command mongo.CommandError
+	command, ok := errors.AsType[mongo.CommandError](err)
 
-	return errors.As(err, &command) && command.Code == codeBadValue && !strings.Contains(command.Message, msgNoIndex)
+	return ok && command.Code == codeBadValue && !strings.Contains(command.Message, msgNoIndex)
 }
 
 // facetTooLarge tells the error of a statement whose answer or group is over a limit of the server.
 func facetTooLarge(err error) bool {
-	var command mongo.CommandError
-	if !errors.As(err, &command) {
+	command, ok := errors.AsType[mongo.CommandError](err)
+	if !ok {
 		return false
 	}
 
@@ -202,9 +202,9 @@ func facetTooLarge(err error) bool {
 
 // notReplicaSet tells the error of the read concern snapshot on a server that does not support it.
 func notReplicaSet(err error) bool {
-	var command mongo.CommandError
+	command, ok := errors.AsType[mongo.CommandError](err)
 
-	return errors.As(err, &command) && command.Code == codeNotReplicaSet
+	return ok && command.Code == codeNotReplicaSet
 }
 
 // aggregate runs the delta statement under the read concern snapshot, which a replica set honours: both parts then

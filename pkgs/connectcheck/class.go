@@ -187,17 +187,12 @@ func ClassOf(err error) Class {
 // Classify reads the typed errors of the standard library: a name that did not resolve, a refused connection, a TLS
 // failure and a timeout. It never reads the text of an error.
 func Classify(err error) Class {
-	var (
-		dns    *net.DNSError
-		record tls.RecordHeaderError
-		alert  tls.AlertError
-		netErr net.Error
-	)
+	var netErr net.Error
 
 	switch {
-	case errors.As(err, &dns):
+	case isAs[*net.DNSError](err):
 		return ClassDNS
-	case tlsroots.IsCertError(err), errors.As(err, &record), errors.As(err, &alert), isPeerAlert(err):
+	case tlsroots.IsCertError(err), isAs[tls.RecordHeaderError](err), isAs[tls.AlertError](err), isPeerAlert(err):
 		return ClassTLS
 	case errors.Is(err, syscall.ECONNREFUSED), isWindowsRefused(err):
 		return ClassRefused
@@ -206,6 +201,13 @@ func Classify(err error) Class {
 	}
 
 	return ClassOther
+}
+
+// isAs reports whether err, or an error that it wraps, is an E.
+func isAs[E error](err error) bool {
+	_, ok := errors.AsType[E](err)
+
+	return ok
 }
 
 // String implements [fmt.Stringer].

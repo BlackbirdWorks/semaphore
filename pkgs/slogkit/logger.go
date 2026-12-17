@@ -1,5 +1,3 @@
-// Package slogkit builds a logger: a [slog.Logger] writing JSON or logfmt lines to a writer
-// (stderr by default), with the level and the format of the configuration.
 package slogkit
 
 import (

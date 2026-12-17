@@ -159,12 +159,18 @@ func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string)
 
 // StageAdd implements [segmentadmin.Store].
 func (s *Store) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
+	ctx context.Context, stage *segmentadmin.Stage,
 ) (int64, segmentadmin.StageResult, error) {
-	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first), lockTTL.Milliseconds()},
-		toAny(members)...)
+	args := append(
+		[]any{
+			stage.Token,
+			stage.TTL.Milliseconds(),
+			segmentadmin.ScriptFlag(stage.First),
+			stage.LockTTL.Milliseconds(),
+		},
+		toAny(stage.Members)...)
 
-	added, err := s.stage.Run(ctx, s.client, []string{lock, tmp}, args...).Int64()
+	added, err := s.stage.Run(ctx, s.client, []string{stage.Lock, stage.Tmp}, args...).Int64()
 	if err != nil {
 		return 0, segmentadmin.Staged, storeErr("EVAL", err)
 	}
