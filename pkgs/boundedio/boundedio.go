@@ -50,10 +50,11 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 const smallBody = 4096
 
 // ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
-// 1 to smallBody is read into a buffer of exactly that size, so the common small body makes one allocation and no
-// growth steps. The declared length is only a hint, never trusted: a connection that declares a small body and stalls
-// holds at most smallBody bytes. Any other length (unknown or negative, zero, above smallBody, above limit) is read
-// exactly as [Read] reads, so memory grows only with the bytes that arrived and nothing is allocated from the claim.
+// 1 to smallBody is read into one buffer of that size plus one byte (at most smallBody), so the common small body
+// makes one allocation, no growth step and no probe read for its end. The declared length is only a hint, never
+// trusted: a connection that declares a small body and stalls holds at most smallBody bytes. Any other length
+// (unknown or negative, zero, above smallBody, above limit) is read exactly as [Read] reads, so memory grows only with
+// the bytes that arrived and nothing is allocated from the claim.
 // A stream that is shorter than declared ends the read without an error, as with [Read]; a stream that is longer is
 // read on within limit and answered as [Read] does.
 func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
@@ -61,14 +62,41 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 		return Read(r, limit)
 	}
 
-	buf := make([]byte, size)
+	// one byte more than declared, as far as smallBody allows: the end of a body that is as long as declared comes
+	// in the same fill, with no probe read, and a byte past the declared length shows that the claim was short.
+	buf := make([]byte, min(size+1, smallBody))
 
 	filled, ended, err := fill(r, buf, 0)
 	if ended {
+		if int64(filled) > limit {
+			return nil, &LimitError{Limit: limit}
+		}
+
 		return finishSized(buf[:filled], err)
 	}
 
-	return readAfterFull(r, buf, limit)
+	if int64(len(buf)) == size {
+		return readAfterFull(r, buf, limit)
+	}
+
+	return readRest(r, buf, limit)
+}
+
+// readRest finishes a read of a stream that filled its buffer, the byte past the declared size included: the rest is
+// read within limit, and the result is what [Read] makes of the same stream.
+func readRest(r io.Reader, buf []byte, limit int64) ([]byte, error) {
+	if int64(len(buf)) > limit {
+		return nil, &LimitError{Limit: limit}
+	}
+
+	rest, err := io.ReadAll(io.LimitReader(r, limit-int64(len(buf))+1))
+	buf = append(buf, rest...)
+
+	if int64(len(buf)) > limit {
+		return nil, &LimitError{Limit: limit}
+	}
+
+	return finishSized(buf, wrapRead(err))
 }
 
 // fill reads r into buf from filled on until buf is full (ended is false) or the stream ended. The end is a nil error
