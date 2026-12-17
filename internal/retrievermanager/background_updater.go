@@ -19,30 +19,10 @@ type backgroundUpdater struct {
 	// ticks delivers the moments of the polls; stopTicks releases whatever delivers them.
 	ticks     <-chan time.Time
 	stopTicks func()
-	// updaterChan is closed with the updater; the loop of the poll ends with it, not with the context of the caller.
-	updaterChan chan struct{}
-}
-
-// loopContext returns the context of the loop of the poll: it has the values of parent but not its end, and it ends
-// when the updater is closed. The returned function releases it, and must be called when the loop returns.
-func (bgu *backgroundUpdater) loopContext(parent context.Context) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	watched := make(chan struct{})
-
-	go func() {
-		defer close(watched)
-
-		select {
-		case <-bgu.updaterChan:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-
-	return ctx, func() {
-		cancel()
-		<-watched
-	}
+	// loop is the context of the loop of the poll: it has the values of the context that created the updater but not
+	// its end, and it ends when the updater is closed (cancel).
+	loop   context.Context
+	cancel context.CancelFunc
 }
 
 // Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
@@ -55,7 +35,7 @@ func realTicker(interval time.Duration) (<-chan time.Time, func()) {
 }
 
 // newBackgroundUpdater init default value for the ticker and the channel.
-func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTicker Ticker) backgroundUpdater {
+func newBackgroundUpdater(parent context.Context, pollingInterval time.Duration, useJitter bool, newTicker Ticker) backgroundUpdater {
 	if newTicker == nil {
 		newTicker = realTicker
 	}
@@ -79,13 +59,15 @@ func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTick
 
 	ticks, stop := newTicker(tickerDuration)
 
-	return backgroundUpdater{ticks: ticks, stopTicks: stop, updaterChan: make(chan struct{})}
+	loop, cancel := context.WithCancel(context.WithoutCancel(parent))
+
+	return backgroundUpdater{ticks: ticks, stopTicks: stop, loop: loop, cancel: cancel}
 }
 
 // close stops the ticker and ends the loop of the poll.
 func (bgu *backgroundUpdater) close() {
-	if bgu.updaterChan != nil {
-		close(bgu.updaterChan)
+	if bgu.cancel != nil {
+		bgu.cancel()
 	}
 
 	if bgu.stopTicks != nil {

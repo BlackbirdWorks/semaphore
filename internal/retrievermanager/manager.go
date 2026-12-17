@@ -112,7 +112,7 @@ func (m *Manager) Init(ctx context.Context) error {
 	}
 
 	if m.config.PollingInterval > 0 {
-		m.bgUpdater = newBackgroundUpdater(m.config.PollingInterval, m.config.EnablePollingJitter, m.config.Ticker)
+		m.bgUpdater = newBackgroundUpdater(ctx, m.config.PollingInterval, m.config.EnablePollingJitter, m.config.Ticker)
 		m.pollingWg.Go(func() { m.StartPolling(ctx) })
 	}
 
@@ -131,8 +131,7 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	ctx = logctx.With(ctx, m.logger)
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
-	loopCtx, release := m.bgUpdater.loopContext(ctx)
-	defer release()
+	loopCtx := m.bgUpdater.loop
 
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 
