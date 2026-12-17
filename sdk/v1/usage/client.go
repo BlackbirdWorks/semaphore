@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 )
 
@@ -71,7 +70,7 @@ func WithRetentionSource(source retentions.Source) Option {
 }
 
 // WithClock sets the clock that the client tests a bucket against the told retention with. It exists for tests and for
-// replaying a past moment; the default is [clock.Now].
+// replaying a past moment; the default is the real clock ([time.Now]), read as UTC.
 func WithClock(now func() time.Time) Option { return func(c *config) { c.now = now } }
 
 // Client answers the questions about flag usage over a [Store]. It holds only the store, the clock and the
@@ -144,7 +143,7 @@ func (c *Client) learnRetentions(ctx context.Context) {
 // nowUTC reads the clock once.
 func (c *Client) nowUTC() time.Time {
 	if c.now == nil {
-		return clock.Now()
+		return time.Now().UTC()
 	}
 
 	return c.now().UTC()

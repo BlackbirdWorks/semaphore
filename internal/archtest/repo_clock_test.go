@@ -25,6 +25,7 @@ const (
 	reasonNetwork     = "network deadline: the runtime poller enforces it on the real clock"
 	reasonLoadTool    = "load tool: measures the real elapsed time of the run"
 	reasonTestKit     = "test support code: measures real elapsed time of a live store"
+	reasonPublicSDK   = "public SDK package: it may not import the clock of the relay, and takes a clock option"
 	reasonOpenPR      = "open pull request, convert after"
 	reasonCertificate = "test certificate: its validity must match the real clock the TLS library checks"
 )
@@ -52,6 +53,7 @@ func clockAllowed() map[string]clockSite {
 		"internal/relay/segmentstore/connections.go":                    {reasonContext, 1},
 		"internal/relay/flagsource/objectstore/valkeystore/classify.go": {reasonContext, 1},
 		"internal/relay/flagsource/objectstore/redisstore/classify.go":  {reasonContext, 1},
+		"sdk/v1/usage/client.go":                                        {reasonPublicSDK, 1},
 		"sdk/v1/usage/internal/kvstore/reduce.go":                       {reasonContext, 1},
 		"modules/core/segment/valkeysegment/result.go":                  {reasonContext, 1},
 		"modules/core/segment/budget.go":                                {reasonContext, 1},
