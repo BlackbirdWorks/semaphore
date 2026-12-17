@@ -817,3 +817,46 @@ func TestExporter_Export_UsageInsertIDLength(t *testing.T) {
 		seen[id] = i
 	}
 }
+
+// With AutoMigrate the dataset and the table are made sure of once: the flushes after the first only insert.
+func TestExporter_Export_EnsuresTheTableOnce(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable, AutoMigrate: true,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	for range 3 {
+		require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	}
+
+	assert.Equal(t, []string{datasetsPath, tablesPath, insertFeature, insertFeature, insertFeature}, fake.lines())
+	require.NoError(t, exp.Close())
+}
+
+// A client that could not be built is built again by the next flush: one bad answer does not stop the exporter for
+// good.
+func TestExporter_Export_RetriesAFailedInit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+		GoogleCredentials: []byte("not json"),
+		ClientOptions:     []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	require.ErrorContains(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}), "create BigQuery client")
+
+	exp.GoogleCredentials = nil
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{featureWith(true)}))
+	assert.Equal(t, []string{insertFeature}, fake.lines())
+	require.NoError(t, exp.Close())
+}

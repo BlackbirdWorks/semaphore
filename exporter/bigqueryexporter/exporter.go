@@ -83,8 +83,7 @@ func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
 // Exporter streams events to Google BigQuery.
 type Exporter struct {
 	// client is the initialized BigQuery client.
-	client  bigQueryClient
-	initErr error
+	client bigQueryClient
 	// ProjectID is the ID of the GCP project containing the BigQuery dataset.
 	ProjectID string
 	// DatasetID is the BigQuery dataset receiving the events.
@@ -101,7 +100,11 @@ type Exporter struct {
 	// ClientOptions are more options of the BigQuery client, applied after the credentials: a custom endpoint, a
 	// transport. Empty by default.
 	ClientOptions []option.ClientOption
-	initOnce      sync.Once
+	// initMu guards client and ensured: the client is built by the first flush that can build it (a failed build is
+	// tried again by the next one), and a table is made sure of once.
+	initMu sync.Mutex
+	// ensured is the tables that EnsureTable has made sure of; a failed insert forgets its table.
+	ensured map[string]struct{}
 	// instanceOnce makes instance at the first use of the exporter.
 	instanceOnce sync.Once
 	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
@@ -122,12 +125,12 @@ func (e *Exporter) Export(
 		return nil
 	}
 
-	initClientErr := e.initClient(ctx)
+	client, initClientErr := e.initClient(ctx)
 	if initClientErr != nil {
 		return initClientErr
 	}
 
-	return e.exportRows(ctx, e.tableName(batch.eventType), batch.schema, batch.rows)
+	return e.exportRows(ctx, client, e.tableName(batch.eventType), batch.schema, batch.rows)
 }
 
 // IsBulk returns true because BigQuery rows are flushed in batches.
@@ -139,8 +142,11 @@ func (*Exporter) IsBulk() bool {
 // be called more than once. It must not run at the same time as Export, and the exporter must not be used after it:
 // the relay calls it after the final flush.
 func (e *Exporter) Close() error {
+	e.initMu.Lock()
 	client := e.client
 	e.client = nil
+	e.ensured = nil
+	e.initMu.Unlock()
 
 	if client == nil {
 		return nil
@@ -162,30 +168,63 @@ func (e *Exporter) tableName(eventType string) string {
 	}
 }
 
-func (e *Exporter) initClient(ctx context.Context) error {
-	e.initOnce.Do(func() {
-		var opts []option.ClientOption
-		if len(e.GoogleCredentials) > 0 {
-			opts = append(
-				opts,
-				option.WithAuthCredentialsJSON(googlecreds.Type(e.GoogleCredentials), e.GoogleCredentials),
-			)
-		}
+// initClient returns the client, built by the first call that can build it.
+func (e *Exporter) initClient(ctx context.Context) (bigQueryClient, error) {
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
 
-		opts = append(opts, e.ClientOptions...)
+	if e.client != nil {
+		return e.client, nil
+	}
 
-		client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
-		if err != nil {
-			// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
-			e.initErr = err
+	var opts []option.ClientOption
+	if len(e.GoogleCredentials) > 0 {
+		opts = append(
+			opts,
+			option.WithAuthCredentialsJSON(googlecreds.Type(e.GoogleCredentials), e.GoogleCredentials),
+		)
+	}
 
-			return
-		}
+	opts = append(opts, e.ClientOptions...)
 
-		e.client = client
-	})
+	client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
+	if err != nil {
+		// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
+		return nil, err
+	}
 
-	return e.initErr
+	e.client = client
+
+	return client, nil
+}
+
+// ensureTable makes sure of the table once: the next flush of a table that is made sure of does no call.
+func (e *Exporter) ensureTable(ctx context.Context, client bigQueryClient, table string, schema bigquery.Schema) error {
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
+
+	if _, done := e.ensured[table]; done {
+		return nil
+	}
+
+	err := client.EnsureTable(ctx, e.DatasetID, table, schema)
+	if err != nil {
+		return fmt.Errorf("ensure BigQuery table: %w", err)
+	}
+
+	if e.ensured == nil {
+		e.ensured = make(map[string]struct{})
+	}
+
+	e.ensured[table] = struct{}{}
+
+	return nil
+}
+
+func (e *Exporter) forgetTable(table string) {
+	e.initMu.Lock()
+	delete(e.ensured, table)
+	e.initMu.Unlock()
 }
 
 // rowBatch is the rows of the events of one type, with the schema and the type.
@@ -261,14 +300,15 @@ func schemaForEventType(eventType string) bigquery.Schema {
 
 func (e *Exporter) exportRows(
 	ctx context.Context,
+	client bigQueryClient,
 	table string,
 	schema bigquery.Schema,
 	rows []rowSaver,
 ) error {
 	if e.AutoMigrate {
-		err := e.client.EnsureTable(ctx, e.DatasetID, table, schema)
+		err := e.ensureTable(ctx, client, table, schema)
 		if err != nil {
-			return fmt.Errorf("ensure BigQuery table: %w", err)
+			return err
 		}
 	}
 
@@ -276,8 +316,11 @@ func (e *Exporter) exportRows(
 	for start := 0; start < len(rows); start += maxRowsPerInsert {
 		end := min(start+maxRowsPerInsert, len(rows))
 
-		err := e.client.Put(ctx, e.DatasetID, table, rows[start:end])
+		err := client.Put(ctx, e.DatasetID, table, rows[start:end])
 		if err != nil {
+			// the table may be gone: the next flush makes sure of it again
+			e.forgetTable(table)
+
 			return fmt.Errorf("insert rows into BigQuery: %w", err)
 		}
 	}
