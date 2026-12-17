@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 
 	goteamsnotify "github.com/atc0005/go-teams-notify/v2"
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
@@ -31,6 +32,8 @@ type Notifier struct {
 	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
 	// at its start. Empty is the name that the operating system gives to the machine.
 	Hostname string
+	// mu guards teamsClient: the notifier is called from several goroutines.
+	mu sync.Mutex
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -46,6 +49,22 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Microsoft Teams Notifier) create adaptive card message: %w", err)
 	}
 
+	sendCtx, cancel := context.WithTimeout(ctx, goteamsnotify.DefaultWebhookSendTimeout)
+	defer cancel()
+
+	err = c.client().SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
+	if err != nil {
+		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", urlredact.RedactSecretPathError(err))
+	}
+
+	return nil
+}
+
+// client returns the Teams client, created on first use.
+func (c *Notifier) client() *goteamsnotify.TeamsClient {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.teamsClient == nil {
 		c.teamsClient = goteamsnotify.NewTeamsClient()
 		if c.HTTPClient != nil {
@@ -53,15 +72,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		}
 	}
 
-	sendCtx, cancel := context.WithTimeout(ctx, goteamsnotify.DefaultWebhookSendTimeout)
-	defer cancel()
-
-	err = c.teamsClient.SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
-	if err != nil {
-		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", urlredact.RedactSecretPathError(err))
-	}
-
-	return nil
+	return c.teamsClient
 }
 
 func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache, hostname string) string {
