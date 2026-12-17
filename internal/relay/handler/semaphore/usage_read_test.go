@@ -85,14 +85,14 @@ func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Client) {
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	rec := func(flag string, count int64, at time.Time) exporter.ExportableEvent {
+	rec := func(flag string, count int64, when time.Time) exporter.ExportableEvent {
 		return exporter.NewUsageEvent(&exporter.UsageEventParams{
 			FlagSet:     usageSet,
 			Key:         flag,
 			Count:       count,
-			LastUsed:    at,
-			WindowStart: at.Add(-time.Minute),
-			WindowEnd:   at,
+			LastUsed:    when,
+			WindowStart: when.Add(-time.Minute),
+			WindowEnd:   when,
 		})
 	}
 

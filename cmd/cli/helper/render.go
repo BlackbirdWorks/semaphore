@@ -9,6 +9,8 @@ const (
 	reset  = "\x1b[0m"
 	// labelWidth is the width of the label of every level, so that the lines of a message line up.
 	labelWidth = 7
+	// continuationWidth is the width of the blank label of the next lines of a message: the label and its two spaces.
+	continuationWidth = labelWidth + 2
 )
 
 // style holds the SGR codes of the label and of the message of a level.
@@ -84,7 +86,7 @@ func renderPrefixed(level Level, text string, withColor bool) string {
 	for i, line := range lines {
 		label := paint(look.label, " "+look.text+" ", withColor)
 		if i > 0 {
-			label = paint(look.label, strings.Repeat(" ", labelWidth+2), withColor)
+			label = paint(look.label, strings.Repeat(" ", continuationWidth), withColor)
 		}
 
 		lines[i] = label + " " + paint(look.message, line, withColor)
