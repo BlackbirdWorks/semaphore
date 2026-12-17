@@ -439,9 +439,10 @@ func metadataWriteAllowList() []readAllAllowed {
 			Reason: reasonUnrelated + " (blob metadata)",
 		},
 		{
-			File: "internal/relay/handler/ofrep/evaluate.go", Count: 9,
+			File: "internal/relay/handler/ofrep/evaluate.go", Count: 11,
 			Reason: reasonFreshCopy + " (singleMetadata, 2); " + reasonReads + " (relayKeysOnly); " + reasonCopies +
-				" (WithSegmentStatus, WithDefaultRule, 2); documentMetadata deletes only from a map that its caller owns (3)",
+				" (WithSegmentStatus, WithDefaultRule, 2); documentMetadata deletes only from a map that its caller owns (3); " +
+				"withSegmentStatus writes the key into a map that its caller owns, or copies first (2)",
 		},
 		{
 			File: "internal/relay/handler/ofrep/metadata.go", Count: 1,
