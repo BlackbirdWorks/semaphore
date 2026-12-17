@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 func errAsFetch(err error) (*objectstore.FetchError, bool) {
@@ -49,8 +50,8 @@ func TestStore_Get_Connection(t *testing.T) {
 				Region: "us-east-1", Endpoint: "http://127.0.0.1:1",
 				Credentials: connection.Credentials{
 					Type:            connection.CredentialsStatic,
-					AccessKeyID:     connection.NewSecret(accessKey()),
-					SecretAccessKey: connection.NewSecret(secretKey()),
+					AccessKeyID:     secret.New(accessKey()),
+					SecretAccessKey: secret.New(secretKey()),
 				},
 			}))
 

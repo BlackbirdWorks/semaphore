@@ -2,17 +2,15 @@ package storekit
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // Causes carried by the [*objectstore.FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
@@ -43,44 +41,14 @@ const (
 	MaxCloudRequestTimeout = MaxHTTPTimeout
 	// MaxCloudRetryAfter bounds the Retry-After the stores pass on to the reader.
 	MaxCloudRetryAfter = MaxHTTPRetryAfter
-
-	secretRedacted = "[redacted]"
 )
 
-// Secret is a credential of a store. Every way to print it, encode it or log it gives a marker; the content comes
-// out of [Secret.Reveal] only.
-type Secret struct{ value string }
+// Secret is a credential of a store. Every way to print it, encode it or log it gives a marker, "[redacted]" in lower
+// case as before the type was shared; the content comes out of its Reveal method only.
+type Secret = secret.Sealed[string, secret.Lower]
 
 // NewSecret wraps a credential.
-func NewSecret(value string) Secret { return Secret{value: value} }
-
-// Reveal returns the content.
-func (s Secret) Reveal() string { return s.value }
-
-// IsSet reports whether the secret is not empty.
-func (s Secret) IsSet() bool { return s.value != "" }
-
-// Format implements [fmt.Formatter]: no verb prints the content.
-func (Secret) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(secretRedacted)) }
-
-// String implements [fmt.Stringer].
-func (Secret) String() string { return secretRedacted }
-
-// MarshalJSON implements [json.Marshaler].
-func (Secret) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(secretRedacted, jsonkit.Wire())
-	if err != nil {
-		return nil, fmt.Errorf("secret: %w", err)
-	}
-
-	return out, nil
-}
-
-// MarshalYAML implements the Marshaler of gopkg.in/yaml.v3.
-func (Secret) MarshalYAML() (any, error) { return secretRedacted, nil }
-
-// LogValue implements [slog.LogValuer].
-func (Secret) LogValue() slog.Value { return slog.StringValue(secretRedacted) }
+func NewSecret(value string) Secret { return secret.SealWith[secret.Lower](value) }
 
 // maxCloudSegments is the number of path segments a blob name may have (Azure: 254).
 const maxCloudSegments = 254

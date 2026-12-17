@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 const (
@@ -241,9 +242,9 @@ func TestCanaryThroughResolvedSecret(t *testing.T) {
 	require.NoError(t, err)
 
 	holder := struct {
-		Ptr    *bootstrap.ResolvedSecret
+		Ptr    *secret.Secret
 		Name   string
-		Secret bootstrap.ResolvedSecret
+		Secret secret.Secret
 	}{Name: "n", Secret: resolved, Ptr: &resolved}
 
 	for _, verb := range []string{"%v", fmtPlus, fmtGo, "%s", "%q", "%x", "%X", "%d", "%T", "%10.3s", "%-20v"} {
@@ -257,8 +258,8 @@ func TestCanaryThroughResolvedSecret(t *testing.T) {
 			assert.NotContains(t, fmt.Sprintf(verb, resolved), canary)
 			assert.NotContains(t, fmt.Sprintf(verb, &resolved), canary)
 			assert.NotContains(t, fmt.Sprintf(verb, holder), canary)
-			assert.NotContains(t, fmt.Sprintf(verb, []bootstrap.ResolvedSecret{resolved}), canary)
-			assert.NotContains(t, fmt.Sprintf(verb, map[string]bootstrap.ResolvedSecret{"k": resolved}), canary)
+			assert.NotContains(t, fmt.Sprintf(verb, []secret.Secret{resolved}), canary)
+			assert.NotContains(t, fmt.Sprintf(verb, map[string]secret.Secret{"k": resolved}), canary)
 		})
 	}
 }
@@ -309,7 +310,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	var refPrinted bytes.Buffer
 	require.NoError(t, refCfg.Print(&refPrinted))
 
-	secret, err := refCfg.Connections["audiences"].Valkey.Password.Resolve(options(
+	password, err := refCfg.Connections["audiences"].Valkey.Password.Resolve(options(
 		envMap{"STORE_PASSWORD": canaryStorePassword()}, nil, false))
 	require.NoError(t, err)
 
@@ -322,7 +323,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 		"%v":                  fmt.Sprintf("%v", cfg),
 		"%+v":                 fmt.Sprintf(fmtPlus, cfg),
 		"%#v":                 fmt.Sprintf(fmtGo, cfg),
-		"resolved %v":         fmt.Sprintf("%v %+v %s %#v", secret, secret, secret, secret),
+		"resolved %v":         fmt.Sprintf("%v %+v %s %#v", password, password, password, password),
 		"log line":            logs.String(),
 	}
 
@@ -335,7 +336,7 @@ func TestCanaryStorePasswordNeverLeaks(t *testing.T) {
 	}
 
 	assert.Contains(t, printed.String(), bootstrap.RedactedValue)
-	assert.Equal(t, canaryStorePassword(), secret.Reveal(), "only Reveal gives the value, to the dialer")
+	assert.Equal(t, canaryStorePassword(), password.Reveal(), "only Reveal gives the value, to the dialer")
 }
 
 func canaryStorePassword() string {

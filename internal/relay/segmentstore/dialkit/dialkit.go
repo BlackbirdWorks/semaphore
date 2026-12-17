@@ -5,12 +5,12 @@ package dialkit
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"os"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
 const (
@@ -52,12 +52,8 @@ func TLSConfig(cfg *bootstrap.StoreTLS, secrets bootstrap.LoadOptions) (*tls.Con
 			return nil, err
 		}
 
-		pool, err := x509.SystemCertPool()
-		if err != nil || pool == nil {
-			pool = x509.NewCertPool()
-		}
-
-		if !pool.AppendCertsFromPEM(pem) {
+		pool, err := tlsroots.Pool(pem)
+		if err != nil {
 			return nil, ErrNoCertificate
 		}
 
@@ -71,14 +67,7 @@ func TLSConfig(cfg *bootstrap.StoreTLS, secrets bootstrap.LoadOptions) (*tls.Con
 // certificate that was not verified is [ErrCertificate], anything else is unavailable, the sentinel that the provider
 // of the kind uses for a store that cannot be reached.
 func DialClass(err, unavailable error) error {
-	var (
-		verify  *tls.CertificateVerificationError
-		unknown x509.UnknownAuthorityError
-		host    x509.HostnameError
-		invalid x509.CertificateInvalidError
-	)
-
-	if errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &host) || errors.As(err, &invalid) {
+	if tlsroots.IsCertError(err) {
 		return ErrCertificate
 	}
 

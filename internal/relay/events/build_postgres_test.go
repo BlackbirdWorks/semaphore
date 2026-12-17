@@ -72,7 +72,7 @@ func TestBuilder_PostgresExporter(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			got, ok := built[0].Inner.Unseal().(*postgresexporter.Exporter)
+			got, ok := built[0].Inner.Reveal().(*postgresexporter.Exporter)
 			require.True(t, ok)
 
 			assert.Equal(t, tt.wantPrefix, got.TablePrefix)
@@ -248,7 +248,7 @@ func TestBuilder_PostgresExporter_Timeout(t *testing.T) {
 			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
 
-			got, ok := built[0].Inner.Unseal().(*postgresexporter.Exporter)
+			got, ok := built[0].Inner.Reveal().(*postgresexporter.Exporter)
 			require.True(t, ok)
 			assert.Equal(t, tt.wantTimeout, got.Timeout)
 		})

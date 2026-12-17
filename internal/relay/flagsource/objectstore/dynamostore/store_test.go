@@ -539,7 +539,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item without update time is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret(), "", 0))
+				env.put(t, flagItem(deltaFileKey, "x", plantedSecret(), "", 0))
 			},
 			wantLines: map[string]int{"without an update time": 1},
 		},
@@ -547,7 +547,7 @@ func TestStore_Get_Logs(t *testing.T) {
 			name: "an item in the future of the store clock is warned about once",
 			setup: func(t *testing.T, env *deltaEnv) {
 				t.Helper()
-				env.put(t, flagItem(deltaFileKey, "x", secret(), at(updBase+365*24*60*60_000), 0))
+				env.put(t, flagItem(deltaFileKey, "x", plantedSecret(), at(updBase+365*24*60*60_000), 0))
 			},
 			wantLines: map[string]int{"in the future": 1},
 		},
@@ -557,7 +557,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				t.Helper()
 				env.put(t, `{"pk":{"S":"v1#flags"},"sk":{"S":"flag#bin"},"upd":{"N":"`+at(updBase)+`"},`+
 					`"def":{"M":{"blob":{"B":"AAEC"}}}}`)
-				env.put(t, flagItem(deltaFileKey, "", secret(), at(updBase), 0))
+				env.put(t, flagItem(deltaFileKey, "", plantedSecret(), at(updBase), 0))
 			},
 			wantLines: map[string]int{"are left out": 1},
 		},
@@ -593,7 +593,7 @@ func TestStore_Get_Logs(t *testing.T) {
 				assert.Equal(t, want, strings.Count(out.String(), text), text)
 			}
 
-			assert.NotContains(t, out.String(), secret())
+			assert.NotContains(t, out.String(), plantedSecret())
 			assert.NotContains(t, out.String(), "a-def")
 			assert.NotContains(t, out.String(), "AKIA")
 			assert.Equal(t, strings.Count(out.String(), "\n"), strings.Count(out.String(), `"component":"dynamostore"`))
@@ -896,6 +896,6 @@ func TestStore_Get_EmptyLastPage(t *testing.T) {
 	}
 }
 
-func secret() string {
+func plantedSecret() string {
 	return testsecret.Decode("cGxhbnRlZC1mbGFnLXRleHQtNDcxMQ==")
 }

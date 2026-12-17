@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -22,8 +21,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -194,12 +195,8 @@ func tlsConfig(cfg *Config) (*tls.Config, error) {
 		return tlsCfg, nil
 	}
 
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-
-	if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
+	pool, err := tlsroots.Pool(cfg.CABundlePEM)
+	if err != nil {
 		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
 	}
 
@@ -639,7 +636,10 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(urlredact.RedactURLError(err)))
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)
 }
@@ -684,7 +684,7 @@ func (s *Store) keyURL(key string) string {
 // segmentOf escapes a key as one path segment: "/" is %2F, and "." and "+" are sent encoded too, which a server that
 // reads the segment as a file name needs and which it decodes to the same bytes.
 func segmentOf(key string) string {
-	return strings.NewReplacer(".", "%2E", "+", "%2B").Replace(url.PathEscape(key))
+	return strings.ReplaceAll(strings.ReplaceAll(url.PathEscape(key), ".", "%2E"), "+", "%2B")
 }
 
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the

@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -112,9 +113,9 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 // New checks the setting and returns the store. It sends no request.
 func New(cfg *Config) (*Store, error) {
 	switch {
-	case !storekit.ValidKubeNamespace(cfg.Namespace):
+	case !storename.ValidKubeNamespace(cfg.Namespace):
 		return nil, fmt.Errorf("%w: the namespace is not a valid Kubernetes name", objectstore.ErrInvalidConfig)
-	case !storekit.ValidKubeName(cfg.ConfigMap):
+	case !storename.ValidKubeName(cfg.ConfigMap):
 		return nil, fmt.Errorf("%w: the ConfigMap is not a valid Kubernetes name", objectstore.ErrInvalidConfig)
 	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
 		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)

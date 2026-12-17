@@ -123,7 +123,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	var auth []option.ClientOption
 
-	if cfg.CredentialsJSON.IsSet() {
+	if !cfg.CredentialsJSON.IsZero() {
 		// no word of the content in the error: it is a secret
 		err = checkServiceAccountKey(cfg.CredentialsJSON.Reveal())
 		if err != nil {

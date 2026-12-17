@@ -69,7 +69,7 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 		url.PathEscape(positiveString(cfg.Branch, BitbucketDefaultBranch))
 
 	headers := HTTPHeaders{}
-	if cfg.Token.IsSet() {
+	if !cfg.Token.IsZero() {
 		headers["Authorization"] = "Bearer " + cfg.Token.Reveal()
 	}
 

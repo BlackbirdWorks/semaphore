@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
@@ -107,11 +107,11 @@ func tableUsageSpec(connType string) exporterSpec {
 
 // maxUsageTablePrefix is the longest tableName of a postgresql usage exporter: the longer suffix, _buckets, must fit in
 // a PostgreSQL name.
-const maxUsageTablePrefix = storekit.MaxPostgresIdentifier - len("_buckets")
+const maxUsageTablePrefix = storename.MaxPostgresIdentifier - len("_buckets")
 
 // validUsageTablePrefix reports whether name is a table prefix that the postgresql usage exporter accepts.
 func validUsageTablePrefix(name string) bool {
-	return len(name) <= maxUsageTablePrefix && storekit.ValidPostgresIdentifier(name+"_buckets")
+	return len(name) <= maxUsageTablePrefix && storename.ValidPostgresIdentifier(name+"_buckets")
 }
 
 // usageExporterKeys are the keys of an exporter of usage counters in a keyed store (valkey, redis).
@@ -316,7 +316,7 @@ func (v *validator) postgresExporter(path string, exp *Exporter) {
 func (v *validator) dynamoExporter(path string, exp *Exporter) {
 	v.usageEventType(path, "a dynamodb exporter", exp)
 
-	if exp.TableName != "" && !storekit.ValidDynamoTable(exp.TableName) {
+	if exp.TableName != "" && !storename.ValidDynamoTable(exp.TableName) {
 		v.failf(
 			path+".tableName",
 			ErrInvalidValue,
@@ -341,14 +341,14 @@ func (v *validator) databaseExporter(path string, exp *Exporter) {
 
 // maxUsageCollectionPrefix is the longest keyPrefix of a mongodb usage exporter: the longer suffix, _buckets, and the
 // longest database name must make a namespace that MongoDB accepts.
-const maxUsageCollectionPrefix = storekit.MaxMongoNamespace - storekit.MaxMongoDatabase - 1 - len("_buckets")
+const maxUsageCollectionPrefix = storename.MaxMongoNamespace - storename.MaxMongoDatabase - 1 - len("_buckets")
 
 // mongoExporter checks the keys of a mongodb exporter: eventType, then the database and the prefix of the collection
 // names (a prefix of letters, digits and underscores), then the buckets.
 func (v *validator) mongoExporter(path string, exp *Exporter) {
 	v.usageEventType(path, "a mongodb exporter", exp)
 
-	if exp.Database != "" && !storekit.ValidMongoDatabase(exp.Database) {
+	if exp.Database != "" && !storename.ValidMongoDatabase(exp.Database) {
 		v.failf(path+".database", ErrInvalidValue, "expected a MongoDB database name")
 	}
 
