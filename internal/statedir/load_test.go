@@ -2,6 +2,7 @@ package statedir_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"io/fs"
@@ -279,12 +280,9 @@ func TestStore_LegacyCache(t *testing.T) {
 
 			var logs bytes.Buffer
 
-			cfg := statedirConfig()
-			cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig(), slog.New(slog.NewTextHandler(&logs, nil)))
 
-			run := openStore(t, &memFS{disk: disk, faults: &faults{}}, cfg)
-
-			restored, err := run.store.Hooks().Restore()
+			restored, err := run.store.Hooks().Restore(t.Context())
 			require.NoError(t, err)
 			assertRestored(t, wantLegacy(), restored)
 			assert.Empty(t, logs.String(), "nothing is logged for a cache of the previous version")
@@ -341,13 +339,10 @@ func TestStore_LegacyCacheRemovalFails(t *testing.T) {
 
 	var logs bytes.Buffer
 
-	cfg := statedirConfig()
-	cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
-
 	fsys := &memFS{disk: disk, faults: &faults{failRemove: map[string]error{legacyStateName: fs.ErrPermission}}}
-	run := openStore(t, fsys, cfg)
+	run := openStore(t, fsys, statedirConfig(), slog.New(slog.NewTextHandler(&logs, nil)))
 
-	_, err := run.store.Hooks().Restore()
+	_, err := run.store.Hooks().Restore(t.Context())
 	require.NoError(t, err)
 
 	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
@@ -460,12 +455,12 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 			cfg := tt.cfg
 			cfg.FS, cfg.Dir = fsys, stateDirName
 
-			store, err := statedir.New(cfg)
+			store, err := statedir.New(t.Context(), cfg)
 			require.NoError(t, err)
 
 			defer func() { require.NoError(t, store.Close()) }()
 
-			restored, err := store.Hooks().Restore()
+			restored, err := store.Hooks().Restore(t.Context())
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 
 			require.ErrorIs(t, err, tt.wantErr)
@@ -473,4 +468,29 @@ func TestStore_RestoreDiscardsWhatIsNotWhatItWasSaved(t *testing.T) {
 			assert.Equal(t, tt.wantRestored.sorted(), summaryOf(restored))
 		})
 	}
+}
+
+// A restore whose context ended stops before it reads the object files, reports the cause and the failure in the
+// status, and leaves the store as it was: a restore with a live context then gives the whole state.
+func TestStore_RestoreStopsWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	disk := newMemDisk()
+	writer := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
+	writer.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+	writer.close()
+
+	run := openStore(t, &memFS{disk: disk, faults: &faults{}}, statedirConfig())
+
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	restored, err := run.store.Hooks().Restore(ended)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, restored)
+	assert.Equal(t, cachestate.RestoreFailed, run.store.Hooks().StateStatus().Restore)
+
+	restored, err = run.store.Hooks().Restore(t.Context())
+	require.NoError(t, err)
+	assertRestored(t, wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta}}, restored)
 }

@@ -204,7 +204,7 @@ func (c *Core) restore(ctx context.Context) {
 		return
 	}
 
-	restored, err := c.hooks.Restore()
+	restored, err := c.hooks.Restore(ctx)
 	if err != nil {
 		if !errors.Is(err, cachestate.ErrNothingRestored) {
 			c.log.LogAttrs(ctx, slog.LevelWarn, "the cache directory could not be read", slog.Any("error", err))

@@ -2,6 +2,7 @@ package statedir_test
 
 import (
 	"errors"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -191,7 +192,7 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 				return nil
 			}
 
-			store, err := statedir.New(statedir.Config{FS: opener, Dir: dirPath})
+			store, err := statedir.New(t.Context(), statedir.Config{FS: opener, Dir: dirPath})
 
 			assert.Equal(t, tt.wantSynced, synced)
 
@@ -293,7 +294,8 @@ func TestNew_AParentFlushThatWasSkippedStaysSkippedAcrossARetry(t *testing.T) {
 			var logs strings.Builder
 
 			store, err := statedir.New(
-				statedir.Config{FS: opener, Dir: dir, Logger: slog.New(slog.NewTextHandler(&logs, nil))},
+				logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))),
+				statedir.Config{FS: opener, Dir: dir},
 			)
 			require.NoError(t, err, "New retries the flush once with its opener")
 
@@ -345,12 +347,12 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			tt.damage(t, dir)
 
-			store, err := statedir.New(statedir.Config{Dir: dir})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.NoError(t, err)
 
 			defer func() { require.NoError(t, store.Close()) }()
 
-			_, _ = store.Hooks().Restore()
+			_, _ = store.Hooks().Restore(t.Context())
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 		})
 	}
@@ -437,7 +439,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			second := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
 
-			_, _ = second.store.Hooks().Restore()
+			_, _ = second.store.Hooks().Restore(t.Context())
 			second.saveAndFlush(persist)
 
 			status := second.store.Hooks().StateStatus()
@@ -447,12 +449,12 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			tt.wantVictim(t, victim, before)
 
-			third, err := statedir.New(statedir.Config{Dir: dir})
+			third, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.NoError(t, err)
 
 			defer func() { require.NoError(t, third.Close()) }()
 
-			restored, err := third.Hooks().Restore()
+			restored, err := third.Hooks().Restore(t.Context())
 			assertRestore(t, tt.wantRestored, tt.wantRestoreErr, restored, err)
 		})
 	}

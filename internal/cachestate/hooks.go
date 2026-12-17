@@ -1,6 +1,7 @@
 package cachestate
 
 import (
+	"context"
 	"errors"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -56,7 +57,7 @@ type Persist struct {
 // block. The arguments of Save are read-only: do not change them and do not keep them without copying.
 type Hooks struct {
 	// Restore is called once when the relay starts. It returns [ErrNothingRestored] when nothing was saved.
-	Restore func() (*Restored, error)
+	Restore func(ctx context.Context) (*Restored, error)
 	// Save is called after every published snapshot. It must return quickly: a cache directory queues the write.
 	Save func(Persist)
 	// StateStatus is called every time the status is made and returns the state of the persistence behind Save and

@@ -59,7 +59,7 @@ func TestNewManifest(t *testing.T) {
 
 			require.NoError(t, err)
 
-			_, err = mfst.Generate()
+			_, err = mfst.Generate(t.Context())
 			require.NoError(t, err)
 			want, err := os.ReadFile(tt.wantManifest)
 			require.NoError(t, err)

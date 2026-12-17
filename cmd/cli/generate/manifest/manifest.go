@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var (
@@ -50,7 +52,7 @@ func NewManifest(configFile, configFormat, flagManifestDestination string) (Mani
 }
 
 // Generate the manifest file.
-func (m *Manifest) Generate() (helper.Output, error) {
+func (m *Manifest) Generate(ctx context.Context) (helper.Output, error) {
 	var captured []logcapture.Record
 
 	flags := make(map[string]flagdef.InternalFlag)
@@ -61,7 +63,7 @@ func (m *Manifest) Generate() (helper.Output, error) {
 	output := helper.Output{}
 
 	definitions, err := flagmanifest.GenerateDefinitionFromInternalFlags(
-		flags, flagmanifest.WithLogger(slog.New(logcapture.New(&captured))))
+		logctx.With(ctx, slog.New(logcapture.New(&captured))), flags)
 	for _, rec := range captured {
 		output.Add(rec.Message, slogLevelToOutputLevel(rec.Level))
 	}

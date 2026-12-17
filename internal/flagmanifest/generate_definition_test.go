@@ -3,6 +3,7 @@ package flagmanifest_test
 import (
 	"embed"
 	jsonv2 "encoding/json/v2"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"log/slog"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
-			got, err := flagmanifest.GenerateDefinitionFromInternalFlags(tt.flags, flagmanifest.WithLogger(logger))
+			got, err := flagmanifest.GenerateDefinitionFromInternalFlags(logctx.With(t.Context(), logger), tt.flags)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)
