@@ -561,6 +561,7 @@ func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) roomLocked(want int) int {
 	room := int64(want)
+
 	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
 		e.cleanQueueLocked()
 	}
@@ -717,6 +718,7 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 	removed := i + 1
 	remaining := len(e.events) - removed
+
 	if remaining == 0 && cap(e.events) <= minRetainedCapacity {
 		// everything is consumed: keep the array for the next events instead of walking forward in it
 		clear(e.events)

@@ -33,55 +33,21 @@ var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Azure Blob Storage.
 type Exporter struct {
-	// ClientOptions are the options of the Azure blob client (for example its HTTP transport). Nil means the defaults.
-	ClientOptions *azblob.ClientOptions
-
-	// Container is the name of your Azure Blob Storage Container similar to Buckets in S3.
-	Container string
-
-	// Storage Account Name and Key
-	AccountName string
-	AccountKey  string
-
-	Format   string
-	Path     string
-	Filename string
-	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating system
-	// gives the machine. The relay gives the one it read once at its start.
+	ClientOptions           *azblob.ClientOptions
+	client                  *azblob.Client
+	Filename                string
+	AccountKey              string
+	Format                  string
+	Path                    string
+	AccountName             string
 	Hostname                string
 	CsvTemplate             string
 	ParquetCompressionCodec string
-
-	// ServiceURL is the URL of the storage account e.g. https://<account>.blob.core.windows.net/
-	// It can be overridden by the user to use a custom URL.
-	// Default: https://<account>.blob.core.windows.net/
-	ServiceURL string
-
-	// mu guards client: it is built by the first flush that can build it and kept for the next ones.
-	mu     sync.Mutex
-	client *azblob.Client
-	// writer is kept between flushes, so the templates are parsed once.
-	writer     filebatch.Writer
-	writerOnce sync.Once
-}
-
-// blobClient returns the kept client; a failed build is not kept, so the next flush tries again.
-func (f *Exporter) blobClient() (*azblob.Client, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	if f.client != nil {
-		return f.client, nil
-	}
-
-	client, err := f.initializeAzureClient()
-	if err != nil {
-		return nil, err
-	}
-
-	f.client = client
-
-	return client, nil
+	ServiceURL              string
+	Container               string
+	writer                  filebatch.Writer
+	writerOnce              sync.Once
+	mu                      sync.Mutex
 }
 
 // Export writes the events to Azure Blob Storage.
@@ -134,6 +100,25 @@ func (f *Exporter) Export(
 // IsBulk returns true: events are buffered and written to Azure blob storage in batches, one file per flush.
 func (*Exporter) IsBulk() bool {
 	return true
+}
+
+// blobClient returns the kept client; a failed build is not kept, so the next flush tries again.
+func (f *Exporter) blobClient() (*azblob.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.client != nil {
+		return f.client, nil
+	}
+
+	client, err := f.initializeAzureClient()
+	if err != nil {
+		return nil, err
+	}
+
+	f.client = client
+
+	return client, nil
 }
 
 func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {

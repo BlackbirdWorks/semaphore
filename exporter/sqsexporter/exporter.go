@@ -21,26 +21,22 @@ import (
 
 var (
 	errMessageRefused      = errors.New("send SQS message: refused")
-	errImpossibleToInitSQS = errors.New("impossible to init SQS exporter: QueueURL is a mandatory parameter")
+	errImpossibleToInitSQS = errors.New(
+		"impossible to init SQS exporter: QueueURL is a mandatory parameter",
+	)
 )
 
 var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events to Amazon SQS.
 type Exporter struct {
-	sqsService *sqs.Client
-	// AwsConfig is the AWS SDK configuration object we will use to
-	// upload your exported data files.
-	AwsConfig *aws.Config
-	// QueueURL is the URL of your SQS queue
-	// (mandatory)
-	QueueURL string
-	// SQSClientOptions is a list of functional options to configure the SQS client (for example its tracer
-	// provider).
+	sqsService       *sqs.Client
+	AwsConfig        *aws.Config
+	emitterAttrs     map[string]types.MessageAttributeValue
+	QueueURL         string
 	SQSClientOptions []func(*sqs.Options)
-	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
-	initMu   sync.Mutex
-	initDone bool
+	initMu           sync.Mutex
+	initDone         bool
 }
 
 const (
@@ -52,25 +48,9 @@ const (
 	maxBatchAttempts = 3
 )
 
-// emitterAttrs is the attribute that every message carries; it is never written to, so the messages share it.
-var emitterAttrs = map[string]types.MessageAttributeValue{
-	"emitter": {
-		DataType:    aws.String("String"),
-		StringValue: aws.String("GO Feature Flag"),
-	},
-}
-
-// attributesSize is the size that the attributes of a message count for in the limit of a call: names, types and
-// values.
-func attributesSize() int {
-	size := 0
-
-	for name, value := range emitterAttrs {
-		size += len(name) + len(aws.ToString(value.DataType)) + len(aws.ToString(value.StringValue))
-	}
-
-	return size
-}
+// attributesSize is the size that the one attribute of a message counts for in the limit of a call: its name, its type
+// and its value.
+const attributesSize = len("emitter") + len("String") + len("GO Feature Flag")
 
 // Export sends the events as SQS messages, up to 10 messages and 256 KiB to a call. An Export cannot report a partial
 // success: when it returns an error the caller sends the whole batch again. So the entries that SQS refuses for a
@@ -90,7 +70,6 @@ func (f *Exporter) Export(
 
 	entries := make([]types.SendMessageBatchRequestEntry, 0, min(len(events), maxEntriesPerBatch))
 	size := 0
-	attrSize := attributesSize()
 
 	for _, event := range events {
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
@@ -98,8 +77,9 @@ func (f *Exporter) Export(
 			return fmt.Errorf("marshal SQS event: %w", err)
 		}
 
-		messageSize := len(messageBody) + attrSize
-		if len(entries) > 0 && (len(entries) >= maxEntriesPerBatch || size+messageSize > maxBytesPerBatch) {
+		messageSize := len(messageBody) + attributesSize
+		if len(entries) > 0 &&
+			(len(entries) >= maxEntriesPerBatch || size+messageSize > maxBytesPerBatch) {
 			sendErr := f.sendBatch(ctx, entries)
 			if sendErr != nil {
 				return sendErr
@@ -111,7 +91,7 @@ func (f *Exporter) Export(
 		entries = append(entries, types.SendMessageBatchRequestEntry{
 			Id:                aws.String(strconv.Itoa(len(entries))),
 			MessageBody:       aws.String(string(messageBody)),
-			MessageAttributes: emitterAttrs,
+			MessageAttributes: f.emitterAttrs,
 		})
 		size += messageSize
 	}
@@ -123,8 +103,16 @@ func (f *Exporter) Export(
 	return f.sendBatch(ctx, entries)
 }
 
+// IsBulk returns false: this exporter sends each event on its own as a SQS message, it does not batch events.
+func (*Exporter) IsBulk() bool {
+	return false
+}
+
 // sendBatch sends the entries in one call and sends the ones that SQS refused again, up to maxBatchAttempts calls.
-func (f *Exporter) sendBatch(ctx context.Context, entries []types.SendMessageBatchRequestEntry) error {
+func (f *Exporter) sendBatch(
+	ctx context.Context,
+	entries []types.SendMessageBatchRequestEntry,
+) error {
 	pending := entries
 
 	for attempt := 1; ; attempt++ {
@@ -144,30 +132,39 @@ func (f *Exporter) sendBatch(ctx context.Context, entries []types.SendMessageBat
 
 		for _, failed := range out.Failed {
 			if failed.SenderFault {
-				return fmt.Errorf("%w: %s: %s", errMessageRefused, aws.ToString(failed.Code), aws.ToString(failed.Message))
+				return fmt.Errorf(
+					"%w: %s: %s",
+					errMessageRefused,
+					aws.ToString(failed.Code),
+					aws.ToString(failed.Message),
+				)
 			}
 
 			index := slices.IndexFunc(pending, func(entry types.SendMessageBatchRequestEntry) bool {
 				return aws.ToString(entry.Id) == aws.ToString(failed.Id)
 			})
 			if index < 0 {
-				return fmt.Errorf("%w: SQS refused an entry that was not sent: %s", errMessageRefused, aws.ToString(failed.Id))
+				return fmt.Errorf(
+					"%w: SQS refused an entry that was not sent: %s",
+					errMessageRefused,
+					aws.ToString(failed.Id),
+				)
 			}
 
 			retry = append(retry, pending[index])
 		}
 
 		if attempt >= maxBatchAttempts {
-			return fmt.Errorf("%w: %d messages failed after %d attempts", errMessageRefused, len(retry), attempt)
+			return fmt.Errorf(
+				"%w: %d messages failed after %d attempts",
+				errMessageRefused,
+				len(retry),
+				attempt,
+			)
 		}
 
 		pending = retry
 	}
-}
-
-// IsBulk returns false: this exporter sends each event on its own as a SQS message, it does not batch events.
-func (*Exporter) IsBulk() bool {
-	return false
 }
 
 // initialize loads the configuration when none was given and builds the SQS service; it is retried by the next call
@@ -193,6 +190,12 @@ func (f *Exporter) initialize(ctx context.Context) error {
 		f.sqsService = sqs.NewFromConfig(awsbody.Config(f.AwsConfig), f.SQSClientOptions...)
 	}
 
+	f.emitterAttrs = map[string]types.MessageAttributeValue{
+		"emitter": {
+			DataType:    aws.String("String"),
+			StringValue: aws.String("GO Feature Flag"),
+		},
+	}
 	f.initDone = true
 
 	return nil

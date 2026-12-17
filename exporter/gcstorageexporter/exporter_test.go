@@ -574,15 +574,11 @@ func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
 	errs := make([]error, flushes)
 
 	for i := range flushes {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
+		wg.Go(func() {
 			errs[i] = gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fixtures.UserKeyRandom},
+				flushEvent(),
 			})
-		}()
+		})
 	}
 
 	wg.Wait()
@@ -597,7 +593,7 @@ func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
 
 	// a flush after Close builds a client again
 	require.NoError(t, gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
-		&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fixtures.UserKeyRandom},
+		flushEvent(),
 	}))
 	require.NoError(t, gcsExp.Close())
 }
@@ -613,4 +609,11 @@ func TestGoogleStorage_Export_BucketIsCheckedFirst(t *testing.T) {
 	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), nil)
 	require.ErrorContains(t, err, "you should specify a bucket")
 	require.NoError(t, gcsExp.Close())
+}
+
+func flushEvent() *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: fixtures.UserKeyRandom,
+		Variation: "", Value: nil, Default: false, Version: "", Source: "", Metadata: nil,
+	}
 }

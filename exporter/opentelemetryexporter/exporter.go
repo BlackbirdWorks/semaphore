@@ -114,7 +114,6 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent)
 		attribute.String("feature_flag.source", event.Source),
 	)
 
-
 	// Value (safe stringification)
 	if event.Value != nil {
 		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())

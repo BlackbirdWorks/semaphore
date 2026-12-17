@@ -13,6 +13,7 @@ import (
 
 	"github.com/xitongsys/parquet-go-source/local"
 	"github.com/xitongsys/parquet-go/parquet"
+	"github.com/xitongsys/parquet-go/source"
 	"github.com/xitongsys/parquet-go/writer"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -72,7 +73,7 @@ func (f *Writer) WritePath(events []exporter.ExportableEvent) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return f.writePath(f.OutputDir, events)
+	return f.writeInto(f.OutputDir, events)
 }
 
 // WriteIn is WritePath into dir instead of OutputDir, for a Writer that lives longer than one directory.
@@ -80,10 +81,10 @@ func (f *Writer) WriteIn(dir string, events []exporter.ExportableEvent) (string,
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return f.writePath(dir, events)
+	return f.writeInto(dir, events)
 }
 
-func (f *Writer) writePath(dir string, events []exporter.ExportableEvent) (string, error) {
+func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (string, error) {
 	// Parse the template only once
 	f.initTemplates.Do(func() {
 		defaultCSV := exporter.DefaultCsvTemplate
@@ -143,26 +144,26 @@ func (f *Writer) writePath(dir string, events []exporter.ExportableEvent) (strin
 	return filePath, f.writeFile(filePath, events)
 }
 
-func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) (err error) {
+func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) error {
 	//nolint:gosec // G302/G304: the path is chosen by the operator
-	file, openErr := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if openErr != nil {
-		return fmt.Errorf("open export file %s: %w", filePath, openErr)
+	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
 
 	out := bufio.NewWriterSize(file, writeBufferSize)
 
-	defer func() {
-		// A failed flush or close means the file on disk is short: report it instead of uploading it.
-		if err == nil {
-			err = errors.Join(flushErr(out), closeErr(file))
+	err = f.writeLines(out, events)
+	if err == nil {
+		err = flushErr(out)
+	}
 
-			return
-		}
+	// A failed close means that the file on disk can be short: report it, the batch is not uploaded.
+	return errors.Join(err, closeErr(file))
+}
 
-		_ = file.Close()
-	}()
-
+// writeLines writes the events, one line each, in the format of the writer.
+func (f *Writer) writeLines(out *bufio.Writer, events []exporter.ExportableEvent) error {
 	for _, event := range events {
 		var (
 			line     []byte
@@ -212,20 +213,7 @@ func closeErr(file *os.File) error {
 }
 
 func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent) error {
-	var featureCount, trackingCount, usageCount int
-
-	for _, event := range events {
-		switch any(event).(type) {
-		case *exporter.FeatureEvent:
-			featureCount++
-		case *exporter.TrackingEvent:
-			trackingCount++
-		case *exporter.UsageEvent:
-			usageCount++
-		default:
-			// do nothing
-		}
-	}
+	featureCount, trackingCount, usageCount := countKinds(events)
 
 	parquetFeatureEvents := make([]exporter.FeatureEvent, 0, featureCount)
 	parquetTrackingEvents := make([]exporter.TrackingEvent, 0, trackingCount)
@@ -261,14 +249,37 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 	return f.writeParquetFeatureEvent(filePath, parquetFeatureEvents)
 }
 
+// countKinds counts the events of each built-in type, to size the slices of the parquet rows.
+func countKinds(events []exporter.ExportableEvent) (int, int, int) {
+	var featureCount, trackingCount, usageCount int
+
+	for _, event := range events {
+		switch any(event).(type) {
+		case *exporter.FeatureEvent:
+			featureCount++
+		case *exporter.TrackingEvent:
+			trackingCount++
+		case *exporter.UsageEvent:
+			usageCount++
+		default:
+			// do nothing
+		}
+	}
+
+	return featureCount, trackingCount, usageCount
+}
+
 // writeParquetFeatureEvent writes the feature events in a parquet file.
-func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) (err error) {
+func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) error {
 	fileWriter, err := local.NewLocalFileWriter(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
-	defer closeParquet(fileWriter, &err)
 
+	return closeParquet(fileWriter, f.encodeParquetFeatureEvents(fileWriter, events))
+}
+
+func (f *Writer) encodeParquetFeatureEvents(fileWriter source.ParquetFile, events []exporter.FeatureEvent) error {
 	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
 	if err != nil {
 		return fmt.Errorf("create parquet feature writer: %w", err)
@@ -316,13 +327,16 @@ func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.Usage
 }
 
 // writeParquetRows writes the rows, whose type has the parquet tags of its columns, in a parquet file.
-func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) (err error) {
+func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) error {
 	fileWriter, err := local.NewLocalFileWriter(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
-	defer closeParquet(fileWriter, &err)
 
+	return closeParquet(fileWriter, encodeParquetRows(batch, fileWriter, kind, rows))
+}
+
+func encodeParquetRows[T any](batch *Writer, fileWriter source.ParquetFile, kind string, rows []T) error {
 	pqWriter, err := writer.NewParquetWriter(fileWriter, new(T), int64(runtime.NumCPU()))
 	if err != nil {
 		return fmt.Errorf("create parquet %s writer: %w", kind, err)
@@ -352,9 +366,11 @@ func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) (er
 
 // closeParquet closes the parquet file and joins a failure to the error of the write: a file that did not close
 // can be short.
-func closeParquet(file interface{ Close() error }, err *error) {
+func closeParquet(file source.ParquetFile, err error) error {
 	closeFailure := file.Close()
 	if closeFailure != nil {
-		*err = errors.Join(*err, fmt.Errorf("close the parquet file: %w", closeFailure))
+		return errors.Join(err, fmt.Errorf("close the parquet file: %w", closeFailure))
 	}
+
+	return err
 }

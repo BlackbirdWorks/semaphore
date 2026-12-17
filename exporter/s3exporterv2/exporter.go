@@ -28,54 +28,21 @@ var errNoBucket = errors.New("S3 exporter: Bucket is required")
 
 // Exporter uploads evaluation events to Amazon S3.
 type Exporter struct {
-	s3Uploader *transfermanager.Client
-	// AwsConfig is the AWS SDK configuration object we will use to
-	// upload your exported data files.
-	AwsConfig *aws.Config
-	// Bucket is the name of your Exporter Bucket.
-	Bucket string
-	// Format is the output format you want in your exported file.
-	// Available format are JSON, CSV and Parquet.
-	// Default: JSON
-	Format string
-	// S3Path allows you to specify in which directory you want to export your data.
-	S3Path string
-	// Filename is the name of your output file
-	// You can use a templated config to define the name of your export files.
-	// Available replacement are {{ .Hostname}}, {{ .Timestamp}} and {{ .Format}}.
-	// {{ .Timestamp}} is the milliseconds since the epoch followed by 12 random digits. Two exports in the
-	// same millisecond get the same name with a chance of about 1 in 10^12 (see exporter.ComputeFilename).
-	// Default: "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
-	Filename string
-	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating
-	// system gives the machine. The relay gives the one it read once at its start.
-	Hostname string
-	// CsvTemplate is used if your output format is CSV.
-	// This field will be ignored if you are using another format than CSV.
-	// You can decide which fields you want in your CSV line with a go-template syntax,
-	// please check internal/exporter/feature_event.go to see what are the fields available.
-	// Default:
-	// {{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}}\n
-	CsvTemplate string
-	// ParquetCompressionCodec is the parquet compression codec for better space efficiency.
-	// Available options https://github.com/apache/parquet-format/blob/master/Compression.md
-	// Default: SNAPPY
+	s3Uploader              *transfermanager.Client
+	AwsConfig               *aws.Config
+	S3Client                *s3.Client
+	Format                  string
+	S3Path                  string
+	Filename                string
+	Hostname                string
+	CsvTemplate             string
 	ParquetCompressionCodec string
-	// S3Client is an optional ready-made S3 client (for example the one of a connection factory). When it is set
-	// the exporter uses it as it is: AwsConfig and S3ClientOptions are not used to build another client.
-	S3Client *s3.Client
-	// S3ClientOptions is a list of functional options to configure the S3 client.
-	// Provide additional functional options to further configure the behavior of the client,
-	// such as changing the client's endpoint or adding custom middleware behavior.
-	// For more information about the options, please check:
-	// https://pkg.go.dev/github.com/aws/aws-sdk-go-v2/service/s3#Options
-	S3ClientOptions []func(*s3.Options)
-	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
-	initMu   sync.Mutex
-	initDone bool
-	// writer is kept between flushes, so the templates are parsed once.
-	writer     filebatch.Writer
-	writerOnce sync.Once
+	Bucket                  string
+	S3ClientOptions         []func(*s3.Options)
+	writer                  filebatch.Writer
+	writerOnce              sync.Once
+	initMu                  sync.Mutex
+	initDone                bool
 }
 
 // Export is saving a collection of events in a file.

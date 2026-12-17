@@ -1,8 +1,8 @@
 package sqsexporter_test
 
 import (
-	"fmt"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,12 +71,12 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		assert.NoError(tb, err)
 
 		var body struct {
-			Entries []struct {
+			QueueURL string
+			Entries  []struct {
+				MessageAttributes map[string]struct{ StringValue string }
 				ID                string
 				MessageBody       string
-				MessageAttributes map[string]struct{ StringValue string }
 			}
-			QueueURL string `json:"QueueUrl"`
 		}
 
 		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
@@ -107,7 +107,11 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		w.WriteHeader(status)
 
 		if status != http.StatusOK {
-			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"no such queue"}`))
+			_, _ = w.Write(
+				[]byte(
+					`{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"no such queue"}`,
+				),
+			)
 
 			return
 		}
@@ -115,7 +119,14 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		if len(failIDs) > 0 {
 			failed := make([]string, 0, len(failIDs))
 			for _, id := range failIDs {
-				failed = append(failed, fmt.Sprintf(`{"Id":%q,"Code":"InternalError","SenderFault":%t,"Message":"no"}`, id, senderFault))
+				failed = append(
+					failed,
+					fmt.Sprintf(
+						`{"Id":%q,"Code":"InternalError","SenderFault":%t,"Message":"no"}`,
+						id,
+						senderFault,
+					),
+				)
 			}
 
 			_, _ = w.Write([]byte(`{"Failed":[` + strings.Join(failed, ",") + `]}`))
@@ -222,8 +233,20 @@ func TestExporter_Export(t *testing.T) {
 			status: http.StatusBadRequest, events: []exporter.ExportableEvent{first, second},
 			wantErr: "send SQS message",
 			wantSent: []sentMessage{
-				{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter},
-				{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter},
+				{
+					Target:   sendMessage,
+					KeyID:    keyA,
+					Region:   regionEU,
+					QueueURL: queueX,
+					Emitter:  emitter,
+				},
+				{
+					Target:   sendMessage,
+					KeyID:    keyA,
+					Region:   regionEU,
+					QueueURL: queueX,
+					Emitter:  emitter,
+				},
 			},
 		},
 		{
@@ -244,7 +267,10 @@ func TestExporter_Export(t *testing.T) {
 			t.Parallel()
 
 			fake := newFakeSQS(t, tt.status)
-			exp := &sqsexporter.Exporter{QueueURL: tt.queueURL, AwsConfig: config(fake, tt.region, tt.keyID)}
+			exp := &sqsexporter.Exporter{
+				QueueURL:  tt.queueURL,
+				AwsConfig: config(fake, tt.region, tt.keyID),
+			}
 
 			errs := make([]error, max(tt.calls, 1))
 
@@ -294,7 +320,13 @@ func TestExporter_Export_Environment(t *testing.T) {
 	chain := sentMessage{
 		Target: sendMessage, KeyID: "AKIDCHAIN", Region: "from-the-chain", QueueURL: queueX, Emitter: emitter,
 	}
-	given := sentMessage{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter}
+	given := sentMessage{
+		Target:   sendMessage,
+		KeyID:    keyA,
+		Region:   regionEU,
+		QueueURL: queueX,
+		Emitter:  emitter,
+	}
 
 	tests := []environment{
 		{
@@ -423,7 +455,11 @@ func TestExporter_Export_MessageOverTheLimit(t *testing.T) {
 	huge := event("huge")
 	huge.Value = strings.Repeat("x", 300*1024)
 
-	require.ErrorContains(t, exp.Export(t.Context(), []exporter.ExportableEvent{event("a"), huge}), "send SQS message")
+	require.ErrorContains(
+		t,
+		exp.Export(t.Context(), []exporter.ExportableEvent{event("a"), huge}),
+		"send SQS message",
+	)
 	assert.Equal(t, []int{1}, fake.callSizes())
 }
 
@@ -434,12 +470,17 @@ func TestExporter_Export_PartialFailure(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		senderFault bool
 		wantErr     string
 		wantCalls   []int
+		senderFault bool
 	}{
 		{name: "a failure of the queue is retried alone", wantCalls: []int{3, 1}},
-		{name: "a fault of the sender is reported", senderFault: true, wantErr: "refused", wantCalls: []int{3}},
+		{
+			name:        "a fault of the sender is reported",
+			senderFault: true,
+			wantErr:     "refused",
+			wantCalls:   []int{3},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -462,7 +503,12 @@ func TestExporter_Export_PartialFailure(t *testing.T) {
 			if tt.wantErr == "" {
 				got := fake.messages()
 				require.Len(t, got, 4)
-				assert.Equal(t, body(t, events[1]), got[3].Body, "only the refused entry is sent again")
+				assert.Equal(
+					t,
+					body(t, events[1]),
+					got[3].Body,
+					"only the refused entry is sent again",
+				)
 			}
 		})
 	}
@@ -473,7 +519,11 @@ func TestExporter_Export_QueueURLIsCheckedFirst(t *testing.T) {
 	t.Setenv(envProfile, "profile-that-does-not-exist")
 
 	exp := &sqsexporter.Exporter{}
-	require.ErrorContains(t, exp.Export(t.Context(), manyEvents(1)), "QueueURL is a mandatory parameter")
+	require.ErrorContains(
+		t,
+		exp.Export(t.Context(), manyEvents(1)),
+		"QueueURL is a mandatory parameter",
+	)
 }
 
 func (f *fakeSQS) callSizes() []int {

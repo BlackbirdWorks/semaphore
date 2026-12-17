@@ -926,7 +926,7 @@ func rowCost(columns []column, values []string) (int, int) {
 		}
 	}
 
-	size, paramSize := sqlSize+names, 0
+	size := sqlSize + names
 	// one encoder for the values of the row: the names are plain ASCII, which JSON writes between two quotes
 	enc := json.NewEncoder()
 
@@ -936,7 +936,7 @@ func rowCost(columns []column, values []string) (int, int) {
 		enc.Value.String(value)
 	}
 
-	paramSize = names + len(`""`)*len(params) + len(enc.Bytes()) + paramOverheadBytes*len(params)
+	paramSize := names + len(`""`)*len(params) + len(enc.Bytes()) + paramOverheadBytes*len(params)
 
 	return size, paramSize
 }
