@@ -106,7 +106,7 @@ func TestOtelService_Environment_SwitchOn(t *testing.T) {
 		{name: "an exporter of the traces alone", env: map[string]string{envTraces: "console"}, wantTraces: true},
 		{
 			name: "OTEL_SDK_DISABLED turns everything off", env: map[string]string{
-				envEndpoint: unreachable, envDisabled: "true",
+				envEndpoint: unreachable, envDisabled: trueValue,
 			},
 		},
 		{

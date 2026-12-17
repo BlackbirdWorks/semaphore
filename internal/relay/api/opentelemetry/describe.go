@@ -87,7 +87,11 @@ func firstEnv(getenv func(string) string, names ...string) string {
 }
 
 // signalOf describes one signal that is on.
-func signalOf(getenv func(string) string, cfg *Settings, endpointVar, exporterVar, protocolVar string) *model.OpenTelemetrySignal {
+func signalOf(
+	getenv func(string) string,
+	cfg *Settings,
+	endpointVar, exporterVar, protocolVar string,
+) *model.OpenTelemetrySignal {
 	out := &model.OpenTelemetrySignal{Exporter: getenv(exporterVar), Source: sourceDefault}
 	if out.Exporter == "" {
 		out.Exporter = exporterOTLP
@@ -289,7 +293,8 @@ func keepsNothing(sampler string) bool {
 
 // offButAsked is the reason of an endpoint that is set while the SDK is off.
 func offButAsked(getenv func(string) string, cfg *Settings, info *model.OpenTelemetryInfo) string {
-	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" || firstEnv(getenv, envEndpoint, envTracesEndpoint) != ""
+	asked := cfg.OTLPEndpoint != "" || cfg.ExporterOTLPEndpoint != "" ||
+		firstEnv(getenv, envEndpoint, envTracesEndpoint) != ""
 	if asked && (info.Reason == reasonSDKDisabled || info.Reason == reasonBothNone) {
 		return "an endpoint is set but " + info.Reason + ": no span is exported"
 	}

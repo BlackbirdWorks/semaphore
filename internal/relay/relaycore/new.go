@@ -276,11 +276,11 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		NewManager: deps.NewManager,
 		Builder: events.Builder{
 			Factory: c.factory, Secrets: deps.Secrets, Now: deps.Now, RoundTripper: deps.HTTPTransport,
-			Hostname: deps.Hostname,
 		},
 		Usage:      c.usage,
 		UsageTicks: deps.UsageTicks,
 		Now:        deps.Now,
+		Hostname:   deps.Hostname,
 	})
 
 	_, err := c.events.Reload(ctx, events.SpecsFrom(cfg))

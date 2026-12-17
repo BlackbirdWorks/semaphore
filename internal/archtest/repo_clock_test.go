@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 const (
 	importTime = "time"
+	timeNow    = "Now"
 	clockDir   = "modules/core/clock"
 
 	reasonMeasurement = "measurement: a duration for a log, metric or span stays on the real clock"
@@ -24,39 +26,85 @@ const (
 	reasonLoadTool    = "load tool: measures the real elapsed time of the run"
 	reasonTestKit     = "test support code: measures real elapsed time of a live store"
 	reasonOpenPR      = "open pull request, convert after"
+	reasonCertificate = "test certificate: its validity must match the real clock the TLS library checks"
 )
 
-// clockAllowed is every product file that may read the wall clock directly, with the number of calls of time.Now,
-// time.Since and time.Until it holds. Everything else reads clock.Now, clock.Mono or clock.Start.
-var clockAllowed = map[string]struct {
-	calls  int
+// clockSite is a product file that may read the wall clock directly: the number of calls it holds, and why.
+type clockSite struct {
 	reason string
-}{
-	"pkgs/connectcheck/run.go":                                      {2, reasonMeasurement},
-	"testhelpers/untrustedtls/untrustedtls.go":                      {2, "test certificate: its validity must match the real clock the TLS library checks"},
-	"cmd/relayproxy/relayapp/relay.go":                              {1, reasonContext},
-	"internal/loadtest/soak.go":                                     {6, reasonLoadTool},
-	"internal/loadtest/paced.go":                                    {6, reasonLoadTool},
-	"internal/loadtest/relay/relay.go":                              {2, reasonLoadTool},
-	"internal/relay/flagsource/polling/bound.go":                    {1, reasonContext},
-	"internal/relay/flagsource/polling/lane.go":                     {1, reasonContext},
-	"internal/relay/flagdata/consumer.go":                           {1, reasonContext},
-	"internal/relay/relaycore/new.go":                               {1, reasonContext},
-	"internal/relay/segmentstore/connections.go":                    {1, reasonContext},
-	"internal/relay/flagsource/objectstore/valkeystore/classify.go": {1, reasonContext},
-	"internal/relay/flagsource/objectstore/redisstore/classify.go":  {1, reasonContext},
-	"sdk/v1/usage/internal/kvstore/reduce.go":                       {1, reasonContext},
-	"modules/core/segment/valkeysegment/result.go":                  {1, reasonContext},
-	"modules/core/segment/budget.go":                                {1, reasonContext},
-	"internal/relay/handler/semaphore/ws_flag_change.go":            {4, reasonNetwork},
-	"exporter/manager.go":                                           {2, reasonOpenPR},
-	"modules/core/segment/segmenttest/sentinel.go":                  {5, reasonTestKit},
-	"modules/core/segment/segmenttest/locksuite.go":                 {2, reasonTestKit},
+	calls  int
 }
 
-// wallClockCalls counts, per file of root (without tests and without the clock package), the calls of time.Now,
-// time.Since and time.Until. A file that imports time under another name, or with a dot, is reported by name: the
-// guard does not resolve an alias.
+// clockAllowed is every product file that may read the wall clock directly. Everything else reads clock.Now,
+// clock.Mono or clock.Start.
+func clockAllowed() map[string]clockSite {
+	return map[string]clockSite{
+		"pkgs/connectcheck/run.go":                                      {reasonMeasurement, 2},
+		"testhelpers/untrustedtls/untrustedtls.go":                      {reasonCertificate, 2},
+		"cmd/relayproxy/relayapp/relay.go":                              {reasonContext, 1},
+		"internal/loadtest/soak.go":                                     {reasonLoadTool, 6},
+		"internal/loadtest/paced.go":                                    {reasonLoadTool, 6},
+		"internal/loadtest/relay/relay.go":                              {reasonLoadTool, 2},
+		"internal/relay/flagsource/polling/bound.go":                    {reasonContext, 1},
+		"internal/relay/flagsource/polling/lane.go":                     {reasonContext, 1},
+		"internal/relay/flagdata/consumer.go":                           {reasonContext, 1},
+		"internal/relay/relaycore/new.go":                               {reasonContext, 1},
+		"internal/relay/segmentstore/connections.go":                    {reasonContext, 1},
+		"internal/relay/flagsource/objectstore/valkeystore/classify.go": {reasonContext, 1},
+		"internal/relay/flagsource/objectstore/redisstore/classify.go":  {reasonContext, 1},
+		"sdk/v1/usage/internal/kvstore/reduce.go":                       {reasonContext, 1},
+		"modules/core/segment/valkeysegment/result.go":                  {reasonContext, 1},
+		"modules/core/segment/budget.go":                                {reasonContext, 1},
+		"internal/relay/handler/semaphore/ws_flag_change.go":            {reasonNetwork, 4},
+		"exporter/manager.go":                                           {reasonOpenPR, 2},
+		"modules/core/segment/segmenttest/sentinel.go":                  {reasonTestKit, 5},
+		"modules/core/segment/segmenttest/locksuite.go":                 {reasonTestKit, 2},
+	}
+}
+
+// wallClockFuncs are the functions of the time package that read the wall clock.
+func wallClockFuncs() []string { return []string{timeNow, "Since", "Until"} }
+
+// timeAliased tells that a file imports time under another name (or with a dot): the guard does not follow it.
+func timeAliased(file *ast.File) bool {
+	for _, spec := range file.Imports {
+		if importPath, _ := strconv.Unquote(spec.Path.Value); importPath == importTime &&
+			spec.Name != nil && spec.Name.Name != importTime {
+			return true
+		}
+	}
+
+	return false
+}
+
+// wallClockCallsIn counts the calls of the wall clock functions of the time package in a file.
+func wallClockCallsIn(file *ast.File) int {
+	count := 0
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		if pkg, isIdent := sel.X.(*ast.Ident); isIdent && pkg.Name == importTime && pkg.Obj == nil &&
+			slices.Contains(wallClockFuncs(), sel.Sel.Name) {
+			count++
+		}
+
+		return true
+	})
+
+	return count
+}
+
+// wallClockCalls counts, per file of root (without tests and without the clock package), the calls of the wall clock
+// functions of the time package, and lists the files that import time under another name.
 func wallClockCalls(t *testing.T, root string) (map[string]int, []string) {
 	t.Helper()
 
@@ -87,32 +135,13 @@ func wallClockCalls(t *testing.T, root string) (map[string]int, []string) {
 		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		require.NoError(t, parseErr)
 
-		for _, spec := range file.Imports {
-			if importPath, _ := strconv.Unquote(spec.Path.Value); importPath == importTime &&
-				spec.Name != nil && spec.Name.Name != importTime {
-				aliased = append(aliased, rel)
-			}
+		if timeAliased(file) {
+			aliased = append(aliased, rel)
 		}
 
-		ast.Inspect(file, func(node ast.Node) bool {
-			call, ok := node.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-
-			pkg, ok := sel.X.(*ast.Ident)
-			if ok && pkg.Name == importTime && pkg.Obj == nil &&
-				(sel.Sel.Name == "Now" || sel.Sel.Name == "Since" || sel.Sel.Name == "Until") {
-				calls[rel]++
-			}
-
-			return true
-		})
+		if count := wallClockCallsIn(file); count > 0 {
+			calls[rel] = count
+		}
 
 		return nil
 	})
@@ -121,8 +150,8 @@ func wallClockCalls(t *testing.T, root string) (map[string]int, []string) {
 	return calls, aliased
 }
 
-// TestClock_NoDirectWallClock fails when a product file outside modules/core/clock calls time.Now, time.Since or
-// time.Until, except the files of the allow-list (each with its reason and its number of calls), so that a new
+// TestClock_NoDirectWallClock fails when a product file outside modules/core/clock calls [time.Now], [time.Since] or
+// [time.Until], except the files of the allow-list (each with its reason and its number of calls), so that a new
 // direct call is a failure and tests can drive the clock.
 func TestClock_NoDirectWallClock(t *testing.T) {
 	t.Parallel()
@@ -132,10 +161,11 @@ func TestClock_NoDirectWallClock(t *testing.T) {
 	assert.Empty(t, aliased, "import time under its own name: the guard does not follow an alias")
 
 	want := map[string]int{}
-	for file, entry := range clockAllowed {
-		assert.NotEmpty(t, entry.reason, file)
 
-		want[file] = entry.calls
+	for file, site := range clockAllowed() {
+		assert.NotEmpty(t, site.reason, file)
+
+		want[file] = site.calls
 	}
 
 	assert.Equal(t, want, calls,

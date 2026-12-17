@@ -43,7 +43,7 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 	var errs []error
 
 	for i, name := range names {
-		def, err := b.notifier(name, new(specs.Notifiers[name]))
+		def, err := b.notifier(name, new(specs.Notifiers[name]), specs.Hostname)
 		if err != nil {
 			errs = append(errs, &EntryError{Resource: "notifiers", Index: i, Name: name, Err: err})
 
@@ -60,7 +60,7 @@ func (b Builder) Notifiers(_ context.Context, specs Specs) ([]NotifierDef, error
 	return defs, nil
 }
 
-func (b Builder) notifier(name string, spec *bootstrap.Notifier) (NotifierDef, error) {
+func (b Builder) notifier(name string, spec *bootstrap.Notifier, hostname string) (NotifierDef, error) {
 	id, err := newIdentity(spec.Kind, *spec)
 	if err != nil {
 		return NotifierDef{}, err
@@ -70,9 +70,9 @@ func (b Builder) notifier(name string, spec *bootstrap.Notifier) (NotifierDef, e
 
 	switch spec.Kind {
 	case bootstrap.NotifierSlack, bootstrap.NotifierMicrosoftTeams, bootstrap.NotifierDiscord:
-		built, err = b.chatNotifier(id, spec)
+		built, err = b.chatNotifier(id, spec, hostname)
 	case bootstrap.NotifierWebhook:
-		built, err = b.webhookNotifier(id, spec)
+		built, err = b.webhookNotifier(id, spec, hostname)
 	default:
 		return NotifierDef{}, fmt.Errorf("%w: %q", ErrUnknownKind, spec.Kind)
 	}
@@ -84,7 +84,7 @@ func (b Builder) notifier(name string, spec *bootstrap.Notifier) (NotifierDef, e
 	return NewNotifierDef(name, spec.Kind, id.String(), built.Notifier), nil
 }
 
-func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier) (builtNotifier, error) {
+func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier, hostname string) (builtNotifier, error) {
 	if !spec.WebhookURL.IsSet() {
 		return builtNotifier{}, settingsError("webhookUrl", "is required")
 	}
@@ -98,7 +98,7 @@ func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier) (builtNoti
 
 	switch spec.Kind {
 	case bootstrap.NotifierSlack:
-		slack := &slacknotifier.Notifier{SlackWebhookURL: url, Hostname: b.Hostname}
+		slack := &slacknotifier.Notifier{SlackWebhookURL: url, Hostname: hostname}
 		if client != nil {
 			slack.HTTPClient = client
 		}
@@ -106,10 +106,10 @@ func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier) (builtNoti
 		return builtNotifier{Notifier: slack}, nil
 	case bootstrap.NotifierMicrosoftTeams:
 		return builtNotifier{Notifier: &microsoftteamsnotifier.Notifier{
-			MicrosoftTeamsWebhookURL: url, HTTPClient: client, Hostname: b.Hostname,
+			MicrosoftTeamsWebhookURL: url, HTTPClient: client, Hostname: hostname,
 		}}, nil
 	default: // bootstrap.NotifierDiscord
-		discord := &discordnotifier.Notifier{DiscordWebhookURL: url, Hostname: b.Hostname}
+		discord := &discordnotifier.Notifier{DiscordWebhookURL: url, Hostname: hostname}
 		if client != nil {
 			discord.HTTPClient = client
 		}
@@ -118,7 +118,7 @@ func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier) (builtNoti
 	}
 }
 
-func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtNotifier, error) {
+func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier, hostname string) (builtNotifier, error) {
 	if !spec.EndpointURL.IsSet() {
 		return builtNotifier{}, settingsError("endpointUrl", "is required")
 	}
@@ -138,7 +138,13 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 		return builtNotifier{}, err
 	}
 
-	hook := &webhooknotifier.Notifier{EndpointURL: endpoint, Secret: signingKey, Meta: spec.Meta, Headers: headers, Hostname: b.Hostname}
+	hook := &webhooknotifier.Notifier{
+		EndpointURL: endpoint,
+		Secret:      signingKey,
+		Meta:        spec.Meta,
+		Headers:     headers,
+		Hostname:    hostname,
+	}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
 	}

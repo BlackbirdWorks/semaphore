@@ -662,16 +662,22 @@ func TestEnabled(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		env      map[string]string
 		name     string
 		settings opentelemetry.Settings
-		env      map[string]string
 		want     bool
 	}{
 		{name: "no endpoint", settings: opentelemetry.Settings{}, want: false},
 		{name: "the endpoint variable", env: map[string]string{envEndpoint: httpsExampleCom4318}, want: true},
 		{name: "the traces exporter variable", env: map[string]string{envTraces: "console"}, want: true},
-		{name: "the traces exporter none", env: map[string]string{envEndpoint: httpsExampleCom4318, envTraces: noneValue}},
-		{name: "disabled by the variable", env: map[string]string{envEndpoint: httpsExampleCom4318, envDisabled: "true"}},
+		{
+			name: "the traces exporter none",
+			env:  map[string]string{envEndpoint: httpsExampleCom4318, envTraces: noneValue},
+		},
+		{
+			name: "disabled by the variable",
+			env:  map[string]string{envEndpoint: httpsExampleCom4318, envDisabled: trueValue},
+		},
 		{
 			name: "the legacy endpoint element", settings: opentelemetry.Settings{OTLPEndpoint: httpsExampleCom4318},
 			want: true,
@@ -691,7 +697,11 @@ func TestEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, opentelemetry.Enabled(func(name string) string { return tt.env[name] }, &tt.settings))
+			assert.Equal(
+				t,
+				tt.want,
+				opentelemetry.Enabled(func(name string) string { return tt.env[name] }, &tt.settings),
+			)
 		})
 	}
 }

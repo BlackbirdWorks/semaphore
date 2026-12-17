@@ -839,13 +839,16 @@ func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, met
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
+
 	if deps.Getenv == nil {
 		deps.Getenv = os.Getenv
 	}
+
 	// the name of the machine is read once, here, and handed down
 	if deps.Hostname == "" {
 		deps.Hostname, _ = os.Hostname()
 	}
+
 	wireStreams(&deps, streams)
 
 	if metrics.Enabled() {

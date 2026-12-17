@@ -86,7 +86,7 @@ func TestOtelService_Describe(t *testing.T) {
 	}{
 		{name: "off", wantReason: "no endpoint or exporter configured"},
 		{
-			name: "off by OTEL_SDK_DISABLED", env: map[string]string{envDisabled: "true", envEndpoint: unreachable},
+			name: "off by OTEL_SDK_DISABLED", env: map[string]string{envDisabled: trueValue, envEndpoint: unreachable},
 			wantReason: "OTEL_SDK_DISABLED=true",
 		},
 		{

@@ -140,15 +140,6 @@ func envReader(getenv func(string) string) func(string) string {
 	return getenv
 }
 
-// env is the function that reads the environment of the service.
-func (s *OtelService) env() func(string) string {
-	if s == nil {
-		return os.Getenv
-	}
-
-	return envReader(s.getenv)
-}
-
 // WithGetenv makes the service read the environment through getenv instead of the variables of the process. The
 // tests give a map-backed function, so they need no t.Setenv. It does not change what the SDK reads when it builds
 // its exporters: that is always the variables of the process.
@@ -548,4 +539,13 @@ func (s *OtelService) built() *propagationOnce {
 	})
 
 	return built
+}
+
+// env is the function that reads the environment of the service.
+func (s *OtelService) env() func(string) string {
+	if s == nil {
+		return os.Getenv
+	}
+
+	return envReader(s.getenv)
 }
