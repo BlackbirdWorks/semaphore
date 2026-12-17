@@ -2,6 +2,7 @@ package slogkit
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"io"
@@ -243,9 +244,28 @@ func (h *handler) appendTrace(ctx context.Context, buf []byte, isJSON bool, r *s
 		return buf
 	}
 
-	buf = h.core.appendAttr(buf, isJSON, "", slog.String(TraceIDKey, spanCtx.TraceID().String()))
+	traceID, spanID := spanCtx.TraceID(), spanCtx.SpanID()
+	buf = appendHexAttr(buf, isJSON, TraceIDKey, traceID[:])
 
-	return h.core.appendAttr(buf, isJSON, "", slog.String(SpanIDKey, spanCtx.SpanID().String()))
+	return appendHexAttr(buf, isJSON, SpanIDKey, spanID[:])
+}
+
+// appendHexAttr adds an attribute whose value is the lowercase hexadecimal text of id: the text of an ID has nothing to
+// escape or quote, and it is written into the line with no string made for it.
+func appendHexAttr(buf []byte, isJSON bool, key string, id []byte) []byte {
+	buf = appendKey(buf, isJSON, key)
+
+	if isJSON {
+		buf = append(buf, '"')
+	}
+
+	buf = hex.AppendEncode(buf, id)
+
+	if isJSON {
+		buf = append(buf, '"')
+	}
+
+	return buf
 }
 
 func appendSeconds(buf []byte, t time.Time) []byte {
@@ -492,6 +512,18 @@ func appendString(buf []byte, isJSON bool, str string) []byte {
 // appendEscaped adds str with the escapes of a JSON string, which are also the ones of a quoted logfmt value.
 func appendEscaped(buf []byte, str string) []byte {
 	for i := 0; i < len(str); {
+		// a run of bytes that need no escape goes in with one append
+		start := i
+		for i < len(str) && needsNoEscape(str[i]) {
+			i++
+		}
+
+		buf = append(buf, str[start:i]...)
+
+		if i == len(str) {
+			break
+		}
+
 		chr := str[i]
 		if chr < utf8.RuneSelf {
 			i++
@@ -506,11 +538,7 @@ func appendEscaped(buf []byte, str string) []byte {
 			case '\t':
 				buf = append(buf, '\\', 't')
 			default:
-				if chr < asciiControl {
-					buf = append(buf, '\\', 'u', '0', '0', hexDigits[chr>>4], hexDigits[chr&0xf])
-				} else {
-					buf = append(buf, chr)
-				}
+				buf = append(buf, '\\', 'u', '0', '0', hexDigits[chr>>4], hexDigits[chr&0xf])
 			}
 
 			continue
@@ -529,6 +557,11 @@ func appendEscaped(buf []byte, str string) []byte {
 	}
 
 	return buf
+}
+
+// needsNoEscape reports whether the byte is printable ASCII that is written as it is.
+func needsNoEscape(chr byte) bool {
+	return chr >= asciiControl && chr < utf8.RuneSelf && chr != '"' && chr != '\\'
 }
 
 // nestedURLs makes a URL value inside a struct, a slice or a map that is logged show scheme, host and path only, as a
