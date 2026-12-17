@@ -283,7 +283,9 @@ type rig struct {
 	exports         *recorder
 	runDone         chan error
 	cancel          context.CancelFunc
-	lanes           int
+	// seen says what settle and refresh found, in order, for the dump of a failed test: see [rig.observed].
+	seen  []string
+	lanes int
 	// bubble says that the rig lives in a synctest bubble: it waits for the whole bubble to be idle, on the fake
 	// clock, and never polls.
 	bubble bool
@@ -392,10 +394,16 @@ func (r *rig) settle(t *testing.T) {
 		return
 	}
 
-	if !r.sched.await(max(r.lanes, 1), waitBound) {
+	ended := r.sched.await(max(r.lanes, 1), waitBound)
+	r.seen = append(r.seen, fmt.Sprintf("settle: lanes parked in their wait for a tick=%t (lanes %d)", ended, r.lanes))
+
+	if !ended {
 		require.FailNow(t, "the reader did not end its round")
 	}
 }
+
+// observed is what settle and refresh found so far, one line each.
+func (r *rig) observed() string { return strings.Join(r.seen, "\n") }
 
 // poll ticks the reader once and waits for its round to end.
 func (r *rig) poll(t *testing.T) {
@@ -426,7 +434,10 @@ func (r *rig) refresh(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), stuckBound)
 	defer cancel()
 
-	_, err := r.core.Refresh(ctx)
+	res, err := r.core.Refresh(ctx)
+	r.seen = append(r.seen, fmt.Sprintf("refresh: poll=%+v running generation=%d engine=%+v err=%v",
+		res.Poll, res.Running, res.Engine, err))
+
 	require.NoError(t, err, "the pass that the test asked for did not end and was not decided")
 }
 

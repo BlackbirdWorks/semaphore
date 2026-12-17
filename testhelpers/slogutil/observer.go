@@ -2,6 +2,7 @@ package slogutil
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -61,6 +62,24 @@ func (o *ObservedLogs) All() []Entry {
 
 // Len returns the number of captured records.
 func (o *ObservedLogs) Len() int { return len(o.All()) }
+
+// Dump is every captured record in order, one line each: number, level, message and the attributes in the order they
+// were logged. A test prints it when it fails, to tell what the code under test said.
+func (o *ObservedLogs) Dump() string {
+	var out strings.Builder
+
+	for i, entry := range o.All() {
+		_, _ = fmt.Fprintf(&out, "%3d %-5s %s", i+1, entry.Level, entry.Message)
+
+		for _, attr := range entry.Attrs {
+			_, _ = fmt.Fprintf(&out, " %s=%v", attr.Key, attr.Value.Resolve().Any())
+		}
+
+		_ = out.WriteByte('\n')
+	}
+
+	return out.String()
+}
 
 // FilterMessage returns the records with exactly this message.
 func (o *ObservedLogs) FilterMessage(msg string) *ObservedLogs {
