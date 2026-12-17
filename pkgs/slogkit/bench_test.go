@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -98,9 +99,7 @@ func BenchmarkHandler_CallerParallel(b *testing.B) {
 			rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "request", pcs[0])
 			rec.AddAttrs(slog.Int("status", 200))
 
-			if err := handler.Handle(ctx, rec); err != nil {
-				b.Error(err)
-			}
+			assert.NoError(b, handler.Handle(ctx, rec))
 		}
 	})
 }
@@ -109,15 +108,15 @@ func BenchmarkHandler_CallerParallel(b *testing.B) {
 // strings in logfmt, and a struct.
 func BenchmarkHandler_Values(b *testing.B) {
 	tests := []struct {
-		traced bool
+		attr   slog.Attr
 		name   string
 		format string
-		attr   slog.Attr
+		traced bool
 	}{
 		{name: "trace", format: protocol.FormatJSON, traced: true, attr: slog.Int("status", 200)},
-		{name: "strings/logfmt", format: logfmt, 
+		{name: "strings/logfmt", format: logfmt,
 			attr: slog.Any("list", []string{"a", "b", "c"})},
-		{name: "struct", format: protocol.FormatJSON, 
+		{name: "struct", format: protocol.FormatJSON,
 			attr: slog.Any("conn", connection{Name: "x", N: 2})},
 	}
 	for _, tt := range tests {
@@ -134,9 +133,7 @@ func BenchmarkHandler_Values(b *testing.B) {
 				rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "request", 0)
 				rec.AddAttrs(tt.attr)
 
-				if err := handler.Handle(ctx, rec); err != nil {
-					b.Fatal(err)
-				}
+				require.NoError(b, handler.Handle(ctx, rec))
 			}
 		})
 	}

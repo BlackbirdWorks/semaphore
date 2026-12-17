@@ -178,7 +178,13 @@ func stage(ctx context.Context, tb testing.TB, store segmentadmin.Store, members
 	require.True(tb, ok, "lock")
 
 	_, result, err := store.StageAdd(ctx, &segmentadmin.Stage{
-		Lock: lockKey, Tmp: tmpKey, Token: runToken, Members: members, TTL: time.Hour, LockTTL: time.Minute, First: true,
+		Lock:    lockKey,
+		Tmp:     tmpKey,
+		Token:   runToken,
+		Members: members,
+		TTL:     time.Hour,
+		LockTTL: time.Minute,
+		First:   true,
 	})
 	require.NoError(tb, err)
 	require.Equal(tb, segmentadmin.Staged, result, "stage")
@@ -285,13 +291,35 @@ func caseStageLater(ctx context.Context, tb testing.TB, store *Subject) string {
 	_, _, err := store.Unlink(ctx, tmpKey)
 	require.NoError(tb, err)
 
-	_, later, err := store.StageAdd(ctx, &segmentadmin.Stage{Lock: lockKey, Tmp: tmpKey, Token: runToken, Members: []string{"c"}, TTL: time.Hour, LockTTL: time.Minute, First: false})
+	_, later, err := store.StageAdd(
+		ctx,
+		&segmentadmin.Stage{
+			Lock:    lockKey,
+			Tmp:     tmpKey,
+			Token:   runToken,
+			Members: []string{"c"},
+			TTL:     time.Hour,
+			LockTTL: time.Minute,
+			First:   false,
+		},
+	)
 	require.NoError(tb, err)
 
 	exists, _, err := store.KeyTTL(ctx, tmpKey)
 	require.NoError(tb, err)
 
-	again, _, err := store.StageAdd(ctx, &segmentadmin.Stage{Lock: lockKey, Tmp: tmpKey, Token: runToken, Members: []string{"c"}, TTL: time.Hour, LockTTL: time.Minute, First: true})
+	again, _, err := store.StageAdd(
+		ctx,
+		&segmentadmin.Stage{
+			Lock:    lockKey,
+			Tmp:     tmpKey,
+			Token:   runToken,
+			Members: []string{"c"},
+			TTL:     time.Hour,
+			LockTTL: time.Minute,
+			First:   true,
+		},
+	)
 	require.NoError(tb, err)
 
 	return fmt.Sprintf("later=%d exists=%t again=%d", later, exists, again)
@@ -451,7 +479,18 @@ func caseStageLost(ctx context.Context, tb testing.TB, store *Subject) string {
 	require.NoError(tb, err)
 	require.True(tb, ok, "lock")
 
-	added, result, err := store.StageAdd(ctx, &segmentadmin.Stage{Lock: lockKey, Tmp: tmpKey, Token: runToken, Members: []string{"a"}, TTL: time.Hour, LockTTL: time.Minute, First: true})
+	added, result, err := store.StageAdd(
+		ctx,
+		&segmentadmin.Stage{
+			Lock:    lockKey,
+			Tmp:     tmpKey,
+			Token:   runToken,
+			Members: []string{"a"},
+			TTL:     time.Hour,
+			LockTTL: time.Minute,
+			First:   true,
+		},
+	)
 	require.NoError(tb, err)
 
 	exists, _, err := store.KeyTTL(ctx, tmpKey)
@@ -976,7 +1015,18 @@ func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmen
 
 	require.ErrorIs(t, store.Ping(ctx), segmentadmin.ErrStore)
 
-	_, _, stageErr := store.StageAdd(ctx, &segmentadmin.Stage{Lock: lockKey, Tmp: tmpKey, Token: runToken, Members: []string{"a"}, TTL: time.Hour, LockTTL: time.Minute, First: true})
+	_, _, stageErr := store.StageAdd(
+		ctx,
+		&segmentadmin.Stage{
+			Lock:    lockKey,
+			Tmp:     tmpKey,
+			Token:   runToken,
+			Members: []string{"a"},
+			TTL:     time.Hour,
+			LockTTL: time.Minute,
+			First:   true,
+		},
+	)
 	require.ErrorIs(t, stageErr, segmentadmin.ErrStore)
 
 	_, _, commitErr := store.Commit(ctx, tokenCommit(1, runToken, false))

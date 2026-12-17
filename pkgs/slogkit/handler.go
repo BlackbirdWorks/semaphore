@@ -71,7 +71,7 @@ type core struct {
 	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
 	pool sync.Pool
 	// sites caches the call site (a string) of each program counter (a uintptr), see callSite.
-	sites  sync.Map
+	sites sync.Map
 	// urls is the marshalers of the URLs inside a logged struct, built once.
 	urls   *jsonv2.Marshalers
 	level  slog.LevelVar
