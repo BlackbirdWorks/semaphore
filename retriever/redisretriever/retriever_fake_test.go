@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/redisretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
@@ -36,6 +37,7 @@ func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Co
 
 type countedConn struct {
 	net.Conn
+
 	dialer *countingDialer
 	once   atomic.Bool
 }
@@ -56,7 +58,12 @@ func (c *countedConn) Close() error {
 		c.dialer.closed.Add(1)
 	}
 
-	return c.Conn.Close()
+	err := c.Conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 func newStore(t *testing.T) *valkeyfake.Store {
@@ -85,13 +92,16 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 	store := newStore(t)
 	ctx := context.Background()
 
-	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
-	t.Cleanup(func() { _ = seed.Close() })
-
 	const flags = 25
 
+	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
+
+	t.Cleanup(func() { _ = seed.Close() })
+
 	for i := range flags {
-		require.NoError(t, seed.Set(ctx, fmt.Sprintf("goff:flag%02d", i), fmt.Sprintf(`{"variations":{"a":%d}}`, i), 0).Err())
+		key, value := fmt.Sprintf("goff:flag%02d", i), fmt.Sprintf(`{"variations":{"a":%d}}`, i)
+
+		require.NoError(t, seed.Set(ctx, key, value, 0).Err())
 	}
 
 	require.NoError(t, seed.Set(ctx, "other:flag", `{"x":1}`, 0).Err())
@@ -121,7 +131,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	// one SCAN per page of the fake (ScanPage keys), then one pipeline for all the GET commands
 	pages := (flags + valkeyfake.ScanPage) / valkeyfake.ScanPage
-	assert.EqualValues(t, pages+1, dialer.writes.Load()-writesBefore)
+	assert.Equal(t, int64(pages+1), dialer.writes.Load()-writesBefore)
 }
 
 func TestRetriever_ShutdownDuringRetrieve(t *testing.T) {
@@ -144,6 +154,7 @@ func TestRetriever_ShutdownDuringRetrieve(t *testing.T) {
 	}()
 
 	require.NoError(t, r.Shutdown(ctx))
+
 	<-done
-	assert.EqualValues(t, "NOT_READY", r.Status())
+	assert.Equal(t, retriever.RetrieverNotReady, r.Status())
 }

@@ -22,7 +22,13 @@ func TestRetriever_ConcurrentFirstRetrieve(t *testing.T) {
 	network := newNetwork()
 
 	r := &k8sretriever.Retriever{
-		ClientConfig: rest.Config{Host: "http://kube.test", Transport: network}, Namespace: namespace, ConfigMapName: configMapOne, Key: valid,
+		ClientConfig: rest.Config{
+			Host:      "http://kube.test",
+			Transport: network,
+		},
+		Namespace:     namespace,
+		ConfigMapName: configMapOne,
+		Key:           valid,
 	}
 
 	var wg sync.WaitGroup
@@ -54,7 +60,12 @@ func TestRetriever_SetClient(t *testing.T) {
 	require.NoError(t, err)
 
 	r := &k8sretriever.Retriever{
-		ClientConfig: rest.Config{Host: "http://127.0.0.1:1"}, Namespace: namespace, ConfigMapName: configMapOne, Key: valid,
+		ClientConfig: rest.Config{
+			Host: "http://127.0.0.1:1",
+		},
+		Namespace:     namespace,
+		ConfigMapName: configMapOne,
+		Key:           valid,
 	}
 	r.SetClient(client)
 

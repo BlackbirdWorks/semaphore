@@ -1,7 +1,6 @@
 package folderloader_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,6 +8,11 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+const (
+	formatYAML = "yaml"
+	flagAName  = "flagA"
 )
 
 // An unchanged poll hands on the result of the last one (the same bytes), and any change of the files is seen on the
@@ -30,20 +34,24 @@ func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 		sameBytes bool
 	}{
 		{name: "content of the same length", change: func(s *fakeStore) { s.put(fixtures.FileAYAML, sameLengthA) },
-			want: "variation: ox", format: "yaml"},
-		{name: "a file is added", change: func(s *fakeStore) { s.put("f/c.yaml", "flagY:\n  variations:\n    on: true\n") },
-			want: "flagY", format: "yaml"},
-		{name: "a file is removed", change: func(s *fakeStore) { s.del("f/b.yaml") }, want: "flagA",
-			absent: "flagB", format: "yaml"},
+			want: "variation: ox", format: formatYAML},
+		{
+			name:   "a file is added",
+			change: func(s *fakeStore) { s.put("f/c.yaml", "flagY:\n  variations:\n    on: true\n") },
+			want:   "flagY",
+			format: formatYAML,
+		},
+		{name: "a file is removed", change: func(s *fakeStore) { s.del("f/b.yaml") }, want: flagAName,
+			absent: "flagB", format: formatYAML},
 		{name: "a file is renamed", change: func(s *fakeStore) {
 			s.del(fixtures.FileAYAML)
 			s.put("f/z.yaml", yamlA)
-		}, want: "flagA", format: "yaml", sameBytes: true},
+		}, want: flagAName, format: formatYAML, sameBytes: true},
 		{name: "the format switches", change: func(s *fakeStore) {
 			s.del(fixtures.FileAYAML)
 			s.del("f/b.yaml")
 			s.put(fileCJSON, jsonC)
-		}, want: "flagC", absent: "flagA", format: "json"},
+		}, want: "flagC", absent: flagAName, format: "json"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -53,7 +61,9 @@ func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 			store.put(fixtures.FileAYAML, yamlA)
 			store.put("f/b.yaml", yamlB)
 
-			ldr := folderloader.New(store, &folderloader.Options{Prefix: "f/"})
+			opts := options("f/")
+
+			ldr := folderloader.New(store, &opts)
 
 			first, err := ldr.Load(t.Context())
 			require.NoError(t, err)
@@ -68,6 +78,7 @@ func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 
 			third, err := ldr.Load(t.Context())
 			require.NoError(t, err)
+
 			if tt.sameBytes {
 				assert.Equal(t, first, third)
 				assert.NotSame(t, &first[0], &third[0], "the files are merged again")
@@ -98,7 +109,9 @@ func TestLoader_Load_ResetAndFailureDropTheKeptResult(t *testing.T) {
 	store := &fakeStore{}
 	store.put(fixtures.FileAYAML, yamlA)
 
-	ldr := folderloader.New(store, &folderloader.Options{Prefix: "f/"})
+	opts := options("f/")
+
+	ldr := folderloader.New(store, &opts)
 
 	first, err := ldr.Load(t.Context())
 	require.NoError(t, err)
@@ -112,14 +125,14 @@ func TestLoader_Load_ResetAndFailureDropTheKeptResult(t *testing.T) {
 	assert.Equal(t, 2, store.calls(fixtures.FileAYAML))
 
 	store.put("f/b.yaml", yamlB)
-	store.setGetErrKey("f/b.yaml", errBoom)
+	store.getErr = errBoom
 
 	_, err = ldr.Load(t.Context())
 	require.ErrorContains(t, err, "boom")
 
-	store.setGetErrKey("f/b.yaml", nil)
+	store.getErr = nil
 
 	healed, err := ldr.Load(t.Context())
 	require.NoError(t, err)
-	assert.True(t, strings.Contains(string(healed), "flagB"))
+	assert.Contains(t, string(healed), "flagB")
 }

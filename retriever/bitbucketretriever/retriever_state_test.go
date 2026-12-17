@@ -27,7 +27,7 @@ func newBitbucket() *http.Client {
 func TestRetriever_ConcurrentRetrieveKeepsTheSettings(t *testing.T) {
 	t.Parallel()
 
-	r := &bitbucketretriever.Retriever{RepositorySlug: "ws/repo", FilePath: "flags.yaml"}
+	r := &bitbucketretriever.Retriever{RepositorySlug: "ws/other", FilePath: "conf/flags.yaml"}
 	r.SetHTTPClient(newBitbucket())
 
 	var wg sync.WaitGroup

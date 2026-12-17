@@ -23,7 +23,10 @@ func TestRetriever_CursorFailsMidway(t *testing.T) {
 	// more documents than one batch: the rest comes with a getMore
 	docs := make([]bson.D, 0, 150)
 	for i := range 150 {
-		docs = append(docs, bson.D{{Key: "flag", Value: fmt.Sprintf("flag-%03d", i)}, {Key: "variations", Value: bson.D{}}})
+		docs = append(
+			docs,
+			bson.D{{Key: "flag", Value: fmt.Sprintf("flag-%03d", i)}, {Key: "variations", Value: bson.D{}}},
+		)
 	}
 
 	server.Set("db", "flags", docs...)

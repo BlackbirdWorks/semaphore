@@ -25,8 +25,6 @@ var _ notifier.Notifier = &Notifier{}
 // Notifier is the component in charge of sending flag changes to Microsoft Teams.
 type Notifier struct {
 	teamsClient *goteamsnotify.TeamsClient
-	// mu guards teamsClient: the notifier is called from several goroutines.
-	mu sync.Mutex
 	// HTTPClient sends the requests; nil uses the default client of the Teams library. It lets a caller set the
 	// transport (a proxy, a certificate store) or, in a test, serve the webhook without a network.
 	HTTPClient               *http.Client
@@ -34,6 +32,8 @@ type Notifier struct {
 	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
 	// at its start. Empty is the name that the operating system gives to the machine.
 	Hostname string
+	// mu guards teamsClient: the notifier is called from several goroutines.
+	mu sync.Mutex
 }
 
 // Notify is the notifying all the changes to the notifier.

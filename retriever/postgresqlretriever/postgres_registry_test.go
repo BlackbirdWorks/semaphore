@@ -42,13 +42,13 @@ func TestPoolRegistry_SlowOpeningBlocksOnlyItsOwnURI(t *testing.T) {
 	<-entered
 
 	bound := time.After(30 * time.Second) // only the bound of a failing run
+
 	other := make(chan error, 1)
 
 	go func() {
-		pool, err := registry.GetPool(t.Context(), uriOf(healthy))
+		_, err := registry.GetPool(t.Context(), uriOf(healthy))
 		if err == nil {
 			registry.ReleasePool(t.Context(), uriOf(healthy))
-			_ = pool
 		}
 
 		other <- err
@@ -58,7 +58,7 @@ func TestPoolRegistry_SlowOpeningBlocksOnlyItsOwnURI(t *testing.T) {
 	case err := <-other:
 		require.NoError(t, err)
 	case <-bound:
-		t.Fatal("a call for another database waited for the slow opening")
+		require.FailNow(t, "a call for another database waited for the slow opening")
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -75,7 +75,7 @@ func TestPoolRegistry_SlowOpeningBlocksOnlyItsOwnURI(t *testing.T) {
 	case err := <-waiter:
 		require.ErrorIs(t, err, context.Canceled)
 	case <-bound:
-		t.Fatal("a call with an ended context waited for the slow opening")
+		require.FailNow(t, "a call with an ended context waited for the slow opening")
 	}
 
 	close(release)

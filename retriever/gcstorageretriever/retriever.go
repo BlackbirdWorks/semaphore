@@ -40,28 +40,6 @@ func (r *Retriever) SetOptions(options []option.ClientOption) {
 	r.Options = options
 }
 
-// handle returns the object handle, creating the client on first use.
-func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	if r.obj != nil {
-		return r.obj, nil
-	}
-
-	// Create GC Storage Client.
-	client, err := storage.NewClient(ctx, r.Options...)
-	if err != nil {
-		return nil, fmt.Errorf("create GCS client: %w", err)
-	}
-
-	r.client = client
-	// Construct Object.
-	r.obj = client.Bucket(r.Bucket).Object(r.Object)
-
-	return r.obj, nil
-}
-
 // Init does nothing: the client opens on the first Retrieve.
 func (*Retriever) Init(context.Context, *string) error { return nil }
 
@@ -138,6 +116,28 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	r.mu.Unlock()
 
 	return content, nil
+}
+
+// handle returns the object handle, creating the client on first use.
+func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.obj != nil {
+		return r.obj, nil
+	}
+
+	// Create GC Storage Client.
+	client, err := storage.NewClient(ctx, r.Options...)
+	if err != nil {
+		return nil, fmt.Errorf("create GCS client: %w", err)
+	}
+
+	r.client = client
+	// Construct Object.
+	r.obj = client.Bucket(r.Bucket).Object(r.Object)
+
+	return r.obj, nil
 }
 
 var _ retriever.InitializableRetriever = (*Retriever)(nil)

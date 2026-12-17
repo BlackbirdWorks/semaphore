@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -443,10 +443,10 @@ func retrieve(
 	var firstErr error
 
 	for range retrievers {
-		v := <-resultsChan
-		if v.Error != nil {
+		res := <-resultsChan
+		if res.Error != nil {
 			if firstErr == nil {
-				firstErr = v.Error
+				firstErr = res.Error
 				// the others have no use for what they are reading: stop them, then wait for them
 				cancel()
 			}
@@ -454,7 +454,7 @@ func retrieve(
 			continue
 		}
 
-		retrieversResults[v.Index] = v.Value
+		retrieversResults[res.Index] = res.Value
 	}
 
 	wg.Wait()
@@ -476,17 +476,30 @@ func retrieve(
 // the call returns it, the application goes on.
 func retrieveOne(
 	ctx context.Context, r retriever.Managed, index int, fileFormat string, isInit bool,
-) (result retrieveResult) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			panicguard.Report(ctx, "retrieve the flags", recovered)
+) retrieveResult {
+	var result retrieveResult
 
-			result = retrieveResult{
-				Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index,
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				panicguard.Report(ctx, "retrieve the flags", recovered)
+
+				result = retrieveResult{
+					Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index,
+				}
 			}
-		}
+		}()
+
+		result = readOne(ctx, r, index, fileFormat, isInit)
 	}()
 
+	return result
+}
+
+// readOne reads one retriever and converts what it returned.
+func readOne(
+	ctx context.Context, r retriever.Managed, index int, fileFormat string, isInit bool,
+) retrieveResult {
 	// If the retriever is not ready, we ignore it
 	if !r.Ready() {
 		return retrieveResult{Error: nil, Value: map[string]dto.DTO{}, Index: index}

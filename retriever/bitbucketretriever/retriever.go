@@ -25,16 +25,16 @@ var (
 
 // Retriever is the interface to fetch the flags from Bitbucket.
 type Retriever struct {
-	rateLimitReset     time.Time
+	rateLimitReset time.Time
+	httpClient     httpclient.HTTPClient
+	RepositorySlug string
+	FilePath       string
+	Branch         string
+	BitBucketToken string
+	BaseURL        string
+	Timeout        time.Duration
 	// mu guards httpClient and the rate limit state: a poll and a forced refresh can call Retrieve at the same time.
 	mu                 sync.Mutex
-	httpClient         httpclient.HTTPClient
-	RepositorySlug     string
-	FilePath           string
-	Branch             string
-	BitBucketToken     string
-	BaseURL            string
-	Timeout            time.Duration
 	rateLimitRemaining int
 	rateLimitNearLimit bool
 }

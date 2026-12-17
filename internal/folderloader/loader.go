@@ -91,9 +91,9 @@ type Loader struct {
 	cache   map[string]cachedFile
 	skipped map[string]struct{}
 	// last is what the last successful Load returned.
-	last    lastResult
-	prefix  string
-	opts    Options
+	last   lastResult
+	prefix string
+	opts   Options
 }
 
 // New creates a Loader reading the files from store.

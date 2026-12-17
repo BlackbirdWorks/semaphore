@@ -28,7 +28,7 @@ func (okTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func TestNotifier_Notify_Concurrent(t *testing.T) {
 	t.Parallel()
 
-	n := &microsoftteamsnotifier.Notifier{
+	teams := &microsoftteamsnotifier.Notifier{
 		MicrosoftTeamsWebhookURL: "https://example.webhook.office.com/hook",
 		HTTPClient:               &http.Client{Transport: okTransport{}},
 	}
@@ -39,7 +39,7 @@ func TestNotifier_Notify_Concurrent(t *testing.T) {
 	errs := make(chan error, 8)
 
 	for range 8 {
-		wg.Go(func() { errs <- n.Notify(t.Context(), diff) })
+		wg.Go(func() { errs <- teams.Notify(t.Context(), diff) })
 	}
 
 	wg.Wait()

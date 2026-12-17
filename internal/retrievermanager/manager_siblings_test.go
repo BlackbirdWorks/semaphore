@@ -25,7 +25,9 @@ func newManager(retrievers ...retriever.Retriever) (*retrievermanager.Manager, *
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
-	return retrievermanager.NewManager(retrievermanager.ManagerConfig{}, retrievers, cacheManager, logger), cacheManager
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{}, retrievers, cacheManager, logger)
+
+	return manager, cacheManager
 }
 
 // untilCancelled returns when its context ends, and says so.
@@ -47,7 +49,8 @@ func TestManager_ForceRefresh_ErrorCancelsAndJoinsSiblings(t *testing.T) {
 	const siblings = 3
 
 	finished := make([]*atomic.Bool, siblings)
-	retrievers := []retriever.Retriever{failingRetriever{}}
+	retrievers := make([]retriever.Retriever, 0, 1+siblings)
+	retrievers = append(retrievers, failingRetriever{})
 
 	for i := range finished {
 		finished[i] = &atomic.Bool{}
@@ -128,7 +131,7 @@ func TestManager_ForceRefresh_MergeOrderIsTheOrderOfTheList(t *testing.T) {
 
 var errNotYet = errors.New("not yet")
 
-// failsInit cannot be initialised, so it stays in the list of retrievers that the manager initialises again on each read.
+// failsInit cannot be initialised: it stays in the list of retrievers that the manager initialises again.
 type failsInit struct{}
 
 func (failsInit) Retrieve(context.Context) ([]byte, error) { return []byte(singleFlagBody), nil }

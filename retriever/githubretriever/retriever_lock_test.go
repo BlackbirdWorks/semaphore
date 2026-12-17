@@ -37,8 +37,8 @@ func TestGitHubAppAuth_PKCS8AndFS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
 		configure func(r *githubretriever.Retriever, keyPEM string)
+		name      string
 	}{
 		{name: "PKCS#8 key", configure: func(r *githubretriever.Retriever, keyPEM string) { r.PrivateKey = keyPEM }},
 		{name: "PKCS#8 key file read through the FS", configure: func(r *githubretriever.Retriever, keyPEM string) {
@@ -99,7 +99,7 @@ func TestGitHubAppAuth_ConcurrentCallsMintOnce(t *testing.T) {
 type blockedMint struct {
 	entered chan struct{}
 	release chan struct{}
-	appMockHTTP
+	inner   appMockHTTP
 }
 
 func (b *blockedMint) Do(req *http.Request) (*http.Response, error) {
@@ -113,7 +113,7 @@ func (b *blockedMint) Do(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	return b.appMockHTTP.Do(req)
+	return b.inner.Do(req)
 }
 
 // While a call waits for the token endpoint, Shutdown, Status and a second call with its own context do not wait for
@@ -123,7 +123,7 @@ func TestGitHubAppAuth_LockNotHeldAcrossTheTokenRequest(t *testing.T) {
 
 	_, keyPEM := generateTestKey(t)
 	mock := &blockedMint{entered: make(chan struct{}, 4), release: make(chan struct{})}
-	r := newAppRetriever(keyPEM, &mock.appMockHTTP)
+	r := newAppRetriever(keyPEM, &mock.inner)
 	r.SetHTTPClient(mock)
 
 	var wg sync.WaitGroup
@@ -156,7 +156,7 @@ func TestGitHubAppAuth_LockNotHeldAcrossTheTokenRequest(t *testing.T) {
 		case err := <-shutdown:
 			require.NoError(t, err)
 		case <-bound:
-			t.Fatal("a call waited for the token request though its context ended or it only shuts down")
+			require.FailNow(t, "a call waited for the token request though its context ended or it only shuts down")
 		}
 	}
 

@@ -148,6 +148,12 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	return content, nil
 }
 
+// OutputFormat declares that this retriever always returns JSON-encoded data,
+// so the manager can pick the JSON parser regardless of the global FileFormat.
+func (*Retriever) OutputFormat() string {
+	return "json"
+}
+
 // readFlags reads the values of the keys in one pipeline (a pipeline, not MGET: the keys may live in different slots
 // of a cluster) and returns the flag documents by name without the prefix.
 func (r *Retriever) readFlags(
@@ -183,12 +189,6 @@ func (r *Retriever) readFlags(
 	}
 
 	return flagsData, nil
-}
-
-// OutputFormat declares that this retriever always returns JSON-encoded data,
-// so the manager can pick the JSON parser regardless of the global FileFormat.
-func (*Retriever) OutputFormat() string {
-	return "json"
 }
 
 var _ retriever.InitializableRetriever = (*Retriever)(nil)

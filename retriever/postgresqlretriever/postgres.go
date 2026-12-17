@@ -70,23 +70,6 @@ func (p *PoolRegistry) GetPool(ctx context.Context, uri string) (*pgxpool.Pool, 
 	}
 }
 
-// open creates the pool for the call that owns the opening and wakes the calls that wait for it.
-func (p *PoolRegistry) open(ctx context.Context, uri string, opening *poolOpening) (*pgxpool.Pool, error) {
-	pool, err := openPool(ctx, uri)
-
-	p.mu.Lock()
-	delete(p.creating, uri)
-
-	if err == nil {
-		p.pools[uri] = &poolEntry{pool: pool, refCount: 1}
-	}
-
-	p.mu.Unlock()
-	close(opening.done)
-
-	return pool, err
-}
-
 // openPool creates a pool and checks that the database answers.
 func openPool(ctx context.Context, uri string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, uri)
@@ -119,4 +102,21 @@ func (p *PoolRegistry) ReleasePool(_ context.Context, uri string) {
 		entry.pool.Close()
 		delete(p.pools, uri)
 	}
+}
+
+// open creates the pool for the call that owns the opening and wakes the calls that wait for it.
+func (p *PoolRegistry) open(ctx context.Context, uri string, opening *poolOpening) (*pgxpool.Pool, error) {
+	pool, err := openPool(ctx, uri)
+
+	p.mu.Lock()
+	delete(p.creating, uri)
+
+	if err == nil {
+		p.pools[uri] = &poolEntry{pool: pool, refCount: 1}
+	}
+
+	p.mu.Unlock()
+	close(opening.done)
+
+	return pool, err
 }

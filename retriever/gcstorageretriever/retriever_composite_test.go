@@ -15,10 +15,13 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	retrieverport "github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/gcstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
+
+const bucket = "composite-bucket"
 
 // noChecksum removes the md5Hash of the object attributes: a composite object has none.
 type noChecksum struct{ base http.RoundTripper }
@@ -44,7 +47,8 @@ func (n noChecksum) RoundTrip(req *http.Request) (*http.Response, error) {
 	if jsonv2.Unmarshal(body, &doc, jsonkit.Lenient()) == nil {
 		delete(doc, "md5Hash")
 
-		if body, err = jsonv2.Marshal(doc, jsonkit.Wire()); err != nil {
+		body, err = jsonv2.Marshal(doc, jsonkit.Wire())
+		if err != nil {
 			return nil, fmt.Errorf("marshal attributes: %w", err)
 		}
 	}
@@ -60,10 +64,10 @@ func TestRetriever_CompositeObjectWithoutChecksum(t *testing.T) {
 	t.Parallel()
 
 	mocked := testhelpers.NewMockedGCS(t)
-	mocked.WithFiles(t, "flags", map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
+	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
 
 	retriever := &gcstorageretriever.Retriever{
-		Bucket: "flags", Object: fixtures.FlagConfigFile,
+		Bucket: bucket, Object: fixtures.FlagConfigFile,
 		Options: []option.ClientOption{
 			option.WithoutAuthentication(),
 			option.WithHTTPClient(&http.Client{Transport: noChecksum{base: mocked.Server.HTTPClient().Transport}}),
@@ -81,10 +85,10 @@ func TestRetriever_ShutdownThenRetrieve(t *testing.T) {
 	t.Parallel()
 
 	mocked := testhelpers.NewMockedGCS(t)
-	mocked.WithFiles(t, "flags", map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
+	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
 
 	retriever := &gcstorageretriever.Retriever{
-		Bucket: "flags", Object: fixtures.FlagConfigFile,
+		Bucket: bucket, Object: fixtures.FlagConfigFile,
 		Options: []option.ClientOption{
 			option.WithoutAuthentication(), option.WithHTTPClient(mocked.Server.HTTPClient()),
 		},
@@ -92,7 +96,7 @@ func TestRetriever_ShutdownThenRetrieve(t *testing.T) {
 
 	require.NoError(t, retriever.Shutdown(context.Background()), "a retriever never used shuts down")
 	require.NoError(t, retriever.Init(context.Background(), nil))
-	assert.EqualValues(t, "READY", retriever.Status())
+	assert.Equal(t, retrieverport.RetrieverReady, retriever.Status())
 
 	_, err := retriever.Retrieve(context.Background())
 	require.NoError(t, err)

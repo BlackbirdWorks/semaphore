@@ -28,7 +28,10 @@ func TestExporter_ConcurrentFirstExport(t *testing.T) {
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	events := []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: "k"}}
+	events := []exporter.ExportableEvent{&exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "k", Variation: "", Value: nil,
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}}
 
 	var wg sync.WaitGroup
 

@@ -28,6 +28,9 @@ type Retriever struct {
 	httpClient httpclient.HTTPClient
 	// baseTransport is the transport the TLS transport is cloned from (http.DefaultTransport when nil).
 	baseTransport http.RoundTripper
+	// FS is where the certificate files are read from; nil is the operating system. It lets a test or an embedder
+	// give the files without a disk.
+	FS fs.FS
 	// Header added to the request
 	Header http.Header
 	// URL of your endpoint
@@ -43,13 +46,10 @@ type Retriever struct {
 	// CACertPath is the path to the CA certificate file used to verify the server certificate.
 	CACertPath string
 	status     retriever.Status
-	// FS is where the certificate files are read from; nil is the operating system. It lets a test or an embedder
-	// give the files without a disk.
-	FS fs.FS
-	// mu guards httpClient, baseTransport and status; it is never held while a file is read.
-	mu sync.Mutex
 	// Timeout we should wait before failing (default: 10 seconds)
 	Timeout time.Duration
+	// mu guards httpClient, baseTransport and status; it is never held while a file is read.
+	mu sync.Mutex
 }
 
 // SetBaseTransport sets the transport that the TLS transport (mTLS, custom CA) is cloned from, which
@@ -74,7 +74,7 @@ func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 func (r *Retriever) Init(_ context.Context, _ *string) error {
 	r.setStatus(retriever.RetrieverNotReady)
 
-	_, err := r.ensureHTTPClient()
+	err := r.ensureHTTPClient()
 	if err != nil {
 		r.setStatus(retriever.RetrieverError)
 
@@ -115,19 +115,16 @@ func (r *Retriever) Status() retriever.Status {
 	return r.status
 }
 
-func (r *Retriever) setStatus(status retriever.Status) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.status = status
-}
-
 // Retrieve is the function in charge of fetching the flag configuration.
 func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
-	client, err := r.ensureHTTPClient()
+	err := r.ensureHTTPClient()
 	if err != nil {
 		return nil, err
 	}
+
+	r.mu.Lock()
+	client := r.httpClient
+	r.mu.Unlock()
 
 	body, err := shared.Fetch(ctx, &shared.Request{
 		Client: client, Header: r.Header, URL: r.URL, Method: r.Method, Body: r.Body, Timeout: r.Timeout,
@@ -140,15 +137,22 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	return body, nil
 }
 
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
+}
+
 // ensureHTTPClient returns the HTTP client, building it on first use. The certificate files are read without the lock:
 // two calls that start together may both build a client, and the first one stored is the one both use.
-func (r *Retriever) ensureHTTPClient() (httpclient.HTTPClient, error) {
+func (r *Retriever) ensureHTTPClient() error {
 	r.mu.Lock()
 	client, base := r.httpClient, r.baseTransport
 	r.mu.Unlock()
 
 	if client != nil {
-		return client, nil
+		return nil
 	}
 
 	var transport http.RoundTripper
@@ -156,7 +160,7 @@ func (r *Retriever) ensureHTTPClient() (httpclient.HTTPClient, error) {
 	if r.ClientCertPath != "" || r.ClientKeyPath != "" || r.CACertPath != "" {
 		tlsConfig, err := r.tlsConfig()
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		if base == nil {
@@ -165,7 +169,7 @@ func (r *Retriever) ensureHTTPClient() (httpclient.HTTPClient, error) {
 
 		defaultTransport, ok := base.(*http.Transport)
 		if !ok {
-			return nil, fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
+			return fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
 		}
 
 		tlsTransport := defaultTransport.Clone()
@@ -182,7 +186,7 @@ func (r *Retriever) ensureHTTPClient() (httpclient.HTTPClient, error) {
 		r.httpClient = built
 	}
 
-	return r.httpClient, nil
+	return nil
 }
 
 func (r *Retriever) tlsConfig() (*tls.Config, error) {

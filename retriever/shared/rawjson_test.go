@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
-// oldPipeline is what the redis and postgres retrievers did to each document before: decode as a lenient tree, write it.
+// oldPipeline is what the redis and postgres retrievers did to each document before: a lenient tree, written out.
 func oldPipeline(raw string, objectOnly bool) ([]byte, error) {
 	var (
 		tree any
@@ -34,21 +34,31 @@ func oldPipeline(raw string, objectOnly bool) ([]byte, error) {
 		return nil, fmt.Errorf("old pipeline: %w", err)
 	}
 
-	return jsonv2.Marshal(tree, jsonkit.Wire())
+	out, err := jsonv2.Marshal(tree, jsonkit.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("old pipeline: %w", err)
+	}
+
+	return out, nil
 }
 
-var scalars = []string{
-	"null", "true", "false", "0", "-0", "1", "-12", "1.0", "1e3", "1E-2", "0.5", "123456789012345", "1234567890123456",
-	"12345678901234567890", "-9007199254740993", `"a"`, `""`, `"A"`, `"café"`, `"😀"`, `"<&>"`,
-	`"\ud800"`, "\"\xff\"", `"é"`, `"line\nbreak"`,
+func scalars() []string {
+	return []string{
+		"null", "true", "false", "0", "-0", "1", "-12", "1.0", "1e3", "1E-2", "0.5", "123456789012345",
+		"1234567890123456", "12345678901234567890", "-9007199254740993", `"a"`, `""`, `"<&>"`, `"line\nbreak"`,
+		// escapes are written with a backslash on purpose: the decoders must read them the same
+		"\"\\u0041\"", "\"caf\\u00e9\"", "\"\\ud83d\\ude00\"", "\"\\ud800\"", "\"\xff\"", "\"\u00e9\"",
+	}
 }
 
-var names = []string{"a", "b", "A", "key", "kéy", `a`, "variations", "defaultRule", ""}
+func names() []string {
+	return []string{"a", "b", "A", "key", "k\u00e9y", "\\u0061", "variations", "defaultRule", ""}
+}
 
 func generate(rng *rand.Rand, depth int) string {
 	switch pick := rng.IntN(10); {
 	case depth > 3 || pick < 4:
-		return scalars[rng.IntN(len(scalars))]
+		return scalars()[rng.IntN(len(scalars()))]
 	case pick < 6:
 		items := make([]string, rng.IntN(4))
 		for i := range items {
@@ -59,7 +69,7 @@ func generate(rng *rand.Rand, depth int) string {
 	default:
 		members := make([]string, rng.IntN(5))
 		for i := range members {
-			members[i] = `"` + names[rng.IntN(len(names))] + `":` + generate(rng, depth+1)
+			members[i] = `"` + names()[rng.IntN(len(names()))] + `":` + generate(rng, depth+1)
 		}
 
 		return " {" + strings.Join(members, ",") + "} "
