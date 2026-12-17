@@ -92,7 +92,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		)
 	}
 
-	defer func() { _ = response.Body.Close() }()
+	defer httpclient.DrainAndClose(response.Body)
 
 	if response.StatusCode >= http.StatusBadRequest {
 		return fmt.Errorf("%w = %d", errErrorSlackNotifierWhile,

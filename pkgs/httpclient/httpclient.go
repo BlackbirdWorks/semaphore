@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"io"
 	"net/http"
 	"time"
 )
@@ -53,4 +54,19 @@ func IdleCloserOf(base http.RoundTripper) func() {
 	}
 
 	return func() {}
+}
+
+// MaxDrain is the most that [DrainAndClose] reads from a body that the caller did not read to the end.
+const MaxDrain = 64 << 10
+
+// DrainAndClose reads what is left of body, up to [MaxDrain] bytes, and closes it. A client reuses its connection
+// only when the body was read to the end, and the bound keeps a peer that never stops sending from holding the
+// caller: past it the close drops the connection. A nil body is ignored.
+func DrainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+
+	_, _ = io.CopyN(io.Discard, body, MaxDrain)
+	_ = body.Close()
 }

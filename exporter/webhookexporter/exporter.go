@@ -123,7 +123,7 @@ func (f *Exporter) Export(
 		return fmt.Errorf("calling the webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
-	defer func() { _ = response.Body.Close() }()
+	defer httpclient.DrainAndClose(response.Body)
 
 	if response.StatusCode >= http.StatusBadRequest {
 		return fmt.Errorf("%w %d received, response: %v", errErrorWhileCallingThe,

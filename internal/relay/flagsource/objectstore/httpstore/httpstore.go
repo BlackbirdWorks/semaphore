@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
@@ -635,7 +636,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(urlredact.RedactURLError(err)))
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer httpclient.DrainAndClose(resp.Body)
 
 	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)
 }

@@ -137,7 +137,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
-	defer func() { _ = response.Body.Close() }()
+	defer httpclient.DrainAndClose(response.Body)
 
 	if response.StatusCode >= http.StatusBadRequest {
 		return fmt.Errorf("%w = %d", errErrorWhileCallingWebhook, response.StatusCode)

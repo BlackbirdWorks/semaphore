@@ -2,6 +2,7 @@ package httpclient_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,4 +128,47 @@ func TestIdleCloserOf(t *testing.T) {
 			assert.Equal(t, tt.wantClosed, closed)
 		})
 	}
+}
+
+// closeCounter counts the closes of a body.
+type closeCounter struct {
+	*strings.Reader
+
+	closed int
+}
+
+func (b *closeCounter) Close() error {
+	b.closed++
+
+	return nil
+}
+
+func TestDrainAndClose(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		size     int
+		wantRead int
+	}{
+		{name: "an empty body"},
+		{name: "a small body", size: 100, wantRead: 100},
+		{name: "a body at the bound", size: httpclient.MaxDrain, wantRead: httpclient.MaxDrain},
+		{name: "a body over the bound", size: httpclient.MaxDrain * 4, wantRead: httpclient.MaxDrain},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := &closeCounter{Reader: strings.NewReader(strings.Repeat("x", tcase.size))}
+
+			httpclient.DrainAndClose(body)
+
+			assert.Equal(t, tcase.wantRead, tcase.size-body.Len())
+			assert.Equal(t, 1, body.closed)
+		})
+	}
+
+	assert.NotPanics(t, func() { httpclient.DrainAndClose(nil) })
 }
