@@ -4,6 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -121,12 +122,12 @@ func TestFlagDocument_SameTreeAsTheOldPipeline(t *testing.T) {
 		require.NoError(t, jsonv2.Unmarshal(got, &have, jsonkit.Lenient()), "%q gave %q", doc, got)
 		assert.Equal(t, want, have, "document %q", doc)
 
-		if string(got) == doc {
+		if string(got) == string(wantBytes) {
 			forwarded++
 		}
 	}
 
-	assert.Positive(t, forwarded, "plain documents are forwarded as they are")
+	assert.Positive(t, forwarded, "most documents come out as the old pipeline wrote them")
 }
 
 func TestFlagDocument_Forwarding(t *testing.T) {
@@ -137,7 +138,7 @@ func TestFlagDocument_Forwarding(t *testing.T) {
 		doc  string
 		same bool
 	}{
-		{name: "plain object", doc: `{"variations":{"a":1,"b":"x"},"on":true}`, same: true},
+		{name: "plain object in canonical form", doc: `{"on":true,"variations":{"a":1,"b":"x"}}`, same: true},
 		{name: "float is rewritten", doc: `{"a":1.0}`},
 		{name: "exponent is rewritten", doc: `{"a":1e3}`},
 		{name: "big integer is rewritten", doc: `{"a":12345678901234567890}`},
@@ -152,4 +153,126 @@ func TestFlagDocument_Forwarding(t *testing.T) {
 			assert.Equal(t, tt.same, string(got) == tt.doc, "%s", got)
 		})
 	}
+}
+
+// shuffled writes the document that tree holds with the members of every object in random order, a random blank and
+// either the literal or the escaped form of the characters in its strings.
+func shuffled(rng *rand.Rand, tree any) string {
+	blank := func() string { return []string{"", " ", "\n  ", "\t"}[rng.IntN(4)] }
+
+	switch v := tree.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+
+		rng.Shuffle(len(keys), func(i, j int) { keys[i], keys[j] = keys[j], keys[i] })
+
+		parts := make([]string, len(keys))
+		for i, k := range keys {
+			parts[i] = blank() + spell(rng, k) + blank() + ":" + blank() + shuffled(rng, v[k])
+		}
+
+		return "{" + strings.Join(parts, ",") + blank() + "}"
+	case []any:
+		parts := make([]string, len(v))
+		for i, item := range v {
+			parts[i] = blank() + shuffled(rng, item)
+		}
+
+		return "[" + strings.Join(parts, ",") + blank() + "]"
+	case string:
+		return spell(rng, v)
+	default:
+		out, err := jsonv2.Marshal(v, jsonkit.Wire())
+		if err != nil {
+			panic(err)
+		}
+
+		return string(out)
+	}
+}
+
+// spell writes s as a JSON string, each non-ASCII or slash character at random as itself or as an escape.
+func spell(rng *rand.Rand, s string) string {
+	var b strings.Builder
+
+	b.WriteByte('"')
+
+	for _, r := range s {
+		switch {
+		case r == '"' || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r < ' ':
+			fmt.Fprintf(&b, "\\u%04x", r)
+		case rng.IntN(2) == 0 && r < 0x10000:
+			fmt.Fprintf(&b, "\\u%04x", r)
+		case r == '/' && rng.IntN(2) == 0:
+			b.WriteString("\\/")
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	b.WriteByte('"')
+
+	return b.String()
+}
+
+// Documents that differ only in the order of members, blanks or the spelling of characters give the same bytes, and
+// the flags decoded from them are the flags of the old pipeline.
+func TestFlagDocument_LayoutIndependent(t *testing.T) {
+	t.Parallel()
+
+	rng := rand.New(rand.NewPCG(616, 2))
+	checked := 0
+
+	for range 2000 {
+		doc := generate(rng, 0)
+
+		var tree any
+
+		if jsonv2.Unmarshal([]byte(doc), &tree, jsonkit.Lenient()) != nil {
+			continue
+		}
+
+		if _, ok := tree.(map[string]any); !ok {
+			continue
+		}
+
+		wantTree, err := oldPipeline(doc, true)
+		if err != nil {
+			continue
+		}
+
+		var want any
+
+		require.NoError(t, jsonv2.Unmarshal(wantTree, &want, jsonkit.Lenient()))
+
+		var first []byte
+
+		for range 3 {
+			variant := shuffled(rng, tree)
+
+			got, err := shared.FlagDocument([]byte(variant), true)
+			require.NoError(t, err, "%q", variant)
+
+			if first == nil {
+				first = slices.Clone(got)
+			}
+
+			assert.Equal(t, string(first), string(got), "variant %q of %q", variant, doc)
+
+			var have any
+
+			require.NoError(t, jsonv2.Unmarshal(got, &have, jsonkit.Lenient()))
+			assert.Equal(t, want, have, "variant %q of %q", variant, doc)
+		}
+
+		checked++
+	}
+
+	assert.Greater(t, checked, 200)
 }
