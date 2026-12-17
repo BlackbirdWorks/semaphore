@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/luci/go-render/render"
 	"github.com/r3labs/diff/v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -49,7 +48,7 @@ func FlagChanges(before, after any) ([]FieldChange, error) {
 }
 
 // ReadableValue renders a value for humans: JSON for anything JSON can encode,
-// so pointers and time internals are not shown, and Go syntax otherwise.
+// so pointers and time internals are not shown, and the Go syntax of the value (%#v) otherwise.
 // Characters such as "<" and "&" are kept as typed, not escaped for HTML.
 func ReadableValue(value any) string {
 	out, err := jsonv2.Marshal(value, jsonkit.Readable())
@@ -57,5 +56,8 @@ func ReadableValue(value any) string {
 		return string(out)
 	}
 
-	return render.Render(value)
+	// The value is a part of a decoded flag file (YAML, JSON or TOML), a tree of fresh maps, slices and scalars: the
+	// decoders cannot make it refer to itself (yaml.v3 refuses an anchor that contains itself), so %#v, which
+	// does not stop on a cycle, ends. A pointer inside a struct prints as its address, not its target.
+	return fmt.Sprintf("%#v", value)
 }
