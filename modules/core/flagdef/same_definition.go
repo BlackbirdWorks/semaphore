@@ -1,6 +1,9 @@
 package flagdef
 
-import "reflect"
+import (
+	"maps"
+	"reflect"
+)
 
 // SameDefinition reports whether the two flags say the same: every field of the flag, of its rules and of its scheduled
 // steps that a configuration sets is deeply equal. The data that validating a flag derives from its queries
@@ -33,7 +36,7 @@ func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings 
 
 	return reflect.DeepEqual(f.Variations, other.Variations) &&
 		sameRules(f.Rules, other.Rules) &&
-		reflect.DeepEqual(f.BucketingKey, other.BucketingKey) &&
+		ptrEqual(f.BucketingKey, other.BucketingKey) &&
 		sameRule(f.DefaultRule, other.DefaultRule) &&
 		reflect.DeepEqual(f.Experimentation, other.Experimentation) &&
 		sameScheduled(f.Scheduled, other.Scheduled) &&
@@ -43,9 +46,9 @@ func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings 
 
 // sameSettings compares the plain settings of the flag.
 func (f *InternalFlag) sameSettings(other *InternalFlag) bool {
-	return reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
-		reflect.DeepEqual(f.Disable, other.Disable) &&
-		reflect.DeepEqual(f.Version, other.Version) &&
+	return ptrEqual(f.TrackEvents, other.TrackEvents) &&
+		ptrEqual(f.Disable, other.Disable) &&
+		ptrEqual(f.Version, other.Version) &&
 		reflect.DeepEqual(f.Metadata, other.Metadata)
 }
 
@@ -80,13 +83,13 @@ func sameRule(left, right *Rule) bool {
 		return left == right
 	}
 
-	return reflect.DeepEqual(left.Name, right.Name) &&
-		reflect.DeepEqual(left.Query, right.Query) &&
-		reflect.DeepEqual(left.VariationResult, right.VariationResult) &&
-		reflect.DeepEqual(left.Percentages, right.Percentages) &&
-		reflect.DeepEqual(left.ProgressiveRollout, right.ProgressiveRollout) &&
-		reflect.DeepEqual(left.Disable, right.Disable) &&
-		reflect.DeepEqual(left.OnError, right.OnError)
+	return ptrEqual(left.Name, right.Name) &&
+		ptrEqual(left.Query, right.Query) &&
+		ptrEqual(left.VariationResult, right.VariationResult) &&
+		ptrEqualBy(left.Percentages, right.Percentages, sameFloatMaps) &&
+		sameProgressive(left.ProgressiveRollout, right.ProgressiveRollout) &&
+		ptrEqual(left.Disable, right.Disable) &&
+		ptrEqual(left.OnError, right.OnError)
 }
 
 func sameScheduled(left, right *[]ScheduledStep) bool {
@@ -106,4 +109,68 @@ func sameScheduled(left, right *[]ScheduledStep) bool {
 	}
 
 	return true
+}
+
+// ptrEqual compares like [reflect.DeepEqual]: the same pointer is equal, a nil pointer is only equal to a nil pointer,
+// else the values are compared with ==, so that a NaN is not equal to itself behind two different pointers.
+func ptrEqual[T comparable](left, right *T) bool {
+	if left == right {
+		return true
+	}
+
+	if left == nil || right == nil {
+		return false
+	}
+
+	return *left == *right
+}
+
+// sameFloatMaps compares like [reflect.DeepEqual], which tells a nil map from an empty one and takes the very same
+// map for equal even when it holds a NaN. The typed comparison answers when it finds the maps equal; when it does not,
+// [reflect.DeepEqual] has the last word, which only matters for the same map behind two pointers.
+func sameFloatMaps(one, other map[string]float64) bool {
+	if (one == nil) != (other == nil) {
+		return false
+	}
+
+	return maps.Equal(one, other) || reflect.DeepEqual(one, other)
+}
+
+// ptrEqualBy is [ptrEqual] for a value that equal compares.
+func ptrEqualBy[T any](left, right *T, equal func(T, T) bool) bool {
+	if left == right {
+		return true
+	}
+
+	if left == nil || right == nil {
+		return false
+	}
+
+	return equal(*left, *right)
+}
+
+func sameProgressive(left, right *ProgressiveRollout) bool {
+	if left == right {
+		return true
+	}
+
+	if left == nil || right == nil {
+		return false
+	}
+
+	return sameProgressiveStep(left.Initial, right.Initial) && sameProgressiveStep(left.End, right.End)
+}
+
+func sameProgressiveStep(left, right *ProgressiveRolloutStep) bool {
+	if left == right {
+		return true
+	}
+
+	if left == nil || right == nil {
+		return false
+	}
+
+	// the dates keep reflect.DeepEqual: it compares the instant and the location of a time as they are stored
+	return ptrEqual(left.Variation, right.Variation) && ptrEqual(left.Percentage, right.Percentage) &&
+		reflect.DeepEqual(left.Date, right.Date)
 }

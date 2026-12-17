@@ -104,11 +104,40 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 		return id, true
 	}
 
+	if isNormalizedASCII(id) {
+		return id, true
+	}
+
 	if !utf8.ValidString(id) {
 		return "", false
 	}
 
 	return strings.ToLower(strings.TrimSpace(id)), true
+}
+
+// isNormalizedASCII reports an id that the trimming and lowering leaves as it is and that is valid UTF-8: ASCII only,
+// no upper case letter, no space around it. One pass, no copy.
+func isNormalizedASCII(id string) bool {
+	if id == "" {
+		return true
+	}
+
+	if isASCIISpace(id[0]) || isASCIISpace(id[len(id)-1]) {
+		return false
+	}
+
+	for i := range len(id) {
+		if c := id[i]; c >= utf8.RuneSelf || 'A' <= c && c <= 'Z' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// isASCIISpace is the ASCII part of [unicode.IsSpace], which [strings.TrimSpace] trims.
+func isASCIISpace(c byte) bool {
+	return c == ' ' || '\t' <= c && c <= '\r'
 }
 
 // normalize returns the key of an id, see [NormalizeID].
