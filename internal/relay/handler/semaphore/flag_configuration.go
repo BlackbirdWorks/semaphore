@@ -268,9 +268,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	// the flags are encoded once for the flag set: the body is assembled from those encodings
 	if out, listed, built := storedConfiguration(flagset, reqBody.Flags); built {
-		if span.IsRecording() {
-			span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", listed))
-		}
+		noteConfigurationSize(span, listed)
 
 		return out, nil
 	}
@@ -309,9 +307,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 		flags = withSegments(flags, user)
 	}
 
-	if span.IsRecording() {
-		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", len(flags)))
-	}
+	noteConfigurationSize(span, len(flags))
 
 	return encodedConfiguration(flagset, flags), nil
 }
@@ -348,6 +344,13 @@ func encodedConfiguration(flagset service.FlagSet, flags map[string]flagdef.Flag
 		Status:       http.StatusOK,
 		LastModified: httpDate(flagset.GetCacheRefreshDate()),
 		Body:         answer,
+	}
+}
+
+// noteConfigurationSize adds the number of flags of the answer to the span, when the span records.
+func noteConfigurationSize(span tracing.Span, size int) {
+	if span.IsRecording() {
+		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", size))
 	}
 }
 

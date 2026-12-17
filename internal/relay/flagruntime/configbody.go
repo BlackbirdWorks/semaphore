@@ -120,9 +120,9 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 // flag set does not hold is left out), the same bytes the endpoint encodes from the flags, and the number of flags in
 // it. The flags are not encoded again: each was encoded once for the flag set, and the body is assembled from those
 // pieces and the encoding of the shown enrichment, made once with the evaluator. The body that lists every flag is made
-// once for the flag set and the enrichment: the slice is shared and READ-ONLY, the caller writes it and never changes
-// it; the body of a list of keys is a new slice. It reports false when the pieces could not be made (a flag or the enrichment has no JSON
-// form): the caller then encodes the answer itself.
+// once for the flag set and the enrichment: the slice is shared and READ-ONLY, the caller writes it and never
+// changes it; the body of a list of keys is a new slice. It reports false when the pieces could not be made (a flag or
+// the enrichment has no JSON form): the caller then encodes the answer itself.
 func (e *Evaluator) ConfigBody(set *FlagSet, keys []string) ([]byte, int, bool) {
 	if set == nil {
 		return nil, 0, false

@@ -292,7 +292,8 @@ func Test_AllFlagsReadOnly_ReturnsTheLiveFlags(t *testing.T) {
 }
 
 // Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap checks that the sequence serves the flags of the cache (same pointers
-// as the evaluation lookup), that its caller holds no map to change (two walks see the same keys), and that it fails before the initialisation.
+// as the evaluation lookup), that its caller holds no map to change (two walks see the same keys), and that it fails
+// before the initialisation.
 func Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap(t *testing.T) {
 	t.Parallel()
 
@@ -311,11 +312,7 @@ func Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap(t *testing.T) {
 	live, err := mgr.GetFlag(flagOne)
 	require.NoError(t, err)
 
-	seen := map[string]*flagdef.InternalFlag{}
-
-	for key, flag := range flags {
-		seen[key] = flag
-	}
+	seen := maps.Collect(flags)
 
 	require.Len(t, seen, 3)
 	assert.Same(t, live, seen[flagOne])

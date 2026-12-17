@@ -35,12 +35,12 @@ type EvaluateCtrl struct {
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
-	memo        *tagMemo
-	eventStream EventStream
+	memo *tagMemo
 	// jsonType is the value of the Content-Type header of an answer, made once by [NewOFREPEvaluate]: the header map of
 	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
 	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
-	jsonType []string
+	jsonType    []string
+	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -704,6 +704,10 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 	return nil
 }
 
+// bulkRelayKeys is the most keys that a bulk answer adds to the metadata of a flag: the default rule and the segment
+// status.
+const bulkRelayKeys = 2
+
 // bulkMetadata is the metadata of a flag of a bulk evaluation: the metadata of the evaluation, and the segment
 // status when the lookups were not healthy, unless the Semaphore metadata is disabled. The metadata of the flag is
 // not changed. A flag with no metadata of its own to write beyond the name of the rule gets the keys of the relay as
@@ -725,7 +729,7 @@ func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, m
 	}
 
 	// the map of a state can be shared by its flag: the keys go into one copy that belongs to the answer
-	metadata := flagstate.CopyMetadata(val.Metadata, 2)
+	metadata := flagstate.CopyMetadata(val.Metadata, bulkRelayKeys)
 	if defaultRule {
 		metadata[MetadataDefaultRule] = true
 	}

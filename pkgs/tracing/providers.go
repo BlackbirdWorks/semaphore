@@ -104,7 +104,9 @@ func (p Providers) Start(ctx context.Context, scope, name string, kind trace.Spa
 		return ctx, Span{}
 	}
 
-	return started(p.TracerProvider.Tracer(scope).Start(ctx, name, trace.WithSpanKind(kind)))
+	start := p.TracerProvider.Tracer(scope).Start
+
+	return started(start(ctx, name, trace.WithSpanKind(kind)))
 }
 
 // started wraps the span that a tracer started.

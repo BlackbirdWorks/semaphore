@@ -170,6 +170,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
 		)
 	}
+
 	h.metrics.IncCollectEvalData(float64(len(events)))
 
 	filter.report()

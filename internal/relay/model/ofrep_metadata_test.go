@@ -176,7 +176,10 @@ func TestBulkItem_RelayKeysSameBytesAsMap(t *testing.T) {
 	t.Parallel()
 
 	for combo := range 8 {
-		item := model.OFREPFlagBulkEvaluateSuccessResponse{Key: "k", Reason: reasonStatic, Variant: "v"}
+		item := model.OFREPFlagBulkEvaluateSuccessResponse{
+			Key: "k", Reason: reasonStatic, Variant: "v", Value: nil, Metadata: nil, ErrorCode: "", ErrorDetails: "",
+			Relay: model.RelayMetadata{},
+		}
 		asMap := map[string]any{}
 
 		if combo&1 != 0 {
@@ -195,7 +198,8 @@ func TestBulkItem_RelayKeysSameBytesAsMap(t *testing.T) {
 		}
 
 		want := model.OFREPFlagBulkEvaluateSuccessResponse{
-			Key: "k", Reason: reasonStatic, Variant: "v", Metadata: asMap,
+			Key: "k", Reason: reasonStatic, Variant: "v", Value: nil, Metadata: asMap, ErrorCode: "",
+			ErrorDetails: "", Relay: model.RelayMetadata{},
 		}
 
 		got, err := jsonv2.Marshal(&item, jsonkit.Wire())

@@ -98,10 +98,11 @@ type FlagSet struct {
 	config *configEncoding
 	// fullTag is the configuration tag of the answer that lists every flag, made by the first call of ConfigTag.
 	fullTag atomic.Pointer[fullConfigTag]
-	// fullBody is the body of the answer that lists every flag, made by the first call of ConfigBody for an enrichment.
+	// fullBody is the body of the answer that lists every flag, made by the first call of ConfigBody for an
+	// enrichment.
 	fullBody atomic.Pointer[fullConfigBody]
-	Name    string
-	State   SetState
+	Name     string
+	State    SetState
 	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
 	sorted []string
 	// ordered is the flags in the order of sorted with what an evaluation looks up for each, made with sorted.

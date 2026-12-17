@@ -204,7 +204,7 @@ func queryKeyURL() string {
 }
 
 // APIKey reads the canonical header names from the map directly: for every shape of the headers it gives what the
-// reader that looks the names up with http.Header.Get gives.
+// reader that looks the names up with [http.Header.Get] gives.
 func TestAPIKey_SameAsHeaderGet(t *testing.T) {
 	t.Parallel()
 
@@ -214,7 +214,7 @@ func TestAPIKey_SameAsHeaderGet(t *testing.T) {
 	}{
 		{name: "none", header: http.Header{}},
 		{name: "raw lower-case name is not found", header: http.Header{"x-api-key": {"k"}}},
-		{name: "raw lower-case authorization", header: http.Header{"authorization": {"Bearer k"}}},
+		{name: "raw lower-case authorization", header: http.Header{"authorization": {"Bearer lower"}}},
 		{name: "several values, first wins", header: http.Header{helper.XAPIKeyHeader: {"first", "second"}}},
 		{name: "empty first value falls through", header: http.Header{
 			helper.XAPIKeyHeader: {"", "second"}, protocol.HeaderAuthorization: {"Bearer b"},
