@@ -64,16 +64,16 @@ func (w *ObjectWriter) Any(value any) {
 	}
 }
 
-// Map writes a JSON object of the members of m in ascending key order (the order of the stock encoder with
+// Map writes a JSON object of the members of the map in ascending key order (the order of the stock encoder with
 // Deterministic), a nil map as null. A member of a plain type goes through the token methods; any other value is
 // encoded as [ObjectWriter.Any] does. The stock encoder makes two copies of a map to read it, which is why the common
 // kinds are written here.
-func (w *ObjectWriter) Map(m map[string]any) {
+func (w *ObjectWriter) Map(members map[string]any) {
 	if w.err != nil {
 		return
 	}
 
-	if m == nil {
+	if members == nil {
 		w.token(jsontext.Null)
 
 		return
@@ -82,7 +82,7 @@ func (w *ObjectWriter) Map(m map[string]any) {
 	var scratch [16]string
 
 	keys := scratch[:0]
-	for key := range m {
+	for key := range members {
 		keys = append(keys, key)
 	}
 
@@ -91,7 +91,7 @@ func (w *ObjectWriter) Map(m map[string]any) {
 
 	for _, key := range keys {
 		w.token(jsontext.String(key))
-		w.Value(m[key])
+		w.Value(members[key])
 	}
 
 	w.token(jsontext.EndObject)
@@ -99,41 +99,22 @@ func (w *ObjectWriter) Map(m map[string]any) {
 
 // Value writes a value: the plain kinds and a stored encoding without boxing, any other with the default encoding.
 func (w *ObjectWriter) Value(value any) {
-	switch v := value.(type) {
-	case EncodedValue:
-		if !v.Held() {
-			if w.err == nil {
-				w.err = ErrNoEncoding
-			}
+	encoded, isEncoded := value.(EncodedValue)
+	if !isEncoded {
+		w.plain(value)
 
-			return
-		}
-
-		w.Raw(v.Raw())
-	case nil:
-		w.token(jsontext.Null)
-	case bool:
-		w.token(jsontext.Bool(v))
-	case string:
-		w.token(jsontext.String(v))
-	case int:
-		w.token(jsontext.Int(int64(v)))
-	case int64:
-		w.token(jsontext.Int(v))
-	case uint64:
-		w.token(jsontext.Uint(v))
-	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			// the token form of these is a string: the default encoding refuses them, as it always did
-			w.Any(value)
-
-			return
-		}
-
-		w.token(jsontext.Float(v))
-	default:
-		w.Any(value)
+		return
 	}
+
+	if !encoded.Held() {
+		if w.err == nil {
+			w.err = ErrNoEncoding
+		}
+
+		return
+	}
+
+	w.Raw(encoded.Raw())
 }
 
 // End closes the object and returns the first error.
@@ -141,6 +122,34 @@ func (w *ObjectWriter) End() error {
 	w.token(jsontext.EndObject)
 
 	return w.err
+}
+
+func (w *ObjectWriter) plain(value any) {
+	switch typed := value.(type) {
+	case nil:
+		w.token(jsontext.Null)
+	case bool:
+		w.token(jsontext.Bool(typed))
+	case string:
+		w.token(jsontext.String(typed))
+	case int:
+		w.token(jsontext.Int(int64(typed)))
+	case int64:
+		w.token(jsontext.Int(typed))
+	case uint64:
+		w.token(jsontext.Uint(typed))
+	case float64:
+		if math.IsNaN(typed) || math.IsInf(typed, 0) {
+			// the token form of these is a string: the default encoding refuses them, as it always did
+			w.Any(value)
+
+			return
+		}
+
+		w.token(jsontext.Float(typed))
+	default:
+		w.Any(value)
+	}
 }
 
 func (w *ObjectWriter) token(t jsontext.Token) {

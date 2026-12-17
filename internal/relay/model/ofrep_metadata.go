@@ -38,7 +38,7 @@ type RelayMetadata struct {
 func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
 
 // writeTo writes the keys that are set as a JSON object, in the order of the fields (ascending), as tokens.
-func (m *RelayMetadata) writeTo(w *flagstate.ObjectWriter) error {
+func (m RelayMetadata) writeTo(w *flagstate.ObjectWriter) error {
 	inner := flagstate.NewObjectWriter(w.Encoder())
 
 	if m.EvaluatedRuleName != "" {

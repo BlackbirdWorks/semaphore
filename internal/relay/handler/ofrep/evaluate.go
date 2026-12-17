@@ -253,8 +253,8 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack:
-// the response is encoded directly into one newline-terminated buffer without heap-allocating the response struct.
+// writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack, so the
+// response struct is not heap-allocated; the standard encoder writes it into one newline-terminated buffer.
 func (h *EvaluateCtrl) writeSingle(
 	w http.ResponseWriter, flagKey string, flagValue *coremodel.RawVarResult, value any, reason string,
 ) error {
