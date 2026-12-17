@@ -9,6 +9,17 @@ import (
 // mongoKeySuffix ends the key of a flag set of a mongodb connection: the collection is the key without it.
 const mongoKeySuffix = ".json"
 
+// MongoDBTLS is the TLS setting of a mongodb connection: the setting of an http connection and the option that turns
+// the check of the server certificate off.
+type MongoDBTLS struct {
+	HTTPTLS `yaml:",inline"`
+
+	// InsecureSkipVerify turns the check of the server certificate off. Off by default; it needs a connection that
+	// uses TLS (tls=true or mongodb+srv in the URI, or a caBundleFile). The URI parameters that do the same
+	// (tlsInsecure, sslInsecure, tlsAllowInvalidCertificates, tlsAllowInvalidHostnames) are refused.
+	InsecureSkipVerify bool `json:"insecureSkipVerify,omitempty" validate:"-" yaml:"insecureSkipVerify,omitempty"`
+}
+
 // MongoDBConnection is a connection of type mongodb: a flag file is one collection of one database, read with one find.
 // A document of the collection is one flag (the field flag holds its name, the other fields are the definition), as GO
 // Feature Flag stores them. A flag source names the collection with key: <collection>.json.
@@ -16,8 +27,8 @@ type MongoDBConnection struct {
 	RequestLimit `yaml:",inline"`
 
 	// TLS applies to a connection that uses TLS (tls=true in the URI, or a mongodb+srv URI). A caBundleFile turns TLS
-	// on and replaces the system roots.
-	TLS      *HTTPTLS       `json:"tls,omitempty"      yaml:"tls,omitempty"`
+	// on and replaces the system roots. insecureSkipVerify turns the check of the server certificate off.
+	TLS      *MongoDBTLS    `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Client sets the plain options of the MongoDB client (maxPoolSize, minPoolSize, maxConnecting, maxConnIdleTime,
 	// connectTimeout, heartbeatInterval, compressors). The decoding is strict and typed. See
@@ -41,7 +52,7 @@ func (m *MongoDBConnection) WatchEnabled() bool { return m.Watch == nil || *m.Wa
 
 func (m *MongoDBConnection) applyDefaults() {
 	if m.TLS == nil {
-		m.TLS = &HTTPTLS{}
+		m.TLS = &MongoDBTLS{}
 	}
 
 	if m.TLS.MinVersion == "" {
