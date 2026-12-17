@@ -1,7 +1,6 @@
 package corehttp_test
 
 import (
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redisexporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -117,12 +117,7 @@ func TestUsageOps_RedisExporter(t *testing.T) {
 func TestUsageOps_RedisDown(t *testing.T) {
 	t.Parallel()
 
-	// an address that nothing listens on: the port of a listener that is closed
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
-	require.NoError(t, listener.Close())
+	gone := testhelpers.RefusedAddr(t) // refuses for the whole test
 
 	rig := opsRedisUsageRig(t, gone)
 

@@ -210,7 +210,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			assert.Equal(t, "e", built[0].Name)
 			assert.Equal(t, tt.wantKind, built[0].Kind)
 
-			got := built[0].Inner.Unseal()
+			got := built[0].Inner.Reveal()
 			if kafka, isKafka := got.(*kafkaexporter.Exporter); isKafka {
 				// the relay always builds the sarama configuration (its bounds follow the flush deadline, see
 				// TestKafkaBoundsOfASendFollowTheFlushDeadline); it is not comparable
@@ -222,7 +222,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 
 			if tt.wantCloser {
-				assert.Same(t, built[0].Inner.Unseal(), built[0].Closer)
+				assert.Same(t, built[0].Inner.Reveal(), built[0].Closer)
 			} else {
 				assert.Nil(t, built[0].Closer)
 			}
@@ -616,7 +616,7 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 			require.Len(t, built, 1)
 			assert.Equal(t, "n", built[0].Name)
 			assert.Equal(t, tt.wantKind, built[0].Kind)
-			assert.Equal(t, tt.want, built[0].Notifier.Unseal())
+			assert.Equal(t, tt.want, built[0].Notifier.Reveal())
 		})
 	}
 }
@@ -775,7 +775,7 @@ func TestBuilder_DefaultsOfVersion1(t *testing.T) {
 	assert.Equal(t, &fileexporter.Exporter{
 		Format: defaults.Format, OutputDir: "/o", Filename: defaults.FileName, CsvTemplate: defaults.CsvFormat,
 		ParquetCompressionCodec: defaults.ParquetCompressionCodec,
-	}, built[0].Inner.Unseal())
+	}, built[0].Inner.Reveal())
 	assert.Equal(t, defaults.FlushInterval, built[0].Config.FlushInterval)
 	assert.Equal(t, defaults.MaxEventInMemory, built[0].Config.MaxEventInMemory)
 }

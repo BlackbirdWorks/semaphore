@@ -28,6 +28,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
 	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -723,23 +724,19 @@ func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool, section clien
 	return httpChoice{client: client, owned: client}, nil
 }
 
+const fieldCABundle = "caBundleFile"
+
+var errNoCertificate = errors.New("the bundle holds no PEM certificate")
+
 // parseRoots returns the system roots plus the PEM certificates of data.
 func parseRoots(data []byte) (*x509.CertPool, error) {
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-
-	if !pool.AppendCertsFromPEM(data) {
+	pool, err := tlsroots.Pool(data)
+	if err != nil {
 		return nil, errNoCertificate
 	}
 
 	return pool, nil
 }
-
-const fieldCABundle = "caBundleFile"
-
-var errNoCertificate = errors.New("the bundle holds no PEM certificate")
 
 const (
 	defaultConnectTimeout = 30 * time.Second

@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // ConnectionSpec turns an AWS backed connection of the file into the spec the connection factory takes, with
@@ -112,7 +113,7 @@ func specCredentials(cred *bootstrap.Credentials, opts bootstrap.LoadOptions) (c
 	out.ExternalID = ext
 
 	for _, field := range []struct {
-		dst  *connection.Secret
+		dst  *secret.Secret
 		name string
 		src  bootstrap.Secret
 	}{
@@ -125,7 +126,7 @@ func specCredentials(cred *bootstrap.Credentials, opts bootstrap.LoadOptions) (c
 			return out, fmt.Errorf("credentials.%s: %w", field.name, resolveErr)
 		}
 
-		*field.dst = connection.NewSecret(value)
+		*field.dst = secret.New(value)
 	}
 
 	return out, nil

@@ -87,7 +87,7 @@ type Loader struct {
 	// logger is the logger of the options, or one that discards everything.
 	logger *slog.Logger
 	// format is the format of the last Load, read by OutputFormat.
-	format  atomic.Value
+	format  atomic.Pointer[string]
 	cache   map[string]cachedFile
 	skipped map[string]struct{}
 	prefix  string
@@ -146,8 +146,8 @@ func (l *Loader) Reset() {
 // OutputFormat is the format of the bytes returned by Load: the format of the files found by the
 // last Load ("json" for an empty flag set). Before the first Load it is guessed from the pattern.
 func (l *Loader) OutputFormat() string {
-	if f, ok := l.format.Load().(string); ok {
-		return f
+	if f := l.format.Load(); f != nil {
+		return *f
 	}
 
 	return formatOf(l.opts.Pattern)
@@ -190,7 +190,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 		format = formatOf(keys[0])
 	}
 
-	l.format.Store(format)
+	l.format.Store(&format)
 
 	return marshalFlags(format, merged)
 }

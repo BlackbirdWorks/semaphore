@@ -161,9 +161,7 @@ func start(tb testing.TB, cfg *tls.Config) *Server {
 		changed:   make(chan struct{}),
 	}
 
-	srv.wg.Add(1)
-
-	go srv.accept()
+	srv.wg.Go(srv.accept)
 
 	tb.Cleanup(srv.Close)
 

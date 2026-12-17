@@ -571,13 +571,13 @@ func connectionFactorySpecs(
 			id, err := creds.AccessKeyID.Resolve(opts)
 			require.NoError(tb, err)
 
-			secret, err := creds.SecretAccessKey.Resolve(opts)
+			key, err := creds.SecretAccessKey.Resolve(opts)
 			require.NoError(tb, err)
 
 			common.Credentials = connection.Credentials{
 				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret(id.Reveal()),
-				SecretAccessKey: connection.NewSecret(secret.Reveal()),
+				AccessKeyID:     id,
+				SecretAccessKey: key,
 			}
 		}
 
@@ -598,8 +598,8 @@ func inner[T exporter.Exporter]( //nolint:ireturn // a generic helper returns th
 	tb testing.TB, def *events.ExporterDef) T {
 	tb.Helper()
 
-	got, ok := def.Inner.Unseal().(T)
-	require.True(tb, ok, "the exporter of kind %s is a %T", def.Kind, def.Inner.Unseal())
+	got, ok := def.Inner.Reveal().(T)
+	require.True(tb, ok, "the exporter of kind %s is a %T", def.Kind, def.Inner.Reveal())
 
 	return got
 }

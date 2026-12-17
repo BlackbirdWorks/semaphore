@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 // overallFactor is the number of request timeouts that one read of a file may take: with the default of 30 seconds
@@ -144,7 +145,7 @@ func New(provider Provider, connectionName string, logger *slog.Logger, opts ...
 		opt(&cfg)
 	}
 
-	if !storekit.ValidDynamoTable(cfg.table) {
+	if !storename.ValidDynamoTable(cfg.table) {
 		return nil, ErrTableRefused
 	}
 

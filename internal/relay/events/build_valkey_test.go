@@ -83,7 +83,7 @@ func TestBuilder_ValkeyExporter(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			got, ok := built[0].Inner.Unseal().(*valkeyexporter.Exporter)
+			got, ok := built[0].Inner.Reveal().(*valkeyexporter.Exporter)
 			require.True(t, ok)
 
 			assert.Equal(t, tt.wantPrefix, got.KeyPrefix)
@@ -112,7 +112,7 @@ func TestBuilder_ValkeyExporter_Clock(t *testing.T) {
 		Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err)
 
-	got, ok := built[0].Inner.Unseal().(*valkeyexporter.Exporter)
+	got, ok := built[0].Inner.Reveal().(*valkeyexporter.Exporter)
 	require.True(t, ok)
 	assert.Equal(t, instant, got.Now())
 }

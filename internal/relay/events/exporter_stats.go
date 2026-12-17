@@ -49,13 +49,13 @@ func classify(err error) ErrorClass {
 }
 
 // lastError is an atomically readable [ErrorClass]. The zero value reads as [ErrorNone].
-type lastError struct{ v atomic.Value }
+type lastError struct{ v atomic.Pointer[ErrorClass] }
 
-func (l *lastError) set(class ErrorClass) { l.v.Store(class) }
+func (l *lastError) set(class ErrorClass) { l.v.Store(&class) }
 
 func (l *lastError) get() ErrorClass {
-	if class, ok := l.v.Load().(ErrorClass); ok {
-		return class
+	if class := l.v.Load(); class != nil {
+		return *class
 	}
 
 	return ErrorNone

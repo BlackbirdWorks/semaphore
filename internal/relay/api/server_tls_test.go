@@ -42,6 +42,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -421,7 +422,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 }
 
 // resolvedFromEnv is what the bootstrap gives the server for {fromEnv: NAME}.
-func resolvedFromEnv(t *testing.T, value string) bootstrap.ResolvedSecret {
+func resolvedFromEnv(t *testing.T, value string) secret.Secret {
 	t.Helper()
 
 	var ref bootstrap.Secret

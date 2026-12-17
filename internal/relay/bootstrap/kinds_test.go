@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 const (
@@ -493,8 +494,8 @@ func TestSecretRedaction(t *testing.T) {
 		{name: "MarshalText", got: string(text)},
 		{name: "MarshalJSON", got: string(asJSON)},
 		{name: "LogValue", got: sec.LogValue().String()},
-		{name: "resolved GoString", got: bootstrap.ResolvedSecret{}.GoString()},
-		{name: "resolved LogValue", got: bootstrap.ResolvedSecret{}.LogValue().String()},
+		{name: "resolved GoString", got: secret.Secret{}.GoString()},
+		{name: "resolved LogValue", got: secret.Secret{}.LogValue().String()},
 	}
 
 	for _, tcase := range tests {

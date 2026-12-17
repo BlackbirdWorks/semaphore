@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 // PostgreSQLColumns are the names of the columns of the tables of a postgresql connection. A name that is not set is
@@ -59,7 +60,7 @@ func (p *PostgreSQLConnection) validate(val *validator, path string) {
 		for name, value := range map[string]string{
 			"flagName": p.Columns.FlagName, "flagset": p.Columns.Flagset, "config": p.Columns.Config,
 		} {
-			if value != "" && !storekit.ValidPostgresIdentifier(value) {
+			if value != "" && !storename.ValidPostgresIdentifier(value) {
 				val.failf(path+".columns."+name, ErrInvalidValue,
 					"expected a PostgreSQL name: not empty, no NUL, at most 63 bytes")
 			}

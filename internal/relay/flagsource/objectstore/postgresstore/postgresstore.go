@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -82,8 +83,8 @@ func (c Columns) withDefaults() Columns {
 
 // valid reports whether every name is an identifier that the store accepts.
 func (c Columns) valid() bool {
-	return storekit.ValidPostgresIdentifier(c.FlagName) && storekit.ValidPostgresIdentifier(c.Flagset) &&
-		storekit.ValidPostgresIdentifier(c.Config)
+	return storename.ValidPostgresIdentifier(c.FlagName) && storename.ValidPostgresIdentifier(c.Flagset) &&
+		storename.ValidPostgresIdentifier(c.Config)
 }
 
 // Config is the setting of a [Store].
@@ -218,7 +219,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 // then the driver opens that many connections in the background at once. It is how a writer of another kind, such as
 // the usage exporter, gets a pool that is traced and limited the same way. The caller closes the pool.
 func NewPool(ctx context.Context, cfg *Config) (*pgxpool.Pool, error) {
-	if !cfg.URI.IsSet() {
+	if cfg.URI.IsZero() {
 		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
 	}
 
@@ -366,7 +367,7 @@ func (s *Store) Close(ctx context.Context) error {
 // CloseIdleConnections does nothing: the pool owns its connections and closes the idle ones by itself.
 func (*Store) CloseIdleConnections() {}
 
-// query is the one statement of a read. Every name is a name that passed [storekit.ValidPostgresIdentifier] and is
+// query is the one statement of a read. Every name is a name that passed [storename.ValidPostgresIdentifier] and is
 // quoted as an identifier. The values are bind parameters: the limit ($1) and the flag set ($2).
 //
 // The statement bounds what the server sends. A config that is over the limit is answered as NULL and a flag that tells

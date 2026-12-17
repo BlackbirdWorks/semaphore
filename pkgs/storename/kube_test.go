@@ -1,4 +1,4 @@
-package storekit_test
+package storename_test
 
 import (
 	"strings"
@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 func TestValidKubeNamespace(t *testing.T) {
@@ -34,7 +34,7 @@ func TestValidKubeNamespace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, storekit.ValidKubeNamespace(tt.in))
+			assert.Equal(t, tt.want, storename.ValidKubeNamespace(tt.in))
 		})
 	}
 }
@@ -65,7 +65,7 @@ func TestValidKubeName(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, storekit.ValidKubeName(tt.in))
+			assert.Equal(t, tt.want, storename.ValidKubeName(tt.in))
 		})
 	}
 }

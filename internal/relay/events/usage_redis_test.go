@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -49,13 +49,7 @@ func TestUsageSource_RedisOpens(t *testing.T) {
 func TestUsageSource_RedisUnreachable(t *testing.T) {
 	t.Parallel()
 
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
-	require.NoError(t, listener.Close())
-
-	_, _, err = openRedisSource(t, gone).Open(t.Context())
+	_, _, err := openRedisSource(t, testhelpers.RefusedAddr(t)).Open(t.Context())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.Contains(t, err.Error(), "unavailable")

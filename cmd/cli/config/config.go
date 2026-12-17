@@ -151,8 +151,8 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 }
 
 func handleParseError(err error, args []string, streams *helper.Streams) error {
-	var parseErr *kong.ParseError
-	if !errors.As(err, &parseErr) {
+	parseErr, ok := errors.AsType[*kong.ParseError](err)
+	if !ok {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 

@@ -86,7 +86,7 @@ type GitHubAppTokens struct {
 func NewGitHubAppTokens(
 	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
 ) (*GitHubAppTokens, error) {
-	if appID <= 0 || install <= 0 || !privateKey.IsSet() {
+	if appID <= 0 || install <= 0 || privateKey.IsZero() {
 		return nil, ErrGitHubAuth
 	}
 
@@ -164,7 +164,7 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 		t.mu.Lock()
 		now := t.date()
 
-		if t.token.IsSet() && now.Before(t.refresh) {
+		if !t.token.IsZero() && now.Before(t.refresh) {
 			auth := "Bearer " + t.token.Reveal()
 
 			t.mu.Unlock()
@@ -188,7 +188,7 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 			flight = &tokenFlight{done: make(chan struct{}), started: started}
 			t.flight = flight
 
-			go t.run(context.WithoutCancel(ctx), client, flight, now, t.token.IsSet())
+			go t.run(context.WithoutCancel(ctx), client, flight, now, !t.token.IsZero())
 		}
 
 		t.mu.Unlock()
@@ -223,7 +223,7 @@ func (t *GitHubAppTokens) elapsed() time.Time {
 // exchange, else the error of a token that ended. The caller holds the lock.
 func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 	switch {
-	case t.token.IsSet() && now.Before(t.expires):
+	case !t.token.IsZero() && now.Before(t.expires):
 		return "Bearer " + t.token.Reveal(), nil
 	case t.lastErr != nil:
 		return "", t.lastErr

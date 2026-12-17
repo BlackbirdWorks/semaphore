@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"net"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // openPostgresSource builds the entry of kind postgresql on the URI and returns its reader source.
@@ -35,11 +35,7 @@ func openPostgresSource(t *testing.T, uri string) *events.UsageSource {
 func TestUsageSource_PostgresUnreachable(t *testing.T) {
 	t.Parallel()
 
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
-	require.NoError(t, listener.Close())
+	gone := testhelpers.RefusedAddr(t)
 
 	source := openPostgresSource(
 		t,
