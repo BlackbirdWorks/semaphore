@@ -21,6 +21,9 @@ type gateWant struct {
 	attempts int32
 }
 
+// storeName is the connection of the rows.
+const storeName = "store"
+
 func TestGate(t *testing.T) {
 	t.Parallel()
 
@@ -28,44 +31,44 @@ func TestGate(t *testing.T) {
 	auth := connectcheck.Fail(connectcheck.ClassAuth)
 
 	tests := map[string]struct {
-		modes     map[string]connectcheck.Mode
-		okAfter   int32 // the check passes from this try on, 0 for never
 		failWith  error
+		modes     map[string]connectcheck.Mode
+		want      *gateWant
 		bound     time.Duration
-		want      gateWant
+		okAfter   int32 // the check passes from this try on, 0 for never
 		wantAfter bool
 	}{
 		"wait, store accepts after the third try": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeWait}, okAfter: 3, failWith: refused,
-			bound: time.Minute, want: gateWant{attempts: 3},
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeWait}, okAfter: 3, failWith: refused,
+			bound: time.Minute, want: &gateWant{attempts: 3},
 		},
 		"wait, store never reachable: one warning at the bound": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeWait}, failWith: refused,
-			bound: time.Millisecond, want: gateWant{warnings: 1, attempts: -1},
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeWait}, failWith: refused,
+			bound: time.Millisecond, want: &gateWant{warnings: 1, attempts: -1},
 		},
 		"wait, permanent class ends the wait at once": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeWait}, failWith: auth,
-			bound: time.Minute, want: gateWant{warnings: 1, attempts: 1},
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeWait}, failWith: auth,
+			bound: time.Minute, want: &gateWant{warnings: 1, attempts: 1},
 		},
 		"fail, never reachable: error of the start": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeFail}, failWith: refused,
-			bound: time.Millisecond, want: gateWant{
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, failWith: refused,
+			bound: time.Millisecond, want: &gateWant{
 				warnings: 1, attempts: -1,
 				errs: []string{`connection "store" (valkey): the start-up check did not pass: ` +
 					connectcheck.Cause(connectcheck.ClassTimeout)},
 			},
 		},
 		"fail, permanent class: error of the start at once": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeFail}, failWith: auth,
-			bound: time.Minute, want: gateWant{
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, failWith: auth,
+			bound: time.Minute, want: &gateWant{
 				warnings: 1, attempts: 1,
 				errs: []string{`connection "store" (valkey): the start-up check did not pass: ` +
 					connectcheck.Cause(connectcheck.ClassAuth)},
 			},
 		},
 		"fail, reachable: starts": {
-			modes: map[string]connectcheck.Mode{"store": connectcheck.ModeFail}, okAfter: 1, failWith: refused,
-			bound: time.Minute, want: gateWant{attempts: 1},
+			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, okAfter: 1, failWith: refused,
+			bound: time.Minute, want: &gateWant{attempts: 1},
 		},
 	}
 
@@ -76,7 +79,7 @@ func TestGate(t *testing.T) {
 			var tries atomic.Int32
 
 			target := connectcheck.Target{
-				Name: "store", Kind: kindValkey, RetryEvery: time.Nanosecond,
+				Name: storeName, Kind: kindValkey, RetryEvery: time.Nanosecond,
 				Check: func(ctx context.Context) error {
 					n := tries.Add(1)
 					if tt.okAfter > 0 && n >= tt.okAfter {
@@ -84,7 +87,9 @@ func TestGate(t *testing.T) {
 					}
 
 					if tt.want.attempts == -1 {
-						<-ctx.Done() // never answers: the bound ends the check
+						<-ctx.Done() // never answers: the bound ends the check, and it is the only failure there is
+
+						return ctx.Err()
 					}
 
 					return tt.failWith
@@ -102,11 +107,14 @@ func TestGate(t *testing.T) {
 
 			connectcheck.Run(logged(&buf), targets, func(res *connectcheck.Result) {
 				err := gate.Record(res)
-				if err != nil {
-					mu.Lock()
-					errs = append(errs, err.Error())
-					mu.Unlock()
+				if err == nil {
+					return
 				}
+
+				mu.Lock()
+				defer mu.Unlock()
+
+				errs = append(errs, err.Error())
 			})
 
 			got := gateWant{errs: errs, warnings: strings.Count(buf.String(), "connection check failed")}
@@ -116,7 +124,7 @@ func TestGate(t *testing.T) {
 				got.attempts = -1
 			}
 
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, *tt.want, got)
 			assert.False(t, gate.Waiting(), "after the check ended")
 		})
 	}
@@ -127,7 +135,7 @@ func TestGate_NotGated(t *testing.T) {
 
 	target := connectcheck.Target{Name: "other", Kind: kindValkey, Check: func(context.Context) error { return nil }}
 	gate, targets := connectcheck.NewGate(
-		[]connectcheck.Target{target}, map[string]connectcheck.Mode{"store": connectcheck.ModeFail}, time.Minute,
+		[]connectcheck.Target{target}, map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, time.Minute,
 	)
 
 	require.Len(t, targets, 1)

@@ -284,22 +284,7 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
-		if !ok && path == "flagSets" && keyNode.Value == "startTimeout" {
-			w.failf(
-				child,
-				keyNode.Line,
-				ErrUnknownKey,
-				"%q is gone: the one top-level key \"startTimeout\" bounds the start of every flag source and segment store",
-				keyNode.Value,
-			)
-
-			continue
-		}
-
-		if !ok && keyNode.Value == "startup" && isConnectionPath(path) {
-			w.failf(child, keyNode.Line, ErrUnknownKey,
-				"startup: not supported for connections of this type: only valkey and redis connections take it")
-
+		if w.refuseKey(path, keyNode, ok) {
 			continue
 		}
 
@@ -553,3 +538,31 @@ func isConnectionPath(path string) bool {
 
 	return ok && rest != "" && !strings.Contains(rest, ".")
 }
+
+// refuseKey reports a key that is gone or that its place does not take, and says whether it did.
+func (w *walker) refuseKey(path string, keyNode *yaml.Node, known bool) bool {
+	child := join(path, keyNode.Value)
+
+	switch {
+	case known:
+		return false
+	case path == "flagSets" && keyNode.Value == "startTimeout":
+		w.failf(
+			child,
+			keyNode.Line,
+			ErrUnknownKey,
+			"%q is gone: the one top-level key \"startTimeout\" bounds the start of every flag source and segment store",
+			keyNode.Value,
+		)
+	case keyNode.Value == keyStartup && isConnectionPath(path):
+		w.failf(child, keyNode.Line, ErrUnknownKey,
+			"startup: not supported for connections of this type: only valkey and redis connections take it")
+	default:
+		return false
+	}
+
+	return true
+}
+
+// keyStartup is the key of the start-up setting of a connection.
+const keyStartup = "startup"

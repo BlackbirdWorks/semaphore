@@ -123,14 +123,8 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	}
 
 	if pulled(&status) && !r.everReady.Load() {
-		// the start deadline ends the wait for the stores too: a store whose first dial began after it (its generation was
-		// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
-		if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
-			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
-		}
-
-		if status.StartWaiting {
-			return http.StatusServiceUnavailable, notReady(ReasonWaitingForConnections)
+		if reason := r.firstPullWait(&status); reason != "" {
+			return http.StatusServiceUnavailable, notReady(reason)
 		}
 
 		r.everReady.Store(true)
@@ -158,6 +152,21 @@ func (r *Readiness) Started() (int, model.ReadyResponse) {
 	}
 
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
+}
+
+// firstPullWait is the reason that holds a relay whose first pull is complete out of rotation, empty when none does.
+func (r *Readiness) firstPullWait(status *relaycore.Status) string {
+	// the start deadline ends the wait for the stores too: a store whose first dial began after it (its generation was
+	// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
+	if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
+		return ReasonWaitingForSegmentStores
+	}
+
+	if status.StartWaiting {
+		return ReasonWaitingForConnections
+	}
+
+	return ""
 }
 
 // waitingReason is the reason of a relay that started and has not finished its first pull: flag-source-unread when at

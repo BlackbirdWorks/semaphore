@@ -285,6 +285,18 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{OneOf: one}
 }
 
+// Startup returns the start-up setting of the connection: empty for a connection without one.
+func (c Connection) Startup() Startup {
+	switch {
+	case c.Valkey != nil:
+		return c.Valkey.Startup
+	case c.Redis != nil:
+		return c.Redis.Startup
+	}
+
+	return ""
+}
+
 // aws returns the AWS settings shared by every member, or nil.
 func (c Connection) aws() *AWS {
 	switch {
@@ -409,15 +421,3 @@ const (
 	// StartupFail is like [StartupWait], and the start fails when the check did not pass.
 	StartupFail Startup = "fail"
 )
-
-// Startup returns the start-up setting of the connection: empty for a connection without one.
-func (c Connection) Startup() Startup {
-	switch {
-	case c.Valkey != nil:
-		return c.Valkey.Startup
-	case c.Redis != nil:
-		return c.Redis.Startup
-	}
-
-	return ""
-}

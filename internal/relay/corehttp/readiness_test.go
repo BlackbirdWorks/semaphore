@@ -1090,9 +1090,9 @@ func TestReadiness_StartWaiting(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		waiting  bool
-		wantCode int
 		wantBody string
+		wantCode int
+		waiting  bool
 	}{
 		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing},
 		{

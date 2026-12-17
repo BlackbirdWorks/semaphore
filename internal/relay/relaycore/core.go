@@ -253,6 +253,8 @@ type Core struct {
 	// unresolved is what the log told of the unresolved segment names.
 	unresolved unresolvedTracker
 	connChecks []connectcheck.Target
+	// startGate holds the readiness for the connections that say startup: wait or fail; nil when there is none.
+	startGate *connectcheck.Gate
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
 	stores  []objectstore.ObjectStore
@@ -266,8 +268,6 @@ type Core struct {
 	// shutdownStarted lets the first Shutdown do the work.
 	shutdownStarted atomic.Bool
 	noChecks        bool
-	// startGate holds the readiness for the connections that say startup: wait or fail; nil when there is none.
-	startGate *connectcheck.Gate
 	phase           phase
 	// segObsRegistered is true when segObs is registered with the registry.
 	segObsRegistered bool

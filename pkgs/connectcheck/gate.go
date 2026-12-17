@@ -1,10 +1,14 @@
 package connectcheck
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 )
+
+// ErrStartCheck is wrapped by the error of the start when a check of a [ModeFail] connection did not pass.
+var ErrStartCheck = errors.New("the start-up check did not pass")
 
 // Mode is what the start does with a connection whose check did not pass.
 type Mode int
@@ -68,7 +72,7 @@ func (g *Gate) Record(res *Result) error {
 	}
 
 	if res.Result == ResultFailed && mode == ModeFail {
-		return fmt.Errorf("connection %q (%s): the start-up check did not pass: %s", res.Name, res.Kind, Cause(res.Class))
+		return fmt.Errorf("connection %q (%s): %w: %s", res.Name, res.Kind, ErrStartCheck, Cause(res.Class))
 	}
 
 	return nil

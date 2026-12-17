@@ -223,7 +223,7 @@ func allowEmptyEnums(root *jsonschema.Schema) {
 		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", "minVersion"},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},
-		{defValkey, "pipelining"}, {defValkey, "startup"}, {defRedis, "startup"}, {"SegmentTuning", "normalize"},
+		{defValkey, "pipelining"}, {defValkey, keyStartup}, {defRedis, keyStartup}, {"SegmentTuning", "normalize"},
 		{kafkaProducerDef, "requiredAcks"}, {kafkaProducerDef, "compression"}, {kafkaProducerDef, "partitioner"},
 	} {
 		if prop, ok := root.Definitions[key[0]].Properties.Get(key[1]); ok {

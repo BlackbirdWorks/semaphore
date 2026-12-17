@@ -90,7 +90,8 @@ connections:
 ```
 
 A `valkey` or `redis` connection also takes `startup: wait` or `startup: fail`: the relay is not ready before the
-connection answered, see [probes](probes-and-metrics.md). Any other type refuses the key.
+connection answered, see [probes](probes-and-metrics.md). Such a connection is dialled at the start, whether or not
+a segment or exporter uses it yet. Any other type refuses the key.
 
 ## `flags`
 

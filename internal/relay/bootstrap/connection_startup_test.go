@@ -19,8 +19,12 @@ func TestConnection_Startup(t *testing.T) {
 		want        bootstrap.Startup
 		wantErrText string
 	}{
-		"valkey wait":   {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait},
-		"redis fail":    {doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n", want: bootstrap.StartupFail},
+		"valkey wait": {
+			doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait,
+		},
+		"redis fail": {
+			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n", want: bootstrap.StartupFail,
+		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
 		"bad value": {
 			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: skip\n",
