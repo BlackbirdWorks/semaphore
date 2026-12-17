@@ -50,6 +50,7 @@ func JSONSchema() ([]byte, error) {
 	describeValkey(root)
 	applyRules(root)
 	allowEmptyEnums(root)
+	addStartupSkip(root)
 	describePipeline(root)
 	requireByKind(root)
 	requireNonBlank(root)
@@ -215,6 +216,23 @@ const (
 	minClusterAddresses = 2
 )
 
+// addStartupSkip lists startup on the connection types that refuse wait and fail: they accept skip (the default) or
+// nothing, as the loader does.
+func addStartupSkip(root *jsonschema.Schema) {
+	for _, name := range connectionDefs() {
+		def := root.Definitions[name]
+		if name == defValkey || name == defRedis || def == nil {
+			continue
+		}
+
+		def.Properties.Set(keyStartup, &jsonschema.Schema{
+			Type:        "string",
+			Const:       string(StartupSkip),
+			Description: "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis.",
+		})
+	}
+}
+
 // allowEmptyEnums lets the enumerated settings be written as an empty string: the loader treats an empty value as
 // unset and applies the default. The discriminators (type, kind) stay strict, they have no default.
 func allowEmptyEnums(root *jsonschema.Schema) {
@@ -223,7 +241,7 @@ func allowEmptyEnums(root *jsonschema.Schema) {
 		{"Credentials", keyType}, {defS3Connection, "requestChecksumCalculation"}, {"HTTPTLS", "minVersion"},
 		{defS3Connection, "responseChecksumValidation"}, {"Exporter", keyFormat},
 		{"KafkaSASL", "mechanism"}, {"KafkaGSSAPI", "authType"},
-		{defValkey, "pipelining"}, {"SegmentTuning", "normalize"},
+		{defValkey, "pipelining"}, {defValkey, keyStartup}, {defRedis, keyStartup}, {"SegmentTuning", "normalize"},
 		{kafkaProducerDef, "requiredAcks"}, {kafkaProducerDef, "compression"}, {kafkaProducerDef, "partitioner"},
 	} {
 		if prop, ok := root.Definitions[key[0]].Properties.Get(key[1]); ok {

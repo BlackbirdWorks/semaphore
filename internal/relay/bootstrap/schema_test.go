@@ -621,6 +621,16 @@ func emptyValueCases() []emptyValueCase {
 			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].Valkey.Pipelining },
 		},
 		{
+			setting: "ValkeyConnection.startup", wantAccept: true, wantDefault: "",
+			doc: "connections: {a: {type: valkey, addresses: [\"h:1\"], startup: \"\"}}",
+			got: func(cfg *bootstrap.Config) string { return string(cfg.Connections["a"].Valkey.Startup) },
+		},
+		{
+			setting: "RedisConnection.startup", wantAccept: true, wantDefault: "",
+			doc: "connections: {a: {type: redis, addresses: [\"h:1\"], startup: \"\"}}",
+			got: func(cfg *bootstrap.Config) string { return string(cfg.Connections["a"].Redis.Startup) },
+		},
+		{
 			setting: "SegmentTuning.normalize", wantAccept: true, wantDefault: "none",
 			doc: "segments: {resolver: {default: {normalize: \"\"}}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Segments.Resolver.Default.Normalize },

@@ -127,6 +127,8 @@ type Status struct {
 	Segments SegmentsStatus `json:"segments"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
+	// StartWaiting is true while a connection that says startup: wait or fail has not finished its start-up check.
+	StartWaiting bool `json:"startWaiting"`
 	// Bootstrapped is true once the first round that carried the bootstrap file ended, whatever its outcome. It is a
 	// fact of the engine, not inferred from the snapshot: a file equal to the empty runtime swaps nothing.
 	Bootstrapped bool `json:"bootstrapped"`
@@ -251,6 +253,8 @@ type Core struct {
 	// unresolved is what the log told of the unresolved segment names.
 	unresolved unresolvedTracker
 	connChecks []connectcheck.Target
+	// startGate holds the readiness for the connections that say startup: wait or fail; nil when there is none.
+	startGate *connectcheck.Gate
 	// stores are the object stores of the connections, in the order of their names: when the core is released their
 	// idle connections are closed, then their clients (a store without either does nothing).
 	stores  []objectstore.ObjectStore
@@ -325,7 +329,7 @@ func (c *Core) Status() Status {
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
-		Bootstrapped: c.engine.Bootstrapped(), Segments: c.segmentsStatus(),
+		Bootstrapped: c.engine.Bootstrapped(), StartWaiting: c.startGate.Waiting(), Segments: c.segmentsStatus(),
 	}
 }
 

@@ -257,7 +257,19 @@ func (c Connection) MarshalJSON() ([]byte, error) {
 
 // JSONSchema is a oneOf over the members, on the "type" discriminator.
 func (Connection) JSONSchema() *jsonschema.Schema {
-	names := []string{
+	names := connectionDefs()
+	one := make([]*jsonschema.Schema, 0, len(names))
+
+	for _, n := range names {
+		one = append(one, &jsonschema.Schema{Ref: "#/$defs/" + n})
+	}
+
+	return &jsonschema.Schema{OneOf: one}
+}
+
+// connectionDefs are the schema definitions of the members of a connection, in the order of the oneOf.
+func connectionDefs() []string {
+	return []string{
 		defS3Connection,
 		"KinesisConnection",
 		"SQSConnection",
@@ -276,13 +288,18 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		defPostgreSQL,
 		defDynamoDB,
 	}
-	one := make([]*jsonschema.Schema, 0, len(names))
+}
 
-	for _, n := range names {
-		one = append(one, &jsonschema.Schema{Ref: "#/$defs/" + n})
+// Startup returns the start-up setting of the connection: empty for a connection without one.
+func (c Connection) Startup() Startup {
+	switch {
+	case c.Valkey != nil:
+		return c.Valkey.Startup
+	case c.Redis != nil:
+		return c.Redis.Startup
 	}
 
-	return &jsonschema.Schema{OneOf: one}
+	return ""
 }
 
 // aws returns the AWS settings shared by every member, or nil.
@@ -396,3 +413,19 @@ func (c *CloudConnection) maxRequests() *int {
 
 	return nil
 }
+
+// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, or fail
+// when it does not pass. Absent, the start does not wait: the check only reports.
+type Startup string
+
+// The values of [Startup].
+const (
+	// StartupWait holds the readiness until the start-up check of the connection passed, or until the startTimeout
+	// ran out (then the relay logs a warning and becomes ready anyway).
+	StartupWait Startup = "wait"
+	// StartupFail is like [StartupWait], and the start fails when the check did not pass.
+	StartupFail Startup = "fail"
+	// StartupSkip is the default, and the same as no setting: the relay does not wait, and the start-up check of the
+	// connection only reports. It is accepted on every type of connection.
+	StartupSkip Startup = "skip"
+)
